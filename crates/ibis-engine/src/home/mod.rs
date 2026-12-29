@@ -1,11 +1,15 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod card;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
+#[path = "../online/grant_report/window.rs"]
+mod grant_report;
 mod library;
 mod live;
+mod marks;
 mod offers;
 mod pack_scope;
 mod references;
@@ -20,7 +24,7 @@ pub(crate) use checked_documents::CheckedDocuments;
 pub(crate) use library::Beside;
 pub use library::record_form;
 use offers::{Change, Memory, Offers};
-pub(crate) use offers::{Rename, Target};
+pub(crate) use offers::{Mark, Rename, Target};
 
 pub(crate) use references::clear_old_packs;
 
@@ -211,8 +215,7 @@ pub(crate) struct Session {
     pub(crate) checked_documents: CheckedDocuments,
     /// Where a citation copied here is noted as cited.
     pub(crate) cited: Option<SessionReferences>,
-    intake: library::intake::Pending,
-    merge: library::merge::Pending,
+    card: card::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
     watch: live::Watch,
@@ -255,13 +258,10 @@ fn writes(work: &HomeWork) -> bool {
         LibraryChange { change } => !matches!(
             change,
             HomeLibraryChange::ReadIntake { .. }
-                | HomeLibraryChange::LookUpIntake { .. }
                 | HomeLibraryChange::DropFiles { .. }
                 | HomeLibraryChange::ReadMerge { .. }
-                | HomeLibraryChange::MergeDetails { .. }
-                | HomeLibraryChange::ToggleMerge { .. }
-                | HomeLibraryChange::PreviewMergeText { .. }
         ),
+        Card { act, .. } => card::writes(act),
         UndoRename { .. }
         | ExportDocument { .. }
         | FinishDocument { .. }
@@ -359,12 +359,12 @@ impl Progress {
         self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
-            // The held merge selection already has this revision. A late Cancel
-            // must still deliver it so the next press can name that selection.
+            // The held card already has this revision. A late Cancel must still
+            // deliver it so the next press can name it.
             match result {
                 _ if job.cancel.is_cancelled()
                     && !(job.writes && result.is_ok())
-                    && !matches!(result, Ok(HomeResult::Merge { .. })) =>
+                    && !matches!(result, Ok(HomeResult::Card { .. })) =>
                 {
                     state.status = job.words.get("home-cancelled")
                 }
@@ -461,7 +461,12 @@ impl Session {
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(
                 target,
-                Some(Target::NewWorks { shown: true, .. } | Target::FreeQuote { confirm: Some(_), .. })
+                Some(
+                    Target::NewWorks { shown: true, .. }
+                        | Target::GrantReport { shown: true, .. }
+                        | Target::FreeQuote { confirm: Some(_), .. }
+                        | Target::ChooseMark(_)
+                )
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             // Only a review on screen has rows to tick.
@@ -530,8 +535,7 @@ impl Session {
             compared: false,
             fingerprint: Default::default(),
             works: Default::default(),
-            intake: self.intake.clone(),
-            merge: self.merge.clone(),
+            card: self.card.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -687,8 +691,7 @@ impl Session {
             job.changes.clear_job();
         }
         state.memory = Memory::default();
-        self.intake = Default::default();
-        self.merge = Default::default();
+        self.card = Default::default();
     }
 }
 
@@ -708,8 +711,7 @@ struct Work {
     fingerprint: std::cell::OnceCell<(Fingerprint, usize)>,
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
-    intake: library::intake::Pending,
-    merge: library::merge::Pending,
+    card: card::Pending,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -736,8 +738,7 @@ impl Work {
             compared: false,
             fingerprint: Default::default(),
             works: Default::default(),
-            intake: Default::default(),
-            merge: Default::default(),
+            card: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -854,14 +855,14 @@ impl Work {
             let original = saving::resolved_library(file).map_err(|error| self.words.error(error))?;
             self.progress.update(|job, _| job.original_library = Some(original));
         }
-        if let LibraryChange {
-            change: HomeLibraryChange::ToggleMerge { revision, id },
-        } = &work
-            && let Some(settings::LibrarySetting::Bibtex(path)) = &source
-            && let Ok(file) = crate::chosen::file(path)
-            && let Some(answer) = self.tick_held(&file, *revision, *id)
-        {
-            return Ok(answer);
+        if let Card { revision, act, typed } = &work {
+            let file = match &source {
+                Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
+                _ => None,
+            };
+            if let Some(answer) = self.answer_held(file, *revision, act, typed) {
+                return Ok(answer);
+            }
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
             && !matches!(
@@ -887,13 +888,16 @@ impl Work {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
-                Offered { .. } | SaveCorrections { .. } => matches!(
+                Offered { .. } | Answered { .. } | SaveCorrections { .. } => matches!(
                     &target,
                     Some(
                         Target::CompareSet { path, .. }
                             | Target::BackToCheck { path }
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
+                            | Target::GrantReport { path, .. }
+                            | Target::ChooseMark(Mark { path, .. })
+                            | Target::FillMark(Mark { path, .. }, _)
                     ) if names_own(path)
                 ),
                 UndoRename { .. } => true,
@@ -926,6 +930,7 @@ impl Work {
         match work {
             ReadingWeek {} => self.reading_week(),
             LibraryChange { change } => self.change_library(change),
+            Card { revision, act, typed } => self.answer_card(revision, act, &typed),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
@@ -936,6 +941,8 @@ impl Work {
                 Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::PageReview { path }) => self.review_pages(path),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
+                Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
+                Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
                 Some(Target::FreeQuote {
                     path,
                     doi,
@@ -947,6 +954,7 @@ impl Work {
                 Some(Target::NewWorks {
                     path, dois, unresolved, ..
                 }) => self.ask_new_works(path, dois, unresolved, None),
+                Some(Target::GrantReport { path, .. }) => self.ask_grant(path, None),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
@@ -962,6 +970,8 @@ impl Work {
                     unresolved,
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
+                Some(Target::GrantReport { path, shown: true }) => self.compare_grant(path, &values),
+                Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),

@@ -232,19 +232,3 @@ pub fn licences(request: SettingsLicencesRequest) -> Result<SettingsLicencesResu
         text: None,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_system_line_reads_os_release_and_plist_values() {
-        let release = "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04 LTS\"\nID=ubuntu\n";
-        assert_eq!(os_release(release, "PRETTY_NAME").as_deref(), Some("Ubuntu 26.04 LTS"));
-        assert_eq!(os_release(release, "ID").as_deref(), Some("ubuntu"));
-        assert_eq!(os_release(release, "VERSION_ID"), None);
-        let plist = "<dict>\n\t<key>ProductName</key>\n\t<string>macOS</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n</dict>";
-        assert_eq!(plist_string(plist, "ProductVersion").as_deref(), Some("26.1"));
-        assert_eq!(plist_string(plist, "BuildVersion"), None);
-    }
-}

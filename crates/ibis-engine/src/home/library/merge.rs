@@ -1,6 +1,7 @@
-//! The Library's sheet is a projection of the command's review. Keep paths,
-//! choices and the confirmation here. A window can only answer the last view.
+//! Merging another list. The card is a projection of the command's review:
+//! paths, choices and the confirmation stay here.
 use super::*;
+use crate::home::card::{self, Held};
 use crate::request::{BibRequest, MergeChoice};
 use crate::write::{
     Destination,
@@ -8,9 +9,6 @@ use crate::write::{
 };
 use ibis_core::contract::{Fingerprint, TextKind};
 use ibis_os::sync::MutexExt;
-use std::sync::Mutex;
-
-pub(in crate::home) type Pending = Arc<Mutex<Option<Selection>>>;
 
 #[derive(Clone, Default)]
 pub(in crate::home) struct Selection {
@@ -30,7 +28,52 @@ pub(in crate::home) struct Selection {
     needs: BTreeMap<usize, Vec<usize>>,
     dependants: BTreeMap<usize, Vec<usize>>,
     joint: Option<bool>,
-    view: Option<Box<HomeMergeView>>,
+    /// The row that was ticked last, which keeps the keyboard.
+    ticked: Option<usize>,
+    card: Option<HomeCard>,
+}
+
+impl Selection {
+    pub(in crate::home) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Tick a row without planning again. None when the tick changes others too
+    /// or a file is no longer as it was shown.
+    pub(in crate::home) fn tick(&mut self, words: Words, path: &Path, id: usize) -> Option<HomeCard> {
+        if self.path != path
+            || self.document.is_some()
+            || self.linked.contains(&id)
+            || self.needs.contains_key(&id)
+            || self.dependants.contains_key(&id)
+            || !writable(path)
+            || !crate::Engine::merge_unchanged(path, &self.other, self.inputs.as_ref()?)
+        {
+            return None;
+        }
+        let default = *self.defaults.get(&id)?;
+        let next = crate::home::offers::revision().ok()?;
+        let card = self.card.as_mut()?;
+        let row = id.to_string();
+        let tick = card.rows.iter_mut().find(|line| line.id == row)?.tick.as_mut()?;
+        tick.on = !tick.on;
+        if tick.on == default {
+            self.choices.remove(&id);
+        } else {
+            self.choices.insert(id, tick.on);
+        }
+        let ticks = card.rows.iter().filter(|row| row.tick.is_some_and(|tick| tick.on));
+        let count = ticks.count();
+        let main = card.buttons.iter_mut().find(|button| button.role == CardRole::Main)?;
+        main.enabled = count > 0;
+        main.label = words.counted("home-merge-apply", &[("count", count)]);
+        card.revision = next;
+        card.message = None;
+        card.focus = Some(row);
+        self.revision = next;
+        self.confirm = None;
+        Some(card.clone())
+    }
 }
 
 pub(super) fn bibliography(path: &Path) -> bool {
@@ -101,56 +144,26 @@ impl Work {
         )
     }
 
-    fn selection(&self, revision: u64) -> Result<Selection, String> {
-        let path = self.merge_library()?;
-        self.merge
-            .recover_lock()
-            .as_ref()
-            .filter(|s| s.revision == revision && s.path == path)
-            .cloned()
-            .ok_or_else(|| self.words.get("home-merge-ended"))
+    pub(in crate::home) fn answer_merge(&self, held: Selection, act: CardAct) -> Result<HomeResult, String> {
+        if self.merge_library()? != held.path {
+            return Err(self.card_ended());
+        }
+        let place = |row: String| row.parse().map_err(|_| self.card_ended());
+        match act {
+            CardAct::Tick { row } => self.toggle_merge(held, place(row)?),
+            CardAct::Open { row } => self.merge_details(held, place(row)?),
+            CardAct::Press { button, file } => match (button, file) {
+                (CardRole::Main, None) => self.apply_merge(held),
+                (CardRole::Back, None) => self.merge_text(held, None),
+                (CardRole::More, Some(file)) => self.merge_text(held, Some(file.into())),
+                _ => Err(self.card_ended()),
+            },
+        }
     }
 
-    /// Before opening the library for a job, try the held review. A linked
-    /// choice or changed input falls through to the normal command planner.
-    pub(in crate::home) fn tick_held(&self, path: &Path, revision: u64, id: usize) -> Option<HomeResult> {
-        let mut pending = self.merge.recover_lock();
-        let selection = pending.as_mut()?;
-        if selection.revision != revision
-            || selection.path != path
-            || selection.document.is_some()
-            || selection.linked.contains(&id)
-            || selection.needs.contains_key(&id)
-            || selection.dependants.contains_key(&id)
-            || !writable(path)
-            || !selection.defaults.contains_key(&id)
-            || !crate::Engine::merge_unchanged(path, &selection.other, selection.inputs.as_ref()?)
-        {
-            return None;
-        }
-        let next = crate::home::offers::revision().ok()?;
-        let view = selection.view.as_mut()?;
-        let line = view.lines.iter_mut().find(|line| line.id == id && line.enabled)?;
-        line.taken = !line.taken;
-        if line.taken == selection.defaults[&id] {
-            selection.choices.remove(&id);
-        } else {
-            selection.choices.insert(id, line.taken);
-        }
-        let count = view.lines.iter().filter(|line| line.taken).count();
-        view.can_apply = count > 0;
-        view.apply = self.words.counted("home-merge-apply", &[("count", count)]);
-        view.revision = next;
-        view.message = None;
-        selection.revision = next;
-        selection.confirm = None;
-        Some(HomeResult::Merge { review: view.clone() })
-    }
-
-    pub(super) fn toggle_merge(&self, revision: u64, id: usize) -> Result<HomeResult, String> {
-        let mut selection = self.selection(revision)?;
+    fn toggle_merge(&self, mut selection: Selection, id: usize) -> Result<HomeResult, String> {
         if selection.document.is_some() || !selection.defaults.contains_key(&id) {
-            return Err(self.words.get("home-merge-ended"));
+            return Err(self.card_ended());
         }
         let take = !selection.choices.get(&id).copied().unwrap_or(selection.defaults[&id]);
         let linked = if take { &selection.needs } else { &selection.dependants };
@@ -175,59 +188,51 @@ impl Work {
             }
         }
         selection.joint = (changed > 1).then_some(take);
+        selection.ticked = Some(id);
         self.run_merge(selection, false, false)
     }
 
-    pub(super) fn merge_details(&self, revision: u64, id: usize) -> Result<HomeResult, String> {
-        let mut selection = self.selection(revision)?;
-        let ended = || self.words.get("home-merge-ended");
-        let view = selection.view.as_mut().ok_or_else(ended)?;
-        let opening = view
-            .lines
-            .iter()
-            .find(|l| l.id == id)
-            .and_then(|l| l.details.as_ref())
-            .ok_or_else(ended)?
-            .is_empty();
+    fn merge_details(&self, mut selection: Selection, id: usize) -> Result<HomeResult, String> {
+        let ended = || self.card_ended();
+        let (row, card) = (id.to_string(), selection.card.as_mut().ok_or_else(ended)?);
+        let shown = |row: &CardRow| row.more.as_ref().map(|more| more.lines.is_some());
+        let open = card.rows.iter().find(|line| line.id == row).and_then(shown);
         let _speaking = crate::catalogue::speak(self.words.0);
-        let details = if opening {
-            let Some(lines) = crate::Engine::addition_details(
-                &selection.path,
-                &selection.other,
-                selection.lists.as_ref().ok_or_else(ended)?,
-                id,
-            ) else {
-                return self.run_merge(selection, false, true);
-            };
-            lines
+        let lines = if open.ok_or_else(ended)? {
+            None
         } else {
-            Vec::new()
+            let lists = selection.lists.as_ref().ok_or_else(ended)?;
+            let lines = crate::Engine::addition_details(&selection.path, &selection.other, lists, id);
+            if lines.is_none() {
+                return self.run_merge(selection, false, true);
+            }
+            lines
         };
-        for line in &mut view.lines {
-            if let Some(old) = &mut line.details {
-                old.clear();
+        // One open row at a time keeps the answer small.
+        for line in &mut card.rows {
+            if let Some(more) = &mut line.more {
+                more.lines = lines.clone().filter(|_| line.id == row);
             }
         }
-        view.lines.iter_mut().find(|l| l.id == id).ok_or_else(ended)?.details = Some(details);
         selection.revision = crate::home::offers::revision().map_err(|error| self.words.error(error))?;
-        view.revision = selection.revision;
-        let answer = HomeResult::Merge { review: view.clone() };
+        card.revision = selection.revision;
+        card.focus = None;
+        let answer = HomeResult::Card {
+            card: Box::new(card.clone()),
+        };
+        // Held only once it can be sent.
         crate::wire::serialized_size(&answer, crate::protocol::MAX_RESULT_BYTES - 8192)
             .map_err(|_| self.words.error(ibis_core::contract::ErrorCode::ResourceLimit.into()))?;
-        *self.merge.recover_lock() = Some(selection);
+        *self.card.recover_lock() = Some(Held::Merge(Box::new(selection)));
         Ok(answer)
     }
 
-    pub(super) fn merge_text(&self, revision: u64, document: Option<PathBuf>) -> Result<HomeResult, String> {
-        let mut selection = self.selection(revision)?;
+    fn merge_text(&self, mut selection: Selection, document: Option<PathBuf>) -> Result<HomeResult, String> {
         if let Some(path) = &document {
             if !selection.can_choose_text || !path.is_absolute() || TextKind::of(path).is_none() {
                 return Err(self.words.get("home-merge-text-file"));
             }
-            let lists = selection
-                .lists
-                .clone()
-                .ok_or_else(|| self.words.get("home-merge-ended"))?;
+            let lists = selection.lists.clone().ok_or_else(|| self.card_ended())?;
             selection.inputs = Some(
                 self.engine
                     .with_merge_document(lists, path, &self.cancel)
@@ -240,13 +245,13 @@ impl Work {
         self.run_merge(selection, false, false)
     }
 
-    pub(super) fn apply_merge(&self, revision: u64) -> Result<HomeResult, String> {
-        let selection = self.selection(revision)?;
+    fn apply_merge(&self, selection: Selection) -> Result<HomeResult, String> {
         if !writable(&selection.path) {
             return self.run_merge(selection, false, false);
         }
-        if !selection.view.as_ref().is_some_and(|view| view.can_apply) {
-            return Err(self.words.get("home-merge-ended"));
+        let mut buttons = selection.card.iter().flat_map(|card| &card.buttons);
+        if !buttons.any(|button| button.role == CardRole::Main && button.enabled) {
+            return Err(self.card_ended());
         }
         self.run_merge(selection, true, false)
     }
@@ -281,13 +286,16 @@ impl Work {
         if apply
             && selection.confirm.is_none()
             && let BibResult::Preview(change) = &result
-            && let (Some(review), Some(view)) = (&change.review, &selection.view)
+            && let (Some(review), Some(card)) = (&change.review, &selection.card)
             && review.can_apply
             && review
                 .lines
                 .iter()
-                .map(|l| (l.id, l.taken, &l.window_label))
-                .eq(view.lines.iter().map(|l| (l.id, l.taken, &l.label)))
+                .map(|line| (line.id.to_string(), line.taken, &line.window_label))
+                .eq(card.rows.iter().filter_map(|row| {
+                    let tick = row.tick?;
+                    Some((row.id.clone(), tick.on, row.title.as_ref()?))
+                }))
             && let BibRequest::Merge { apply, .. } = &mut request
         {
             *apply = Some(change.changes.confirm.clone());
@@ -325,7 +333,7 @@ impl Work {
     }
 
     fn merge_receipt(&self, selection: Selection, change: BibChange) -> HomeResult {
-        *self.merge.recover_lock() = None;
+        *self.card.recover_lock() = None;
         let message = if selection.document.is_some() && !change.changes.diff.is_empty() {
             self.words
                 .with("home-merge-done-text", &[("summary", &change.changes.summary)])
@@ -386,27 +394,25 @@ impl Work {
         } else {
             None
         };
-        let mut clashes = Vec::new();
+        // What needs reading comes first, then the choices, then what stays.
+        let mut rows = Vec::new();
         let mut notes = Vec::new();
         for (index, note) in review.notes.into_iter().enumerate() {
             match review.separate_notes.get(&index) {
                 Some(ReviewNote::Clash(i)) => {
                     let rename = &change.renamed[*i];
                     if let Some(pair) = &rename.clash {
-                        clashes.push(HomeMergeClash {
-                            heading: words.with("home-merge-clash", &[("key", &rename.key)]),
-                            ours: words.with(
-                                "home-merge-ours",
-                                &[("key", &rename.key), ("paper", &pair.ours), ("where", &pair.ours_at)],
-                            ),
-                            theirs: words.with(
-                                "home-merge-theirs",
-                                &[
-                                    ("key", &rename.new_key),
-                                    ("paper", &pair.theirs),
-                                    ("where", &pair.theirs_at),
-                                ],
-                            ),
+                        let side = |id, key: &str, paper: &str, place: &str| {
+                            words.with(id, &[("key", key), ("paper", paper), ("where", place)])
+                        };
+                        rows.push(CardRow {
+                            id: format!("clash-{i}"),
+                            heading: Some(words.with("home-merge-clash", &[("key", &rename.key)])),
+                            details: vec![
+                                side("home-merge-ours", &rename.key, &pair.ours, &pair.ours_at),
+                                side("home-merge-theirs", &rename.new_key, &pair.theirs, &pair.theirs_at),
+                            ],
+                            ..Default::default()
                         });
                     }
                 }
@@ -415,27 +421,71 @@ impl Work {
                 None => notes.push(note),
             }
         }
-        for skipped in change.skipped {
-            notes.push(words.with(
+        notes.extend(change.skipped.into_iter().map(|skipped| {
+            words.with(
                 "cli-bib-skipped",
                 &[("name", &skipped.file), ("line", &skipped.line.to_string())],
-            ));
+            )
+        }));
+        let numbered = |kind: &'static str, lines: Vec<String>| {
+            let lines = lines.into_iter().enumerate();
+            lines.map(move |(index, text)| card::note(format!("{kind}-{index}"), text))
+        };
+        rows.extend(numbered("note", notes));
+        let places = review.text.into_iter().flat_map(|text| text.lines);
+        rows.extend(places.enumerate().map(|(index, line)| CardRow {
+            id: format!("place-{index}"),
+            heading: Some(words.with(
+                "home-merge-line",
+                &[("file", &line.file), ("line", &line.line.to_string())],
+            )),
+            details: vec![
+                words.with("home-merge-before", &[("text", &line.before)]),
+                words.with("home-merge-after", &[("text", &line.after)]),
+            ],
+            ..Default::default()
+        }));
+        rows.extend(review.lines.into_iter().map(|line| CardRow {
+            id: line.id.to_string(),
+            title: Some(line.window_label),
+            tick: Some(CardTick {
+                on: line.taken,
+                enabled: writable && !preview && line.available,
+            }),
+            more: line.field.is_none().then(|| CardMore {
+                label: words.get("home-merge-details"),
+                lines: None,
+            }),
+            ..Default::default()
+        }));
+        let yours = review.only_yours.into_iter().map(|entry| entry.label).collect();
+        rows.extend(numbered("yours", yours));
+        if review.formatting_only > 0 {
+            rows.push(card::note("formatting".into(), review.formatting_label));
         }
-        let places = review
-            .text
-            .into_iter()
-            .flat_map(|text| text.lines)
-            .map(|line| HomeMergePlace {
-                location: words.with(
-                    "home-merge-line",
-                    &[("file", &line.file), ("line", &line.line.to_string())],
-                ),
-                before: words.with("home-merge-before", &[("text", &line.before)]),
-                after: words.with("home-merge-after", &[("text", &line.after)]),
-            })
-            .collect();
-        let view = HomeMergeView {
-            details_label: words.get("home-merge-details"),
+        let mut buttons = Vec::new();
+        if selection.can_choose_text {
+            buttons.push(CardButton {
+                extensions: ["md", "markdown", "rmd", "qmd", "tex", "ltx", "typ"]
+                    .map(String::from)
+                    .into(),
+                ..card::button(CardRole::More, words.get("bib-merge-change-text"), true)
+            });
+        }
+        if preview {
+            buttons.push(card::button(CardRole::Back, words.get("home-merge-back"), true));
+        }
+        buttons.push(card::button(CardRole::Cancel, words.get("home-cancel"), true));
+        let apply = if preview && count == 0 {
+            words.counted("home-merge-text-only", &[("citations", citations)])
+        } else if preview {
+            words.counted("home-merge-apply-text", &[("count", count), ("citations", citations)])
+        } else {
+            words.counted("home-merge-apply", &[("count", count)])
+        };
+        buttons.push(card::button(CardRole::Main, apply, can_apply));
+        let ticked = selection.ticked.take().filter(|_| message.is_none());
+        let card = HomeCard {
             revision: selection.revision,
             heading: words.with(
                 "home-merge-heading",
@@ -444,43 +494,13 @@ impl Work {
                     ("ours", &change.changes.file),
                 ],
             ),
+            focus: ticked.map(|id| id.to_string()).or_else(|| card::first_tick(&rows)),
             message,
-            lines: review
-                .lines
-                .into_iter()
-                .map(|line| HomeMergeLine {
-                    id: line.id,
-                    kind: line.kind,
-                    label: line.window_label,
-                    details: line.field.is_none().then(Vec::new),
-                    taken: line.taken,
-                    enabled: writable && !preview && line.available,
-                })
-                .collect(),
-            clashes,
-            only_yours: review.only_yours.into_iter().map(|entry| entry.label).collect(),
-            formatting: (review.formatting_only > 0).then_some(review.formatting_label),
-            notes,
-            choose_text: selection.can_choose_text.then(|| words.get("bib-merge-change-text")),
-            text_extensions: ["md", "markdown", "rmd", "qmd", "tex", "ltx", "typ"]
-                .map(String::from)
-                .into(),
-            back: preview.then(|| words.get("home-merge-back")),
-            places,
-            apply: if preview && count == 0 {
-                words.counted("home-merge-text-only", &[("citations", citations)])
-            } else if preview {
-                words.counted("home-merge-apply-text", &[("count", count), ("citations", citations)])
-            } else {
-                words.counted("home-merge-apply", &[("count", count)])
-            },
-            can_apply,
-            cancel: words.get("home-cancel"),
+            rows,
+            buttons,
         };
-        selection.view = Some(Box::new(view.clone()));
-        // A newly displayed review replaces the earlier one, including an import.
-        self.intake.recover_lock().take();
-        *self.merge.recover_lock() = Some(selection);
-        Ok(HomeResult::Merge { review: Box::new(view) })
+        selection.card = Some(card.clone());
+        *self.card.recover_lock() = Some(Held::Merge(Box::new(selection)));
+        Ok(HomeResult::Card { card: Box::new(card) })
     }
 }

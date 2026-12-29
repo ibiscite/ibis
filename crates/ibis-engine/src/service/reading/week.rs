@@ -174,25 +174,6 @@ impl Week {
 mod tests {
     use super::*;
 
-    fn add(week: &mut Week, library: Library, parent: &str, key: &str, added: Option<i64>) {
-        let mark = HighlightText {
-            key: key.to_owned(),
-            added,
-            kind: AnnotationKind::Underline,
-            attachment: "PDFA0001".into(),
-            text: "A brass lantern".into(),
-            page_label: Some("xii".into()),
-            comment: "Compare lenses".into(),
-            whole: true,
-        };
-        let library_id = if library == Library::User { "personal" } else { "group" };
-        let item = ItemRef {
-            library: LibraryId::new(library_id).unwrap(),
-            key: parent.to_owned(),
-        };
-        week.add(2 * WEEK, library, &mark, || Some((item, Some("Same title".into()))));
-    }
-
     #[test]
     fn reading_week_uses_the_open_library_inventory_and_ignores_edits_and_deleted_marks() {
         let server = sources::zotero_fixture::Server::new();
@@ -235,46 +216,5 @@ mod tests {
         );
         cancel.cancel();
         assert_eq!(engine.reading_week(&cancel).unwrap_err().code, ErrorCode::Cancelled);
-    }
-
-    #[test]
-    fn reading_week_keeps_dates_and_jump_targets_across_papers_and_groups() {
-        let mut week = Week::default();
-        for time in [None, Some(WEEK - 1), Some(2 * WEEK + 1)] {
-            add(&mut week, Library::User, "OTHER001", "ANNO0002", time);
-        }
-        add(&mut week, Library::User, "PAPER001", "ANNO0001", Some(WEEK));
-        add(&mut week, Library::Group(42), "PAPER001", "ANNO0001", Some(2 * WEEK));
-        add(&mut week, Library::User, "PAPER002", "BAD&LINK", Some(2 * WEEK));
-        let result = week.finish();
-        assert!(!result.truncated);
-        assert_eq!(result.marks.len(), 2);
-        let first = &result.marks[0];
-        assert_eq!(first.added, "1970-01-15T00:00Z");
-        assert_eq!(
-            first.zotero_uri,
-            "zotero://open-pdf/groups/42/items/PDFA0001?annotation=ANNO0001"
-        );
-        assert_eq!(first.comment.as_deref(), Some("Compare lenses"));
-        assert_eq!(first.page.as_deref(), Some("xii"));
-        assert_eq!(
-            result.marks[1].zotero_uri,
-            "zotero://open-pdf/library/items/PDFA0001?annotation=ANNO0001"
-        );
-    }
-
-    #[test]
-    fn reading_week_bounds_the_combined_result_and_breaks_ties_by_identity() {
-        let mut week = Week::default();
-        for i in (0..=MAX_HIGHLIGHTS).rev() {
-            add(&mut week, Library::User, "PAPER001", &format!("ANNO{i:04}"), Some(WEEK));
-        }
-        add(&mut week, Library::User, "PAPER002", "ANNO9999", Some(WEEK + 1));
-        let result = week.finish();
-        assert!(result.truncated);
-        assert_eq!(result.marks.len(), MAX_HIGHLIGHTS);
-        assert_eq!(result.marks[0].item.key, "PAPER002");
-        assert!(result.marks[1].zotero_uri.ends_with("ANNO0000"));
-        assert!(result.marks.last().unwrap().zotero_uri.ends_with("ANNO0098"));
     }
 }

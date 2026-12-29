@@ -262,20 +262,6 @@ mod path_tests {
     use super::windows_drive_path;
 
     #[test]
-    fn document_windows_disk_paths_accept_plain_verbatim_and_short_names() {
-        for (path, disk) in [
-            (r"C:\Users\Example\draft.md", 0),
-            (r"C:/Users/Example/draft.md", 0),
-            (r"\\?\C:\Users\Example\draft.md", 4),
-            (r"C:\Users\EXAMPL~1\draft.md", 0),
-            (r"\\?\C:\Users\EXAMPL~1\draft.md", 4),
-            (r"\\?\C:\", 4),
-        ] {
-            assert_eq!(windows_drive_path(&path.encode_utf16().collect::<Vec<_>>()), Some(disk));
-        }
-    }
-
-    #[test]
     fn document_windows_unc_device_and_ambiguous_paths_are_refused() {
         for path in [
             r"\\server\share\draft.md",

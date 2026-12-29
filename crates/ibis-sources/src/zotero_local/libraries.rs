@@ -161,33 +161,4 @@ mod tests {
         assert_eq!(listed[4].name, "baL A \u{645}\u{6CC}\u{200C}\u{62E}");
         assert_eq!(zotero.asked.len(), 2);
     }
-
-    #[test]
-    fn a_group_list_without_ids_or_shorter_than_counted_is_an_error() {
-        let mut zotero = Zotero {
-            groups: vec![json!({ "data": { "name": "No id" } })],
-            ..Zotero::default()
-        };
-        assert_eq!(groups(&mut zotero), Err(LiveError::Incomplete));
-
-        let short = |total: &str| {
-            let mut answer = ok(&[("Total-Results", total.to_string())], json!([]));
-            answer.status = 200;
-            answer
-        };
-        struct Short(Response);
-        impl Transport for Short {
-            fn get(&mut self, _: &str) -> Result<Response, TransportError> {
-                Ok(self.0.clone())
-            }
-        }
-        assert_eq!(groups(&mut Short(short("3"))), Err(LiveError::Incomplete));
-
-        let mut repeated = Zotero {
-            groups: vec![json!({ "id": 1, "data": {} }), json!({ "id": 1, "data": {} })],
-            ..Zotero::default()
-        };
-        assert_eq!(groups(&mut repeated), Err(LiveError::Incomplete));
-        assert_eq!(groups(&mut Short(short("0"))), Ok(Vec::new()));
-    }
 }

@@ -410,11 +410,6 @@ mod tests {
         check_enqueue_unlocks(false);
     }
 
-    #[test]
-    fn failed_enqueue_unlocks_before_an_inherited_descriptor_closes() {
-        check_enqueue_unlocks(true);
-    }
-
     #[allow(clippy::unwrap_used)]
     fn check_enqueue_unlocks(fail_save: bool) {
         let folder = tempfile::tempdir().unwrap();

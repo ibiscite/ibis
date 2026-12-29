@@ -291,6 +291,14 @@ pub enum HomeWork {
     LibraryChange {
         change: HomeLibraryChange,
     },
+    /// Answer the card on screen.
+    Card {
+        /// The card the person saw.
+        revision: u64,
+        act: CardAct,
+        /// What was typed on it and not sent yet.
+        typed: Vec<CardTyped>,
+    },
     /// Undo a report's manuscript change, then check the document again offline.
     UndoRename {
         change: super::Fingerprint,
@@ -495,11 +503,8 @@ pub enum HomeResult {
     Read {
         item: ItemRef,
     },
-    Merge {
-        review: Box<HomeMergeView>,
-    },
-    Intake {
-        review: IntakeReview,
+    Card {
+        card: Box<HomeCard>,
     },
     RecordProblems {
         form: Box<RecordForm>,
@@ -848,59 +853,109 @@ pub struct RecordWords {
     pub heading: String,
 }
 
-/// A revision names this exact selection and preview on this connection.
-/// A new answer replaces it, even when just one tick changed.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeMergeView {
-    pub details_label: String,
+/// A result that asks for a choice. The engine says what is on it and an app
+/// draws it once for every kind. The connection holds one card: a new one, or
+/// a new answer to a tick, ends the one before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCard {
     pub revision: u64,
     pub heading: String,
+    /// Read it out when the card arrives.
     pub message: Option<String>,
-    pub lines: Vec<HomeMergeLine>,
-    pub clashes: Vec<HomeMergeClash>,
-    pub only_yours: Vec<String>,
-    pub formatting: Option<String>,
-    pub notes: Vec<String>,
-    pub choose_text: Option<String>,
-    pub text_extensions: Vec<String>,
-    pub back: Option<String>,
-    pub places: Vec<HomeMergePlace>,
-    pub apply: String,
-    pub can_apply: bool,
-    pub cancel: String,
+    /// The row whose tick or field gets the keyboard now.
+    pub focus: Option<String>,
+    pub rows: Vec<CardRow>,
+    pub buttons: Vec<CardButton>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeMergeLine {
-    /// None for a field. An empty list is a closed disclosure.
-    pub details: Option<Vec<String>>,
-    pub id: usize,
-    pub kind: HomeMergeKind,
-    pub label: String,
-    pub taken: bool,
+/// Draw what is there from top to bottom.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardRow {
+    /// Stays with the row while the card is ticked and opened, so an app can
+    /// keep its controls and its place.
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<CardTick>,
+    /// The name of the tick, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<CardInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<CardMore>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<HomeAction>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardTick {
+    pub on: bool,
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// One line to type. Its text goes along with the next answer, as [`CardTyped`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardInput {
+    pub label: String,
+    pub value: String,
+}
+
+/// A part that opens with [`CardAct::Open`] and closes the same way.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardMore {
+    pub label: String,
+    /// None while it is closed.
+    pub lines: Option<Vec<String>>,
+}
+
+/// At most one of each on a card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum HomeMergeKind {
-    New,
-    Added,
-    Different,
+pub enum CardRole {
+    /// Return presses it.
+    Main,
+    Back,
+    /// Another way on, beside the main one.
+    More,
+    /// Escape presses it. It only closes the card, or stops what runs.
+    Cancel,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeMergeClash {
-    pub heading: String,
-    pub ours: String,
-    pub theirs: String,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardButton {
+    pub role: CardRole,
+    pub label: String,
+    pub enabled: bool,
+    /// Ask for one file with one of these extensions and send it along.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeMergePlace {
-    pub location: String,
-    pub before: String,
-    pub after: String,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum CardAct {
+    /// Turn a row's tick over.
+    Tick {
+        row: String,
+    },
+    Open {
+        row: String,
+    },
+    Press {
+        button: CardRole,
+        file: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CardTyped {
+    pub row: String,
+    pub text: String,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -931,86 +986,10 @@ pub enum HomeLibraryChange {
     ReadMerge {
         path: String,
     },
-    MergeDetails {
-        revision: u64,
-        id: usize,
-    },
-    ToggleMerge {
-        revision: u64,
-        id: usize,
-    },
-    /// Choose their text. None returns to the bibliography alone.
-    PreviewMergeText {
-        revision: u64,
-        path: Option<String>,
-    },
-    ApplyMerge {
-        revision: u64,
-    },
     ReadIntake {
         paths: Vec<String>,
         text: String,
     },
-    /// Read the same inputs again, now asking online services about what only
-    /// a PDF or a search could name. The picks stay as they are.
-    LookUpIntake {
-        /// Local drafts in review order. Never used for lookup.
-        titles: Vec<String>,
-        revision: u64,
-        picks: Vec<usize>,
-    },
-    ReviewTitles {
-        revision: u64,
-        picks: Vec<usize>,
-        titles: Vec<String>,
-    },
-    SaveIntake {
-        revision: u64,
-        /// The ticked rows, by their place.
-        picks: Vec<usize>,
-    },
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct IntakeReview {
-    pub limit: usize,
-    pub limit_message: String,
-    /// Replace %n with the sum of the ticked weights.
-    pub save_count: String,
-    pub incoming: String,
-    pub revision: u64,
-    pub rows: Vec<IntakeRow>,
-    pub message: Option<String>,
-    /// Names the button that looks more up online. Nothing found in a PDF and
-    /// no pasted prose is sent before the person presses it.
-    pub look_up: Option<String>,
-    pub save: String,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum IntakeState {
-    /// Can be saved, and starts ticked.
-    Selected,
-    /// Can be saved, and starts unticked.
-    Available,
-    /// Cannot be saved: it is there already, or Ibis could not read it.
-    Blocked,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct IntakeRow {
-    pub draft: String,
-    /// Only the first row of a group carries its heading.
-    pub heading: String,
-    pub weight: usize,
-    pub comparison: Vec<RecordProperty>,
-    pub existing: Option<ItemRef>,
-    pub title_prompt: Option<String>,
-    pub title: String,
-    pub state: IntakeState,
-    pub reason: String,
-    pub details: Vec<RecordProperty>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1257,6 +1236,10 @@ pub enum HomeTarget {
     },
     OpenLink {
         url: String,
+    },
+    /// Start `HomeWork::OpenReference`.
+    OpenReference {
+        item: ItemRef,
     },
     /// Ask for a new file, then send `HomeWork::SaveRevision`.
     SaveRevision {

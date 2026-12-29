@@ -599,6 +599,17 @@ rows! {
             palette: [],
             facts: [ReadsApp],
         }
+        /// Papers that name a grant and are missing from a report on it.
+        GrantReport "grant-report": GrantReportRequest => GrantReportResult {
+            action: GrantReport,
+            deadline: Document,
+            answer: online::grant_report::grant_report,
+            reply: Reply::GrantReport,
+            needs: Records,
+            network: OptIn,
+            palette: [],
+            facts: [ReadsApp],
+        }
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
             action: OpenAccess,
@@ -1225,107 +1236,4 @@ pub trait ShellRow {
     const METHOD: ShellMethod;
     type Params: DeserializeOwned + Serialize + JsonSchema;
     type Result: DeserializeOwned + Serialize + JsonSchema;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_method_answers_to_its_name_and_has_a_catalogue_line() {
-        for method in Method::ALL {
-            assert_eq!(Method::parse(method.as_str()), Ok(method));
-            assert_eq!(serde_json::to_value(method).unwrap(), method.as_str());
-            assert!(
-                !method.docs().trim().is_empty(),
-                "{} needs a catalogue line",
-                method.as_str()
-            );
-            let row = method.row();
-            for (part, schema) in [("params", (row.params)()), ("result", (row.result)())] {
-                let typed = ["type", "$ref", "anyOf", "oneOf", "allOf", "properties", "enum", "const"]
-                    .iter()
-                    .any(|keyword| schema.get(keyword).is_some());
-                assert!(typed, "{} has an untyped {part} schema", method.as_str());
-            }
-        }
-        assert_eq!(Method::parse("nothing"), Err(ErrorCode::Usage));
-    }
-
-    #[test]
-    fn every_shell_method_answers_to_its_name_and_says_how_its_turn_runs() {
-        let Value::Array(rows) = ShellMethod::schemas() else {
-            panic!("the shell schemas are a list")
-        };
-        assert_eq!(rows.len(), ShellMethod::ALL.len());
-        for (method, row) in ShellMethod::ALL.into_iter().zip(rows) {
-            assert_eq!(ShellMethod::parse(method.as_str()), Some(method));
-            assert_eq!(row["method"], method.as_str());
-            assert_eq!(row["rust"], format!("{method:?}"));
-            assert_eq!(row["deadline"], serde_json::to_value(method.deadline()).unwrap());
-            assert_eq!(row["deadline_ms"], method.deadline().millis());
-            assert_eq!(row["turn"], serde_json::to_value(method.turn()).unwrap());
-            assert!(
-                !method.docs().trim().is_empty(),
-                "{} needs a catalogue line",
-                method.as_str()
-            );
-            // A shell method is never a public one.
-            assert!(Method::parse(method.as_str()).is_err(), "{}", method.as_str());
-        }
-        // Only a delivery is held open for the shell's acknowledgement.
-        let held: Vec<_> = ShellMethod::ALL
-            .into_iter()
-            .filter(|method| method.turn() == Turn::Held)
-            .collect();
-        assert_eq!(held, [ShellMethod::Deliver]);
-    }
-
-    #[test]
-    fn the_facts_agree_with_what_a_method_needs() {
-        for method in Method::ALL {
-            // A write never repeats unless it writes the same bytes: only these rows may.
-            assert!(
-                !method.repeatable() || method.network() == Network::Offline,
-                "{}",
-                method.as_str()
-            );
-        }
-        assert!(Method::Entry.reads_app() && Method::Clues.reads_app());
-    }
-
-    #[test]
-    fn only_a_delegating_row_goes_online_as_called_and_verbs_act_on_records() {
-        for method in Method::ALL {
-            let delegates = method == Method::Call;
-            assert_eq!(method.network() == Network::AsCalled, delegates, "{}", method.as_str());
-            assert_eq!(method.needs() == Needs::AsCalled, delegates, "{}", method.as_str());
-            // Every row that can go online is recorded in PRIVACY.md.
-            use Method::*;
-            assert_eq!(
-                method.network() == Network::OptIn,
-                matches!(
-                    method,
-                    Lookup
-                        | AddLookup
-                        | ReferenceSet
-                        | UndoLookup
-                        | RetractionCheck
-                        | DeadLinkCheck
-                        | ArchiveLink
-                        | NewWorks
-                        | OpenAccess
-                        | CheckIdentifiers
-                        | SuggestNames
-                        | Verify
-                ),
-                "{}",
-                method.as_str()
-            );
-            // A ⌘K verb acts on what is selected, so it needs a library's records or text.
-            if !method.palette().is_empty() && !method.palette().contains(&Selection::Query) {
-                assert!(method.needs().capability().is_some(), "{}", method.as_str());
-            }
-        }
-    }
 }

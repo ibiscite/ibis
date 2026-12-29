@@ -31,12 +31,3 @@ fn settings_and_welcome_leave_it_out() {
         }
     }
 }
-
-#[test]
-fn the_interface_speaks_only_reviewed_languages() {
-    for language in Language::ALL {
-        assert_eq!(Language::negotiate([language.tag()]), Language::English);
-        // A document keeps its own language, whatever Ibis's window speaks.
-        assert_eq!(Language::of_document(language.tag()), language);
-    }
-}

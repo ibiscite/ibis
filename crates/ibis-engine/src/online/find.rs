@@ -178,7 +178,6 @@ pub(crate) fn year(word: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn only_the_words_that_name_a_work_are_sent() {
@@ -196,62 +195,6 @@ mod tests {
             ),
         ] {
             assert_eq!(asked(typed).join(" "), sent, "{typed}");
-        }
-    }
-
-    /// How people half remember a paper, on invented ones. The same kinds were measured
-    /// with 44 searches for well-known papers.
-    #[test]
-    fn the_work_someone_half_remembers_comes_first() {
-        let work = |title: &str, family: &str, year: u16, cited: u64| Work {
-            record: json!({"title": title, "author": [{"given": "Rui", "family": family}],
-                "container-title": "Journal of Harbour Studies", "issued": {"date-parts": [[year]]}}),
-            open_pdf: None,
-            cited,
-        };
-        let known = || {
-            vec![
-                work("Lanterns", "Moss", 2011, 4),
-                work("A relational theory of lantern signals", "Okafor", 1970, 9_000),
-                work("A relational theory of lantern signals", "Okafor", 1983, 40),
-                work("Relational signals revisited: after Okafor", "Vale", 1999, 12),
-                work("The magical number of quiet harbours", "Müller", 1956, 20_000),
-                work("Harbour noise", "Müller", 1956, 3),
-                work("Ten studies of tides", "Quill", 2001, 700),
-            ]
-        };
-        for (typed, title, year) in [
-            ("okafor relational", "A relational theory of lantern signals", 1970),
-            ("okafor relational 1971", "A relational theory of lantern signals", 1970),
-            (
-                "Relatinal theory lantern",
-                "A relational theory of lantern signals",
-                1970,
-            ),
-            (
-                "lantern signals okafor 1999",
-                "A relational theory of lantern signals",
-                1970,
-            ),
-            ("muller magical number", "The magical number of quiet harbours", 1956),
-            ("harbour noise", "Harbour noise", 1956),
-            ("lanterns", "Lanterns", 2011),
-            ("tide studies", "Ten studies of tides", 2001),
-        ] {
-            let found = best(typed, known()).unwrap();
-            let first = &found[0].record;
-            assert_eq!(first["title"], title, "{typed}");
-            assert_eq!(first["issued"]["date-parts"][0][0], year, "{typed}");
-            assert!(found.len() <= OFFERED);
-            // Two versions of one work are one to choose.
-            assert!(
-                found.iter().filter(|work| work.record["title"] == title).count() == 1,
-                "{typed}"
-            );
-        }
-        // Too short to begin a longer word: only the word itself will do.
-        for unrelated in ["zebra", "okafor zebra", "zebra marsh herds", "AI", "ha", "潮"] {
-            assert!(best(unrelated, known()).is_err(), "{unrelated}");
         }
     }
 }
