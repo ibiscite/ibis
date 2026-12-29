@@ -155,7 +155,7 @@ fn a_doi_match_does_not_verify_or_discard_a_proposed_wikidata_item() {
             &settings,
             Some("codex"),
             "Invented app",
-            AddReference::Library {
+            AddReference {
                 library: None,
                 identifier: None,
                 fields: fields.as_object().unwrap().clone(),

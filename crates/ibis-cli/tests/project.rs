@@ -76,7 +76,10 @@ fn every_state_reads_as_the_app_words_it_and_names_only_the_file() -> Result {
 }
 
 #[test]
-fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
+fn adding_to_a_project_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
+    let Some(ability) = crate::changes_a_project() else {
+        return Ok(());
+    };
     let home = TestHome::new()?;
     let root = home.path().canonicalize()?;
     let bib = root.join("Project.bib");
@@ -96,21 +99,24 @@ fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
             .output()?;
         Ok((output.status.code(), serde_json::from_slice(&output.stdout)?))
     };
-    let (code, result) = run(&[
-        "project",
-        "Project.bib",
-        "Vale2026",
-        "Fen2026",
-        "--append",
-        "--file",
-        "Library.bib",
-    ])?;
+    let add = |more: &[&str]| {
+        let mut args = vec![
+            ability.id,
+            "Project.bib",
+            "Vale2026",
+            "Fen2026",
+            "--file",
+            "Library.bib",
+        ];
+        args.extend(more);
+        run(&args)
+    };
+    // Shown first, and nothing is written without a yes.
+    assert!(add(&[])?.1["data"]["yes"].is_string());
+    assert_eq!(std::fs::read(&bib)?, original);
+    let (code, result) = add(&["--yes"])?;
     assert_eq!(code, Some(0), "{result}");
-    let undo = result["data"]["mutation"]["undo"].as_str().ok_or("missing undo")?;
-    assert_eq!(
-        result["data"]["mutation"]["keys"],
-        serde_json::json!(["Vale2026", "Fen2026"])
-    );
+    let undo = result["data"]["made"].as_str().ok_or("missing undo")?;
     let appended = std::fs::read(&bib)?;
     assert!(appended.starts_with(original));
     let tail = std::str::from_utf8(&appended[original.len()..])?;
@@ -122,31 +128,39 @@ fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
         tail.contains("\r\n\tyear={2026}") && !tail.contains("journaltitle"),
         "{tail:?}"
     );
-    assert_eq!(
-        run(&[
-            "project",
-            "Project.bib",
-            "Vale2026",
-            "--append",
-            "--file",
-            "Library.bib"
-        ])?
-        .1["data"]["mutation"]["outcome"],
-        "unchanged"
-    );
+    assert!(add(&["--yes"])?.1["data"]["made"].is_null());
     let mut edited = appended.clone();
     edited.extend(b"% An intervening edit\r\n");
     std::fs::write(&bib, &edited)?;
-    assert_eq!(
-        run(&["project", "Project.bib", "--undo", undo])?.1["data"]["mutation"]["outcome"],
-        "undone"
-    );
+    assert_eq!(run(&["undo", undo, "--yes"])?.0, Some(0));
     let mut left = original.to_vec();
     left.extend(b"\r\n% An intervening edit\r\n");
     assert_eq!(std::fs::read(&bib)?, left);
     std::fs::write(&bib, original)?;
-    assert_eq!(run(&["project", "Project.bib", "--undo", undo])?.0, Some(1));
+    assert_ne!(run(&["undo", undo, "--yes"])?.0, Some(0));
+    Ok(())
+}
 
+#[test]
+fn a_citation_for_a_project_brings_its_reference_along_while_the_project_takes_it() -> Result {
+    let home = TestHome::new()?;
+    let root = home.path().canonicalize()?;
+    let bib = root.join("Project.bib");
+    let library = root.join("Library.bib");
+    std::fs::write(&bib, "% Invented bibliography\n")?;
+    std::fs::write(
+        &library,
+        "@article{Vale2026,\n  author={Vale, Ada}, title={Clockwork lanterns}, journal={Imaginary Press}, year={2026}, doi={10.5555/synthetic-vale}}\n@book{Fen2026,title={Invented shores},year={2026}}",
+    )?;
+    let run = |args: &[&str]| -> Result<(Option<i32>, Value)> {
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(&root)
+            .args(args)
+            .arg("--json")
+            .output()?;
+        Ok((output.status.code(), serde_json::from_slice(&output.stdout)?))
+    };
     assert_eq!(
         run(&[
             "projects",

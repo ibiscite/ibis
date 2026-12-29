@@ -27,6 +27,7 @@ mod laws;
 mod needed;
 #[cfg(test)]
 mod tests;
+pub(crate) mod waiting;
 
 /// Another number means that another version of Ibis wrote the record. This one
 /// then changes nothing.
@@ -45,6 +46,9 @@ pub(crate) struct Change {
     /// The app that proposed it. Only a person agrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposed_by: Option<String>,
+    /// The question this is the yes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Fingerprint>,
     /// The print of what the person was shown.
     pub yes: Fingerprint,
     /// In their order: a later one can count on what an earlier one put.
@@ -255,6 +259,39 @@ impl Step {
             mark: &self.mark,
             moves: moves.collect(),
         }
+    }
+}
+
+impl Change {
+    pub fn by_person(steps: Vec<Step>) -> Result<Self, WriteError> {
+        Ok(Self {
+            proposed_by: None,
+            answers: None,
+            yes: Self::shown(&steps)?,
+            steps,
+        })
+    }
+
+    /// The print a person says yes to: every spot, before and after. The rest
+    /// of a document may change meanwhile, and the yes still stands.
+    fn shown(steps: &[Step]) -> Result<Fingerprint, WriteError> {
+        let side = |text: &Option<Text>| text.as_ref().map(|text| text.print.clone());
+        let edits = |step: &Step| -> Vec<_> {
+            let edits = step.edits.iter();
+            edits
+                .map(|edit| {
+                    (
+                        edit.spot.clone(),
+                        edit.at.clone(),
+                        side(&edit.before),
+                        side(&edit.after),
+                    )
+                })
+                .collect()
+        };
+        let all: Vec<_> = steps.iter().map(|step| (&step.document, edits(step))).collect();
+        let bytes = serde_json::to_vec(&all).map_err(|_| WriteProblem::Invalid)?;
+        Ok(Fingerprint::of_bytes(&bytes))
     }
 }
 
@@ -470,6 +507,10 @@ impl Logbook {
         Self {
             dir: settings.with_file_name("logbook"),
         }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// The turn to write a line. Held only that long.

@@ -134,7 +134,7 @@ impl Proposals {
     }
 
     /// Put right what a crash cut short, before a file is only read.
-    pub(super) fn settle(&self) {
+    pub(crate) fn settle(&self) {
         if !self.notes(super::change::OPEN).is_empty() || self.logbook().is_open() {
             drop(self.lock());
         }

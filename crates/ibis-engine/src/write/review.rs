@@ -2,6 +2,8 @@
 //! target a reference merely by passing an item ID or a citation key.
 
 use super::*;
+use crate::abilities::changes::{self as asked, Decision};
+use crate::logbook::waiting::Became;
 use ibis_core::contract::Language;
 use ibis_core::contract::system_actions::{
     AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiAdditionReceipt, AiAdditionState, AiReviewChoice,
@@ -143,7 +145,12 @@ impl Proposals {
     /// How many requests have their own review row outside the library records.
     pub(crate) fn to_confirm(&self) -> usize {
         let entries = self.list().unwrap_or_default();
+        let asked = self.logbook().waiting();
         entries.iter().filter(|entry| entry.awaits_confirmation()).count()
+            + asked
+                .iter()
+                .filter(|(_, asked)| asked.became == Became::Undecided)
+                .count()
     }
 }
 
@@ -289,7 +296,7 @@ fn review_page(
     let applied_count = applied.clone().count();
     let offset = (offset.min(applied_count.saturating_sub(1)) / PAGE) * PAGE;
     let mut ids = Vec::new();
-    let unreviewed = applied
+    let mut unreviewed: Vec<_> = applied
         .skip(offset)
         .take(PAGE)
         .filter_map(|proposal| {
@@ -316,7 +323,7 @@ fn review_page(
         })
         .collect();
     let selected = std::cell::LazyCell::new(|| saved.and_then(agent_access::edit_library));
-    let confirmations: Vec<_> = entries
+    let mut confirmations: Vec<_> = entries
         .iter()
         .rev()
         .filter(|proposal| proposal.awaits_confirmation())
@@ -397,6 +404,12 @@ fn review_page(
             })
         })
         .collect();
+    confirmations.extend(asked::confirmations(settings_path, language));
+    let changes = asked::to_review(settings_path);
+    let applied_count = applied_count + changes.len();
+    if offset == 0 {
+        unreviewed.splice(0..0, changes);
+    }
     let waiting = confirmations.len();
     let count = applied_count + waiting;
     let receipt = entries
@@ -461,6 +474,18 @@ impl Engine {
         use AiAdditionDecision::*;
         let store = Proposals::beside(settings);
         cancelled(cancel)?;
+        let change = match &decision {
+            Add { id } => Some((id, Decision::Yes)),
+            DontAdd { id } => Some((id, Decision::No)),
+            Keep { id } => Some((id, Decision::Keep)),
+            Remove { id } => Some((id, Decision::TakeBack)),
+            _ => None,
+        };
+        if let Some((id, decision)) = change
+            && let Some(decided) = self.decide_change(settings, id, decision, cancel)
+        {
+            return decided;
+        }
         if let DontAdd { id } = &decision {
             store.reject(id, cancel)?;
             return Ok(());

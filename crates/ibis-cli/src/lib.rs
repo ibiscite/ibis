@@ -362,7 +362,7 @@ pub fn command() -> Command {
         }
     }
     for ability in ibis_engine::abilities::ALL {
-        root = root.subcommand(Command::new(ability.id).about(ability.docs));
+        root = root.subcommand(commands::abilities::declare(ability));
     }
     root = root
         .subcommand(

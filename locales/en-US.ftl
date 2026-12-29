@@ -2721,7 +2721,6 @@ mcp-strict-help = Refuse losses, refusals or source problems.
 mcp-citation-hidden = This citation contains hidden characters and can’t be returned unchanged. Ask the user to fix the source or choose another output.
 mcp-add-instructions = Use add_reference to propose a new reference. Every addition needs the user's confirmation in Ibis.
 mcp-add-description = Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalog match waits for confirmation in Ibis. Existing references never change.
-mcp-append-description = Propose a reference for a saved project's .bib file, unless its owner turned additions off. Use the exact project name and a ref from search. The user confirms in Ibis.
 mcp-duplicate-id = Duplicate request id
 mcp-cite-description = Cite refs from search, in order, with optional locators. Use the returned text unchanged and tell the user about notices, losses and warnings.
 
@@ -2941,6 +2940,11 @@ cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
 cli-add-choose = several works fit these words. Add the one you mean by its identifier:
     { $works }
+cli-change-ask = Make this change? [y/N]
+cli-change-say-yes = Nothing has changed yet. Add --yes to make this change.
+cli-change-not-made = Nothing was changed.
+cli-change-made = Done. To take it back: ibis undo { $undo }
+cli-change-nothing = There is nothing to change.
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
 cli-grant-sends = Crossref gets the award number. The report stays on this computer.
@@ -4090,6 +4094,14 @@ ai-add-remove = Remove
 ai-add-keep-all = Keep All Verified
 ai-add-review-previous = Previous
 ai-add-review-next = Next
+ai-change-title = { $app } asks to change a document
+ai-change-message = { $title }. Nothing has changed yet.
+    { $change }
+ai-change-mcp-nothing = There is nothing to add. Tell the user that the project has it already.
+ai-change-mcp-unknown = Ibis can’t tell whether this change is in the document. Ask the user to look there.
+ai-change-no = Don’t Change
+home-change-made = Done: { $change }.
+ai-change-yes = Make This Change
 ai-add-confirm-title = { $app } wants to add a reference
 ai-add-confirm-message = This request hasn’t changed { $library }.
     Choosing Add creates a new entry for “{ $reference }”.
