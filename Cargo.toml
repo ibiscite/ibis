@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-gen", "crates/ibis-native", "crates/ibis-native-ffi"]
-default-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-gen", "crates/ibis-native"]
+members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-link", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-gen", "crates/ibis-native", "crates/ibis-native-ffi"]
+default-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-link", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-gen", "crates/ibis-native"]
 
 [workspace.package]
 version = "0.3.13"

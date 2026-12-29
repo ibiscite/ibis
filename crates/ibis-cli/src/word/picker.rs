@@ -1,15 +1,12 @@
-//! The Word pane as a picker shell: each pane holds one picker session on an
-//! `ibis __picker_daemon` of its own, the same way in as the desktop apps, so
-//! its Cite tab shows the picker's rows, preview, keys and actions.
+//! Each pane has one ordered picker session on the shared engine.
 
+use ibis_link::{Frame, Kind, Link, transport::Endpoint};
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use ibis_core::contract::picker::{PickerPickRequest, PickerPickResult};
-use ibis_engine::{ShellMethod, protocol::PipeClient};
+use ibis_engine::ShellMethod;
 use serde_json::{Value, json};
 
 /// Panes open at once; the one quiet longest makes way for a new one.
@@ -20,8 +17,7 @@ pub(super) const IDLE: Duration = Duration::from_secs(10 * 60);
 const LOOK: Duration = Duration::from_secs(30);
 
 struct Shell {
-    child: Arc<Mutex<Child>>,
-    pipe: PipeClient,
+    link: Link,
     changes: Option<mpsc::Receiver<Value>>,
     /// Held by the stream of a pane that is still open.
     followed: Weak<()>,
@@ -69,27 +65,25 @@ pub(super) fn stream(
 }
 
 impl Shell {
-    fn start(mut command: Command) -> std::io::Result<Self> {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            // The pane server may run without a console; its engines must not open one.
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let child = command
-            .arg("__picker_daemon")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let child = Arc::new(Mutex::new(child));
+    fn start(endpoint: Option<&Endpoint>) -> std::io::Result<Self> {
+        let link = match endpoint {
+            Some(endpoint) => endpoint.picker()?,
+            None => ibis_link::open(Kind::Pane)?,
+        };
         let (send, changes) = mpsc::sync_channel(64);
         let mut notify = Some(send);
-        let pipe = PipeClient::observing(child.clone(), move |mut frame| {
-            if frame.get("id").is_some() {
-                return Some(frame);
-            }
+        link.on_frame(move |event| {
+            let bytes = match event {
+                Frame::Closed => {
+                    notify = None;
+                    return;
+                }
+                Frame::Change(bytes) => bytes,
+                Frame::Reply(_) => return,
+            };
+            let Ok(mut frame) = serde_json::from_slice::<Value>(bytes) else {
+                return;
+            };
             // Only forward the pane's own view, never preferences.
             if frame["method"] == "ibis/changed" {
                 let change = &mut frame["params"];
@@ -99,11 +93,9 @@ impl Shell {
                     notify = None;
                 }
             }
-            None
         })?;
         let mut shell = Self {
-            pipe,
-            child,
+            link,
             changes: Some(changes),
             followed: Weak::new(),
             used: Instant::now(),
@@ -117,41 +109,22 @@ impl Shell {
 
     fn turn(&mut self, frame: Value) -> Option<Value> {
         self.used = Instant::now();
-        let method = frame.get("method").and_then(Value::as_str).and_then(ShellMethod::parse);
-        let until = self.used + method?.deadline().duration();
-        let id = frame["id"].clone();
-        let reply = self.pipe.turn(frame, true, until).ok()?;
-        if reply["id"] != id || reply["jsonrpc"] != "2.0" {
-            return None;
-        }
-        Some(reply)
-    }
-}
-
-impl Drop for Shell {
-    fn drop(&mut self) {
-        self.pipe.close();
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.wait();
-        }
+        let bytes = self.link.send(&serde_json::to_vec(&frame).ok()?).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 }
 
 /// The panes' picker sessions, by the id each pane made for itself.
 pub struct Shells {
-    command: Box<dyn Fn() -> Command + Send + Sync>,
+    endpoint: Option<Endpoint>,
     open: Mutex<HashMap<String, Arc<Mutex<Shell>>>>,
 }
 
 impl Shells {
-    pub(crate) fn new(program: PathBuf) -> Self {
-        Self::with_command(move || Command::new(&program))
-    }
-
-    pub fn with_command(command: impl Fn() -> Command + Send + Sync + 'static) -> Self {
+    pub fn new(endpoint: Option<Endpoint>) -> Self {
         Self {
-            command: Box::new(command),
-            open: Mutex::new(HashMap::new()),
+            endpoint,
+            open: Mutex::default(),
         }
     }
 
@@ -212,7 +185,7 @@ impl Shells {
                 .map(|(id, _)| id.clone())?;
             open.remove(&quietest);
         }
-        let shell = Arc::new(Mutex::new(Shell::start((self.command)()).ok()?));
+        let shell = Arc::new(Mutex::new(Shell::start(self.endpoint.as_ref()).ok()?));
         open.insert(session.to_owned(), Arc::clone(&shell));
         Some(shell)
     }
@@ -252,6 +225,7 @@ fn allowed(frame: &Value) -> bool {
             p["what"]["touch"].as_str(),
             Some(
                 "document-style"
+                    | "pause-notice"
                     | "passage"
                     | "button"
                     | "mark"
@@ -267,7 +241,7 @@ fn allowed(frame: &Value) -> bool {
         ),
         Some(ShellMethod::Done) => {
             p["outcome"]["word"].is_null()
-                && (p["outcome"]["outcome"] == "done"
+                && (matches!(p["outcome"]["outcome"].as_str(), Some("done" | "failed"))
                     || p["outcome"]["outcome"] == "delivered"
                         && serde_json::from_value::<ibis_core::contract::picker::DeliveryEffect>(
                             p["outcome"]["effect"].clone(),
@@ -290,7 +264,6 @@ fn allowed(frame: &Value) -> bool {
 /// The citation a Google document asks for. The person picks it in Ibis's own
 /// window, so the document's script never sees a search or its results.
 pub(super) struct Picks {
-    command: Box<dyn Fn() -> Command + Send + Sync>,
     open: Mutex<Option<(String, Shell)>>,
 }
 
@@ -298,11 +271,8 @@ pub(super) struct Picks {
 const ABANDONED: Duration = Duration::from_secs(10);
 
 impl Picks {
-    pub(super) fn new(program: PathBuf) -> Self {
-        Self {
-            command: Box::new(move || Command::new(&program)),
-            open: Mutex::default(),
-        }
+    pub(super) fn new() -> Self {
+        Self { open: Mutex::default() }
     }
 
     /// One turn of the request `session` names. None says that Ibis is gone.
@@ -315,7 +285,7 @@ impl Picks {
             }
             // The one before ends first, or it would be in the way.
             *open = None;
-            *open = Some((session.to_owned(), Shell::start((self.command)()).ok()?));
+            *open = Some((session.to_owned(), Shell::start(None).ok()?));
         } else if !own {
             return Some(PickerPickResult::Ended {});
         }
@@ -348,6 +318,17 @@ fn valid(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_receipts_and_refusals_cannot_supply_native_task_results() {
+        let touch = |kind| allowed(&json!({"method":"picker/press","params":{"what":{"touch":kind}}}));
+        assert!(touch("pause-notice"));
+        assert!(!touch("manager"));
+        let answer = |outcome| allowed(&json!({"method":"picker/done","params":{"outcome":outcome}}));
+        assert!(answer(json!({"outcome":"failed"})));
+        assert!(!answer(json!({"outcome":"chosen","path":"private"})));
+        assert!(!answer(json!({"outcome":"failed","word":{}})));
+    }
 
     #[test]
     fn revocation_after_enqueue_blocks_dispatch_only_for_the_revoked_grant() {

@@ -2306,8 +2306,8 @@ mod tests {
         let written = std::fs::read_to_string(directory.path().join("settings.json")).unwrap();
         assert_eq!(owner.read().settings.portable.keys.len(), 2, "{written}");
         // A command that never had a key has none to take away.
-        let practice = SettingsRowId::KeyPractice;
-        assert_eq!(keys(&set(practice, Some("Delete")), practice), (Vec::new(), false));
+        let share = SettingsRowId::KeyShareReferences;
+        assert_eq!(keys(&set(share, Some("Delete")), share), (Vec::new(), false));
 
         // Only a row with a key takes one.
         assert!(

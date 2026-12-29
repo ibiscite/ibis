@@ -60,10 +60,12 @@ internal sealed record PickerOperations(
     Func<PickerHandOver, PickerGuard, Task<PickerOutcomeDelivered>> Deliver,
     Func<PickerTaskCopy, PickerGuard, Task<bool>> Copy,
     Func<PickerTaskDrag, bool> Drag,
-    Func<PickerCapture, PickerGuard?, Task<string?>> Capture,
+    Func<PickerCapture, PickerGuard?, Task<PickerOutcome>> Capture,
     Func<PickerTaskOpen, Task<bool>> Open,
     Func<string, bool> Reveal,
     Func<PickerTaskRead, bool> Read,
+    Func<PickerTaskQuickLook, Task<bool>> QuickLook,
+    Func<PickedWork[], bool> Share,
     Func<PickerTaskChooseFile, Task<string?>> ChooseFile,
     Func<PickerTaskSaveFile, Task<string?>> SaveFile,
     Func<string?, bool> Settings,
@@ -72,8 +74,11 @@ internal sealed record PickerOperations(
     Func<PickedWork[], bool> Chosen,
     Func<Task<bool>> ChooseLibrary,
     Func<Task<bool>> CheckDocument,
+    Func<PickerTaskWord, Task<bool>> Word,
     Func<PickerTaskPracticeComplete, bool> PracticeComplete,
-    Action Reload, Action ResetPosition, Action Help, Action Close)
+    Func<Task<bool>> EnableLogin, Func<string, Task<bool>> RestartUpdate,
+    Func<ulong, PickerGuard, Task<bool>> CopyCrashReport, Func<bool> LocateLibrary, Func<bool> UseOwnLibrary,
+    Func<Task<bool>> Reload, Action ResetPosition, Func<Task<bool>> Help, Action Close)
 {
     internal async Task<PickerOutcome> Perform(PickerTaskNews news)
     {
@@ -87,8 +92,13 @@ internal sealed record PickerOperations(
             case PickerTaskCopy copy:
                 return Finished(guard is { } start && await Copy(copy, start));
             case PickerTaskCapture capture:
-                var text = await Capture(capture.Source, guard);
-                return text is { Length: > 0 } ? new PickerOutcomeText(text) : new PickerOutcomeFailed();
+                if (capture.Source is PickerCapture.Clipboard or PickerCapture.ClipboardMatch or PickerCapture.Screenshot
+                    && guard is null) return new PickerOutcomeFailed();
+                return await Capture(capture.Source, guard);
+            case PickerTaskQuickLook preview: return Finished(await QuickLook(preview));
+            case PickerTaskShare share: return Finished(Share(share.Works));
+            case PickerTaskCopyFile or PickerTaskShareFile or PickerTaskRestart:
+                return new PickerOutcomeFailed();
             case PickerTaskOpen open: return Finished(await Open(open));
             case PickerTaskReveal reveal: return Finished(Reveal(reveal.Uri));
             case PickerTaskRead read: return Finished(Read(read));
@@ -98,11 +108,18 @@ internal sealed record PickerOperations(
             case PickerTaskPermission permission: return Finished(await Permission(permission.Permission));
             case PickerTaskHome home: return Finished(Home(home.Page));
             case PickerTaskChooseLibrary: return Finished(await ChooseLibrary());
+            case PickerTaskWord word: return Finished(await Word(word));
             case PickerTaskCheckDocument: return Finished(await CheckDocument());
             case PickerTaskPracticeComplete practice: return Finished(PracticeComplete(practice));
-            case PickerTaskReload: Reload(); break;
+            case PickerTaskReload: return Finished(await Reload());
             case PickerTaskResetPosition: ResetPosition(); break;
-            case PickerTaskHelp: Help(); break;
+            case PickerTaskHelp: return Finished(await Help());
+            case PickerTaskUseOwnLibrary: return Finished(UseOwnLibrary());
+            case PickerTaskLocateLibrary: return Finished(LocateLibrary());
+            case PickerTaskEnableLogin: return Finished(await EnableLogin());
+            case PickerTaskRestartUpdate update: return Finished(await RestartUpdate(update.Version));
+            case PickerTaskCopyCrashReport report:
+                return Finished(guard is { } count && await CopyCrashReport(report.Written, count));
             case PickerTaskClose: Close(); break;
             case PickerTaskChosen chosen: return Finished(Chosen(chosen.Works));
             case PickerTaskDrag drag: return Finished(Drag(drag));

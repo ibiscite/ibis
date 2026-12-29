@@ -3,6 +3,21 @@
 set -euo pipefail
 system=$1
 shift
+if [[ $system == notices ]]; then
+  archive="$RUNNER_TEMP/cargo-about.tar.gz"
+  curl -fsSL --retry 3 -o "$archive" https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+  echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  $archive" | sha256sum --check
+  tar -xzf "$archive" -C "$RUNNER_TEMP"
+  export CARGO_ABOUT
+  CARGO_ABOUT=$(find "$RUNNER_TEMP" -type f -name cargo-about -print -quit)
+  cargo fetch --locked
+  python3 scripts/third-party-notices.py notices
+  if [[ ${1:-} == --with-tool ]]; then
+    mkdir -p notices/tools
+    cp "$CARGO_ABOUT" notices/tools/
+  fi
+  exit 0
+fi
 [[ $# -le 2 ]] || { echo 'Usage: scripts/dev.sh package [NOTICES [OUT]]' >&2; exit 2; }
 python=${PYTHON:-python3}
 # Only the Windows signing command needs the Azure credentials.

@@ -1,4 +1,5 @@
 //! The runtime directory and both ends of a same-user Unix connection.
+use super::same_user as check_uid;
 use ibis_os::atomic_file::open_private;
 use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::socket::{self, AddressFamily, SockFlag, SockType, UnixAddr};
@@ -19,7 +20,7 @@ pub(super) struct Address(PathBuf);
 impl Address {
     pub fn new(namespace: &str, runtime_root: Option<&Path>) -> io::Result<Self> {
         let path = |root: &Path, dir: &str| root.join(dir).join(format!("{namespace}.sock"));
-        let socket = if cfg!(target_os = "linux") {
+        let socket = if cfg!(target_os = "linux") && !namespace.starts_with("private-") {
             let root = runtime_root
                 .filter(|root| root.is_absolute())
                 .ok_or(io::ErrorKind::NotFound)?;
@@ -124,7 +125,7 @@ impl Address {
     }
 }
 
-pub(super) struct Listener {
+pub struct Listener {
     socket: UnixListener,
     path: PathBuf,
 }
@@ -169,14 +170,7 @@ fn peer(socket: &UnixStream) -> io::Result<Uid> {
     Ok(nix::unistd::getpeereid(socket)?.0)
 }
 
-fn check_uid(expected: Uid, actual: Uid) -> io::Result<()> {
-    if expected != actual {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    Ok(())
-}
-
-pub(super) struct Stream(UnixStream);
+pub struct Stream(UnixStream);
 
 impl Stream {
     pub fn try_clone(&self) -> io::Result<Self> {
@@ -185,11 +179,8 @@ impl Stream {
     pub fn stop_reading(&self) {
         let _ = self.0.shutdown(Shutdown::Read);
     }
-    pub fn settle_on_interrupt(&self) -> io::Result<ibis_sources::adapter::ClientOperation> {
-        let socket = self.0.try_clone()?;
-        Ok(ibis_sources::adapter::ClientOperation::start(move || {
-            let _ = socket.shutdown(Shutdown::Write);
-        }))
+    pub fn stop_writing(&self) {
+        let _ = self.0.shutdown(Shutdown::Write);
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
         self.set_read_timeout(read)?;
@@ -224,7 +215,9 @@ impl io::Read for Stream {
 
 impl io::Write for Stream {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.write(bytes)
+        // A Swift host need not ignore SIGPIPE as a Rust executable does.
+        let flags = socket::MsgFlags::from_bits_retain(nix::libc::MSG_NOSIGNAL);
+        socket::send(self.0.as_raw_fd(), bytes, flags).map_err(io::Error::from)
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
@@ -234,14 +227,20 @@ impl io::Write for Stream {
 pub(super) struct Process(Child);
 
 impl Process {
-    pub(super) fn spawn(program: &Path) -> io::Result<Self> {
-        let mut command = Command::new(program);
+    pub(super) fn spawn(endpoint: &super::Endpoint, mode: &str) -> io::Result<Self> {
+        let mut command = Command::new(&endpoint.program);
         command
-            .arg("daemon")
+            .arg(mode)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        ibis_sources::adapter::detach(&mut command)?;
+        if endpoint.explicit {
+            command.env("IBIS_CONFIG_DIR", &endpoint.config);
+        }
+        if let Some(root) = &endpoint.root {
+            command.env("XDG_RUNTIME_DIR", root);
+        }
+        ibis_os::inheritance::detach(&mut command)?;
         command.spawn().map(Self)
     }
 
@@ -352,8 +351,7 @@ mod tests {
         let _lock = address.lock("engine").unwrap().unwrap();
         let _listener = address.listen().unwrap();
         fs::set_permissions(address.0.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
-        let endpoint = super::super::Endpoint(address);
-        let error = endpoint.connect(&std::env::current_exe().unwrap()).err().unwrap();
+        let error = address.prepare().unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
     }
 }

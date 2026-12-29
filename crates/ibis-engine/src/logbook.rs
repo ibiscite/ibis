@@ -21,8 +21,6 @@ use std::time::Duration;
 pub(crate) mod app;
 #[cfg(test)]
 mod attack;
-#[cfg(test)]
-mod attack2;
 pub(crate) mod bib;
 pub(crate) mod citations;
 pub(crate) mod delivery;

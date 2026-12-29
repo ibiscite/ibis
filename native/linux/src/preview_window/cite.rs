@@ -15,7 +15,7 @@ pub(super) struct Pages {
     pub(super) submitting: Cell<Option<(u64, u64)>>,
     /// Navigation and passage at the question, and whether the passage is off screen.
     prompt: Cell<Option<(u64, u64, bool)>>,
-    edited: Cell<bool>,
+    pub(super) edited: Cell<bool>,
     filling: Cell<bool>,
     since: gtk::Button,
     /// What the field was filled with once the page loaded, and for which page and selection.

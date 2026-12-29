@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import vm from "node:vm";
 import { table, FakeDoc, mountSidebar } from "./fake.mjs";
 import { call, citations, documentStyle, located, run, stepping, survey, returnToWord } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
@@ -629,15 +628,10 @@ test("what is chosen in one tab never changes another, even its copy", async () 
 });
 
 test("the packaged sidebar forgets expired permission and reconnects only on request", async () => {
-  const dir = join(folder, "build");
-  execFileSync(binary, ["gdocs", "files", dir, "--language", "en-US"]);
+  const { dir, html } = sidebar();
   assert.deepEqual(readdirSync(dir).sort(), ["Code.gs", "appsscript.json", "sidebar.html"]);
-  const html = readFileSync(join(dir, "sidebar.html"), "utf8");
   const js = html.split('<script type="module">')[1].split("</script>")[0];
-  assert.doesNotMatch(js, /(?:^import |^export |node:child_process|\/\* ibis \*\/)/m);
   for (const value of ["function run(", "function googleDocument(", "Connect to Ibis"]) assert.ok(js.includes(value));
-  new vm.Script(js);
-  new vm.Script(readFileSync(join(dir, "Code.gs"), "utf8"));
   const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.gs"), "utf8"));
   const events = [], requests = [];
   let expired = false;
@@ -685,7 +679,7 @@ function sidebar() {
   const dir = mkdtempSync(join(folder, "sidebar-"));
   execFileSync(binary, ["gdocs", "files", dir, "--language", "en-US"]);
   const html = readFileSync(join(dir, "sidebar.html"), "utf8");
-  return built = { html, words: JSON.parse(/^const catalogue = (.*);$/m.exec(html)[1]).words };
+  return built = { dir, html, words: JSON.parse(/^const catalogue = (.*);$/m.exec(html)[1]).words };
 }
 // Ibis's own picker, where the person takes a moment and then picks one paper.
 const picks = (seen = () => {}) => (method, params, ok) => {

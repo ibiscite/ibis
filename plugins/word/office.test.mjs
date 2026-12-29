@@ -9,13 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { BIBLIOGRAPHY, PLACEHOLDER, editText, typedReview, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, stepping, survey, unlink, workKey } from "./client.mjs";
+import { PLACEHOLDER, editText, typedReview, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, stepping, survey, unlink, workKey } from "./client.mjs";
 import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 import { reviewCitations } from "./session.mjs";
 
 const executable = process.env.IBIS;
 assert.ok(executable, "Run cargo test --locked -p ibis --test all -- --exact plugins::word");
+const BIBLIOGRAPHY = ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ';
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
 @book{reed2025, author = {Reed, Robin}, title = {Invented Shores}, year = {2025}}

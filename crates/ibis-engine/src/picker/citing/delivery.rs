@@ -55,6 +55,7 @@ pub(in crate::picker) enum Way {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) struct Order {
     pub id: u64,
+    pub placeholder: Option<String>,
     pub ticket: String,
     pub content_hash: String,
     pub intent: DeliveryIntent,
@@ -81,7 +82,7 @@ pub(in crate::picker) struct Sent {
     /// The references that went, which a success takes out. Others were added since.
     added: Vec<u64>,
     typing: u64,
-    way: Way,
+    pub(super) way: Way,
     pub(super) offer: Offer,
 }
 
@@ -93,6 +94,9 @@ pub(in crate::picker) enum Outcome {
 
 impl Sent {
     pub(super) fn matches(&self, s: &Shown) -> bool {
+        if self.offer.works.is_empty() {
+            return self.typing == s.typing;
+        }
         s.offer.as_ref().is_some_and(|o| {
             o.excerpt == self.offer.excerpt
                 && o.works == self.offer.works
@@ -125,7 +129,77 @@ impl Front {
 
 impl Session {
     pub(in crate::picker) fn still_offered(&self, order: &Order) -> bool {
-        matches!(&self.delivery, Delivery::Out(sent) if sent.id == order.id && self.delivery_offer().as_ref() == Some(&sent.offer))
+        let Delivery::Out(sent) = &self.delivery else {
+            return false;
+        };
+        sent.id == order.id
+            && match &order.placeholder {
+                Some(mark) => {
+                    sent.typing == self.person.field.number()
+                        && sent.offer.front == self.known.front
+                        && self.placeholder().as_ref() == Some(mark)
+                }
+                None => self.delivery_offer().as_ref() == Some(&sent.offer),
+            }
+    }
+
+    // A single literal search that Word can read back. Library filters are private.
+    pub(super) fn placeholder(&self) -> Option<String> {
+        let query = self.person.field.text().trim();
+        let rows = self.known.rows_now(&self.person)?;
+        (self.can_use_library
+            && self.refused.is_none()
+            && self.correction.is_none()
+            && self.lookup.is_none()
+            && self.review.is_none()
+            && rows.entry.is_none()
+            && self.person.draft.is_empty()
+            && self.citation().is_empty()
+            && self.excerpt.is_none()
+            && !query.is_empty()
+            && !query.contains(['[', ']', ';'])
+            && !query.contains(char::is_control)
+            && ibis_core::search::query::filter_tokens(query).next().is_none())
+        .then(|| format!("[cite: {query}]"))
+    }
+
+    pub(super) fn send_placeholder(&mut self, mark: String, front: Front, out: &mut Vec<Out>) {
+        if self.sent().is_some() || self.known.front != front || self.placeholder().as_ref() != Some(&mark) {
+            return;
+        }
+        let (plan, _) = front.plan(self.language, false, false);
+        self.last_order += 1;
+        let id = self.last_order;
+        self.delivery = Delivery::Out(Sent {
+            id,
+            opening: self.opening,
+            typing: self.person.field.number(),
+            added: vec![],
+            way: Way::Main,
+            offer: Offer {
+                front,
+                works: vec![],
+                excerpt: None,
+                style: None,
+                keep_order: false,
+                arrives: None,
+            },
+        });
+        out.push(Out::Deliver(Order {
+            id,
+            ticket: format!("placeholder-{id}"),
+            content_hash: ibis_core::contract::Fingerprint::of_bytes(mark.as_bytes())
+                .as_str()
+                .into(),
+            placeholder: Some(mark),
+            intent: DeliveryIntent::Return {
+                shown: plan.action,
+                shown_reason: plan.reason,
+            },
+            action: plan.action,
+            live: false,
+            shares: false,
+        }));
     }
 
     pub(super) fn send(&mut self, way: Way, out: &mut Vec<Out>) {
@@ -148,6 +222,7 @@ impl Session {
         self.last_order += 1;
         let order = Order {
             id: self.last_order,
+            placeholder: None,
             ticket: citation.shown.ticket.clone(),
             content_hash: citation.shown.content_hash.clone(),
             intent,
@@ -195,6 +270,14 @@ impl Session {
             recent.truncate(20);
         }
         self.excerpt = None;
+        if sent.offer.works.is_empty() {
+            self.copied = false;
+            let message = self.confirmation.get_or_insert_with(String::new);
+            if !message.is_empty() {
+                message.push(' ');
+            }
+            message.push_str(&crate::catalogue::say(self.language, "picker-placeholder-fill", &[]));
+        }
         if self.correction.is_some() {
             self.refused = Some("picker-corrected");
         }
@@ -224,7 +307,14 @@ impl Session {
         }
         let sent = sent.clone();
         self.delivery = Delivery::Idle;
-        if again {
+        if again && sent.offer.works.is_empty() {
+            if self.opening == sent.opening
+                && sent.typing == self.person.field.number()
+                && let Some(mark) = self.placeholder()
+            {
+                self.send_placeholder(mark, sent.offer.front, out);
+            }
+        } else if again {
             self.hold(Press::Cite(sent.way), sent.offer);
         } else {
             self.arrived(&sent, out);

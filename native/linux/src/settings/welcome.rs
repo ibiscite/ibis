@@ -532,6 +532,11 @@ impl Welcome {
         }
     }
 
+    pub fn use_own_library(self: &Rc<Self>) {
+        self.bar.set_sensitive(true);
+        self.act(Action::Skip);
+    }
+
     pub fn cancel_practice(self: &Rc<Self>) {
         self.bar.set_sensitive(true);
         if self.state.borrow().as_ref().is_some_and(|s| s.instruction.is_some()) {

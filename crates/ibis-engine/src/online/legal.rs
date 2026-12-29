@@ -262,6 +262,15 @@ fn reporter_id(volume: &str, series: &str, page: &str) -> Option<String> {
     Some(format!("{volume} {series} {page}"))
 }
 
+/// Search only the printed reporter citation, never the parties or surrounding text.
+pub(crate) fn case_link(text: &str) -> Option<String> {
+    let (citation, name, _) = reported_case(text)?;
+    if text.contains("://") || name.is_some_and(|name| name.matches(" v. ").count() > 1) {
+        return None;
+    }
+    opinion_search(&citation)
+}
+
 pub(crate) fn record_case_link(csl: &Csl) -> Option<String> {
     opinion_search(&record_case(csl)?)
 }

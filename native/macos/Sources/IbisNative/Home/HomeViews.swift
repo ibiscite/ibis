@@ -473,7 +473,7 @@ struct CitationStyleSearch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
-                            style: .search, command: moveOrChoose, change: { query = $0 })
+                            command: moveOrChoose, change: { query = $0 })
             if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
             if failed { Text(PickerWords.text(.requestFailed)) }
             else if results.isEmpty && !query.isEmpty { Text(PickerWords.text(.noFormats)) }

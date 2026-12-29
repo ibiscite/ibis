@@ -20,16 +20,6 @@ impl AtomicFile {
         Self::write(path, bytes, temporary, file, None)
     }
 
-    /// Stage at a unique name a caller can check after an interrupted rename.
-    pub fn new_at(path: &Path, bytes: &[u8], temporary: PathBuf) -> io::Result<Self> {
-        if temporary.parent() != path.parent() || temporary == path {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        permissions(path)?;
-        let file = create_private(&temporary)?;
-        Self::write(path, bytes, temporary, file, None)
-    }
-
     /// Under the writer's lock, record which numbered file is being filled.
     /// It cannot take the trade name yet: a short write isn't another save.
     pub fn editing(path: &Path, bytes: &[u8], aside: &Path) -> io::Result<Self> {
@@ -80,21 +70,6 @@ impl AtomicFile {
         let staged = Self::sibling(path, Some(probe(path, false)?))?;
         staged.access()?;
         Ok(staged)
-    }
-
-    /// Save a private backup without replacing an occupied name. The backup
-    /// name may already fill the filesystem's limit, so stage at a short name.
-    pub fn create_backup(path: &Path, bytes: &[u8]) -> io::Result<()> {
-        let mut staged = Self::sibling(path, None)?;
-        staged.temporary.file.write_all(bytes)?;
-        staged
-            .stored()?
-            .publish_with(
-                rename_new,
-                |from, to| fs::hard_link(from, to),
-                |_, to| copy_backup(to, |copy| copy.write_all(bytes)),
-            )
-            .map(|_| ())
     }
 
     fn sibling(path: &Path, ordinary: Option<Permissions>) -> io::Result<Self> {
@@ -689,15 +664,6 @@ fn folder_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<(
         },
         done => done,
     }
-}
-
-/// Without exclusive rename or a hard link the name is visible during the
-/// write. If it fails the original is still safe. Never unlink a visible
-/// backup by name, as a later save may already have taken its place.
-fn copy_backup(to: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    let mut copy = create_private(to)?;
-    fill(&mut copy)?;
-    copy.sync_all()
 }
 
 /// Copy `from` to the name `to`, which only this call can have made: a taken
@@ -2057,22 +2023,6 @@ mod tests {
         assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(fs::read(&path)?, b"invented");
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);
-        Ok(())
-    }
-
-    #[test]
-    fn failed_backup_publication_leaves_a_later_file_at_the_visible_name() -> io::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let path = directory.path().join("edits.bib");
-        let failed = copy_backup(&path, |copy| {
-            copy.write_all(b"partial")?;
-            fs::rename(&path, directory.path().join("moved"))?;
-            fs::write(&path, b"a later save")?;
-            Err(io::ErrorKind::WriteZero.into())
-        });
-        assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::WriteZero);
-        assert_eq!(fs::read(&path)?, b"a later save");
-        assert_eq!(fs::read(directory.path().join("moved"))?, b"partial");
         Ok(())
     }
 

@@ -309,12 +309,6 @@ internal sealed partial class DemoWindow : Window
     {
         if (Enum.TryParse<DemoEvent>(shown.TourStep, ignoreCase: true, out var step) && Enum.IsDefined(step))
             Record(step);
-        if (shown.Panel is PickerPanelMenu)
-            Record(DemoEvent.Commands);
-        if (shown.Panel is PickerPanelPaper)
-            Record(DemoEvent.Peek);
-        if (scene is { Format: var before } && before != shown.Format)
-            Record(DemoEvent.Format);
         scene = shown;
     }
 

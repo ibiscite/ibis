@@ -7,6 +7,9 @@ use ibis_core::contract::{TextKind, settings::WritingPlace};
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) struct Manuscript {
     path: PathBuf,
+    pub(in crate::picker) chosen: bool,
+    remembered: bool,
+    remember: bool,
     pub format: &'static str,
     checked: Option<(PathBuf, Fingerprint)>,
 }
@@ -69,14 +72,83 @@ impl Manuscript {
             return None;
         }
         Some(Self {
+            chosen: false,
+            remembered: false,
+            remember: true,
             format: Self::format_for(&path)?,
             path,
             checked: None,
         })
     }
 
+    pub(super) fn chosen(path: &Path, saved: &settings::Settings) -> Option<Self> {
+        if !path.is_absolute()
+            || path
+                .to_str()?
+                .chars()
+                .any(|c| c.is_control() || ibis_core::model::is_hidden(c))
+        {
+            return None;
+        }
+        let path = crate::chosen::file(path).ok()?.to_path_buf();
+        let offer = Self {
+            chosen: true,
+            remembered: false,
+            remember: saved.portable.recent_citations(),
+            format: Self::format_for(&path)?,
+            path,
+            checked: None,
+        };
+        Some(offer.inspect()?.review(saved))
+    }
+
+    fn identity(&self) -> Option<(Fingerprint, Fingerprint)> {
+        let digest = |p: &Path| Fingerprint::of_bytes(p.as_os_str().as_encoded_bytes());
+        Some((digest(&self.path), digest(self.file()?)))
+    }
+
+    pub(super) fn review(mut self, saved: &settings::Settings) -> Self {
+        self.remembered = self.remember
+            && self
+                .identity()
+                .is_some_and(|id| saved.device.document_libraries.contains(&id));
+        self
+    }
+
+    pub(super) fn permitted(&self, saved: &settings::Settings) -> bool {
+        (!self.remember || saved.portable.recent_citations())
+            && (!self.remembered
+                || self
+                    .identity()
+                    .is_some_and(|id| saved.device.document_libraries.contains(&id)))
+    }
+
+    pub(super) fn parked(&self, language: Language) -> String {
+        let document = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let library = self.file().map(crate::project_name).unwrap_or_default();
+        crate::catalogue::say(
+            language,
+            "picker-manuscript-draft",
+            &[("document", &document), ("library", &library)],
+        )
+    }
+
     pub(in crate::picker) fn title(&self, language: Language) -> String {
         let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        if self.remember
+            && let Some(file) = self.file()
+        {
+            let id = if self.remembered {
+                "picker-manuscript-again"
+            } else {
+                "picker-manuscript-offer"
+            };
+            return crate::catalogue::say(
+                language,
+                id,
+                &[("library", &crate::project_name(file)), ("document", &name)],
+            );
+        }
         crate::catalogue::say(language, "picker-manuscript-own", &[("document", &name)])
     }
     pub(in crate::picker) fn file(&self) -> Option<&Path> {
@@ -123,12 +195,10 @@ impl Connection<'_> {
                 .presentation
                 .as_ref()
                 .is_some_and(|p| p.word_pane || p.document.is_some())
-            || request.history_document.is_none()
             || request.history_document != self.history_document
             || request.identity != self.target_identity
             || request.site.is_some()
             || crate::picker::open_destination(request) != self.target
-            || !saved.portable.recent_citations()
             || crate::picker::format_scope::for_destination(saved, self.target.as_ref(), None)
                 .project
                 .is_some()
@@ -137,6 +207,25 @@ impl Connection<'_> {
         }
         let runner = self.runner.as_ref()?;
         let accepted = runner.switch_to.as_ref().or(runner.manuscript.as_ref())?;
-        accepted.inspect()
+        if !accepted.permitted(saved) || request.history_document.is_none() && !accepted.chosen {
+            return None;
+        }
+        let checked = accepted.inspect()?;
+        if runner.switch_to.is_some() && checked.remember && !checked.remembered {
+            let identity = checked.identity()?;
+            self.owner()
+                .change(|saved| {
+                    if !checked.permitted(saved) {
+                        return Err(settings::SettingsError::Changed);
+                    }
+                    let recent = &mut saved.device.document_libraries;
+                    recent.retain(|(document, _)| document != &identity.0);
+                    recent.insert(0, identity);
+                    recent.truncate(32);
+                    Ok(())
+                })
+                .ok()?;
+        }
+        Some(checked)
     }
 }

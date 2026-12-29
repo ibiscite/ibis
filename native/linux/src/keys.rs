@@ -149,6 +149,18 @@ pub fn shown(chord: &PickerKeyChord) -> String {
         )
 }
 
+/// Only Adwaita's shortcut labels accept ranges.
+pub fn shortcut_label(chord: &PickerKeyChord) -> Option<String> {
+    if let Some((first, last)) = chord.key.split_once('–') {
+        let start = PickerKeyChord {
+            key: first.into(),
+            modifiers: chord.modifiers.clone(),
+        };
+        return Some(format!("{}...{last}", accelerator(&start)?));
+    }
+    accelerator(chord)
+}
+
 /// An engine key as a GTK accelerator, such as `<Control><Shift>c`.
 pub fn accelerator(chord: &PickerKeyChord) -> Option<String> {
     let mut accelerator = String::new();
@@ -273,6 +285,7 @@ mod tests {
             key: "1–9".to_owned(),
         };
         assert_eq!(super::accelerator(&run), None);
+        assert_eq!(super::shortcut_label(&run).as_deref(), Some("<Alt>1...9"));
         assert_eq!(super::shown(&run), "Alt+1–9");
         for (symbol, name) in SYMBOLS {
             let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));

@@ -7,23 +7,19 @@ impl Picker {
     pub(crate) fn preview_client(self: &Rc<Self>) -> preview_client::Client {
         let id = self.process.borrow().as_ref().map(Process::id);
         let picker = Rc::downgrade(self);
-        let owner = picker.clone();
+        let owner = move || {
+            picker.upgrade().filter(|picker| {
+                !picker.closed.get() && id.is_some() && picker.process.borrow().as_ref().map(Process::id) == id
+            })
+        };
+        let current = owner.clone();
         preview_client::Client::new(
             id,
-            move || {
-                owner.upgrade().is_some_and(|picker| {
-                    !picker.closed.get() && id.is_some() && picker.process.borrow().as_ref().map(Process::id) == id
-                })
-            },
+            move || current().is_some(),
             move |method, params| {
-                let picker = picker.clone();
+                let owner = owner.clone();
                 Box::pin(async move {
-                    let picker = picker
-                        .upgrade()
-                        .filter(|picker| {
-                            !picker.closed.get() && picker.process.borrow().as_ref().map(Process::id) == id
-                        })
-                        .ok_or(io::ErrorKind::BrokenPipe)?;
+                    let picker = owner().ok_or(io::ErrorKind::BrokenPipe)?;
                     let (answer, reply) = tokio::sync::oneshot::channel();
                     picker.send(Message::Preview(method, params, answer));
                     drop(picker);
@@ -43,7 +39,12 @@ impl Picker {
         }
     }
 
-    pub(super) async fn open_preview(self: &Rc<Self>, item: &ItemRef, location: preview_window::Location) -> bool {
+    pub(super) async fn open_preview(
+        self: &Rc<Self>,
+        item: &ItemRef,
+        attachment: Option<ibis_core::contract::Fingerprint>,
+        location: preview_window::Location,
+    ) -> bool {
         let Some(app) = self
             .search
             .root()
@@ -58,7 +59,7 @@ impl Picker {
         preview_window::open(
             &app,
             self.preview_client(),
-            preview_client::item_target(item),
+            preview_client::item_target(item, attachment),
             library_file,
             location,
             move |next| {
@@ -76,7 +77,7 @@ impl Picker {
             item,
             paper: peek,
             close,
-            ..
+            buttons,
         }) = &scene.panel
         else {
             return;
@@ -168,6 +169,16 @@ impl Picker {
                     section.append(&line(place, &[]));
                 }
             }
+        }
+        if let Some(section) = part(
+            previous.is_some()
+                && old.is_some_and(|s| {
+                    matches!(&s.panel, Some(PickerPanel::Paper {buttons: prior, ..}) if prior == buttons)
+                        && reply::same_buttons(s, scene, buttons.iter())
+                }),
+        ) {
+            section.set_visible(!buttons.is_empty());
+            self.actions(scene, &section, buttons);
         }
         self.close_button(&card, scene, close, old);
     }

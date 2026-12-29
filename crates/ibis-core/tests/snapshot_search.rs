@@ -105,7 +105,7 @@ fn record_search_preserves_ranking_scripts_identifiers_scope_and_cancellation() 
         panic!("record")
     };
     first.csl.insert("title".into(), json!("García 研究 خواب がっこう"));
-    first.csl.insert("issued".into(), json!({"date-parts":[[2026]]}));
+    first.csl.insert("issued".into(), json!({"date-parts":[[2026,9]]}));
     first
         .csl
         .insert("author".into(), json!([{"family":"Researcher","given":"Synthetic"}]));
@@ -155,7 +155,7 @@ fn record_search_preserves_ranking_scripts_identifiers_scope_and_cancellation() 
             .iter()
             .all(|hit| !hit.matched.contains(&MatchField::Container))
     );
-    for query in ["arXiv:2101.00001", "older-key", "Example2026"] {
+    for query in ["September", "arXiv:2101.00001", "older-key", "Example2026"] {
         assert_eq!(
             index.search(query, 2, None, &|| false).unwrap()[0].item.object.id(),
             &first.id

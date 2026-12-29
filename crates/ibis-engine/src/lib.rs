@@ -89,8 +89,6 @@ pub mod settings_backup;
 mod system_actions;
 pub use system_actions::{WordReport, WordState, WordStatus, picker_link};
 pub mod updates;
-/// Open an item's PDF in Zotero rather than the item, when it has one.
-pub use ibis_sources::zotero_local::open as zotero_open;
 
 pub mod chosen;
 pub mod preview;
@@ -108,7 +106,7 @@ pub use service::*;
 /// The most references one citation or bibliography can hold.
 pub use ibis_core::syntax::MAX_CITATION_ITEMS;
 
-pub mod wire;
+pub use ibis_link::wire;
 
 /// Citations in a document that is open in Word, Writer or Google Docs.
 pub mod word;

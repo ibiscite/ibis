@@ -30,10 +30,13 @@ final class EngineClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Ibis engine", qos: .userInitiated)
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
-    private let relay: EngineRelay
+    typealias OpenSession = (URL, URL?, @escaping @Sendable (Result<Data, Error>) -> Void) throws -> any EngineSession
+    private let openSession: OpenSession
     private let subscribes: Bool
-    private var socket: EngineChannel?
+    private var socket: (any EngineSession)?
     private var linkGeneration: UInt64 = 0
+    /// The link that holds the open picker. Another link knows nothing of it.
+    private var pickerLink: UInt64?
     /// Whether this link was asked for its changes. A link is asked once.
     private var subscribed = false
     private typealias SettingsChanges = AsyncThrowingStream<Void, Error>
@@ -71,17 +74,17 @@ final class EngineClient: @unchecked Sendable {
     private let nativePaste: NativePaste
 
     init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = NativeDelivery.paste,
-         relay: EngineRelay? = nil) {
+         subscribes: Bool = true, openSession: @escaping OpenSession = NativeLink.init(binary:configuration:changed:)) {
         self.binary = binary
         self.configuration = configuration
         self.nativePaste = nativePaste
-        self.relay = relay ?? EngineRelay(binary: binary, configuration: configuration)
-        subscribes = relay == nil
+        self.openSession = openSession
+        self.subscribes = subscribes
     }
 
-    /// An independent session on this app's relay.
+    /// An independent session on the same engine.
     func separateConnection() -> EngineClient {
-        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, relay: relay)
+        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, subscribes: false, openSession: openSession)
     }
 
     /// What files dropped on Ibis are for.
@@ -189,6 +192,7 @@ final class EngineClient: @unchecked Sendable {
             let link = try self.connect(restoring: false)
             try self.subscribe(on: link)
             let opened = try self.exchange(LibraryOpenMethod.self, request, on: link)
+            self.pickerLink = self.linkGeneration
             self.observe(opened)
             return opened
         }
@@ -197,14 +201,14 @@ final class EngineClient: @unchecked Sendable {
     func pickerInput<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws
         where M.Parameters: Sendable {
         try await onQueue(cancellable: false) {
-            guard let socket = self.socket else { throw LinkError.changed }
+            guard let socket = self.socket, self.pickerLink == self.linkGeneration else { throw LinkError.changed }
             _ = try self.exchange(M.self, request, on: socket)
         }
     }
 
     func pasteCitation(_ receipt: UInt32) async -> DeliveryEffect {
         (try? await onQueue(cancellable: false) {
-            guard let socket = self.socket else { return DeliveryEffect.stopped }
+            guard let socket = self.socket, self.pickerLink == self.linkGeneration else { return DeliveryEffect.stopped }
             return Self.paste(receipt, on: socket, native: self.nativePaste)
         }) ?? .unknown(uncertainty: .noAnswer)
     }
@@ -242,7 +246,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     /// What stands now and every later change follow the reply, on this queue.
-    private func subscribe(on link: EngineChannel, desktop: Bool? = nil) throws {
+    private func subscribe(on link: any EngineSession, desktop: Bool? = nil) throws {
         guard !subscribed else { return }
         _ = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: desktop), on: link)
         subscribed = true
@@ -382,7 +386,7 @@ final class EngineClient: @unchecked Sendable {
         _ method: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle? = nil
     ) throws -> M.Reply {
         if let document, document.generation != linkGeneration { throw LinkError.changed }
-        let socket: EngineChannel
+        let socket: any EngineSession
         if let active = self.socket {
             socket = active
         } else if opening {
@@ -503,7 +507,7 @@ final class EngineClient: @unchecked Sendable {
     func insertCitation(_ word: PickerWordCitation, into target: AccessibilityWindow.WordDestination) async -> (DeliveryEffect, WordInsertion?) {
         do {
             return try await onQueue(cancellable: false) {
-                guard let socket = self.socket, socket.peerIsOpen,
+                guard let socket = self.socket, self.pickerLink == self.linkGeneration, socket.peerIsOpen,
                       case let .inFront(destination) = Self.settled(ask: { DispatchQueue.main.sync { target.answer } })
                 else { return (.stopped, nil) }
                 let insertion = WordPane.insert(word, destination: destination, until: .now + .seconds(20),
@@ -594,11 +598,11 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func connect(restoring: Bool) throws -> EngineChannel {
+    private func connect(restoring: Bool) throws -> any EngineSession {
         try attach(openLink(), restoring: restoring)
     }
 
-    private func openLink() throws -> EngineChannel {
+    private func openLink() throws -> any EngineSession {
         if let socket, socket.peerIsOpen { return socket }
         socket = nil
         linkGeneration &+= 1
@@ -606,12 +610,12 @@ final class EngineClient: @unchecked Sendable {
         endHome()
         resetChanges(LinkError.changed)
         subscribed = false
-        return try relay.channel(queue: queue) { [weak self] frame in
-            self?.receiveChange(frame, generation: generation)
+        return try openSession(binary, configuration) { [weak self] frame in
+            self?.queue.async { [weak self] in self?.receiveChange(frame, generation: generation) }
         }
     }
 
-    private func attach(_ connected: EngineChannel, restoring: Bool) throws -> EngineChannel {
+    private func attach(_ connected: any EngineSession, restoring: Bool) throws -> any EngineSession {
         if let socket { return socket }
         // One engine serves shells in different languages, and a link speaks
         // English until told otherwise: name any other first, so every reply
@@ -646,16 +650,12 @@ final class EngineClient: @unchecked Sendable {
         var errorDescription: String? { data.text }
     }
 
-    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: EngineChannel,
-                                       until deadline: ContinuousClock.Instant? = nil) throws -> M.Reply {
-        socket.deadline = deadline ?? .now + .milliseconds(method.deadlineMs)
+    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineSession) throws -> M.Reply {
         nextID += 1
         let request = Request(id: nextID, method: method.name, params: params)
         do {
-            try socket.expect(id: nextID)
-            try socket.send(encoder.encode(request))
-            let reply = try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
-            return reply
+            let frame = try socket.request(encoder.encode(request))
+            return try Self.reply(method, id: nextID, from: frame, decoder: decoder)
         } catch let error as Rejected {
             if error.data.code == .timedOut {
                 self.socket = nil

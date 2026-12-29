@@ -515,16 +515,24 @@ impl Steps<'_, '_> {
                 ..DocField::default()
             },
         );
-        let (planned, projected_ok) = match self.ask(&projected, Some((id, set))) {
+        // Writer checked the real fields before opening the picker. Its answer
+        // to confirm_zotero compares that reading with the one before placement.
+        let plan = if self.app == FieldsApp::Libreoffice && matches!(set, FieldSet::ResolvedCitation(_)) {
+            self.ask_or_adopt(&projected, Some((id, set)))
+        } else {
+            self.ask(&projected, Some((id, set))).map(|answer| (answer, false))
+        };
+        let (planned, adopted, projected_ok) = match plan {
             Err(Problem::Refused(reason))
                 if matches!(
                     reason.as_str(),
                     "citation" | "locator-not-printed" | "style-cannot-write"
                 ) =>
             {
-                (self.ask(snapshot, None)?, false)
+                (self.ask(snapshot, None)?, false, false)
             }
-            planned => (planned?, true),
+            Ok((answer, adopted)) => (answer, adopted, true),
+            Err(problem) => return Err(problem),
         };
         let insert = if bibliography {
             // A new bibliography goes under a heading of its own, as the style names its list.
@@ -547,9 +555,14 @@ impl Steps<'_, '_> {
             || next.fields.len() != snapshot.fields.len() + 1
             || !new.text.is_empty()
             || new.held
-            || existing
-                .zip(&snapshot.fields)
-                .any(|(now, old)| now.code != old.code || now.text != old.text || old.held && !now.held)
+            || new.code != code
+                && (self.app != FieldsApp::Libreoffice || super::snapshot::writer_suffix(&new.code, code).is_none())
+            || existing.zip(&snapshot.fields).any(|(now, old)| {
+                now.code != old.code
+                    || now.text != old.text
+                    || old.held && !now.held
+                    || adopted && (now.held != old.held || now.fixed != old.fixed)
+            })
         {
             return Err(Problem::Changed);
         }
@@ -559,7 +572,7 @@ impl Steps<'_, '_> {
             .flatten()
         {
             Some(answer) => answer,
-            None => self.ask(&next, Some((&id, set)))?,
+            None => self.ask_with(&next, Some((&id, set)), adopted, None)?,
         };
         let result = store(self.document, &next, &answer, Some(&id))?;
         Ok(renamed(self.document, result))

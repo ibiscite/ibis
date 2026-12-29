@@ -92,6 +92,14 @@ pub enum Turned {
     Draining,
 }
 
+/// Welcome uses a separate library and search. An unfinished draft stays here.
+struct BeforePractice {
+    engine: Engine,
+    selection: Option<Selection>,
+    citing: Option<settings::LibrarySetting>,
+    runner: Option<runner::Runner>,
+}
+
 /// One shell's picker session and the settings profile it reads.
 pub struct Connection<'a> {
     services: Services<'a>,
@@ -119,6 +127,7 @@ pub struct Connection<'a> {
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     runner: Option<runner::Runner>,
+    last_search: String,
     pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<ibis_os::atomic_file::FileLock>> + Sync)>,
     home: crate::home::Session,
     /// Whose last known references the Library window shows.
@@ -130,7 +139,7 @@ pub struct Connection<'a> {
     preview: crate::preview::shell::Shell,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
-    sample: bool,
+    before_practice: Option<Box<BeforePractice>>,
     choose: Option<ibis_core::contract::picking::PickerChoose>,
     /// The sample references, kept while the practice sheet changes style.
     samples: Option<Engine>,
@@ -205,6 +214,7 @@ impl<'a> Connection<'a> {
             _history_files: None,
             site: None,
             runner: None,
+            last_search: String::new(),
             delivery_fence: None,
             home: crate::home::Session::default(),
             last_known: None,
@@ -213,7 +223,7 @@ impl<'a> Connection<'a> {
             preview: Default::default(),
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
-            sample: false,
+            before_practice: None,
             choose: None,
             samples: None,
             language: Language::default(),
@@ -886,11 +896,16 @@ impl<'a> Connection<'a> {
             self.stop_check();
             self.home.clear();
             self.leave_editor();
+            if self.before_practice.is_none() {
+                self.before_practice = Some(Box::new(BeforePractice {
+                    engine: self.engine.clone(),
+                    selection: self.selection.take(),
+                    citing: self.citing.take(),
+                    runner: self.runner.take(),
+                }));
+            }
             self.engine = samples;
-            self.selection = None;
-            self.sample = true;
             self.choose = None;
-            self.citing = None;
             self.target = None;
             self.site = None;
             self.writer_style = None;
@@ -908,6 +923,12 @@ impl<'a> Connection<'a> {
             self.start_picker(
                 &Opening {
                     language: request.language,
+                    practice_words: Some(
+                        practice
+                            .words
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| crate::settings::declaration::FIRST_PRACTICE_WORDS.to_owned()),
+                    ),
                     ..Default::default()
                 },
                 &result,
@@ -1010,6 +1031,13 @@ impl<'a> Connection<'a> {
 
         let _speaking = self.speak_as(request.language)?;
 
+        let returning = self.before_practice.is_some();
+        if let Some(prior) = self.before_practice.take() {
+            self.engine = prior.engine;
+            self.selection = prior.selection;
+            self.citing = prior.citing;
+            self.runner = prior.runner;
+        }
         self.engine.citations().invalidate(SessionId::PICKER);
         (self.site, self.target, self.target_identity) = (
             super::open_site(&request),
@@ -1017,7 +1045,6 @@ impl<'a> Connection<'a> {
             request.identity,
         );
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
-        self.sample = false;
         self.choose = request.choose;
         // A settings refresh can reopen the same window without reloading the library.
         // A new Writer command always has a different one-use token.
@@ -1051,6 +1078,8 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
+            practice_words: None,
+            returning,
             suggested,
             manuscript,
             same_document,
@@ -1064,6 +1093,7 @@ impl<'a> Connection<'a> {
                         .and_then(|loading| loading.opening.as_ref())
                         .is_some_and(|opening| opening.reload)),
             restore: request.resume,
+            summoned: !request.reload && request.summoned.unwrap_or(!request.resume),
             continuing,
             app_run: request.app_run,
         };

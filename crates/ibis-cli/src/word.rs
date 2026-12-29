@@ -116,6 +116,30 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
             .requires("style")
             .value_parser(clap::value_parser!(PathBuf)),
     );
+    // Refresh and bibliography must bind to the same document as an insertion.
+    let bound = |command: Command| {
+        command
+            .arg(
+                Arg::new("document")
+                    .long("document")
+                    .hide(true)
+                    .value_parser(clap::value_parser!(PathBuf)),
+            )
+            .arg(Arg::new("window-title").long("window-title").hide(true))
+            .arg(
+                Arg::new("window-handle")
+                    .long("window-handle")
+                    .hide(true)
+                    .allow_negative_numbers(true)
+                    .value_parser(clap::value_parser!(i32)),
+            )
+            .arg(
+                Arg::new("document-digest")
+                    .long("document-digest")
+                    .hide(true)
+                    .requires("window-handle"),
+            )
+    };
     Command::new("word")
         .about("Cite in desktop Word with the Ibis pane")
         .subcommand_required(true)
@@ -134,8 +158,11 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                     "CSL style ID or Ibis format for a document that has none yet, default APA",
                 )),
         )
-        .subcommand(refresh)
-        .subcommand(Command::new("undo").about("Undo the last Ibis change in the front Word document"))
+        .mut_subcommand("bibliography", bound)
+        .subcommand(bound(refresh))
+        .subcommand(bound(
+            Command::new("undo").about("Undo the last Ibis change in the front Word document"),
+        ))
         .subcommand(
             Command::new("steps")
                 .arg(
@@ -473,7 +500,7 @@ fn edit(
     let mut style = action.try_get_one::<String>("style").ok().flatten().cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
     let offered = with_app && action.get_flag("offer-citation");
-    let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
+    let target = action.get_one::<PathBuf>("document");
     #[cfg(target_os = "macos")]
     let style_window = (name == "refresh")
         .then(|| action.get_one::<PathBuf>("style-window"))
@@ -481,9 +508,7 @@ fn edit(
     #[cfg(target_os = "macos")]
     let mut word = desktop::Word::front(
         target.map(PathBuf::as_path),
-        with_app
-            .then(|| action.get_one::<String>("window-title").map(String::as_str))
-            .flatten(),
+        action.get_one::<String>("window-title").map(String::as_str),
     );
     // Capture once, before reading the picker's reply. A failed opening must
     // never be retried against wherever the cursor happens to be on Return.
@@ -595,13 +620,12 @@ fn edit(
     let mut fields = |request: &ibis_engine::FieldsRequest, options| libraries.fields(request, options, &mut |_, _| ());
     #[cfg(windows)]
     let word = if target.is_none() {
-        let handle = with_app
-            .then(|| action.get_one::<i32>("window-handle").copied())
-            .flatten();
+        let handle = action.get_one::<i32>("window-handle").copied();
         match handle {
-            Some(0) | None if with_app => Err(Problem::NoDocument),
+            Some(0) => Err(Problem::NoDocument),
+            None if with_app => Err(Problem::NoDocument),
             expected => {
-                let digest = with_app.then(|| action.get_one::<String>("document-digest")).flatten();
+                let digest = action.get_one::<String>("document-digest");
                 desktop::Word::front(expected, digest.cloned())
             }
         }
@@ -883,7 +907,7 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
-            shells: picker::Shells::new(PathBuf::new()),
+            shells: picker::Shells::new(None),
             exchanges: document::Exchanges::default(),
         }
     }
@@ -894,7 +918,7 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
-            shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
+            shells: picker::Shells::new(None),
             exchanges: document::Exchanges::new(settings_file()),
         }
     }

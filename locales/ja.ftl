@@ -972,7 +972,6 @@ citation-details-prefix = 前に付けるテキスト
 citation-details-suffix = 後ろに付けるテキスト
 citation-details-form = 表示
 # Why a citation form is left out of the Show as menu.
-setup-samples = サンプル参考文献を試す
 setup-sample-title = サンプル参考文献
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
 onboarding-title = Ibisへようこそ
@@ -1944,7 +1943,6 @@ picker-sample-sentence-end = 。
 picker-sample-heading-references = 参考文献
 picker-sample-heading-bibliography = 文献リスト
 picker-sample-heading-works-cited = 引用文献
-picker-peek-key = キー
 picker-peek-citation = 引用
 picker-peek-entry = 文献リスト
 picker-peek-no-entry = この形式では、文献リストは執筆アプリで作成します。

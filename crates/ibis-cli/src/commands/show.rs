@@ -7,7 +7,7 @@ pub(super) fn declare_show(method: Method, subcommand: Command) -> Command {
     if method == Method::Show {
         command
             .about("Show one reference")
-            .group(clap::ArgGroup::new("location").args(["at", "text", "page"]))
+            .group(clap::ArgGroup::new("location").args(["at", "text", "page", "question"]))
             .arg(
                 Arg::new("at")
                     .long("at")
@@ -26,6 +26,12 @@ pub(super) fn declare_show(method: Method, subcommand: Command) -> Command {
                     .value_name("N")
                     .value_parser(clap::value_parser!(NonZeroU32))
                     .help("Print a direct PDF link at the file’s own page, counting from 1"),
+            )
+            .arg(
+                Arg::new("question")
+                    .long("question")
+                    .action(ArgAction::SetTrue)
+                    .help("Print a question with shareable citation details for this work"),
             )
     } else {
         command
@@ -75,6 +81,10 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             (json!({"item":{"by":"key","value":key}}), Some(key))
         }
     };
+    if method == Method::Highlights {
+        params["style"] = json!(args.get_one::<String>("style"));
+        params["from"] = json!(args.get_one::<u32>("from"));
+    }
     if method == Method::ZoteroLink {
         params["target"] = if args.get_flag("pdf") {
             json!({"kind":"pdf","page":args.get_one::<u32>("page"),"attachment":args.get_one::<String>("attachment")})
@@ -83,12 +93,15 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         };
     }
     let mut result = dispatch(engine, method, &params, cancel).map_err(|error| match &key {
-        _ if matches!(
-            error.reason,
-            Some(
-                ErrorReason::ZoteroReferenceNeeded | ErrorReason::ZoteroPdfMissing | ErrorReason::ZoteroPdfChoiceNeeded
-            )
-        ) =>
+        _ if matches!(method, Method::Show | Method::ZoteroLink)
+            && matches!(
+                error.reason,
+                Some(
+                    ErrorReason::ZoteroReferenceNeeded
+                        | ErrorReason::ZoteroPdfMissing
+                        | ErrorReason::ZoteroPdfChoiceNeeded
+                )
+            ) =>
         {
             Failure::from(error)
         }
@@ -98,6 +111,23 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         None => Failure::from(error),
     })?;
     if let Response::Engine(Reply::Show(shown)) = &result.data
+        && args.get_flag("question")
+    {
+        let question = shown
+            .value
+            .item
+            .object
+            .as_record()
+            .and_then(|record| ibis_engine::picker::question(record, ibis_engine::catalogue::language()))
+            .ok_or_else(|| {
+                Failure::explained(
+                    EngineError::new(ErrorCode::BadInput),
+                    cli("cli-question-unavailable", &[]),
+                )
+            })?;
+        result.data = Response::Local(json!({"question":question}));
+        result.text = Some(question);
+    } else if let Response::Engine(Reply::Show(shown)) = &result.data
         && args.contains_id("location")
     {
         let record = shown.value.item.object.as_record();

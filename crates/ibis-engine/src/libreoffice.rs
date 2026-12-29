@@ -338,6 +338,11 @@ pub fn writer_errors() -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
+/// Only a move into a note can carry a deleted inline citation through a restyle.
+pub fn writes_notes(style: &str) -> bool {
+    crate::settings::custom_styles::resolve(style, None).is_ok_and(|style| style.writes_notes())
+}
+
 /// The saved title can outlive the file. Its content id means nothing to a reader.
 pub fn missing_style(title: &str) -> String {
     let message = crate::catalogue::say(None, "word-pane-refusal-unknown-style", &[]);

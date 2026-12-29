@@ -690,7 +690,6 @@ picker-sample-sentence-end = .
 picker-sample-heading-references = المراجع
 picker-sample-heading-bibliography = قائمة المراجع
 picker-sample-heading-works-cited = الأعمال المستشهد بها
-picker-peek-key = المفتاح
 picker-peek-citation = الاستشهاد
 picker-peek-entry = قائمة المراجع
 picker-peek-no-entry = يترك هذا التنسيق قائمة المراجع لتطبيق الكتابة لديك.
@@ -1259,7 +1258,6 @@ settings-doi-field = DOI
 settings-library-include = أدرجها في بحث المنتقي
 settings-library-include-line = ابحث في هذه المكتبة المحفوظة عند فتح Ibis.
 
-setup-samples = جرّب مراجع نموذجية
 setup-sample-title = مراجع نموذجية
 setup-open-file-help = اعرض الملف في تطبيقه
 setup-try-again = حاول مجددًا

@@ -13,7 +13,8 @@ final class EngineClientTests: XCTestCase {
         let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
         let document = fixture.root.appendingPathComponent("invented-document")
         let client = fixture.client()
-        let presentation = PickerPresentation(copy: nil, document: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
+        let presentation = PickerPresentation(copy: nil, crashReport: nil, document: nil, foregroundDocument: nil, hasPreviousZotero: nil,
+                                              offerLogin: false, pasteReady: true, targetName: nil, updateReady: nil,
                                               wordPane: nil, zoteroPresence: nil)
         let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, choose: nil, editor: nil, file: fixture.library.path,
                                         historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: presentation,
@@ -55,14 +56,11 @@ final class EngineClientTests: XCTestCase {
         export LC_ALL=C
         cd "$(dirname "$0")" || exit 1
         send() {
-          framed='{"channel":'"$channel"',"frame":'"$1"'}'
-          printf 'Content-Length: %s\r\n\r\n%s' "${#framed}" "$framed"
+          printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
         }
         while IFS= read -r header && IFS= read -r separator; do
           count=$(printf '%s' "$header" | tr -dc '0-9')
           request=$(dd bs=1 count="$count" 2>/dev/null | sed 's#\\/#/#g')
-          case "$request" in *'"frame"'*) ;; *) continue ;; esac
-          channel=$(printf '%s' "$request" | sed -n 's/^{"channel":\([0-9][0-9]*\).*/\1/p')
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
           # Swift writes the fields in any order.
           case "$request" in
@@ -70,12 +68,12 @@ final class EngineClientTests: XCTestCase {
               result='{}'
               case "$request" in
                 *'"desktop":true'*)
-                  desktop=$channel
+                  touch desktop
                   send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"quote-offer","label":"Read the passage","offer":"invented"}}' ;;
-                *) subscribed=$channel ;;
+                *) subscribed=yes ;;
               esac ;;
             *'"kind":"quote"'*)
-              [ -n "$desktop" ] && [ "$channel" = "$subscribed" ] || exit 8
+              [ -f desktop ] && [ "$subscribed" = yes ] || exit 8
               case "$request" in
                 *'"library_file"'*|*'"printed"'*|*'"words"'*|*'"handoff"'*|*'"peek"'*) exit 9 ;;
                 *'"offer":"invented"'*) ;;
@@ -175,7 +173,7 @@ final class EngineClientTests: XCTestCase {
         done
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        return fixture.client(binary: helper)
+        return fixture.scriptedClient(helper)
     }
 
     @MainActor
@@ -765,23 +763,13 @@ final class EngineClientTests: XCTestCase {
     func testCopySucceedsWhenTheDeliveryReceiptCannotBeRead() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let stopped = fixture.root.appendingPathComponent("stopped")
-        let helper = fixture.root.appendingPathComponent("ibis-receipt-probe")
-        let script = """
-        #!/bin/sh
-        [ ! -e '\(stopped.path)' ] || exit 7
-        exec '\(fixture.binary.path)' "$@"
-        """
-        try script.write(to: helper, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
-        let client = fixture.client(binary: helper)
+        let client = fixture.client()
         let opened = try await client.openWhenRead(fixture.opening)
         let north = try await client.find("north", in: opened.revision)
         try await client.press("copy", in: north)
         let news = try await client.nextTask(in: opened.revision)
         guard case let .deliver(grant) = news.task else { return XCTFail("Expected a delivery") }
         XCTAssertEqual(grant.text, north.citation?.text)
-        XCTAssertTrue(FileManager.default.createFile(atPath: stopped.path, contents: nil))
         fixture.stop(signal: SIGKILL)
         let answer = PickerDone(id: news.id, outcome: .delivered(effect: .copied(reason: nil), word: nil))
         do {
@@ -930,7 +918,7 @@ final class EngineClientTests: XCTestCase {
         let calls = fixture.root.appendingPathComponent("calls")
         let binding = "Control+F18"
         try await writeSettingsReplies(["saved": ["shortcut": binding]], in: fixture)
-        try (relayFixture + #"""
+        try (settingsFixture + #"""
         read_request || exit 1
         case "$request" in
           *'"set-shortcut"'*)
@@ -948,7 +936,7 @@ final class EngineClientTests: XCTestCase {
         """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         for requested in [binding, "Control+F17", "Rejected"] {
-            let client = fixture.client(binary: helper)
+            let client = fixture.scriptedClient(helper)
             do {
                 let saved = try await client.setShortcut(requested)
                 XCTAssertEqual(requested, binding)
@@ -972,7 +960,7 @@ final class EngineClientTests: XCTestCase {
             "initial": [:],
             "saved": ["preferences": ["appearance": "dark", "density": "large", "text_size": "larger", "paste": false]],
         ], in: fixture)
-        try (relayFixture + #"""
+        try (settingsFixture + #"""
         while read_request; do
           case "$request" in
             *'"set"'*) echo write >> calls; exit 0 ;;
@@ -994,7 +982,7 @@ final class EngineClientTests: XCTestCase {
         """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var applied = 0
-        let preferences = SettingsModel(engine: fixture.client(binary: helper)) { _ in applied += 1 }
+        let preferences = SettingsModel(engine: fixture.scriptedClient(helper)) { _ in applied += 1 }
         preferences.read()
         try await eventually { !preferences.busy }
         XCTAssertEqual(preferences.saved?.preferences.textSize, .default)
@@ -1065,7 +1053,7 @@ final class EngineClientTests: XCTestCase {
             "choose-zotero": ["libraries": [["name": "Zotero", "missing": false,
                                             "reload_after_settings": true, "status": "Opens with the picker"]]],
         ], in: fixture)
-        try (relayFixture + #"""
+        try (settingsFixture + #"""
         read_request || exit 1
         case "$request" in
           *'"settings'*'change"'*)
@@ -1107,7 +1095,7 @@ final class EngineClientTests: XCTestCase {
         for operation in ["read", "discover", "set", "choose-file", "choose-zotero", "restore-nightly"] {
             try Data().write(to: calls)
             try Data().write(to: mutations)
-            let client = fixture.client(binary: helper)
+            let client = fixture.scriptedClient(helper)
             let expectedCalls: [String]
             let expectedMutations: [String]
             switch operation {
@@ -1313,10 +1301,11 @@ final class EngineClientTests: XCTestCase {
         let replacement = try fixture.identifyDaemon(binary: newerBinary)
         XCTAssertNotEqual(replacement, restarted)
 
-        // The older client leaves the newer engine running and reopens on one of its own.
-        let old = try await client.openWhenRead(fixture.opening)
-        let older = try await client.find("north", in: old.revision)
-        XCTAssertEqual(older.sections, before.sections)
+        // The older app must not start a second engine beside a newer one.
+        do {
+            _ = try await client.openWhenRead(fixture.opening)
+            XCTFail("The older app must refuse the newer engine.")
+        } catch { }
         XCTAssertEqual(try fixture.identifyDaemon(binary: newerBinary), replacement)
     }
 }
@@ -1385,20 +1374,17 @@ extension EngineClientTests {
     }
 }
 
-private let relayFixture = #"""
+private let settingsFixture = #"""
 #!/bin/sh
 export LC_ALL=C
-[ "$1" = __picker_daemon ] && [ "$2" = --app ] || exit 69
 cd "$(dirname "$0")" || exit 1
 send_reply() {
-  envelope='{"channel":'"$channel"',"frame":'"$reply"'}'
-  printf 'Content-Length: %s\r\n\r\n%s' "${#envelope}" "$envelope"
+  printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
 }
 read_request() {
   while IFS= read -r header && IFS= read -r separator; do
     count=$(printf '%s' "$header" | tr -dc '0-9')
     request=$(dd bs=1 count="$count" 2>/dev/null)
-    channel=$(printf '%s' "$request" | sed -n 's/.*"channel":\([0-9][0-9]*\).*/\1/p')
     id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
     [ -n "$id" ] || continue
     case "$request" in
@@ -1417,4 +1403,20 @@ private final class ClosedLink: EngineLink {
     func send(_ body: Data) throws { throw LinkError.changed }
     func receive() throws -> Data { throw LinkError.changed }
     var peerIsOpen: Bool { false }
+}
+
+extension EngineProcess: EngineSession {
+    func request(_ body: Data) throws -> Data {
+        deadline = .now + .seconds(10)
+        try send(body)
+        return try receive()
+    }
+}
+
+private extension Fixture {
+    func scriptedClient(_ helper: URL) -> EngineClient {
+        EngineClient(binary: helper, configuration: configuration, openSession: { binary, configuration, changed in
+            try EngineProcess(binary: binary, configuration: configuration, arguments: [], changed: changed)
+        })
+    }
 }

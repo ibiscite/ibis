@@ -33,7 +33,8 @@ public sealed partial class PreviewWindow : Window
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton linkButton, backButton, forwardButton, indicator, findButton, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
-    internal PickerReaderPage? ReaderPage => opening || navigating ? null : page?.ForPicker(document?.Reference, place.Page);
+    internal PickerReaderPage? ReaderPage => opening || navigating ? null : page?.ForPicker(document?.Reference, place.Page) is { } current
+        ? current with { Typed = editedPages ? pages.Text : null } : null;
     private WinPreviewPage? shownPage;
     private WinPreviewPage? page
     {

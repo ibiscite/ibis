@@ -20,7 +20,6 @@ public sealed partial class PickerWindow
     private double TextFactor => ScaleFor(textSize);
     private double ReadingScale => TextFactor * appearance.TextScaleFactor;
     private const double TextEdge = DesignTokens.GapSection + DesignTokens.GapPage + DesignTokens.GapRelated;
-    private const double CaptionText = 12;
     private const double BodyLine = 20;
 
     internal static double ScaleFor(TextSize size) => size switch
@@ -69,7 +68,7 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
-        FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
+        LibraryLine.Margin = FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
         CitationFooter.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width != args.PreviousSize.Width)
@@ -77,7 +76,7 @@ public sealed partial class PickerWindow
         };
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
-        foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, PanelArea, MenuArea })
+        foreach (var body in new FrameworkElement[] { Results, PanelArea, MenuArea })
             Grid.SetRow(body, 1);
         Grid.SetRow(ClueArea, FooterRow(PickerFooterBand.Notice));
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
@@ -123,9 +122,9 @@ public sealed partial class PickerWindow
         FitBody();
     }
 
-    /// <summary>The saved size and density, from an opening or from Settings.</summary>
-    private void ApplyLook(TextSize size, Density rows)
+    private void ApplyLook(Density rows)
     {
+        var size = scene?.TextSize ?? textSize;
         if (textSize == size && density == rows)
             return;
         density = rows;

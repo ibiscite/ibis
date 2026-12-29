@@ -18,7 +18,13 @@ impl Session {
     pub(crate) fn check_row(&self, number: u64, id: &ItemRef) -> Result<(), EngineError> {
         self.screens
             .iter()
-            .any(|s| s.number == number && s.picks.iter().any(|pick| &pick.row.id == id))
+            .any(|s| {
+                s.number == number
+                    && (s.picks.iter().any(|pick| &pick.row.id == id)
+                        || s.offer
+                            .as_ref()
+                            .is_some_and(|offer| offer.works.iter().any(|work| &work.item == id)))
+            })
             .then_some(())
             .ok_or_else(|| ErrorCode::BadInput.into())
     }
@@ -106,7 +112,14 @@ impl Session {
         // Commit the occurrence the reader just reviewed. Otherwise the
         // typed page would immediately override the page it supplied.
         if !self.person.field.is_empty() && self.citation().iter().any(|c| c.row.id == row.id) {
+            let known = self.reading().duplicate;
+            let notice = self.notice.clone();
             self.add(out);
+            // Its page comes back for the reference on the shelf, so a repeat is no mistake.
+            if known && !self.person.field.is_empty() {
+                self.notice = notice;
+                self.clear_search(out);
+            }
         }
         if let Some(id) = self
             .person

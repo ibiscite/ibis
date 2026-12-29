@@ -63,13 +63,19 @@ def showing(root, text, unlike=None):
                  and text in plain(node.name) and (unlike is None or unlike not in plain(node.name))), None)
 
 
-def focused_field(frame, label):
-    field = named(frame, say(label), pyatspi.ROLE_TEXT)
+def focused_field(frame, label, **words):
+    field = named(frame, say(label, **words), pyatspi.ROLE_TEXT)
     return field if field and field.getState().contains(pyatspi.STATE_FOCUSED) else None
 
 
 def search_field(frame):
-    return focused_field(frame, "picker-try-search")
+    # In practice Search names the words to type.
+    return focused_field(frame, "picker-try-search") or next(
+        filter(None, (focused_field(frame, "welcome-type", value=words) for words in ("Shannon", "Turing 433"))), None)
+
+
+def paste_name():
+    return say("picker-bar-paste", app=say("picker-native-linux-paste-destination"))
 
 
 def query(frame):
@@ -135,13 +141,13 @@ def engine_child(app):
             return (task / "children").read_text().split()
         except FileNotFoundError:  # The thread ended while the list was read.
             return []
-    def picker_relay(pid):
+    def app_engine(pid):
         try:
-            return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[1:] == [b"__picker_daemon", b"--app", b""]
+            return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[1:] == [b"__app_engine", b""]
         except (FileNotFoundError, ProcessLookupError):
             return False
 
-    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task) if picker_relay(pid))
+    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task) if app_engine(pid))
 
 
 def stop_app(app, environment):
@@ -187,12 +193,12 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     runtime = environment["XDG_RUNTIME_DIR"]
     daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
     os.kill(daemon, signal.SIGTERM)
-    # The app's shared relay can start the next one at once and stay, or restart with it.
+    # The next summon opens a new session.
     wait(lambda: daemon_pid(runtime) != daemon, "the warm daemon did not exit")
     subprocess.run([binary], env=environment, check=True, timeout=5)
     wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
     wait(lambda: len(engine_child(app)) == 1,
-         "the picker did not restart with a single relay")
+         "the picker did not restart with a single engine")
     output("xdotool", "windowactivate", "--sync", window)
     # Shown again, the window has a new accessible frame.
     desktop = pyatspi.Registry.getDesktop(0)
@@ -275,12 +281,12 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                 if text_scale:
                     height = search.queryComponent().getExtents(pyatspi.WINDOW_COORDS).height
                     assert height > 70, f"the large-text run drew Search {height} pixels tall, and it is 49 without"
-                relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
-                              "the app did not start one adjacent picker relay")
+                engines = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                              "the app did not start one adjacent app engine")
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 windows = output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines()
                 assert windows == [window], "a second launch opened another Ibis window"
-                assert engine_child(app) == relays, "a second launch started another picker engine"
+                assert engine_child(app) == engines, "a second launch started another picker engine"
 
                 def citation(citekey, *format_args):
                     return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture),
@@ -303,17 +309,15 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                     recover(binary, app, window, frame, environment, citation, reopen)
                     external_paste_setting(desktop, binary, environment)
                 reopen()
-                relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
-                              "the reopened picker did not have one relay")
+                engines = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                              "the reopened picker did not have one engine")
                 if close_key == "app.quit":
                     output("gapplication", "action", output(binary, "--application-id"), "quit", env=environment)
                 else:
                     key(close_key)
                 assert app.wait(timeout=5) == 0
-                wait(lambda: not any(Path(f"/proc/{relay}").exists() for relay in relays),
-                     "quitting left a picker relay running", seconds=5)
-                if restart:
-                    assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
+                wait(lambda: not any(Path(f"/proc/{engine}").exists() for engine in engines),
+                     "quitting left an app engine running", seconds=5)
             finally:
                 if text_scale:
                     output("xprop", "-root", "-remove", "RESOURCE_MANAGER")
@@ -353,6 +357,10 @@ def preview_attachment(frame, _citation, _reopen, _app):
     wait(lambda: clipboard() == page.encode(), "the reviewed page was not copied exactly once")
 
 
+def bibtex_key(key):
+    return say("picker-key-origin", key=key, sources=say("key-source-bibtex"))
+
+
 def single_result(frame, citation, _reopen, _app):
     title = "Synthetic signals"
     expected = citation("Example2026")
@@ -361,6 +369,10 @@ def single_result(frame, citation, _reopen, _app):
     assert query(frame) == title and search_field(frame).queryText().getNSelections() == 0, "results changed Search"
     _, row = next(result_rows(frame, (title,)))
     assert not any(node.getRole() == pyatspi.ROLE_LABEL for node in walk(row)), "the row repeats its name"
+    for action in ("picker-add-named", "picker-peek-named"):
+        wait(lambda: any(named(item, say(action, name=title), pyatspi.ROLE_PUSH_BUTTON)
+                         for _, item in result_rows(frame, (title,))),
+             f"the {action} button did not name {title}")
 
     key("ctrl+a")
     type_text("zznosuchwork")
@@ -370,9 +382,10 @@ def single_result(frame, citation, _reopen, _app):
     key("ctrl+a")
     type_text(title)
     wait(lambda: selected(frame, title) and preview(frame, expected), "the preview did not return")
-    peek(frame, title, "Example2026")
+    detail = bibtex_key("Example2026")
+    peek(frame, title, detail)
     key("Escape")
-    wait(lambda: query(frame) == title and not named(frame, "Example2026"), "closing Peek changed Search")
+    wait(lambda: query(frame) == title and not named(frame, detail), "closing Peek changed Search")
     click(frame, say("picker-native-copy-citation"))
     wait(lambda: clipboard() == expected.encode(), "Copy Citation did not copy the preview")
     wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Copy left the picker open")
@@ -407,9 +420,10 @@ def move_then_copy(frame, citation, _reopen, _app):
            "click", "3")
     wait(lambda: named(frame, rank[1], pyatspi.ROLE_HEADING), "the menu did not name the clicked row")
     click(frame, say("palette-peek"))
-    wait(lambda: named(frame, citekey), "Peek opened the wrong reference")
+    detail = bibtex_key(citekey)
+    wait(lambda: named(frame, detail), "Peek opened the wrong reference")
     key("Escape")
-    wait(lambda: query(frame) == "Vale" and not named(frame, citekey), "closing Peek did not return focus to Search")
+    wait(lambda: query(frame) == "Vale" and not named(frame, detail), "closing Peek did not return focus to Search")
     assert selected(frame, rank[0]), "Peek changed the selection"
 
     key("Down")
@@ -619,7 +633,9 @@ def enter_keys(frame, _citation, reopen, _app):
     first = "(see Vale, 2024, p. 12 note)"
     wait(lambda: preview(frame, first), "the page did not reach the citation")
     key("Escape")
-    wait(lambda: query(frame) == "" and preview(frame, first), "leaving Details lost the page")
+    wait(lambda: query(frame) == "lantern" and preview(frame, first), "leaving Details lost the page")
+    key("shift+Return")
+    wait(lambda: query(frame) == "" and preview(frame, first), "adding the reference lost its page")
     type_text("maps")
     wait(lambda: selected(frame, second), "Maps was not selected")
     key("shift+Return")
@@ -1619,7 +1635,7 @@ def x11_paste(binary, wm):
                     wait(lambda: search_field(frame), "the picker did not focus Search")
                     key("ctrl+a")
                     type_text("Synthetic signals")
-                    wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                    wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                          "the picker did not offer automatic paste into the captured X11 window")
                     return frame
 
@@ -1650,7 +1666,7 @@ def x11_paste(binary, wm):
                     assert not editor_text() and clipboard() == before, "Return pasted the previous match"
                     key("ctrl+a")
                     type_text("Synthetic signals")
-                    wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                    wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                          "missing paste after correcting the query")
                     look()
                 with ATTEMPT.step("cite") as look:
@@ -1687,7 +1703,7 @@ def x11_paste(binary, wm):
                         while time.monotonic() < closed and frame.getState().contains(pyatspi.STATE_SHOWING):
                             time.sleep(0.05)
                         if frame.getState().contains(pyatspi.STATE_SHOWING):
-                            wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                            wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                                  "Return before the match did not show it")
                             assert editor_text() == there, "Return cited a match that was not on screen"
                             key("Return")
@@ -1764,7 +1780,7 @@ def x11_paste(binary, wm):
                 wait(lambda: query(frame) == "",
                      "the next citation did not start with an empty, focused Search")
                 type_text("Synthetic signals")
-                wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                      "automatic paste was missing before Ctrl+C")
                 key("ctrl+c")
                 wait(lambda: clipboard() == expected.encode(), "Ctrl+C did not copy the citation")
@@ -1782,7 +1798,7 @@ def x11_paste(binary, wm):
                              "Search did not regain focus before choosing a share preset")
                 key("ctrl+a")
                 type_text("Synthetic signals")
-                wait(lambda: named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                wait(lambda: named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                      "automatic paste was missing before choosing a share preset")
                 choose_format(frame, "BibTeX", "BibTeX")
                 assert named(frame, say("picker-share-formats"), pyatspi.ROLE_HEADING), "no sharing formats"
@@ -1909,7 +1925,7 @@ def wayland_check(binary, desktop_name, shortcut, paste):
                     frame = wait(focused, "the shortcut did not reopen Ibis from the editor")
                     driver.type("Synthetic signals")
                     wait(lambda: selected(frame, "Synthetic signals")
-                         and named(frame, say("picker-native-paste-short"), pyatspi.ROLE_PUSH_BUTTON),
+                         and named(frame, paste_name(), pyatspi.ROLE_PUSH_BUTTON),
                          "Ibis did not offer to paste into the captured Wayland window", seconds=30)
                     driver.key("Return")
                     wait(lambda: written.exists() and written.read_text() == expected.decode().join(SENTENCE),
@@ -1960,7 +1976,7 @@ def x11_check(build, paste):
                      lambda frame, citation, reopen, _app: bundled_format(
                          frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
                      "app.quit", step="every-style")
-            print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
+            print("No stale clipboard write. A second launch reused each window and engine. The engines exited.")
         finally:
             wm.terminate()
             wm.wait(timeout=5)

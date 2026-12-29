@@ -149,6 +149,8 @@ struct Saved {
     /// The library it was collected in. None before one is chosen.
     library: Option<LibrarySetting>,
     at_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    destination: Option<Fingerprint>,
     draft: PickerDraft,
 }
 
@@ -176,6 +178,15 @@ impl Drafts {
     /// Pickers of several engines share the file, so one lock covers reading and
     /// writing it, and the citations of other libraries stay as they are.
     pub fn save(&self, library: Option<&LibrarySetting>, draft: &PickerDraft) -> io::Result<()> {
+        self.save_for(library, draft, None)
+    }
+
+    pub(super) fn save_for(
+        &self,
+        library: Option<&LibrarySetting>,
+        draft: &PickerDraft,
+        destination: Option<Fingerprint>,
+    ) -> io::Result<()> {
         if draft.is_empty() && !self.is_file() {
             return Ok(());
         }
@@ -186,6 +197,7 @@ impl Drafts {
             drafts.push(Saved {
                 library: library.cloned(),
                 at_ms: now_ms(),
+                destination,
                 draft: draft.clone(),
             });
         }
@@ -225,13 +237,18 @@ impl Drafts {
         &self,
         library: Option<&LibrarySetting>,
         deliveries: &Logbook,
-    ) -> Option<(PickerDraft, Duration, bool)> {
+    ) -> Option<(PickerDraft, Duration, bool, Option<Fingerprint>)> {
         let (saved, age) = self.saved(library)?;
         // Reconstructing this from the age after a pause can put it after the handover.
         let since = SystemTime::UNIX_EPOCH + Duration::from_millis(saved.at_ms);
         let mark = saved.draft.fingerprint();
         let whereabouts = mark.map_or(Whereabouts::NotSent, |mark| deliveries.whereabouts(&mark, since));
-        (whereabouts != Whereabouts::Sent).then_some((saved.draft, age, whereabouts == Whereabouts::Unknown))
+        (whereabouts != Whereabouts::Sent).then_some((
+            saved.draft,
+            age,
+            whereabouts == Whereabouts::Unknown,
+            saved.destination,
+        ))
     }
 
     /// Forget every library's citation.

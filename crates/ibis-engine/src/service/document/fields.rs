@@ -899,15 +899,7 @@ fn refresh(
         // Both programs use Zotero envelopes. Ownership travels with each
         // citation, so a pasted Zotero field needs its own decision too.
         if let Read::Citation { json, .. } = &mut read
-            && json.get("ibisManaged") != Some(&Value::Bool(true))
-            && json
-                .get("citationItems")
-                .and_then(Value::as_array)
-                .is_some_and(|items| {
-                    items
-                        .iter()
-                        .any(|item| first_uri(item).is_some_and(|uri| !uri.starts_with("urn:ibis:")))
-                })
+            && needs_adoption(json)
         {
             if !request.adopt_zotero {
                 return Ok(Err(FieldsRefusal::ZoteroConfirmation));
@@ -1935,6 +1927,18 @@ fn takes_over(entry: &Value, new: &BTreeMap<String, ConfirmedWork>) -> bool {
 }
 
 /// The URI a citation item's work is known by: its first, as Zotero matches them.
+fn needs_adoption(json: &Map<String, Value>) -> bool {
+    json.get("ibisManaged") != Some(&Value::Bool(true))
+        && json
+            .get("citationItems")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| first_uri(item).is_some_and(|uri| !uri.starts_with("urn:ibis:")))
+            })
+}
+
 fn first_uri(entry: &Value) -> Option<String> {
     Some(match entry.get("uris") {
         Some(Value::Array(uris)) => uris.first()?.as_str()?.to_owned(),
@@ -2030,6 +2034,10 @@ impl Field {
             })
         });
         items.collect::<Option<Vec<_>>>().filter(|items| !items.is_empty())
+    }
+
+    pub fn needs_zotero_consent(&self) -> bool {
+        matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if needs_adoption(&json))
     }
 
     pub(crate) fn unsorted(code: &str) -> bool {

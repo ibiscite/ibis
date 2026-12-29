@@ -46,7 +46,6 @@ export class WordActionError extends Error {
 }
 
 export const PLACEHOLDER = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
-export const BIBLIOGRAPHY = ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ';
 export const PREF = "ZOTERO_PREF_";
 export const PREF_PIECE = 255;
 

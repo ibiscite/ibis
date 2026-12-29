@@ -5,16 +5,18 @@ class FileSharingPicker: NSObject, NSSharingServicePickerDelegate, NSSharingServ
     private var picker: NSSharingServicePicker?
     private var failure: (() -> Void)?
 
-    func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)? = nil) {
+    @discardableResult
+    func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)? = nil) -> Bool {
         if let onFailure, NSSharingService.sharingServices(forItems: items).isEmpty {
             onFailure()
-            return
+            return false
         }
         let picker = NSSharingServicePicker(items: items)
         picker.delegate = self
         failure = onFailure
         self.picker = picker
         picker.show(relativeTo: rect, of: view, preferredEdge: .minY)
+        return true
     }
 
     func sharingServicePicker(

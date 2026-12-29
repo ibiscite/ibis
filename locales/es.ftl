@@ -981,7 +981,6 @@ citation-details-prefix = Texto anterior a la cita
 citation-details-suffix = Texto posterior a la cita
 citation-details-form = Mostrar como
 # Why a citation form is left out of the Show as menu.
-setup-samples = Probar con referencias de muestra
 setup-sample-title = Referencias de muestra
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
 onboarding-title = Te damos la bienvenida a Ibis
@@ -2001,7 +2000,6 @@ picker-sample-sentence-end = .
 picker-sample-heading-references = Referencias
 picker-sample-heading-bibliography = Bibliografía
 picker-sample-heading-works-cited = Obras citadas
-picker-peek-key = Clave
 picker-peek-citation = Cita
 picker-peek-entry = Entrada bibliográfica
 picker-peek-no-entry = Con este formato, la app donde escribes genera la bibliografía.

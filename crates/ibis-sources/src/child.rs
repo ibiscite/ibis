@@ -28,9 +28,7 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use unix::pipe;
 #[cfg(unix)]
-pub use unix::{
-    ClientOperation, GUARD_ARGUMENT, Termination, detach, exit_on_termination, guard_daemon_children, run_guard,
-};
+pub use unix::{ClientOperation, GUARD_ARGUMENT, Termination, exit_on_termination, guard_daemon_children, run_guard};
 
 const POLL_MS: u8 = 5;
 const POLL: Duration = Duration::from_millis(POLL_MS as u64);
@@ -147,7 +145,7 @@ fn exchange(
     ceiling::Ceiling::prepare(&mut command);
     #[cfg(unix)]
     let guard = {
-        crate::pdf::inheritance::restrict(&mut command).map_err(|_| ChildError::Unavailable)?;
+        ibis_os::inheritance::restrict(&mut command).map_err(|_| ChildError::Unavailable)?;
         if marker.is_some() {
             unix::inherit_writer(&mut command);
         }

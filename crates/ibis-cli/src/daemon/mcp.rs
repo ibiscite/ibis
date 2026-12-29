@@ -1,90 +1,20 @@
 //! Relay an MCP session to the daemon. The existing MCP runtime owns parsing,
 //! cancellation and tool execution. Ordered packets carry bytes and a half-close
 //! on both Unix streams and Windows pipes.
-use super::{Framed, HELLO_TIMEOUT, Stream, WRITE_TIMEOUT};
 use crate::headless::{Backend, Intent, Remote};
 use crate::{Failure, ServedLibraries, headless, mcp};
 use ibis_core::contract::EngineError;
 use ibis_engine::{Engine, protocol};
+use ibis_link::transport::{
+    Framed,
+    packets::{Input, Output},
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::thread::{self, Scope, ScopedJoinHandle};
-
-const CHUNK: usize = 8192;
-
-struct Input<'a, R> {
-    stream: R,
-    remaining: usize,
-    ended: bool,
-    draining: Option<&'a AtomicBool>,
-}
-
-impl<R> Input<'_, R> {
-    fn new(stream: R) -> Self {
-        Self {
-            stream,
-            remaining: 0,
-            ended: false,
-            draining: None,
-        }
-    }
-}
-
-impl<R: Read> Read for Input<'_, R> {
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        if self.ended || bytes.is_empty() {
-            return Ok(0);
-        }
-        if self.remaining == 0 {
-            let mut header = [0; 4];
-            if self.stream.read(&mut header[..1])? == 0 {
-                return if self.draining.is_some_and(|draining| draining.load(Ordering::Acquire)) {
-                    Ok(0)
-                } else {
-                    Err(io::ErrorKind::UnexpectedEof.into())
-                };
-            }
-            self.stream.read_exact(&mut header[1..])?;
-            self.remaining = u32::from_be_bytes(header) as usize;
-            if self.remaining > CHUNK {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            if self.remaining == 0 {
-                self.ended = true;
-                return Ok(0);
-            }
-        }
-        let count = bytes.len().min(self.remaining);
-        self.stream.read_exact(&mut bytes[..count])?;
-        self.remaining -= count;
-        Ok(count)
-    }
-}
-
-struct Output(Stream);
-
-impl Output {
-    fn end(&mut self) -> io::Result<()> {
-        self.0.write_all(&0u32.to_be_bytes())
-    }
-}
-
-impl Write for Output {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        for chunk in bytes.chunks(CHUNK) {
-            self.0.write_all(&(chunk.len() as u32).to_be_bytes())?;
-            self.0.write_all(chunk)?;
-        }
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
-    }
-}
 
 pub(super) fn serve(
     host: &crate::headless::Host,
@@ -103,18 +33,14 @@ pub(super) fn serve(
         None => session,
     };
     framed.send(&Ok::<_, EngineError>(()))?;
-    let mut input = Input::new(framed.reader);
-    input.draining = Some(draining);
+    let input = Input::new(framed.reader, Some(draining));
     let mut reader = BufReader::new(input);
     let mut writer = Output(framed.writer);
     mcp::serve(&engine, session, &mut reader, &mut writer)?;
     if reader.get_ref().ended {
         writer.end()?;
         // Keep the pipe open until the relay has consumed the final reply.
-        let input = &mut reader.get_mut().stream;
-        input.get_mut().set_timeouts(Some(HELLO_TIMEOUT), WRITE_TIMEOUT)?;
-        let mut acknowledged = [0];
-        input.read_exact(&mut acknowledged)?;
+        reader.get_mut().await_ack()?;
     }
     Ok(())
 }
@@ -148,23 +74,15 @@ impl<'scope> Relay<'scope> {
         connection.framed.session()?;
         let connection = remote.connection.take().ok_or(io::ErrorKind::NotConnected)?;
         drop(remote);
-        let mut from_daemon = BufReader::new(Input::new(connection.framed.reader));
+        let mut from_daemon = BufReader::new(Input::new(connection.framed.reader, None));
         let mut to_daemon = Output(connection.framed.writer);
         if let Some(initialize) = initialize {
-            from_daemon
-                .get_mut()
-                .stream
-                .get_mut()
-                .set_timeouts(Some(HELLO_TIMEOUT), WRITE_TIMEOUT)?;
+            from_daemon.get_mut().initializing(true);
             to_daemon.write_all(initialize)?;
             if read_line(&mut from_daemon, &mut Vec::new(), mcp::MAX_ANSWER)? == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
-            from_daemon
-                .get_mut()
-                .stream
-                .get_mut()
-                .set_timeouts(None, WRITE_TIMEOUT)?;
+            from_daemon.get_mut().initializing(false);
         }
         let mut ack = to_daemon.0.try_clone()?;
         *locked(pending) = Some(BTreeMap::new());

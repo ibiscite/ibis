@@ -8,6 +8,8 @@ mod clipboard;
 #[allow(unsafe_code)]
 mod language;
 #[allow(unsafe_code)]
+mod link;
+#[allow(unsafe_code)]
 pub mod text;
 
 #[cfg(target_os = "macos")]

@@ -204,7 +204,7 @@ impl Updates {
         let updates = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
-                let (_relay, mut stream) = Process::start()?;
+                let (_session, mut stream) = Process::start()?;
                 let result = stream.request_app_updates(&request);
                 let saved = if result.is_err()
                     && matches!(
@@ -213,7 +213,7 @@ impl Updates {
                     ) {
                     Process::start()
                         .ok()
-                        .and_then(|(_relay, mut stream)| stream.request_app_updates(&UpdatesRequest::Read {}).ok())
+                        .and_then(|(_session, mut stream)| stream.request_app_updates(&UpdatesRequest::Read {}).ok())
                 } else {
                     None
                 };

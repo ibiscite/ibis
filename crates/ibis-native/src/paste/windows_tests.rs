@@ -276,12 +276,6 @@ fn writer(id: &str) -> Captured {
     .unwrap_or_else(|| panic!("external Windows capture"))
 }
 
-fn copied(reason: &str) -> Delivered {
-    Delivered::Copied {
-        reason: serde_json::from_value(serde_json::json!(reason)).unwrap_or_else(|_| panic!("no copy reason {reason}")),
-    }
-}
-
 #[test]
 fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() {
     for id in ["winword.exe", "WINWORD.EXE", "notepad.exe"] {

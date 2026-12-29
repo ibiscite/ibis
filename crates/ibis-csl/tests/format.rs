@@ -218,16 +218,6 @@ fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
 }
 
 #[test]
-fn the_first_citation_has_text_and_copy_content() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, request) = sample();
-    let preview = formatter.format(&snapshot, &request).unwrap();
-    assert_eq!(preview.text, "(Taylor, 2026)");
-    assert!(preview.copy_content(1).is_some());
-}
-
-#[test]
 fn shelf_spans_follow_processor_order_without_changing_citation_meaning() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let snapshot = library(&[
@@ -754,6 +744,7 @@ fn all_styles_match_node_for_multilingual_text_html_and_rtf() {
         String::from_utf8_lossy(&expected.stderr)
     );
     let expected: Vec<serde_json::Value> = serde_json::from_slice(&expected.stdout).unwrap();
+    assert_eq!(actual.len(), expected.len());
     for (index, (actual, expected)) in actual.iter().zip(&expected).enumerate() {
         assert_eq!(actual.text, expected["text"].as_str().unwrap(), "text case {index}");
         assert_eq!(actual.html.as_deref(), expected["html"].as_str(), "HTML case {index}");

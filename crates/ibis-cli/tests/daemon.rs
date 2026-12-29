@@ -349,14 +349,207 @@ fn a_single_windows_sharing_violation_keeps_the_last_successful_library_check() 
     );
 }
 
+fn linked_call(link: &ibis_link::Link, id: u64, method: &str, params: Value) -> Value {
+    let frame = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+    let bytes = link.send(&serde_json::to_vec(&frame).unwrap()).unwrap();
+    let reply: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(reply["id"], id);
+    reply
+}
+
+#[cfg(unix)]
 #[test]
-fn a_newer_client_drains_the_older_build_and_starts_one_replacement() {
+fn link_refuses_a_runtime_another_user_can_replace() {
+    use nix::unistd::Uid;
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        ibis_link::transport::same_user(Uid::from_raw(501), Uid::from_raw(502))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    let home = Home::new();
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let endpoint = Endpoint::new(&home.config(), Path::new(IBIS), Some(root.path())).unwrap();
+    assert_eq!(
+        endpoint.picker().err().unwrap().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert!(endpoint.lease().unwrap().is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn link_stalled_after_hello_ends_at_the_turn_deadline() {
+    stalled_turn(false);
+}
+
+#[cfg(unix)]
+#[test]
+fn link_quit_interrupts_a_stalled_turn_within_five_seconds() {
+    stalled_turn(true);
+}
+
+#[cfg(unix)]
+fn stalled_turn(quit: bool) {
+    use ibis_link::transport::{Status, Welcome};
+    use std::os::unix::net::UnixListener;
+    let home = Home::new();
+    let endpoint = home.endpoint();
+    endpoint.prepare().unwrap();
+    let listener = UnixListener::bind(home.socket_path()).unwrap();
+    let (stalled, waiting) = std::sync::mpsc::channel();
+    let peer = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
+        let mut reader = BufReader::new(socket);
+        let hello = ibis_engine::protocol::read_frame(&mut reader).unwrap().unwrap();
+        assert_eq!(hello["mode"], "picker");
+        let ready = Welcome::Ready(Status {
+            pid: 1,
+            library_loads: 0,
+            cli_connections: 0,
+            mcp_sessions: 0,
+        });
+        write_frame(reader.get_mut(), &serde_json::to_value(ready).unwrap()).unwrap();
+        let message = ibis_engine::protocol::read_frame(&mut reader).unwrap().unwrap();
+        assert_eq!(message["id"], 7);
+        reader.get_mut().write_all(b"Content-Length: 200\r\n").unwrap();
+        stalled.send(()).unwrap();
+        assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+    });
+    let link = endpoint.picker().unwrap();
+    std::thread::scope(|scope| {
+        let start = std::time::Instant::now();
+        let turn = scope.spawn(|| link.send(br#"{"jsonrpc":"2.0","id":7,"method":"changes/subscribe","params":{}}"#));
+        waiting.recv_timeout(READINESS_TIMEOUT).unwrap();
+        if quit {
+            let closing = std::time::Instant::now();
+            link.close();
+            assert!(turn.join().unwrap().is_err());
+            assert!(closing.elapsed() < Duration::from_secs(5));
+        } else {
+            let error = turn.join().unwrap().unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            assert!(start.elapsed() < ibis_link::Deadline::Read.duration() + Duration::from_secs(2));
+        }
+        assert!(!link.is_open());
+    });
+    peer.join().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn link_without_a_runtime_shares_one_private_engine_and_releases_it() {
+    let home = Home::new();
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let missing = root.path().join("missing");
+    let endpoint = Endpoint::new(&home.config(), Path::new(IBIS), Some(&missing)).unwrap();
+    let first = endpoint.picker().unwrap();
+    let second = endpoint.picker().unwrap();
+    assert!(first.is_private() && second.is_private());
+    assert!(endpoint.lease().unwrap().is_none());
+    first.close();
+    assert!(linked_call(&second, 1, "changes/subscribe", json!({}))["result"].is_object());
+    second.close();
+    wait_for(
+        "the last private session to release the engine",
+        READINESS_TIMEOUT,
+        || endpoint.lease().unwrap().ok_or("still running"),
+    )
+    .map(drop)
+    .unwrap();
+}
+
+#[test]
+fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
+    use ibis_link::Frame;
+    let home = Home::new();
+    let mut daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    drop(home.connect(Path::new(IBIS)));
+    let endpoint = home.endpoint();
+    let link = endpoint.picker().unwrap();
+    let (publish, events) = std::sync::mpsc::channel();
+    link.on_frame(move |frame| {
+        if let Frame::Change(bytes) = frame {
+            let mut event: Value = serde_json::from_slice(bytes).unwrap();
+            let _ = publish.send(event["params"].take());
+        }
+    })
+    .unwrap();
+    let next = |kind: &str| loop {
+        let event = events.recv_timeout(READINESS_TIMEOUT).unwrap();
+        if event["kind"] == kind {
+            break event;
+        }
+    };
+    linked_call(&link, 1, "changes/subscribe", json!({}));
+    let opened = linked_call(
+        &link,
+        2,
+        "library/open",
+        json!({"language":"en-US","file":home.library()}),
+    );
+    let open = &opened["result"];
+    if open["libraries"][0]["condition"] == "loading" {
+        next("opened");
+    }
+    linked_call(
+        &link,
+        3,
+        "picker/typed",
+        json!({"opening":open["revision"],"number":1,"text":"lantern"}),
+    );
+    let scene = loop {
+        let scene = next("scene")["scene"].take();
+        if scene["field"]["typed"] == 1 && scene["main"].is_string() {
+            break scene;
+        }
+    };
+    linked_call(&link, 4, "picker/press", press_button(&scene, "copy"));
+    let task = next("task")["task"].take();
+    assert_eq!(task["task"]["delivery"]["action"], "copy");
+    let lookup = json!({"operation":task["id"]});
+    daemon.0.kill().unwrap();
+    daemon.0.wait().unwrap();
+    let done = json!({"jsonrpc":"2.0","id":5,"method":"picker/done","params":receipt(&task,"copied")});
+    assert!(link.send(&serde_json::to_vec(&done).unwrap()).is_err());
+    link.close();
+    let fresh = endpoint.picker().unwrap();
+    assert!(!fresh.is_private());
+    let (tasks, repeated) = std::sync::mpsc::channel();
+    fresh
+        .on_frame(move |frame| {
+            if let Frame::Change(bytes) = frame
+                && serde_json::from_slice::<Value>(bytes).unwrap()["params"]["kind"] == "task"
+            {
+                tasks.send(()).unwrap();
+            }
+        })
+        .unwrap();
+    assert!(linked_call(&fresh, 6, "changes/subscribe", json!({}))["result"].is_object());
+    let after = linked_call(&fresh, 7, "write/lookup", lookup);
+    assert_eq!(after["result"]["outcome"]["operation"], task["id"]);
+    assert_eq!(after["result"]["outcome"]["status"], "unknown", "{after}");
+    // An old scene cannot issue a second grant on the new session.
+    assert!(linked_call(&fresh, 4, "picker/press", press_button(&scene, "copy"))["error"].is_object());
+    fresh.close();
+    assert!(repeated.try_iter().next().is_none());
+    assert!(events.try_iter().all(|event| event["kind"] != "task"));
+}
+
+#[test]
+fn link_drains_the_older_build_and_starts_one_replacement() {
     let home = Home::new();
     let path = home.library();
     let older = home.older_build();
     let mut process = Process(spawn_copy(home.program(&older).arg("daemon")));
     let connection = home.connect(&older);
     assert_eq!(connection.status().pid, process.0.id());
+    let replacement = home.endpoint().picker().unwrap();
+    assert!(!replacement.is_private());
+    assert!(linked_call(&replacement, 1, "changes/subscribe", json!({}))["result"].is_object());
     let found = search(search_cli(&home, &path));
     assert!(!found["hits"].as_array().unwrap().is_empty());
     let new = home.connect(Path::new(IBIS));
@@ -2606,18 +2799,15 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
         json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
     )
     .unwrap();
-    let command = {
-        let home = home.clone();
-        move || {
-            let mut command = home.command();
-            command.env("IBIS_CONFIG_DIR", &config);
-            command
-        }
-    };
-    let _daemon = Process(command().arg("daemon").spawn().unwrap());
-    // Wait for the daemon handshake before starting the pane's first turn.
+    let _daemon = Process(
+        home.command()
+            .env("IBIS_CONFIG_DIR", &config)
+            .arg("daemon")
+            .spawn()
+            .unwrap(),
+    );
     drop(home.connect(Path::new(IBIS)));
-    let shells = ibis::PaneShells::with_command(command);
+    let shells = ibis::PaneShells::new(Some(home.endpoint()));
     let session = "invented-pane-0001";
     let call = |id: u64, method: &str, params: Value| {
         shells
@@ -2673,49 +2863,6 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
 }
 
 #[test]
-fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
-    let home = Home::new();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    let mut app = PrivateEngine::spawn(home.command().args(["__picker_daemon", "--app"]));
-    let request = |channel, id| {
-        json!({"channel":channel,"frame":{
-            "jsonrpc":"2.0","id":id,"method":"changes/subscribe","params":{}
-        }})
-    };
-    for channel in [1, 2] {
-        write_frame(&mut app.input, &request(channel, 1)).unwrap();
-    }
-    let read = |app: &mut PrivateEngine| read_response_frame(&mut app.output).unwrap().unwrap();
-    let mut paste = None;
-    let mut replies = Vec::new();
-    while replies.len() < 2 || paste.is_none() {
-        let frame = read(&mut app);
-        if frame["frame"]["id"] == 1 {
-            replies.push(frame["channel"].as_u64().unwrap());
-        } else if frame["channel"] == 1 && frame["frame"]["params"]["kind"] == "settings" {
-            assert!(replies.contains(&1), "what stands now follows the reply");
-            paste = frame["frame"]["params"]["preferences"]["paste"].as_bool();
-        }
-    }
-    replies.sort_unstable();
-    assert_eq!(replies, [1, 2]);
-    let paste = paste.unwrap();
-    // One channel ends; the other goes on.
-    write_frame(&mut app.input, &json!({"channel":2})).unwrap();
-    while read(&mut app) != json!({"channel":2}) {}
-    let set = (!paste).to_string();
-    let edit = home
-        .command()
-        .args(["settings", "set", "paste", &set])
-        .output()
-        .unwrap();
-    assert!(edit.status.success(), "{edit:?}");
-    let change = desktop_event_on(&mut app, 1, "settings");
-    assert_eq!(change["preferences"]["paste"], !paste);
-    app.close();
-}
-
-#[test]
 fn news_follows_what_stands_on_private_and_relayed_pickers() {
     for mode in ["__picker_stdio", "__picker_daemon"] {
         let home = Home::new();
@@ -2734,16 +2881,6 @@ fn news_follows_what_stands_on_private_and_relayed_pickers() {
         assert!(edit.status.success(), "{edit:?}");
         assert_eq!(desktop_event(&mut engine, "settings")["preferences"]["paste"], !paste);
         engine.close();
-    }
-}
-
-/// The next change of this kind on one of an app's channels.
-fn desktop_event_on(app: &mut PrivateEngine, channel: u64, kind: &str) -> Value {
-    loop {
-        let frame = read_response_frame(&mut app.output).unwrap().unwrap();
-        if frame["channel"] == channel && frame["frame"]["params"]["kind"] == kind {
-            return frame["frame"]["params"].clone();
-        }
     }
 }
 

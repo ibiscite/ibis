@@ -53,8 +53,10 @@ From the repository root in PowerShell:
 ```powershell
 cargo fetch --locked
 if ($LASTEXITCODE) { throw 'Cargo fetch failed.' }
-cargo build -p ibis -p ibis-native-ffi --locked
+cargo build -p ibis -p ibis-native-ffi -p ibis-gen --locked
 if ($LASTEXITCODE) { throw 'Cargo build failed.' }
+node scripts/gen.mjs --native target/debug/ibis-gen.exe
+if ($LASTEXITCODE) { throw 'Writing the engine contract failed.' }
 
 $bundle = Join-Path $PWD 'target/winui-picker'
 dotnet build native/windows/IbisPicker -p:Platform=x64 --output $bundle

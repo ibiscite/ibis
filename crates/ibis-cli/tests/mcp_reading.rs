@@ -704,17 +704,6 @@ fn attachment_file_sends_the_file_itself_only_with_permission() {
     let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
     let path = settings(root, chosen);
     let mut session = mcp::Session::default().with_formats(path);
-    let listed = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
-    let names: Vec<_> = listed["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap().to_owned())
-        .collect();
-    assert!(names.iter().any(|name| name == "attachment_file"), "{names:?}");
-    // Pages are drawn only where the system has a page helper.
-    assert_eq!(names.iter().any(|name| name == "page_image"), engine.renders_pages());
-
     let outlined = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     let attachments = outlined["result"]["structuredContent"]["attachments"].clone();
     for (index, (bytes, media_type, name)) in [

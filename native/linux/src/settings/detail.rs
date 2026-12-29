@@ -131,7 +131,7 @@ impl Content {
         let content = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
-                let (_relay, mut stream) = Process::start()?;
+                let (_session, mut stream) = Process::start()?;
                 stream.request_settings_detail(&request)
             })
             .await;
@@ -488,7 +488,7 @@ impl Content {
         let content = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
-                let (_relay, mut stream) = Process::start()?;
+                let (_session, mut stream) = Process::start()?;
                 call(&mut stream)
             })
             .await;

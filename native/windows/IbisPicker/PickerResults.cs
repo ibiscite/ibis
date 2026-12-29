@@ -65,7 +65,6 @@ public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPr
     /// <summary>A paper's title leads its row; a command is one plain line.</summary>
     public Windows.UI.Text.FontWeight TitleWeight => Row.IsReference ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     public Visibility BylineVisibility => IsCommand ? Visibility.Collapsed : Visibility.Visible;
-    public Visibility ReferenceVisibility => Row.IsReference ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>Who, where, when, and why it matched. The place of a found sentence says that better.</summary>
     public string Byline => IsCommand ? "" : Row.Sentence is not null
         ? ReferenceByline(Row, Note, ShowItemType)

@@ -46,14 +46,6 @@ again the same day when the hanging indent moved onto each entry and every RTF
 entry, the last too, gained its paragraph end, both for Word; text was
 unchanged.
 
-The CLI integration test starts with each source file, then replays all ten
-cases through the engine, human `cite --style` arguments and framed
-`serve --stdio`. Every representation must match these independent expected
-strings, and the complete canonical result must agree across front ends.
-The app replays the five cases the picker can ask for (four styles in their
-normal form, IEEE as a reference list) from both files, through search rows,
-preview and copy (`ibis-engine/tests/citations.rs`).
-
 `ris-accessed.csl.json` contains hand-written CSL records matching the undated
 web page and journal article in `fixtures/ris/zotero-accessed.ris`.
 `ris-accessed-expected.json` contains a bibliography for each record in the
@@ -66,5 +58,3 @@ It was regenerated the same way on 28 November 2026 for the copied layout
 above (hanging indent on each entry, linked URLs, RTF paragraph ends); text
 was unchanged. Vancouver is the bundled alias for `nlm-citation-sequence`. Like IEEE, its
 standalone reference entry leaves out the citation number.
-The CLI test searches the RIS export for each opaque item reference, then
-sends it to `cite --request`.

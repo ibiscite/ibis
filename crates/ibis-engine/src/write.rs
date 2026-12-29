@@ -1217,6 +1217,27 @@ impl Identity {
     }
 }
 
+/// The exact work to cite, or a warning if only a different version is held.
+pub(crate) fn held<'a>(
+    objects: impl IntoIterator<Item = &'a std::sync::Arc<ibis_core::contract::SnapshotObject>>,
+    fields: &Map<String, Value>,
+) -> (Option<ibis_core::contract::ItemRef>, bool) {
+    let wanted = Identity::new(fields);
+    let mut another_version = false;
+    for object in objects {
+        if let Some(record) = object.object.as_record() {
+            let held = Identity::of(record);
+            if wanted.same_work(&held) {
+                if wanted.matches(&held) {
+                    return (Some(record.id.clone()), false);
+                }
+                another_version = true;
+            }
+        }
+    }
+    (None, another_version)
+}
+
 /// The one duplicate rule: the first record among `objects` that is the
 /// same work as `identity`.
 fn existing<'a>(

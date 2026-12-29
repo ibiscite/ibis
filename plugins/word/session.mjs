@@ -28,8 +28,6 @@ export function zoomPage(preview, picture, event, devicePixelRatio) {
   preview.scrollTop = down * picture.scrollHeight - preview.clientHeight / 2;
 }
 
-
-
 export function paneRequest(server, method, params, signal) {
   return fetch("/rpc", {
     signal, method: "POST", mode: "same-origin", redirect: "error",
@@ -38,20 +36,35 @@ export function paneRequest(server, method, params, signal) {
   });
 }
 
-// Keep the platform's editing keys and IME candidate selection in the host.
-export function resultKey(event, shown) {
-  if (event.isComposing || event.keyCode === 229) return null;
-  if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
-  // Word would take these for a page or column break, so a view swallows them all.
-  if (event.key === "Enter" && !event.altKey && (event.ctrlKey || event.metaKey)) {
-    return event.repeat || event.shiftKey ? "nothing" : "open";
+// Match the keys of the drawing, including every modifier. A missing
+// Return binding (in particular on a question) has no default action.
+export function sceneKey(event, buttons) {
+  if (event.isComposing || event.keyCode === 229) return;
+  const key = event.key === "Enter" ? "Return" : event.key === " " ? "Space" :
+    event.key.length === 1 ? event.key.toLowerCase() : event.key.replace(/^Arrow/, "");
+  // The symbol itself already carries Shift, as in Control++.
+  const shift = event.shiftKey && !(key.length === 1 && /[^a-z0-9]/.test(key));
+  const modifiers = ["control", "alt", "shift", "command"].filter((_, i) =>
+    [event.ctrlKey, event.altKey, shift, event.metaKey][i]);
+  return buttons.find(b => !b.off && (!event.repeat || b.repeats) && b.keys.some(k =>
+    key === k.key && modifiers.length === k.modifiers.length && modifiers.every(m => k.modifiers.includes(m))));
+}
+
+// A number belongs to a fully visible reference in this drawing. Command
+// rows and references clipped by either edge never take a number.
+export function numberedRows(scene, typed, bounds, rows) {
+  if (!scene || scene.searching || scene.panel || scene.field.typed !== typed) return [];
+  const keys = scene.buttons.find(b => b.id === "cite-row" && !b.off)?.keys ?? [];
+  const references = new Set(scene.row_menus.flatMap(menu => menu.rows));
+  const numbers = [];
+  for (const [row, node] of rows.entries()) {
+    if (numbers.length === keys.length) break;
+    if (!references.has(row)) continue;
+    const {top, bottom} = node.getBoundingClientRect();
+    if (bottom > top && top >= bounds.top && bottom <= bounds.bottom)
+      numbers.push({row, node, chord:keys[numbers.length]});
   }
-  if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
-  if (event.key === "Escape") return "clear";
-  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
-  if (event.key === "ArrowDown") return { touch: "move", steps: 1 };
-  if (event.key === "ArrowUp") return { touch: "move", steps: -1 };
-  return null;
+  return numbers;
 }
 
 // WebViews disagree on whether the last input precedes or follows compositionend.
@@ -109,7 +122,7 @@ export function pickerSession(opening, call, unavailable, { follow }) {
     return turn;
   }
   function press(scene, what) {
-    if (!scene || scene.opening !== connection?.opening) return Promise.reject(Error(unavailable));
+    if (!scene || connection?.reloading || scene.opening !== connection?.opening) return Promise.reject(Error(unavailable));
     return send(connection, "picker/press", {opening: scene.opening, scene: scene.number, what});
   }
 
@@ -201,6 +214,7 @@ export function pickerSession(opening, call, unavailable, { follow }) {
         const end = buffer.indexOf("\n");
         const event = JSON.parse(buffer.slice(0,end));
         buffer = buffer.slice(end+1);
+        if (event.kind === "opened" && event.opening.revision === link.opening) view.opened?.(event.opening);
         if (event.kind === "scene" && event.scene.opening === link.opening && event.scene.number > link.number) {
           const scene = event.scene;
           link.number = scene.number;
@@ -216,17 +230,47 @@ export function pickerSession(opening, call, unavailable, { follow }) {
         if (event.kind !== "task" || event.task.opening !== link.opening || link.received.has(event.task.id)) continue;
         const {id,task} = event.task;
         link.received.add(id);
-        let outcome = {outcome:"done"};
+        let outcome = {outcome:"failed"};
         if (task.task === "deliver") {
           if (link.action) {
             clearTimeout(link.action.timer);
             link.action.timer = setTimeout(() => link.controller.abort(), deadlineMs["picker/done"] * 2);
           }
           outcome = {outcome: "delivered", effect: await deliver(link, task.delivery)};
-        } else if (task.task === "chosen") view.choose(task.works);
-        else if (task.task === "reload") { await open(); return; }
-        else if (task.task === "close") view.assign({text:""});
-        await send(link, "picker/done", { id, outcome });
+        } else if (task.task === "chosen" && view.choose?.(task.works)) {
+          outcome = {outcome:"done"};
+        } else if (task.task === "close") {
+          try {
+            if (await view.close?.()) outcome = {outcome:"done"};
+          } catch (error) { view.failed(error); }
+        } else if (task.task === "reload") {
+          // Continue the draft on this connection. Typing during the
+          // refresh is replayed once, against the new opening.
+          const before = view.query?.();
+          link.reloading = true;
+          try {
+            const result = await send(link,"library/open",{...opening(),reload:true,resume:true,summoned:false});
+            if (link !== connection) return;
+            Object.assign(link, {opening:result.revision, number:-1, typed:0, set:undefined, latest:undefined});
+            view.opened?.(result);
+            outcome = {outcome:"done"};
+          } catch (error) {
+            if (link !== connection) return;
+            view.failed(error);
+          } finally {
+            link.reloading = false;
+          }
+          const text = view.query?.();
+          if (outcome.outcome === "done" ? text : text !== before) await type(text);
+        }
+        try {
+          await send(link, "picker/done", { id, outcome });
+        } catch (error) {
+          // A refused failure report must not discard a draft. A write
+          // whose receipt was lost still has to retire the connection.
+          if (outcome.outcome !== "failed") throw error;
+          if (link === connection) view.failed(error);
+        }
       }
     }
   }
@@ -236,7 +280,7 @@ export function pickerSession(opening, call, unavailable, { follow }) {
     const result = await send(link,"library/open",opening());
     if (link !== connection) return;
     link.opening = result.revision;
-    link.ready = result;
+    view.opened?.(result);
     void listen(link).catch(() => {
       if (link !== connection) return;
       link.controller.abort();
@@ -245,10 +289,15 @@ export function pickerSession(opening, call, unavailable, { follow }) {
     });
     return result;
   }
+  async function type(text) {
+    const link = connection;
+    if (!link) throw Error(unavailable);
+    if (!link.reloading) return send(link, "picker/typed", {opening:link.opening,number:++link.typed,text});
+  }
   return {
     open, watch: handlers => {view=handlers;},
     close: () => {connection?.controller.abort();connection=null;},
-    type: text => !connection ? Promise.reject(Error(unavailable)) : send(connection, "picker/typed", {opening:connection.opening,number:++connection.typed,text}),
+    type, typed: () => connection?.typed,
     press, act,
   };
 }
