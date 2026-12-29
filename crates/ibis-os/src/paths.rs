@@ -231,22 +231,59 @@ fn test_folders(variable: impl Fn(&str) -> Option<PathBuf>, account: Option<&Pat
     true
 }
 
+/// Whether this process is in a test folder. Any trace of a mark counts, also
+/// one [`marked_config`] refuses: behind a link, not empty, or a demo's parent's.
+/// `None` when that can't be told now, as for a folder Ibis may not read.
+pub(crate) fn test_config() -> Option<bool> {
+    let config = config_dir()?;
+    for folder in [Some(config.as_path()), demo_parent(&config)].into_iter().flatten() {
+        match fs::symlink_metadata(folder.join(MARK)) {
+            Ok(_) => return Some(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    Some(false)
+}
+
+/// Secrets require their own mark even in a release build, after the cached
+/// folder check, and in a demo (which normally borrows its parent's mark).
+/// A mark that got into the person's usual folder opens no file for keys.
+pub(crate) fn marked_config() -> Option<PathBuf> {
+    let root: PathBuf = config_dir()?.components().collect();
+    made_for_tests(&root, environment, crate::account::home().as_deref()).then_some(())?;
+    let meta = fs::symlink_metadata(&root).ok()?;
+    (meta.is_dir() && crate::checked_file::resident(&meta) && marked(&root).ok()?).then_some(root)
+}
+
+/// A folder that someone named or whose home was made for a test, never the usual one.
+fn made_for_tests(root: &Path, variable: impl Fn(&str) -> Option<PathBuf>, account: Option<&Path>) -> bool {
+    let named = variable("IBIS_CONFIG_DIR").is_some_and(|profile| profile.is_absolute());
+    let usual = account.and_then(|account| real(&Kept::Config.usual(account)));
+    (named || made_home(&variable, account).is_some()) && usual.is_some_and(|usual| real(root) != Some(usual))
+}
+
+const MARK: &str = ".ibis-test-profile";
+
 fn marked(folder: &Path) -> io::Result<bool> {
-    let marker = folder.join(".ibis-test-profile");
+    let marker = folder.join(MARK);
     let metadata = fs::symlink_metadata(&marker)?;
     Ok(metadata.len() == 0 && single_file(&marker, &metadata)?)
 }
 
+/// The demo runs another engine in an immediate subdirectory
+/// of the marked profile. It never makes a mark of its own.
+fn demo_parent(folder: &Path) -> Option<&Path> {
+    let name = folder.file_name()?.as_encoded_bytes();
+    name.starts_with(b"IbisDemo-").then(|| folder.parent())?
+}
+
 fn test_root(folder: &Path) -> bool {
     let mark = marked(folder);
-    // The demo runs another engine in an immediate subdirectory
-    // of the marked profile. It never makes a mark of its own.
     if matches!(&mark, Err(e) if e.kind() == io::ErrorKind::NotFound)
-        && folder
-            .file_name()
-            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"IbisDemo-"))
+        && let Some(parent) = demo_parent(folder)
     {
-        return folder.parent().is_some_and(|parent| marked(parent).unwrap_or(false));
+        return marked(parent).unwrap_or(false);
     }
     mark.unwrap_or(false)
 }
@@ -280,7 +317,7 @@ fn check_entry(path: &Path, paths: &mut Vec<PathBuf>) -> io::Result<bool> {
     Ok(true)
 }
 
-fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
+pub(crate) fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
     if !metadata.is_file() || !crate::checked_file::resident(metadata) {
         return Ok(false);
     }
@@ -565,6 +602,31 @@ fn owner_access(folder: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn a_mark_in_the_persons_usual_folder_opens_no_file_for_keys() {
+        let me = tempfile::tempdir().unwrap();
+        let usual = Kept::Config.usual(me.path());
+        let other = me.path().join("tries");
+        for folder in [&usual, &other] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let holds = |root: &Path, set: &[(&str, &Path)]| {
+            let variable = |name: &str| {
+                set.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, path)| path.to_path_buf())
+            };
+            made_for_tests(root, variable, Some(me.path()))
+        };
+        assert!(!holds(&usual, &[(HOME, me.path())]), "unnamed");
+        assert!(!holds(&usual, &[("IBIS_CONFIG_DIR", &usual)]), "named");
+        assert!(
+            !holds(&other, &[(HOME, me.path()), ("XDG_CONFIG_HOME", &other)]),
+            "moved"
+        );
+        assert!(holds(&other, &[("IBIS_CONFIG_DIR", &other)]));
+    }
 
     #[test]
     fn private_folder_closes_an_owned_directory_and_refuses_a_link() {

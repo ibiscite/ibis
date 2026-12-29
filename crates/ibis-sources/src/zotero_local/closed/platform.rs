@@ -51,7 +51,7 @@ pub(super) fn chosen(path: &Path, control: &Control) -> Result<PathBuf, ClosedEr
 pub(super) fn local_file(path: &Path, control: &Control) -> Result<Option<File>, ClosedError> {
     use std::path::Component;
     control.check()?;
-    if !path.is_absolute() {
+    if !path.is_absolute() || test_keys(path) {
         return Err(ClosedError::UnsafeSource);
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -143,9 +143,18 @@ pub(super) fn local_file(path: &Path, control: &Control) -> Result<Option<File>,
     Err(ClosedError::UnsafeSource)
 }
 
+// Includes private staging files, even when a library permits outside attachments.
+fn test_keys(path: &Path) -> bool {
+    path.iter()
+        .any(|part| part.eq_ignore_ascii_case(ibis_os::secrets::TEST_KEYS))
+}
+
 /// A regular, resident local file opened without following a final link, or
 /// `None` when nothing is there.
 pub(super) fn open_regular(path: &Path) -> Result<Option<File>, ClosedError> {
+    if test_keys(path) {
+        return Err(ClosedError::UnsafeSource);
+    }
     #[cfg(target_os = "macos")]
     match std::fs::symlink_metadata(path) {
         Ok(metadata) if !resident(&metadata) => return Err(ClosedError::CloudOnly),
