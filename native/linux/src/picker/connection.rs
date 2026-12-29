@@ -259,10 +259,6 @@ impl Picker {
         true
     }
 
-    pub(super) fn copy_recent(&self, action: RecentAction) {
-        self.native(Turn::CopyRecent(action, self.open_library()));
-    }
-
     pub(super) fn native(&self, turn: Turn) {
         let kind = Request::of(&turn, self.clipboard_changes.get());
         self.request(turn, kind);

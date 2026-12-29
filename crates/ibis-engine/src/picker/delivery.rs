@@ -991,6 +991,7 @@ pub(super) fn deliver(
 mod tests {
     use super::*;
     use crate::picker::tests;
+    use ibis_core::contract::picker::{DeliveryId, PickerPreviewResult};
 
     fn return_to(shown: DeliveryAction) -> DeliveryIntent {
         DeliveryIntent::Return {
@@ -999,24 +1000,20 @@ mod tests {
         }
     }
 
-    fn desktop_grant(
-        system: System,
-        id: &str,
-        format: &str,
-        fields: Option<bool>,
-        give_back: Option<bool>,
-        intent: DeliveryIntent,
-        refusal: Option<CopyReason>,
-    ) -> PickerDeliverResult {
-        grant_after(Duration::ZERO, system, id, format, fields, give_back, intent, refusal)
+    fn request(preview: PickerPreviewResult, intent: DeliveryIntent, delivery: DeliveryId) -> PickerDeliverRequest {
+        PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            intent,
+            refusal: None,
+            delivery,
+        }
     }
 
     /// What the engine grants when `waited` has already passed since Return.
-    #[allow(clippy::too_many_arguments)]
     fn grant_after(
         waited: Duration,
-        system: System,
-        id: &str,
+        (system, id): (System, &str),
         format: &str,
         fields: Option<bool>,
         give_back: Option<bool>,
@@ -1032,13 +1029,8 @@ mod tests {
         .unwrap();
         let app = AppId { system, id: id.into() };
         let (preview, _draft) = tests::reviewed(&engine, format);
-        let request = PickerDeliverRequest {
-            ticket: preview.ticket,
-            content_hash: preview.content_hash,
-            intent,
-            refusal,
-            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-        };
+        let mut request = request(preview, intent, "a".repeat(32).try_into().unwrap());
+        request.refusal = refusal;
         let mut received = None;
         deliver(
             &engine,
@@ -1113,7 +1105,15 @@ mod tests {
             (System::Linux, "gnome-terminal-server", false),
             (System::Web, "docs.google.com", false),
         ] {
-            let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste), None);
+            let grant = grant_after(
+                Duration::ZERO,
+                (system, id),
+                "apa",
+                None,
+                None,
+                return_to(DeliveryAction::Paste),
+                None,
+            );
             assert_eq!(grant.text, "(Vale, 2024)");
             assert_eq!(grant.give_back, expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
@@ -1190,7 +1190,7 @@ mod tests {
                 (paste, Some(CopyReason::TargetChanged), None, "apa", false),
                 (paste, None, None, "pandoc", false),
             ] {
-                let grant = desktop_grant(system, id, format, fields, None, intent, refusal);
+                let grant = grant_after(Duration::ZERO, (system, id), format, fields, None, intent, refusal);
                 assert_eq!(
                     grant.word.is_some(),
                     live,
@@ -1223,7 +1223,7 @@ mod tests {
                 (System::Windows, "notepad.exe"),
                 (System::Linux, "org.example.InventedEditor"),
             ] {
-                let grant = desktop_grant(system, id, "apa", None, setting, intent, None);
+                let grant = grant_after(Duration::ZERO, (system, id), "apa", None, setting, intent, None);
                 assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
                 assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
             }
@@ -1239,13 +1239,13 @@ mod tests {
             (System::Windows, "notepad.exe"),
             (System::Linux, "org.example.InventedEditor"),
         ] {
-            let soon = desktop_grant(system, id, "apa", None, Some(true), ret, None);
+            let soon = grant_after(Duration::ZERO, (system, id), "apa", None, Some(true), ret, None);
             assert_eq!(
                 (soon.plan.action, soon.plan.reason),
                 (DeliveryAction::Paste, None),
                 "{id}"
             );
-            let grant = grant_after(late, system, id, "apa", None, Some(true), ret, None);
+            let grant = grant_after(late, (system, id), "apa", None, Some(true), ret, None);
             assert_eq!(grant.text, "(Vale, 2024)", "{id}");
             assert_eq!(
                 (grant.plan.action, grant.plan.reason),
@@ -1256,12 +1256,11 @@ mod tests {
             assert!(!grant.give_back, "{id}");
         }
         // Word proves by itself that its document is in front, and a copy that was asked for has no reason.
-        let word = grant_after(late, System::Windows, "WINWORD.EXE", "apa", None, None, ret, None);
+        let word = grant_after(late, (System::Windows, "WINWORD.EXE"), "apa", None, None, ret, None);
         assert!(word.word.is_some() && word.plan.action == DeliveryAction::Paste);
         let copy = grant_after(
             late,
-            System::Macos,
-            "com.apple.TextEdit",
+            (System::Macos, "com.apple.TextEdit"),
             "apa",
             None,
             None,
@@ -1349,13 +1348,11 @@ mod tests {
         .enumerate()
         {
             let (preview, _draft) = tests::reviewed(&engine, "apa");
-            let request = PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                intent: return_to(shown),
-                refusal: None,
-                delivery: serial.to_string().repeat(32).try_into().unwrap(),
-            };
+            let request = request(
+                preview,
+                return_to(shown),
+                serial.to_string().repeat(32).try_into().unwrap(),
+            );
             let context = Context {
                 system: app.system,
                 destination: Some((&app, None)),
@@ -1389,7 +1386,6 @@ mod tests {
     fn a_collected_citation_comes_back_unless_it_left_for_a_document() {
         use crate::logbook::Logbook;
         use crate::picker::draft::Drafts;
-        use ibis_core::contract::picker::DeliveryId;
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
@@ -1399,13 +1395,7 @@ mod tests {
         let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<Dispatch>| {
             let (preview, _draft) = tests::reviewed(&engine, "apa");
             drafts.save(None, &_draft).unwrap();
-            let request = PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                intent: return_to(DeliveryAction::Paste),
-                refusal: None,
-                delivery: id.clone(),
-            };
+            let request = request(preview, return_to(DeliveryAction::Paste), id.clone());
             let start = Instant::now();
             let until = start + crate::Deadline::Delivery.duration();
             // Model a slow journal lock. Time advances only once the real claim is on disk.
@@ -1473,13 +1463,11 @@ mod tests {
             deliver(
                 &engine,
                 &settings_path,
-                PickerDeliverRequest {
-                    ticket: preview.ticket,
-                    content_hash: preview.content_hash,
-                    intent: return_to(DeliveryAction::Paste),
-                    refusal: None,
-                    delivery: id.repeat(32).try_into().unwrap(),
-                },
+                request(
+                    preview,
+                    return_to(DeliveryAction::Paste),
+                    id.repeat(32).try_into().unwrap(),
+                ),
                 Context {
                     system: System::Linux,
                     until,

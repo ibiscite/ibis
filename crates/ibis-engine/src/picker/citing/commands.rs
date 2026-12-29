@@ -55,6 +55,14 @@ pub(crate) struct Command {
     pub web: Option<KeyList>,
     pub web_icon: Option<&'static str>,
 }
+impl Command {
+    pub(in crate::picker) fn button_id(&self) -> String {
+        self.existing
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("cmd-{:?}", self.id))
+    }
+}
+
 const REVEAL_PDF_LABEL: &str = match crate::SYSTEM {
     System::Macos => "picker-row-reveal-pdf",
     System::Windows => "picker-row-reveal-pdf-windows",
@@ -258,7 +266,7 @@ impl Context<'_> {
             .clone()
             .filter(|_| {
                 shown.words.is_empty() && shown.added.is_empty()
-                    || last && shown.offer.is_some() && self.s.sent().is_none() && !self.s.reading().conflict
+                    || last && shown.offer.is_some() && self.s.sent().is_none() && !self.screen.reading.conflict
             })
             .map(Press::Reopen)
     }

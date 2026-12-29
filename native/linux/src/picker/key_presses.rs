@@ -83,11 +83,7 @@ impl Picker {
                             .is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some())
                 })
         {
-            return if repeat && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
-                Stop
-            } else {
-                Proceed
-            };
+            return if repeat && is_return(key) { Stop } else { Proceed };
         }
         let mods = mods & gtk::accelerator_get_default_mod_mask();
         // A refused opening has no scene to supply a Close button.
@@ -105,6 +101,7 @@ impl Picker {
         let key = keys::latin(key, code, mods);
         let drawn = self.scene.borrow();
         let Some(scene) = drawn.as_deref() else { return Proceed };
+        let at = Drawn::new(scene, self.clipboard_changes.get());
         let focus = self.search.root().and_then(|root| root.focus());
         let searching = focus
             .as_ref()
@@ -138,8 +135,7 @@ impl Picker {
                 .as_ref()
                 .filter(|f| f.is_ancestor(&self.panel) && f.is::<gtk::Button>())
                 .map(|f| f.widget_name());
-            let at = Drawn::new(scene, self.clipboard_changes.get());
-            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+            if is_return(key) {
                 if !repeat && let Some(id) = focused.as_deref().or(scene.main.as_deref()) {
                     self.press(
                         at,
@@ -174,7 +170,6 @@ impl Picker {
                 self.filter.grab_focus_without_selecting();
             }
         }
-        let at = Drawn::new(scene, self.clipboard_changes.get());
         let used = |button| {
             self.press(
                 at,
@@ -198,23 +193,26 @@ impl Picker {
                         }),
                     }
                 }
-                Shortcut::Press(PickerTouch::Button { id, .. }) if id == "focus-footer" => {
+                Shortcut::Button(id @ "focus-footer") => {
                     return if searching && self.footer.child_focus(gtk::DirectionType::TabForward) {
-                        used(id);
+                        used(id.into());
                         Stop
                     } else {
                         Proceed
                     };
                 }
-                Shortcut::Press(PickerTouch::Button { id, .. }) if id == "row-menu" => {
+                Shortcut::Button(id @ "row-menu") => {
                     if let Some(row) = scene.marked.and_then(|i| self.results.row_at_index(i as i32)) {
                         self.reveal_row(&row);
                         panels::row_popup(&row, f64::from(row.width() / 2), f64::from(row.height() / 2));
-                        used(id);
+                        used(id.into());
                     }
                     return Stop;
                 }
-                Shortcut::Press(what) => what,
+                Shortcut::Button(id) => PickerTouch::Button {
+                    id: id.to_owned(),
+                    on: None,
+                },
             }
         } else if mods.is_empty() && searching {
             match key {
@@ -386,14 +384,19 @@ impl Picker {
     }
 }
 
-pub(super) enum Shortcut {
+pub(super) enum Shortcut<'a> {
     Consume,
     Row(usize),
-    Press(PickerTouch),
+    Button(&'a str),
 }
 
-pub(super) fn shortcut(scene: &PickerScene, key: gdk::Key, mods: gdk::ModifierType, repeat: bool) -> Option<Shortcut> {
-    if repeat && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+pub(super) fn shortcut(
+    scene: &PickerScene,
+    key: gdk::Key,
+    mods: gdk::ModifierType,
+    repeat: bool,
+) -> Option<Shortcut<'_>> {
+    if repeat && is_return(key) {
         return Some(Shortcut::Consume);
     }
     let binding = Binding::parse(&keys::binding(key, mods))?;
@@ -407,8 +410,5 @@ pub(super) fn shortcut(scene: &PickerScene, key: gdk::Key, mods: gdk::ModifierTy
     if button.id == "cite-row" {
         return Some(Shortcut::Row(index));
     }
-    Some(Shortcut::Press(PickerTouch::Button {
-        id: button.id.clone(),
-        on: None,
-    }))
+    Some(Shortcut::Button(&button.id))
 }

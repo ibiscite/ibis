@@ -48,11 +48,7 @@ impl Picker {
             {
                 return;
             }
-            let body = panel_box();
-            body.add_css_class("card");
-            body.add_css_class("ibis-state-card");
-            body.set_valign(gtk::Align::Start);
-            body.append(&heading(&nothing.title));
+            let body = state_card(&nothing.title);
             if let Some(detail) = &nothing.detail {
                 body.append(&label(detail));
             }
@@ -218,22 +214,13 @@ impl Picker {
                 {
                     return;
                 }
-                let body = panel_box();
-                body.add_css_class("card");
-                body.add_css_class("ibis-state-card");
-                body.set_valign(gtk::Align::Start);
+                let body = state_card(title);
                 body.set_spacing(design::GAP_GROUP);
-                body.append(&heading(title));
                 for paragraph in text {
-                    let text = label(paragraph);
-                    text.set_selectable(true);
-                    body.append(&text);
+                    body.append(&selectable(paragraph, false));
                 }
                 if let Some(exact) = sends {
-                    let text = label(exact);
-                    text.set_selectable(true);
-                    text.add_css_class("monospace");
-                    body.append(&text);
+                    body.append(&selectable(exact, true));
                 }
                 if let Some(change) = changes {
                     body.append(&heading(&change.file));
@@ -246,10 +233,7 @@ impl Picker {
                             }
                         }
                     } else {
-                        let diff = label(&change.diff);
-                        diff.add_css_class("monospace");
-                        diff.set_selectable(true);
-                        body.append(&diff);
+                        body.append(&selectable(&change.diff, true));
                     }
                 }
                 let line = bar();
@@ -651,6 +635,24 @@ fn set_locators(kind: &adw::ComboRow, locator: &adw::EntryRow, item: &PickerRefe
         .unwrap_or_default();
     kind.set_selected(selected as u32);
     locator.set_title(names.get(selected).copied().unwrap_or_default());
+}
+
+fn state_card(title: &str) -> gtk::Box {
+    let body = panel_box();
+    body.add_css_class("card");
+    body.add_css_class("ibis-state-card");
+    body.set_valign(gtk::Align::Start);
+    body.append(&heading(title));
+    body
+}
+
+fn selectable(text: &str, monospace: bool) -> gtk::Label {
+    let line = label(text);
+    line.set_selectable(true);
+    if monospace {
+        line.add_css_class("monospace");
+    }
+    line
 }
 
 pub(super) fn panel_box() -> gtk::Box {

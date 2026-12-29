@@ -1,68 +1,14 @@
-//! How one result, section or command is drawn.
+//! Reference rows and the citation's styled text.
 
 use super::*;
 
-pub(super) fn section_header(kind: PickerSectionKind, title: Option<&str>) -> gtk::Label {
-    let label = match kind {
-        _ if title.is_some() => title.unwrap_or_default().to_owned(),
-        PickerSectionKind::Chosen => word("picker-chosen-references"),
-        PickerSectionKind::Best => word("picker-best-matches"),
-        PickerSectionKind::Closest => word("picker-closest-matches"),
-        PickerSectionKind::Pasted => word("picker-pasted-list"),
-        PickerSectionKind::CitedHere | PickerSectionKind::RecentlyAdded => {
-            let state = if kind == PickerSectionKind::CitedHere {
-                "cited"
-            } else {
-                "added"
-            };
-            catalogue::text("picker-recent-heading", None, &[("state", state)]).unwrap_or_default()
-        }
-    };
+pub(super) fn section_header(label: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(label)
         .accessible_role(gtk::AccessibleRole::Heading)
         .xalign(0.0)
         .css_classes(["caption-heading", "dim-label", "ibis-results-heading"])
         .build()
-}
-
-pub(super) fn command_row(row: &Row) -> gtk::ListBoxRow {
-    let line = gtk::Box::builder()
-        .spacing(design::GAP_GROUP)
-        .margin_start(design::GAP_GROUP)
-        .margin_end(design::GAP_GROUP)
-        .build();
-    line.append(
-        &gtk::Label::builder()
-            .label(&row.title)
-            .xalign(0.0)
-            .hexpand(true)
-            .wrap(true)
-            .wrap_mode(pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(pango::EllipsizeMode::End)
-            .build(),
-    );
-    // Refusals come back as both row metadata and the palette's reads_as.
-    // Only a shortcut belongs beside the title or in the accessible row name.
-    let shortcut = row.bylines.first().and_then(|text| Binding::parse(text));
-    let detail = if let Some(key) = &shortcut {
-        let key = keys::shown(&key.chord());
-        line.append(
-            &gtk::Label::builder()
-                .label(&key)
-                .css_classes(["dim-label", "caption"])
-                .build(),
-        );
-        key
-    } else {
-        String::new()
-    };
-    let view = gtk::ListBoxRow::builder().focusable(false).child(&line).build();
-    view.add_css_class("ibis-command");
-    let label = joined([row.title.as_str(), detail.as_str()], " ");
-    view.update_property(&[gtk::accessible::Property::Label(&label)]);
-    view
 }
 
 pub(crate) fn joined<const N: usize>(parts: [&str; N], separator: &str) -> String {
