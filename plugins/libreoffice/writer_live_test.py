@@ -152,7 +152,13 @@ class WriterLiveTest(unittest.TestCase):
         clicked, until = time.time(), time.time() + 10
         while self.session.front.document != document.RuntimeUID and time.time() < until:
             time.sleep(0.02)
-            if time.time() - clicked > 1:  # A window that opened a moment ago took the focus back.
+            if time.time() - clicked > 1:
+                # A window that opened a moment ago took the focus back, or its news came last. A window that
+                # has the focus already sends none, so click into another one first.
+                for other in self.desktop.getFrames():
+                    if other != frame:
+                        other.getContainerWindow().setFocus()
+                        time.sleep(0.1)
                 frame.getContainerWindow().setFocus()
                 clicked = time.time()
         self.assertEqual(self.session.front.document, document.RuntimeUID)
