@@ -150,7 +150,6 @@ pub(super) enum Press {
     KeepOrder(bool),
     Style(Option<String>),
     /// The record behind a reference is another one now, and is meant.
-    AcceptChanged(u64),
     Undo,
     Redo,
     Sort(PickerSort),
@@ -646,8 +645,9 @@ impl Session {
             Press::AcceptRecord(id, print) => {
                 if let Some(Standing::Changed(row)) = self.known.standing_of(id)
                     && row.cite == print
+                    && self.person.draft.accept(id, &row.clone())
                 {
-                    self.press(screen, Press::AcceptChanged(id), out);
+                    self.save(out);
                 }
             }
             Press::Escape => {
@@ -789,13 +789,6 @@ impl Session {
             Press::Style(style) => {
                 if !self.fixed_style {
                     self.edit(Edit::Style(style), out)
-                }
-            }
-            Press::AcceptChanged(occurrence) => {
-                if let Some(Standing::Changed(row)) = self.known.standing_of(occurrence)
-                    && self.person.draft.accept(occurrence, &row.clone())
-                {
-                    self.save(out);
                 }
             }
             Press::Undo => {

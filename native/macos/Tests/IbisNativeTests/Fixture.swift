@@ -137,6 +137,13 @@ extension EngineClient {
                                                             scene: scene.number, what: .button(id: id, on: spot)))
     }
 
+    func nextTask(in opening: UInt64) async throws -> PickerTaskNews {
+        for await event in pickerChanges.stream {
+            if case let .task(news) = event, news.opening == opening { return news }
+        }
+        throw LinkError.changed
+    }
+
     // The test supplies an invented receipt. No native clipboard operation.
     func confirmCopy(in scene: PickerScene) async throws {
         try await press("copy", in: scene)

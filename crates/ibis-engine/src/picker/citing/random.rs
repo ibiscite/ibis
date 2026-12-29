@@ -305,7 +305,7 @@ fn run(seed: u64) -> usize {
                     (6, _, Some(Token::Added(occurrence))) => Press::Reorder(occurrence, dice.roll(3) as i32 - 1),
                     (7, ..) => Press::Undo,
                     (8, ..) => Press::Redo,
-                    (9, _, Some(Token::Added(occurrence))) => Press::AcceptChanged(occurrence),
+                    (9, _, Some(token)) => Press::OpenDetails(token),
                     (10, Some(row), _) => Press::CiteRow(row.clone(), Way::Main),
                     (11, ..) => Press::Cite(Way::Copy),
                     (12, ..) => Press::Cite(Way::Bibliography),
@@ -334,7 +334,7 @@ fn run(seed: u64) -> usize {
                     }),
                     _ => None,
                 };
-                allowed = matches!(press, Press::Add)
+                allowed = matches!(press, Press::Add | Press::OpenDetails(_))
                     .then(|| screen.shown.offer.clone())
                     .flatten();
                 let brings_back = matches!(press, Press::Undo | Press::Redo);
@@ -422,4 +422,84 @@ fn run(seed: u64) -> usize {
 fn nothing_goes_wrong_in_random_sessions() {
     let added: usize = (1..=40).map(run).sum();
     assert!(added > 60, "the sessions hardly added anything: {added}");
+}
+
+/// An independent list of occurrences. Undo changes membership and order,
+/// while a page belongs to its occurrence even after removal and restoration.
+#[test]
+fn edits_keep_each_occurrence_and_its_page() {
+    let mut desk = Desk::new("@book{tide,title={Tide Tables},author={Vale, Ann},year={2024}}");
+    let mut dice = Dice(0x771a);
+    let mut names = Vec::new();
+    let mut pages = HashMap::new();
+    let mut undo = Vec::new();
+    let mut redo = Vec::new();
+    for step in 0..100 {
+        let before = names.clone();
+        let at = dice.roll(names.len().max(1));
+        let mut edit = true;
+        let press = match dice.roll(7) {
+            0 if !undo.is_empty() => {
+                edit = false;
+                redo.push(before.clone());
+                names = undo.pop().unwrap();
+                Press::Undo
+            }
+            1 if !redo.is_empty() => {
+                edit = false;
+                undo.push(before.clone());
+                names = redo.pop().unwrap();
+                Press::Redo
+            }
+            _ if names.is_empty() => {
+                let shown = desk.search("tide");
+                assert_eq!(shown.citation.len(), 1);
+                Press::Add
+            }
+            2 if at > 0 => {
+                let id = names[at];
+                names.swap(at, at - 1);
+                Press::Reorder(id, -1)
+            }
+            3 | 4 => Press::Remove(Token::Added(names.remove(at))),
+            5 if names.len() < 5 => Press::Repeat(names[at]),
+            _ => {
+                edit = false;
+                let id = names[at];
+                let mut details = PickerDetails::default();
+                details.prefix = Some(format!("see {step}"));
+                details.locator = Some(ibis_core::contract::Locator {
+                    term: ibis_core::contract::LocatorTerm::Page,
+                    value: (step + 1).to_string(),
+                });
+                pages.insert(id, details.clone());
+                Press::Details(Token::Added(id), details)
+            }
+        };
+        let insert = matches!(press, Press::Add | Press::Repeat(_));
+        let after = desk.press(press);
+        if insert {
+            let new = *after.shown.added.last().unwrap();
+            assert!(pages.insert(new, PickerDetails::default()).is_none());
+            names.push(new);
+        }
+        if edit {
+            undo.push(before);
+            redo.clear();
+        }
+        assert_eq!(after.shown.added, names, "step {step}");
+        assert!(desk.orders.is_empty());
+        for (cite, id) in after.citation.iter().zip(&names) {
+            assert_eq!(cite.details, pages[id], "step {step}, occurrence {id}");
+        }
+    }
+    let saved = desk.saved.clone().unwrap();
+    desk.restart();
+    desk.input(Input::Restore(saved));
+    let restored = desk.settle();
+    assert_eq!(restored.citation.len(), names.len());
+    for (cite, id) in restored.citation.iter().zip(names) {
+        assert_eq!(cite.details, pages[&id]);
+    }
+    assert!(desk.orders.is_empty());
 }

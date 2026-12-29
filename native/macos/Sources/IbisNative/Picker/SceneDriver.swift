@@ -19,6 +19,7 @@ final class SceneDriver: ObservableObject {
     var libraryComing = false
     var didDeliver: (() -> Void)?
     var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
+    var practiceProgress: ((PracticeProgress) -> Void)?
     var practiceCompleted: ((String, [CitationItem]) -> Void)?
     var editor: String? { request?.editor }
     var practiceDestination: String? { request?.practice == nil ? nil : "sample" }
@@ -156,6 +157,7 @@ final class SceneDriver: ObservableObject {
                 let result = try await engine.open(ask)
                 guard generation == openingGeneration else { return }
                 catalog = result
+                if practice != nil { practiceProgress?(.opened) }
                 if result.libraries.first?.condition == .loading {
                     Task {
                         let loaded = try? await engine.libraryChange(revision: result.revision)
@@ -192,7 +194,8 @@ final class SceneDriver: ObservableObject {
     func type(_ text: String) {
         if window?.field.stringValue != text { window?.assign(text, selected: false) }
         typed += 1
-        enqueue { [typed, engine] revision in
+        enqueue { [weak self, typed, engine] revision in
+            if self?.request?.practice != nil, !text.isEmpty { self?.practiceProgress?(.typed) }
             try await engine.pickerInput(PickerTypedMethod.self, PickerTyped(number: typed, opening: revision, text: text))
         }
     }
@@ -242,6 +245,7 @@ final class SceneDriver: ObservableObject {
             window?.dismiss(forDelivery: true)
             window?.openHome?(works.map(\.item))
         case let .practiceComplete(text, items):
+            practiceProgress?(.submitted)
             practiceCompleted?(text, items.map { CitationItem(annotation: nil, expectedAnnotationCite: nil,
                 expectedCite: nil, form: nil, item: $0, locator: nil, prefix: nil, suffix: nil, suppressAuthor: nil) })
         case let .open(_, uri):

@@ -176,7 +176,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func chooseReferencesForHome() { summon(choose: .many) }
     func summonPractice(_ setup: WelcomeSetup) {
-        summon(practice: PickerPracticeOpenRequest(language: PickerWords.language, output: nil, words: setup.practiceWords))
+        summon(practice: PickerPracticeOpenRequest(language: PickerWords.language, output: setup.output, words: setup.practiceWords))
     }
 
     func stepAsideForLibraryCheck() { checkingLibrary = true; orderOut(nil) }

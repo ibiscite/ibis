@@ -93,7 +93,7 @@ fn a_press_takes_only_what_its_screen_offered() {
 fn another_work_under_a_key_waits_until_it_is_meant() {
     let mut desk = Desk::new(LIBRARY);
     desk.search("atlas");
-    let shelf = desk.press(Press::Add);
+    desk.press(Press::Add);
     desk.reload(&LIBRARY.replace(
         "Quartz Atlas}, author={Vale, Mira}, year={2021}",
         "Bird Song}, author={Reed, Una}, year={1990}",
@@ -101,7 +101,14 @@ fn another_work_under_a_key_waits_until_it_is_meant() {
     let changed = desk.screen();
     assert_eq!(changed.citation[0].row.title, "Quartz Atlas");
     assert!(changed.shown.offer.is_none());
-    let meant = desk.press(Press::AcceptChanged(shelf.shown.added[0]));
+    use ibis_core::contract::picking::{PickerSpot, PickerTouch};
+    let offered = desk.session.scene(None, false, "APA", &[]);
+    let accept = desk.session.resolve(offered.number, PickerTouch::Button {
+        id: "accept".into(),
+        on: Some(PickerSpot::Reference {reference:0}),
+    });
+    desk.press_on(offered.number, accept);
+    let meant = desk.settle();
     assert_eq!(meant.citation[0].row.title, "Bird Song");
     assert!(meant.shown.offer.is_some());
 }

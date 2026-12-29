@@ -223,6 +223,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             guard let self, store.practiceDestination != nil else { return }
             panel.dismiss()
         }
+        store.practiceProgress = { [weak window] in window?.practiceProgress($0) }
         store.practiceCompleted = { [weak self, weak window] citation, items in
             // Queue the citation before returning focus can cancel practice.
             if let window, window.window?.isVisible == true { window.completePractice(citation, items) }

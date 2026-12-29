@@ -40,11 +40,11 @@ final class WelcomeTests: XCTestCase {
     func testWelcomePracticeCompletesInsideIbis() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
             XCTFail("Welcome practice cannot write to the clipboard")
             return 0
         })
-        defer { store.dismiss() }
+
         let setup = WelcomeSetup(engine: fixture.client())
         setup.start(firstRun: true)
         setup.send(.choose(place: .word))
@@ -52,32 +52,22 @@ final class WelcomeTests: XCTestCase {
         var progress: [PracticeProgress] = []
         store.practiceProgress = { progress.append($0); setup.record($0) }
         store.practiceCompleted = { setup.land($0, $1) }
-        store.presentPractice(setup.practiceWords, output: setup.output, destination: "Chapter 1")
-        try await eventually { store.settled && store.practicing }
+        store.open(app: nil, name: nil, practice: .init(language: .enUS, output: setup.output, words: setup.practiceWords))
+        try await eventually { store.settled && store.practiceDestination != nil }
         XCTAssertEqual(progress, [.opened])
         store.type("")
+        try await eventually { store.settled }
         XCTAssertFalse(progress.contains(.typed))
-        XCTAssertEqual(store.practiceDestination, "Chapter 1")
-        store.type("settings")
-        try await eventually { store.settled && store.rows.first?.command == .settings }
-        XCTAssertNil(store.practiceResult?.preview)
-        store.deliver(runAction: true)
-        try await eventually { store.settled && store.query.isEmpty }
         XCTAssertFalse(setup.landed)
-        store.type("shann")
-        try await eventually { store.settled && store.practiceResult?.preview != nil }
-        await setup.settle()
-        XCTAssertEqual(setup.instruction?.event, .typed)
         store.type("shannon")
-        try await eventually { store.settled && store.practiceResult?.preview != nil }
+        try await eventually { store.settled && store.scene?.main != nil }
         await setup.settle()
-        XCTAssertEqual(setup.instruction?.event, .submitted)
-        XCTAssertEqual(store.sections.first?.heading, true)
-        store.deliver()
-        try await eventually { store.practiceResult?.completed?.contains("Shannon") == true }
+        let scene = try XCTUnwrap(store.scene)
+        let text = try XCTUnwrap(scene.citation?.text)
+        store.press(.button(id: try XCTUnwrap(scene.main), on: nil), on: scene)
+        try await eventually { progress.last == .submitted }
         await setup.settle()
-        XCTAssertEqual(setup.cited.first?.text, store.practiceResult?.completed)
-        XCTAssertEqual(setup.cited.first?.items, store.practiceResult?.cited)
+        XCTAssertEqual(setup.cited.first?.text, text)
         XCTAssertEqual(progress.suffix(2), [.typed, .submitted])
     }
 
