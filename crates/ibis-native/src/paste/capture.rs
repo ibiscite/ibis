@@ -26,63 +26,6 @@ pub enum Selection {
     Ignored,
     /// A digest only; the text itself goes to the search once.
     Short(Fingerprint),
-    /// Set by a changed citation at its copy: the paste may replace only this
-    /// old citation, proved selected, and nothing else (#1245).
-    Citation(OldCitation),
-}
-
-/// What Enter must find selected to replace it: the last citation, or the
-/// one copied to replace it when that change was only copied, since the
-/// person may have pasted it by hand. Only macOS reads it back.
-#[derive(Clone, PartialEq, Eq)]
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-pub struct OldCitation {
-    pub digests: Vec<Fingerprint>,
-    /// The longest, in UTF-16 units, so a much longer selection is never copied across.
-    pub units: usize,
-}
-
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-impl OldCitation {
-    #[cfg(test)]
-    pub fn of(text: &str) -> Self {
-        Self::of_any(&[text.to_owned()])
-    }
-
-    pub fn of_any(texts: &[String]) -> Self {
-        let plain: Vec<String> = texts.iter().map(|text| plain(text)).collect();
-        Self {
-            digests: plain
-                .iter()
-                .map(|text| Fingerprint::of_bytes(text.as_bytes()))
-                .collect(),
-            units: plain
-                .iter()
-                .map(|text| text.encode_utf16().count())
-                .max()
-                .unwrap_or_default(),
-        }
-    }
-
-    /// Whether `selected` is one of these citations. Apps may turn spaces into
-    /// no-break spaces or wrap a line, and neither changes the citation.
-    pub fn is(&self, selected: &str) -> bool {
-        self.digests
-            .contains(&Fingerprint::of_bytes(plain(selected).as_bytes()))
-    }
-
-    /// The longest selection that could still be one of them once its
-    /// white space is folded. Only the macOS read uses it.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn limit(&self) -> usize {
-        self.units.saturating_add(32)
-    }
-}
-
-/// Runs of white space, including no-break spaces, count as one space.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn plain(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Variant names only: a digest of a few words can be guessed.
@@ -94,7 +37,6 @@ impl std::fmt::Debug for Selection {
             Self::Nothing => "Nothing",
             Self::Ignored => "Ignored",
             Self::Short(_) => "Short",
-            Self::Citation(_) => "Citation",
         })
     }
 }
@@ -238,7 +180,7 @@ pub fn captured(system: System, front: Option<Front>, own: i32) -> Option<Captur
 
 /// No filesystem reads or path canonicalisation: compare exactly the location
 /// the OS already reports, including case on case-sensitive volumes.
-#[cfg(any(target_os = "macos", target_os = "windows", test, feature = "fixtures"))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub fn app_identity(system: System, id: &str, path: &str) -> Option<String> {
     if path.is_empty() || path.chars().any(char::is_control) {
         return None;
@@ -259,18 +201,6 @@ mod tests {
         assert_eq!(search.map(SelectedText::into_search).as_deref(), Some("smith 2020"));
         let exact = "x".repeat(SHORT_SELECTION);
         assert!(Selection::of_text(&exact).1.is_some());
-    }
-
-    #[test]
-    fn an_old_citation_matches_through_folded_white_space_only() {
-        let old = OldCitation::of("(Smith, 2020, p. 12)");
-        assert!(old.is("(Smith, 2020, p. 12)"));
-        assert!(old.is("(Smith,\u{a0}2020,\np.\u{a0}12) "));
-        assert!(!old.is("(Smith, 2020, p. 13)"));
-        assert!(!old.is("(Smith, 2020, p. 12) and more"));
-        assert!(!old.is(""));
-        assert_eq!(old.units, 20);
-        assert!(!format!("{:?}", Selection::Citation(old)).contains("Smith"));
     }
 
     #[test]

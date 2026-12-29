@@ -5,6 +5,8 @@
 //! [`site`] reads which website is in front in a browser, as its site name.
 
 pub mod language;
+// GNOME owns delivery. It only shares the check for clipboard replacement.
+#[cfg_attr(all(target_os = "linux", not(test)), path = "paste/check.rs")]
 pub mod paste;
 #[cfg(target_os = "linux")]
 pub mod shortcut_portal;
