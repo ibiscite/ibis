@@ -186,10 +186,13 @@ fn scene(number: u64, count: usize) -> PickerScene {
             button("Keep", vec![Shift]),
             button("Take", vec![Alt]),
         ],
+        shortcuts: vec![],
         main: Some("Send".into()),
         footer: vec![],
         stays: false,
         size: PickerSize::default(),
+        text_size: TextSize::Default,
+        library: None,
         tour_step: None,
         announcement: None,
     }
@@ -253,6 +256,13 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
     assert!(
         matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:1,clipboard_guard:Some(n),what:PickerTouch::Button{id,on:None}})) if id=="Send" && n==count)
     );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            opening: 8, scene: 1, clipboard_guard: Some(n),
+            what: PickerTouch::Used {button: Some(id), mouse: true},
+        })) if id == "Send" && n == count
+    ));
     pointer.emit_by_name::<()>("pressed", &[&1, &5., &y]);
     pointer.emit_by_name::<()>("released", &[&1, &5., &y]);
     let Ok(Message::Press(press)) = rx.try_recv() else {
@@ -293,6 +303,15 @@ fn a_click_finishing_after_a_redraw_names_its_own_scene() {
         assert!(
             matches!(rx.try_recv(),Ok(Message::Press(PickerPress{opening:8,scene:2,what:PickerTouch::Button{id:pressed,on:None},..})) if pressed==id)
         );
+        if !mods.is_empty() {
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(Message::Press(PickerPress {
+                    opening: 8, scene: 2,
+                    what: PickerTouch::Used {button: Some(pressed), mouse: false}, ..
+                })) if pressed == id
+            ));
+        }
         assert!(rx.try_recv().is_err());
     }
     window.destroy();
@@ -319,7 +338,6 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
     let row = picker.results.row_at_index(1).unwrap();
     let y = f64::from(row.compute_bounds(&picker.results).unwrap().y()) + 5.;
     list.emit_by_name::<()>("drag-begin", &[&5., &y]);
-    picker.draw(Arc::new(scene(2, 1)));
     list.emit_by_name::<()>("drag-update", &[&1., &1.]);
     assert!(rx.try_recv().is_err());
     list.emit_by_name::<()>("drag-update", &[&90., &0.]);
@@ -335,6 +353,9 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
     else {
         panic!("a drag must name the row that was there at the start")
     };
+    assert!(picker.pending_drag.borrow().is_some());
+    picker.draw(Arc::new(scene(2, 1)));
+    assert!(picker.pending_drag.borrow().is_none());
     list.emit_by_name::<()>("drag-end", &[&110., &0.]);
     let line = drag(&picker.shelf_home.first_child().unwrap().first_child().unwrap());
     line.emit_by_name::<()>("drag-begin", &[&5., &5.]);
@@ -347,6 +368,9 @@ fn dragging_from_the_list_and_citation_uses_the_drawing_at_pointer_down() {
             ..
         })) if provider != first
     ));
+    picker.enter_text("harbor");
+    assert!(picker.pending_drag.borrow().is_none());
+    assert!(matches!(rx.try_recv(), Ok(Message::Typed { .. })));
     line.emit_by_name::<()>("drag-end", &[&90., &0.]);
     assert!(rx.try_recv().is_err());
     window.destroy();
@@ -366,6 +390,7 @@ fn a_reader_page_goes_once_to_the_first_ready_drawing_of_its_own_opening() {
         attachment: ibis_core::contract::Fingerprint::of_bytes(b"lantern.pdf"),
         page: 17,
         printed: Some("xii".into()),
+        typed: Some("611".into()),
         snapshot: ibis_core::contract::Fingerprint::of_bytes(b"lantern library"),
     };
     picker.open_with_page(true, false, Some(page.clone()));
@@ -418,7 +443,11 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
     show(1, 0, 1);
     assert_eq!(picker.search.text(), "V");
     let text = picker.search.delegate().and_downcast::<gtk::Text>().unwrap();
+    picker
+        .pending_drag
+        .replace(Some(("previous".into(), gtk::GestureDrag::new())));
     text.emit_by_name::<()>("preedit-changed", &[&"あ"]);
+    assert!(picker.pending_drag.borrow().is_none());
     assert!(matches!(
         rx.try_recv(),
         Ok(Message::Press(PickerPress {
@@ -613,6 +642,53 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
     glib::MainContext::default().block_on(picker.task(&task));
     assert!(window.is_visible());
     assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn quick_look_owns_return_and_closes_with_the_picker() {
+    let PickerWindow { window, picker } = window("PickerQuickLook");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 1)));
+    window.present();
+    let row = invented_row("2026");
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard: None,
+        task: PickerTask::QuickLook {
+            title: "Quick Look PDF".into(),
+            item: row.id,
+            files: vec![PickerPdf {
+                uri: "file:///invented/lanterns.pdf".into(),
+                attachment: row.cite,
+            }],
+        },
+    };
+    glib::MainContext::default().block_on(picker.task(&task));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Done(PickerDone {
+            outcome: PickerOutcome::Done {},
+            ..
+        }))
+    ));
+    let sheet = window.visible_dialog().unwrap();
+    assert_eq!(sheet.title(), "Quick Look PDF");
+    fn page_control(widget: &gtk::Widget) -> Option<gtk::SpinButton> {
+        widget.clone().downcast().ok().or_else(|| {
+            std::iter::successors(widget.first_child(), gtk::Widget::next_sibling)
+                .find_map(|child| page_control(&child))
+        })
+    }
+    let page = page_control(sheet.upcast_ref()).unwrap();
+    assert!(gtk::test_accessible_has_property(&page, gtk::AccessibleProperty::Label));
+    let _ = picker.key(gdk::Key::Return, 36, gdk::ModifierType::empty());
+    assert!(rx.try_recv().is_err());
+    picker.hide();
+    assert!(window.visible_dialog().is_none());
     window.destroy();
 }
 

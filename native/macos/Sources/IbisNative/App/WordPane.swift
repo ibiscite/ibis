@@ -201,25 +201,35 @@ final class WordPane {
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
     func document(_ command: PickerActionId, format: String?, destination: AccessibilityWindow.WordDestination?,
-                  report: @escaping @MainActor (String) -> Void) {
+                  finished: @escaping @MainActor (Bool) -> Void) {
+        guard [.wordBibliography, .wordRefresh, .wordRestyle].contains(command),
+              command != .wordRestyle || format != nil,
+              let binding = destination?.active, binding.path != nil || binding.title != nil else {
+            NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+            finished(false)
+            return
+        }
         let process = Process()
         guard let binary, Self.writer.begin(process) else {
-            report(SettingsDeclaration.text("picker-word-not-done"))
+            NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+            finished(false)
             return
         }
         var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
+        if let path = binding.path { arguments += ["--document", path] }
+        if let title = binding.title { arguments += ["--window-title", title] }
         if command != .wordRefresh, let format { arguments += ["--style", format] }
         let restore = command == .wordRestyle && format != nil && destination?.savedPath != nil ? destination : nil
         if let path = restore?.savedPath { arguments += ["--style-window", path] }
-        run(process, binary: binary, arguments: arguments, restore: restore) { outcome in
+        run(process, binary: binary, arguments: arguments, restore: restore, finished: finished) { outcome in
             if outcome.status != 0 {
-                report(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
+                NoticeHUD.shared.show(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
                 return
             }
             let said = String(decoding: outcome.output, as: UTF8.self)
                 .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }.joined(separator: " ")
-            report(said.isEmpty ? SettingsDeclaration.text("picker-word-done") : said)
+            NoticeHUD.shared.show(said.isEmpty ? SettingsDeclaration.text("picker-word-done") : said)
         }
     }
 
@@ -254,7 +264,7 @@ final class WordPane {
 
     /// Runs the bundled command off the main thread and answers on it.
     private func run(_ process: Process, binary: URL, arguments: [String], restore: AccessibilityWindow.WordDestination?,
-                     answer: @escaping @MainActor (Outcome) -> Void) {
+                     finished: @escaping @MainActor (Bool) -> Void, answer: @escaping @MainActor (Outcome) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let output = Pipe()
             let errors = Pipe()
@@ -278,6 +288,7 @@ final class WordPane {
                     if first == Data([0x1e]) {
                         offered = true
                         DispatchQueue.main.sync {
+                            finished(true)
                             Self.offerRestore(in: restore, request: request.fileHandleForWriting, process: process)
                         }
                     } else {
@@ -289,12 +300,14 @@ final class WordPane {
                 process.waitUntilExit()
                 result = Outcome(status: process.terminationStatus, output: written, errors: said)
             }
-            let finished = result
-            let dismissed = offered && finished.status == 0 && finished.output.isEmpty
+            let outcome = result
+            let confirmed = offered
             DispatchQueue.main.async {
-                guard Self.writer.finish(process) || Self.writer.dismiss(process) else { return }
-                if dismissed { return }
-                answer(finished)
+                let owned = Self.writer.finish(process) || Self.writer.dismiss(process)
+                // The restore marker already confirmed the initial change.
+                if !confirmed { finished(outcome.status == 0) }
+                guard owned, !confirmed || outcome.status != 0 || !outcome.output.isEmpty else { return }
+                answer(outcome)
             }
         }
     }

@@ -389,6 +389,11 @@ impl Additions {
         }
     }
 
+    pub(crate) fn problem_for(&self, project: &str) -> Option<ProjectOpenReference> {
+        let state = self.0.state.recover_lock();
+        state.open.iter().find(|o| o.project == project).map(|o| o.view.clone())
+    }
+
     pub(crate) fn awaiting_confirmation(&self) -> usize {
         self.0.state.recover_lock().awaiting_confirmation
     }

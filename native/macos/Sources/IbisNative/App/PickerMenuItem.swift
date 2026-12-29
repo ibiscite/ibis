@@ -1,7 +1,5 @@
 import AppKit
 
-typealias PickerCommand = PickerActionId
-
 @MainActor
 final class PickerMenuItem: NSMenuItem {
     let perform: () -> Void

@@ -163,11 +163,7 @@ impl Passage {
             || action.quotes()
             || matches!(
                 action,
-                Action::Copy
-                    | Action::Cite
-                    | Action::Add
-                    | Action::CiteSelection
-                    | Action::Share
+                Action::Copy | Action::Cite | Action::Add | Action::CiteSelection | Action::Share
             );
         let needs = origin == Origin::Selection || action == Action::Copy || action.quotes();
         if selected && let State::Refused(reason) = &self.state {
@@ -503,7 +499,12 @@ mod tests {
             (Action::Cite, Some(3), Some(2))
         );
         assert_eq!(page.pages.unwrap().text, "xvi");
-        for action in [Action::CiteSelection, Action::CopyWithCitation, Action::AddToComparison, Action::Share] {
+        for action in [
+            Action::CiteSelection,
+            Action::CopyWithCitation,
+            Action::AddToComparison,
+            Action::Share,
+        ] {
             let selected = run(press(&mut state, action, Origin::Selection, 2)).params;
             assert_eq!((selected.action, selected.selection), (action, Some(3)));
             assert!(selected.pages.is_none());

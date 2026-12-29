@@ -485,16 +485,24 @@ impl Steps<'_, '_> {
                 ..DocField::default()
             },
         );
-        let (planned, projected_ok) = match self.ask(&projected, Some((id, set))) {
+        // Writer checked the real fields before opening the picker. Its answer
+        // to confirm_zotero compares that reading with the one before placement.
+        let plan = if self.app == FieldsApp::Libreoffice && matches!(set, FieldSet::ResolvedCitation(_)) {
+            self.ask_or_adopt(&projected, Some((id, set)))
+        } else {
+            self.ask(&projected, Some((id, set))).map(|answer| (answer, false))
+        };
+        let (planned, adopted, projected_ok) = match plan {
             Err(Problem::Refused(reason))
                 if matches!(
                     reason.as_str(),
                     "citation" | "locator-not-printed" | "style-cannot-write"
                 ) =>
             {
-                (self.ask(snapshot, None)?, false)
+                (self.ask(snapshot, None)?, false, false)
             }
-            planned => (planned?, true),
+            Ok((answer, adopted)) => (answer, adopted, true),
+            Err(problem) => return Err(problem),
         };
         let insert = if bibliography {
             // A new bibliography goes under a heading of its own, as the style names its list.
@@ -540,10 +548,18 @@ impl Steps<'_, '_> {
                 || next.prefs != snapshot.prefs
                 || existing.len() != snapshot.fields.len()
                 || next.fields.len() != existing.len() + 1
-                || existing
-                    .iter()
-                    .zip(&snapshot.fields)
-                    .any(|(now, before)| now.code != before.code || now.text != before.text)
+                || existing.iter().zip(&snapshot.fields).any(|(now, before)| {
+                    now.code != before.code
+                        || now.text != before.text
+                        || adopted && (now.held != before.held || now.fixed != before.fixed)
+                })
+                || adopted
+                    && next.fields.iter().any(|f| {
+                        f.id == id
+                            && (!f.text.is_empty()
+                                || f.held
+                                || f.code != code && super::snapshot::writer_suffix(&f.code, code).is_none())
+                    })
             {
                 return Err(Problem::Changed);
             }
@@ -564,7 +580,7 @@ impl Steps<'_, '_> {
                     {
                         field.text.clear();
                     }
-                    self.ask(&fresh, Some((&id, set)))?
+                    self.ask_with(&fresh, Some((&id, set)), adopted, None)?
                 }
             };
             store(self.document, &next, &answer, Some(&id))

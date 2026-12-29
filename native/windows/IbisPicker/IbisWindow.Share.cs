@@ -17,6 +17,8 @@ public sealed partial class IbisWindow
             ShowShare(source, null, StyleId(DocumentStyle));
     }
 
+    internal void ShareDraft(ItemRef[] items) => ShowShare(new HomePackSourceDraft(items), null, libraryStyle);
+
     private bool sharing;
     private ContentDialog? libraryShareDialog;
 

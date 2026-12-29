@@ -363,10 +363,7 @@ final class UpdateStatus: ObservableObject {
     }
 
     /// Restart in the picker's notice: the update applies as soon as no citation is in progress.
-    func restartWhenFree() {
-        guard isReady else { return }
-        _ = restart()
-    }
+    func restartWhenFree() -> Bool { isReady && restart() }
 
     var isReady: Bool {
         if case .ready = phase { true } else { false }

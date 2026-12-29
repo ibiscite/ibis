@@ -3,6 +3,13 @@ use super::*;
 use ibis_core::contract::citation::{CitationForm, Locator};
 use ibis_core::contract::picker::{PickerDetailControl, PickerLocator};
 
+pub(super) fn row_popup(row: &gtk::ListBoxRow, x: f64, y: f64) {
+    if let Some(pop) = row.last_child().and_downcast::<gtk::Popover>() {
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        pop.popup();
+    }
+}
+
 impl Picker {
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
@@ -218,7 +225,9 @@ impl Picker {
                 body.set_spacing(design::GAP_GROUP);
                 body.append(&heading(title));
                 for paragraph in text {
-                    body.append(&label(paragraph));
+                    let text = label(paragraph);
+                    text.set_selectable(true);
+                    body.append(&text);
                 }
                 if let Some(exact) = sends {
                     let text = label(exact);
@@ -389,17 +398,7 @@ impl Picker {
                 picker.search.grab_focus_without_selecting();
             }
         });
-        let show = Rc::new(glib::clone!(
-            #[weak]
-            row,
-            move |x: f64, y: f64| {
-                if pop.parent().is_none() {
-                    pop.set_parent(&row);
-                }
-                pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-                pop.popup();
-            }
-        ));
+        row.connect_map(move |row| pop.set_parent(row));
         row.connect_unmap(|row| {
             if let Some(pop) = row.last_child().and_downcast::<gtk::Popover>() {
                 pop.popdown();
@@ -408,15 +407,22 @@ impl Picker {
         });
         let right = gtk::GestureClick::new();
         right.set_button(3);
-        let open = show.clone();
-        right.connect_pressed(move |_, _, x, y| open(x, y));
+        right.connect_pressed(glib::clone!(
+            #[weak]
+            row,
+            move |_, _, x, y| row_popup(&row, x, y)
+        ));
         row.add_controller(right);
         let hold = gtk::GestureLongPress::new();
         hold.set_propagation_phase(gtk::PropagationPhase::Capture);
-        hold.connect_pressed(move |gesture, x, y| {
-            gesture.set_state(gtk::EventSequenceState::Claimed);
-            show(x, y)
-        });
+        hold.connect_pressed(glib::clone!(
+            #[weak]
+            row,
+            move |gesture, x, y| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                row_popup(&row, x, y)
+            }
+        ));
         row.add_controller(hold);
     }
 

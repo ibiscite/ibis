@@ -1490,8 +1490,11 @@ impl Engine {
             .is_ok_and(|(source, revision, _)| {
                 source
                     .reader_page(&revision, reader.page, reader.printed.as_deref())
-                    .as_ref()
-                    == Some(reader)
+                    .is_some_and(|bound| {
+                        bound.item == reader.item
+                            && bound.attachment == reader.attachment
+                            && bound.snapshot == reader.snapshot
+                    })
             })
     }
 }
@@ -1513,6 +1516,7 @@ impl PreviewSource {
             page,
             printed: printed.map(str::to_owned),
             snapshot: Fingerprint::of_bytes(&binding),
+            typed: None,
         })
     }
 

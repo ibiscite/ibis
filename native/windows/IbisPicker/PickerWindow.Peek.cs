@@ -167,22 +167,19 @@ public sealed partial class PickerWindow
         }
     }
 
-    private static void AddPeekMetadata(StackPanel stack, PickerRow row)
+    private void AddPeekMetadata(StackPanel stack, PickerRow row)
     {
-        stack.Children.Add(new TextBlock
-        {
-            Text = row.KindLabel,
-            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
-        });
+        stack.Children.Add(PanelText(row.KindLabel, "SecondaryCaptionTextBlockStyle"));
         if (row.Authors.Length > 0)
-            stack.Children.Add(new TextBlock { Text = string.Join(", ", row.Authors), TextWrapping = TextWrapping.WrapWholeWords });
+        {
+            var authors = PanelText(string.Join(", ", row.Authors));
+            authors.TextWrapping = TextWrapping.WrapWholeWords;
+            stack.Children.Add(authors);
+        }
         if (row.Journal is not null || row.Year is not null)
         {
-            var source = new TextBlock
-            {
-                TextWrapping = TextWrapping.WrapWholeWords,
-                Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"],
-            };
+            var source = PanelText("", "SecondaryBodyTextBlockStyle");
+            source.TextWrapping = TextWrapping.WrapWholeWords;
             if (row.Journal is { } journal)
                 source.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = journal, FontStyle = FontStyle.Italic });
             if (row.Year is { } year)
@@ -190,13 +187,11 @@ public sealed partial class PickerWindow
             stack.Children.Add(source);
         }
         if (row.CitationKey is { } key)
-            stack.Children.Add(new TextBlock
-            {
-                Text = key,
-                FontFamily = new FontFamily(Monospace),
-                IsTextSelectionEnabled = true,
-                Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"],
-            });
-
+        {
+            var label = PanelText(key, "SecondaryBodyTextBlockStyle");
+            label.FontFamily = new FontFamily(Monospace);
+            label.IsTextSelectionEnabled = true;
+            stack.Children.Add(label);
+        }
     }
 }

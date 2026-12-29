@@ -38,7 +38,7 @@ pub(in crate::picker) enum Edit {
         locator: Option<ibis_core::contract::Locator>,
         proposed: bool,
     },
-    Recall(Box<Edit>, bool),
+    Recall(Box<Edit>, bool, Option<String>),
     Style(Option<String>),
 }
 
@@ -46,7 +46,7 @@ impl Edit {
     pub(super) fn restores(&self, stale: &impl Fn(&KeptItem) -> bool) -> bool {
         match self {
             Self::Insert(items) => items.iter().any(|(_, i)| stale(&i.kept)),
-            Self::Recall(edit, _) | Self::Replace(_, edit) => edit.restores(stale),
+            Self::Recall(edit, ..) | Self::Replace(_, edit) => edit.restores(stale),
             _ => false,
         }
     }
@@ -55,7 +55,7 @@ impl Edit {
     /// nothing is left to do.
     pub fn forget(&mut self, gone: &[u64]) -> bool {
         match self {
-            Self::Recall(edit, _) => edit.forget(gone),
+            Self::Recall(edit, ..) => edit.forget(gone),
             Self::Insert(items) => {
                 items.retain(|(_, item)| !gone.contains(&item.occurrence));
                 !items.is_empty()
@@ -76,8 +76,12 @@ impl Draft {
         self.items.is_empty()
     }
 
+    pub fn upcoming(&self) -> u64 {
+        self.last_occurrence + 1
+    }
+
     pub fn next_occurrence(&mut self) -> u64 {
-        self.last_occurrence += 1;
+        self.last_occurrence = self.upcoming();
         self.last_occurrence
     }
 
@@ -88,9 +92,13 @@ impl Draft {
     /// Make the edit and give the one that takes it back. None when it changes nothing.
     pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
         Some(match edit {
-            Edit::Recall(edit, keep) => {
+            Edit::Recall(edit, keep, style) => {
                 let inverse = self.apply(*edit)?;
-                Edit::Recall(Box::new(inverse), std::mem::replace(&mut self.keep_order, keep))
+                Edit::Recall(
+                    Box::new(inverse),
+                    std::mem::replace(&mut self.keep_order, keep),
+                    std::mem::replace(&mut self.style, style),
+                )
             }
             Edit::Replace(names, insert) => {
                 let before = self.apply(Edit::Take(names))?;
@@ -160,16 +168,6 @@ impl Draft {
                 Edit::Style(std::mem::replace(&mut self.style, style))
             }
         })
-    }
-
-    /// The order with one reference moved.
-    pub fn moved(&self, occurrence: u64, steps: i32) -> Option<Vec<u64>> {
-        let mut order = self.order();
-        let from = order.iter().position(|name| *name == occurrence)?;
-        let to = from.saturating_add_signed(steps as isize).min(order.len() - 1);
-        let name = order.remove(from);
-        order.insert(to, name);
-        (from != to).then_some(order)
     }
 
     fn item(&mut self, occurrence: u64) -> Option<&mut Item> {

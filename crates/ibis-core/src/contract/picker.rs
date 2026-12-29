@@ -975,6 +975,11 @@ pub enum PickerDocument {
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
+    /// Supplied only by a shell with these local actions available.
+    #[serde(default)]
+    pub offer_login: bool,
+    pub update_ready: Option<String>,
+    pub crash_report: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document: Option<PickerDocument>,
     /// A file URL from the focused window on a native shortcut. Consumed
@@ -1255,6 +1260,9 @@ pub struct PickerReaderPage {
     pub page: u32,
     pub printed: Option<String>,
     pub snapshot: Fingerprint,
+    /// The reader's edit is separate from the PDF's bound page label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// Changes to speak in order. Immediate feedback flushes any waiting results
@@ -1387,7 +1395,7 @@ pub struct PickerFormatScope {
 
 /// Remember or forget the format for the captured destination, if the scope
 /// the shell saw is still current.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerChangeFormatRequest {
     Remember {

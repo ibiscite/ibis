@@ -48,11 +48,8 @@ pub async fn read(window: &gtk::Window, app: &gtk::Application, language: &str) 
     let screen = screen?;
     let (x, y, width, height) = choose_area(app, &screen).await.ok_or(Failure::Cancelled)?;
     let part = screen.new_subpixbuf(x, y, width, height);
-    let file = glib::user_runtime_dir().join(format!("ibis-screen-{}.png", std::process::id()));
-    part.savev(&file, "png", &[]).map_err(|_| Failure::NoReader)?;
-    let read = recognize(&file, language).await;
-    let _ = std::fs::remove_file(&file);
-    read
+    let png = part.save_to_bufferv("png", &[]).map_err(|_| Failure::NoReader)?;
+    read_photo(&glib::Bytes::from_owned(png), language).await
 }
 
 async fn capture(parent: &str) -> Result<(PathBuf, SystemTime), Failure> {
@@ -221,26 +218,27 @@ fn area_in_pixels(
     (area.2 > 0 && area.3 > 0).then_some(area)
 }
 
-/// Read the lines of an image with Tesseract, in English and, when its data
-/// is installed, the interface language.
-/// Tesseract is found where the PDF page helper finds it, not on `PATH`.
-pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Failure> {
-    let image = image.to_str().ok_or(Failure::NoReader)?;
+/// Only decoded image pixels reach Tesseract. An arbitrary chosen file
+/// passed as a path could be interpreted as a list of other files to open.
+pub async fn read_photo(png: &glib::Bytes, language: &str) -> Result<Vec<String>, Failure> {
     let tesseract = ibis_os::tools::find("tesseract").ok_or(Failure::NoReader)?;
     let tesseract = tesseract.to_str().ok_or(Failure::NoReader)?;
-    let installed = run(&[tesseract, "--list-langs"]).await.ok_or(Failure::NoReader)?;
+    let installed = run(&[tesseract, "--list-langs"], None).await.ok_or(Failure::NoReader)?;
     let languages = ibis_os::tools::tesseract_languages(&installed, language).ok_or(Failure::NoReader)?;
-    let text = run(&[tesseract, image, "stdout", "-l", &languages])
+    let text = run(&[tesseract, "stdin", "stdout", "-l", &languages], Some(png))
         .await
         .ok_or(Failure::NoReader)?;
     Ok(lines(&text))
 }
 
-async fn run(arguments: &[&str]) -> Option<String> {
+async fn run(arguments: &[&str], input: Option<&glib::Bytes>) -> Option<String> {
     let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(|argument| argument.as_ref()).collect();
-    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    let mut flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    if input.is_some() {
+        flags |= gio::SubprocessFlags::STDIN_PIPE;
+    }
     let process = gio::Subprocess::newv(&arguments, flags).ok()?;
-    let (output, _) = process.communicate_future(None).await.ok()?;
+    let (output, _) = process.communicate_future(input).await.ok()?;
     process
         .is_successful()
         .then_some(std::str::from_utf8(&output?).ok()?.to_owned())

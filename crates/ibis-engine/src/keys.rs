@@ -768,6 +768,10 @@ mod tests {
         let none = BTreeMap::new();
         let peek = KeyCommand::from(PickerActionId::Peek);
         assert_eq!(
+            check(peek, "Alt+1", System::Linux, None, &none),
+            Err(Refusal::Taken(Target::Command(PickerActionId::DeliverByNumber.into())))
+        );
+        assert_eq!(
             check(peek, "p", System::Windows, None, &none),
             Err(Refusal::NeedsModifier)
         );
@@ -849,7 +853,7 @@ mod tests {
             );
             // A key given to one command is taken for every other.
             assert_eq!(
-                check(Practice.into(), "Control+Shift+w", system, None, &custom),
+                check(ShareReferences.into(), "Control+Shift+w", system, None, &custom),
                 Err(Refusal::Taken(Target::Command(WhyFormat.into())))
             );
         }

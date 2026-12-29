@@ -358,7 +358,11 @@ impl Connection<'_> {
     pub(super) fn repeats(&self) -> Vec<(String, Arc<PickerDraft>)> {
         use crate::picker::draft::{KeptItem, RepeatOf};
         let history = self.history();
-        if self.sample || self.choose.is_some() || self.memory_only_draft || !history.enabled(&self.settings) {
+        if self.before_practice.is_some()
+            || self.choose.is_some()
+            || self.memory_only_draft
+            || !history.enabled(&self.settings)
+        {
             return vec![];
         }
         let Some(scope) = self.document_scope() else {
@@ -397,7 +401,18 @@ impl Connection<'_> {
                     labels.push(label);
                     draft.items.push(kept);
                 }
-                (!draft.items.is_empty()).then(|| (labels.join(" · "), Arc::new(draft)))
+                if draft.items.is_empty() {
+                    return None;
+                }
+                let minutes = (crate::service::now_ms().saturating_sub(citation.at_ms) / 60_000) as usize;
+                let when = match minutes {
+                    0 => Some(crate::catalogue::say(self.language, "picker-cited-now", &[])),
+                    1..60 => crate::catalogue::count_in(self.language, "picker-cited-minutes", minutes),
+                    60..1440 => crate::catalogue::count_in(self.language, "picker-cited-hours", minutes / 60),
+                    _ => crate::catalogue::count_in(self.language, "picker-cited-days", minutes / 1440),
+                };
+                labels.extend(when);
+                Some((labels.join(" · "), Arc::new(draft)))
             })
             .collect()
     }

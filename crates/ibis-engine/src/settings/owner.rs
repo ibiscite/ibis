@@ -205,9 +205,9 @@ pub(crate) const LIBRARY_SWITCHED: &str = "settings-library-switched";
 
 /// The picker's share of a library change's receipt.
 #[derive(Clone, Copy)]
-#[cfg(test)]
 pub(crate) struct LibraryUndo {
     pub token: u64,
+    pub until: std::time::Instant,
 }
 
 #[derive(PartialEq)]
@@ -902,12 +902,14 @@ impl Owner {
     }
 
     /// The library change Undo can still take back, while its receipt shows.
-    #[cfg(test)]
     pub(crate) fn library_undo(&self, settings: &Settings) -> Option<LibraryUndo> {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
         pending.receipt(settings)?;
-        matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo { token: pending.token })
+        matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo {
+            token: pending.token,
+            until: pending.shown_until,
+        })
     }
 
     /// A read returns the live receipt while the choice a reversible edit wrote is current.

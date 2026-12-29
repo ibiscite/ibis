@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 python = Path(__file__).parent / "extension" / "python"
 sys.path.insert(0, str(python / "pythonpath"))
-from ibis_writer import Writer, WriterError  # noqa: E402
+from ibis_writer import Writer, WriterError, restore_weight  # noqa: E402
 
 
 class WriterOpeningTest(unittest.TestCase):
@@ -47,11 +47,46 @@ class WriterOpeningTest(unittest.TestCase):
         self.edit = Mock(return_value=True)
         self.on_citation = Mock(return_value=False)
         self.menu["add_citation"].__globals__.update(
-            XSCRIPTCONTEXT=self.context, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit,
+            XSCRIPTCONTEXT=self.context, has_marks=lambda _: False, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit,
             Writer=lambda *_, **__: SimpleNamespace(on_citation=self.on_citation))
         command = patch("subprocess.run", return_value=SimpleNamespace(returncode=0))
         self.launch = command.start()
         self.addCleanup(command.stop)
+
+    def test_adoption_is_decided_before_the_picker_and_only_for_the_checked_snapshot(self):
+        launch = self.menu["add_citation"]
+        shown = {"fields": ["invented"]}
+        answers = iter([False, True])
+
+        def preflight(writer, command, confirm_zotero):
+            self.assertEqual(command, "adoption")
+            self.launch.assert_not_called()
+            writer.snapshot = shown
+            return None, None if confirm_zotero() else "cancelled"
+
+        launch.__globals__.update(has_marks=lambda _: True, run=preflight, ask=lambda _: next(answers),
+                                  WORDS={"adopt-zotero": "Adopt?"})
+        launch()
+        self.launch.assert_not_called()
+        launch()
+        opening = self.front.opening[0]
+        self.assertNotIn("invented", repr(self.launch.call_args))
+        self.menu["insert_for"]("a" * 32, "2", "1", opening)
+        self.assertEqual(self.edit.call_args.kwargs["approved"], shown)
+        # Delivery must not put a question behind the picker, even after a change.
+        accepted = []
+
+        def deliver(writer, command, *args, confirm_zotero, **kwargs):
+            writer.snapshot = current
+            accepted.append(confirm_zotero())
+            return None, "cancelled"
+
+        edit = self.menu["edit_document"]
+        with patch.dict(edit.__globals__, working=MagicMock(), Writer=MagicMock(), run=deliver,
+                        from_word=Mock(return_value=False), remember=Mock(), WORDS={"step-insert": "Insert"}):
+            for current in (deepcopy(shown), {"fields": ["changed"]}):
+                edit("insert", "a" * 32, document=self.document, approved=shown)
+        self.assertEqual(accepted, [True, False])
 
     def test_saved_file_is_private_and_only_the_same_opening_can_insert(self):
         self.menu["add_citation"]()
@@ -184,18 +219,62 @@ class WriterAdapterTest(unittest.TestCase):
         self.story.compareRegionStarts.side_effect = lambda left, right: left - right
         self.writer = Writer(self.document, live=True)
         # Looking over a mock document never ends.
-        self.writer.survey = SimpleNamespace(word=[], plain=[], tracked=set(), shown={}, commented=set())
+        self.enterContext(patch("ibis_writer.every_paragraph", return_value=[]))
         self.writer.place = Mock(return_value="b1")
         self.writer.way = Mock(return_value=([()], False))
         self.document.isReadonly.return_value = False
         self.writer.read()
 
-    def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
-        old, new = Mock(), Mock()
-        self.writer.fields = Mock(return_value=[({"id": "b1", "code": "old"}, old),
-                                                ({"id": "b2", "code": "new"}, new)])
+    def checked_fields(self, *rows):
+        def read():
+            self.writer.look_over()
+            return rows
+        self.writer.fields = Mock(side_effect=read)
         self.writer.read()
         self.writer.fields.reset_mock()
+
+    def test_a_link_or_tracked_deletion_blocks_the_same_text_even_during_an_edit(self):
+        name = "ZOTERO_ITEM CSL_CITATION {} RND1"
+        marks = self.document.getReferenceMarks()
+        marks.getElementNames.return_value = [name]
+        marks.getByName.return_value.getAnchor.return_value.String = "(Vale)"
+        self.writer.way.return_value = ([(self.story, 1)], False)
+        paragraph = SimpleNamespace(TextSection=None, DocumentIndex=None)
+        mark = SimpleNamespace(Name=name)
+        start, end = [SimpleNamespace(TextPortionType="ReferenceMark", String="", IsStart=flag, ReferenceMark=mark)
+                      for flag in (True, False)]
+        text = SimpleNamespace(TextPortionType="Text", String="(Vale)", CharWeight=100,
+                               HyperLinkURL="", CharHidden=False)
+        deletion = SimpleNamespace(TextPortionType="Redline", String="", RedlineType="Delete",
+                                   IsStart=True, RedlineIdentifier="gone")
+        with patch("ibis_writer.every_paragraph", return_value=[paragraph]), patch("ibis_writer.iterate") as portions:
+            for deleted in (True, False):
+                self.writer.survey = None
+                text.HyperLinkURL = ""
+                portions.return_value = [start, text, end]
+                self.writer.read()
+                if deleted:
+                    portions.return_value = [deletion, start, text, end]
+                else:
+                    text.HyperLinkURL = "https://example.org/author"
+                with self.assertRaisesRegex(WriterError, "field-changed"):
+                    self.writer.check()
+                field = self.writer.read()["fields"][0]
+                self.assertTrue(field["held"])
+                self.assertEqual(field.get("move_only", False), deleted)
+
+    def test_bold_follows_the_author_across_a_prefix_but_not_a_replacement(self):
+        cursor = Mock()
+        with patch("ibis_writer.part") as part:
+            for text in ("(see Vale, 2024)", "(Hale, 2024)"):
+                cursor.String = text
+                restore_weight(cursor, "(Vale, 2024)", [(1, "Vale", 150)])
+            part.assert_called_once_with(cursor.getText(), cursor.getStart(), 5, 4)
+            self.assertEqual(part.return_value.CharWeight, 150)
+
+    def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
+        old, new = Mock(), Mock()
+        self.checked_fields(({"id": "b1", "code": "old"}, old), ({"id": "b2", "code": "new"}, new))
         self.writer.trim = Mock(return_value=new)
         self.writer.write = Mock()
         self.writer.apply(None, [{"id": "b2", "expect": "new", "code": "changed"}])
@@ -241,9 +320,7 @@ class WriterAdapterTest(unittest.TestCase):
     def test_cursor_follows_the_attached_mark_even_when_names_repeat(self):
         old, new = Mock(), Mock()
         self.writer.placeholder_name = "pending"
-        self.writer.fields = Mock(return_value=[({"id": "b1", "code": "pending"}, old)])
-        self.writer.read()
-        self.writer.fields.reset_mock()
+        self.checked_fields(({"id": "b1", "code": "pending"}, old))
         self.writer.write = Mock(return_value=new)
         self.writer.apply(None, [{"id": "b1", "expect": "pending", "code": "repeated"}])
         self.writer.fields.assert_called_once_with()
@@ -313,8 +390,7 @@ class WriterAdapterTest(unittest.TestCase):
         self.writer.properties = Mock(
             getPropertySetInfo=lambda: SimpleNamespace(getProperties=lambda: [SimpleNamespace(Name=name) for name in kept]),
             getPropertyValue=kept.get, removeProperty=kept.pop, addProperty=Mock(side_effect=RuntimeError("denied")))
-        self.writer.fields = Mock(return_value=[])
-        self.writer.read()
+        self.checked_fields()
         with self.assertRaisesRegex(RuntimeError, "^denied$"):
             self.writer.apply([["ZOTERO_PREF_1", "new"]], [])
         self.assertEqual(kept, {})

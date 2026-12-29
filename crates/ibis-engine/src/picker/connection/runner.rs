@@ -1,5 +1,9 @@
 //! The ordered side of a picker connection. Workers only answer questions.
 //! Only this thread changes the session, publishes scenes and hands out tasks.
+mod files;
+mod notices;
+mod questions;
+
 use super::*;
 use crate::method::Deadline;
 use crate::picker::correction::Correction;
@@ -16,6 +20,8 @@ use ibis_core::contract::picking::*;
 use std::{collections::VecDeque, sync::mpsc};
 
 pub(super) struct Runner {
+    notify_on_open: Option<PickerPresentation>,
+    notice: Option<notices::Notice>,
     pub(super) epoch: Arc<u64>,
     pub(super) switch_to: Option<document::Manuscript>,
     pub(super) manuscript: Option<document::Manuscript>,
@@ -23,6 +29,10 @@ pub(super) struct Runner {
     initial: Option<PickerPress>,
     bound: bool,
     pub(super) session: citing::Session,
+    library_until: Option<Instant>,
+    removal_until: Option<(u64, Instant)>,
+    paused: Option<(u64, std::time::Duration)>,
+    active_at: Instant,
     pub(super) scope: PickerFormatScope,
     project: Option<settings::writings::Writing>,
     list: Option<crate::picker::reference_list::AppReferenceList>,
@@ -36,6 +46,10 @@ pub(super) struct Runner {
     pending: Option<(Order, Option<u64>)>,
     extra_copy: Option<DeliveryId>,
     actions: VecDeque<DeliveryId>,
+    save: Option<files::Save>,
+    exporting: Option<(DeliveryId, ibis_core::contract::Fingerprint)>,
+    choosing: Option<(DeliveryId, u64, Option<Fingerprint>)>,
+    capture: Option<(DeliveryId, u64, PickerCapture)>,
     sent: Option<Sent>,
     double_click: bool,
     format: String,
@@ -77,7 +91,13 @@ impl Runner {
 
 impl Runner {
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.sent.as_ref()?.until
+        self.sent
+            .as_ref()
+            .and_then(|sent| sent.until)
+            .into_iter()
+            .chain(self.library_until)
+            .chain(self.removal_until.map(|(_, until)| until))
+            .min()
     }
 
     fn start(&mut self, cx: &Connection<'_>, job: u64, question: Question) {
@@ -92,7 +112,7 @@ impl Runner {
             Some(Correction::Field { snapshot, .. }) => Some(snapshot.clone()),
             _ => None,
         };
-        let work = move || {
+        questions::start(cancel.clone(), move || {
             let _speaking = crate::catalogue::speak(language);
             // Preparing a ticket replaces the previous one. A cancelled writer
             // must never publish after its successor, even in the engine cache.
@@ -108,8 +128,7 @@ impl Runner {
             if !cancel.is_cancelled() && send.send((job, answer)).is_ok() {
                 wake();
             }
-        };
-        std::thread::spawn(work);
+        });
     }
 
     fn capture(&mut self, cx: &Connection<'_>, fact: PickerDocument, writer: bool) {
@@ -131,7 +150,8 @@ impl Runner {
     }
 
     fn read_list(&mut self, cx: &Connection<'_>) {
-        if self.session.correction.is_some() {
+        if self.session.correction.is_some() || self.scope.requires_bibliography {
+            self.session.list = None;
             return;
         }
         self.session.list = self.list.as_ref().and_then(|list| {
@@ -167,7 +187,14 @@ impl Runner {
     }
 
     pub(super) fn draw(&mut self) {
-        let scene = self.session.scene(
+        if self.session.library_undo.is_none() {
+            self.library_until = None;
+        }
+        let removed = self.session.removed.as_ref().map(|(id, _)| *id);
+        if removed != self.removal_until.map(|(id, _)| id) {
+            self.removal_until = removed.map(|id| (id, Instant::now() + std::time::Duration::from_secs(6)));
+        }
+        let mut scene = self.session.scene(
             if self.document.is_none() {
                 self.set.clone()
             } else {
@@ -177,10 +204,53 @@ impl Runner {
             &self.format,
             &self.status,
         );
+        if self
+            .paused
+            .is_some_and(|(id, _)| scene.says.first().is_none_or(|say| say.id != id))
+        {
+            self.paused = None;
+        }
+        if let Some(notice) = &mut self.notice {
+            notice.draw(&mut scene, &self.session);
+        }
         self.news.push_back(Event::Scene { scene: Arc::new(scene) });
     }
 
     fn step(&mut self, cx: &Connection<'_>, input: Input) {
+        if matches!(input, Input::Press { .. } | Input::Typed { .. }) {
+            self.active_at = Instant::now();
+            if !matches!(
+                input,
+                Input::Press {
+                    what: Press::Cancel,
+                    ..
+                }
+            ) {
+                self.notice = None;
+                self.notify_on_open = None;
+            }
+        }
+        // A file picker can outlive the proposal. Even clearing newly typed
+        // words must not revive a save that belonged to an earlier screen.
+        if matches!(
+            input,
+            Input::Typed { .. }
+                | Input::Library(_)
+                | Input::Front(_)
+                | Input::Press {
+                    what: Press::Escape,
+                    ..
+                }
+        ) {
+            self.exporting = None;
+        }
+        if let Input::Library(library) = &input {
+            self.session.files = if library.is_some() && cx.before_practice.is_none() && !cx.memory_only_draft {
+                citing::files::Files::index(&cx.engine)
+            } else {
+                Default::default()
+            };
+        }
         let out = self.session.step(input);
         self.run(cx, out);
     }
@@ -194,8 +264,9 @@ impl Runner {
                     }
                 }
                 Out::Inspect(offer) => {
-                    let permitted = settings::load_at_once(&cx.settings).cites().is_ok_and(|saved| {
-                        saved.portable.recent_citations()
+                    let loaded = settings::load_at_once(&cx.settings);
+                    let permitted = loaded.cites().is_ok_and(|saved| {
+                        offer.permitted(saved)
                             && self.scope.project.is_none()
                             && saved.chosen() == cx.source()
                             && crate::picker::scope_is_current(
@@ -206,8 +277,24 @@ impl Runner {
                             )
                     });
                     match permitted.then(|| offer.inspect()).flatten() {
-                        Some(checked) if offer.file().is_none() => self.session.manuscript = Some(checked),
+                        Some(checked) if offer.file().is_none() => {
+                            self.session.manuscript = loaded.cites().ok().map(|saved| checked.review(saved));
+                        }
                         Some(checked) => {
+                            let Some(file) = checked.file() else { continue };
+                            let library = cx.services.checks.session(Some(Selection::file(file.to_owned())));
+                            let read = (cx.services.engine)().and_then(|engine| {
+                                library.load(
+                                    engine.with_online_settings(cx.settings.clone()),
+                                    false,
+                                    &Cancellation::default(),
+                                )
+                            });
+                            if !read.is_ok_and(|read| read.engine.reads_current_files()) {
+                                self.session.notice =
+                                    Some(crate::catalogue::say(cx.language, "picker-manuscript-unavailable", &[]));
+                                continue;
+                            }
                             if let Ok(id) = task_id() {
                                 self.switch_to = Some(checked);
                                 self.task(id, PickerTask::Reload {});
@@ -228,6 +315,21 @@ impl Runner {
                         && let Some(source) = snapshot.get(&item).filter(|s| s.fingerprints.cite == cite)
                         && let Some(row) = crate::picker::row(source, cx.language, self.session.controls.details)
                     {
+                        let origin = source.object.as_record().and_then(|record| {
+                            let key = record.citation_key().ok()??;
+                            let sources = record
+                                .citation_keys
+                                .iter()
+                                .map(|claim| crate::catalogue::say(cx.language, claim.source.label_id(), &[]))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            Some(crate::catalogue::say(
+                                cx.language,
+                                "picker-key-origin",
+                                &[("key", key), ("sources", &sources)],
+                            ))
+                        });
+                        let marked = row.clone();
                         let mut paper = PickerPeek {
                             heading: row.title,
                             publication: [
@@ -235,7 +337,7 @@ impl Runner {
                                 row.year,
                                 row.journal,
                                 row.about,
-                                row.citation_key,
+                                origin.or(row.citation_key),
                             ]
                             .into_iter()
                             .flatten()
@@ -249,15 +351,28 @@ impl Runner {
                             file_uri: None,
                             history: None,
                         };
-                        if !cx.sample && !cx.memory_only_draft {
+                        if cx.before_practice.is_none() && !cx.memory_only_draft {
                             paper.file_uri = cx.engine.reference_pdf(&item, &Cancellation::default()).ok().flatten();
                             cx.show_peek_history(&item, &mut paper);
                         }
-                        self.session.paper = Some((item, paper));
+                        self.session.paper = Some((marked, paper));
+                        let mut work = vec![];
+                        self.session.ask_panels(&mut work);
+                        self.run(cx, work);
                     }
                 }
+                Out::One(request) => {
+                    if let Some(task) = request.task(&self.session, &cx.engine)
+                        && let Ok(id) = task_id()
+                    {
+                        self.task(id, task);
+                    } else {
+                        self.session.notice = Some(crate::catalogue::say(cx.language, request.unavailable(), &[]));
+                    }
+                }
+                Out::File(target, action) => self.file(cx, target, action),
                 Out::Read(item, cite, printed, words) => {
-                    if cx.sample || cx.memory_only_draft {
+                    if cx.before_practice.is_some() || cx.memory_only_draft {
                         continue;
                     }
                     if cx
@@ -270,11 +385,20 @@ impl Runner {
                             .is_ok_and(|pdf| pdf.is_some())
                         && let Ok(id) = task_id()
                     {
-                        self.task(id, PickerTask::Read { item, printed, words });
+                        self.task(
+                            id,
+                            PickerTask::Read {
+                                item,
+                                attachment: None,
+                                printed,
+                                words,
+                            },
+                        );
                     } else {
                         self.session.notice = Some(crate::catalogue::say(cx.language, "preview-error-no-pdf", &[]));
                     }
                 }
+                Out::Recover(action) => self.recover(cx, action),
                 Out::Open(item, cite, page) => {
                     let current = cx.engine.snapshot().ok().is_some_and(|snapshot| {
                         snapshot
@@ -284,6 +408,15 @@ impl Runner {
                     if !current {
                         continue;
                     }
+                    let page = page.map(|printed| {
+                        let places = cx
+                            .history()
+                            .enabled(&cx.settings)
+                            .then(|| PdfPlaces::beside(&cx.settings));
+                        cx.engine
+                            .printed_page(&item, &printed.to_string(), places.as_ref(), &Cancellation::default())
+                            .unwrap_or(printed)
+                    });
                     let links = crate::picker::links::Links::for_reference(
                         &cx.engine,
                         Some(&item),
@@ -300,12 +433,42 @@ impl Runner {
                     {
                         self.task(id, PickerTask::Open { uri, page });
                     } else {
-                        self.session.notice =
-                            Some(crate::catalogue::say(cx.language, "picker-native-no-citation", &[]));
+                        self.session.notice = Some(crate::catalogue::say(
+                            cx.language,
+                            if page.is_some() {
+                                "palette-page-example"
+                            } else {
+                                "picker-native-no-citation"
+                            },
+                            &[],
+                        ));
                     }
                 }
                 Out::Task(task) => {
+                    if let PickerTask::Share { works } = &task
+                        && !cx.engine.snapshot().is_ok_and(|snapshot| {
+                            works.iter().all(|work| {
+                                snapshot
+                                    .get(&work.item)
+                                    .is_some_and(|row| row.fingerprints.cite == work.cite)
+                            })
+                        })
+                    {
+                        self.session.notice =
+                            Some(crate::catalogue::say(cx.language, "picker-native-engine-changed", &[]));
+                        continue;
+                    }
                     if let Ok(id) = task_id() {
+                        if let PickerTask::Capture { source } = &task {
+                            self.capture = Some((id.clone(), self.session.person.field.number(), *source));
+                        }
+                        if matches!(task, PickerTask::ChooseFile { .. }) {
+                            self.choosing = Some((
+                                id.clone(),
+                                self.session.person.field.number(),
+                                self.session.review.as_ref().map(|r| r.preview.changes.confirm.clone()),
+                            ));
+                        }
                         self.task(id, task);
                     }
                 }
@@ -331,19 +494,39 @@ impl Runner {
                         self.run(cx, effects);
                     }
                 }
-                Out::Remember(format) => {
-                    let change = PickerChangeFormatRequest::Remember {
-                        expected: self.scope.clone(),
-                        format: format.clone(),
-                    };
-                    match crate::picker::change_format(change, &cx.owner(), cx.target.as_ref(), cx.site.as_ref()) {
+                Out::ResizeText(from, to) => {
+                    match cx.owner().change(|saved| {
+                        // A Settings window may have changed the size since this button was drawn.
+                        if saved.portable.text_size() == from {
+                            saved.portable.text_size =
+                                (to != ibis_core::contract::settings::TextSize::Default).then_some(to);
+                        }
+                        Ok::<_, settings::SettingsError>(())
+                    }) {
+                        Ok((saved, ())) => self.session.controls.text_size = saved.portable.text_size(),
+                        Err(_) => {
+                            self.session.notice =
+                                Some(crate::catalogue::say(cx.language, "settings-choice-failed", &[]))
+                        }
+                    }
+                }
+                Out::ChangeFormat(change) => {
+                    let pin = matches!(*change, PickerChangeFormatRequest::Pin { .. });
+                    match crate::picker::change_format(*change, &cx.owner(), cx.target.as_ref(), cx.site.as_ref()) {
+                        Ok(_) if pin => {
+                            self.run(cx, vec![Out::Formats(String::new())]);
+                        }
                         Ok(scope) => {
-                            self.scope = scope;
+                            self.scope = scope.clone();
+                            self.session.scope = Some(scope);
                             let mut front = self.session.known.front.clone();
-                            front.format = Some(format.clone());
-                            self.format = crate::outputs::find(&format)
+                            front.format = self.scope.format.clone();
+                            self.format = front
+                                .format
+                                .as_deref()
+                                .and_then(crate::outputs::find)
                                 .map(|f| crate::picker::output_name(&f, cx.language))
-                                .unwrap_or(format);
+                                .unwrap_or_else(|| crate::catalogue::say(cx.language, "citations-unlisted", &[]));
                             self.step(cx, Input::Front(front));
                         }
                         Err(_) => {
@@ -354,12 +537,10 @@ impl Runner {
                 }
                 Out::Stage(fact, item, cite) => {
                     let locator = match &fact {
-                        known::Fact::Page(page) => page
-                            .printed
-                            .as_deref()
-                            .and_then(ibis_sources::pdf::citable_label)
-                            .as_deref()
-                            .and_then(crate::picker::page_locator),
+                        known::Fact::Page(page) => match known::reader_locator(page) {
+                            Ok(locator) => locator,
+                            Err(()) => continue,
+                        },
                         _ => None,
                     };
                     if known::clue(&cx.engine, &fact, cx.language, &Cancellation::default())
@@ -370,6 +551,31 @@ impl Runner {
                     } else {
                         self.session.notice =
                             Some(crate::catalogue::say(cx.language, "picker-native-no-citation", &[]));
+                    }
+                }
+                Out::Enable(request) => {
+                    let current = match request.as_ref() {
+                        Press::Lookup(query, token) => {
+                            crate::online::Disclosure::new(&cx.engine, query).is_some_and(|d| d.token() == *token)
+                        }
+                        // CheckPdf reads the file again and checks both hash and disclosure before sending.
+                        Press::CheckPdf(_) => true,
+                        _ => false,
+                    };
+                    if current
+                        && cx
+                            .owner()
+                            .change(|saved| {
+                                saved.portable.set_online_actions(true);
+                                Ok::<_, settings::SettingsError>(())
+                            })
+                            .is_ok()
+                    {
+                        let mut effects = vec![];
+                        self.session.enabled(*request, &mut effects);
+                        self.run(cx, effects);
+                    } else {
+                        self.session.notice = Some(crate::catalogue::say(cx.language, "picker-delivery-stopped", &[]));
                     }
                 }
                 Out::SaveKeys(keys) => {
@@ -391,15 +597,20 @@ impl Runner {
                         })),
                     );
                 }
-                Out::SaveEntry(record, confirm, pdf) => {
+                Out::SaveEntry(record, confirm, pdf, send, file) => {
                     use crate::online::{AddRequest, Added, Destination, add_checked};
-                    let destination = match cx.source() {
-                        Some(settings::LibrarySetting::Bibtex(path)) => Destination::Bibtex { path: path.clone() },
-                        Some(settings::LibrarySetting::Zotero(_)) if self.session.zotero => {
-                            Destination::Library { library: None }
+                    let destination = if let Some(path) = &file {
+                        Destination::Bibtex { path: path.clone() }
+                    } else {
+                        match cx.source() {
+                            Some(settings::LibrarySetting::Bibtex(path)) => Destination::Bibtex { path: path.clone() },
+                            Some(settings::LibrarySetting::Zotero(_)) if self.session.zotero => {
+                                Destination::Library { library: None }
+                            }
+                            _ => continue,
                         }
-                        _ => continue,
                     };
+                    let zotero = matches!(destination, Destination::Library { .. });
                     let request = AddRequest {
                         record: (*record).clone(),
                         confirm,
@@ -414,8 +625,19 @@ impl Runner {
                     )
                     .map(|r| r.data)
                     {
-                        Ok(Added::Preview { preview }) => self.session.review = Some((record, preview, pdf)),
+                        Ok(Added::Preview { preview }) => {
+                            self.session.review = Some(citing::Review {
+                                record,
+                                preview,
+                                pdf,
+                                file,
+                            })
+                        }
                         Ok(result) => {
+                            self.session.entry_undo = match &result {
+                                Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } => Some(undo.clone()),
+                                _ => None,
+                            };
                             let id = if matches!(
                                 result,
                                 Added::Zotero {
@@ -424,31 +646,98 @@ impl Runner {
                                 }
                             ) {
                                 "picker-online-pdf-failed"
+                            } else if matches!(
+                                result,
+                                Added::Bibtex {
+                                    attachment_saved: Some(true),
+                                    ..
+                                }
+                            ) {
+                                "picker-online-saved-bibtex-pdf"
+                            } else if matches!(
+                                result,
+                                Added::Zotero {
+                                    attachment_saved: Some(true),
+                                    ..
+                                }
+                            ) {
+                                "picker-online-saved-pdf"
                             } else if matches!(result, Added::Existing { .. }) {
                                 "picker-online-held-unnamed"
-                            } else if self.session.zotero {
+                            } else if zotero {
                                 "picker-online-saved-zotero"
                             } else {
                                 "picker-online-saved-bibtex"
                             };
-                            self.session.confirmation = Some(crate::catalogue::say(cx.language, id, &[]));
+                            let mut receipt = crate::catalogue::say(cx.language, id, &[]);
+                            if pdf.is_some() && matches!(result, Added::Existing { .. }) {
+                                let place = if zotero { "zotero" } else { "file" };
+                                receipt.push(' ');
+                                receipt.push_str(&crate::catalogue::say(
+                                    cx.language,
+                                    "picker-online-pdf-held",
+                                    &[("where", place)],
+                                ));
+                            }
+                            self.session.confirmation = Some(receipt);
                             self.step(
                                 cx,
                                 Input::Library(Some(known::Library {
                                     reading: crate::picker::next_offer(),
                                 })),
                             );
+                            if send {
+                                let saved = match &result {
+                                    Added::Existing { record }
+                                    | Added::Bibtex { record, .. }
+                                    | Added::Zotero {
+                                        record: Some(record), ..
+                                    } => Some(record),
+                                    _ => None,
+                                };
+                                let row = saved.and_then(|record| {
+                                    let snapshot = cx.engine.snapshot().ok()?;
+                                    let object = snapshot.get(&record.id)?;
+                                    if object.object.as_record()?.csl != record.csl {
+                                        return None;
+                                    }
+                                    crate::picker::row(object, cx.language, Default::default())
+                                });
+                                if let Some(row) = row {
+                                    let mut effects = vec![];
+                                    let draft = crate::picker::draft::PickerDraft {
+                                        items: vec![crate::picker::draft::KeptItem::new(
+                                            &row,
+                                            &PickerDetails::default(),
+                                            false,
+                                        )],
+                                        ..Default::default()
+                                    };
+                                    self.session.prepare(draft, &mut effects);
+                                    self.session.ask(&mut effects);
+                                    self.run(cx, effects);
+                                } else {
+                                    self.session.notice = Some(crate::catalogue::say(
+                                        cx.language,
+                                        "picker-native-citation-unavailable",
+                                        &[],
+                                    ));
+                                }
+                            }
                         }
                         Err(e) => self.session.notice = Some(save_error(cx, e, "picker-online-zotero")),
                     }
                 }
                 Out::Save(_) if self.session.correction.is_some() || self.session.refused.is_some() => (),
                 Out::Save(draft) => {
-                    self.session.unsaved = !cx.sample
+                    self.session.unsaved = cx.before_practice.is_none()
                         && cx.choose.is_none()
                         && !cx.memory_only_draft
                         && cx.history().enabled(&cx.settings)
-                        && cx.drafts.save(cx.citing.as_ref(), &draft).is_err();
+                        && cx
+                            .drafts
+                            .save_for(cx.citing.as_ref(), &draft, destination(cx.target.as_ref()))
+                            .is_err();
                 }
                 Out::SetField { text, replaces } => {
                     self.set = Some(PickerSetText {
@@ -460,6 +749,159 @@ impl Runner {
                 }
                 Out::Deliver(order) => self.pending = Some((order, self.guard)),
             }
+        }
+    }
+
+    fn decide_output(
+        &mut self,
+        cx: &Connection<'_>,
+        id: &ibis_core::contract::Fingerprint,
+        decision: PickerOutputDecision,
+        file: Option<String>,
+    ) {
+        use crate::picker::assistant;
+        // The confirmation digest, displayed titles and export must all refer to the same records.
+        let Ok(snapshot) = cx.engine.snapshot() else { return };
+        let engine = crate::Engine::from_snapshot(snapshot.clone());
+        let answer = assistant::decide(&engine, &cx.settings, id, decision, |proposal| {
+            match (proposal.kind, file) {
+                (PickerOutputKind::Insert, None) => proposal
+                    .items
+                    .iter()
+                    .map(|item| {
+                        let row = crate::picker::row(snapshot.get(item)?, cx.language, Default::default())?;
+                        Some(crate::picker::draft::KeptItem::new(
+                            &row,
+                            &PickerDetails::default(),
+                            false,
+                        ))
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .map(Some)
+                    .ok_or_else(|| EngineError::new(ErrorCode::BadInput)),
+                (PickerOutputKind::Export, Some(path)) => {
+                    engine.share(
+                        &crate::request::ShareRequest {
+                            items: proposal
+                                .items
+                                .iter()
+                                .cloned()
+                                .map(crate::request::ItemSelector::Id)
+                                .collect(),
+                            document: None,
+                            style: None,
+                            output_locale: None,
+                            pdfs: false,
+                            reference_files: true,
+                            folder: false,
+                            numbered: false,
+                            sources: false,
+                            destination: Some(PathBuf::from(path)),
+                            dialect: None,
+                        },
+                        &Cancellation::default(),
+                    )?;
+                    Ok(None)
+                }
+                _ => Err(ErrorCode::BadInput.into()),
+            }
+        });
+        self.session.output = assistant::describe(&cx.engine, &cx.settings, cx.language);
+        match answer {
+            Ok(Some(Some(items))) => {
+                let mut effects = vec![];
+                self.session.stage_output(items, &mut effects);
+                self.run(cx, effects);
+            }
+            Ok(Some(None)) => {
+                self.session.confirmation =
+                    Some(crate::catalogue::say(cx.language, "picker-assistant-export-done", &[]))
+            }
+            Err(error) => self.session.notice = Some(crate::catalogue::error(&error, crate::catalogue::Audience::App)),
+            Ok(None) => (),
+        }
+    }
+
+    fn recover(&mut self, cx: &Connection<'_>, action: citing::Recovery) {
+        use citing::Recovery;
+        match action {
+            Recovery::Assistant(id, decision)
+                if self.session.reviews_output() && self.session.output.as_ref().is_some_and(|p| p.0 == id) =>
+            {
+                use ibis_core::contract::picker::{PickerOutputDecision, PickerOutputKind};
+                if decision == PickerOutputDecision::Review
+                    && self
+                        .session
+                        .output
+                        .as_ref()
+                        .is_some_and(|p| p.1 == PickerOutputKind::Export)
+                {
+                    if let Ok(task) = task_id()
+                        && self.exporting.is_none()
+                    {
+                        self.exporting = Some((task.clone(), id));
+                        self.task(
+                            task,
+                            PickerTask::SaveFile {
+                                replace: false,
+                                title: crate::catalogue::say(cx.language, "picker-assistant-export", &[]),
+                                name: "references.zip".into(),
+                            },
+                        );
+                    }
+                } else {
+                    self.decide_output(cx, &id, decision, None);
+                }
+            }
+            Recovery::Library(token) if self.session.library_undo == Some(token) => {
+                self.library_until = None;
+                self.session.library_undo = None;
+                if cx.owner().undo_reset(token).is_ok() {
+                    if let Ok(id) = task_id() {
+                        self.task(id, PickerTask::Reload {});
+                    }
+                } else {
+                    self.session.notice =
+                        Some(crate::catalogue::say(cx.language, "picker-native-nothing-to-undo", &[]));
+                }
+            }
+            Recovery::Project(id, decision) if self.session.project_problem.as_ref().is_some_and(|p| p.id == id) => {
+                match cx.owner().additions.decide(&id, decision) {
+                    Ok(Some(text)) if self.session.person.field.is_empty() => {
+                        let replaces = self.session.person.field.number();
+                        self.session.person.field.retype(&text, replaces, cx.language);
+                        let mut out = vec![Out::SetField { text, replaces }];
+                        self.session.ask(&mut out);
+                        self.run(cx, out);
+                    }
+                    Err(error) => self.session.notice = Some(save_error(cx, error, "picker-try-again")),
+                    _ => (),
+                }
+            }
+            Recovery::Addition(undo) if self.session.entry_undo.as_ref() == Some(&undo) => {
+                self.session.entry_undo = None;
+                match crate::online::undo(
+                    &cx.engine,
+                    crate::online::UndoRequest { undo },
+                    &Cancellation::default(),
+                ) {
+                    Ok(answer) => {
+                        let pdfs: Vec<_> = answer.data.pdf.into_iter().collect();
+                        self.session.confirmation = Some(
+                            crate::catalogue::left(Some(cx.language), &pdfs, &answer.data.claims)
+                                .unwrap_or_else(|| crate::catalogue::say(cx.language, "picker-online-undone", &[])),
+                        );
+                        self.step(
+                            cx,
+                            Input::Library(Some(known::Library {
+                                reading: crate::picker::next_offer(),
+                            })),
+                        );
+                    }
+                    Err(error) => self.session.notice = Some(save_error(cx, error, "picker-online-undo")),
+                }
+            }
+            _ => (),
         }
     }
 
@@ -501,10 +943,12 @@ impl Runner {
                 return None;
             }
             let copy = prepared.result().copy_content(items.len())?;
+            let rich = !self.session.controls.plain_references
+                || prepared.request_form() != ibis_core::contract::CitationForm::BibliographyOnly;
             Some(ibis_core::contract::picker::PickerDragResult {
                 text: copy.text.to_owned(),
-                html: copy.html.map(str::to_owned),
-                rtf: copy.rtf.map(str::to_owned),
+                html: copy.html.filter(|_| rich).map(str::to_owned),
+                rtf: copy.rtf.filter(|_| rich).map(str::to_owned),
             })
         })
         .ok()?
@@ -514,18 +958,23 @@ impl Runner {
         if let Some(manuscript) = &self.manuscript {
             manuscript.inspect()?;
         }
-        if self.deadline().is_some() {
+        if self.sent.as_ref().is_some_and(|s| s.until.is_some()) {
             return None;
         }
-        if cx.sample || cx.choose.is_some() {
+        if cx.before_practice.is_some() || cx.choose.is_some() {
             if !self.session.still_offered(&order) {
                 return None;
             }
-            let draft = self.session.delivery_draft();
-            let task = if cx.sample {
+            let task = if cx.before_practice.is_some() {
+                let cites = self.session.citation();
+                let draft = crate::picker::citation_draft(
+                    cites.iter().map(|cite| (&cite.row, &cite.details)),
+                    self.session.current_style()?,
+                    self.session.person.draft.keep_order,
+                );
                 PickerTask::PracticeComplete {
                     citation: self.session.known.citation_now()?.shown.text.clone(),
-                    items: draft.items.into_iter().map(|i| i.item).collect(),
+                    items: crate::citations::draft_request(draft).ok()?.items,
                 }
             } else {
                 let works = self.session.picked();
@@ -575,7 +1024,11 @@ impl Runner {
             return None;
         }
         let before = self.session.excerpt.as_ref().and_then(|excerpt| excerpt.before());
-        let citation = self.session.known.citation_now()?;
+        let citation = if order.placeholder.is_none() {
+            Some(self.session.known.citation_now()?)
+        } else {
+            None
+        };
         let epoch = cx.history().refs.lock().epoch();
         let mut task = None;
         let lyx = front.app.as_ref().and_then(ibis_core::destination::citation_host)
@@ -594,8 +1047,8 @@ impl Runner {
             request,
             delivery::Context {
                 additions: &owner.additions,
-                placeholder: None,
-                draft: (!cx.memory_only_draft && change.is_none())
+                placeholder: order.placeholder.as_deref(),
+                draft: (citation.is_some() && !cx.memory_only_draft && change.is_none())
                     .then(|| self.session.person.draft.kept().fingerprint())
                     .flatten(),
                 until: Instant::now() + Deadline::Delivery.duration(),
@@ -620,7 +1073,7 @@ impl Runner {
                 language: cx.language,
                 editor: cx.editor.as_ref().map(|_| PickerEditorDelivery { copy: false }),
                 for_docs: front.editor == Some(true),
-                bibliography: citation.bibliography.as_ref(),
+                bibliography: citation.and_then(|c| c.bibliography.as_ref()),
                 project: self.project.as_ref(),
                 word_pane: front.pane,
                 keep_open: self.session.stays && change.is_none(),
@@ -728,11 +1181,17 @@ impl Runner {
         let result = match result {
             Ok(result) => result,
             Err(error) => {
-                let text = crate::catalogue::message_in(
-                    cx.language,
-                    &error.problem().info.message,
-                    crate::catalogue::Audience::App,
-                );
+                let text = if matches!(&error, crate::citations::SessionError::Engine(e) if e.reason == Some(ibis_core::contract::ErrorReason::NotTaken))
+                    && let Some(app) = front.label.as_deref()
+                {
+                    crate::catalogue::say(cx.language, "picker-delivery-not-taken", &[("app", app)])
+                } else {
+                    crate::catalogue::message_in(
+                        cx.language,
+                        &error.problem().info.message,
+                        crate::catalogue::Audience::App,
+                    )
+                };
                 self.receipt(
                     cx,
                     order.id,
@@ -746,37 +1205,45 @@ impl Runner {
         }
         let delivery = Box::new(task?);
         let draft = self.session.delivery_draft();
-        let capture = (change.is_none() && !cx.memory_only_draft && cx.history().enabled(&cx.settings))
-            .then(|| {
-                use crate::recents::{Cited, CitedItem, CitedVersion};
-                let at_ms = crate::service::now_ms();
-                let snapshot = cx.engine.snapshot().ok()?;
-                let mut revisions = vec![];
-                let items = draft
-                    .items
-                    .iter()
-                    .map(|entry| {
-                        let record = snapshot.get(&entry.located(&snapshot)?)?.object.as_record()?;
-                        if let Some(version) = CitedVersion::capture(record, at_ms) {
-                            revisions.push(version);
-                        }
-                        Some(CitedItem {
-                            item: entry.item.clone(),
-                            work: crate::picker::details::work(record)?,
-                            details: entry.details.clone(),
+        // A lookup is private to this opening and has no address for Reopen Last.
+        let citation = citation.filter(|_| {
+            !draft
+                .items
+                .iter()
+                .any(|i| i.item.library == crate::online::lookup_library())
+        });
+        let capture =
+            (citation.is_some() && change.is_none() && !cx.memory_only_draft && cx.history().enabled(&cx.settings))
+                .then(|| {
+                    use crate::recents::{Cited, CitedItem, CitedVersion};
+                    let at_ms = crate::service::now_ms();
+                    let snapshot = cx.engine.snapshot().ok()?;
+                    let mut revisions = vec![];
+                    let items = draft
+                        .items
+                        .iter()
+                        .map(|entry| {
+                            let record = snapshot.get(&entry.located(&snapshot)?)?.object.as_record()?;
+                            if let Some(version) = CitedVersion::capture(record, at_ms) {
+                                revisions.push(version);
+                            }
+                            Some(CitedItem {
+                                item: entry.item.clone(),
+                                work: crate::picker::details::work(record)?,
+                                details: entry.details.clone(),
+                            })
                         })
+                        .collect::<Option<Vec<_>>>();
+                    Some(CitationCapture {
+                        revisions,
+                        repeat: items.map(|items| Cited {
+                            items,
+                            keep_order: draft.keep_order,
+                            at_ms,
+                        }),
                     })
-                    .collect::<Option<Vec<_>>>();
-                Some(CitationCapture {
-                    revisions,
-                    repeat: items.map(|items| Cited {
-                        items,
-                        keep_order: draft.keep_order,
-                        at_ms,
-                    }),
                 })
-            })
-            .flatten();
+                .flatten();
         self.sent = Some(Sent {
             fence,
             id: id.clone(),
@@ -790,19 +1257,23 @@ impl Runner {
                 items: result.items,
                 epoch,
                 capture,
-                citation: (change.is_none() && !cx.memory_only_draft).then_some((
-                    draft,
-                    Some(SystemCitation {
-                        text: citation.shown.text.clone(),
-                        html: citation.shown.html.clone(),
-                        rtf: citation.shown.rtf.clone(),
+                citation: citation
+                    .filter(|_| change.is_none() && !cx.memory_only_draft)
+                    .map(|citation| {
+                        (
+                            draft,
+                            Some(SystemCitation {
+                                text: citation.shown.text.clone(),
+                                html: citation.shown.html.clone(),
+                                rtf: citation.shown.rtf.clone(),
+                            }),
+                            citation.bibliography.as_ref().map(|entry| SystemCitation {
+                                text: entry.content.text.clone(),
+                                html: entry.html.clone(),
+                                rtf: entry.rtf.clone(),
+                            }),
+                        )
                     }),
-                    citation.bibliography.as_ref().map(|entry| SystemCitation {
-                        text: entry.content.text.clone(),
-                        html: entry.html.clone(),
-                        rtf: entry.rtf.clone(),
-                    }),
-                )),
                 reference_list: self.list.as_ref().and_then(|list| Some((list.clone(), list.epoch()?))),
                 target: cx.target.clone(),
                 identity: cx.target_identity.clone(),
@@ -816,10 +1287,10 @@ impl Runner {
     }
 
     fn task(&mut self, id: DeliveryId, task: PickerTask) {
-        if !matches!(
-            task,
-            PickerTask::Deliver { .. } | PickerTask::Copy { .. } | PickerTask::Close {}
-        ) {
+        if !matches!(task, PickerTask::Deliver { .. } | PickerTask::Close {})
+            && self.extra_copy.as_ref() != Some(&id)
+            && self.save.as_ref().is_none_or(|save| save.id != id)
+        {
             if self.actions.len() == 64 {
                 self.actions.pop_front();
             }
@@ -866,6 +1337,11 @@ fn only_a_confirmed_bridge_write_closes_an_unpinned_picker() {
     ));
 }
 
+fn destination(target: Option<&ibis_core::destination::AppId>) -> Option<ibis_core::contract::Fingerprint> {
+    let target = serde_json::to_vec(target?).ok()?;
+    Some(ibis_core::contract::Fingerprint::of_bytes(&target))
+}
+
 fn save_error(cx: &Connection<'_>, error: EngineError, action: &str) -> String {
     if error.reason == Some(ibis_core::contract::ErrorReason::ZoteroAddAuthorization) && cx.engine.ask_zotero().is_ok()
     {
@@ -894,9 +1370,11 @@ impl Connection<'_> {
     pub(super) fn start_picker(&mut self, opening: &Opening, result: &PickerOpenResult) {
         let (send, answers) = mpsc::channel();
         let history = self.history();
-        history.picked.library(self.citing.as_ref());
+        if self.before_practice.is_none() {
+            history.picked.library(self.citing.as_ref());
+        }
         let app = self.target.as_ref().map(AppId::normalized);
-        let recent = if self.sample {
+        let recent = if self.before_practice.is_some() {
             vec![]
         } else {
             history.refs.lock().ids(app.as_deref())
@@ -911,6 +1389,7 @@ impl Connection<'_> {
             .as_deref()
             .and_then(|name| settings::writings::find(saved.cites().ok()?, name).ok().cloned());
         let document = match &self.writer_binding {
+            _ if self.before_practice.is_some() => None,
             WriterBinding::Unverified => Some((PickerDocument::Unavailable {}, true)),
             WriterBinding::Verified {
                 correction: Some(asked),
@@ -925,7 +1404,7 @@ impl Connection<'_> {
             _ => presentation.document.map(|d| (d, false)),
         };
         if !pane
-            && !self.sample
+            && self.before_practice.is_none()
             && self.editor.is_none()
             && let Some(path) = project.as_ref().and_then(|writing| writing.bibliography.as_deref())
         {
@@ -949,7 +1428,13 @@ impl Connection<'_> {
             .unwrap_or_default();
         let front = Front {
             app: self.target.clone(),
-            label: presentation.target_name,
+            label: presentation.target_name.or_else(|| {
+                (crate::SYSTEM == ibis_core::destination::System::Linux
+                    && presentation.paste_ready
+                    && !pane
+                    && self.editor.is_none())
+                .then(|| crate::catalogue::say(self.language, "picker-native-linux-paste-destination", &[]))
+            }),
             refusal: refusal.filter(|_| !pane && self.editor.is_none()),
             pastes: presentation.paste_ready && !pane,
             fields: choices.word_fields || pane && self.target.is_none(),
@@ -965,40 +1450,44 @@ impl Connection<'_> {
             locale: choices.citation_locale.clone(),
         };
         let mut session = citing::Session::new(result.revision, opening.language, recent);
+        session.practice_words = opening.practice_words.clone();
+        session.choose = self.choose;
         session.manuscript = opening.suggested.clone();
-        session.why = {
-            use ibis_core::destination::{FormatFrom::*, FormatKind};
-            let scope = &result.format_scope;
-            let kind = crate::catalogue::say(
+        session.can_use_library =
+            self.before_practice.is_none() && self.choose.is_none() && !pane && self.editor.is_none();
+        session.can_choose_document = session.can_use_library
+            && self.site.is_none()
+            && self.writer_binding.token().is_none()
+            && opening.manuscript.is_none()
+            && result.format_scope.project.is_none()
+            && saved.cites().is_ok_and(|saved| saved.chosen() == self.citing.as_ref())
+            && (self.citing.is_none() || history.enabled(&self.settings));
+        session.scope = Some(result.format_scope.clone());
+        if opening.manuscript.is_some() {
+            session.why = Some(crate::catalogue::say(
                 self.language,
-                if scope.kind == FormatKind::Keys {
-                    "picker-why-keys"
-                } else {
-                    "picker-why-documents"
-                },
-                &[],
-            );
-            let reason = match scope.from {
-                Writing => Some((
-                    "picker-why-project",
-                    "project",
-                    scope.project.as_deref().unwrap_or_default(),
-                )),
-                App => Some((
-                    "picker-why-remembered",
-                    "app",
-                    scope.remembered_for.as_deref().unwrap_or_default(),
-                )),
-                Yours => Some(("picker-why-yours", "kind", kind.as_str())),
-                Suggestion => Some(("picker-why-suggestion", "kind", kind.as_str())),
-                Editor | GoogleDocs => None,
-            };
-            reason.map(|(id, key, extra)| crate::catalogue::say(self.language, id, &[("format", &name), (key, extra)]))
-        };
+                "picker-why-manuscript",
+                &[("format", &name)],
+            ));
+        } else if let Some(earlier) = self.runner.as_ref()
+            && let Some(doc) = &earlier.manuscript
+            && !earlier.session.person.draft.is_empty()
+        {
+            session.notice = Some(doc.parked(self.language));
+        }
+        let library_undo = (self.before_practice.is_none()
+            && !pane
+            && self.editor.is_none()
+            && self.choose.is_none()
+            && opening.reload)
+            .then(|| self.owner().library_undo(saved.cites().ok()?))
+            .flatten();
+        session.library_undo = library_undo.map(|undo| undo.token);
         session.controls = choices;
         session.fixed_style = pane || self.editor.is_some() || self.writer_style.is_some();
         session.step(Input::Front(front));
         let status = result.status.clone();
+        let mut resumed = None;
         let mut sent = None;
         if let Some(earlier) = &mut self.runner {
             sent = earlier.sent.take();
@@ -1019,21 +1508,47 @@ impl Connection<'_> {
                 });
             }
             let same_app = earlier.session.known.front.app == self.target;
+            if !opening.reload && earlier.session.correction.is_none() && !earlier.session.person.draft.is_empty() {
+                resumed = Some((
+                    earlier.active_at.elapsed(),
+                    destination(earlier.session.known.front.app.as_ref()),
+                ));
+            }
             session.resume(&mut earlier.session, opening.same_document && same_app);
-        } else if !self.sample
+        } else if self.before_practice.is_none()
             && self.choose.is_none()
             && !self.memory_only_draft
             && opening.restore
             && history.enabled(&self.settings)
-            && let Some((draft, _, unknown)) = self.drafts.unsent(
+            && let Some((draft, age, unknown, previous)) = self.drafts.unsent(
                 self.citing.as_ref(),
                 &crate::delivered::Deliveries::beside(&self.settings),
             )
         {
             session.step(Input::Restore(draft));
+            resumed = Some((age, previous));
             if unknown {
                 session.notice = Some(crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]));
             }
+        }
+        if let Some((age, previous)) = resumed {
+            let minutes = (age.as_secs() / 60) as usize;
+            let mut lines = Vec::new();
+            if previous.is_some() && self.target.is_some() && previous != destination(self.target.as_ref()) {
+                lines.push(crate::catalogue::say(
+                    self.language,
+                    "picker-native-resumed-other-app",
+                    &[],
+                ));
+            }
+            if minutes == 0 {
+                lines.push(crate::catalogue::say(self.language, "picker-native-resumed-now", &[]));
+            } else if let Some(text) =
+                crate::catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes)
+            {
+                lines.push(text);
+            }
+            session.confirmation = Some(lines.join(" "));
         }
         // A different library has its own draft. Only the words cross over,
         // so neither a row choice nor a delayed result from the old one can.
@@ -1046,12 +1561,36 @@ impl Connection<'_> {
                 .field
                 .retype(earlier.session.person.field.text(), 0, opening.language);
         }
-        let set = (!session.person.field.is_empty()).then(|| PickerSetText {
-            id: crate::picker::next_offer(),
-            after: 0,
-            text: session.person.field.text().to_owned(),
-            selected: false,
+        // Keep only the person's own search, in this picker, across completed
+        // citations. Never replace an unfinished draft or a document edit.
+        if !session.controls.remember_search {
+            self.last_search.clear();
+        }
+        let recall = opening.summoned
+            && !self.last_search.is_empty()
+            && self.before_practice.is_none()
+            && !self.memory_only_draft
+            && self.choose.is_none()
+            && document.is_none()
+            && session.person.field.is_empty()
+            && session.person.draft.is_empty()
+            && session.correction.is_none()
+            && sent.is_none();
+        if recall {
+            session.person.field.retype(&self.last_search, 0, opening.language);
+        }
+        // The picker can be reopened before the app draws the field a finished citation emptied.
+        // Say so again, or the app takes its old words for a search this engine never had.
+        let emptied = (self.runner.as_ref()).is_some_and(|r| {
+            r.session.person.field.is_empty() && r.set.as_ref().is_some_and(|set| set.text.is_empty())
         });
+        let set = (opening.returning || self.before_practice.is_some() || emptied || !session.person.field.is_empty())
+            .then(|| PickerSetText {
+                id: crate::picker::next_offer(),
+                after: 0,
+                text: session.person.field.text().to_owned(),
+                selected: recall,
+            });
         // Library reading and processor construction can run in parallel.
         // Key formats leave the formatter worker unstarted.
         if let Some(output) = session.current_style().and_then(crate::outputs::find)
@@ -1065,10 +1604,17 @@ impl Connection<'_> {
             .app_run
             .as_deref()
             .filter(|_| {
-                !self.sample && !self.memory_only_draft && self.choose.is_none() && history.enabled(&self.settings)
+                self.before_practice.is_none()
+                    && !self.memory_only_draft
+                    && self.choose.is_none()
+                    && history.enabled(&self.settings)
             })
             .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
-        if !self.sample && !self.memory_only_draft && self.choose.is_none() && history.enabled(&self.settings) {
+        if self.before_practice.is_none()
+            && !self.memory_only_draft
+            && self.choose.is_none()
+            && history.enabled(&self.settings)
+        {
             session.last = history.last(&self.settings).map(Arc::new);
         }
         let epoch = history.refs.lock().epoch();
@@ -1079,6 +1625,14 @@ impl Connection<'_> {
         self.runner = Some(Runner {
             epoch,
             switch_to: None,
+            library_until: library_undo.map(|undo| undo.until),
+            notify_on_open: opening
+                .summoned
+                .then(|| opening.presentation.clone().unwrap_or_default()),
+            notice: None,
+            removal_until: None,
+            paused: None,
+            active_at: Instant::now(),
             manuscript: opening.manuscript.clone(),
             document,
             initial: None,
@@ -1097,6 +1651,10 @@ impl Connection<'_> {
             pending: None,
             extra_copy: None,
             actions: VecDeque::new(),
+            save: None,
+            exporting: None,
+            choosing: None,
+            capture: None,
             sent,
             double_click: result.double_click_sends,
             format: name,
@@ -1127,11 +1685,22 @@ impl Connection<'_> {
                 && r.manuscript.is_none()
                 && r.session.correction.is_none()
                 && r.session.refused.is_none()
-                && !self.sample
+                && self.before_practice.is_none()
                 && !self.memory_only_draft
                 && !r.session.known.front.pane
                 && self.choose.is_none();
+            r.session.output = if writable && r.session.can_use_library {
+                crate::picker::assistant::describe(&self.engine, &self.settings, self.language)
+            } else {
+                None
+            };
             r.session.zotero = writable && matches!(self.source(), Some(settings::LibrarySetting::Zotero(_)));
+            if ready && !r.session.zotero && matches!(r.session.fact, Some(known::Fact::Zotero(_))) {
+                r.session.fact = None;
+            }
+            if r.session.zotero && self.target.as_ref().is_some_and(ibis_core::destination::finds_in_app) {
+                r.session.offer_selection(vec![]);
+            }
             r.session.save_entry = writable
                 && (matches!(self.source(), Some(settings::LibrarySetting::Bibtex(_)))
                     || (r.session.zotero && self.engine.default_add_library().is_some()));
@@ -1139,6 +1708,16 @@ impl Connection<'_> {
                 && settings::load(&self.settings)
                     .cites()
                     .is_ok_and(|s| s.portable.online_actions());
+            if writable
+                && r.session.can_use_library
+                && let Some(facts) = r.notify_on_open.take()
+                && r.session.reviews_output()
+                && r.session.output.is_none()
+                && r.session.fact.is_none()
+                && r.session.project_problem.is_none()
+            {
+                r.notice = notices::Notice::choose(self, &r.session, &facts);
+            }
             r.session.repeats = if ready { self.repeats() } else { vec![] };
             if ready {
                 r.read_list(self);
@@ -1158,7 +1737,29 @@ impl Connection<'_> {
 
     pub(super) fn drain_picker(&mut self, events: &mut VecDeque<Event>) {
         let Some(mut r) = self.runner.take() else { return };
-        if !self.sample && self.choose.is_none() && !self.memory_only_draft && r.session.correction.is_none() {
+        if r.removal_until.is_some_and(|(_, until)| Instant::now() >= until) {
+            r.removal_until = None;
+            r.session.removed = None;
+            r.draw();
+        }
+        if r.library_until.is_some_and(|until| Instant::now() >= until) {
+            r.library_until = None;
+            r.session.library_undo = None;
+            r.draw();
+        }
+        if self.before_practice.is_none()
+            && self.choose.is_none()
+            && !self.memory_only_draft
+            && r.session.correction.is_none()
+        {
+            let problem = r
+                .project
+                .as_ref()
+                .and_then(|p| self.owner().additions.problem_for(&p.name));
+            if problem != r.session.project_problem {
+                r.session.project_problem = problem;
+                r.draw();
+            }
             let waiting = self.owner().additions.awaiting_confirmation();
             if r.session.proposals != waiting {
                 r.session.proposals = waiting;
@@ -1194,7 +1795,8 @@ impl Connection<'_> {
                 r.receipt(self, order, Outcome::Unknown);
             }
         }
-        if let Some(Event::Scene { scene }) = r.news.iter().rev().find(|e| matches!(e, Event::Scene { .. }))
+        if self.before_practice.is_none()
+            && let Some(Event::Scene { scene }) = r.news.iter().rev().find(|e| matches!(e, Event::Scene { .. }))
             && let Some(line) = &scene.citation
         {
             let history = self.history();
@@ -1205,7 +1807,7 @@ impl Connection<'_> {
                     .draft
                     .items
                     .iter()
-                    .filter_map(|i| i.row.as_ref())
+                    .filter_map(|i| r.session.shelf_row(i))
                     .find(|row| row.id == reference.item)
                 {
                     history
@@ -1222,7 +1824,21 @@ impl Connection<'_> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
         if typed.opening == r.session.opening {
             if self.loading.is_none() && self.source().is_some() && self.take_found() {
-                r.status.retain(|s| s.cause != PickerProblemKind::LibraryRefreshFailed);
+                r.status.retain(|s| {
+                    !matches!(
+                        s.cause,
+                        PickerProblemKind::LibraryRefreshFailed | PickerProblemKind::LibraryMissing
+                    )
+                });
+                if let Some(lib) = &mut r.session.source
+                    && lib.file.is_some()
+                {
+                    lib.condition = if self.file_missing() {
+                        PickerLibraryCondition::Missing
+                    } else {
+                        PickerLibraryCondition::Ready
+                    };
+                }
                 if let Some(failure) = self.retained_failure {
                     r.status
                         .push(crate::picker::refresh_failed(self.language, failure.reason));
@@ -1236,6 +1852,7 @@ impl Connection<'_> {
             }
             // A saved Zotero library reports a failed refresh on its search rows.
             // Retry on the next edit, while those rows are still current.
+            r.session.entry_undo = None;
             let retry_zotero = r.session.known.rows_now(&r.session.person).is_some_and(|rows| {
                 rows.status.iter().any(|status| {
                     status.cause == PickerProblemKind::LibraryRefreshFailed && status.fix == Some(PickerFix::OpenZotero)
@@ -1246,6 +1863,15 @@ impl Connection<'_> {
                 && let Some(source) = self.source().cloned()
             {
                 self.start_check(&source);
+            }
+            if r.session.controls.remember_search
+                && self.before_practice.is_none()
+                && !self.memory_only_draft
+                && self.choose.is_none()
+                && r.session.correction.is_none()
+                && typed.number > r.session.person.field.number()
+            {
+                self.last_search.clone_from(&typed.text);
             }
             r.step(
                 self,
@@ -1262,7 +1888,68 @@ impl Connection<'_> {
     }
 
     pub(super) fn pressed(&mut self, press: PickerPress) -> Result<PickerHeard, EngineError> {
+        if let PickerTouch::PauseNotice { say, paused } = &press.what {
+            if let Some(r) = self.runner.as_mut().filter(|r| r.session.opening == press.opening) {
+                let until = if r.session.removed.as_ref().is_some_and(|(id, _)| id == say) {
+                    r.removal_until.as_mut().map(|(_, until)| until)
+                } else if r.session.library_undo.is_some()
+                    && *say
+                        == crate::picker::citing::notice_id(&crate::catalogue::say(
+                            self.language,
+                            "settings-library-switched",
+                            &[],
+                        ))
+                {
+                    r.library_until.as_mut()
+                } else {
+                    None
+                };
+                if let Some(until) = until {
+                    let now = Instant::now();
+                    if *paused && r.paused.is_none() && *until > now {
+                        // The settings receipt is actionable for one minute, including its six visible seconds.
+                        r.paused = Some((*say, until.saturating_duration_since(now)));
+                        *until += std::time::Duration::from_secs(54);
+                    } else if !*paused && let Some((_, left)) = r.paused.take_if(|(id, _)| *id == *say) {
+                        *until = now + left;
+                    }
+                }
+            }
+            return Ok(PickerHeard::default());
+        }
+        if matches!(&press.what, PickerTouch::Shown { .. } | PickerTouch::Used { .. })
+            || matches!(&press.what, PickerTouch::Button{id,..} if id.starts_with("notice-"))
+        {
+            let owner = self.owner();
+            if let Some(r) = &mut self.runner
+                && r.observation(&owner, &press)
+            {
+                return Ok(r.heard());
+            }
+        }
         // Observations about the shell are not input from the person.
+        if let PickerTouch::Manager {
+            zotero: ibis_core::contract::settings::ZoteroPresence::Available,
+            ..
+        }
+        | PickerTouch::ZoteroRows { .. } = &press.what
+        {
+            if let Some(mut r) = self.runner.take() {
+                if r.session.opening == press.opening {
+                    let titles = match press.what {
+                        PickerTouch::ZoteroRows { titles } => titles,
+                        _ => vec![],
+                    };
+                    r.session.offer_selection(titles);
+                    let mut out = Vec::new();
+                    r.session.ask(&mut out);
+                    r.run(self, out);
+                    r.draw();
+                }
+                self.runner = Some(r);
+            }
+            return Ok(PickerHeard::default());
+        }
         if matches!(
             press.what,
             PickerTouch::Manager { .. } | PickerTouch::Shown { .. } | PickerTouch::Used { .. }
@@ -1273,7 +1960,7 @@ impl Connection<'_> {
         if press.opening == r.session.opening {
             if let PickerTouch::Drag { provider, row } = &press.what {
                 r.step(self, Input::Drag);
-                if !self.sample
+                if self.before_practice.is_none()
                     && !self.memory_only_draft
                     && self.choose.is_none()
                     && provider.len() <= 128
@@ -1288,7 +1975,7 @@ impl Connection<'_> {
                             content,
                         },
                     );
-                } else if !self.sample && self.choose.is_none() {
+                } else if self.before_practice.is_none() && self.choose.is_none() {
                     r.session.notice = Some(crate::catalogue::say(self.language, "picker-delivery-stopped", &[]));
                     r.draw();
                 }
@@ -1300,7 +1987,11 @@ impl Connection<'_> {
                 self.runner = Some(r);
                 return Ok(PickerHeard::default());
             }
-            if !self.sample && self.editor.is_none() && self.choose.is_none() && !r.session.known.front.pane {
+            if self.before_practice.is_none()
+                && self.editor.is_none()
+                && self.choose.is_none()
+                && !r.session.known.front.pane
+            {
                 let fact = match &press.what {
                     PickerTouch::Cursor { before, after } => Some(PickerDocument::Text {
                         before: before.clone(),
@@ -1357,7 +2048,7 @@ impl Connection<'_> {
                     | PickerTouch::Front { .. }
                     | PickerTouch::DocumentStyle { .. }
             );
-            let what = if self.sample
+            let what = if self.before_practice.is_some()
                 && matches!(
                     &press.what,
                     PickerTouch::Drop { .. } | PickerTouch::Browser { .. } | PickerTouch::Page { .. }
@@ -1379,13 +2070,16 @@ impl Connection<'_> {
                     what => r.session.resolve(press.scene, what),
                 }
             };
-            if matches!(what, Press::Reopen(_)) && r.session.correction.is_none() {
+            if matches!(what, Press::Reopen(_) | Press::SendList(..)) && r.session.correction.is_none() {
                 r.session.last = self.history().last(&self.settings).map(Arc::new);
                 r.session.repeats = self.repeats();
                 r.read_list(self);
             }
             if leave && self.editor.is_some() {
                 self.leave_editor();
+            }
+            if !matches!(what, Press::Recover(citing::Recovery::Addition(_))) {
+                r.session.entry_undo = None;
             }
             let escape = matches!(what, Press::Escape);
             if (escape || cancel)
@@ -1424,11 +2118,83 @@ impl Connection<'_> {
 
     pub(super) fn done(&mut self, done: PickerDone) -> Result<PickerHeard, EngineError> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
-        if let Some(at) = r.actions.iter().position(|id| *id == done.id) {
+        if let Some(save) = r.save.take_if(|save| save.id == done.id) {
+            r.save_choice(self, save, done.outcome);
+        } else if let Some(at) = r.actions.iter().position(|id| *id == done.id) {
             r.actions.remove(at);
-            // No current action asks for a path or for captured text. Never
-            // let an unsolicited payload replace a newer search.
-            if !matches!(done.outcome, PickerOutcome::Done {}) {
+            if let Some((_, id)) = r.exporting.take_if(|(id, _)| id == &done.id) {
+                if let PickerOutcome::Chosen { path: Some(path) } = done.outcome
+                    && r.session.reviews_output()
+                    && r.session.output.as_ref().is_some_and(|p| p.0 == id)
+                {
+                    r.decide_output(self, &id, PickerOutputDecision::Review, Some(path));
+                }
+                r.draw();
+            } else if let Some((_, typed, source)) = r.capture.take_if(|(id, _, _)| id == &done.id) {
+                if typed == r.session.person.field.number()
+                    && r.session.can_use_library
+                    && r.session.correction.is_none()
+                {
+                    match (source, done.outcome) {
+                        (PickerCapture::Screen | PickerCapture::Screenshot | PickerCapture::Photo, outcome) => {
+                            let out = r.session.captured_image(source, outcome);
+                            r.run(self, out);
+                        }
+                        (
+                            source @ (PickerCapture::Clipboard | PickerCapture::ClipboardMatch),
+                            PickerOutcome::Text { text },
+                        ) if !text.trim().is_empty() && text.len() <= crate::MAX_VERIFY_BYTES => {
+                            r.session.fact = Some(if source == PickerCapture::ClipboardMatch {
+                                known::Fact::Clipboard(text.into())
+                            } else {
+                                known::Fact::Check(text.into())
+                            });
+                            let mut out = Vec::new();
+                            r.session.ask(&mut out);
+                            r.run(self, out);
+                        }
+                        _ => {
+                            r.session.notice = Some(crate::catalogue::say(self.language, "verify-empty-clipboard", &[]))
+                        }
+                    }
+                    r.draw();
+                }
+            } else if let Some((_, typed, review)) = r.choosing.take_if(|(id, ..)| id == &done.id) {
+                if let Some(token) = review {
+                    if let PickerOutcome::Chosen { path: Some(path) } = done.outcome
+                        && typed == r.session.person.field.number()
+                        && r.session.save_entry
+                        && let Some(review) = r.session.review.take_if(|r| r.preview.changes.confirm == token)
+                    {
+                        r.run(
+                            self,
+                            vec![Out::SaveEntry(
+                                review.record,
+                                None,
+                                review.pdf,
+                                false,
+                                Some(PathBuf::from(path)),
+                            )],
+                        );
+                    }
+                    r.draw();
+                } else if let PickerOutcome::Chosen { path: Some(path) } = done.outcome
+                    && typed == r.session.person.field.number()
+                    && r.session.person.field.is_empty()
+                    && r.session.correction.is_none()
+                    && r.session.can_choose_document
+                {
+                    let saved = settings::load_at_once(&self.settings);
+                    r.session.manuscript = saved
+                        .cites()
+                        .ok()
+                        .and_then(|s| document::Manuscript::chosen(Path::new(&path), s));
+                    if r.session.manuscript.is_none() {
+                        r.session.notice = Some(crate::catalogue::say(self.language, "picker-manuscript-missing", &[]));
+                    }
+                    r.draw();
+                }
+            } else if !matches!(done.outcome, PickerOutcome::Done {}) {
                 r.session.notice = Some(crate::catalogue::say(
                     self.language,
                     "picker-native-request-failed",
@@ -1513,7 +2279,11 @@ impl Connection<'_> {
                         if matches!(effect, DeliveryEffect::Stopped {}) && (sent.correcting || sent.field) {
                             r.stopped("picker-document-unavailable")
                         } else {
-                            Outcome::NotWritten(crate::picker::details::not_taken(&receipt.text))
+                            let mut status = crate::picker::details::not_taken(&receipt.text);
+                            if receipt.fix.is_some() {
+                                status.fix = receipt.fix;
+                            }
+                            Outcome::NotWritten(status)
                         }
                     }
                     _ => {
@@ -1521,6 +2291,8 @@ impl Connection<'_> {
                             owed.arrived();
                         }
                         if !sent.retired {
+                            r.session.receipt_fix = receipt.fix;
+                            r.session.copied = matches!(effect, DeliveryEffect::Copied { .. });
                             r.session.confirmation = Some(receipt.text);
                         }
                         self.record_delivery(sent.delivered);

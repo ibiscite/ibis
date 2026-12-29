@@ -77,6 +77,7 @@ final class PreviewReader: ObservableObject {
     private var announcedCitation: String?
     private var fillingPages = false
     private var editedPages = false
+    var typedPage: String? { editedPages ? pages : nil }
     /// Nil until the page has loaded.
     private var filledPages: String?
     private var pageTurn = 0
@@ -1569,7 +1570,7 @@ private struct PreviewRoot: View {
     private var findBar: some View {
         HStack {
             NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find-hint"),
-                            label: reader.word("find-hint"), style: .search, register: { reader.findField = $0 },
+                            label: reader.word("find-hint"), register: { reader.findField = $0 },
                             change: {
                                 reader.query = $0
                                 reader.find($0, moveToFirst: true)

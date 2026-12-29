@@ -6,7 +6,12 @@ use ibis_sources::pdf::LocalPdf;
 use std::sync::Mutex;
 
 // A .bib names attachments by position. A Reader window identifies them by file.
-fn preview_id(item: &ItemRef, owner: &Owner, listed: &SourceAttachment, path: Option<&std::path::Path>) -> Fingerprint {
+pub(super) fn preview_id(
+    item: &ItemRef,
+    owner: &Owner,
+    listed: &SourceAttachment,
+    path: Option<&std::path::Path>,
+) -> Fingerprint {
     if let (Owner::File(_), Some(path)) = (owner, path) {
         let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
         crate::picker::pdf_places::key(item, file.as_str())
@@ -16,6 +21,29 @@ fn preview_id(item: &ItemRef, owner: &Owner, listed: &SourceAttachment, path: Op
 }
 
 impl Engine {
+    /// Use the same attachment identities and reading permissions as the PDF window.
+    pub(crate) fn quick_look(
+        &self,
+        item: &ItemRef,
+        cancel: &Cancellation,
+    ) -> Result<Vec<ibis_core::contract::picking::PickerPdf>, PreviewError> {
+        let state = self.state()?;
+        let parent = state.index.snapshot().get(item).ok_or(PreviewError::NoPdf)?;
+        let stopped = cancel.clone();
+        let stop: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || stopped.is_cancelled());
+        let files = self.located(&state, parent, None, &stop, cancel)?;
+        Ok(files
+            .into_iter()
+            .filter_map(|found| {
+                let (path, _) = found.file.ok()?;
+                Some(ibis_core::contract::picking::PickerPdf {
+                    attachment: found.id,
+                    uri: url::Url::from_file_path(ibis_sources::plain_path(&path)).ok()?.into(),
+                })
+            })
+            .collect())
+    }
+
     /// Select the quote's PDF. Check its text revision once we have a file stamp.
     pub(crate) fn preview_quote_target(
         &self,

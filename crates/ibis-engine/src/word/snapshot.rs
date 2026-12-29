@@ -330,7 +330,7 @@ impl Snapshot {
 
 type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32, bool)>);
 
-fn writer_suffix<'a>(now: &'a str, bare: &str) -> Option<&'a str> {
+pub(super) fn writer_suffix<'a>(now: &'a str, bare: &str) -> Option<&'a str> {
     let suffix = now.strip_prefix(bare)?.strip_prefix(' ')?;
     let id = suffix.strip_prefix("RND")?;
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(suffix)

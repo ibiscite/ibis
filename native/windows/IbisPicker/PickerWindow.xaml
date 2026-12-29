@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker">
-    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" PreviewKeyUp="PickerKeyUp" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
           AllowDrop="True" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.Resources>
             <!-- The native search field shares the opaque window surface in every state. -->
@@ -68,6 +68,16 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="SuggestionArea">
+                    <Grid x:Name="LibraryLine" Visibility="Collapsed" ColumnSpacing="{StaticResource GapRelated}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LibraryName" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextTrimming="CharacterEllipsis"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                        <TextBlock x:Name="ResultCount" Grid.Column="1" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                    </Grid>
                     <local:PickerFooter x:Name="SearchTools" Margin="{StaticResource PickerGroupHeadingInset}" Visibility="Collapsed" />
                     <ScrollViewer x:Name="FilterRow" Visibility="Collapsed" HorizontalScrollMode="Auto"
                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
@@ -77,6 +87,17 @@
                                TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"
                                Style="{StaticResource CaptionTextBlockStyle}" />
+                    <ScrollViewer x:Name="EmptyLibrary" Visibility="Collapsed"
+                                  HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="{StaticResource PickerEmptyCardInset}" Spacing="{StaticResource GapTight}">
+                            <TextBlock x:Name="EmptyTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       AutomationProperties.LiveSetting="Polite" AutomationProperties.HeadingLevel="Level1"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="EmptyDetail" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <local:PickerFooter x:Name="EmptyButtons" />
+                        </StackPanel>
+                    </ScrollViewer>
                 </StackPanel>
                 <local:PickerResultList x:Name="Results"
                           Padding="{StaticResource PickerResultsInset}"
@@ -185,6 +206,8 @@
                                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                                <TextBlock x:Name="RowNumber" Visibility="Collapsed" VerticalAlignment="Center"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" Margin="{StaticResource GapTightHorizontalInset}" />
                                 <local:PickerFooter x:Name="RowButtons" VerticalAlignment="Center" />
                                 <FontIcon Glyph="&#xE73E;" FontSize="{StaticResource IconControl}" VerticalAlignment="Center"
                                           Margin="{StaticResource GapTightHorizontalInset}"
@@ -195,17 +218,6 @@
                     </ListView.ItemTemplate>
                 </local:PickerResultList>
                 <Border x:Name="InlinePeek" Grid.Row="1" />
-                <ScrollViewer x:Name="EmptyLibrary" Visibility="Collapsed"
-                              HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="{StaticResource PickerEmptyCardInset}" Spacing="{StaticResource GapTight}">
-                        <TextBlock x:Name="EmptyTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.HeadingLevel="Level1"
-                                   TextWrapping="Wrap" />
-                        <TextBlock x:Name="EmptyDetail" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <local:PickerFooter x:Name="EmptyButtons" />
-                    </StackPanel>
-                </ScrollViewer>
                 <!-- What lies over the list: the references of the citation, the fields of one, or a question. -->
                 <ScrollViewer x:Name="PanelArea" Padding="{StaticResource PickerDetailsInset}" Visibility="Collapsed"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

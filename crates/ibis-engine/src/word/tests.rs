@@ -394,6 +394,51 @@ fn writer_checks_the_document_again_after_zotero_confirmation() {
 }
 
 #[test]
+fn writer_only_adopts_the_fields_seen_before_inserting() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    paper.writer_suffix = Some("RNDabc");
+    let insert = |paper: &mut Paper, command| {
+        super::run(
+            paper,
+            FieldsApp::Libreoffice,
+            command,
+            &Look::new(Some("apa"), false),
+            &mut ask(&engine),
+        )
+    };
+    insert(&mut paper, Command::Insert(cite("vale2024"))).unwrap();
+    paper.fields[0].0 = paper.fields[0]
+        .0
+        .replace("urn:ibis:", "http://zotero.org/groups/12/items/");
+    let original = paper.fields.clone();
+    let item = serde_json::json!({
+        "id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
+        "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}
+    });
+    let pick = Command::InsertResolved(vec![
+        serde_json::from_value(serde_json::json!({
+            "identity": item["id"], "item_data": item.to_string()
+        }))
+        .unwrap(),
+    ]);
+    assert_eq!(
+        insert(&mut paper, pick.clone()),
+        Err(Problem::Refused("cancelled".into()))
+    );
+    assert_eq!(paper.fields, original);
+    paper.confirm_zotero = true;
+    paper.hold_after = Some(paper.reads + 1);
+    assert_eq!(insert(&mut paper, pick.clone()), Err(Problem::Changed));
+    assert_eq!(paper.fields, original);
+    paper.hold_after = None;
+    paper.insert_at = Some(0);
+    insert(&mut paper, pick).unwrap();
+    assert_eq!(paper.fields[0].1, "(Marsh, 2017)");
+    assert_eq!(paper.fields[1].1, original[0].1);
+}
+
+#[test]
 fn a_missing_reference_is_refused_before_word_creates_a_placeholder() {
     let engine = engine();
     let mut paper = Paper::new();

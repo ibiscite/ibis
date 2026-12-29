@@ -198,7 +198,7 @@ public sealed partial class PickerWindow
                 if (!ReferenceEquals(practice, request)) return;
                 opening = false;
                 catalog = opened;
-                ApplyLook(opened.TextSize, opened.Density);
+                ApplyLook(opened.Density);
                 ShowSearchMark(opened.SearchIcon);
                 showItemType = opened.ShowItemType;
                 welcome.Progress(new WelcomeActionOpened());
@@ -212,15 +212,15 @@ public sealed partial class PickerWindow
         });
     }
 
-    private bool EndPractice(PickerTaskPracticeComplete? completed = null)
+    private bool EndPractice(PickerTaskPracticeComplete? completed = null, bool ownLibrary = false)
     {
         if (practice is null || welcomeWindow is not { } welcome) return false;
         practice = null;
         HidePopup(forDelivery: true);
         ResetScene();
         welcome.Content.IsHitTestVisible = true;
-        welcome.Progress(completed is null ? new WelcomeActionCancelPractice() :
-            new WelcomeActionLand(completed.Items.Select(item => new CitationItem(Item: item)).ToArray(), completed.Citation));
+        welcome.Progress(ownLibrary ? new WelcomeActionSkip() : completed is null ? new WelcomeActionCancelPractice() :
+            new WelcomeActionLand(completed.Items, completed.Citation));
         BringForward(welcome, true);
         return true;
     }
@@ -512,7 +512,7 @@ public sealed partial class PickerWindow
             home.Shortcuts = state.HomeShortcuts;
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
-        ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
+        ApplyLook(state.Preferences.Density);
         ShowSearchMark(state.Preferences.SearchIcon);
         if (showItemType != state.Preferences.ShowItemType)
         {

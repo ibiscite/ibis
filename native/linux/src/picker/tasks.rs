@@ -37,6 +37,17 @@ impl Picker {
                 }
                 true
             }
+            PickerTask::UseOwnLibrary {} => {
+                let Some(view) = self
+                    .welcome
+                    .get()
+                    .filter(|v| window.is_modal() && v.waiting_for_shortcut())
+                else {
+                    return PickerOutcome::Failed {};
+                };
+                view.use_own_library();
+                self.finish_practice(&window)
+            }
             PickerTask::PracticeComplete { citation, items } => {
                 let Some(view) = self
                     .welcome
@@ -45,12 +56,7 @@ impl Picker {
                 else {
                     return PickerOutcome::Failed {};
                 };
-                let works = items
-                    .iter()
-                    .cloned()
-                    .map(ibis_core::contract::CitationItem::new)
-                    .collect();
-                view.practice_landed(citation.clone(), works);
+                view.practice_landed(citation.clone(), items.clone());
                 self.finish_practice(&window)
             }
             PickerTask::Reload {} => {
@@ -65,17 +71,34 @@ impl Picker {
                 self.search.grab_focus_without_selecting();
                 true
             }
+            PickerTask::Share { works } => {
+                let Some(share) = self.share.get().filter(|_| !works.is_empty()) else {
+                    return PickerOutcome::Failed {};
+                };
+                self.step_aside(&window);
+                share(works.iter().map(|work| work.item.clone()).collect());
+                true
+            }
             PickerTask::Home { page } => {
                 let action = match page.as_str() {
                     "library" => "app.ibis-window",
+                    "add-reference" => "app.add-reference",
+                    "cited-since-opening" => "app.cited-since-opening",
+                    "check-library" => "app.check-library",
                     "added-by-ai" => "app.review-ai-additions",
                     _ => return PickerOutcome::Failed {},
                 };
-                self.step_aside(&window);
+                if page != "check-library" {
+                    self.step_aside(&window);
+                }
                 self.search.activate_action(action, None).is_ok()
             }
             PickerTask::Help {} => {
                 self.show_key_help(&window);
+                true
+            }
+            PickerTask::LocateLibrary {} => {
+                self.open_chooser(true);
                 true
             }
             PickerTask::ChooseLibrary {} => {
@@ -99,9 +122,16 @@ impl Picker {
                 .open_containing_folder_future(Some(&window))
                 .await
                 .is_ok(),
-            PickerTask::Read { item, printed, words } => {
+            PickerTask::QuickLook { title, item, files } => self.quick_look(title, item, files),
+            PickerTask::Read {
+                item,
+                attachment,
+                printed,
+                words,
+            } => {
                 self.open_preview(
                     item,
+                    attachment.clone(),
                     preview_window::Location {
                         printed: printed.clone(),
                         words: words.clone(),
@@ -169,9 +199,63 @@ impl Picker {
                 self.delivery.available()
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
-            PickerTask::Permission { .. }
+            PickerTask::Capture {
+                source: PickerCapture::Photo,
+            } => {
+                return self.read_page_photo(&window).await;
+            }
+            PickerTask::Capture {
+                source: PickerCapture::Screen,
+            } => {
+                use crate::screen_text::{self, Failure};
+                let Some(app) = window.application() else {
+                    return PickerOutcome::Failed {};
+                };
+                let opening = self.opening.get();
+                let _outside = Outside::new(self);
+                let result = screen_text::read(&window, &app, catalogue::language().tag()).await;
+                if self.closed.get() || opening != self.opening.get() {
+                    return PickerOutcome::Done {};
+                }
+                window.present();
+                return match result {
+                    Ok(lines) => PickerOutcome::Text { text: lines.join("\n") },
+                    Err(Failure::Cancelled) => PickerOutcome::Done {},
+                    Err(Failure::NoCapture) => PickerOutcome::Failed {},
+                    Err(Failure::NoReader) => PickerOutcome::NoReader {},
+                };
+            }
+            PickerTask::Capture {
+                source: PickerCapture::Clipboard | PickerCapture::ClipboardMatch,
+            } => {
+                if count == Some(self.clipboard_changes.get())
+                    && let Ok(Some(text)) = self.search.clipboard().read_text_future().await
+                    && count == Some(self.clipboard_changes.get())
+                {
+                    return PickerOutcome::Text { text: text.to_string() };
+                }
+                false
+            }
+            PickerTask::CheckDocument {} => {
+                let _outside = Outside::new(self);
+                match chosen(gtk::FileDialog::new().open_future(Some(&window)).await) {
+                    PickerOutcome::Chosen { path: Some(path) } => self
+                        .search
+                        .activate_action("app.open-document", Some(&path.to_variant()))
+                        .is_ok(),
+                    PickerOutcome::Chosen { path: None } => true,
+                    _ => false,
+                }
+            }
+            PickerTask::EnableLogin {}
+            | PickerTask::RestartUpdate { .. }
+            | PickerTask::CopyCrashReport { .. }
+            | PickerTask::Word { .. }
+            | PickerTask::Restart {}
+            | PickerTask::CopyFile { .. }
+            | PickerTask::ShareFile { .. }
+            | PickerTask::Permission { .. }
             | PickerTask::Capture { .. }
-            | PickerTask::CheckDocument {}
             | PickerTask::Chosen { .. } => false,
         };
         if ok {
@@ -181,7 +265,7 @@ impl Picker {
         }
     }
 
-    fn publish_copy(&self, content: &gdk::ContentProvider, count: u64) -> bool {
+    pub(super) fn publish_copy(&self, content: &gdk::ContentProvider, count: u64) -> bool {
         let clipboard = self.search.clipboard();
         self.clipboard_changes.get() == count
             && !self.closed.get()

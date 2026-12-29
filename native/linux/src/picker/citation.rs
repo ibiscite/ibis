@@ -85,6 +85,29 @@ impl Picker {
                 let options = gtk::MenuButton::builder().child(&name).css_classes(["flat"]).build();
                 let pop = self.menu(scene, &item.menu, PickerSpot::Reference { reference });
                 options.set_popover(Some(&pop));
+                let focus = gtk::EventControllerFocus::new();
+                let weak = Rc::downgrade(self);
+                let id = item.id.clone();
+                focus.connect_enter(move |_| {
+                    let Some(picker) = weak.upgrade() else { return };
+                    let current = picker.scene.borrow().clone();
+                    if let Some(scene) = current.as_deref()
+                        && scene
+                            .citation
+                            .as_ref()
+                            .and_then(|c| c.references.get(reference))
+                            .is_some_and(|r| r.id == id)
+                    {
+                        picker.press(
+                            Drawn::new(scene, picker.clipboard_changes.get()),
+                            PickerTouch::Button {
+                                id: "focus-reference".into(),
+                                on: Some(PickerSpot::Reference { reference }),
+                            },
+                        );
+                    }
+                });
+                options.add_controller(focus);
                 options.upcast()
             };
             chip.set_tooltip_text(Some(&text));

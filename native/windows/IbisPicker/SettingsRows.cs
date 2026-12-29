@@ -78,7 +78,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal string? LiveShortcut => opening.Label();
     internal SettingsResult? Saved => saved;
     internal bool CanContinue => editable && !choosing && !openingPending && pendingPreferences == 0;
-    internal const string TypeSample = "Aa";
     internal Action? OnSaved { get; set; }
     internal Action<bool>? WelcomeSaved { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }

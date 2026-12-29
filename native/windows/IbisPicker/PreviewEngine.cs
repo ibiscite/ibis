@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace IbisPicker;
 
 internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, string? Path = null, string? Key = null,
-    DesktopQuotes.Claim? Quote = null)
+    DesktopQuotes.Claim? Quote = null, string? Attachment = null)
 {
     internal static WinPreviewTarget Reference(ItemRef item) => new("item", Item: item);
 
@@ -106,7 +106,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
         {
             PreviewWireTargetRequest source = target switch
             {
-                { Item: { } item } => new PreviewWireTargetRequestItem(new ItemSelectorId(item)),
+                { Item: { } item } => new PreviewWireTargetRequestItem(new ItemSelectorId(item), target.Attachment),
                 { Path: { } path } => new PreviewWireTargetRequestFile(path),
                 { Key: { } key } => new PreviewWireTargetRequestKey(key),
                 _ => throw InvalidReply(),

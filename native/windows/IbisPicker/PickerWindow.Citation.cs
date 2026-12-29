@@ -160,6 +160,11 @@ public sealed partial class PickerWindow
                 FillMenu(menu, reference.Menu, new PickerSpotReference(place), Drawn());
                 if (menu.Items.Count > 0) menu.ShowAt(row);
             }
+            row.GotFocus += (_, _) =>
+            {
+                if (scene?.Citation?.References.ElementAtOrDefault((int)place)?.Id == reference.Id)
+                    Press(new PickerTouchButton("focus-reference", new PickerSpotReference(place)));
+            };
             row.Click += (_, _) => OpenMenu();
             row.ContextRequested += (_, args) => { args.Handled = true; OpenMenu(); };
             if (reference.Added)

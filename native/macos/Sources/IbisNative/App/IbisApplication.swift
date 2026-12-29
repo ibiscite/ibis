@@ -77,13 +77,32 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.chooseLibrary(missing: missing, fromPicker: true)
         }, defaults: OwnPreferences.store)
         panel.openReader = { [weak self] request in self?.showPreview(request, fromPicker: true) }
-        panel.showShortcuts = { [weak self] in
-            self?.activateAppWindow()
-            self?.settings.show(.shortcuts)
+        store.login = loginItem
+        store.readyVersion = { [weak self] in
+            guard let status = self?.updates.status, status.isReady else { return nil }
+            return status.value
         }
+        store.restartUpdate = { [weak self] version in
+            guard let self, store.readyVersion?() == version, !store.isDelivering,
+                  store.settled, store.citation.isEmpty, self.panel.field.stringValue.isEmpty else { return false }
+            self.panel.dismiss()
+            await store.dismissal?.value
+            guard store.readyVersion?() == version else { return false }
+            return updates.status?.restartWhenFree() == true
+        }
+        if !OwnPreferences.forTests, ReviewState.requested == nil { store.report = CrashReports.latest() }
         panel.reviewAdditions = { [weak self] in self?.showHome(list: .addedByAi) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
+        panel.shareDraft = { [weak self] items in
+            guard let self, !updates.restarting, !items.isEmpty else { return false }
+            showHome(references: items, shareDraft: true)
+            return true
+        }
+        store.showCited = { [weak self] in self?.showHome(list: .citedSinceOpening) }
+        store.checkLibrary = { [weak self] in self?.showHome(checkLibrary: true) }
+        store.checkDocument = { [weak self] file in self?.showHome(document: file) }
+        store.addReference = { [weak self] in self?.addReference() }
         store.didDeliver = { [weak self] in
             guard let self else { return }
             if store.smallSurprises { statusMenu.dip() }
@@ -230,11 +249,20 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             panel.dismiss()
         }
         store.practiceProgress = { [weak window] in window?.practiceProgress($0) }
+        store.useOwnLibrary = { [weak self, weak window] in
+            guard let self, let window, window.window?.isVisible == true, window.setup.practising else { return false }
+            panel.dismiss(forDelivery: true)
+            window.setup.send(.skip)
+            window.window?.makeKey()
+            return true
+        }
         store.practiceCompleted = { [weak self, weak window] citation, items in
             // Queue the citation before returning focus can cancel practice.
-            if let window, window.window?.isVisible == true { window.completePractice(citation, items) }
+            guard let window, window.setup.practising, let host = window.window, host.isVisible else { return false }
+            window.completePractice(citation, items)
             self?.panel.dismiss(forDelivery: true)
-            if let host = window?.window, host.isVisible { host.makeKey() }
+            host.makeKey()
+            return true
         }
         welcomeWindow = window
         return window
@@ -423,17 +451,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     /// The menus follow the updater, and a staged update offers one picker notice.
     private func updateChanged() {
         statusMenu.update()
-    }
-
-    /// Restart in the picker's notice: the picker closes first, and the update
-    /// applies once its dismissal settles with no citation in progress.
-    private func restartFromNotice() {
-        panel.dismiss()
-        let dismissal = store.dismissal
-        Task { [weak self] in
-            await dismissal?.value
-            self?.updates.status?.restartWhenFree()
-        }
     }
 
     @objc private func checkForUpdates(_ sender: NSMenuItem) {
@@ -949,8 +966,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         switch action {
         case .open: toggle()
         case .searchFromScreen:
-            guard !updates.restarting, !store.isDelivering else { return }
+            guard !updates.restarting, !store.isDelivering, !panel.pickerIsOpen else { return }
             summonPicker()
+            store.searchScreenOnOpen = true
         case .addReference: addReference()
         case .openHome: showHome()
         case .openPreview: choosePreview()

@@ -5,6 +5,8 @@ use super::*;
 /// What an opening asked for that waits for its library.
 #[derive(Default)]
 pub(super) struct Opening {
+    pub(super) practice_words: Option<String>,
+    pub(super) returning: bool,
     pub(super) suggested: Option<document::Manuscript>,
     pub(super) manuscript: Option<document::Manuscript>,
     pub(super) language: Language,
@@ -12,6 +14,7 @@ pub(super) struct Opening {
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
     pub(super) restore: bool,
+    pub(super) summoned: bool,
     pub(super) continuing: bool,
     pub(super) app_run: Option<String>,
 }
@@ -92,6 +95,32 @@ impl<'a> Connection<'a> {
             self.start_picker(opening, &result);
         } else if let Some(runner) = &mut self.runner {
             runner.status = result.status.clone();
+        }
+        if let Some(runner) = &mut self.runner {
+            let session = &mut runner.session;
+            session.source = result.libraries.first().cloned();
+            session.references = ready
+                .then(|| {
+                    self.engine
+                        .health()
+                        .ok()
+                        .map(|(_, libs)| libs.iter().map(|l| l.objects).sum())
+                })
+                .flatten();
+            if opening.reload
+                && self.retained_failure.is_none()
+                && ready
+                && (session.can_use_library || session.known.front.pane)
+                && session.library_undo.is_none()
+                && session.notice.is_none()
+                && let Some(lib) = &session.source
+            {
+                session.notice = Some(crate::catalogue::say(
+                    self.language,
+                    "library-reloaded",
+                    &[("name", &crate::picker::library_display_name(lib.kind, &lib.name))],
+                ));
+            }
         }
         self.library_for_picker(ready);
         result
