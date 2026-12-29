@@ -618,6 +618,22 @@ pub enum FieldsRefusal {
     TooLarge,
 }
 
+impl FieldsRefusal {
+    /// The field it is about.
+    pub fn field(&self) -> Option<&str> {
+        match self {
+            Self::UnreadableField(field)
+            | Self::Damaged { field, .. }
+            | Self::SameId(field)
+            | Self::Reference { field, .. }
+            | Self::AnotherWork(field)
+            | Self::Citation { field, .. }
+            | Self::LocatorNotPrinted(field) => Some(field),
+            _ => None,
+        }
+    }
+}
+
 impl FieldsRequest {
     fn damaged_citation(&self, safe: bool) -> Option<(&Field, String)> {
         let mut damaged = self
@@ -1943,15 +1959,6 @@ fn read_locator(entry: &Map<String, Value>) -> Option<Option<Locator>> {
 }
 
 impl Field {
-    /// The preferences text a document keeps in numbered properties.
-    pub fn joined_preferences(mut pieces: Vec<(String, String)>) -> Option<String> {
-        const PREF: &str = "ZOTERO_PREF_";
-        pieces.retain(|(name, _)| name.starts_with(PREF));
-        pieces.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
-        let prefs: String = pieces.into_iter().map(|(_, value)| value).collect();
-        (!prefs.is_empty()).then_some(prefs)
-    }
-
     /// The CSL style a document is written in.
     pub fn document_style<'a>(
         app: FieldsApp,

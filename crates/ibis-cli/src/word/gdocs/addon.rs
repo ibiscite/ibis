@@ -53,12 +53,27 @@ fn browser(module: &str) -> String {
         (Some(from), Some(to)) if from < to => format!("{}{}", &module[..from], &module[to..]),
         _ => module.to_owned(),
     };
+    // Each module keeps its own names and gives the page only what it exports.
     let mut text = String::with_capacity(module.len());
+    let mut exports = Vec::new();
     for line in module.lines().filter(|line| !line.starts_with("import ")) {
-        text.push_str(line.strip_prefix("export ").unwrap_or(line));
+        let exported = line.strip_prefix("export ");
+        if let Some(line) = exported {
+            let name = line
+                .trim_start_matches("async ")
+                .split_once(' ')
+                .map_or("", |(_, name)| name);
+            exports.push(
+                name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .next()
+                    .unwrap_or_default(),
+            );
+        }
+        text.push_str(exported.unwrap_or(line));
         text.push('\n');
     }
-    text
+    let exports = exports.join(", ");
+    format!("const {{ {exports} }} = (() => {{\n{text}return {{ {exports} }};\n}})();\n")
 }
 
 #[cfg(test)]

@@ -436,6 +436,7 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-files-replaced = Ibis couldn’t check that these files still match the originals. The library is unchanged. Check { $files } before trying again.
     .app = Make sure you can open the original files in the same folder.
+refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
@@ -456,6 +457,7 @@ recovered-undo-done = Undo finished in { $file }.
 recovered-undo-ready = Undo stopped before changing { $file }. You can try again.
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
 recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
+recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
 recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
 failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
@@ -3374,6 +3376,8 @@ picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-try-search = Try an author, title or DOI
 picker-native-resumed-other-app = Your draft is open in a different app.
+# $words: what was typed, one or more searches.
+picker-not-added = Not added because not shown yet: { $words }
 picker-citation-missing =
     { $count ->
         [one] 1 paper isn’t in the open library.
@@ -4844,10 +4848,6 @@ home-local-sort = Sort
 home-local-show = Show
 home-local-details = Details
 home-check-results = Show Check Results
-reading-week-title = A Week of Reading
-reading-week-filter = Only marks with comments
-reading-week-empty = No matching PDF highlights or underlines from the last seven days.
-reading-week-limited = Some marks were left out. Ibis shows up to 100 of the newest marks that fit.
 home-local-last-cited = Last Cited
 home-local-date-added = Date Added
 home-local-relevance = Relevance

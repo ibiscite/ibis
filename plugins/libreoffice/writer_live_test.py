@@ -110,6 +110,9 @@ class WriterLiveTest(unittest.TestCase):
     def open(self, url):
         type(self).document = self.desktop.loadComponentFromURL(url, "_blank", 0, ())
         self.body = self.document.getText()
+        if self.session.front:
+            # The news that it is in front can come late, and would hold a citation back.
+            self.in_front(self.document)
 
     def save_as(self, name):
         path = self.folder / name
@@ -131,7 +134,11 @@ class WriterLiveTest(unittest.TestCase):
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}, **({"corrected": corrected} if corrected else {})}))
         said = self.command("insert", token, str(pressed or self.session.now()), str(windows))
-        # Unclaimed, the request is still there and the picker takes it back. Claimed, Writer's answer lies in its place.
+        # Unclaimed, the request is still there and the picker takes it back. Claimed, Writer's answer lies in its place,
+        # a moment after the add-on has closed the Undo step.
+        until = time.time() + 5
+        while not request.exists() and time.time() < until:
+            time.sleep(0.02)
         left = json.loads(request.read_text("utf-8")) if request.exists() else None
         self.waits = isinstance(left, dict) and "citation" in left
         self.answer = None if self.waits else left
