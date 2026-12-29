@@ -1382,7 +1382,14 @@ fn write(
     }
     // Before the lock: reading many PDFs must not hold up another save.
     match alongside {
-        Alongside::Renamed(renamed) => plan.renamed = files::noted(path, renamed.to_vec(), cancel)?,
+        Alongside::Renamed(renamed) if !renamed.is_empty() => {
+            let names = files::noted(path, renamed.to_vec(), cancel)?;
+            let step = crate::logbook::bib::step(&target.resolved, before, after)?;
+            let mut change = bib::plan(("rename-pdfs", "home-review-changes"), vec![step])?;
+            change.renamed = names;
+            return bib::publish(&store.lock()?, &target, before, change, cancel, || Ok(())).map(Some);
+        }
+        Alongside::Renamed(_) => {}
         Alongside::Saved(downloaded) => {
             let copies = downloaded
                 .into_iter()
@@ -1575,7 +1582,7 @@ mod tests {
         let _ = store.lock().unwrap();
         let entry = |name: &str| format!("@book{{lee2026,\n  title = {{Atlas}},\n  file = {{{name}}},\n}}\n");
         let (old, new) = (folder.join("scan.pdf"), folder.join("Lee.pdf"));
-        let notes = || store.notes(change::OPEN).len();
+        let notes = || usize::from(store.logbook().is_open());
         let start = || {
             let _ = std::fs::remove_file(&new);
             std::fs::write(&old, "atlas").unwrap();
@@ -1588,15 +1595,12 @@ mod tests {
                 from: "scan.pdf".into(),
                 to: "Lee.pdf".into(),
             };
-            let plan = change::Plan {
-                renamed: files::noted(&path, vec![renamed], &Cancellation::default()).unwrap(),
-                ..change::Plan::edit(
-                    &bib::target(Chosen::saved(&path)).unwrap(),
-                    &entry("scan.pdf"),
-                    &entry("Lee.pdf"),
-                )
-            };
-            change::tests::stopped(&store.lock().unwrap(), plan);
+            let step = crate::logbook::bib::step(&path, &entry("scan.pdf"), &entry("Lee.pdf")).unwrap();
+            let mut change = bib::plan(("rename-pdfs", "home-review-changes"), vec![step]).unwrap();
+            change.renamed = files::noted(&path, vec![renamed], &Cancellation::default()).unwrap();
+            let book = store.logbook();
+            let id = book.begin(change).unwrap();
+            book.start(&id, 0).unwrap();
             std::fs::rename(&old, &new).unwrap();
             if written {
                 std::fs::write(&path, entry("Lee.pdf")).unwrap();

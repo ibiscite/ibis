@@ -123,6 +123,7 @@ fn plan(steps: Vec<Step>) -> Change {
         proposed_by: None,
         answers: None,
         yes: Fingerprint::of_bytes(b"shown"),
+        renamed: vec![],
         steps,
     }
 }
@@ -213,7 +214,7 @@ probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
     let id = p.add(&["cedar"]);
     let record = p.book.record(&id).unwrap();
     let step = &record.change.steps[0];
-    let carrier = step.document.carrier();
+    let carrier = step.document.carrier().unwrap();
     assert!(carrier.needed(&p.store, &[&step.edits[0]]).unwrap().is_empty());
     let files = p.store.lock().unwrap();
     let record = p.start_undo(&files, &id);

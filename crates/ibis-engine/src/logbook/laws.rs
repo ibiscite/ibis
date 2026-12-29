@@ -8,6 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Barrier;
 
 trait Rig {
+    const ACTION: &'static str = "invent";
     const COUNT: usize = 1;
     const MARKED: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site;
@@ -123,6 +124,33 @@ impl Rig for Markdown {
 impl Rig for Typst {
     fn arrange(dir: &Path, _: usize) -> Site {
         paper(dir.join("paper.typ"), "#cite(<lake>, supplement: [Lake])", "@bay")
+    }
+}
+
+struct Merge;
+impl Rig for Merge {
+    const COUNT: usize = 3;
+    const ACTION: &'static str = "merge";
+    fn arrange(dir: &Path, i: usize) -> Site {
+        let list = Bib::arrange(dir, 0);
+        if i == 0 {
+            return list;
+        }
+        let mut paper = if i == 1 {
+            Markdown::arrange(dir, i)
+        } else {
+            Latex::arrange(dir, i)
+        };
+        let keys = [(0, "a0"), (1, "b0")];
+        paper.step = text::following(
+            &paper.path,
+            &paper.old,
+            &paper.written,
+            text::Change::Keys(&keys),
+            Some(&list.step),
+        )
+        .unwrap();
+        paper
     }
 }
 
@@ -334,6 +362,7 @@ impl Carrier for Watch<'_> {
 }
 
 struct Trial {
+    action: &'static str,
     _dir: tempfile::TempDir,
     files: Proposals,
     book: Logbook,
@@ -346,6 +375,7 @@ fn trial<R: Rig>() -> Trial {
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
     Trial {
+        action: R::ACTION,
         _dir: dir,
         book: files.logbook(),
         files,
@@ -372,11 +402,12 @@ fn stopped<T>(f: impl FnOnce() -> T) {
 impl Trial {
     fn change(&self) -> Change {
         Change {
-            action: "invent".into(),
+            action: self.action.into(),
             title: "Invent".into(),
             proposed_by: None,
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
+            renamed: vec![],
             steps: self.sites.iter().map(|s| s.step.clone()).collect(),
         }
     }
@@ -436,6 +467,7 @@ fn whole(states: &[State]) -> State {
 fn allow(s: &Site, back: bool) -> Permit {
     Permit {
         change: s.step.mark.clone(),
+        shown: s.step.shown(0, back),
         step: 0,
         document: s.step.document.clone(),
         back,
@@ -475,7 +507,9 @@ fn stops<R: Rig>(back: bool, power: bool) {
             let mut expected = vec![];
             for (i, s) in t.sites.iter().enumerate() {
                 let earlier = if back { i > at } else { i < at };
-                let moved = writing && (earlier || (i == at && event == "carried"));
+                // A merge asks the list only once the manuscripts are back.
+                let restored = back && R::ACTION == "merge" && at == 0 && i > 0;
+                let moved = restored || writing && (earlier || (i == at && event == "carried"));
                 expected.push(if moved != back { s.added() } else { s.old.clone() });
                 states.push(match (back, moved) {
                     (_, true) if i == at && !R::MARKED => Unknown,
@@ -526,7 +560,12 @@ fn check<R: Rig>() {
     // The document compares for itself: a spot can change after every look.
     for back in [false, true] {
         let permit = allow(s, back);
-        let done = s.step.document.carrier().carry_out(&all_of(s, &permit), &|| Ok(()));
+        let done = s
+            .step
+            .document
+            .carrier()
+            .unwrap()
+            .carry_out(&all_of(s, &permit), &|| Ok(()));
         assert!(done.is_err(), "wrote over a changed spot, back={back} {:?}", s.path);
         assert_eq!(all(), before, "changed before writing, back={back} {:?}", s.path);
     }
@@ -542,10 +581,31 @@ fn documents() {
     check::<Bib>();
     check::<Latex>();
     check::<Markdown>();
+    check::<Merge>();
     check::<Typst>();
     check::<Invented>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
+}
+
+#[test]
+fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
+    let t = trial::<Bib>();
+    let library = ibis_core::contract::LibraryId::new("invented").unwrap();
+    let question = Fingerprint::of_bytes(b"asked");
+    let step = zotero::step(&library, "VANT2345", question.clone(), None, None);
+    let mut change = Change::by_person("give-keys", "Give keys".into(), vec![step]).unwrap();
+    change.answers = Some(question.clone());
+    let id = t.book.begin(change).unwrap();
+    t.book.start(&id, 0).unwrap();
+    disk::cut_power();
+    t.twice();
+    assert_eq!(t.states(&id), [Unknown]);
+    assert!(t.book.start(&id, 0).is_err());
+    t.book.received(&question, &library, "OTHER456").unwrap();
+    assert_eq!(t.states(&id), [Unknown]);
+    t.book.received(&question, &library, "VANT2345").unwrap();
+    assert_eq!(t.states(&id), [Done]);
 }
 
 // Undo replaces the record at the end. Keep the lines before that happens.
@@ -595,6 +655,38 @@ fn a_late_change_spares_independent_steps() {
 }
 
 #[test]
+fn a_later_step_needs_the_entry_to_still_be_there() {
+    let t = trial::<Invented<3>>();
+    t.hook(0, "carried", |path| page(path, |p| p.words = "old Hill\n".into()));
+    let id = t.make();
+    assert_eq!(t.states(&id), [Done, NotDone, Done]);
+    assert_eq!(t.sites[1].all(), t.sites[1].old);
+}
+
+#[test]
+fn the_same_document_does_not_make_it_the_same_step() {
+    let t = trial::<Bib>();
+    let s = &t.sites[0];
+    let permit = allow(s, false);
+    let mut other = s.step.clone();
+    other.edits.pop();
+    let order = other.order(&permit, &[Started]);
+    assert!(order.moves(&other.document).is_err());
+}
+
+#[test]
+fn an_open_change_holds_its_file_against_undo_too() {
+    let (t, id) = made::<Bib>();
+    let files = t.files.lock().unwrap();
+    t.book.begin(t.change()).unwrap();
+    assert_eq!(
+        t.book.undo(&files, &id, &Cancellation::default()).unwrap_err().kind(),
+        WriteProblem::Busy
+    );
+    assert_eq!(t.sites[0].all(), t.sites[0].added());
+}
+
+#[test]
 fn undo_keeps_what_is_used() {
     let (t, id) = made::<Bib>();
     let s = &t.sites[0];
@@ -622,7 +714,7 @@ fn one_writer_and_no_late_answer() {
     let mut p = t.book.start(&id, 0).unwrap();
     p.until = 0;
     let s = &t.sites[0];
-    let c = s.step.document.carrier();
+    let c = s.step.document.carrier().unwrap();
     assert!(c.carry_out(&all_of(s, &p), &|| p.check()).is_err(), "late write");
     t.book.ended(&p, Done).unwrap();
     assert_eq!(t.states(&id), [Started], "late Done");
@@ -774,7 +866,15 @@ pub(crate) fn begun_undo(files: &Locked, id: &Fingerprint) -> Begun {
     let record = book.record(id).unwrap();
     let step = &record.change.steps[0];
     let path = step.document.file().unwrap();
-    if step.document.carrier().look(step).unwrap().now.contains(&Now::After) {
+    if step
+        .document
+        .carrier()
+        .unwrap()
+        .look(step)
+        .unwrap()
+        .now
+        .contains(&Now::After)
+    {
         when(path, "carry", stop);
         stopped(|| book.undo(files, id, &Cancellation::default()).unwrap());
     } else {

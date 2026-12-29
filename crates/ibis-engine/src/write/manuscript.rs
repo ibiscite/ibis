@@ -1,6 +1,6 @@
 //! One key renamed where a manuscript cites it, or one citation
 //! written where a `[cite: …]` mark stands.
-use super::store::Locked;
+use super::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;

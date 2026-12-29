@@ -123,7 +123,7 @@ pub(crate) fn save(
     for (at, step) in steps.iter_mut().enumerate() {
         let path = step.document.file().ok_or(WriteProblem::Invalid)?;
         write::change::may_write(files, path)?;
-        step.document.carrier().settle(files)?;
+        step.document.carrier()?.settle(files)?;
         step.relies.extend_from_slice(inputs);
         if at > 0 {
             step.edits[0].needs.push((at - 1, 0));

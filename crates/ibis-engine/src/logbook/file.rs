@@ -5,6 +5,86 @@ use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside};
 use std::path::{Path, PathBuf};
 
+/// The object at a name, never a symlink. Check a staged file before
+/// creating it, or a directory before keeping the PDFs it contains.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FileIdentity(pub u64, pub u128, pub u128);
+impl FileIdentity {
+    pub(crate) fn named(&self) -> Fingerprint {
+        Fingerprint::of_bytes(format!("{self:?}").as_bytes())
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn opened(file: &std::fs::File) -> Option<Self> {
+        let (volume, index) = ibis_os::checked_file::windows_identity(file)?;
+        // NTFS may give the staged file its predecessor's creation time on rename.
+        Some(Self(volume, index, file.metadata().ok()?.len().into()))
+    }
+
+    pub(crate) fn of(path: &Path, directory: bool) -> Option<Self> {
+        #[cfg(windows)]
+        if !directory {
+            return Self::opened(&ibis_os::checked_file::windows_file(path, false).ok()?);
+        }
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
+            return None;
+        }
+        // Inodes can be reused after deletion. Include birth time where available.
+        let birth = metadata
+            .created()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_nanos());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some(Self(metadata.dev(), metadata.ino().into(), birth))
+        }
+        #[cfg(windows)]
+        {
+            use winsafe::{HFILE, co};
+
+            // The safe binding takes UTF-8; never open a truncated or lossy path.
+            let path = path.to_str().filter(|path| !path.contains('\0'))?;
+            let (handle, _) = HFILE::CreateFile(
+                path,
+                co::GENERIC::default(),
+                Some(co::FILE_SHARE::READ | co::FILE_SHARE::WRITE | co::FILE_SHARE::DELETE),
+                None,
+                co::DISPOSITION::OPEN_EXISTING,
+                co::FILE_ATTRIBUTE::NORMAL,
+                Some(co::FILE_FLAG::BACKUP_SEMANTICS | co::FILE_FLAG::OPEN_REPARSE_POINT),
+                None,
+                None,
+            )
+            .ok()?;
+            let info = handle.GetFileInformationByHandle().ok()?;
+            // Check the opened object too: the name could have changed since
+            // symlink_metadata. A zero index cannot prove a folder's identity.
+            if info.dwFileAttributes.has(co::FILE_ATTRIBUTE::DIRECTORY) != directory
+                || info.dwFileAttributes.has(co::FILE_ATTRIBUTE::REPARSE_POINT)
+                || info.nFileIndex() == 0
+            {
+                return None;
+            }
+            Some(Self(
+                u64::from(info.dwVolumeSerialNumber),
+                info.nFileIndex().into(),
+                birth,
+            ))
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            None
+        }
+    }
+}
+
+pub(crate) fn identity(path: &Path) -> Option<Fingerprint> {
+    FileIdentity::of(path, false).map(|file| file.named())
+}
+
 /// Compare binary copies too, without holding a whole PDF in memory.
 pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
     use std::io::Read;
@@ -123,4 +203,72 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         }
     }
     Ok(())
+}
+
+pub(crate) type Rename = (write::files::RenamedFile, write::files::Traits);
+
+/// A PDF takes its new name only after the list is staged. The list on
+/// disk decides which names survive a failed swap or an interrupted Undo.
+pub(super) fn carry(
+    carrier: &dyn super::Carrier,
+    order: &super::Order<'_>,
+    renamed: &[Rename],
+    check: &dyn Fn() -> Result<(), WriteError>,
+) -> Result<(), WriteError> {
+    if renamed.is_empty() {
+        return carrier.carry_out(order, check);
+    }
+    let super::Document::Bib { path } = &order.permit.document else {
+        return Err(WriteProblem::Invalid.into());
+    };
+    let moves = order.moves(&order.permit.document)?;
+    let names: Vec<_> = renamed
+        .iter()
+        .filter(|(file, _)| {
+            moves
+                .iter()
+                .any(|one| one.edit.spot.is_empty() || one.edit.spot == file.key)
+        })
+        .cloned()
+        .collect();
+    let moved = std::cell::Cell::new(false);
+    let result = carrier.carry_out(order, &|| {
+        check()?;
+        let (count, result) = write::files::rename(path, &names, order.permit.back);
+        moved.set(count > 0);
+        result?;
+        order.permit.check()
+    });
+    if moved.get() && (result.is_err() || order.permit.back) {
+        let left = write::files::follow(path, &names);
+        if !left.is_empty() {
+            return Err(WriteError::naming(
+                WriteProblem::NotPutBack,
+                left.iter().map(|one| one.name),
+            ));
+        }
+    }
+    result
+}
+
+pub(super) fn recover_names(files: &Locked, path: &Path, renamed: &[Rename], warned: bool) -> Result<bool, WriteError> {
+    let left = write::files::follow(path, renamed);
+    let waiting = left.iter().any(|one| !one.taken);
+    if !waiting || !warned {
+        let places = left
+            .iter()
+            .flat_map(|one| [Some(one.name), one.conflict])
+            .flatten()
+            .collect::<Vec<_>>();
+        let message = if places.is_empty() {
+            "recovered-rename"
+        } else {
+            "rename-interrupted"
+        };
+        files.report(&[(
+            message.into(),
+            vec![("file".into(), write::place(path)), ("files".into(), places.join(", "))],
+        )])?;
+    }
+    Ok(!waiting)
 }

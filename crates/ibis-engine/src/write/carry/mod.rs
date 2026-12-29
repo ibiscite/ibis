@@ -6,9 +6,8 @@
 mod tests;
 
 use super::bibtools::merge::{Merged, Text};
-use super::{WriteError, WriteProblem, bib, change, manuscript};
+use super::{WriteError, WriteProblem, bib, manuscript};
 use crate::chosen::Chosen;
-use crate::logbook::{self, Document, Relied};
 use crate::service::{DispatchResult, bibliography_files};
 use crate::{Cancellation, Engine, catalogue};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode, Fingerprint, Record, TextKind};
@@ -460,78 +459,12 @@ pub(crate) fn carry(
         return Err(WriteError::from(WriteProblem::Changed).into());
     }
     let store = engine.project_store()?;
-    let files = store.lock()?;
-    let paper = manuscript::target(&document)?;
-    let list = bib::target(Chosen::saved(&plan.list.path))?;
-    let merged = plan.merged;
-    let mut steps = Vec::new();
-    let mut inputs = vec![Relied {
-        document: Document::Bib {
-            path: list.resolved.clone(),
-        },
-        spot: String::new(),
-        print: Some(Fingerprint::of_bytes(plan.list.text.as_bytes())),
-    }];
-    for (path, print) in &merged.inputs {
-        let source = if path == &document {
-            Document::Text {
-                path: paper.resolved.clone(),
-            }
-        } else if TextKind::of(path).is_some() {
-            Document::Text { path: path.clone() }
-        } else {
-            Document::Bib { path: path.clone() }
-        };
-        inputs.push(Relied {
-            document: source,
-            spot: String::new(),
-            print: Some(print.clone()),
-        });
-    }
-    // Put the papers in first so a stop never leaves a new key without
-    // its paper. Undo visits the text first for the same reason.
-    if merged.after != plan.list.text {
-        steps.push(logbook::bib::step(&list.resolved, &plan.list.text, &merged.after)?);
-    }
-    for text in &merged.texts {
-        steps.push(text.step(steps.first())?);
-    }
-    for step in &mut steps {
-        change::may_write(
-            &files,
-            step.document
-                .file()
-                .ok_or_else(|| WriteError::from(WriteProblem::Invalid))?,
-        )?;
-        step.document.carrier().settle(&files)?;
-        step.relies.clone_from(&inputs);
-    }
     let name = document.file_name().unwrap_or_default().to_string_lossy();
     let title = catalogue::say(catalogue::language(), "home-carry-done", &[("document", &name)]);
-    let change = logbook::Change::by_person("carry", title, steps)?;
-    let check = || {
-        super::cancelled(cancel)?;
-        for target in [&paper, &list] {
-            if target.path.canonicalize().ok().as_ref() != Some(&target.resolved) {
-                return Err(WriteProblem::LinkMoved.into());
-            }
-        }
-        bib::ours(&list.resolved)?;
-        Ok(())
-    };
-    let receipt = files.logbook().make(&files, change, &check)?;
-    if !ibis_core::contract::write::Claim::all_done(&receipt.claims) {
-        return Err(WriteError::naming(
-            WriteProblem::MergeHalfway,
-            receipt
-                .claims
-                .iter()
-                .filter(|claim| claim.is != ibis_core::contract::write::Became::Done)
-                .map(|claim| claim.spot.as_str()),
-        )
-        .into());
-    }
-    result.undo = Some(receipt.change);
+    result.undo = Some(
+        plan.merged
+            .save(&store, &plan.list.path, &plan.list.text, "carry", title, cancel)?,
+    );
     result.confirm = None;
     Ok(result)
 }

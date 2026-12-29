@@ -471,7 +471,13 @@ impl Carrier for Paper<'_> {
         if !spot.is_empty() {
             return Err(WriteProblem::Invalid.into());
         }
-        Ok(Some(print(&write::bib::read(self.0)?)))
+        let bytes = ibis_sources::document::read(
+            self.0,
+            ibis_sources::document::MAX_OFFICE_BYTES,
+            std::sync::Arc::new(|| false),
+        )
+        .map_err(|_| Changed)?;
+        Ok(Some(Fingerprint::of_bytes(&bytes)))
     }
 
     fn needed(&self, _: &write::Proposals, _: &[&Edit]) -> Result<Vec<(usize, super::Why)>, WriteError> {
@@ -621,7 +627,7 @@ mod tests {
         );
         for changed in [written.replace("Second", "New"), format!("{written}\n\nSecond [@bay].")] {
             t.put(&changed);
-            assert_eq!(step.document.carrier().look(step).unwrap().now, [Now::Changed]);
+            assert_eq!(step.document.carrier().unwrap().look(step).unwrap().now, [Now::Changed]);
             assert!(t.undo(&id).is_err());
             assert_eq!(t.read(), changed);
         }

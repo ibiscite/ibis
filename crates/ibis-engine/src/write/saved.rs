@@ -7,8 +7,8 @@
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
 use super::files::{folder, found, free_name, inside, joined, name_key, records, split};
-use super::folder::FileIdentity;
 use super::{WriteError, WriteProblem};
+use crate::logbook::file::FileIdentity;
 use crate::logbook::{self, output};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;

@@ -124,7 +124,7 @@ pub(super) fn publish(
         check_write(target, before, cancel)?;
         if !backed_up.replace(true) {
             let backup = store.back_up(target, before)?;
-            if super::store::prune_backups(&backup) > 0 {
+            if super::requests::prune_backups(&backup) > 0 {
                 change::forget_without_backups(store);
             }
         }

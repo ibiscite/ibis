@@ -1,10 +1,9 @@
 use super::{Cancellation, stop};
 use crate::service::error;
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::document::{self, Refusal};
 use ibis_sources::zotero_local::closed::same_local_file;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 pub(super) enum CopyError {
@@ -50,22 +49,30 @@ impl CopyPaths {
 pub(super) struct CheckedOutput(PathBuf);
 
 impl CheckedOutput {
-    pub(super) fn create(self, bytes: &[u8], cancel: &Cancellation) -> Result<(), CopyError> {
+    pub(super) fn create(
+        self,
+        settings: &Path,
+        action: &str,
+        bytes: &[u8],
+        cancel: &Cancellation,
+    ) -> Result<(), CopyError> {
         cancel.check().map_err(CopyError::Engine)?;
-        AtomicFile::export(&self.0, bytes)
-            .and_then(|file| {
-                #[cfg(test)]
-                BEFORE_COMMIT.with(|hook| {
-                    if let Some(hook) = hook.take() {
-                        hook(&self.0);
-                    }
-                });
-                file.create()
-            })
-            .map_err(|error| match error.kind() {
-                ErrorKind::AlreadyExists => CopyError::OutputExists,
-                _ => CopyError::OutputUnwritable,
-            })
+        let failed = |error: EngineError| match error.reason {
+            Some(ErrorReason::DestinationExists) => CopyError::OutputExists,
+            _ if cancel.is_cancelled() => CopyError::Engine(error),
+            _ => CopyError::OutputUnwritable,
+        };
+        let path = crate::service::destination_path(&self.0).map_err(failed)?;
+        let staged = AtomicFile::export(&path, bytes)
+            .and_then(AtomicFile::stored)
+            .map_err(|_| CopyError::OutputUnwritable)?;
+        #[cfg(test)]
+        BEFORE_COMMIT.with(|hook| {
+            if let Some(hook) = hook.take() {
+                hook(&path);
+            }
+        });
+        crate::service::place_copy(settings, action, staged, &path, None, || !cancel.is_cancelled()).map_err(failed)
     }
 }
 
@@ -83,7 +90,12 @@ fn a_document_copy_never_replaces_a_private_file() {
     let path = folder.path().join("private");
     AtomicFile::new(&path, b"private").unwrap().create().unwrap();
     assert!(matches!(
-        CheckedOutput(path.clone()).create(b"copy", &Cancellation::default()),
+        CheckedOutput(path.clone()).create(
+            &folder.path().join("settings.json"),
+            "format-document",
+            b"copy",
+            &Cancellation::default()
+        ),
         Err(CopyError::OutputExists)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), b"private");

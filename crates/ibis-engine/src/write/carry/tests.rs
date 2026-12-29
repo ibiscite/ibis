@@ -1,4 +1,5 @@
 use super::*;
+use crate::write::change;
 
 const FEN: &str = "@article{fen2023,title={Cloud ladders of the invented coast},author={Fen, Mira},year={2023}}\n";
 const VALE: &str = "@article{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n";

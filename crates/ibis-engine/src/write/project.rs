@@ -258,7 +258,7 @@ pub(crate) fn make(
             .iter()
             .map(|edit| logbook::Move { edit, back: false })
             .collect();
-        step.mark = step.document.carrier().mark(&moves)?;
+        step.mark = step.document.carrier()?.mark(&moves)?;
     }
     store.logbook().make(store, change, check)
 }
