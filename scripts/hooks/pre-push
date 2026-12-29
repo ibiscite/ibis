@@ -9,13 +9,29 @@ while read -r _ commit _; do [[ $commit =~ ^0+$ ]] || pushed+=("$commit"); done
 [[ ${#pushed[@]} -gt 0 ]] || exit 0
 # Only in the project's own repository: what someone signs in their fork is theirs to choose.
 if [[ ${2:-} == *[:/]ibiscite/* ]]; then
-  private=$(git log --format='%h %ae %ce' "${pushed[@]}" --not --remotes | awk '
-    function ours(address) { return address ~ /@(ibiscite\.org|users\.noreply\.github\.com)$/ || address ~ /^noreply@(anthropic|github)\.com$/ }
-    !ours($2) || !ours($3) { print $1 }')
-  if [[ $private ]]; then
-    echo "Not pushed: these commits carry an email address that isn't the project's:" $private >&2
-    echo 'Set it with "git config user.email NAME@ibiscite.org", then write them again:' >&2
-    echo '  git rebase -r origin/main --exec "git commit --amend --no-edit --reset-author"' >&2
+  # Check Git's parsed trailers, including credits on a patch adapted from another repository.
+  # GitHub associates a numeric noreply address by ID even if the login looks right.
+  invalid=$(git log --format='@ %h %ae %ce%n%(trailers:only,unfold)' "${pushed[@]}" --not --remotes | awk '
+    function allowed(address) {
+      address = tolower(address)
+      if (address ~ /^([0-9]+[+]diyanko|24795436[+].+)@users[.]noreply[.]github[.]com$/)
+        return address == "24795436+diyanko@users.noreply.github.com"
+      return address ~ /^[^@ ]+@(ibiscite[.]org|users[.]noreply[.]github[.]com)$/ ||
+             address ~ /^noreply@(anthropic|github)[.]com$/
+    }
+    $1 == "@" { commit = $2; if (NF != 4 || !allowed($3) || !allowed($4)) print commit; next }
+    tolower($1) ~ /^(co-authored|based-on-patch|reported|suggested|helped|reviewed|tested|acked|signed-off|assisted)-by:$/ {
+      for (i = 2; i <= NF; i++) {
+        if ($i !~ /@/) continue
+        address = $i
+        sub(/^.*</, "", address)
+        sub(/>$/, "", address)
+        if (address != "noreply@openai.com" && !allowed(address)) { print commit; break }
+      }
+    }')
+  if [[ $invalid ]]; then
+    echo "Not pushed: check the author, committer and credit addresses in:" $invalid >&2
+    echo 'Use a project or GitHub noreply address. Check the account ID and preserve each author. See CONTRIBUTING.md.' >&2
     exit 1
   fi
 fi
