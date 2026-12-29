@@ -832,8 +832,8 @@ pub(crate) fn replace(
     // A disk that failed can have kept an earlier try there.
     if aside.exists() {
         match settle_aside(&aside, path, seen, ours) {
-            Ok(None) => {}
-            Ok(Some(_)) => return Err(WriteProblem::OtherSave.into()),
+            Ok(Replaced::Yes | Replaced::No) => {}
+            Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
             Err(_) => return Err(WriteProblem::NotWritten.into()),
         }
     }
@@ -888,7 +888,7 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
             |file| holds(file, before),
             |file| holds(file, after),
         );
-        if let Some(kept) = kept.map_err(failed)? {
+        if let Replaced::Kept(kept) = kept.map_err(failed)? {
             let args = [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), super::place(path)));
             store.report(&[("recovered-other-save".into(), args.into())])?;
         }
@@ -1018,14 +1018,10 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
     let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let path = match &record.change.steps.first()?.document {
-            Document::Bib { path } => path,
-            #[cfg(test)]
-            Document::Invented { .. } => return None,
-        };
+        let path = record.change.steps.first()?.document.path();
         let offer = Offer {
             change,
-            file: path.clone(),
+            file: path.to_owned(),
             step: Step::Add,
             stuck: false,
         };

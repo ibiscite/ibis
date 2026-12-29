@@ -125,6 +125,9 @@ impl Page {
     }
 }
 impl Carrier for Memory<'_> {
+    fn settle(&self, _: &Locked) -> Result<(), WriteError> {
+        Ok(())
+    }
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
         Ok(page(self.0, |p| Seen {
             now: step.edits.iter().map(|e| p.now(e)).collect(),
@@ -142,13 +145,14 @@ impl Carrier for Memory<'_> {
     }
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
         check()?;
+        let moves = order.moves(&Document::Invented { path: self.0.into() })?;
         page(self.0, |p| {
-            for m in &order.moves {
+            for m in moves {
                 if p.now(m.edit) != if m.back { Now::After } else { Now::Before } {
                     return Err(WriteProblem::Changed.into());
                 }
             }
-            for m in &order.moves {
+            for m in moves {
                 let text = m.edit.after.as_ref().unwrap().text.as_ref().unwrap();
                 if m.back {
                     p.words = p.words.replace(text, "");
@@ -162,9 +166,39 @@ impl Carrier for Memory<'_> {
     }
 }
 
+/// The disk the record is on. It forgets what it was not told to keep.
+pub(super) mod disk {
+    use super::*;
+    thread_local! {
+        static KEPT: RefCell<HashMap<PathBuf, Option<Vec<u8>>>> = RefCell::default();
+    }
+    pub fn touched(path: &Path) {
+        KEPT.with_borrow_mut(|kept| {
+            kept.entry(path.into()).or_insert_with(|| fs::read(path).ok());
+        });
+    }
+    pub fn kept(path: &Path) {
+        KEPT.with_borrow_mut(|kept| kept.insert(path.into(), fs::read(path).ok()));
+    }
+    pub fn new() {
+        KEPT.take();
+    }
+    pub fn cut_power() {
+        for (path, bytes) in KEPT.take() {
+            match bytes {
+                Some(bytes) => fs::write(path, bytes).unwrap(),
+                None => drop(fs::remove_file(path)),
+            }
+        }
+    }
+}
+
 struct Watch<'a>(&'a Path, Box<dyn Carrier + 'a>);
 pub(super) fn carrier(path: &Path) -> Box<dyn Carrier + '_> {
-    Box::new(Watch(path, Box::new(Memory(path))))
+    watched(path, Box::new(Memory(path)))
+}
+pub(super) fn watched<'a>(path: &'a Path, carrier: Box<dyn Carrier + 'a>) -> Box<dyn Carrier + 'a> {
+    Box::new(Watch(path, carrier))
 }
 impl Watch<'_> {
     fn at(&self, event: &str) {
@@ -176,6 +210,9 @@ impl Watch<'_> {
     }
 }
 impl Carrier for Watch<'_> {
+    fn settle(&self, files: &Locked) -> Result<(), WriteError> {
+        self.1.settle(files)
+    }
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
         self.at("look");
         let seen = self.1.look(step);
@@ -210,6 +247,7 @@ struct Trial {
 fn trial<R: Rig>() -> Trial {
     let dir = crate::test_support::scratch().unwrap();
     let root = dir.path().canonicalize().unwrap();
+    disk::new();
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
     Trial {
@@ -250,7 +288,7 @@ impl Trial {
             let (id, path, open) = self.book.places().pop().unwrap();
             let record = self.book.record(&id).unwrap();
             assert_eq!(record.change, self.change(), "plan at check {path:?}");
-            let at = record.states.iter().position(|s| s.0 == Started).unwrap();
+            let at = record.states.iter().position(|s| s[0] == Started).unwrap();
             assert!(open, "closed before write {path:?}");
             assert!(
                 last.replace(Some(at)).is_none_or(|i| i < at),
@@ -268,7 +306,7 @@ impl Trial {
         self.files.logbook().undo(&lock, id, &Default::default())
     }
     fn states(&self, id: &Fingerprint) -> Vec<State> {
-        self.book.record(id).unwrap().states.into_iter().map(|s| s.0).collect()
+        self.book.record(id).unwrap().states.iter().map(|s| whole(s)).collect()
     }
     fn twice(&self) {
         drop(self.files.lock().unwrap());
@@ -282,26 +320,29 @@ impl Trial {
     }
 }
 
-// A real Bib has no hook inside make or Undo. Stop at the same calls by hand.
-fn through_bib(t: &Trial, undo: Option<&Fingerprint>) {
-    let _lock = t.files.lock().unwrap();
-    let s = &t.sites[0];
-    let c = Watch(&s.path, s.step.document.carrier());
-    c.look(&s.step).unwrap();
-    let permit = if let Some(id) = undo {
-        c.used(&["a0", "b0"]).unwrap();
-        let open = t.book.dir.join(format!("{OPEN}{}", id.as_str()));
-        fs::rename(t.book.place(id), open).unwrap();
-        t.book.add(id, &Line::Undoing(true), true).unwrap();
-        permit(id, 0, true)
-    } else {
-        t.book.start(&t.book.begin(t.change()).unwrap(), 0).unwrap()
-    };
-    let mut order = s.step.order(&permit);
-    order.moves.iter_mut().for_each(|m| m.back = permit.back);
-    c.carry_out(&order, &|| permit.check()).unwrap();
+/// One word for a step, the most doubtful of its edits.
+fn whole(states: &[State]) -> State {
+    let is = |of: fn(&State) -> bool| states.iter().copied().find(|state| of(state));
+    let doubt = is(|s| *s == Unknown).or(is(|s| matches!(s, Left(_))));
+    doubt.unwrap_or_else(|| {
+        assert!(states.iter().all(|s| *s == states[0]), "{states:?}");
+        states[0]
+    })
 }
-fn stops<R: Rig>(back: bool) {
+fn allow(s: &Site, back: bool) -> Permit {
+    Permit {
+        change: s.step.mark.clone(),
+        step: 0,
+        document: s.step.document.clone(),
+        back,
+        until: u64::MAX,
+    }
+}
+fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
+    let runs = if permit.back { TakingBack } else { Started };
+    s.step.order(permit, &[runs; 2])
+}
+fn stops<R: Rig>(back: bool, power: bool) {
     let events = [
         "look", "looked", "used", "asked", "carry", "check", "checked", "carried",
     ];
@@ -313,17 +354,18 @@ fn stops<R: Rig>(back: bool) {
             let t = trial::<R>();
             let undo = back.then(|| t.make());
             let place = &t.sites[at].path;
-            let why = format!("Undo={back} {place:?} {event}");
+            let why = format!("Undo={back} power={power} {place:?} {event}");
             t.hook(at, event, stop);
             stopped(|| {
-                if matches!(t.sites[0].step.document, Document::Bib { .. }) {
-                    through_bib(&t, undo.as_ref());
-                } else if let Some(id) = undo {
+                if let Some(id) = undo {
                     t.undo(&id).unwrap();
                 } else {
                     t.make();
                 }
             });
+            if power {
+                disk::cut_power();
+            }
             let writing = !matches!(event, "look" | "looked" | "used" | "asked");
             let mut states = vec![];
             let mut expected = vec![];
@@ -357,8 +399,9 @@ fn stops<R: Rig>(back: bool) {
     }
 }
 fn check<R: Rig>() {
-    stops::<R>(false);
-    stops::<R>(true);
+    for (back, power) in [(false, false), (false, true), (true, false), (true, true)] {
+        stops::<R>(back, power);
+    }
     let (t, id) = made::<R>();
     let s = &t.sites[0];
     s.edit();
@@ -378,10 +421,8 @@ fn check<R: Rig>() {
 
     // The document compares for itself: a spot can change after every look.
     for back in [false, true] {
-        let permit = permit(&s.step.mark, 0, back);
-        let mut order = s.step.order(&permit);
-        order.moves.iter_mut().for_each(|m| m.back = back);
-        let done = s.step.document.carrier().carry_out(&order, &|| Ok(()));
+        let permit = allow(s, back);
+        let done = s.step.document.carrier().carry_out(&all_of(s, &permit), &|| Ok(()));
         assert!(done.is_err(), "wrote over a changed spot, back={back} {:?}", s.path);
         assert_eq!(all(), before, "changed before writing, back={back} {:?}", s.path);
     }
@@ -396,24 +437,19 @@ fn documents() {
 }
 
 // Undo replaces the record at the end. Keep the lines before that happens.
-fn cuts(torn: bool) {
+#[test]
+fn every_record_prefix() {
     let (t, id) = made::<Bib>();
     let s = &t.sites[0];
-    through_bib(&t, Some(&id));
+    t.hook(0, "carried", stop);
+    stopped(|| t.undo(&id));
     let open = t.book.place(&id);
     assert_eq!(s.all(), s.old, "before cutting Undo {open:?}");
     let turning = fs::read(&open).unwrap().len();
-    t.book.add(&id, &said(0, TakenBack), false).unwrap();
+    t.book.add(&id, &said(0, vec![TakenBack; 2]), false).unwrap();
     let bytes = fs::read(&open).unwrap();
     let head = bytes.iter().position(|b| *b == b'\n').unwrap();
-    let partial = turning + 2..bytes.len() - 1;
-    for n in (0..=bytes.len()).filter(|n| {
-        if torn {
-            partial.contains(n)
-        } else {
-            *n + 1 >= head || n % 32 == 0
-        }
-    }) {
+    for n in (0..=bytes.len()).filter(|n| *n + 1 >= head || n % 32 == 0) {
         let back = n > turning;
         let words = if back { s.old.clone() } else { s.added() };
         s.put(&words);
@@ -429,23 +465,11 @@ fn cuts(torn: bool) {
         drop(t.files.lock().unwrap());
         assert_eq!(s.all(), words, "no replay {why}");
         if n >= head {
-            if torn || !partial.contains(&n) {
-                assert_eq!(t.states(&id), [if back { TakenBack } else { Done }], "claims {why}");
-            }
+            assert_eq!(t.states(&id), [if back { TakenBack } else { Done }], "claims {why}");
             fs::remove_file(t.book.place(&id)).unwrap();
         }
     }
 }
-#[test]
-fn every_record_prefix() {
-    cuts(false);
-}
-#[test]
-#[ignore = "breaks: a torn step in Undo turns TakenBack into NotDone"]
-fn a_torn_line_remembers_which_way_the_edit_went() {
-    cuts(true);
-}
-
 #[test]
 fn a_late_change_spares_independent_steps() {
     let t = trial::<Invented<3>>();
@@ -487,7 +511,7 @@ fn one_writer_and_no_late_answer() {
     p.until = 0;
     let s = &t.sites[0];
     let c = s.step.document.carrier();
-    assert!(c.carry_out(&s.step.order(&p), &|| p.check()).is_err(), "late write");
+    assert!(c.carry_out(&all_of(s, &p), &|| p.check()).is_err(), "late write");
     t.book.ended(&p, Done).unwrap();
     assert_eq!(t.states(&id), [Started], "late Done");
     t.twice();
@@ -496,15 +520,19 @@ fn one_writer_and_no_late_answer() {
     assert_eq!(s.all(), s.old);
 }
 #[test]
-#[ignore = "breaks: ended accepts a permit for a planned step that never started"]
 fn a_foreign_permit_has_no_say() {
     let t = trial::<Bib>();
     let id = t.book.begin(t.change()).unwrap();
-    let _ = t.book.ended(&permit(&id, 0, true), Done);
+    let _ = t.book.ended(
+        &Permit {
+            change: id.clone(),
+            ..allow(&t.sites[0], true)
+        },
+        Done,
+    );
     assert_eq!(t.states(&id), [Planned], "Undo permit during make");
 }
 #[test]
-#[ignore = "breaks: make calls their equal entries Done and Undo removes them"]
 fn equal_words_at_the_last_check_are_not_ours() {
     let t = trial::<Bib>();
     let s = &t.sites[0];
@@ -521,18 +549,16 @@ fn equal_words_at_the_last_check_are_not_ours() {
     assert_eq!((s.all(), offered.len()), (theirs, 0), "same entries at check");
 }
 #[test]
-#[ignore = "breaks: Undo calls an untouched step TakenBack and drops its words"]
 fn an_unreadable_user_leaves_the_whole_step() {
     let (t, id) = made::<Invented<3>>();
     let s = &t.sites[1];
     s.put(&(s.all() + "unreadable\n"));
     assert_eq!(t.undo(&id).unwrap(), ["a0", "a1", "b1"]);
     let r = t.book.record(&id).unwrap();
-    assert_ne!(r.states[1].0, TakenBack, "a1 and b1 still in use");
+    assert_eq!(r.states[1], [Left(Why::Used); 2], "a1 and b1 still in use");
     assert!(r.change.steps[1].edits.iter().all(Edit::has_way_back), "{r:?}");
 }
 #[test]
-#[ignore = "breaks: settle calls someone else's words TakenBack"]
 fn a_change_during_undo_is_not_a_reversal() {
     let (t, id) = made::<Invented>();
     t.hook(0, "carry", stop);
@@ -543,7 +569,6 @@ fn a_change_during_undo_is_not_a_reversal() {
     assert_ne!(t.states(&id), [TakenBack], "changed a0 at stop");
 }
 #[test]
-#[ignore = "breaks: one used spot makes settle call the whole step Done"]
 fn a_kept_spot_does_not_hide_a_reversal() {
     let (t, id) = made::<Invented>();
     let s = &t.sites[0];
@@ -554,7 +579,6 @@ fn a_kept_spot_does_not_hide_a_reversal() {
     assert_ne!(t.states(&id), [Done], "b0 gone, found {:?}", s.all());
 }
 #[test]
-#[ignore = "breaks: failed Undo with a changed spot reads TakenBack"]
 fn failed_undo_cannot_claim_success() {
     let (t, id) = made::<Invented>();
     t.hook(0, "check", |path| page(path, |p| p.words = "old Hill\na0 Sea\n".into()));
@@ -562,7 +586,6 @@ fn failed_undo_cannot_claim_success() {
     assert_ne!(t.states(&id), [TakenBack], "changed a0 at check");
 }
 #[test]
-#[ignore = "breaks: undoable silently skips a damaged closed record"]
 fn closed_damage_is_named() {
     let (t, id) = made::<Bib>();
     fs::write(t.book.place(&id), b"{").unwrap();
@@ -570,7 +593,6 @@ fn closed_damage_is_named() {
     assert!(t.news().contains(id.as_str()), "missing warning for {id:?}");
 }
 #[test]
-#[ignore = "breaks: the record forgets which spot stayed and why"]
 fn the_record_names_what_undo_left() {
     let (t, id) = made::<Bib>();
     t.sites[0].edit();
@@ -580,7 +602,6 @@ fn the_record_names_what_undo_left() {
     assert!(r.contains("changed") && r.contains("left"), "a0 left changed, got {r}");
 }
 #[test]
-#[ignore = "settings do not yet remember that a logbook was begun"]
 fn a_missing_logbook_is_unknown() {
     let (t, _) = made::<Bib>();
     fs::remove_dir_all(&t.book.dir).unwrap();
@@ -588,7 +609,6 @@ fn a_missing_logbook_is_unknown() {
 }
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
-#[ignore = "breaks: the other save stays under a temporary name and settle says Done"]
 fn a_stop_between_trades_keeps_the_other_save() {
     let t = trial::<Bib>();
     let s = &t.sites[0];
@@ -597,7 +617,9 @@ fn a_stop_between_trades_keeps_the_other_save() {
     let file = AtomicFile::new(&s.path, s.added().as_bytes()).unwrap();
     let staged = file.stored().unwrap();
     let theirs = "% Note\n".to_owned() + &s.old;
-    let same = |path: &Path| {
+    let before = Fingerprint::of_bytes(s.old.as_bytes());
+    let aside = crate::write::change::aside(&s.path, &before, &s.step.mark).unwrap();
+    let seen = |path: &Path| {
         if path != s.path {
             assert_eq!(fs::read_to_string(path).unwrap(), theirs);
             stop(path);
@@ -605,7 +627,7 @@ fn a_stop_between_trades_keeps_the_other_save() {
         s.put(&theirs);
         true
     };
-    stopped(|| staged.replace_only(same));
+    stopped(|| staged.replace_only(&aside, seen, |_| false));
     t.twice();
     assert_eq!((s.all(), t.states(&id)), (theirs, vec![NotDone]), "between trades");
 }

@@ -249,14 +249,15 @@ impl Proposals {
 
     /// Tell the person at the next start: a review or a new write may settle a
     /// change before a desktop listens.
-    pub(super) fn report(&self, lines: &[Line]) -> Result<(), WriteError> {
+    pub(crate) fn report(&self, lines: &[Line]) -> Result<(), WriteError> {
         self.put_note(RECOVERED, &Self::new_id(), &lines)
     }
 
     pub(crate) fn interrupted(&self, language: Language) -> Option<String> {
-        if !self.dir.is_dir() && !self.logbook().is_open() {
+        if !self.dir.is_dir() && !self.logbook().is_open() && !self.logbook().is_lost() {
             return None;
         }
+        self.logbook().tell_losses(&self.lock().ok()?);
         let _lock = self.lock().ok()?;
         let known = super::change::known(self);
         for mut proposal in self.list().unwrap_or_default() {

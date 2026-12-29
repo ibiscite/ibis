@@ -156,7 +156,7 @@ impl Carrier for Bib<'_> {
 
     fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError> {
         let before = write::bib::read(self.0)?;
-        let after = moved(&before, &order.moves)?;
+        let after = moved(&before, order.moves(&Document::Bib { path: self.0.into() })?)?;
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }

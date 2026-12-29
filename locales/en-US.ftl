@@ -460,6 +460,7 @@ recovered-undo-changed = The library changed after Undo started. Check the entry
 recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
 recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
 recovered-unknown = Ibis stopped while it added { $keys } to { $file }, and the file changed after that. Look there. Ibis won’t add or remove anything.
+recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
 recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
 failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
