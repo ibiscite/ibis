@@ -322,9 +322,8 @@ struct AttachedPath {
 }
 
 /// Each file of a pack with its size.
-fn sizes(files: &[(String, Content)]) -> Vec<PackFile> {
+fn sizes<'a>(files: impl Iterator<Item = &'a (String, Content)>) -> Vec<PackFile> {
     files
-        .iter()
         .map(|(path, content)| PackFile {
             path: path.clone(),
             bytes: match content {
@@ -754,7 +753,7 @@ impl Engine {
                 .map(|(_, (index, _))| *index)
                 .collect()
         };
-        let packed = sizes(&files);
+        let packed = sizes(files.iter());
         let total_bytes = packed.iter().map(|file| file.bytes).sum();
         if total_bytes > MAX_PACK_BYTES || packed.len() > MAX_PACK_FILES {
             return Err(error(ErrorCode::ResourceLimit));
@@ -1066,6 +1065,38 @@ fn date_access(map: &mut serde_json::Map<String, serde_json::Value>, kept: &crat
     false
 }
 
+/// A link as a reading list opens it: a reference may leave the scheme out.
+fn full_address(link: &str) -> Cow<'_, str> {
+    if link.contains(':') {
+        Cow::Borrowed(link)
+    } else {
+        Cow::Owned(format!("https://{link}"))
+    }
+}
+
+/// Every way `word` can be read as a link, in any spelling a reader or a
+/// program would open: `HTTPS://`, inside brackets, or without a scheme.
+fn links_in(word: &str) -> impl Iterator<Item = url::Url> {
+    let word = word
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .trim_end_matches(['.', ',', ';', ')', ']', '}', '>', '"', '\'', '”', '’', '»']);
+    let named = word.find("://").and_then(|at| {
+        let scheme = word[..at]
+            .rfind(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(0, |before| {
+                before + word[before..].chars().next().map_or(1, char::len_utf8)
+            });
+        url::Url::parse(&word[scheme..]).ok()
+    });
+    // Without a scheme, the text before the first slash names the host.
+    let host = word.split(['/', '?', '#']).next().unwrap_or_default();
+    let address = host.contains('@') && (!host.contains(':') || host.starts_with("mailto:"));
+    let bare = (host.contains('.') && !address)
+        .then(|| url::Url::parse(&format!("https://{word}")).ok())
+        .flatten();
+    named.into_iter().chain(bare)
+}
+
 /// The links in one record that carry a query, a fragment with a value or a
 /// name, any of which can open a page that isn't public.
 fn open_links(fields: &serde_json::Map<String, Value>) -> Vec<String> {
@@ -1082,7 +1113,7 @@ fn open_links(fields: &serde_json::Map<String, Value>) -> Vec<String> {
     let mut links: Vec<String> = found
         .iter()
         .flat_map(|text| text.split_whitespace())
-        .filter_map(|word| url::Url::parse(&word[word.find("http")?..]).ok())
+        .flat_map(links_in)
         .filter(|url| {
             url.has_host()
                 && (url.query().is_some_and(|query| !query.is_empty())
@@ -1273,13 +1304,7 @@ fn reading_list(
             text.push_str(&run.text);
         }
         let link = fields.get(*item).and_then(link);
-        let address = link.map(|link| {
-            if link.contains(':') {
-                Cow::Borrowed(link)
-            } else {
-                Cow::Owned(format!("https://{link}"))
-            }
-        });
+        let address = link.map(full_address);
         let text = text.trim();
         // A style may write the same DOI its own way, bare or with other escapes.
         let doi = fields.get(*item).and_then(CitableFields::doi);
@@ -1902,6 +1927,50 @@ mod tests {
             ("", false),
         ] {
             assert_eq!(doi_ending(text, "10.5555/x(1)<2>Z").is_some(), ends, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_spelling_of_a_link_that_can_open_a_private_page_is_named() {
+        for (text, named) in [
+            (
+                "https://example.org/paper?key=abc",
+                Some("https://example.org/paper?key=abc"),
+            ),
+            (
+                "HTTPS://example.org/paper?key=abc",
+                Some("https://example.org/paper?key=abc"),
+            ),
+            ("example.org/paper?key=abc", Some("https://example.org/paper?key=abc")),
+            ("www.example.org#token=abc", Some("https://www.example.org/#token=abc")),
+            ("//example.org/paper?key=abc", Some("https://example.org/paper?key=abc")),
+            (
+                "See (HtTp://example.org/a?key=abc).",
+                Some("http://example.org/a?key=abc"),
+            ),
+            (
+                "Read at:https://example.org/a?key=abc, today",
+                Some("https://example.org/a?key=abc"),
+            ),
+            (
+                "example.org/a?to=https://b.org/",
+                Some("https://example.org/a?to=https://b.org/"),
+            ),
+            ("ftp://fen:abc@example.org/a", Some("ftp://fen:abc@example.org/a")),
+            ("fen:abc@example.org/a", Some("https://fen:abc@example.org/a")),
+            ("https://example.org/paper", None),
+            ("example.org/paper", None),
+            ("doi:10.5555/x", None),
+            ("fen@example.org", None),
+            ("mailto:fen@example.org", None),
+            ("Who cites whom? Lanterns, e.g. at sea.", None),
+        ] {
+            let fields = serde_json::json!({"note": [text]});
+            assert_eq!(
+                open_links(fields.as_object().unwrap()),
+                named.into_iter().collect::<Vec<_>>(),
+                "{text}"
+            );
         }
     }
 

@@ -3496,6 +3496,27 @@ fn an_upload_from_a_command_needs_the_review_a_person_answered() {
     let gist = review("gist", Some("invented-token")).preview;
     assert!(!gist.message.contains("PRIVATE NOTES") && gist.files.iter().all(|file| !file.path.ends_with(".pdf")));
 
+    // Whatever way a link is written, the list that goes out opens it, so the look names it.
+    let entry = std::fs::read_to_string(&library).unwrap();
+    for link in ["HTTPS://files.example.org/a?key=vale", "files.example.org/a?key=vale"] {
+        std::fs::write(
+            &library,
+            entry.replace("https://files.example.org/draft.pdf?token=invented", link),
+        )
+        .unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+        for to in ["zenodo", "gist"] {
+            let shown = review(to, Some("invented-token")).preview;
+            assert!(
+                shown.message.contains("https://files.example.org/a?key=vale"),
+                "{}",
+                shown.message
+            );
+        }
+    }
+    std::fs::write(&library, entry).unwrap();
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+
     // Another account or another file is another question.
     let other = review("zenodo", Some("invented-token"));
     assert!(other.send_with(&engine, &cancel, with("other-token")).is_err());
@@ -3529,6 +3550,19 @@ fn an_upload_from_a_command_needs_the_review_a_person_answered() {
         .send_with(&engine, &cancel, with("lost-gist"))
         .unwrap();
     assert_eq!(unknown.state, crate::service::UploadState::Unknown);
+    // The files and sizes shown for a Gist are those it receives, no attachment among them.
+    let gist = review("gist", Some("invented-gist-token"));
+    let shown: std::collections::BTreeMap<_, _> =
+        gist.preview.files.iter().map(|f| (f.path.clone(), f.bytes)).collect();
+    gist.send_with(&engine, &cancel, with("invented-gist-token")).unwrap();
+    let body: Value = serde_json::from_slice(&server.requests.lock().unwrap().last().unwrap().body).unwrap();
+    let received: std::collections::BTreeMap<_, _> = body["files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, file)| (name.clone(), file["content"].as_str().unwrap().len() as u64))
+        .collect();
+    assert_eq!(shown, received);
 }
 
 /// Whatever happens to an upload, nothing Ibis says holds the token, and a
