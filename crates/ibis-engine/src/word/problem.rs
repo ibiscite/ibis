@@ -58,6 +58,9 @@ impl Problem {
             Self::Refused(reason) => match reason.as_str() {
                 "zotero-confirmation" => WordRefusal::Zotero,
                 "unreadable-prefs" | "unreadable-field" | "same-id" => WordRefusal::Unreadable,
+                "citation-changed" => WordRefusal::Changed,
+                "kept-edited" => WordRefusal::Edited,
+                "kept-held" => WordRefusal::Held,
                 "reference" => WordRefusal::Reference,
                 "another-work" => WordRefusal::AnotherWork,
                 "citation" => WordRefusal::Citation,

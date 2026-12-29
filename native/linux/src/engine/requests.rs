@@ -16,9 +16,6 @@ impl Stream {
     pub fn request_library_open(&mut self, params: &<Open as ShellRow>::Params) -> io::Result<<Open as ShellRow>::Result> {
         self.call::<Open>(params)
     }
-    pub fn request_library_watch(&mut self, params: &<LibraryWatch as ShellRow>::Params) -> io::Result<<LibraryWatch as ShellRow>::Result> {
-        self.call::<LibraryWatch>(params)
-    }
     pub fn request_picker_practice_open(&mut self, params: &<PracticeOpen as ShellRow>::Params) -> io::Result<<PracticeOpen as ShellRow>::Result> {
         self.call::<PracticeOpen>(params)
     }
@@ -78,9 +75,6 @@ impl Stream {
     }
     pub fn request_settings_read(&mut self, params: &<SettingsRead as ShellRow>::Params) -> io::Result<<SettingsRead as ShellRow>::Result> {
         self.call::<SettingsRead>(params)
-    }
-    pub fn request_settings_watch(&mut self, params: &<SettingsWatch as ShellRow>::Params) -> io::Result<<SettingsWatch as ShellRow>::Result> {
-        self.call::<SettingsWatch>(params)
     }
     pub fn request_settings_change(&mut self, params: &<SettingsChange as ShellRow>::Params) -> io::Result<<SettingsChange as ShellRow>::Result> {
         self.call::<SettingsChange>(params)

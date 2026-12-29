@@ -17,6 +17,8 @@ Each press of Return, Paste or Copy, including a copy from a row menu, has a fix
 - Finished filters such as `author:`, `year:`, `type:`, `in:` and `#` show under Search as chips in words: `y:>2018` reads "since 2019". Pressing one takes it away. `in:`, `#` and `lib:` offer completions from the library. Tab reaches a choice and Return inserts it; on Windows and GNOME the arrow keys move between them. Until then Return still cites. The syntax is in [the command line guide](../cli.md#commands).
 - **Search from Screen** reads a drawn box on this device and puts the title or DOI in the search. It picks the likeliest title: lines that continue one another count as one, and the most title-like run wins over labels such as "Notes:". Colons on screen are dropped, so they never read as search syntax. On the Mac, Ibis hides its windows while you draw; without Screen Recording access, take a screenshot to the clipboard and choose **Use Copied Screenshot**. On Linux, the screenshot portal takes the whole screen, the person drags over the text, and Ibis deletes the portal's file. Escape cancels.
 - **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It replaces an older search, never the citation ([delivery](delivery.md#copying-and-pasting)).
+- **Opened on a citation** of the document, the picker shows it on the shelf. A match takes the place of its only paper, in the citation line too, and Return writes that. A line above the new citation shows the one it replaces: "(Vale, 2021) becomes". The new paper keeps the writer's words on both sides and the form, not the page. A paper the search names, or gives a page, stays beside the others. Adding keeps both. A citation of several papers gets the match beside them. When Ibis can't read the citation, it says so and cites as usual. Return writes only the citation the picker was opened on: when it changed, or several are alike and the document's citations changed, nothing is written. Another paper never goes under wording that a person changed by hand or that holds a tracked change; Ibis says so instead.
+- **In LaTeX, Markdown and Typst** the same works for a citation in the line of the cursor, where the app lets Ibis read and select text. Ibis takes it up only if it would write the same characters again, or the same LaTeX page (`[3]` becomes `[p.~3]`), and every key is one reference of the library. The new citation keeps the command. Just before the paste the app selects the old text and looks at it once more. If it changed, nothing is written. Ibis keeps nothing else of the line.
 - With Search empty, **Check Document** names a supported document when the app can identify it. Otherwise it opens a file chooser. Cancelling returns to the picker. Practice and requests from an editor leave this control out.
 
 ## Results
@@ -111,8 +113,9 @@ type with, such as Ctrl+Alt on Windows and Linux.
 | Copy the citation, when no text is selected | ⌘C | Ctrl+C |
 | Copy the bibliography entry | ⇧⌘C | Ctrl+Shift+C |
 | Deliver a visible row | ⌘1 to ⌘9 | Alt+1 to Alt+9 |
-| Citation details | ⌘I | In Commands |
-| Peek | ⌘Y | Alt+P or Ctrl+I (F9 on Linux) |
+| Peek | ⌘Y | Alt+P (F9 on Linux) |
+| Add a reference to the library | ⌘N | Ctrl+N |
+| Ibis window | ⇧⌘L | Ctrl+Shift+L |
 | Format | ⇧⌘F | Ctrl+Shift+F |
 | Commands | ⌘K | Ctrl+K |
 | Reopen the last citation | ⌘E | Ctrl+E |

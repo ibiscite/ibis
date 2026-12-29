@@ -6,7 +6,7 @@ import SwiftUI
 
 @MainActor
 final class PreviewReader: ObservableObject {
-    enum Sidebar: String, CaseIterable { case contents, pages, matches }
+    enum Sidebar: String, CaseIterable { case contents, pages, highlights, matches }
 
     @Published private(set) var document: PreviewDocumentInfo?
     @Published private(set) var error: String?
@@ -83,7 +83,7 @@ final class PreviewReader: ObservableObject {
     private var asksForPassage = false
     /// Goes up when Cite needs something typed there.
     @Published private(set) var pagesWanted = 0
-    @Published private var savedMarks: [PreviewWireHighlight] = []
+    @Published private(set) var savedMarks: [PreviewWireHighlight] = []
     @Published private(set) var status: String?
     @Published private(set) var back: [PreviewPlace] = []
     @Published private(set) var forward: [PreviewPlace] = []
@@ -166,6 +166,14 @@ final class PreviewReader: ObservableObject {
     }
     var canSubmit: Bool { canCite && (revision != nil || document?.reference == nil) }
     var canRetry: Bool { request != nil && openFailure?.retry == true }
+    /// The sidebar names only the lists that hold something.
+    func offers(_ section: Sidebar) -> Bool {
+        switch section {
+        case .contents, .pages: true
+        case .highlights: !savedMarks.isEmpty
+        case .matches: showFind && !query.isEmpty
+        }
+    }
     var marks: [Int: [PreviewCanvasMark]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
             .mapValues { $0.flatMap { $0.rects.map { PreviewCanvasMark(rect: $0.canvas) } } }
@@ -336,6 +344,7 @@ final class PreviewReader: ObservableObject {
             guard let marks = try? await client.highlights(document.doc),
                   !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
             self.savedMarks = marks
+            if marks.isEmpty, self.sidebar == .highlights { self.sidebar = .pages }
         }
     }
 
@@ -1149,7 +1158,18 @@ final class PreviewReader: ObservableObject {
         guard let key = keys.first(where: {
             PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
         }) else { return false }
-        switch key.id {
+        return run(key.id, repeating: event.isARepeat)
+    }
+
+    /// The commands with a key, for the menu bar. Return and its partners work on the page itself.
+    var menuCommands: [PreviewClient.Shortcut] {
+        var seen = Set<String>()
+        return keys.filter { $0.key.key != "Return" && seen.insert($0.id).inserted }
+    }
+
+    @discardableResult
+    func run(_ command: String, repeating: Bool = false) -> Bool {
+        switch command {
         case "find" where isReady:
             showFind = true
             findField?.selectText(nil)
@@ -1167,11 +1187,11 @@ final class PreviewReader: ObservableObject {
         case "zoom-reset": zoom = .fitWidth
         // A field keeps its own Return, and one held press cites once.
         case "cite-page" where window?.firstResponder === pagesView && canCite:
-            if !event.isARepeat { cite() }
+            if !repeating { cite() }
         case "add-page" where window?.firstResponder === pagesView && canCite && pageInfo[current.page]?.adds == true:
-            if !event.isARepeat { act(.add) }
+            if !repeating { act(.add) }
         case "cite-through-page" where canCite:
-            if !event.isARepeat { act(.citeThrough) }
+            if !repeating { act(.citeThrough) }
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
         case "print" where isReady: act(.print)
         case "back": history(next: false)
@@ -1412,7 +1432,7 @@ private struct PreviewRoot: View {
     private var sections: some View {
         Picker("", selection: $reader.sidebar) {
             ForEach(PreviewReader.Sidebar.allCases, id: \.self) { section in
-                if section != .matches || reader.showFind && !reader.query.isEmpty {
+                if reader.offers(section) {
                     Text(reader.word(section.rawValue)).tag(section)
                 }
             }
@@ -1446,6 +1466,10 @@ private struct PreviewRoot: View {
                             ForEach(1...max(1, document.pages), id: \.self) { number in
                                 PreviewThumbnail(reader: reader, document: document.doc, number: number)
                                     .tag(number)
+                            }
+                        case .highlights:
+                            ForEach(Array(reader.savedMarks.enumerated()), id: \.offset) { index, mark in
+                                PreviewHighlightRow(mark: mark).tag(index).selectionDisabled(mark.place == nil)
                             }
                         case .matches:
                             ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
@@ -1486,6 +1510,8 @@ private struct PreviewRoot: View {
                 }
             case .pages:
                 reader.current.page
+            case .highlights:
+                reader.savedMarks.lastIndex { $0.place.map(PreviewPlace.init) == reader.current }
             case .matches:
                 reader.currentMatch
             }
@@ -1497,6 +1523,9 @@ private struct PreviewRoot: View {
                 reader.move(to: PreviewPlace(reader.outline[row].place))
             case .pages:
                 reader.move(to: PreviewPlace(page: row))
+            case .highlights:
+                guard reader.savedMarks.indices.contains(row), let place = reader.savedMarks[row].place else { return }
+                reader.move(to: PreviewPlace(place))
             case .matches:
                 reader.chooseMatch(row)
             }
@@ -1671,6 +1700,29 @@ private struct PreviewCitePages: View {
         }
         .lineLimit(1)
         .onChange(of: reader.pagesWanted, initial: true) { if reader.pagesWanted > 0 { focused = true } }
+    }
+}
+
+/// One highlight in the sidebar: its color, its words, then its page and note.
+private struct PreviewHighlightRow: View {
+    let mark: PreviewWireHighlight
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DesignTokens.gapRelated) {
+            Capsule()
+                .fill(Color(nsColor: PreviewCanvasMark.color(mark.color) ?? .systemYellow))
+                .frame(width: 4)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                Text(mark.title)
+                if let detail = mark.detail {
+                    Text(detail).font(.subheadline).foregroundStyle(supportingInk)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, DesignTokens.gapTight)
+        .accessibilityElement(children: .combine)
     }
 }
 

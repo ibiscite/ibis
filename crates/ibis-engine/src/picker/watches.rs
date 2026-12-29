@@ -1,61 +1,14 @@
-//! Long reads use a generation and a condition variable, outside delivery turns.
+//! Files whose changes a window is told about.
 use ibis_os::sync::MutexExt;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc, Condvar, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// How often settings and waiting additions are looked at when the system can't report their changes.
 /// Linux gives each person 128 watchers for all apps together, so one can be missing at any time.
 const POLL: Duration = Duration::from_secs(2);
-
-#[derive(Default)]
-pub(crate) struct Changes {
-    pub settings: Arc<Generation>,
-    pub libraries: Arc<Generation>,
-}
-
-pub(crate) struct Generation {
-    current: Mutex<u64>,
-    changed: Condvar,
-}
-
-impl Default for Generation {
-    fn default() -> Self {
-        Self {
-            current: Mutex::new(1),
-            changed: Condvar::new(),
-        }
-    }
-}
-
-impl Generation {
-    pub fn advance(&self) {
-        let mut current = self.current.recover_lock();
-        *current = current.wrapping_add(1).max(1);
-        self.changed.notify_all();
-    }
-
-    pub fn wake(&self) {
-        let _current = self.current.recover_lock();
-        self.changed.notify_all();
-    }
-
-    pub fn wait(&self, after: u64, budget: Duration, draining: Option<&AtomicBool>) -> u64 {
-        let current = self.current.recover_lock();
-        let (current, _) = self
-            .changed
-            .wait_timeout_while(current, budget, |current| {
-                *current == after && draining.is_none_or(|draining| !draining.load(Ordering::Acquire))
-            })
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *current
-    }
-}
 
 type Targets = Arc<Mutex<BTreeSet<PathBuf>>>;
 
@@ -271,37 +224,6 @@ fn additions(folder: &Path) -> Option<BTreeSet<Addition>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::method::{Deadline, ShellMethod, Turn};
-    use std::time::Instant;
-
-    #[test]
-    fn read_watches_snapshot_wake_and_time_out_outside_delivery_turns() {
-        let changes = Changes::default();
-        for (method, generation) in [
-            (ShellMethod::SettingsWatch, changes.settings),
-            (ShellMethod::LibraryWatch, changes.libraries),
-        ] {
-            assert_eq!(method.turn(), Turn::Read);
-            assert_eq!(method.deadline(), Deadline::Watch);
-            let initial = generation.wait(0, Duration::ZERO, None);
-            assert_ne!(initial, 0);
-            let (waiting, ready) = std::sync::mpsc::channel();
-            let next = std::thread::scope(|scope| {
-                let handle = scope.spawn(|| {
-                    waiting.send(()).unwrap();
-                    generation.wait(initial, Duration::from_secs(2), None)
-                });
-                ready.recv().unwrap();
-                generation.advance();
-                handle.join().unwrap()
-            });
-            assert_ne!(next, initial);
-            let budget = Duration::from_millis(10);
-            let started = Instant::now();
-            assert_eq!(generation.wait(next, budget, None), next);
-            assert!(started.elapsed() >= budget);
-        }
-    }
 
     #[test]
     fn library_and_proposal_file_events_wake_their_watch() {
@@ -313,18 +235,18 @@ mod tests {
             (library.clone(), library, false),
             (proposals.clone(), proposals.join("0123456789abcdef.json"), true),
         ] {
-            let changes = Arc::new(Generation::default());
-            let notify = changes.clone();
-            let changed = move || notify.advance();
+            let (notify, changes) = std::sync::mpsc::channel();
+            let changed = move || {
+                let _ = notify.send(());
+            };
             let mut files = if is_journal {
                 Files::additions(changed)
             } else {
                 Files::libraries(changed).unwrap()
             };
             files.bind([target], is_journal);
-            let after = changes.wait(0, Duration::ZERO, None);
             std::fs::write(file, "invented contents").unwrap();
-            assert_ne!(changes.wait(after, Duration::from_secs(5), None), after);
+            changes.recv_timeout(Duration::from_secs(5)).unwrap();
         }
     }
 
@@ -332,20 +254,24 @@ mod tests {
     fn waiting_additions_are_noticed_when_the_system_has_no_watcher_left() {
         let temp = tempfile::tempdir().unwrap();
         let proposals = temp.path().join("proposals");
-        let changes = Arc::new(Generation::default());
-        let notify = changes.clone();
+        let (notify, changes) = std::sync::mpsc::channel();
         let none_left = |_, _| Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch));
-        let mut files = Files::start(Arc::new(move || notify.advance()), none_left);
+        let mut files = Files::start(
+            Arc::new(move || {
+                let _ = notify.send(());
+            }),
+            none_left,
+        );
         files.bind([proposals.clone()], true);
         std::fs::create_dir(&proposals).unwrap();
         let addition = proposals.join("0123456789abcdef.json");
         for contents in [Some("invented"), Some("answered"), None] {
-            let after = changes.wait(0, Duration::ZERO, None);
             match contents {
                 Some(contents) => std::fs::write(&addition, contents).unwrap(),
                 None => std::fs::remove_file(&addition).unwrap(),
             }
-            assert_ne!(changes.wait(after, Duration::from_secs(20), None), after);
+            changes.recv_timeout(Duration::from_secs(20)).unwrap();
+            changes.try_iter().for_each(drop);
         }
         // The next bind that is fully watched stops looking.
         files.watcher = native(files.targets.clone(), files.changed.clone(), true).ok();

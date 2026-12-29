@@ -66,6 +66,8 @@ pub enum Command {
     InsertResolved(Vec<PickerWordReference>),
     /// Something for one field that is there, as long as it is still the same.
     Revise(DocField, FieldSet),
+    /// What the picker made of the citation it was opened on.
+    Correct(crate::Corrected),
     Bibliography,
     /// From the records the document carries.
     Refresh,
@@ -328,6 +330,14 @@ impl Steps<'_, '_> {
         let snapshot = self.document.read()?;
         match command {
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
+            Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
+                let field = snapshot
+                    .find_asked(&asked)
+                    .ok_or(Problem::Refused("citation-changed".into()))?;
+                let set = FieldSet::Correct { cites, unsorted };
+                let (answer, _) = self.ask_or_adopt(&snapshot, Some((&field.id, &set)))?;
+                store(self.document, &snapshot, &answer, None)
+            }
             Command::Revise(original, set) => {
                 let same = |field: &&DocField| {
                     field.id == original.id

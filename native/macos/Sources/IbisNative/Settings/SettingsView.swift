@@ -35,21 +35,24 @@ struct SettingsRoot: View {
         } detail: {
             VStack(spacing: 0) {
                 if let target = model.details.last {
-                    Form {
-                        if let notice = model.notice { Text(notice) }
-                        if let problem = model.problem { SettingsWarning(message: problem) }
-                        SettingsDetailContents(
-                            target: target, model: model,
-                            copyDiagnostics: {
-                                model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
-                            },
-                            title: { if model.details.last == target { detailTitle = $0 } }
-                        )
-                        .disabled(model.busy || libraries.isReplacing)
-                        .id(target)
+                    ScrollViewReader { reader in
+                        Form {
+                            if let notice = model.notice { Text(notice) }
+                            if let problem = model.problem { SettingsWarning(message: problem) }
+                            SettingsDetailContents(
+                                target: target, model: model,
+                                copyDiagnostics: {
+                                    model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
+                                },
+                                title: { if model.details.last == target { detailTitle = $0 } },
+                                reveal: { reader.scrollTo($0) }
+                            )
+                            .disabled(model.busy || libraries.isReplacing)
+                            .id(target)
+                        }
+                        .formStyle(.grouped)
+                        .environment(\.backgroundMaterial, nil)
                     }
-                    .formStyle(.grouped)
-                    .environment(\.backgroundMaterial, nil)
                 } else {
                     SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
                                  libraries: libraries, aiAdditions: aiAdditions, reloadLibrary: reloadLibrary)

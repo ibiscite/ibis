@@ -183,13 +183,13 @@ export function contractShapes(methods) {
   }
 
   const names = new Set();
-  const calls = methods.map(({ method, action, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack }) => {
+  const calls = methods.map(({ method, action, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack, news }) => {
     if (names.has(method)) throw new Error(`duplicate shell method ${method}`);
     names.add(method);
     if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
     if (!error) throw new Error(`${method} needs a refusal schema`);
     if (!deadline || !Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) throw new Error(method + " needs a deadline");
-    return { method, action, turn, deadline, deadlineMs, ack: ack && root(ack), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
+    return { method, action, turn, deadline, deadlineMs, ack: ack && root(ack), news: news && root(news), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
   });
   const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, schema]) => ({ name, shape: declaration(schema) }));

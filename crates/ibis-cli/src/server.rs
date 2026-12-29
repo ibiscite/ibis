@@ -4,9 +4,9 @@ use crate::{
     app_libraries,
     rpc::{self, Message, RequestId},
 };
-use ibis_core::contract::{EngineError, ErrorCode, events::Change};
+use ibis_core::contract::{EngineError, ErrorCode, events::Event};
 use ibis_engine::{
-    Cancellation, DispatchResult, Engine, Method, ShellMethod,
+    Cancellation, DispatchResult, Engine, Method,
     citations::SessionId,
     protocol::{self, FrameError},
     request::LibrariesRequest,
@@ -21,26 +21,9 @@ use std::{
 
 type Dispatch = dyn Fn(Method, &Value, &Cancellation) -> Result<DispatchResult, EngineError> + Send + Sync;
 
-fn message(frame: &Value) -> Message<'_, Option<Method>> {
-    rpc::parse_message(frame, |name| {
-        if name == ShellMethod::ChangesSubscribe.as_str() {
-            Some(None)
-        } else {
-            Method::parse(name).ok().map(Some)
-        }
-    })
-}
-
-enum Output {
-    Reply(Value),
-    Subscribe(RequestId),
-    Selection(Arc<Target>),
-    Wake,
-}
-
 struct Job {
     id: Option<RequestId>,
-    method: Option<Method>,
+    method: Method,
     params: Value,
     cancel: Cancellation,
     target: Arc<Target>,
@@ -106,7 +89,7 @@ pub fn serve_refreshing<R: BufRead, W: Write + Send>(
     writer: W,
     mut refresh: impl FnMut() -> Refreshed,
 ) -> Result<(), FrameError> {
-    run_with_changes(Target::open(engine, None)?, reader, writer, &mut refresh)
+    run_requests(Target::open(engine, None)?, reader, writer, &mut refresh)
 }
 
 #[cfg(test)]
@@ -116,15 +99,11 @@ fn run<R: BufRead, W: Write + Send>(dispatch: Arc<Dispatch>, reader: R, writer: 
         citations: None,
         problem: None,
     };
-    run_with_changes(target, reader, writer, &mut || None)
+    run_requests(target, reader, writer, &mut || None)
 }
 
-pub(crate) fn changed(change: &Change) -> Value {
-    json!({"jsonrpc":"2.0","method":"ibis/changed","params":change})
-}
-
-pub(crate) fn library_changed(params: Value) -> Value {
-    json!({"jsonrpc":"2.0","method":"ibis/libraryChanged","params":params})
+pub(crate) fn changed(event: &Event) -> Value {
+    json!({"jsonrpc":"2.0","method":"ibis/changed","params":event})
 }
 
 fn replaces_open(previous: &LibrariesRequest, next: &LibrariesRequest) -> bool {
@@ -138,61 +117,19 @@ fn replaces_open(previous: &LibrariesRequest, next: &LibrariesRequest) -> bool {
     ) || previous == next
 }
 
-fn run_with_changes<R: BufRead, W: Write + Send>(
+fn run_requests<R: BufRead, W: Write + Send>(
     target: Target,
     mut reader: R,
     writer: W,
     refresh: &mut dyn FnMut() -> Refreshed,
 ) -> Result<(), FrameError> {
     thread::scope(|scope| {
-        let (send, frames) = mpsc::sync_channel(8);
-        let output = Arc::new(send);
-        let wake = Arc::downgrade(&output);
+        let (output, frames) = mpsc::sync_channel(8);
         let mut target = Arc::new(target);
-        let mut selection = target.clone();
         let writing = scope.spawn(move || {
-            let listen = |target: &Target| {
-                let wake = wake.clone();
-                let (engine, _) = target.citations.as_ref().ok_or(FrameError::Io)?;
-                engine
-                    .subscribe(move || {
-                        if let Some(send) = wake.upgrade() {
-                            let _ = send.try_send(Output::Wake);
-                        }
-                    })
-                    .map_err(|_| FrameError::Io)
-            };
-            let mut changes = None;
             let mut writer = writer;
-            for message in frames {
-                match message {
-                    Output::Reply(reply) => protocol::write_frame(&mut writer, &reply)?,
-                    Output::Subscribe(id) => {
-                        if changes.is_none() {
-                            changes = Some(listen(&selection)?);
-                        }
-                        let snapshot = changes.as_ref().ok_or(FrameError::Io)?.snapshot();
-                        protocol::write_frame(&mut writer, &rpc::success(&id, json!(snapshot)))?;
-                    }
-                    Output::Selection(next) => {
-                        selection = next;
-                        if changes.is_some() {
-                            let next = listen(&selection)?;
-                            for change in next.snapshot().changes {
-                                protocol::write_frame(&mut writer, &changed(&change))?;
-                            }
-                            changes = Some(next);
-                        }
-                    }
-                    Output::Wake => {}
-                }
-                // A full output queue also wakes this writer. Checking after
-                // each frame keeps publishers independent of a stalled pipe.
-                if let Some(changes) = &changes {
-                    for change in changes.drain() {
-                        protocol::write_frame(&mut writer, &changed(&change))?;
-                    }
-                }
+            for reply in frames {
+                protocol::write_frame(&mut writer, &reply)?;
             }
             Ok(())
         });
@@ -203,35 +140,13 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
         let working = scope.spawn(ibis_engine::catalogue::carried(move || {
             let mut opened = Vec::<LibrariesRequest>::new();
             let mut replayed = 0;
-            let mut selected = 0;
             for job in jobs {
-                // Change sources at the same boundary as the ordered jobs.
-                // The reader may already be several selections ahead.
-                if selected != job.revision {
-                    selected = job.revision;
-                    if worker_output.send(Output::Selection(job.target.clone())).is_err() {
-                        break;
-                    }
-                }
-                let Some(method) = job.method else {
-                    let Some(id) = job.id else { continue };
-                    let reply = match job.cancel.check() {
-                        Err(error) => Output::Reply(rpc::failure(Some(&id), error)),
-                        Ok(()) if job.params.is_null() || job.params == json!({}) => Output::Subscribe(id.clone()),
-                        Ok(()) => Output::Reply(rpc::failure(Some(&id), ErrorCode::BadInput.into())),
-                    };
-                    let _ = completed.send(id);
-                    if worker_output.send(reply).is_err() {
-                        break;
-                    }
-                    continue;
-                };
                 let result = ibis_os::sync::attempt(|| {
                     job.cancel.check()?;
-                    let explicit = (method == Method::Libraries)
+                    let explicit = (job.method == Method::Libraries)
                         .then(|| app_libraries::explicit_open(&job.params))
                         .flatten();
-                    let replaying = job.revision != replayed && method.reads_app();
+                    let replaying = job.revision != replayed && job.method.reads_app();
                     if replaying {
                         // Earlier queued opens have now finished. A replacement
                         // can resolve an explicit choice that has gone missing.
@@ -258,7 +173,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                         )?
                         .wire()?
                     } else {
-                        (job.target.dispatch)(method, &job.params, &job.cancel)?
+                        (job.target.dispatch)(job.method, &job.params, &job.cancel)?
                     };
                     if replaying {
                         replayed = job.revision;
@@ -281,7 +196,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     }
                     // Retire this token before exposing its reply, so ID reuse is fresh.
                     let _ = completed.send(id);
-                    if worker_output.send(Output::Reply(reply)).is_err() {
+                    if worker_output.send(reply).is_err() {
                         break;
                     }
                 }
@@ -294,9 +209,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     Ok(Some(frame)) => frame,
                     Ok(None) => return Ok(()),
                     Err(error) => {
-                        output
-                            .send(Output::Reply(rpc::parse_error()))
-                            .map_err(|_| FrameError::Io)?;
+                        output.send(rpc::parse_error()).map_err(|_| FrameError::Io)?;
                         if error == FrameError::InvalidJson {
                             continue;
                         }
@@ -306,7 +219,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 for id in finished.try_iter() {
                     active.remove(&id);
                 }
-                let reply = match message(&frame) {
+                let reply = match rpc::parse_message(&frame, |name| Method::parse(name).ok()) {
                     Message::Cancel(id) => {
                         if let Some(cancel) = active.get(&id) {
                             cancel.cancel();
@@ -331,7 +244,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                                 params: request.params.clone(),
                                 target: target.clone(),
                                 revision,
-                                citation: if request.method == Some(Method::Cite) && target.problem.is_none() {
+                                citation: if request.method == Method::Cite && target.problem.is_none() {
                                     target
                                         .citations
                                         .as_ref()
@@ -356,7 +269,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     }
                 };
                 if let Some(reply) = reply {
-                    output.send(Output::Reply(reply)).map_err(|_| FrameError::Io)?;
+                    output.send(reply).map_err(|_| FrameError::Io)?;
                 }
             }
         })();
@@ -415,52 +328,6 @@ mod tests {
     fn reply(output: &mpsc::Receiver<Vec<u8>>) -> Value {
         let bytes = output.recv_timeout(Duration::from_secs(5)).unwrap();
         protocol::read_frame(&mut Cursor::new(bytes)).unwrap().unwrap()
-    }
-    #[test]
-    fn library_changes_are_native_notifications_without_paths() {
-        let engine = Engine::new().unwrap();
-        let (input, chunks) = mpsc::channel();
-        let (frames, output) = mpsc::channel();
-        let dispatch_engine = engine.clone();
-        let server = thread::spawn(move || {
-            serve(
-                dispatch_engine,
-                BufReader::new(Input {
-                    chunks,
-                    current: Cursor::new(vec![]),
-                }),
-                Output {
-                    frames,
-                    current: vec![],
-                },
-            )
-        });
-        send(
-            &input,
-            json!({"jsonrpc":"2.0","method":"changes/subscribe","id":1,"params":{"session":"foreign"}}),
-        );
-        assert_eq!(reply(&output)["error"]["code"], -32602);
-        send(&input, json!({"jsonrpc":"2.0","method":"changes/subscribe","id":2}));
-        let snapshot = reply(&output)["result"].clone();
-        assert!(snapshot["session"].is_null());
-        engine
-            .publish_library(&ibis_sources::LoadedLibrary::new(
-                ibis_core::contract::LibraryId::digest(b"synthetic event"),
-                ibis_core::contract::LibraryKind::Snapshot,
-                ibis_engine::SourceCapability::SNAPSHOT,
-                ibis_core::contract::Snapshot::new(vec![]).unwrap(),
-            ))
-            .unwrap();
-        assert_eq!(
-            reply(&output),
-            json!({
-                "jsonrpc":"2.0","method":"ibis/changed",
-                "params":{"epoch":snapshot["epoch"], "sequence":2, "session":null, "revision":2,
-                    "event":{"kind":"library","libraries":1,"objects":0}}
-            })
-        );
-        drop(input);
-        assert!(server.join().unwrap().is_ok());
     }
     #[test]
     fn queued_requests_are_ordered_bounded_and_cancellable() {

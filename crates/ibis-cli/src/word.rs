@@ -69,6 +69,14 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .help("Started by the picker: read its citation from standard input"),
         )
         .arg(
+            Arg::new("offer-citation")
+                .long("offer-citation")
+                .hide(true)
+                .action(ArgAction::SetTrue)
+                .requires("with-app")
+                .help("First write a line with the citation at the cursor, for the picker to open on"),
+        )
+        .arg(
             Arg::new("document")
                 .long("document")
                 .hide(true)
@@ -309,6 +317,16 @@ fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl 
     Ok(ExitCode::Ok)
 }
 
+/// The citation at the cursor, which the app passes on unread. An empty line says none.
+#[cfg(any(target_os = "macos", windows))]
+fn offer(here: Option<&ibis_engine::Asked>, output: &mut impl Write) -> Result<(), Failure> {
+    let citation = here.and_then(|asked| serde_json::to_string(asked).ok());
+    let line = citation.map_or_else(|| json!({}), |citation| json!({ "citation": citation }));
+    writeln!(output, "{line}")
+        .and_then(|()| output.flush())
+        .map_err(|_| unavailable("Ibis could not write to the terminal."))
+}
+
 fn names_library(matches: &ArgMatches) -> bool {
     matches.get_flag("app-libraries") || names_source(matches)
 }
@@ -372,11 +390,20 @@ fn edit(
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
+            if action.get_flag("offer-citation") {
+                #[cfg(target_os = "macos")]
+                let here = word.as_mut().ok().and_then(desktop::Word::citation_at_cursor);
+                #[cfg(windows)]
+                let here: Option<ibis_engine::Asked> = None;
+                offer(here.as_ref(), output)?;
+            }
             // The app starts this when the picker opens, and says what to cite
             // on Return: Word is read in between.
             #[cfg(target_os = "macos")]
             let read = std::thread::scope(|scope| {
-                if let Ok(word) = &mut word {
+                if let Ok(word) = &mut word
+                    && !action.get_flag("offer-citation")
+                {
                     let ahead = std::thread::Builder::new().spawn_scoped(scope, || word.read_ahead());
                     drop(ahead);
                 }
@@ -388,7 +415,13 @@ fn edit(
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
-            Command::InsertResolved(citation.references)
+            match citation.change {
+                Some(change) => {
+                    let change = serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+                    Command::Correct(change)
+                }
+                None => Command::InsertResolved(citation.references),
+            }
         }
         "insert" => {
             let locator = action

@@ -51,7 +51,7 @@ Start-Process "$bundle/IbisPicker.exe"
 2. Open the picker with Ctrl+Shift+Y, search for `vale` and confirm the button
    offers Paste. Press Return. As soon as the dialog returns, click Footer.
    Keep it focused. Both fields must stay empty and
-   `Get-Content "$env:IBIS_CHECK_HANDOFF.result"` must say `TargetChanged`.
+   `Get-Content "$env:IBIS_CHECK_HANDOFF.result"` must say `target-changed`.
    Paste manually to verify the citation stayed on the clipboard. Cancel the dialog.
 3. Remove the gate file and its result. Copy `blue lantern` again and repeat
    in an empty Notepad document without moving focus. Expect one citation,
