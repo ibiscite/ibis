@@ -165,26 +165,39 @@ impl StoredFile {
         Ok(())
     }
 
-    /// Replace the file only while `same` says it is the one last looked at.
+    /// Replace the file only while `seen` says it holds the text last looked at.
     /// Another program can save it even between a look and a rename, so the two
-    /// files trade places, and what came out is looked at too: if it is another
-    /// one it goes back, and this returns false. A disk or system that can't
-    /// trade two names has only the look before.
-    pub fn replace_only(self, same: impl Fn(&Path) -> bool) -> io::Result<bool> {
-        self.replace_only_with(same, trade)
+    /// files trade places, and whatever comes out is looked at too. Only the
+    /// text that was `seen`, or `ours`, is ever deleted. What someone else saved
+    /// goes back, or stays beside the file when a second save came by then.
+    /// A disk or system that can't trade two names has only the look before.
+    ///
+    /// The write waits under the name `aside`, for [`settle_aside`] after a stop.
+    pub fn replace_only(
+        self,
+        aside: &Path,
+        seen: impl Fn(&Path) -> bool,
+        ours: impl Fn(&Path) -> bool,
+    ) -> io::Result<Replaced> {
+        self.replace_only_with(aside, seen, ours, trade)
     }
 
     fn replace_only_with(
-        self,
-        same: impl Fn(&Path) -> bool,
+        mut self,
+        aside: &Path,
+        seen: impl Fn(&Path) -> bool,
+        ours: impl Fn(&Path) -> bool,
         trade: impl Fn(&Path, &Path) -> io::Result<()>,
-    ) -> io::Result<bool> {
+    ) -> io::Result<Replaced> {
         let path = self.0.path.clone();
-        if !same(&path) {
-            return Ok(false);
+        if !seen(&path) {
+            return Ok(Replaced::No);
         }
+        folder_after(rename_new(&self.0.temporary.path, aside), &self.0.temporary.path, aside)?;
+        self.0.temporary.path = aside.to_path_buf();
         let mut traded = false;
-        let mut out = self
+        // From here on nothing is deleted without a look.
+        let out = self
             .0
             .place_with(File::set_permissions, |from, to| match trade(from, to) {
                 Err(error) if unsupported(&error) => fs::rename(from, to),
@@ -192,16 +205,28 @@ impl StoredFile {
                     traded = done.is_ok();
                     done
                 }
-            })?;
-        let kept = !traded || same(&out.path);
-        if !kept {
-            // Left under its other name if it can't go back.
-            trade(&out.path, &path)?;
-        }
-        out.placed = !traded;
-        drop(out);
+            })?
+            .path
+            .clone();
+        let replaced = if !traded {
+            Replaced::Yes
+        } else if seen(&out) {
+            fs::remove_file(&out)?;
+            Replaced::Yes
+        } else {
+            let newer = !ours(&path);
+            if !newer {
+                trade(&out, &path)?;
+            }
+            if !newer && ours(&out) {
+                fs::remove_file(&out)?;
+                Replaced::No
+            } else {
+                Replaced::Kept(keep_beside(&out, &path)?)
+            }
+        };
         sync_directory(&path);
-        Ok(kept)
+        Ok(replaced)
     }
 
     /// Take a free name without replacing a file that appears during the write.
@@ -270,6 +295,56 @@ impl StoredFile {
         sync_directory(&path);
         Ok(itself)
     }
+}
+
+/// What became of [`StoredFile::replace_only`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum Replaced {
+    Yes,
+    /// Someone saved the file, and it is as they left it.
+    No,
+    /// Two saves came at once. One has the name, and the other this one.
+    Kept(PathBuf),
+}
+
+/// After a stop: what a [`StoredFile::replace_only`] of `path` left under the
+/// name `aside`. Someone else's save gets a name that a person finds, which
+/// this returns.
+pub fn settle_aside(
+    aside: &Path,
+    path: &Path,
+    seen: impl Fn(&Path) -> bool,
+    ours: impl Fn(&Path) -> bool,
+) -> io::Result<Option<PathBuf>> {
+    fs::metadata(path)?;
+    if seen(aside) || ours(aside) {
+        fs::remove_file(aside)?;
+        return Ok(None);
+    }
+    keep_beside(aside, path).map(Some)
+}
+
+/// Give a save of `path` that lost its name another one beside it.
+fn keep_beside(save: &Path, path: &Path) -> io::Result<PathBuf> {
+    let stem = path.file_stem().ok_or(io::ErrorKind::InvalidInput)?;
+    for number in 1..=1000 {
+        let mut name = stem.to_owned();
+        name.push(format!(" (other save {number})"));
+        if let Some(extension) = path.extension() {
+            name.push(".");
+            name.push(extension);
+        }
+        let to = path.with_file_name(name);
+        match folder_after(rename_new(save, &to), save, &to) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            done => {
+                done?;
+                sync_directory(path);
+                return Ok(to);
+            }
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 /// A staged directory beside `destination`, with an ordinary folder's
@@ -612,35 +687,67 @@ pub fn sync_directory(path: &Path) {
 mod tests {
     use super::*;
 
-    /// Another program saves between the last look and the write.
+    /// Other programs save right before the files trade places, and again right
+    /// before what came out goes back. No save may ever be gone.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn a_save_by_another_program_in_that_moment_stays() -> io::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let path = directory.path().join("invented.bib");
-        let write = || {
-            AtomicFile::new(&path, b"ours")?.stored()?.replace_only_with(
-                |file| fs::read(file).is_ok_and(|text| text == b"seen"),
+    fn saves_by_other_programs_in_those_moments_stay() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        for (saves, name, beside) in [
+            (vec![], "ours", None),
+            (vec!["one"], "one", None),
+            (vec!["one", "two"], "one", Some("two")),
+        ] {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("invented.bib");
+            fs::write(&path, "seen")?;
+            let saves = std::cell::RefCell::new(saves.into_iter());
+            let replaced = AtomicFile::new(&path, b"ours")?.stored()?.replace_only_with(
+                &directory.path().join("aside"),
+                holds("seen"),
+                holds("ours"),
                 |from, to| {
-                    if fs::read(to)? == b"seen" && !directory.path().join("quiet").exists() {
+                    if let Some(save) = saves.borrow_mut().next() {
                         let theirs = directory.path().join("theirs");
-                        fs::write(&theirs, "theirs")?;
+                        fs::write(&theirs, save)?;
                         fs::rename(theirs, to)?;
                     }
                     trade(from, to)
                 },
-            )
-        };
-        fs::write(&path, "seen")?;
-        assert!(!write()?);
-        assert_eq!(fs::read(&path)?, b"theirs");
-        assert_eq!(fs::read_dir(directory.path())?.count(), 1);
-        assert!(!write()?, "it is another file from the start");
-        fs::write(directory.path().join("quiet"), "")?;
-        fs::write(&path, "seen")?;
-        assert!(write()?);
-        assert_eq!(fs::read(&path)?, b"ours");
-        assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+            )?;
+            assert_eq!(fs::read_to_string(&path)?, name);
+            let other = directory.path().join("invented (other save 1).bib");
+            let expected = match (name, beside) {
+                ("ours", _) => Replaced::Yes,
+                (_, None) => Replaced::No,
+                _ => Replaced::Kept(other.clone()),
+            };
+            assert_eq!(replaced, expected);
+            assert_eq!(fs::read_to_string(other).ok().as_deref(), beside);
+            let files = 1 + usize::from(beside.is_some());
+            assert_eq!(fs::read_dir(directory.path())?.count(), files);
+        }
+        Ok(())
+    }
+
+    /// The same when Ibis stops between the trade and the look.
+    #[test]
+    fn after_a_stop_only_a_known_text_is_deleted() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        let directory = tempfile::tempdir()?;
+        let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
+        fs::write(&path, "ours")?;
+        for left in ["seen", "ours", "one", "two"] {
+            fs::write(&aside, left)?;
+            let kept = settle_aside(&aside, &path, holds("seen"), holds("ours"))?;
+            let kept = kept.map(fs::read_to_string).transpose()?;
+            assert_eq!(
+                kept.as_deref(),
+                Some(left).filter(|left| !["seen", "ours"].contains(left))
+            );
+            assert!(!aside.exists());
+        }
+        assert_eq!(fs::read_dir(directory.path())?.count(), 3);
         Ok(())
     }
 
