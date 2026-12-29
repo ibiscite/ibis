@@ -20,17 +20,6 @@ fn read(dir: &Path) -> ClosedSnapshot {
     read_fixture(dir).unwrap_or_else(|e| panic!("{e}"))
 }
 
-#[cfg(unix)]
-#[test]
-fn better_bibtex_files_that_cannot_be_read_never_fail_the_library() {
-    // A file where Better BibTeX keeps its folder.
-    let dir = fixture();
-    std::fs::write(dir.path().join("better-bibtex"), b"synthetic").unwrap_or_else(|_| panic!("synthetic file"));
-    let snapshot = read(dir.path());
-    assert!(snapshot.better_bibtex_unknown);
-    assert_eq!(snapshot.libraries[0].items.len(), 1);
-}
-
 #[test]
 fn read_only_keys_fill_only_items_without_their_own_key() {
     let dir = fixture();

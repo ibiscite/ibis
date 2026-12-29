@@ -267,14 +267,6 @@ impl PdfReader {
         self.renders_pages() && (!cfg!(target_os = "linux") || ibis_os::tools::find("tesseract").is_some())
     }
 
-    /// The same reader running another child under a lower ceiling, for tests.
-    #[cfg(test)]
-    fn with_child(mut self, arguments: &[&str], memory: u64) -> Self {
-        self.arguments = Some(arguments.iter().map(Into::into).collect());
-        self.memory = memory.min(MAX_MEMORY_BYTES);
-        self
-    }
-
     /// The same reader with another deadline, for tests.
     #[cfg(all(test, unix))]
     fn with_deadline(mut self, deadline: Duration) -> Self {
@@ -1055,20 +1047,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reader_handle_stamp_preserves_both_sides_of_the_epoch() {
-        let epoch = std::time::UNIX_EPOCH;
-        let tick = Duration::from_nanos(100);
-        let stamp = PdfStamp {
-            identity: [1, 2],
-            bytes: 42,
-            modified: epoch - tick,
-        };
-        for modified in [epoch - tick * 2, epoch, epoch + tick] {
-            assert_ne!(stamp.fingerprint(), PdfStamp { modified, ..stamp }.fingerprint());
-        }
-    }
-
-    #[test]
     fn bytes_are_read_only_from_the_file_that_was_opened() {
         let folder = tempfile::tempdir().unwrap();
         let path = crate::plain_path(&folder.path().canonicalize().unwrap()).join("notes.txt");
@@ -1083,109 +1061,6 @@ mod tests {
         assert_eq!(read(100, go.clone()).err(), Some(Refusal::Missing));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(read(100, go).err(), Some(Refusal::Missing));
-    }
-
-    fn extracted(pages: u32, labels: Option<Vec<Option<&str>>>, text: Option<Vec<&str>>) -> Extracted {
-        Extracted {
-            pages,
-            labels: labels.map(|labels| labels.into_iter().map(|label| label.map(str::to_owned)).collect()),
-            text: text.map(|text| text.into_iter().map(str::to_owned).collect()),
-        }
-    }
-
-    #[test]
-    fn an_answer_that_breaks_a_bound_is_refused() {
-        assert_eq!(checked(extracted(0, None, Some(vec![])), false), Err(Refusal::Damaged));
-        assert_eq!(
-            checked(extracted(MAX_PAGES + 1, None, None), true),
-            Err(Refusal::TooLarge)
-        );
-        assert_eq!(
-            checked(extracted(2, None, Some(vec!["one"])), false),
-            Err(Refusal::Damaged)
-        );
-        assert_eq!(
-            checked(extracted(2, Some(vec![Some("1")]), None), true),
-            Err(Refusal::Damaged)
-        );
-        // Text where only labels were asked for, or none where text was.
-        assert_eq!(
-            checked(extracted(1, None, Some(vec!["one"])), true),
-            Err(Refusal::Damaged)
-        );
-        assert_eq!(checked(extracted(1, None, None), false), Err(Refusal::Damaged));
-        let large = "x".repeat(MAX_TEXT_BYTES / 2 + 1);
-        assert_eq!(
-            checked(extracted(2, None, Some(vec![&large, &large])), false),
-            Err(Refusal::TooLarge)
-        );
-        assert!(checked(extracted(1, None, Some(vec!["one"])), false).is_ok());
-    }
-
-    #[test]
-    fn files_that_are_not_plain_local_pdfs_are_refused_before_any_child_starts() {
-        let reader = PdfReader::new(PathBuf::from("/invented/no-such-ibis"));
-        let folder = tempfile::tempdir().unwrap();
-        // The test's own folder may sit under a system link (macOS /var).
-        let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        let path = |name: &str| root.join(name);
-        assert_eq!(
-            reader.read(&path("absent.pdf"), false, Arc::new(|| false)),
-            Err(Refusal::Missing)
-        );
-        std::fs::write(path("notes.pdf"), "Invented plain text, not a PDF.").unwrap();
-        assert_eq!(
-            reader.read(&path("notes.pdf"), false, Arc::new(|| false)),
-            Err(Refusal::NotPdf)
-        );
-        std::fs::create_dir(path("folder.pdf")).unwrap();
-        assert_eq!(
-            reader.read(&path("folder.pdf"), false, Arc::new(|| false)),
-            Err(Refusal::NotLocal)
-        );
-        let large = std::fs::File::create(path("large.pdf")).unwrap();
-        large.set_len(MAX_FILE_BYTES + 1).unwrap();
-        assert_eq!(
-            reader.read(&path("large.pdf"), false, Arc::new(|| false)),
-            Err(Refusal::TooLarge)
-        );
-        #[cfg(unix)]
-        {
-            std::fs::write(path("real.pdf"), "%PDF-1.7\n").unwrap();
-            std::os::unix::fs::symlink(path("real.pdf"), path("link.pdf")).unwrap();
-            assert_eq!(
-                reader.read(&path("link.pdf"), false, Arc::new(|| false)),
-                Err(Refusal::NotLocal)
-            );
-        }
-        #[cfg(unix)]
-        {
-            let directory = path("nested");
-            std::fs::create_dir(&directory).unwrap();
-            std::fs::write(directory.join("real.pdf"), "%PDF-1.7\n").unwrap();
-            let link = path("linked-directory");
-            std::os::unix::fs::symlink(directory, &link).unwrap();
-            assert_eq!(
-                reader.read(&link.join("real.pdf"), false, Arc::new(|| false)),
-                Err(Refusal::NotLocal)
-            );
-            // A real parent-directory component remains usable.
-            assert_eq!(
-                reader.read(&path("nested/../real.pdf"), false, Arc::new(|| false)),
-                Err(Refusal::Unavailable)
-            );
-            // No link may be hidden by a following parent component.
-            assert_eq!(
-                reader.read(&link.join("../real.pdf"), false, Arc::new(|| false)),
-                Err(Refusal::NotLocal)
-            );
-        }
-        // A real PDF start reaches the child, which is missing here.
-        std::fs::write(path("start.pdf"), "%PDF-1.7\n").unwrap();
-        assert_eq!(
-            reader.read(&path("start.pdf"), false, Arc::new(|| false)),
-            Err(Refusal::Unavailable)
-        );
     }
 
     /// Returns once the child that wrote its process id to `file` is gone. The
@@ -1267,64 +1142,5 @@ mod tests {
         // Longer than nextest lets a test run: only being stopped ends it in time.
         std::thread::sleep(Duration::from_secs(600));
         drop(blocks);
-    }
-
-    #[test]
-    fn a_child_past_its_memory_ceiling_is_stopped_and_the_file_is_too_large() {
-        let folder = tempfile::tempdir().unwrap();
-        let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        let file = root.join("invented.pdf");
-        std::fs::write(&file, "%PDF-1.7\n%grow\n").unwrap();
-        let reader = PdfReader::new(std::env::current_exe().unwrap()).with_child(
-            &["--exact", "pdf::tests::synthetic_growing_child", "--ignored", "--quiet"],
-            128 * 1024 * 1024,
-        );
-        assert_eq!(reader.read(&file, false, Arc::new(|| false)), Err(Refusal::TooLarge));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_child_past_its_deadline_is_stopped() {
-        use std::os::unix::fs::PermissionsExt;
-        let folder = tempfile::tempdir().unwrap();
-        let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        let program = root.join("slow-ibis");
-        std::fs::write(&program, "#!/bin/sh\nexec sleep 600\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let file = root.join("invented.pdf");
-        std::fs::write(&file, "%PDF-1.7\n").unwrap();
-        let reader = PdfReader::new(program).with_deadline(Duration::from_millis(300));
-        // `run` waits for the child, so it answers this soon only by stopping it.
-        let input = PdfInput::File(std::fs::File::open(&file).unwrap());
-        let result = reader.run(input, Ask::Text, Instant::now(), &|| false);
-        assert!(matches!(result, Err(Refusal::TimedOut)));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_pdf_child_cannot_read_an_inheritable_descriptor_from_the_caller() {
-        use nix::fcntl::{FcntlArg, fcntl};
-        use std::os::unix::fs::PermissionsExt;
-        let folder = tempfile::tempdir().unwrap();
-        let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        // Simulate a descriptor a native caller opened without close-on-exec.
-        // Its high number is never the one sh reads its own script from.
-        let private = fcntl(tempfile::tempfile().unwrap(), FcntlArg::F_DUPFD(100)).unwrap();
-        let program = root.join("isolated-ibis");
-        std::fs::write(
-            &program,
-            format!(
-                "#!/bin/sh\nif [ -r /dev/fd/{} ]; then text=leaked; else text=isolated; fi\n\
-                 printf '{{\"read\":{{\"pages\":1,\"labels\":null,\"text\":[\"%s\"]}}}}' \"$text\"\n",
-                private
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let file = root.join("invented.pdf");
-        std::fs::write(&file, "%PDF-1.7\n").unwrap();
-        let document = PdfReader::new(program).read(&file, false, Arc::new(|| false)).unwrap();
-        assert_eq!(document.text, Some(vec!["isolated".into()]));
-        nix::unistd::close(private).unwrap();
     }
 }

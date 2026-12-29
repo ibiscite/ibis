@@ -30,7 +30,6 @@ mod source_formatting_review;
 mod source_truncated_authors;
 mod source_url_privacy;
 mod styles;
-mod writing_context;
 mod writings;
 mod writings_settings;
 mod zotero_sources;

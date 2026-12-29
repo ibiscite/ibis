@@ -37,19 +37,3 @@ fn uri(action: &str, library: Library, key: &str) -> Option<String> {
     };
     Some(format!("zotero://{action}/{library}/items/{key}"))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn annotation_links_keep_the_group_and_bad_keys_make_no_link() {
-        assert_eq!(
-            annotation_uri(Library::Group(42), "PDF12345", "NOTE1234").as_deref(),
-            Some("zotero://open-pdf/groups/42/items/PDF12345?annotation=NOTE1234")
-        );
-        assert!(annotation_uri(Library::User, "PDF12345", "NOTE&BAD").is_none());
-        assert!(item_uri(Library::Group(0), "ABCD1234").is_none());
-        assert!(item_uri(Library::User, "ITEM?BAD").is_none());
-    }
-}

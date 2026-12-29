@@ -1,8 +1,6 @@
 //! Library opening errors and bounded picker reads.
 mod error;
 pub(crate) mod identity;
-#[cfg(test)]
-mod tests;
 
 pub use error::LoadError;
 

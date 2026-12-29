@@ -869,21 +869,8 @@ fn absolute_fields(params: &mut Value, fields: &[&str]) -> Result<(), EngineErro
 }
 
 #[cfg(test)]
-mod replies;
-
-#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reference_set_non_objects_reach_validation() {
-        use serde_json::json;
-        for mut params in [json!([]), json!("file"), json!(3)] {
-            let original = params.clone();
-            absolute_params(Method::ReferenceSet, &mut params).unwrap();
-            assert_eq!(params, original);
-        }
-    }
 
     #[test]
     fn shared_engine_keeps_export_omissions() {

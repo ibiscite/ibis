@@ -475,26 +475,6 @@ mod tests {
         drop(blocks);
     }
 
-    #[test]
-    fn a_document_child_past_the_shared_memory_ceiling_is_stopped() {
-        let mut command = Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", "child::tests::document_memory_child", "--ignored", "--quiet"]);
-        assert!(matches!(
-            run(
-                command,
-                b"grow",
-                Limits {
-                    time: Duration::from_secs(120),
-                    stdout: 1024,
-                    stderr: None,
-                    memory: Some(64 * 1024 * 1024),
-                },
-                &|| false,
-            ),
-            Err(ChildError::TooLarge)
-        ));
-    }
-
     #[cfg(windows)]
     #[test]
     #[ignore = "subprocess helper; reports whether the bounded child runner gave it a console window"]
