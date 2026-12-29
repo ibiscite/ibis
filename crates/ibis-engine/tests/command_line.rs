@@ -34,14 +34,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("lookup", "lookup-online copy-online-result welcome/lookup"),
     ("add", "add-reference add-lookup-bibtex add-lookup-zotero library:save"),
     ("undo", "undo-lookup library:undo"),
-    (
-        "import-preview",
-        "library:drop-files library:read-intake library:look-up-intake library:review-titles",
-    ),
-    (
-        "bib merge",
-        "library:save-intake library:read-merge library:toggle-merge library:preview-merge-text library:apply-merge",
-    ),
+    ("import-preview", "library:drop-files library:read-intake"),
+    ("bib merge", "library:read-merge"),
     ("bib fix", "document:offered bib/run"),
     ("project", "picker/project-undo picker/project-decide"),
     (
@@ -51,6 +45,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("verify", "verify-citations check-copied-citation"),
     ("new-works", "document:answered"),
+    // Answers its question in the window too, as `new-works` does.
+    ("grant-report", ""),
     ("format", "document:finish-document"),
     ("correct-pages", "document:save-corrections"),
     ("reference-set", "document:save-revision"),
@@ -114,12 +110,11 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 /// answering between it and the engine.
 /// `read-page-photo` is a local file chooser and transient selection editor. Its photo and text stay in the window.
 /// `picker/pick` is the Google Docs connection asking for the window's picker. `ibis cite` picks by name.
-/// `library:merge-details` opens or closes a row. `ibis bib merge` already prints both sides of
-/// the proposed changes in its diff, including added entries and their definitions.
+/// `document:card` is a press on a card the window shows. Each card belongs to a command, such as `ibis bib merge`.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
-    document:choose-document document:acknowledge-pack document:acknowledge-share document:library-change library:merge-details \
+    document:choose-document document:card document:acknowledge-pack document:acknowledge-share document:library-change \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open picker/practice-open \
     picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \

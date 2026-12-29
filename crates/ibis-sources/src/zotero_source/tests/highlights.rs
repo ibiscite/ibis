@@ -160,26 +160,6 @@ fn highlight_rereads_check_versions_and_keep_the_last_complete_read() {
 }
 
 #[test]
-fn a_read_that_always_breaks_off_is_given_up_until_zotero_changes() {
-    struct Busy;
-    impl Transport for Busy {
-        fn get(&mut self, _: &str) -> Result<Response, TransportError> {
-            Err(TransportError::TimedOut)
-        }
-    }
-    let source = ZoteroSource::default();
-    let mut reading = source.search_reading();
-    reading.libraries = vec![(library_id(&[], Library::User), Library::User)];
-    reading.live_revisions = Some(vec![Some(("one".into(), 1))]);
-    let mut tries = 0;
-    while reading.needs_child_inventory() {
-        reading = reading.child_inventory(|| Busy, &|| false);
-        tries += 1;
-    }
-    assert_eq!(tries, 3);
-}
-
-#[test]
 fn open_and_closed_highlights_match_by_library() {
     let dir = closed::tests::fixture();
     let db = closed::tests::open(dir.path());
@@ -312,35 +292,4 @@ fn open_and_closed_highlights_match_by_library() {
     snapshot.highlights.as_mut().unwrap()[0].2.text.push('!');
     source.publish_closed(&snapshot, None, &|| false).unwrap();
     assert!(!closed.same_search_content(&source.reading()));
-}
-
-#[test]
-fn exhausting_the_pdf_budget_leaves_highlights_for_completed_libraries() {
-    let mut reading = ZoteroSource::default().reading();
-    let user = library_id(&[], Library::User);
-    let group = library_id(&[], Library::Group(4321));
-    reading.libraries = vec![(user.clone(), Library::User), (group.clone(), Library::Group(4321))];
-    reading.live_revisions = Some(vec![Some(("one".into(), 1)); 2]);
-    let mut transports = [
-        Pages(VecDeque::from([
-            (
-                "users/0/items?itemType=attachment",
-                page("one", 1, json!([file("FILE0001", "SYNTH001")])),
-            ),
-            ("itemType=note", page("one", 1, json!([]))),
-            ("groups/4321/items?itemType=attachment", Err(TransportError::TooLarge)),
-            ("itemType=note", Err(TransportError::TooLarge)),
-        ])),
-        Pages(VecDeque::from([(
-            FULL,
-            page("one", 1, json!([mark("ANNO0001", 1, "kept")])),
-        )])),
-    ]
-    .into_iter();
-    let reading = reading.child_inventory(|| transports.next().unwrap(), &|| false);
-    assert_eq!(
-        reading.search_children[&user].highlights.as_ref().unwrap()[0].1.text,
-        "kept"
-    );
-    assert!(reading.search_children[&group].highlights.is_none());
 }

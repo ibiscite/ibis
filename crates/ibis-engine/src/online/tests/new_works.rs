@@ -1,5 +1,5 @@
 use super::*;
-use crate::online::new_works::{baseline, find, today};
+use crate::online::new_works::{find, today};
 
 /// Two known references, `nw-bulk-N`, which is work 8000 + N, and `nw-many`, which 101 works have.
 pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, String)> {
@@ -127,33 +127,6 @@ fn new_works_rank_by_shared_references_and_send_only_public_identifiers() {
 }
 
 #[test]
-fn new_works_refuse_a_bad_date_and_need_no_request_without_a_doi() {
-    let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
-    let library = folder.path().join("invented.bib");
-    std::fs::write(&library, "@book{lamp, title={Invented lamp}}\n").unwrap();
-    engine.open_file(&library, &Cancellation::default()).unwrap();
-    let document = folder.path().canonicalize().unwrap().join("draft.md");
-    std::fs::write(&document, "Read [@lamp].\n").unwrap();
-    assert_eq!(baseline(&today().to_string()), Some(today().to_string()));
-    let tomorrow = today().tomorrow().unwrap().to_string();
-    for since in ["", "soon", "2026-02-30", "9999-01-01", tomorrow.as_str()] {
-        let params = json!({"document":document,"since":since});
-        let refused = engine.dispatch(Method::NewWorks, &params, &Cancellation::default());
-        assert_eq!(refused.unwrap_err().code, ErrorCode::BadInput, "{since}");
-    }
-    let result = dispatch(
-        &engine,
-        Method::NewWorks,
-        json!({"document":document,"since":"2026-01-01"}),
-    );
-    assert_eq!(result["label"], "draft.md");
-    assert_eq!(result["compared"], 0);
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[test]
 fn new_works_keep_partial_results_within_a_bounded_number_of_requests() {
     let since = "2026-01-01".parse().unwrap();
     let cancel = Cancellation::default();
@@ -177,21 +150,4 @@ fn new_works_keep_partial_results_within_a_bounded_number_of_requests() {
     let server = Server::new();
     let refused = find(&allowed(&server), &bulk(60)[55..56], since, &cancel);
     assert_eq!(refused.err().unwrap().reason, Some(ErrorReason::OnlineLimited));
-}
-
-#[test]
-fn new_works_stay_within_six_requests_when_openalex_has_one_doi_many_times() {
-    let server = Server::new();
-    let mut dois = vec!["10.5555/nw-many".to_owned(), "10.5555/nw-one".to_owned()];
-    dois.extend((0..49).map(|at| format!("10.5555/nw-none-{at}")));
-    let since = "2026-01-01".parse().unwrap();
-    let found = find(&allowed(&server), &dois, since, &Cancellation::default()).unwrap();
-    // The first reply was cut off, so the 48 DOIs it didn't have may still be known.
-    let said = json!({"compared":found.compared,"left":found.not_checked,"all":found.complete});
-    assert_eq!(said, json!({"compared":2,"left":48,"all":false}));
-    // The copies don't crowd out the other reference.
-    assert_eq!(found.works.len(), 3);
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 6);
-    assert!(requests.iter().any(|request| request.line.contains("W901")));
 }

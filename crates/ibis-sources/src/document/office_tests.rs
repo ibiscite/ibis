@@ -681,3 +681,40 @@ fn word_table_of_authorities_fields_follow_each_cited_authority() {
         Err(Refusal::Mismatch)
     );
 }
+
+/// A style that prints no page may still print its number elsewhere.
+#[test]
+fn a_number_that_is_not_the_page_is_left_alone() {
+    let plan = |shown: &str, title: &str, plain: &str, froze: bool| {
+        let code = serde_json::json!({
+            "citationItems": [{
+                "uris": ["urn:invented"],
+                "locator": "12",
+                "label": "page",
+                "itemData": {"title": title},
+            }],
+            "properties": {"plainCitation": plain, "dontUpdate": froze},
+        });
+        let code = xml::escape(&code.to_string()).into_owned();
+        let body = format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>ADDIN ZOTERO_ITEM CSL_CITATION {code}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>{shown}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        );
+        let change = crate::document::PageChange {
+            citation: crate::document::OfficeCitation::Live(0),
+            first: "14".into(),
+            last: None,
+        };
+        let bytes = docx(&body);
+        pages::review(&bytes, &[change])
+            .unwrap()
+            .remove(0)
+            .map(|page| page.after)
+    };
+    let ordinary = plan("(Vale, p. 12)", "Lamps", "(Vale, p. 12)", false);
+    assert_eq!(ordinary.as_deref(), Some("(Vale, p. 14)"));
+    assert_eq!(plan("[12]", "Lamps", "[12]", false), None);
+    assert_eq!(plan("Vale, Lamp 12", "Lamp 12", "Vale, Lamp 12", false), None);
+    assert_eq!(plan("(12, Vale)", "Lamps", "(12, Vale)", false), None);
+    assert_eq!(plan("(Vale at 12)", "Lamps", "(Vale, p. 12)", false), None);
+    assert_eq!(plan("(Vale, p. 12)", "Lamps", "(Vale, p. 12)", true), None);
+}

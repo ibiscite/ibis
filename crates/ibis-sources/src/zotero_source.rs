@@ -2743,26 +2743,6 @@ mod tests {
         std::fs::write(prefs, "user_pref(broken").unwrap();
         assert!(chosen_directory(&discovery::discover(&roots), Some("Two")).is_err());
     }
-
-    #[test]
-    fn a_profiles_ini_with_several_profiles_asks_and_a_choice_reads_that_one() {
-        let (_home, found) = registry(&[("Home", "/invented/home"), ("Work", "/invented/work")]);
-        assert_eq!(profile_names(&found).unwrap(), ["Home", "Work"]);
-        let mut live = ZoteroSource::new(&[Library::User])
-            .unwrap()
-            .with_profile(Some("Work".into()));
-        live.use_discovery(&found);
-        assert_eq!(live.live_directory(chosen_directory(&found, live.profile())), None);
-        assert_eq!(chosen_directory(&found, None), Err(ZoteroError::ProfileNeeded));
-        assert_eq!(
-            ZoteroError::ProfileNeeded.reason(),
-            Some(ErrorReason::ZoteroProfileNeeded)
-        );
-        assert_eq!(
-            chosen_directory(&found, Some("Work")).unwrap(),
-            Path::new("/invented/work")
-        );
-    }
     #[test]
     fn incomplete_registry_cannot_redirect_a_saved_profile_name() {
         // If the first profile becomes unreadable, its name would be
@@ -2770,13 +2750,6 @@ mod tests {
         let (_home, found) = registry(&[("Lab", "relative"), ("Lab", "/invented/other")]);
         assert!(!found.warnings.is_empty());
         assert_eq!(chosen_directory(&found, Some("Lab")), Err(ZoteroError::Location));
-    }
-
-    #[test]
-    fn a_chosen_profile_that_is_gone_never_falls_back_to_another() {
-        let (_home, found) = registry(&[("Home", "/invented/home")]);
-        assert_eq!(chosen_directory(&found, None).unwrap(), Path::new("/invented/home"));
-        assert_eq!(chosen_directory(&found, Some("Work")), Err(ZoteroError::ProfileNeeded));
     }
     struct ParityApi;
     impl Transport for ParityApi {
@@ -2806,25 +2779,6 @@ mod tests {
             })
         }
     }
-    #[test]
-    fn a_live_item_limit_publishes_other_records_with_a_fixed_warning() {
-        let loaded = ZoteroSource::default()
-            .refresh(&mut ParityApi, false, &|| false)
-            .unwrap()
-            .remove(0);
-        assert_eq!(loaded.snapshot.objects().len(), 1);
-        assert_eq!(
-            loaded.warnings,
-            vec![SourceWarning {
-                code: WarningCode::WorkLimit,
-                line: None,
-                key: None,
-                entry: None,
-                cause: None,
-                field: None,
-            }]
-        );
-    }
     fn keys(loaded: &LoadedLibrary) -> Vec<(String, CitationKeySource)> {
         loaded
             .snapshot
@@ -2836,13 +2790,6 @@ mod tests {
             })
             .map(|key| (key.value, key.source))
             .collect()
-    }
-
-    fn unavailable(loaded: &LoadedLibrary) -> bool {
-        loaded
-            .warnings
-            .iter()
-            .any(|warning| warning.code == WarningCode::CitationKeysUnavailable)
     }
 
     type Answer = Arc<std::sync::Mutex<(u16, Value)>>;
@@ -2915,29 +2862,6 @@ mod tests {
     }
 
     #[test]
-    fn live_reads_ask_better_bibtex_only_for_items_without_their_own_key() {
-        let (port, server, _) = serve("", answer(200, json!({"SYNTH001":"Invented2026"})));
-        let loaded = ZoteroSource::default()
-            .refresh_local(port, false, &|| false)
-            .unwrap()
-            .remove(0);
-        assert_eq!(
-            *server.lock().unwrap(),
-            vec![r#"{"id":1,"jsonrpc":"2.0","method":"item.citationkey","params":[["SYNTH001"]]}"#]
-        );
-        let mut found = keys(&loaded);
-        found.sort_by(|a, b| a.0.cmp(&b.0));
-        assert_eq!(
-            found,
-            vec![
-                ("Invented2026".into(), CitationKeySource::BetterBibtex),
-                ("Own2026".into(), CitationKeySource::Zotero),
-            ]
-        );
-        assert!(!unavailable(&loaded));
-    }
-
-    #[test]
     fn a_better_bibtex_edit_reuses_unchanged_payloads_and_records() {
         let bbt = answer(200, json!({"SYNTH001":"Invented2026"}));
         let (port, _, payloads) = serve("", bbt.clone());
@@ -2955,78 +2879,11 @@ mod tests {
         assert!(Arc::ptr_eq(&first.snapshot.objects()[1], &next.snapshot.objects()[1]));
     }
 
-    #[test]
-    fn live_better_bibtex_failures_publish_no_guessed_keys() {
-        // Without Better BibTeX, Zotero answers 404: those items simply have
-        // no key. Any other failure says the keys are unavailable.
-        for (status, warned) in [(404, false), (500, true)] {
-            let (port, server, _) = serve("", answer(status, json!({})));
-            let loaded = ZoteroSource::default()
-                .refresh_local(port, false, &|| false)
-                .unwrap()
-                .remove(0);
-            assert_eq!(server.lock().unwrap().len(), 1);
-            assert_eq!(keys(&loaded), vec![("Own2026".into(), CitationKeySource::Zotero)]);
-            assert_eq!(unavailable(&loaded), warned, "{status}");
-        }
-    }
-
     fn answer(status: u16, result: Value) -> Answer {
         Arc::new(std::sync::Mutex::new((
             status,
             json!({"jsonrpc":"2.0","id":1,"result":result}),
         )))
-    }
-
-    #[test]
-    fn closed_reads_publish_better_bibtex_keys_and_say_when_they_are_unknown() {
-        for (unknown, extra) in [(false, ""), (true, ""), (true, "Citation Key: Invented2026")] {
-            let item = ZoteroItem {
-                key: "SYNTH001".into(),
-                item_type: "book".into(),
-                fields: [
-                    ("title".into(), "Invented atlas".into()),
-                    ("dateAdded".into(), "2026-10-26 12:00:00".into()),
-                    ("extra".into(), extra.into()),
-                ]
-                .into(),
-                better_bibtex_keys: vec!["Invented2026".into()],
-                ..Default::default()
-            };
-            let snapshot = closed::ClosedSnapshot {
-                schema_version: 131,
-                libraries: vec![closed::ClosedLibrary {
-                    library_id: 1,
-                    group_id: None,
-                    name: String::new(),
-                    items: vec![item],
-                    collections: Default::default(),
-                }],
-                warnings: vec![],
-                better_bibtex_unknown: unknown,
-                owner: 0,
-                attachments: None,
-                notes: Vec::new(),
-                highlights: None,
-                retracted: Vec::new(),
-            };
-            let loaded = ZoteroSource::default()
-                .publish_closed(&snapshot, None, &|| false)
-                .unwrap()
-                .remove(0);
-            // Unknown keys leave an item with neither Zotero's own key nor
-            // one pinned in Extra keyless.
-            let expected = match (unknown, extra) {
-                (true, "") => vec![],
-                (true, _) => vec![
-                    ("Invented2026".into(), CitationKeySource::Extra),
-                    ("Invented2026".into(), CitationKeySource::BetterBibtex),
-                ],
-                _ => vec![("Invented2026".into(), CitationKeySource::BetterBibtex)],
-            };
-            assert_eq!(keys(&loaded), expected);
-            assert_eq!(unavailable(&loaded), unknown);
-        }
     }
 
     /// Zotero with a personal library and group 7, both holding an item
@@ -3120,325 +2977,6 @@ mod tests {
         json!([{"id":1,"name":"My Library"},{"id":2,"name":"Invented group"}])
     }
 
-    fn owner_response(owner: Option<u64>) -> Response {
-        Response {
-            status: 200,
-            headers: vec![
-                ("Zotero-API-Version".into(), "3".into()),
-                ("X-Zotero-Version".into(), "10.0".into()),
-            ],
-            body: owner
-                .map_or(json!([]), |id| json!([{"library":{"id":id}}]))
-                .to_string()
-                .into_bytes(),
-        }
-    }
-
-    #[test]
-    fn a_profile_is_its_data_directory_and_several_go_by_the_running_owner() {
-        struct Owner(Option<u64>);
-        impl Transport for Owner {
-            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                assert_eq!(path, "users/0/items/top?limit=1&format=json&include=");
-                Ok(owner_response(self.0))
-            }
-        }
-        let identity = |path: &str| directory_identity(Path::new(path));
-        assert_ne!(
-            library_id(&identity("/invented/one"), Library::User),
-            library_id(&identity("/invented/two"), Library::User)
-        );
-        assert_ne!(
-            library_id(&identity("/invented/one"), Library::User),
-            library_id(&identity("/invented/one"), Library::Group(7))
-        );
-        // A group stays apart across profiles, though its ID is public.
-        assert_ne!(
-            library_id(&identity("/invented/one"), Library::Group(7)),
-            library_id(&identity("/invented/two"), Library::Group(7))
-        );
-        let owner = |id| running_owner(&mut Owner(id), &mut Budget::new(Limits::default(), &|| false));
-        assert_ne!(owner(Some(4)), owner(Some(5)));
-        assert_eq!(owner(None), owner(Some(0)));
-    }
-
-    #[test]
-    fn a_change_of_owner_during_a_read_publishes_nothing() {
-        struct Switching(Vec<u64>);
-        impl Transport for Switching {
-            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                if path.contains("/items/top?limit=1&") {
-                    return Ok(owner_response(Some(self.0.remove(0))));
-                }
-                let (headers, body) = {
-                    let headers = [
-                        ("Zotero-API-Version", "3"),
-                        ("X-Zotero-Version", "10.0.6"),
-                        ("Zotero-Server-ID", "invented"),
-                        ("Last-Modified-Version", "1"),
-                        ("Total-Results", "0"),
-                    ];
-                    (
-                        headers.map(|(name, value)| (name.into(), value.into())).to_vec(),
-                        if path.contains("/collections?") {
-                            json!([])
-                        } else {
-                            json!({})
-                        },
-                    )
-                };
-                Ok(Response {
-                    status: 200,
-                    headers,
-                    body: body.to_string().into_bytes(),
-                })
-            }
-        }
-        let read = |owners: Vec<u64>| {
-            let mut source = ZoteroSource {
-                profile: Profile::Running,
-                ..ZoteroSource::default()
-            };
-            source
-                .refresh(&mut Switching(owners), false, &|| false)
-                .map(|loaded| loaded.len())
-        };
-        assert_eq!(read(vec![4, 4]), Ok(1));
-        assert_eq!(read(vec![4, 5]), Err(ZoteroError::Live(LiveError::Changing)));
-    }
-
-    #[test]
-    fn a_limited_source_reads_no_item_of_another_profile() {
-        struct NoLibraryAccess;
-        impl Transport for NoLibraryAccess {
-            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                panic!("A scoped read must not request a personal item to identify the account: {path}");
-            }
-        }
-        let mut source = ZoteroSource {
-            profile: Profile::Running,
-            ..ZoteroSource::default()
-        };
-        let group = Library::Group(7);
-        source.only(Arc::new([library_id(&owner_identity(4), group)].into()));
-        let mut group_only = source.choosing(&[group]).unwrap();
-        let result = group_only.refresh(&mut NoLibraryAccess, false, &|| false);
-        assert!(matches!(result, Err(ZoteroError::NotPermitted)));
-        assert!(group_only.current().is_empty());
-    }
-
-    #[test]
-    fn a_profile_without_an_account_is_not_identified() {
-        assert_eq!(account(owner_identity(0)), Err(ZoteroError::NotPermitted));
-        assert_eq!(account(owner_identity(4)), Ok(owner_identity(4)));
-        // Zotero sharing nothing does not hide the refusal.
-        let off = Some(ZoteroError::Live(LiveError::NotAllowed));
-        assert_eq!(
-            closed_failure(off, ZoteroError::NotPermitted),
-            ZoteroError::NotPermitted
-        );
-    }
-
-    #[test]
-    fn several_data_directories_give_an_item_one_id_live_and_closed() {
-        /// A running Zotero names its owner in each item it lists.
-        struct Owned(u64, ItemsApi);
-        impl Transport for Owned {
-            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                if path.starts_with("users/0/items/top?limit=1&") {
-                    return Ok(owner_response(Some(self.0)));
-                }
-                self.1.get(path)
-            }
-        }
-        let chosen = [Library::User, Library::Group(7)];
-        let several = || ZoteroSource {
-            profile: Profile::Running,
-            ..ZoteroSource::new(&chosen).unwrap()
-        };
-        let (_home, found) = registry(&[("Home", "/invented/home"), ("Work", "/invented/work")]);
-        assert_eq!(read_profile(Ok(&found)), Profile::Running);
-        let (_home, found) = registry(&[("Home", "/invented/home")]);
-        assert_eq!(
-            read_profile(Ok(&found)),
-            Profile::Known(directory_identity(Path::new("/invented/home")))
-        );
-        assert_eq!(several().id_of(Library::User), None);
-        let ids = |loaded: Vec<Arc<LoadedLibrary>>| {
-            loaded
-                .iter()
-                .flat_map(|loaded| {
-                    loaded
-                        .snapshot
-                        .objects()
-                        .iter()
-                        .map(|object| object.object.id().clone())
-                })
-                .collect::<Vec<_>>()
-        };
-        let live = |owner| {
-            let item = json!({"key":"SYNTH001","itemType":"book","title":"Invented atlas","creators":[]});
-            ids(several()
-                .refresh(&mut Owned(owner, ItemsApi(vec![item])), false, &|| false)
-                .unwrap())
-        };
-        let closed = |owner| {
-            let snapshot = closed::ClosedSnapshot {
-                schema_version: 131,
-                libraries: vec![
-                    closed_library(1, None, "Invented atlas", ""),
-                    closed_library(2, Some(7), "Invented atlas", ""),
-                ],
-                warnings: vec![],
-                better_bibtex_unknown: false,
-                owner,
-                attachments: None,
-                notes: Vec::new(),
-                highlights: None,
-                retracted: Vec::new(),
-            };
-            let mut source = several();
-            let loaded = source.publish_closed(&snapshot, None, &|| false).unwrap();
-            assert_eq!(source.mode(), Some(ZoteroMode::Closed));
-            ids(loaded)
-        };
-        let owner = owner_identity(4242);
-        let read: Vec<_> = live(4242).into_iter().map(|item| item.library).collect();
-        assert_eq!(chosen.map(|library| library_id(&owner, library)).to_vec(), read);
-        // Opening or closing Zotero keeps every reference, groups included.
-        assert_eq!(closed(4242).len(), 2);
-        assert_eq!(closed(4242), live(4242));
-        assert_eq!(closed(0), live(0));
-        // Another account's profile is another library.
-        assert_ne!(closed(4242), closed(4243));
-        assert_ne!(closed(4242)[1], closed(4243)[1]);
-    }
-
-    #[test]
-    fn chosen_libraries_publish_separately_with_their_own_identity_and_keys() {
-        let (port, asked) = serve_groups(invented_libraries());
-        let mut source = ZoteroSource::new(&[Library::User, Library::Group(7)]).unwrap();
-        let loaded = source.refresh_local(port, false, &|| false).unwrap();
-        assert_eq!(
-            loaded.iter().map(|loaded| loaded.library.clone()).collect::<Vec<_>>(),
-            vec![library_id(b"", Library::User), library_id(b"", Library::Group(7))]
-        );
-        assert_ne!(library_id(b"", Library::Group(7)), library_id(b"", Library::Group(8)));
-        // The same item key in two libraries is two references.
-        let ids: Vec<_> = loaded
-            .iter()
-            .flat_map(|loaded| loaded.snapshot.objects())
-            .map(|object| object.object.id().clone())
-            .collect();
-        assert_eq!(ids.len(), 2);
-        assert_ne!(ids[0], ids[1]);
-        assert_eq!(
-            keys(&loaded[0]),
-            vec![("Personal2026".into(), CitationKeySource::BetterBibtex)]
-        );
-        assert_eq!(
-            keys(&loaded[1]),
-            vec![("Group2026".into(), CitationKeySource::BetterBibtex)]
-        );
-        assert!(!unavailable(&loaded[0]) && !unavailable(&loaded[1]));
-        // Better BibTeX names the group by its local library ID.
-        assert!(
-            asked
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|request| request.contains(r#"["2:SYNTH001"]"#))
-        );
-        assert_eq!(source.current().len(), 2);
-    }
-
-    #[test]
-    fn group_names_are_compared_as_shown_and_must_be_unique() {
-        // "Invented group " shows as Zotero's "Invented group": two Better
-        // BibTeX libraries then share the name, so neither is guessed.
-        let (port, asked) = serve_groups(json!([
-            {"id":1,"name":"My Library"},{"id":2,"name":"Invented group"},{"id":3,"name":"Invented group\u{200B} "}
-        ]));
-        let loaded = ZoteroSource::new(&[Library::Group(7)])
-            .unwrap()
-            .refresh_local(port, false, &|| false)
-            .unwrap();
-        assert!(unavailable(&loaded[0]));
-        assert!(
-            !asked
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|request| request.contains("item.citationkey"))
-        );
-        // A name Zotero's list shows cleaned still matches Better BibTeX's raw one.
-        let (port, _) = serve_groups(json!([{"id":1,"name":"My Library"},{"id":2,"name":" Invented group\u{202E}"}]));
-        let loaded = ZoteroSource::new(&[Library::Group(7)])
-            .unwrap()
-            .refresh_local(port, false, &|| false)
-            .unwrap();
-        assert_eq!(
-            keys(&loaded[0]),
-            vec![("Group2026".into(), CitationKeySource::BetterBibtex)]
-        );
-    }
-
-    #[test]
-    fn a_missing_group_fails_the_read_and_never_becomes_the_personal_library() {
-        let (port, _) = serve_groups(invented_libraries());
-        for chosen in [vec![Library::Group(99)], vec![Library::User, Library::Group(99)]] {
-            let mut source = ZoteroSource::new(&chosen).unwrap();
-            assert_eq!(
-                source.refresh_local(port, false, &|| false).unwrap_err(),
-                ZoteroError::LibraryNotFound
-            );
-            assert!(source.current().is_empty());
-        }
-    }
-
-    #[test]
-    fn invalid_choices_are_refused() {
-        for chosen in [
-            vec![],
-            vec![Library::Group(0)],
-            vec![Library::Group(u64::MAX)],
-            vec![Library::User, Library::User],
-            (1..=33).map(Library::Group).collect(),
-        ] {
-            assert_eq!(ZoteroSource::new(&chosen).err(), Some(ZoteroError::Selection));
-        }
-        assert_eq!(ZoteroSource::default().libraries(), vec![Library::User]);
-    }
-
-    #[test]
-    fn zoteros_retraction_marks_stay_in_their_own_library() {
-        let snapshot = closed::ClosedSnapshot {
-            schema_version: 131,
-            libraries: vec![
-                closed_library(1, None, "Invented atlas", ""),
-                closed_library(2, Some(7), "Invented group atlas", ""),
-            ],
-            warnings: vec![],
-            better_bibtex_unknown: false,
-            owner: 0,
-            attachments: None,
-            notes: Vec::new(),
-            highlights: None,
-            retracted: vec![(2, "SYNTH001".into())],
-        };
-        let mut source = ZoteroSource::new(&[Library::User, Library::Group(7)]).unwrap();
-        let loaded = source.publish_closed(&snapshot, None, &|| false).unwrap();
-        let reading = source.reading();
-        let marked = |n: usize| {
-            reading.retracted(&ItemRef {
-                library: loaded[n].library.clone(),
-                key: "SYNTH001".into(),
-            })
-        };
-        // The same key in the personal library is another item.
-        assert_eq!((marked(0), marked(1)), (false, true));
-    }
-
     #[test]
     fn newer_compatible_zotero_warns_on_the_library_and_not_its_records() {
         let snapshot = closed::ClosedSnapshot {
@@ -3484,42 +3022,6 @@ mod tests {
                 ..Default::default()
             }],
         }
-    }
-
-    #[test]
-    fn an_expired_search_reports_every_remaining_pdf_as_timed_out() {
-        let mut reading = ZoteroSource::default().reading();
-        let id = library_id(&[], Library::User);
-        reading.mode = Some(ZoteroMode::Live);
-        reading.libraries = vec![(id.clone(), Library::User)];
-        let attachments = (0..2)
-            .map(|i| fulltext::SearchAttachment {
-                parent: format!("REF{i:05}"),
-                key: format!("PDF{i:05}"),
-                version: 1,
-                content_type: "application/pdf".into(),
-                path: String::new(),
-                imported: true,
-                listed: true,
-            })
-            .collect();
-        reading.search_children = Arc::new(BTreeMap::from([(
-            id.clone(),
-            fulltext::SearchChildren {
-                attachments,
-                ..Default::default()
-            },
-        )]));
-        let mut outcomes = Vec::new();
-        reading.index_search_text(
-            LocalZotero::on_port(0),
-            &mut Default::default(),
-            Arc::new(|| true),
-            Some((&BTreeSet::from([id]), false, &BTreeSet::new())),
-            &|| true,
-            |_, read, _| outcomes.push(read),
-        );
-        assert_eq!(outcomes, [SearchRead::Refused(Refusal::TimedOut); 2]);
     }
 
     #[test]

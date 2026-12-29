@@ -1,0 +1,141 @@
+import SwiftUI
+
+/// Any card of the engine. One sheet and stable row ids stay while it answers.
+struct HomeCardSheet: View {
+    @ObservedObject var store: HomeStore
+    let card: HomeCard
+    @FocusState private var focused: String?
+    /// The row that had the keyboard before the card was busy.
+    @State private var left: String?
+    /// What was typed since the last answer.
+    @State private var typed: [String: String] = [:]
+    @State private var pressed = false
+
+    private func answer(_ act: CardAct) {
+        left = focused
+        if case .press = act { pressed = true }
+        store.answer(act, typed: typed, revision: card.revision)
+    }
+
+    private func button(_ role: CardRole) -> CardButton? { card.buttons.first { $0.role == role } }
+
+    private func press(_ button: CardButton) {
+        guard let extensions = button.extensions, !extensions.isEmpty else { return answer(.press(button: button.role, file: nil)) }
+        store.chooseFile(extensions: extensions) {
+            if store.card?.revision == card.revision { answer(.press(button: button.role, file: $0)) }
+        }
+    }
+
+    private func draw(_ row: CardRow) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                if let heading = row.heading {
+                    Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
+                }
+                if let tick = row.tick {
+                    Toggle(isOn: Binding(get: { tick.on }, set: { _ in
+                        focused = row.id
+                        answer(.tick(row: row.id))
+                    })) {
+                        Text(row.title ?? "").fixedSize(horizontal: false, vertical: true)
+                    }
+                    .toggleStyle(.checkbox)
+                    .modifier(TakesFocus(focused: $focused, id: row.input == nil ? row.id : nil))
+                    .disabled(!tick.enabled)
+                } else if let title = row.title {
+                    Text(title).textSelection(.enabled)
+                }
+                ForEach((row.details ?? []).indices, id: \.self) { index in
+                    Text(row.details?[index] ?? "").foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            .accessibilityElement(children: row.tick == nil ? .combine : .contain)
+            if let input = row.input {
+                TextField(input.label, text: Binding(
+                    get: { typed[row.id] ?? input.value },
+                    set: { typed[row.id] = $0 }
+                ))
+                .focused($focused, equals: row.id)
+            }
+            if let more = row.more {
+                DisclosureGroup(isExpanded: Binding(get: { more.lines != nil }, set: { open in
+                    if open == (more.lines == nil) { answer(.open(row: row.id)) }
+                })) {
+                    ForEach((more.lines ?? []).indices, id: \.self) { index in
+                        Text(more.lines?[index] ?? "").textSelection(.enabled)
+                    }
+                } label: {
+                    Text(more.label).accessibilityLabel(Text(more.label + " " + (row.title ?? "")))
+                }
+                .foregroundStyle(.secondary)
+            }
+            if let action = row.action {
+                Button(action.label) { store.perform(action) }.help(action.help)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            Text(card.heading).font(.headline).textSelection(.enabled)
+            if let message = store.messages[.library] ?? card.message {
+                Text(message).textSelection(.enabled)
+            }
+            ScrollViewReader { place in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                        ForEach(card.rows, id: \.id) { draw($0) }
+                    }
+                    .padding(DesignTokens.gapRelated)
+                }
+                .defaultFocus($focused, card.focus)
+                .onChange(of: card.revision) {
+                    typed = [:]
+                    if pressed, let first = card.rows.first { place.scrollTo(first.id, anchor: .top) }
+                    if let focus = card.focus {
+                        left = focus
+                        place.scrollTo(focus)
+                    }
+                    pressed = false
+                }
+                .onChange(of: store.busy) { _, busy in
+                    if !busy { focused = left }
+                }
+            }
+            .disabled(store.busy)
+            .frame(minHeight: 260, idealHeight: 440)
+            HStack {
+                ForEach(card.buttons.filter { $0.role == .back || $0.role == .more }, id: \.self) { button in
+                    Button(button.label) { press(button) }.disabled(store.busy || !button.enabled)
+                }
+                if store.busy { ProgressView().controlSize(.small) }
+                Spacer()
+                if let cancel = button(.cancel) {
+                    // The same button stops a long job, then closes the card.
+                    Button(cancel.label) {
+                        if store.busy { store.cancel() } else { store.showingSheet = false }
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(store.busy && store.job?.cancellable != true)
+                }
+                if let main = button(.main) {
+                    Button(main.label) { press(main) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(store.busy || !main.enabled)
+                }
+            }
+        }
+        .padding(DesignTokens.gapSection)
+        .frame(width: MacLayout.sheetSize.width)
+        .interactiveDismissDisabled(store.busy)
+    }
+}
+
+private struct TakesFocus: ViewModifier {
+    let focused: FocusState<String?>.Binding
+    let id: String?
+
+    func body(content: Content) -> some View {
+        if let id { content.focused(focused, equals: id) } else { content }
+    }
+}

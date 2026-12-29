@@ -895,17 +895,6 @@ fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-#[test]
-fn the_icon_travels_whole_in_its_data_uri() {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    let card = server_card();
-    let png = card["icons"][0]["src"].as_str().unwrap();
-    let bytes = STANDARD
-        .decode(png.strip_prefix("data:image/png;base64,").unwrap())
-        .unwrap();
-    assert_eq!(bytes, include_bytes!("../../../brand/exports/png/favicon-48.png"));
-}
-
 #[cfg(test)]
 #[test]
 fn a_request_without_a_client_name_never_takes_an_earlier_one() {

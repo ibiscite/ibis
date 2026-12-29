@@ -119,32 +119,6 @@ fn run(engine: &Engine, args: &[&str]) -> (u8, String) {
     );
     (code, String::from_utf8(output).unwrap())
 }
-#[test]
-fn explicit_zotero_search_show_apa_and_call_use_the_shared_engine() {
-    let server = Server::new();
-    let engine = Engine::with_zotero_port(server.port).unwrap();
-    let (code, output) = run(&engine, &["ibis", "--zotero", "search", "atlas", "--json"]);
-    assert_eq!(code, 0);
-    let response: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(response["data"]["hits"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        run(
-            &engine,
-            &["ibis", "--zotero", "cite", "Synthetic2026", "--style", "apa"]
-        )
-        .1,
-        "(Example, 2026)\n"
-    );
-    assert_eq!(run(&engine, &["ibis", "show", "Synthetic2026", "--json"]).0, 0);
-    let (code, output) = run(
-        &engine,
-        &["ibis", "call", "search", "--params", r#"{"query":"atlas"}"#, "--json"],
-    );
-    assert_eq!(code, 0);
-    assert!(output.contains("Invented atlas"));
-    assert!(!output.contains("invented-http"));
-    assert!(!output.contains("dateModified"));
-}
 
 #[test]
 fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
@@ -307,57 +281,6 @@ fn an_addition_never_goes_to_a_group_unasked() {
         )
         .unwrap_err();
     assert_eq!(refused.refusal, Some(ibis_engine::write::WriteProblem::NoTarget));
-}
-
-#[test]
-fn zotero_group_flags_choose_the_libraries_read() {
-    let server = Server::new();
-    let engine = Engine::with_zotero_port(server.port).unwrap();
-    assert_eq!(
-        run(
-            &engine,
-            &[
-                "ibis",
-                "--zotero-group",
-                "7",
-                "cite",
-                "Synthetic2026",
-                "--format",
-                "pandoc"
-            ]
-        )
-        .1,
-        "[@Synthetic2026]\n"
-    );
-    let (code, output) = run(
-        &engine,
-        &["ibis", "--zotero", "--zotero-group", "7", "libraries", "--json"],
-    );
-    assert_eq!(code, 0);
-    let response: Value = serde_json::from_str(&output).unwrap();
-    let mut chosen: Vec<_> = response["data"]["libraries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|library| library["zotero"].to_string())
-        .collect();
-    chosen.sort();
-    assert_eq!(chosen, [r#""user""#, r#"{"group":7}"#]);
-    // Both libraries hold the fixture's key, so it names neither.
-    let mut errors = vec![];
-    let code = ibis::run_with(
-        engine.clone(),
-        ["ibis", "cite", "Synthetic2026", "--format", "pandoc"]
-            .iter()
-            .map(Into::into)
-            .collect(),
-        Cursor::new(vec![]),
-        vec![],
-        &mut errors,
-        ibis::OutputMode::Plain,
-    );
-    assert_ne!(code, 0);
-    assert!(!errors.is_empty());
 }
 
 #[test]

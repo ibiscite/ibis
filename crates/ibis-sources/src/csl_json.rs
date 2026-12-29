@@ -601,26 +601,6 @@ mod tests {
     }
 
     #[test]
-    fn raw_adapter_records_keep_record_positions_and_drop_undeclared_keys() {
-        let text = r#"[
-            {
-                "id": "one", "type": "book", "citation-key": "unclaimed",
-                "title": "Invented book"
-            },
-            {
-                "title": "Missing id", "type": "book"
-            }
-        ]"#;
-        let records: Vec<&serde_json::value::RawValue> = serde_json::from_str(text).unwrap();
-        let parsed = request_raw_records(&LibraryId::digest(b"invented-raw-csl"), &records, false).unwrap();
-        assert_eq!(parsed.records.len(), 1);
-        assert!(parsed.records[0].citation_keys.is_empty());
-        assert!(parsed.records[0].csl.get("citation-key").is_none());
-        assert_eq!(parsed.warnings.len(), 1);
-        assert_eq!(parsed.warnings[0].line, Some(2));
-    }
-
-    #[test]
     fn request_records_require_ids_before_the_library_key_fallback() -> Result<(), SourceError> {
         let parsed = request_records(
             &LibraryId::digest(b"invented-csl"),

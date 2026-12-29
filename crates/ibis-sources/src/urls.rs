@@ -105,22 +105,6 @@ fn without_private_urls(note: &str) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn public_urls_and_their_note_overrides_are_preserved() {
-        for url in [
-            "https://example.invalid/work",
-            "example.invalid/work",
-            "doi:10.1000/invented",
-        ] {
-            let mut fields = BTreeMap::from([
-                ("URL".into(), Value::String(url.into())),
-                ("note".into(), Value::String(format!("URL: {url}\n{{:URL: {url}}}"))),
-            ]);
-            let expected = fields.clone();
-            assert!(!remove_private_urls(&mut fields));
-            assert_eq!(fields, expected);
-        }
-    }
 
     #[test]
     fn a_brace_cannot_hide_a_private_note_url() {

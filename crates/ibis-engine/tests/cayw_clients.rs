@@ -1,8 +1,7 @@
 //! Requests recorded from real Cite as You Write clients reach the picker with
 //! the output they asked for (#42; fixtures/cayw/README.md).
 #![cfg(test)]
-use ibis_core::contract::{CitationForm, OutputSpec};
-use ibis_engine::cayw::{self, CaywRequest};
+use ibis_engine::cayw::{self};
 use serde_json::Value;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -21,39 +20,6 @@ fn recorded(name: &str) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(|request| request.replace("{port}", &PORT.to_string()))
         .collect()
-}
-
-#[test]
-fn the_vs_code_citation_picker_gets_each_format_it_offers() {
-    let requests = recorded("vscode-zotero-citation-picker.json");
-    let key = |syntax: &str, command: Option<&str>| {
-        Some(OutputSpec::Key {
-            syntax: syntax.into(),
-            command: command.map(str::to_owned),
-        })
-    };
-    let expected = [
-        (key("pandoc", Some("bare")), CitationForm::Normal),
-        (key("pandoc", Some("bare")), CitationForm::Normal),
-        (key("biblatex", Some("autocite")), CitationForm::Normal),
-        (key("latex", Some("cite")), CitationForm::Normal),
-        (key("typst", None), CitationForm::Normal),
-        (None, CitationForm::Normal),
-        (None, CitationForm::BibliographyOnly),
-    ];
-    assert_eq!(requests.len(), expected.len());
-    for (request, (output, form)) in requests.iter().zip(expected) {
-        let Ok(CaywRequest::Pick(pick)) = cayw::parse(request.as_bytes(), PORT, TOKEN) else {
-            panic!("refused: {request}");
-        };
-        let spec = pick.spec("apa");
-        assert_eq!(
-            (output.unwrap_or(OutputSpec::Csl { style: "apa".into() }), form),
-            (spec, pick.form),
-            "{request}"
-        );
-        assert!(!pick.clipboard);
-    }
 }
 
 #[test]

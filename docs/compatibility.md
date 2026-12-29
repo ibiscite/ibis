@@ -397,7 +397,12 @@ binding opens the picker; Enter inserts the citation and Escape inserts nothing.
   ```lua
   vim.keymap.set("i", "<C-g>c", function()
     local cite = vim.fn.system({ "curl", "-s", "ADDRESS?format=pandoc&brackets=true" })
-    if vim.v.shell_error == 0 then vim.api.nvim_put({ cite }, "c", false, true) end
+    if vim.v.shell_error ~= 0 or cite == "" then return end
+    local buffer, glow = vim.api.nvim_get_current_buf(), vim.api.nvim_create_namespace("ibis")
+    local row, column = unpack(vim.api.nvim_win_get_cursor(0))
+    vim.api.nvim_put({ cite }, "c", false, true)
+    vim.api.nvim_buf_set_extmark(buffer, glow, row - 1, column, { end_col = column + #cite, hl_group = "IncSearch" })
+    vim.defer_fn(function() pcall(vim.api.nvim_buf_clear_namespace, buffer, glow, 0, -1) end, 800)
   end)
   ```
 - **Vim**: `inoremap <C-g>c <C-r>=system('curl -s "ADDRESS?format=pandoc&brackets=true"')<CR>`
@@ -405,17 +410,24 @@ binding opens the picker; Enter inserts the citation and Escape inserts nothing.
   ```elisp
   (defun ibis-cite ()
     (interactive)
-    (insert (shell-command-to-string "curl -s 'ADDRESS?format=latex'")))
+    (require 'pulse)
+    (let ((start (point)) (pulse-flag nil))
+      (insert (shell-command-to-string "curl -s 'ADDRESS?format=latex'"))
+      (pulse-momentary-highlight-region start (point))))
   ```
 - **Helix**: `:insert-output curl -s "ADDRESS?format=pandoc&brackets=true"`, or bind it to a key in `config.toml`.
 - **Zed, Sublime Text, Kate and others**: run the `curl` line from a task or
   shortcut with `&clipboard=true`, then paste.
 
+In Neovim and Emacs the new citation is marked for a moment, or until the next
+key. The mark is not part of the text and adds no Undo step.
+
 Editors that complete keys from a `.bib`, such as LaTeX Workshop in VS Code,
 citar in Emacs, VimTeX or telescope-bibtex in Neovim, and Zettlr, can read
 [the `.bib` Ibis keeps](#a-bib-ibis-keeps-of-your-libraries) instead, so their
-completion sees every library Ibis opens. The recipes above follow the
-editors' own documentation and have not yet been checked in each editor.
+completion sees every library Ibis opens. The Neovim and Emacs recipes were run
+in Neovim 0.9 and Emacs 29 on Linux with a stand-in address. The others follow
+the editors' own documentation and have not yet been checked.
 
 | Client | Status |
 | --- | --- |

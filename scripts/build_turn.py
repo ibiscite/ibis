@@ -1,6 +1,7 @@
 """One build at a time on this computer, sized to its free memory. Tests run outside the turn."""
 
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -73,7 +74,8 @@ def sweep():
     def git(*words):
         return subprocess.run(["git", *words], capture_output=True, text=True).stdout.strip()
 
-    if git("config", "--type=bool", "ibis.sweep") != "true":
+    # The GNOME container has no Git, so nobody turned it on there.
+    if not shutil.which("git") or git("config", "--type=bool", "ibis.sweep") != "true":
         return
     swept = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "ibis-swept"
     if not swept.exists() or time() - swept.stat().st_mtime > 3 * 60 * 60:
