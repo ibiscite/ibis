@@ -588,17 +588,6 @@ rows! {
             facts: [],
             rests: LinkChecks,
         }
-        /// Works published since a date that share references with a draft, the largest overlap first.
-        NewWorks "new-works": NewWorksRequest => NewWorksResult {
-            action: NewWorks,
-            deadline: Document,
-            answer: online::new_works,
-            reply: Reply::NewWorks,
-            needs: Records,
-            network: OptIn,
-            palette: [],
-            facts: [ReadsApp],
-        }
         /// Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers.
         Carry "carry": crate::write::carry::CarryRequest => crate::write::carry::CarryResult {
             action: Carry,

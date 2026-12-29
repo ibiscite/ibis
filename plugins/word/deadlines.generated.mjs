@@ -26,7 +26,6 @@ export const deadlineMs = {
   "index-status": 10000,
   "libraries": 200000,
   "lookup": 10000,
-  "new-works": 900000,
   "open-access": 900000,
   "outputs": 10000,
   "pack": 20000,

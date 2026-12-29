@@ -35,8 +35,6 @@ impl Words {
             FreeQuote { .. } => ("home-check-free-copy", "home-check-free-copy-help"),
             BackToCheck { .. } => ("home-back-to-check", "home-back-to-check-help"),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),
-            NewWorks { shown: false, .. } => ("home-new-works", "home-new-works-help"),
-            NewWorks { .. } => ("home-new-works-search", "home-new-works-search-help"),
             Carry { from: None, .. } => ("home-carry", "home-carry-help"),
             Carry { confirm: None, .. } => ("home-carry-show", "home-carry-show-help"),
             Carry { .. } => ("home-carry-do", "home-carry-do-help"),

@@ -11,6 +11,7 @@ pub(super) static ABILITY: Ability = Ability {
     reads: Reads::AnyLibrary,
     takes: &[Takes::Project, Takes::Works],
     asks: &[],
+    offer_if: None,
     online: Online::Never,
     for_apps: Some(
         "Propose references from search for the .bib file of a saved project. Use the exact project name from libraries. The user sees every entry and confirms in Ibis; nothing is added before.",

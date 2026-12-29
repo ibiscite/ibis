@@ -14,8 +14,9 @@ use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::reading::Marked;
 use crate::write::{WriteProblem, project};
 use crate::{Cancellation, Engine};
+use ibis_core::contract::Fingerprint;
 use ibis_core::contract::ability::{AbilityAnswer, AbilityOffer, ShownRows};
-use ibis_core::contract::home::HomeFindingKind;
+use ibis_core::contract::home::{HomeFindingKind, RecordControl};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, Language, LibraryId, Record};
 use ibis_sources::project::other_doi;
@@ -40,6 +41,8 @@ pub struct Ability {
     pub takes: &'static [Takes],
     /// What else it has to be told: an option of the command, a line of the window's form.
     pub asks: &'static [Question],
+    /// An extra condition for offering this beside a checked document.
+    pub(crate) offer_if: Option<DocumentCondition>,
     pub online: Online,
     /// What an AI app is told it is for. Without it no AI app gets it. An app can
     /// only ask for a change: a person says yes in Ibis.
@@ -74,12 +77,22 @@ pub enum Takes {
     Document,
 }
 
+type DocumentCondition = fn(&crate::OnlineDocument, &Cancellation) -> Result<bool, EngineError>;
+
 pub struct Question {
+    pub control: RecordControl,
+    pub required: bool,
     /// The option, and the last part of its words: `ID-NAME` and `ID-bad-NAME`.
     pub name: &'static str,
     /// What an answer looks like in the command line's help.
     pub value: &'static str,
     pub help: &'static str,
+}
+
+/// A calendar date up to and including today in the person’s time zone.
+pub fn past_date(text: &str) -> Option<jiff::civil::Date> {
+    let date: jiff::civil::Date = text.trim().parse().ok()?;
+    (date.year() > 0 && date <= crate::online::today()).then_some(date)
 }
 
 /// What leaves the computer, and when.
@@ -108,9 +121,30 @@ pub(crate) enum Answer {
     Change(Plan),
     /// An answer is missing or can't be used. A window shows its form, a program gets the error.
     Ask {
-        name: &'static str,
+        wrong: Option<&'static str>,
         error: EngineError,
+        form: Form,
     },
+}
+
+/// The form's starting values and the exact list the person is asked to send.
+#[derive(Default)]
+pub(crate) struct Form {
+    pub message: Option<String>,
+    pub defaults: BTreeMap<&'static str, String>,
+    pub citations: Vec<String>,
+}
+
+/// Only the window holds a record of what it showed. It never comes from the wire.
+pub(crate) enum Origin {
+    Command,
+    App,
+    Window(Option<Fingerprint>),
+}
+
+pub(crate) fn fingerprint(lines: &[impl serde::Serialize]) -> Result<Fingerprint, EngineError> {
+    let bytes = serde_json::to_vec(lines).map_err(|_| ErrorCode::Internal)?;
+    Ok(Fingerprint::of_bytes(&bytes))
 }
 
 /// What an ability found. The window draws it like a checked document's report, the
@@ -135,11 +169,12 @@ pub(crate) struct Finding {
 impl Report {
     fn text(&self) -> String {
         let findings = self.findings.iter().enumerate();
-        std::iter::once(self.summary.clone())
+        let text = std::iter::once(self.summary.clone())
             .chain(findings.map(|(at, finding)| format!("{}. {}", at + 1, finding.text.replace('\n', "\n   "))))
             .chain(self.notes.iter().cloned())
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        crate::catalogue::unmarked(&text)
     }
 }
 
@@ -173,8 +208,7 @@ pub struct Known<'a> {
     engine: &'a Engine,
     words: Words,
     cancel: &'a Cancellation,
-    /// The AI app that asks, if one does.
-    app: Option<&'a str>,
+    origin: Origin,
     online: Online,
     answers: &'a BTreeMap<String, String>,
     document: Option<&'a Path>,
@@ -206,7 +240,9 @@ impl Known<'_> {
 
     /// The services it declared, and no other. One that asks first can't go online unanswered.
     pub(crate) fn online(&self) -> Result<Http, EngineError> {
-        if matches!(self.online, Online::Asks(_)) && self.answers.is_empty() {
+        if matches!(self.online, Online::Asks(_))
+            && (self.answers.is_empty() || matches!(self.origin, Origin::Window(None)))
+        {
             return Err(ErrorCode::BadInput.into());
         }
         self.engine.online_for(self.online, self.cancel)
@@ -236,7 +272,7 @@ impl Known<'_> {
                 None => new.push(work),
             }
         }
-        let mut adding = project::adding(file, &new, self.app.is_some(), self.cancel)?;
+        let mut adding = project::adding(file, &new, matches!(self.origin, Origin::App), self.cancel)?;
         adding.there.extend(there);
         Ok(adding)
     }
@@ -286,7 +322,10 @@ impl Ability {
             names.extend(["ask", "send", "send-help", "running"].map(str::to_owned));
         }
         for asked in self.asks {
-            names.extend([asked.name.to_owned(), format!("bad-{}", asked.name)]);
+            names.push(asked.name.to_owned());
+            if asked.required {
+                names.push(format!("bad-{}", asked.name));
+            }
         }
         if matches!(self.online, Online::Asks(_)) && self.sends().is_none() {
             names.push("sends".into());
@@ -333,7 +372,7 @@ impl Engine {
             };
             return Ok((sent, None));
         }
-        let answer = self.run_ability(request, language, None, cancel)?;
+        let answer = self.run_ability(request, language, Origin::Command, cancel)?;
         let told = match &answer.value {
             Answer::Report(report) => Some((report.text(), report.found)),
             _ => None,
@@ -379,7 +418,7 @@ impl Engine {
         &self,
         request: &AbilityRequest,
         language: Language,
-        app: Option<&str>,
+        origin: Origin,
         cancel: &Cancellation,
     ) -> Result<Checked<Answer>, EngineError> {
         let ability = find(&request.id).ok_or(ErrorCode::Usage)?;
@@ -393,7 +432,7 @@ impl Engine {
             || request
                 .document
                 .as_ref()
-                .is_some_and(|path| !path.is_absolute() || request.yes.is_some() || app.is_some())
+                .is_some_and(|path| !path.is_absolute() || request.yes.is_some() || matches!(origin, Origin::App))
             || !request
                 .answers
                 .keys()
@@ -412,14 +451,14 @@ impl Engine {
         }
         let project = request.project.as_deref();
         let project = project
-            .map(|name| self.project_named(name, app.is_some()))
+            .map(|name| self.project_named(name, matches!(origin, Origin::App)))
             .transpose()?;
         let works = request.items.iter().map(|item| self.record_of(item));
         run(&Known {
             engine: self,
             words: Words(language),
             cancel,
-            app,
+            origin,
             online: ability.online,
             answers: &request.answers,
             document: request.document.as_deref(),

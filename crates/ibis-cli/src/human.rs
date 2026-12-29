@@ -296,7 +296,6 @@ fn summary_reply(
         | Reply::ImportPreflight(_)
         | Reply::IndexStatus(_)
         | Reply::Choices(_)
-        | Reply::NewWorks(_)
         | Reply::Carry(_)
         | Reply::OpenAccess(_)
         | Reply::Changes(_) => None,

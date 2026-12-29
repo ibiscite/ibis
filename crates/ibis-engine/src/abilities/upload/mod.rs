@@ -15,6 +15,7 @@ pub(super) static ABILITY: Ability = Ability {
     reads: Reads::AnyLibrary,
     takes: &[Takes::Pack],
     asks: &[],
+    offer_if: None,
     online: Online::Asks(&[]),
     for_apps: None,
     run: Run::Send(&SENDS),

@@ -675,3 +675,46 @@ fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
     let (_, _, stderr) = ask("AB-42", &["--json"]);
     assert!(!stderr.contains("Crossref gets"), "{stderr}");
 }
+
+#[test]
+fn the_new_works_command_keeps_the_report_fields_and_the_label_optional() {
+    if ibis_engine::abilities::find("new-works").is_none() {
+        return;
+    }
+    let home = Home::new();
+    home.settings(PROFILE, r#"{"online_actions":true,"online_services":["openalex"]}"#);
+    let library = home.library("refs.bib");
+    let draft = home.library("draft.md");
+    std::fs::write(&draft, "A draft without DOIs [@lee2024].").unwrap();
+    let ask = |since: &str, more: &[&str]| {
+        let args = [
+            "new-works",
+            draft.to_str().unwrap(),
+            "--file",
+            library.to_str().unwrap(),
+            "--since",
+            since,
+        ];
+        home.run(&[args.as_slice(), more].concat())
+    };
+    let (status, out, err) = ask("2026-01-31", &["--json"]);
+    assert_eq!(status, 0, "{err}{out}");
+    assert!(!err.contains("OpenAlex gets"));
+    let answer: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        answer["data"],
+        json!({
+            "label":"draft.md", "since":"2026-01-31", "works":[], "found":0,
+            "compared":0, "unknown":[], "not_checked":0, "unresolved_citations":0, "complete":true
+        })
+    );
+    let (status, out, err) = ask("2026-01-31", &["--label", "My chapter"]);
+    assert_eq!(status, 0, "{err}{out}");
+    assert!(
+        err.contains("OpenAlex gets") && out.contains("“My chapter”"),
+        "{err}{out}"
+    );
+    let (status, _, err) = ask("9999-01-01", &[]);
+    assert_ne!(status, 0);
+    assert!(err.contains("give a date that has passed"), "{err}");
+}

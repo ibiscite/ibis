@@ -2338,35 +2338,6 @@ later-citation = { $doi }, published { $published }, cites { $cited }. Retractio
 # $finding is the sentence above.
 later-citation-direct = { $finding } Your document also cites { $cited } itself.
 later-citation-indirect = { $finding } Ibis found no citation of { $cited } in your document.
-# Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
-# such as 2026-01-31, and $works titles separated by semicolons.
-new-works-found = { $count ->
-    [one] One work published since { $since } shares references with “{ $label }”.
-   *[other] { $count } works published since { $since } share references with “{ $label }”.
-}
-new-works-none = OpenAlex listed no work published since { $since } that shares a reference with “{ $label }”.
-new-works-nothing-compared = No reference of “{ $label }” could be compared. Ibis compares references that have a DOI OpenAlex knows.
-new-works-shares = { $count ->
-    [one] Shares one reference: { $works }
-   *[other] Shares { $count } references: { $works }
-}
-new-works-shown = { $count ->
-    [one] Only the work with the most shared references is listed.
-   *[other] Only the { $count } works with the most shared references are listed.
-}
-new-works-incomplete = Some newer works may be missing: OpenAlex stopped answering or had more than Ibis reads.
-new-works-not-checked = { $count ->
-    [one] One DOI wasn’t compared.
-   *[other] { $count } DOIs weren’t compared.
-}
-new-works-unknown = { $count ->
-    [one] OpenAlex doesn’t know one DOI.
-   *[other] OpenAlex doesn’t know { $count } DOIs.
-}
-new-works-unresolved = { $count ->
-    [one] One citation isn’t in the library, so it wasn’t compared.
-   *[other] { $count } citations aren’t in the library, so they weren’t compared.
-}
 home-check-free-copy = Check Against Free Copy…
 home-check-free-copy-help = Review what goes to Unpaywall before checking this quotation.
 home-free-copy-submit = Send DOI and Email
@@ -2381,19 +2352,6 @@ free-copy-multiple = The quotation appears on several pages in the free copy. Ch
 free-copy-unknown-page = Ibis found the quotation in the free copy but couldn’t verify the printed page. Check the version you cite.
 free-copy-found = Ibis found the quotation in the free copy (p. { $pages }). Check the page numbers in the version you cite.
 cli-free-copy-confirm = To agree, repeat the command with the same quotation and add --confirm-free-copy { $token }
-home-new-works = Find New Related Works…
-home-new-works-help = Choose a date and a label, and see what goes to OpenAlex before anything is sent.
-home-new-works-search = Send DOIs and Find Works
-home-new-works-search-help = Ask OpenAlex for works published since this date that cite your references.
-# The person's own name for the draft, shown with the results.
-home-new-works-label = Label (stays on this computer)
-home-new-works-date = Published since (YYYY-MM-DD)
-home-new-works-bad-date = Enter today or an earlier date, like 2026-01-31.
-home-new-works-ask = { $count ->
-    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the dates to search, never the document, its name or your label.
-   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
-}
-home-new-works-searching = Looking for new related works…
 # Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
 carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
 carry-right = { $count ->

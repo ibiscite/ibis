@@ -1610,7 +1610,7 @@ fn open_libraries_using(
         && !matches.get_flag("app-libraries")
         && let Some((verb, args)) = matches.subcommand()
         && (sends_a_pack(verb)
-            || matches!(verb, "check" | "pack" | "new-works" | "carry" | "correct-pages")
+            || matches!(verb, "check" | "pack" | "carry" | "correct-pages")
             || ibis_engine::abilities::find(verb)
                 .is_some_and(|ability| ability.takes.contains(&ibis_engine::abilities::Takes::Document)))
         // Beside the real manuscript, wherever the person's link to it is.

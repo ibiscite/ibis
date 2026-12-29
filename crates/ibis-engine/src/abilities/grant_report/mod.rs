@@ -28,17 +28,24 @@ pub(super) static ABILITY: Ability = Ability {
     reads: Reads::AnyLibrary,
     takes: &[Takes::Document],
     asks: &[Question {
+        control: super::RecordControl::Line,
+        required: true,
         name: "grant",
         value: "NUMBER",
         help: "The award number, with ` funder:10.13039/ID` after it to require that funder",
     }],
+    offer_if: None,
     online: Online::Asks(&[OnlineService::Crossref]),
     for_apps: None,
     run: Run::Plan(|known| {
         let grant = match Grant::parse(known.answer("grant")) {
             Ok(grant) => grant,
             Err(error) => {
-                return known.checked(Answer::Ask { name: "grant", error });
+                return known.checked(Answer::Ask {
+                    wrong: Some("grant"),
+                    error,
+                    form: Default::default(),
+                });
             }
         };
         Ok(compare(known, grant)?.map(|found| Answer::Report(found.shown(known))))
