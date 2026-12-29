@@ -732,7 +732,7 @@ public sealed partial class IbisWindow : Window
         var source = libraryGeneration;
         bool Switched() => source != libraryGeneration && work is HomeWorkLibraryChange or HomeWorkExportReferences
             or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference
-            or HomeWorkCheckLibrary or HomeWorkSaveRevision or HomeWorkReadingWeek;
+            or HomeWorkCheckLibrary or HomeWorkSaveRevision or HomeWorkAbility;
         await client.EnsureSubscribedAsync(token);
         if (Switched()) return null;
         using var cancel = new CancellationTokenSource();

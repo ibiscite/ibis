@@ -1106,7 +1106,7 @@ impl Home {
             HomeWork::LibraryChange { .. }
             | HomeWork::CheckLibrary {}
             | HomeWork::SaveRevision { .. }
-            | HomeWork::ReadingWeek {}
+            | HomeWork::Ability { .. }
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
             | HomeWork::ReviewBibliography { view: Some(_), .. }
@@ -1417,7 +1417,7 @@ impl Home {
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
-            HomeResult::ReadingWeek { week } => self.show_week(week),
+            HomeResult::Rows { rows } => self.show_rows(rows),
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }

@@ -14,10 +14,10 @@ use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
-    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult,
-    ZoteroLinkResult, answers, parameters,
+    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
+use ibis_core::contract::ability::ShownRows;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{Subscribe, Subscribed};
 use ibis_core::contract::home::*;
@@ -854,13 +854,13 @@ rows! {
             palette: [Reference],
             facts: [ReadsApp, Repeatable, WordPane],
         }
-        /// Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
-        ReadingWeek "reading-week": OutputsRequest => Checked<ReadingWeekResult> {
-            action: ReadingWeek,
+        /// Run one of Ibis's abilities by its name. Each is also a command of its own.
+        Ability "ability": AbilityRequest => Checked<ShownRows> {
+            action: Ability,
             deadline: Inventory,
-            answer: answers::reading_week,
-            reply: Reply::ReadingWeek,
-            needs: AttachmentText,
+            answer: answers::ability,
+            reply: Reply::Ability,
+            needs: Records,
             network: Offline,
             palette: [],
             facts: [ReadsApp, Repeatable],
