@@ -926,6 +926,11 @@ $undo = $null
         $placement = @($window.Hwnd, $range.StoryType, $range.Start, $range.End)
         $data = Selection-Snapshot $doc $range $request.outline
       }
+      # The picker is in front by now, so this asks Word only where its cursor is.
+      'cursor' {
+        $changes = Read-Revisions $doc 1 1
+        $data = @(Selection-Snapshot $doc $window.Selection.Range $false)[0]
+      }
       'placeholder' {
         $range = $window.Selection.Range
         if (!$placement -or ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',') -or

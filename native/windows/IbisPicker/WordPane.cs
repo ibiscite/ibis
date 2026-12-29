@@ -128,17 +128,36 @@ internal static class WordPane
     /// goes in as a live field after delivery.</summary>
     internal const uint Held = PickerEngine.WordHeld;
 
+    /// <summary>The citation the cursor is in, for the picker to open on. The helper only reads: without a citation
+    /// on its input it ends after this line.</summary>
+    internal static async Task<string?> CitationHereAsync(nint window, string? documentDigest, CancellationToken cancellation)
+    {
+        var (_, output, _) = await RunAsync("", cancellation, WordArguments(window, documentDigest, "--offer-citation"));
+        try
+        {
+            using var offer = JsonDocument.Parse(output);
+            return offer.RootElement.TryGetProperty("citation", out var citation) ? citation.GetString() : null;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static string[] WordArguments(nint window, string? documentDigest, params string[] more)
+    {
+        // Word's COM property exposes the HWND as a signed 32-bit integer.
+        string hwnd = unchecked((int)window).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string[] document = documentDigest is null ? [] : ["--document-digest", documentDigest];
+        return ["word", "insert", "--with-app", "--window-handle", hwnd, .. document, .. more];
+    }
+
     /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
     internal static async Task<WordInsertion> InsertAsync(PickerWordCitation citation, nint window,
         string? documentDigest, CancellationToken cancellation)
     {
         string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
-        // Word's COM property exposes the HWND as a signed 32-bit integer.
-        string hwnd = unchecked((int)window).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var arguments = new List<string> { "word", "insert", "--with-app", "--window-handle", hwnd };
-        if (documentDigest is not null)
-            arguments.AddRange(["--document-digest", documentDigest]);
-        var (_, output, _) = await RunAsync(input, cancellation, [.. arguments]);
+        var (_, output, _) = await RunAsync(input, cancellation, WordArguments(window, documentDigest));
         try
         {
             return JsonSerializer.Deserialize(output, EngineContractJson.Default.WordInsertion) ?? new WordInsertionUnconfirmed();
