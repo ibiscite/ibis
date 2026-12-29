@@ -2670,7 +2670,7 @@ fn card_intake_edits_overtake_a_lookup_without_selecting_a_different_work() {
             text: "@book{tide,title={Different tide}}".into(),
         });
         if published {
-            progress.finish(Ok(next.clone()), |_, _| {});
+            progress.finish(Ok(next.clone()), None, |_, _| {});
         }
         let edit = HomeWork::Card {
             revision: first.revision,
@@ -2696,7 +2696,7 @@ fn card_intake_edits_overtake_a_lookup_without_selecting_a_different_work() {
         };
         let changed = start(&mut page.session, edit.clone());
         assert!(!changed.running && stop.is_cancelled());
-        progress.finish(Ok(next), |_, _| {});
+        progress.finish(Ok(next), None, |_, _| {});
         let again = start(&mut page.session, edit);
         let Some(HomeResult::Card { card }) = again.result else {
             panic!("{}", again.status)
