@@ -41,9 +41,8 @@ impl Work {
                 return Err(self.words.get("home-report-changed"));
             }
         }
-        let revision = offers::revision().map_err(|error| self.words.error(error))?;
         self.propose(Proposed {
-            revision,
+            revision: 0,
             request,
             projects,
         })
@@ -90,6 +89,8 @@ impl Work {
             });
         }
         held.request.yes = change.yes.clone();
+        // A press is only for the card it was made on.
+        held.revision = offers::revision().map_err(|error| self.words.error(error))?;
         let card = self.change_card(&held, &change);
         *self.card.recover_lock() = Some(Held::Ability(Box::new(held)));
         Ok(HomeResult::Card { card: Box::new(card) })

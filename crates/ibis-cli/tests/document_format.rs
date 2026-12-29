@@ -740,7 +740,8 @@ fn a_word_brief_gets_words_own_table_of_authorities_fields_in_a_copy() {
 #[test]
 fn a_moved_page_is_corrected_in_a_word_or_opendocument_copy() {
     use ibis_engine::{
-        Field, FieldCite, FieldSet, FieldsApp, FieldsRequest, FieldsResult, PagesRequest, PagesResult, UnresolvedReason,
+        DocumentProblem, Field, FieldCite, FieldSet, FieldsApp, FieldsRequest, FieldsResult, PagesRequest, PagesResult,
+        UnresolvedReason,
     };
     let folder = Folder::new();
     let pdf = ibis_sources::pdf::invented::invented_pdf(
@@ -951,6 +952,109 @@ fn a_moved_page_is_corrected_in_a_word_or_opendocument_copy() {
             assert!(shown.contains("[see @atlas2026, p. 4] and “Lamps burn blue all night” [@atlas2026, p. 3]."));
             assert!(shown.contains(&own.1), "{shown}");
         }
+    }
+
+    // A note's citation is for the quotation beside it in the note, else for
+    // the one the note's number follows. In doubt Ibis says so.
+    for kind in ["footnote", "endnote", "odt"] {
+        let app = if kind == "odt" {
+            FieldsApp::Libreoffice
+        } else {
+            FieldsApp::Word
+        };
+        let write = |name: &str, live: Option<&str>, note: &[(&str, &str)]| {
+            let one = |page: &str| cite(app, "apa", page);
+            // The text's quotation, with a citation of its own or not.
+            let live = live.map(one);
+            let bytes = if kind == "odt" {
+                let note: String = note
+                    .iter()
+                    .map(|(words, page)| format!("{words}{}", mark(&one(page))))
+                    .collect();
+                odt(&format!(
+                    r#"<text:p>{tide}{}<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>{note}</text:p></text:note-body></text:note></text:p>"#,
+                    live.as_ref().map(mark).unwrap_or_default()
+                ))
+            } else {
+                let note: String = (note.iter())
+                    .map(|(words, page)| format!("{}{}", text(words), word(&one(page))))
+                    .collect();
+                docx_with_notes(
+                    &format!(
+                        r#"<w:p>{}{}<w:r><w:{kind}Reference w:id="2"/></w:r></w:p>"#,
+                        text(tide),
+                        live.as_ref().map(word).unwrap_or_default()
+                    ),
+                    &format!(r#"<w:{kind} w:id="2"><w:p>{note}</w:p></w:{kind}>"#),
+                )
+            };
+            let document = folder.path(&format!("{name}-{kind}.{}", if kind == "odt" { "odt" } else { "docx" }));
+            std::fs::write(&document, bytes).unwrap();
+            document
+        };
+        let both = |document: PathBuf| {
+            let request = PagesRequest {
+                document: document.clone(),
+                apply: Vec::new(),
+                output: None,
+            };
+            let answer = folder.engine.correct_pages(&request, &Cancellation::default());
+            let PagesResult::Review(review) = answer.unwrap().value else {
+                panic!()
+            };
+            let request = ibis_engine::CheckRequest {
+                document: Some(document),
+                quotes: true,
+                ..Default::default()
+            };
+            let answer = folder.engine.check_document(&request, &Cancellation::default());
+            let ibis_engine::CheckResult::Checked(checked) = answer.unwrap().value else {
+                panic!()
+            };
+            let findings: Vec<_> = (checked.read.findings.into_iter())
+                .map(|finding| (finding.problem, finding.pages.join(" ")))
+                .collect();
+            let moved: Vec<_> = review
+                .corrections
+                .into_iter()
+                .map(|page| (page.from, page.to))
+                .collect();
+            let left: Vec<_> = review.unresolved.iter().map(|page| page.reason).collect();
+            (moved, left, findings)
+        };
+        let moved = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+        let elsewhere = |page: &str| (DocumentProblem::QuoteOnOtherPage, page.to_owned());
+        let unclear = || (DocumentProblem::QuoteUnclear, String::new());
+
+        let own = both(write("own", None, &[(lamps, "3")]));
+        assert_eq!(own, (vec![moved("3", "5")], vec![], vec![elsewhere("5")]), "{kind}");
+        // The page of the text's quotation is wrong for the note's.
+        let wrong = both(write("wrong", None, &[(lamps, "4")]));
+        assert_eq!(wrong, (vec![moved("4", "5")], vec![], vec![elsewhere("5")]), "{kind}");
+        let right = both(write("right", None, &[(lamps, "5")]));
+        assert_eq!(right, (vec![], vec![], vec![]), "{kind}");
+        let plain = both(write("plain", None, &[("See ", "2")]));
+        assert_eq!(plain, (vec![moved("2", "4")], vec![], vec![elsewhere("4")]), "{kind}");
+        let same = both(write("same", Some("2"), &[(tide, "2")]));
+        let twice = |one: (String, String)| vec![one.clone(), one];
+        assert_eq!(same.0, twice(moved("2", "4")), "{kind}");
+        assert_eq!(
+            (same.1.len(), same.2),
+            (0, vec![elsewhere("4"), elsewhere("4")]),
+            "{kind}"
+        );
+        let apart = both(write("apart", None, &[("“Lamps burn blue all night”, as in ", "4")]));
+        assert_eq!(
+            apart,
+            (vec![], vec![UnresolvedReason::QuotationUnclear], vec![unclear()]),
+            "{kind}"
+        );
+        let second = both(write("second", None, &[("", "4"), ("; also ", "4")]));
+        assert_eq!(
+            second,
+            (vec![], vec![UnresolvedReason::QuotationUnclear], vec![unclear()]),
+            "{kind}"
+        );
     }
 }
 

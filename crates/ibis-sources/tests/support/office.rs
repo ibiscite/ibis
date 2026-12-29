@@ -31,12 +31,17 @@ pub(super) fn docx_with_notes(body: &str, notes: &str) -> Vec<u8> {
     let document = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {WORD_NAMESPACE}><w:body>{body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>"#
     );
-    let notes = format!("<w:footnotes {WORD_NAMESPACE}>{notes}</w:footnotes>");
+    let kind = if notes.contains("<w:endnote ") {
+        "endnotes"
+    } else {
+        "footnotes"
+    };
+    let notes = format!("<w:{kind} {WORD_NAMESPACE}>{notes}</w:{kind}>");
     archive(&[
         ("[Content_Types].xml", types.as_bytes()),
         ("_rels/.rels", rels.as_bytes()),
         ("word/document.xml", document.as_bytes()),
-        ("word/footnotes.xml", notes.as_bytes()),
+        (&format!("word/{kind}.xml"), notes.as_bytes()),
     ])
 }
 

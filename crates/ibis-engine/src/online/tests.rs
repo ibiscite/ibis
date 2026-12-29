@@ -21,9 +21,9 @@ pub(crate) struct Request {
     pub(crate) body: Vec<u8>,
 }
 
-/// What a service of an ability's own answers, by path and headers: its status and body,
+/// What a service of an ability's own answers, by path, headers and body: its status and body,
 /// or no answer at all.
-pub(crate) type Answers = fn(&str, &str) -> Option<Option<(&'static str, &'static str)>>;
+pub(crate) type Answers = fn(&str, &str, &[u8]) -> Option<Option<(&'static str, String)>>;
 
 pub(crate) struct Server {
     url: Url,
@@ -100,7 +100,7 @@ impl Server {
         Self {
             url: Url::parse("http://127.0.0.1:41119/").unwrap(),
             requests: Arc::default(),
-            answers: |_, _| None,
+            answers: |_, _, _| None,
         }
     }
 
@@ -199,9 +199,9 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>, answers: Answers) -> Request {
         headers: headers.clone(),
         body,
     };
-    if let Some(answer) = answers(path, &headers) {
+    if let Some(answer) = answers(path, &headers, &request.body) {
         if let Some((status, reply)) = answer {
-            send_reply(socket, status, "", reply);
+            send_reply(socket, status, "", &reply);
         }
         return request;
     }

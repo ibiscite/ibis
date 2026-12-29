@@ -17,27 +17,11 @@ pub(super) static ABILITY: Ability = Ability {
 
 fn plan(known: &Known) -> Result<Checked<Answer>, EngineError> {
     let project = known.project()?;
-    let mut notices = Vec::new();
-    let mut new = Vec::new();
-    for work in known.works() {
-        // A co-author's key for the same work wins.
-        match project.file.read.key_of(work) {
-            Some(key) => {
-                notices.push(known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)]))
-            }
-            None => new.push(work),
-        }
-    }
-    let adding = known.adding(&new)?;
-    notices.extend(
-        adding
-            .there
-            .iter()
-            .map(|key| known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)])),
-    );
+    let adding = known.adding()?;
+    let there = |key: &String| known.word_with("add-to-project-there", &[("key", key), ("project", &project.name)]);
     known.checked(Answer::Change(Plan {
         title: known.word_with("add-to-project-title-for", &[("project", &project.name)]),
-        notices,
+        notices: adding.there.iter().map(there).collect(),
         steps: adding.step.into_iter().collect(),
     }))
 }

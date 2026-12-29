@@ -6,7 +6,7 @@ use crate::health;
 use crate::home::Words;
 use crate::request::AbilityRequest;
 use crate::service::accounts::{self, ServiceAccount};
-use crate::service::share::{Content, PackReview, pack_word, sizes, write_content, written};
+use crate::service::share::{Content, PackReview, TEXT_LIST, pack_word, sizes, write_content, written};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::ability::{PackFile, ShownSend};
 use ibis_core::contract::home::HomeSendOffer;
@@ -53,8 +53,10 @@ pub(crate) struct Sending<'a> {
 
 /// What the service made.
 pub(crate) struct Sent {
-    /// Every file is known to be there.
+    /// It is all there, and only for those it was meant for.
     pub complete: bool,
+    /// The files the service didn't confirm by name and size.
+    pub unconfirmed: Vec<String>,
     pub message: &'static str,
     pub link: String,
 }
@@ -70,6 +72,15 @@ fn blocked(sends: &Sends, words: Words, why: &str) -> HomeSendOffer {
     }
 }
 
+/// No character hides in what a person says yes to.
+fn shown(c: char) -> char {
+    if c.is_control() || ibis_core::model::is_hidden(c) {
+        '\u{fffd}'
+    } else {
+        c
+    }
+}
+
 /// A file as it goes out, with the name it has on this computer when that
 /// differs: only that one tells a person which file it is.
 fn listed(words: Words, name: &str, content: &Content) -> String {
@@ -82,13 +93,7 @@ fn listed(words: Words, name: &str, content: &Content) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .chars()
-        .map(|c| {
-            if c.is_control() || ibis_core::model::is_hidden(c) {
-                '\u{fffd}'
-            } else {
-                c
-            }
-        })
+        .map(shown)
         .collect();
     if own == name {
         own
@@ -109,6 +114,8 @@ pub(crate) struct SendPlan {
     pub(crate) files: Vec<(String, Content)>,
     /// Links in the pack that can open a page that isn't public.
     pub(crate) links: Vec<String>,
+    /// What notes add to the reference files, where nobody would look for them.
+    pub(crate) noted: Vec<String>,
     offers: Vec<Offer>,
     /// What every file held when it was shown, in the order of `files`.
     prints: Vec<Fingerprint>,
@@ -138,6 +145,7 @@ pub struct SendDone {
     pub message: String,
     /// What was made, or without it the page that lists the account's own.
     pub link: String,
+    /// Those the service confirmed.
     pub(crate) files: Vec<String>,
 }
 
@@ -182,6 +190,14 @@ impl SendPlan {
                 return None;
             }
             Some((at, path.rsplit('/').next()?, content))
+        })
+    }
+
+    /// The reading list as a person reads it. It holds what the other lists do.
+    fn list(&self) -> Option<&str> {
+        self.files.iter().find_map(|(path, content)| match content {
+            Content::Bytes(bytes) if path == TEXT_LIST => std::str::from_utf8(bytes).ok(),
+            _ => None,
         })
     }
 
@@ -269,12 +285,22 @@ impl SendPlan {
                         review.push('\n');
                         review.push_str(&listed(words, name, content));
                     }
-                    if !self.links.is_empty() {
-                        review.push('\n');
-                        review.push_str(&words.get("send-links"));
-                        for link in &self.links {
+                    for (heading, lines) in [("send-links", &self.links), ("send-noted", &self.noted)] {
+                        if !lines.is_empty() {
                             review.push('\n');
-                            review.push_str(link);
+                            review.push_str(&words.get(heading));
+                        }
+                        for line in lines {
+                            review.push('\n');
+                            review.extend(line.chars().map(shown));
+                        }
+                    }
+                    if let Some(list) = self.list() {
+                        review.push('\n');
+                        review.push_str(&words.get("send-list"));
+                        for line in list.lines() {
+                            review.push('\n');
+                            review.extend(line.chars().map(shown));
                         }
                     }
                     self.offers.push(Offer {
@@ -346,9 +372,9 @@ impl SendPlan {
             title: &title,
             cancel,
         };
-        let (state, message, link) = match (service.send)(&sending, copies) {
-            Ok(sent) if sent.complete => (SendState::Complete, sent.message, sent.link),
-            Ok(sent) => (SendState::Partial, sent.message, sent.link),
+        let (state, message, link, unconfirmed) = match (service.send)(&sending, copies) {
+            Ok(sent) if sent.complete => (SendState::Complete, sent.message, sent.link, sent.unconfirmed),
+            Ok(sent) => (SendState::Partial, sent.message, sent.link, sent.unconfirmed),
             Err(error)
                 if error.reason == Some(ErrorReason::TokenRefused)
                     || error.reason == Some(ErrorReason::OnlineActionsOff)
@@ -358,11 +384,16 @@ impl SendPlan {
                 return Err(error);
             }
             // A lost POST response is not evidence that the service did nothing.
-            Err(_) => (SendState::Unknown, offer.unknown, service.account.dashboard.into()),
+            Err(_) => {
+                let dashboard = service.account.dashboard.into();
+                (SendState::Unknown, offer.unknown, dashboard, std::mem::take(&mut files))
+            }
         };
+        files.retain(|name| !unconfirmed.contains(name));
+        let args = [("files", files.len().to_string()), ("missing", unconfirmed.join(", "))];
         Ok(SendDone {
             state,
-            message: words.with(message, &[("files", &files.len().to_string())]),
+            message: words.with(message, &args.each_ref().map(|(name, value)| (*name, value.as_str()))),
             link,
             files,
         })
