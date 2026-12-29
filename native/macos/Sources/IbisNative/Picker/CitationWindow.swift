@@ -61,7 +61,10 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         stack.orientation = .vertical
         stack.alignment = .width
         stack.distribution = .fill
-        stack.edgeInsets = NSEdgeInsets(top: 28, left: 18, bottom: 16, right: 18)
+        stack.edgeInsets = NSEdgeInsets(
+            top: DesignTokens.gapPage, left: DesignTokens.gapSection,
+            bottom: DesignTokens.gapSection, right: DesignTokens.gapSection
+        )
         for search in [field, menuSearch] {
             search.controlSize = .large
             search.delegate = self

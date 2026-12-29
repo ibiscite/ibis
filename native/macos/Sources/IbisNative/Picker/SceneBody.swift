@@ -7,7 +7,7 @@ struct SceneBody: View {
     var body: some View {
         Group {
             if let scene = driver.scene {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                     if let hint = scene.hint { Text(verbatim: hint).foregroundStyle(.secondary).lineLimit(3) }
                     ForEach(scene.says, id: \.id) { notice in
                         HStack {
@@ -62,7 +62,7 @@ struct SceneBody: View {
         let rows = scene.sections.flatMap(\.rows)
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                     if let clue = scene.clue {
                         Text(verbatim: clue.title).font(.headline)
                         Text(verbatim: clue.detail).foregroundStyle(.secondary)
@@ -92,14 +92,16 @@ struct SceneBody: View {
                     if let id = place?.activate { driver.press(.button(id: id, on: .row(row: index)), on: scene) }
                 }.onTapGesture { driver.press(.row(row: index), on: scene) }
             if let toggle = place?.toggle { button(toggle, in: scene, on: .row(row: index)) }
-        }.padding(8).background(scene.marked == index ? Color.accentColor.opacity(0.16) : .clear,
-                                in: RoundedRectangle(cornerRadius: 8))
+        }.padding(DesignTokens.gapRelated).background(
+            scene.marked == index ? Color.accentColor.opacity(0.16) : .clear,
+            in: RoundedRectangle(cornerRadius: DesignTokens.radiusControl)
+        )
             .onDrag { driver.citationDrag(scene, row: index) }
             .contextMenu { buttons(place?.groups.flatMap(\.buttons) ?? [], in: scene, on: .row(row: index)) }
     }
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(.secondary) }
             if let tree = line.display {
                 Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale)).onDrag { driver.citationDrag(scene) }
@@ -139,7 +141,7 @@ struct SceneBody: View {
                         ForEach(groups.indices, id: \.self) { at in
                             if let label = groups[at].label { Text(verbatim: label).foregroundStyle(.secondary) }
                             ForEach(groups[at].buttons, id: \.self) { id in
-                                button(id, in: scene).buttonStyle(.plain).padding(5)
+                                button(id, in: scene).buttonStyle(.plain).padding(DesignTokens.gapTight)
                                     .background(id == marked ? Color.accentColor.opacity(0.2) : .clear).id(id)
                             }
                         }
@@ -159,7 +161,7 @@ struct SceneBody: View {
             buttons(ids, in: scene)
         case let .paper(ids, close, _, paper):
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                     Text(verbatim: paper.heading).font(.headline)
                     Text(verbatim: paper.publication.joined(separator: "\n"))
                     if let note = paper.note { Text(verbatim: note) }
