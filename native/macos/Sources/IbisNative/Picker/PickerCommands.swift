@@ -83,7 +83,6 @@ extension PickerStore {
         case .whyFormat: openWhyFormat()
         case .startOver: startOver()
         case .rowMenu: openRowMenu()
-        case .library: choosePickerLibrary()
         case .addReference:
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
             else { return beginLookup(.addReference(sends: screen?.lookupSends, text: query)) }
@@ -91,7 +90,7 @@ extension PickerStore {
         case .reviewAiAdditions: panel?.openList?(.addedByAi)
         case .checkLibrary: panel?.checkLibrary?()
         case .resetPosition: panel?.resetPosition()
-        case .openIbisWindow: panel?.openHome?([])
+        case .library, .openIbisWindow: panel?.openHome?([])
         case .verifyCitations, .checkCopiedCitation:
             reportInput(command, mouse: NSApp?.currentEvent?.type != .keyDown)
             panel?.checkClipboardCitations?(command)

@@ -1246,8 +1246,8 @@ fn rank<'r>(
     // Ordered rules, each breaking the ties of the one before, as Meilisearch
     // and Algolia rank: an exact key or title, then the pass that found the
     // record (as typed, one typo, abstract), then the field-weighted score
-    // (better fields and whole words first), then what the person cites, then the
-    // first author and the closer word, then the newest, then a stable order.
+    // (better fields and whole words first), then the first author
+    // and the closer word, then what the person cites, then the newest, then a stable order.
     let order = |a: &Candidate<'_>, b: &Candidate<'_>| {
         let chosen = match parsed.sort {
             Sort::Relevance => std::cmp::Ordering::Equal,
@@ -1274,8 +1274,8 @@ fn rank<'r>(
             .then(b.exact.cmp(&a.exact))
             .then(a.pass.cmp(&b.pass))
             .then(b.score.cmp(&a.score))
-            .then(b.personal.cmp(&a.personal))
             .then(b.near.cmp(&a.near))
+            .then(b.personal.cmp(&a.personal))
             .then_with(|| {
                 let sort = Sort::Added;
                 missing_last(a.reference.sort_text(sort), b.reference.sort_text(sort), true)
@@ -2369,6 +2369,7 @@ mod tests {
         let authors = json!([{"family": "Fen"}, {"family": "Vale"}]);
         shared.csl.insert("author".into(), authors);
         let own = reference("vale", "Lanterns on the northern quay", "Vale", 2020);
+        let cited = shared.id.clone();
         let index = build_index(vec![shared, own]);
         let keys = |query: &str| -> Vec<_> {
             let found = index.search(query, 10, None, &|| false).unwrap_or_default();
@@ -2381,6 +2382,19 @@ mod tests {
             keys("lanter"),
             ["fen", "vale"],
             "nothing tells them apart, so the newer leads"
+        );
+        let affinities = Affinities::from([(cited, 9)]);
+        let options = SearchOptions {
+            affinities: Some(&affinities),
+            ..Default::default()
+        };
+        let query = ParsedQuery::parse("vale", &|| false).unwrap();
+        let found = index.search_parsed(&query, 10, SearchScope::default(), options, &|| false);
+        let first = &found.unwrap().0[0];
+        assert_eq!(
+            first.item.object.id().key,
+            "vale",
+            "their own paper leads one cited before"
         );
     }
 
