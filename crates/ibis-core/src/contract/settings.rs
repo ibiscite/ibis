@@ -19,119 +19,6 @@ pub enum SettingsPageId {
     About,
 }
 
-macro_rules! settings_rows {
-    ($($id:ident $([$row:ident, $section:ident, $order:literal])? => $body:tt)* @buttons $($rest:tt)*) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, Deserialize, Hash)]
-        #[serde(rename_all = "kebab-case")]
-        #[schemars(rename = "SettingsRowId")]
-        pub enum SettingsRowId {
-            Shortcut,
-            GeneralShortcut,
-            AboutDiagnostics,
-            ReloadLibrary,
-            LibraryDetails,
-            /// zotero.org libraries, read without the Zotero app.
-            ZoteroWeb,
-            /// A `.bib` at a web address, read-only.
-            SharedBib,
-            ImportPreflight,
-            KeptBib,
-            ZoteroProfile,
-            DefaultFormat,
-            DefaultKeyFormat,
-            AppFormats,
-            CitationLocale,
-            DoubleClickSends,
-            CommandsInSearch,
-    AlwaysAddPage,
-            ShowItemType,
-            PickerSize,
-            RememberSearch,
-            SearchIcon,
-            PickerPlacement,
-            ShortcutPortal,
-            AiPermission,
-            ResetPickerKeys,
-            ImportSettings,
-            ExportSettings,
-            BackupFolder,
-            CopyDiagnostics,
-            AboutVersion,
-            AboutLicence,
-            OpenSourceLicences,
-            AboutLinks,
-            Paste,
-            OnlineActions,
-            GiveBackClipboard,
-            PasteAccess,
-            WordFields,
-            LoginItem,
-            Library,
-            AiApps,
-            Updates,
-            AutomaticUpdates,
-            UpdateChannel,
-            Appearance,
-            Density,
-            TextSize,
-            RowAuthors,
-            RowYear,
-            RowVenue,
-            RowCitekey,
-            RowDoi,
-            RowTags,
-            SearchLibrary,
-            Accent,
-            InterfaceLanguage,
-            BibliographyFormat,
-            PinnedStyles,
-            CustomStyles,
-            Projects,
-            RecentCitations,
-            LearnSearch,
-            ClearHistory,
-            ClearSearchHistory,
-            ScreenAccess,
-            PauseAi,
-            InstallCli,
-            ConnectionLibreOffice,
-            ConnectionGoogleDocs,
-            OnlineServices,
-            UnpaywallEmail,
-            PreviewPanel,
-            SmallSurprises,
-            MonochromeMenuBar,
-            ShowTips,
-            ShowCopyReceipt,
-            ShowCopiedText,
-            SettingsFile,
-            ResetSettings,
-            RepairIbis,
-            RemoveIbis,
-            WordPane,
-            ObsidianVaults,
-            EditorEndpoint,
-            KeyReaderFind,
-            KeyReaderNextMatch,
-            KeyReaderPreviousMatch,
-            KeyReaderGoToPage,
-            KeyReaderBack,
-            KeyReaderForward,
-            KeyReaderSidebar,
-            KeyReaderZoomIn,
-            KeyReaderZoomOut,
-            KeyReaderZoomReset,
-            KeyReaderPrint,
-            KeyHomeFind,
-            KeyHomeAdd,
-            KeyHomeDetails,
-            KeyHomeRefresh,
-            $($($row,)?)*
-        }
-    };
-}
-picker_commands!(settings_rows);
-
 // One choice a Settings row offers: its stored id and its catalogue label.
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsOption")]
@@ -289,20 +176,22 @@ impl OnlineService {
 /// Rows stay in wire order, which is also their order in settings.json.
 /// Each row gives the wire variant, saved field, type and switch default
 /// or choice style, then the label, help line (optionally a longer tooltip),
-/// search words, capability, optional systems and optional enabling switch.
+/// search words, capability, optional systems, optional enabling switch and
+/// `quiet` where the label says enough without the help line.
 #[macro_export]
 macro_rules! preference_table {
-    ($then:ident) => {
+    ($then:ident $($first:tt)*) => {
         $then! {
+            $($first)*
             Appearance appearance: Appearance(Menu) {
                 "look-appearance", "look-appearance-description",
-                ["settings-appearance-words"], PickerAppearance },
+                ["settings-appearance-words"], PickerAppearance; quiet },
             Accent accent: Accent(Segmented) {
                 "settings-accent", "settings-accent-line",
-                [], Always },
+                [], Always; quiet },
             MonochromeMenuBar monochrome_menu_bar: bool(true) {
                 "settings-monochrome-menu-bar", "settings-monochrome-menu-bar-line",
-                ["settings-monochrome-menu-bar-words"], ColourMenuBar },
+                ["settings-monochrome-menu-bar-words"], ColourMenuBar; quiet },
             InterfaceLanguage interface_language: InterfaceLanguage(Menu) {
                 "settings-interface-language", "settings-interface-language-line",
                 [], Always },
@@ -327,22 +216,22 @@ macro_rules! preference_table {
                 ["shortcuts-action-text-size", "settings-text-size-words"], PickerAppearance },
             RowAuthors row_authors: bool(true) {
                 "settings-row-authors", "settings-row-authors-line",
-                ["settings-row-details-words"], Always },
+                ["settings-row-details-words"], Always; quiet },
             RowYear row_year: bool(true) {
                 "settings-row-year", "settings-row-year-line",
-                ["settings-row-details-words"], Always },
+                ["settings-row-details-words"], Always; quiet },
             RowVenue row_venue: bool(true) {
                 "settings-row-venue", "settings-row-venue-line",
-                ["settings-row-details-words"], Always },
+                ["settings-row-details-words"], Always; quiet },
             RowCitekey row_citekey: bool(false) {
                 "settings-row-citekey", "settings-row-citekey-line",
-                [], Always },
+                [], Always; quiet },
             RowDoi row_doi: bool(false) {
                 "settings-row-doi", "settings-row-doi-line",
-                [], Always },
+                [], Always; quiet },
             RowTags row_tags: bool(false) {
                 "settings-row-tags", "settings-row-tags-line",
-                [], Always },
+                [], Always; quiet },
             DoubleClickSends double_click_sends: bool(true) {
                 "settings-double-click", "settings-double-click-line",
                 ["settings-double-click-words"], Always },
@@ -354,10 +243,10 @@ macro_rules! preference_table {
                 ["settings-always-add-page-words"], Always },
             ShowItemType show_item_type: bool(true) {
                 "settings-item-type", "settings-item-type-line",
-                ["settings-item-type-words"], Always },
+                ["settings-item-type-words"], Always; quiet },
             PickerSize picker_size: PickerSize(Menu) {
                 "settings-picker-size", "settings-picker-size-line",
-                ["settings-picker-size-words"], Always },
+                ["settings-picker-size-words"], Always; quiet },
             RememberSearch remember_search: bool(false) {
                 "settings-remember-search", "settings-remember-search-line",
                 ["settings-remember-search-words"], Always },
@@ -397,6 +286,96 @@ macro_rules! preference_table {
         }
     };
 }
+
+/// Every row of Settings: a preference's row is named by the table above, a
+/// key's by its command, and only the others are named here.
+macro_rules! settings_rows {
+    ($($id:ident $([$row:ident, $section:ident, $order:literal])? => $body:tt)* @buttons $($rest:tt)*) => {
+        $crate::preference_table!(settings_row_ids {
+            Shortcut,
+            GeneralShortcut,
+            AboutDiagnostics,
+            ReloadLibrary,
+            LibraryDetails,
+            /// zotero.org libraries, read without the Zotero app.
+            ZoteroWeb,
+            /// A `.bib` at a web address, read-only.
+            SharedBib,
+            ImportPreflight,
+            KeptBib,
+            ZoteroProfile,
+            DefaultFormat,
+            DefaultKeyFormat,
+            AppFormats,
+            CitationLocale,
+            ShortcutPortal,
+            AiPermission,
+            ResetPickerKeys,
+            ImportSettings,
+            ExportSettings,
+            BackupFolder,
+            CopyDiagnostics,
+            AboutVersion,
+            AboutLicence,
+            OpenSourceLicences,
+            AboutLinks,
+            PasteAccess,
+            LoginItem,
+            Library,
+            AiApps,
+            Updates,
+            AutomaticUpdates,
+            UpdateChannel,
+            PinnedStyles,
+            CustomStyles,
+            Projects,
+            ClearHistory,
+            ClearSearchHistory,
+            ScreenAccess,
+            PauseAi,
+            InstallCli,
+            ConnectionLibreOffice,
+            ConnectionGoogleDocs,
+            OnlineServices,
+            UnpaywallEmail,
+            SettingsFile,
+            ResetSettings,
+            RepairIbis,
+            RemoveIbis,
+            WordPane,
+            ObsidianVaults,
+            EditorEndpoint,
+            KeyReaderFind,
+            KeyReaderNextMatch,
+            KeyReaderPreviousMatch,
+            KeyReaderGoToPage,
+            KeyReaderBack,
+            KeyReaderForward,
+            KeyReaderSidebar,
+            KeyReaderZoomIn,
+            KeyReaderZoomOut,
+            KeyReaderZoomReset,
+            KeyReaderPrint,
+            KeyHomeFind,
+            KeyHomeAdd,
+            KeyHomeDetails,
+            KeyHomeRefresh,
+            $($($row,)?)*
+        });
+    };
+}
+macro_rules! settings_row_ids {
+    ({ $($(#[$doc:meta])* $row:ident,)* } $($preference:ident $field:ident: $type:ident $control:tt $words:tt,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, Deserialize, Hash)]
+        #[serde(rename_all = "kebab-case")]
+        #[schemars(rename = "SettingsRowId")]
+        pub enum SettingsRowId {
+            $($(#[$doc])* $row,)*
+            $($preference,)*
+        }
+    };
+}
+picker_commands!(settings_rows);
 
 /// A value as a Settings row sends it: a switch's state or a choice's id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -655,19 +634,9 @@ pub struct SettingsAiLibrary {
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
-    /// Make a project with this name, or give an existing one another name.
-    NameProject {
-        existing: Option<String>,
-        name: String,
-    },
     SetProjectFormat {
         name: String,
         format: String,
-    },
-    /// The `.bib` the person chose for a project now; none takes it away.
-    SetProjectFile {
-        name: String,
-        file: Option<String>,
     },
     RemoveProject {
         name: String,
@@ -704,11 +673,6 @@ pub enum SettingsChangeRequest {
     /// something that is already there.
     StartFile {
         file: String,
-    },
-    /// Keep a `.bib` of the open libraries at this absolute path, current
-    /// as they change; none stops. An existing file must be one Ibis wrote.
-    KeepBib {
-        file: Option<String>,
     },
     /// Someone changed the kept `.bib`: keep a copy of it next to it and write
     /// Ibis's own version, exactly as compared.
@@ -768,14 +732,6 @@ pub enum SettingsChangeRequest {
         service: OnlineService,
         on: bool,
     },
-    /// The email Unpaywall asks callers for; none turns Unpaywall off.
-    SetUnpaywallEmail {
-        email: Option<String>,
-    },
-    /// A domain alone, supplied by the person. Clear it to use Zotero again.
-    SetUniversityDomain {
-        domain: Option<String>,
-    },
     /// The fingerprint of the displayed suggestion, "off", or None to ask again.
     SetUniversityLibrary {
         decision: Option<String>,
@@ -789,12 +745,6 @@ pub enum SettingsChangeRequest {
     SetPinnedStyle {
         style: String,
         pinned: bool,
-    },
-    ImportStyle {
-        file: String,
-    },
-    InstallCli {
-        directory: Option<String>,
     },
     SetDefaultFormat {
         format: Option<String>,
@@ -832,21 +782,18 @@ pub enum SettingsChangeRequest {
         library: String,
         include: bool,
     },
-    /// Delete only this account from the native store.
-    ForgetAccount {
-        purpose: SettingsEntryPurpose,
-    },
     /// Ask zotero.org for changes to the chosen libraries now, and answer
     /// once it has replied.
     SyncZoteroWeb {},
     /// Have Zotero ask the person whether Ibis may add to it, and answer at
     /// once: Zotero keeps its question open in its own window.
     AskZotero {},
-    /// Text typed in an entry, for what the entry is for.
+    /// The text typed or the file chosen for one entry; none clears what the
+    /// entry keeps. Apps send back the entry their control came with.
     Enter {
-        purpose: SettingsEntryPurpose,
+        entry: SettingsEntry,
         #[schemars(length(max = 4096))]
-        text: String,
+        text: Option<String>,
     },
     SetZoteroBetterBibtex {
         enabled: bool,
@@ -858,11 +805,6 @@ pub enum SettingsChangeRequest {
     },
     UndoReset {
         token: u64,
-    },
-    /// Keep a copy of the settings in this folder, or stop with `None`.
-    /// The folder itself stays on this computer.
-    SetBackupFolder {
-        folder: Option<String>,
     },
     /// Apply the settings another computer kept in the backup folder. The
     /// reply carries an Undo, as a restore does.
@@ -961,38 +903,90 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
-    /// A plain, initially empty field. Submit with SetUniversityDomain.
-    UniversityDomain { placeholder: String, label: String },
-    /// Always start blank and clear before sending SettingsChangeRequest::Enter.
-    SecretEntry {
+    /// One line the person types, sent with `label` as SettingsChangeRequest::Enter.
+    Text {
+        /// What the field starts as.
+        value: String,
         placeholder: String,
         label: String,
-        purpose: SettingsEntryPurpose,
-    },
-    /// One line of plain text that starts as `name`. Send what was typed as
-    /// SettingsChangeRequest::NameProject, and go back when `existing` is set:
-    /// its page is known by the old name.
-    ProjectName {
-        existing: Option<String>,
-        name: String,
-        label: String,
+        /// Covered as it is typed, always blank at first, and cleared before it is sent.
+        secret: bool,
+        entry: SettingsEntry,
+        return_to_parent: bool,
     },
 }
 
-/// What text typed in a Settings entry is for.
+/// What a typed text or a chosen file is for. Each entry is declared here and
+/// saved in one place in the engine; apps only pass it back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SettingsEntry {
+    /// A token: kept in this computer's password store, never in the settings file.
+    Account {
+        account: SettingsAccount,
+    },
+    /// The web address of a shared `.bib`: fetched once, then saved in the
+    /// settings file as the chosen library.
+    SharedBib {},
+    /// A project's name; without an existing one it makes a project.
+    ProjectName {
+        existing: Option<String>,
+    },
+    /// The `.bib` of a project.
+    ProjectFile {
+        name: String,
+    },
+    /// A domain alone. Clear it to use Zotero's again.
+    UniversityDomain {},
+    /// The email Unpaywall asks callers for; none turns Unpaywall off.
+    UnpaywallEmail {},
+    /// A `.bib` of the open libraries, current as they change. An existing
+    /// file must be one Ibis wrote.
+    KeptBib {},
+    /// Where a copy of the settings is kept. The folder itself stays on this computer.
+    BackupFolder {},
+    ImportSettings {},
+    ExportSettings {},
+    /// A citation style to add.
+    Style {},
+    /// Where the command line tool goes; none is the system's usual place.
+    CliFolder {},
+}
+
+/// The accounts whose tokens the password store keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum SettingsEntryPurpose {
-    /// A zotero.org API key: checked with zotero.org, then kept in this
-    /// computer's password store, never in the settings file.
+pub enum SettingsAccount {
+    /// A zotero.org API key: checked with zotero.org before it is kept.
     ZoteroWebKey,
     ZenodoToken,
     ZenodoSandboxToken,
     GistToken,
     CourtListenerToken,
-    /// The web address of a shared `.bib`: fetched once, then saved in the
-    /// settings file as the chosen library.
-    SharedBib,
+}
+
+/// The system's own file chooser, with everything it needs to be opened.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsFilePicker {
+    pub kind: SettingsFileKind,
+    /// The chooser's title, where the system shows one.
+    pub title: String,
+    /// The chooser's button, where the system lets it be named.
+    pub button: String,
+    pub extensions: Vec<String>,
+    /// The file name to start with.
+    pub name: Option<String>,
+    /// The chosen file is this entry's text. Without one the file is only looked
+    /// at, in SettingsDetailTarget::ImportPreflight.
+    pub entry: Option<SettingsEntry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsFileKind {
+    Open,
+    Save,
+    Folder,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1033,11 +1027,7 @@ pub enum SettingsDetailAction {
         url: String,
     },
     PickFile {
-        purpose: SettingsFilePurpose,
-    },
-    /// Ask for a `.bib`, then send SettingsChangeRequest::SetProjectFile.
-    PickProjectFile {
-        name: String,
+        picker: SettingsFilePicker,
     },
     InstallUserPath {
         directory: String,
@@ -1126,21 +1116,6 @@ pub struct UpdatesResult {
     /// "Update to Ibis 0.5.0…"; it opens Settings, where Install is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu_label: Option<String>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum SettingsFilePurpose {
-    ImportSettings,
-    ExportSettings,
-    ImportStyle,
-    ImportPreflight,
-    InstallDirectory,
-    /// Where Ibis keeps a `.bib` of the open libraries: a save panel for a `.bib`.
-    KeptBib,
-    /// A folder for the settings copy: shells open a folder chooser and send
-    /// `SetBackupFolder` with the chosen folder.
-    BackupFolder,
 }
 
 /// A library file another reference manager has open.
@@ -1426,12 +1401,11 @@ pub struct SettingsResult {
     /// A short state word, such as On or Off, for rows that open a page of
     /// their own. A detail row without a button that has a word here is a
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
+    /// For a text row it is the saved text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
     /// No library is chosen and Welcome has not been finished.
     pub first_run: bool,
-    /// The email sent to Unpaywall, if one is set.
-    pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_bib: Option<String>,
@@ -1456,6 +1430,16 @@ pub struct SettingsResult {
     pub notice: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_commit: Option<String>,
+}
+
+impl SettingsResult {
+    /// The state word or saved text of one row.
+    pub fn row_state(&self, row: SettingsRowId) -> Option<&str> {
+        self.row_states
+            .iter()
+            .find(|state| state.row == row)
+            .map(|state| state.text.as_str())
+    }
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1611,17 +1595,6 @@ pub struct SettingsLicence {
 pub struct SettingsLicencesResult {
     pub components: Vec<SettingsLicence>,
     pub text: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsBackupRequest {
-    pub file: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct SettingsBackupResult {
-    pub message: String,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

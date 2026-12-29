@@ -140,7 +140,14 @@ pub(crate) fn read(
             let mut choose = Row::new("file", crate::catalogue::say(None, "import-preflight-title", &[])).button(
                 "import-preflight-choose",
                 Effect::PickFile {
-                    purpose: SettingsFilePurpose::ImportPreflight,
+                    picker: SettingsFilePicker {
+                        entry: None,
+                        ..picker(
+                            SettingsEntry::Style {},
+                            "import-preflight-choose",
+                            &["bib", "bibtex", "biblatex", "ris", "xml"],
+                        )
+                    },
                 },
             );
             if let Some(file) = file {
@@ -287,16 +294,47 @@ pub(crate) fn read(
     Ok(page)
 }
 
-fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>) -> Control {
+/// The system's chooser for one existing file, called and pressed as `words`.
+fn picker(entry: SettingsEntry, words: &str, extensions: &[&str]) -> SettingsFilePicker {
+    let words = crate::catalogue::say(None, words, &[]);
+    SettingsFilePicker {
+        kind: SettingsFileKind::Open,
+        title: words.clone(),
+        button: words,
+        extensions: extensions.iter().map(|&extension| extension.to_owned()).collect(),
+        name: None,
+        entry: Some(entry),
+    }
+}
+
+/// The system's chooser for a folder, called `title`.
+fn folder_picker(entry: SettingsEntry, title: &str) -> Effect {
+    Effect::PickFile {
+        picker: SettingsFilePicker {
+            kind: SettingsFileKind::Folder,
+            title: crate::catalogue::say(None, title, &[]),
+            ..picker(entry, "settings-choose", &[])
+        },
+    }
+}
+
+fn clear(entry: SettingsEntry) -> Effect {
+    change(Change::Enter { entry, text: None })
+}
+
+fn secret_entry(account: SettingsAccount, saved: Result<bool, EngineError>) -> Control {
     let label = if saved == Ok(true) {
         "settings-zotero-web-key-replace"
     } else {
         "settings-zotero-web-key-add"
     };
-    Control::SecretEntry {
+    Control::Text {
+        value: String::new(),
         placeholder: crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
         label: crate::catalogue::say(None, label, &[]),
-        purpose,
+        secret: true,
+        entry: SettingsEntry::Account { account },
+        return_to_parent: false,
     }
 }
 
@@ -336,7 +374,10 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                     "settings-online-service-needs-address",
                     &[],
                 )),
-                Ok(None) if service == OnlineService::Unpaywall && saved.unpaywall_email.is_none() => {
+                Ok(None)
+                    if service == OnlineService::Unpaywall
+                        && saved.row_state(SettingsRowId::UnpaywallEmail).is_none() =>
+                {
                     Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]))
                 }
                 Ok(None) => None,
@@ -356,7 +397,7 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         let key = accounts::read(account.store);
         let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
         // Zenodo's test site is for trying uploads: shown once a token is saved with `ibis accounts`.
-        if account.purpose == SettingsEntryPurpose::ZenodoSandboxToken && saved == Ok(false) {
+        if account.purpose == SettingsAccount::ZenodoSandboxToken && saved == Ok(false) {
             continue;
         }
         let status = match key {
@@ -370,11 +411,11 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
             ),
             _ => say(accounts::status(saved)),
         };
-        let purpose = account.purpose;
+        let account_id = account.purpose;
         let mut row = Row::new(account.label, say(account.label))
             .help(say(account.help))
             .value(status);
-        row.controls.push(secret_entry(purpose, saved));
+        row.controls.push(secret_entry(account_id, saved));
         row = row.button(
             "account-manage",
             Effect::OpenLink {
@@ -384,7 +425,7 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         if saved != Ok(false) {
             row = row.button(
                 "settings-zotero-web-forget-button",
-                change(Change::ForgetAccount { purpose }),
+                clear(SettingsEntry::Account { account: account_id }),
             );
         }
         rows.push(row);
@@ -428,13 +469,17 @@ fn university_group(device: &super::Device) -> Group {
     {
         domain = domain
             .value(value)
-            .button("university-clear", change(Change::SetUniversityDomain { domain: None }));
+            .button("university-clear", clear(SettingsEntry::UniversityDomain {}));
     }
     rows.push(domain);
     let mut entry = Row::new("university-entry", word("university-entry"));
-    entry.controls.push(Control::UniversityDomain {
-        label: word("university-suggest"),
+    entry.controls.push(Control::Text {
+        value: String::new(),
         placeholder: "campus.example".into(),
+        label: word("university-suggest"),
+        secret: false,
+        entry: SettingsEntry::UniversityDomain {},
+        return_to_parent: false,
     });
     rows.push(entry);
     Group {
@@ -447,9 +492,7 @@ fn install_page() -> Result<Page, EngineError> {
     let (help, effect) = match crate::SYSTEM {
         ibis_core::destination::System::Macos => (
             "settings-install-cli-line",
-            Effect::PickFile {
-                purpose: SettingsFilePurpose::InstallDirectory,
-            },
+            folder_picker(SettingsEntry::CliFolder {}, "settings-choose"),
         ),
         ibis_core::destination::System::Windows => (
             "settings-install-cli-windows",
@@ -462,10 +505,7 @@ fn install_page() -> Result<Page, EngineError> {
                     .into_owned(),
             },
         ),
-        _ => (
-            "settings-install-cli-linux",
-            change(Change::InstallCli { directory: None }),
-        ),
+        _ => ("settings-install-cli-linux", clear(SettingsEntry::CliFolder {})),
     };
     Ok(Page::new(
         "settings-install-cli",
@@ -732,10 +772,13 @@ fn shared_bib(engine: &crate::Engine) -> Page {
     if let Some(chosen) = chosen {
         address = address.value(&chosen);
     }
-    address.controls.push(Control::SecretEntry {
+    address.controls.push(Control::Text {
+        value: String::new(),
         placeholder: say("settings-shared-bib-placeholder"),
         label: say("settings-shared-bib-use"),
-        purpose: SettingsEntryPurpose::SharedBib,
+        secret: true,
+        entry: SettingsEntry::SharedBib {},
+        return_to_parent: false,
     });
     Page::new("settings-shared-bib", vec![address])
 }
@@ -749,7 +792,7 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         .help(say("settings-zotero-web-key-line"))
         .value(say(accounts::status(saved_key)));
     key.controls
-        .push(secret_entry(SettingsEntryPurpose::ZoteroWebKey, saved_key));
+        .push(secret_entry(SettingsAccount::ZoteroWebKey, saved_key));
     let mut rows = vec![
         key,
         Row::new("get-key", say("settings-zotero-web-get-key")).button(
@@ -766,8 +809,8 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .help(say("settings-zotero-web-forget-line"))
                 .button(
                     "settings-zotero-web-forget-button",
-                    change(Change::ForgetAccount {
-                        purpose: SettingsEntryPurpose::ZoteroWebKey,
+                    clear(SettingsEntry::Account {
+                        account: SettingsAccount::ZoteroWebKey,
                     }),
                 ),
         );
@@ -914,7 +957,7 @@ fn custom_styles(saved: &SettingsResult) -> Page {
         .button(
             "settings-custom-style-load",
             Effect::PickFile {
-                purpose: SettingsFilePurpose::ImportStyle,
+                picker: picker(SettingsEntry::Style {}, "settings-custom-style-load", &["csl"]),
             },
         ),
     ];
@@ -963,10 +1006,13 @@ fn projects(saved: &SettingsResult) -> Page {
         .collect();
     let mut add = Row::new("add", crate::catalogue::say(None, "settings-project-name", &[]))
         .help(crate::catalogue::say(None, "settings-projects-line", &[]));
-    add.controls.push(Control::ProjectName {
-        existing: None,
-        name: String::new(),
+    add.controls.push(Control::Text {
+        value: String::new(),
+        placeholder: String::new(),
         label: crate::catalogue::say(None, "settings-project-add", &[]),
+        secret: false,
+        entry: SettingsEntry::ProjectName { existing: None },
+        return_to_parent: false,
     });
     rows.push(add);
     Page::new("settings-projects", rows)
@@ -977,26 +1023,34 @@ fn project(saved: &SettingsResult, name: &str) -> Result<Page, EngineError> {
     let project = found_project(saved, name)?;
     let words = |id| crate::catalogue::say(None, id, &[]);
     let mut title = Row::new("name", words("settings-project-name"));
-    title.controls.push(Control::ProjectName {
-        existing: Some(name.to_owned()),
-        name: name.to_owned(),
+    title.controls.push(Control::Text {
+        value: name.to_owned(),
+        placeholder: String::new(),
         label: words("settings-project-save"),
+        secret: false,
+        entry: SettingsEntry::ProjectName {
+            existing: Some(name.to_owned()),
+        },
+        // This page is known by the old name.
+        return_to_parent: true,
     });
     let target = Target::ProjectFormat { name: name.to_owned() };
     let mut format = Row::new("format", words("settings-project-format")).button("settings-choose", navigate(target));
     format.value = project.format.as_ref().map(|format| format.label.clone());
     let mut file = Row::new("bibliography", words("settings-project-bibliography"));
+    let bibliography = || SettingsEntry::ProjectFile { name: name.to_owned() };
     file.value.clone_from(&project.bibliography);
     if file.value.is_some() {
-        let clear = Change::SetProjectFile {
-            name: name.to_owned(),
-            file: None,
-        };
-        file = file.button("settings-project-clear-bibliography", change(clear));
+        file = file.button("settings-project-clear-bibliography", clear(bibliography()));
     }
     file = file.button(
         "settings-project-choose-bibliography",
-        Effect::PickProjectFile { name: name.to_owned() },
+        Effect::PickFile {
+            picker: SettingsFilePicker {
+                button: words("settings-choose"),
+                ..picker(bibliography(), "settings-project-choose-bibliography", &["bib"])
+            },
+        },
     );
     let mut rows = vec![title, format, file];
     if project.bibliography.is_some() {
@@ -1614,24 +1668,36 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
 }
 
 fn backup(importing: bool) -> Page {
-    let (title, help, button, purpose) = if importing {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let (title, help, button, picker) = if importing {
+        let picker = picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"]);
         (
             "settings-import-confirm",
             "settings-import-confirm-line",
             "settings-import-button",
-            SettingsFilePurpose::ImportSettings,
+            SettingsFilePicker {
+                title: say("settings-import"),
+                ..picker
+            },
         )
     } else {
+        let picker = picker(SettingsEntry::ExportSettings {}, "settings-export-button", &["json"]);
+        let today = crate::online::today();
         (
             "settings-export",
             "settings-export-line",
             "settings-export-button",
-            SettingsFilePurpose::ExportSettings,
+            SettingsFilePicker {
+                kind: SettingsFileKind::Save,
+                title: say("settings-export"),
+                name: Some(format!("ibis-settings-{today}.json")),
+                ..picker
+            },
         )
     };
     Page::new(
         title,
-        vec![Row::new("backup", crate::catalogue::say(None, help, &[])).button(button, Effect::PickFile { purpose })],
+        vec![Row::new("backup", say(help)).button(button, Effect::PickFile { picker })],
     )
 }
 
@@ -1640,7 +1706,11 @@ fn backup(importing: bool) -> Page {
 fn kept_bib(saved: &SettingsResult) -> Page {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
     let choose = Effect::PickFile {
-        purpose: SettingsFilePurpose::KeptBib,
+        picker: SettingsFilePicker {
+            kind: SettingsFileKind::Save,
+            name: Some("Library.bib".into()),
+            ..picker(SettingsEntry::KeptBib {}, "settings-kept-bib-choose", &["bib"])
+        },
     };
     let Some(file) = saved.kept_bib.as_deref() else {
         return Page::new(
@@ -1672,7 +1742,7 @@ fn kept_bib(saved: &SettingsResult) -> Page {
         row = row.value(say("settings-kept-bib-waiting"));
     }
     let stop = Row::new("stop", say("settings-kept-bib-stop-line"))
-        .button("settings-kept-bib-stop", change(Change::KeepBib { file: None }));
+        .button("settings-kept-bib-stop", clear(SettingsEntry::KeptBib {}));
     let mut rows = vec![row];
     if let Some(changed) = outcome.and_then(|outcome| outcome.changed) {
         let confirm = changed.changes.confirm;
@@ -1723,15 +1793,10 @@ fn backup_folder(saved: &SettingsResult) -> Page {
             } else {
                 "settings-backup-folder-choose"
             },
-            Effect::PickFile {
-                purpose: SettingsFilePurpose::BackupFolder,
-            },
+            folder_picker(SettingsEntry::BackupFolder {}, "settings-backup-folder"),
         );
     if folder.is_some() {
-        row = row.button(
-            "settings-backup-folder-stop",
-            change(Change::SetBackupFolder { folder: None }),
-        );
+        row = row.button("settings-backup-folder-stop", clear(SettingsEntry::BackupFolder {}));
     }
     let mut page = Page::new("settings-backup-folder", vec![row]);
     // What keeps the copy from being read is a status of its own, above the
@@ -2121,12 +2186,10 @@ mod online_services_tests {
             };
             submit(request.clone());
         };
-        assert!(matches!(
-            panel().rows.last().unwrap().controls[0],
-            Control::UniversityDomain { .. }
-        ));
-        submit(SettingsChangeRequest::SetUniversityDomain {
-            domain: Some("lantern.example".into()),
+        assert!(matches!(panel().rows.last().unwrap().controls[0], Control::Text { .. }));
+        submit(SettingsChangeRequest::Enter {
+            entry: super::SettingsEntry::UniversityDomain {},
+            text: Some("lantern.example".into()),
         });
         assert!(panel().rows[0].label.contains("Lantern University"));
         assert_eq!(panel().rows[0].controls.len(), 2);
@@ -2160,7 +2223,7 @@ mod online_services_tests {
             .with_online_settings(owner.path().to_owned());
         let usable = |on| {
             let page = super::online_services(&set(on), &engine);
-            let purposes = page
+            let accounts = page
                 .groups
                 .last()
                 .unwrap()
@@ -2168,16 +2231,20 @@ mod online_services_tests {
                 .iter()
                 .flat_map(|row| &row.controls)
                 .filter_map(|control| {
-                    if let Control::SecretEntry { purpose, .. } = control {
-                        Some(*purpose)
+                    if let Control::Text {
+                        entry: super::SettingsEntry::Account { account },
+                        ..
+                    } = control
+                    {
+                        Some(*account)
                     } else {
                         None
                     }
                 });
-            assert!(purposes.eq([
-                super::SettingsEntryPurpose::CourtListenerToken,
-                super::SettingsEntryPurpose::ZenodoToken,
-                super::SettingsEntryPurpose::GistToken
+            assert!(accounts.eq([
+                super::SettingsAccount::CourtListenerToken,
+                super::SettingsAccount::ZenodoToken,
+                super::SettingsAccount::GistToken
             ]));
             let rows = &page.groups[0].rows;
             let lab = rows.iter().find(|row| row.id == "lab").unwrap();

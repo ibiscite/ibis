@@ -5,7 +5,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
-    SettingsDetailRequest, SettingsDetailTarget as Target, SettingsFilePurpose,
+    SettingsDetailRequest, SettingsDetailTarget as Target, SettingsFileKind, SettingsFilePicker,
 };
 use ibis_engine::settings::declaration::Declaration;
 use ibis_engine::settings::detail::SettingsDetailRow;
@@ -277,27 +277,59 @@ impl Content {
                     });
                     card.add_suffix(&choice);
                 }
-                Control::ProjectName { existing, name, label } => {
-                    let field = adw::EntryRow::builder()
-                        .title(&row.label)
-                        .use_markup(false)
-                        .text(&name)
-                        .show_apply_button(existing.is_some())
-                        .build();
+                Control::Text {
+                    value,
+                    placeholder,
+                    label,
+                    secret,
+                    entry: of,
+                    return_to_parent,
+                } => {
                     let content = Rc::downgrade(self);
-                    let save = move |field: &adw::EntryRow| {
-                        let name = field.text().trim().to_owned();
-                        if let Some(content) = content.upgrade().filter(|_| !name.is_empty()) {
+                    let send = move |text: String| {
+                        if let Some(content) = content.upgrade().filter(|_| !text.is_empty()) {
                             content.perform(Effect::Change {
-                                return_to_parent: existing.is_some(),
-                                request: Change::NameProject {
-                                    existing: existing.clone(),
-                                    name,
+                                request: Change::Enter {
+                                    entry: of.clone(),
+                                    text: Some(text),
                                 },
+                                return_to_parent,
                             });
                         }
                     };
-                    if name.is_empty() {
+                    if secret {
+                        let field = adw::PasswordEntryRow::builder()
+                            .title(&placeholder)
+                            .use_markup(false)
+                            .show_apply_button(true)
+                            .build();
+                        field
+                            .upcast_ref::<gtk::Widget>()
+                            .update_property(&[gtk::accessible::Property::Description(&row.label)]);
+                        field.connect_unmap(|field| field.set_text(""));
+                        field.connect_apply(move |field| {
+                            let text = field.text().trim().to_owned();
+                            field.set_text("");
+                            send(text);
+                        });
+                        entry = Some(field.upcast());
+                        continue;
+                    }
+                    // A field for something new has a button that says so.
+                    let adds = value.is_empty() && placeholder.is_empty();
+                    let title = if placeholder.is_empty() {
+                        row.label.clone()
+                    } else {
+                        format!("{} · {placeholder}", row.label)
+                    };
+                    let field = adw::EntryRow::builder()
+                        .title(title)
+                        .use_markup(false)
+                        .text(&value)
+                        .show_apply_button(!adds)
+                        .build();
+                    let save = move |field: &adw::EntryRow| send(field.text().trim().to_owned());
+                    if adds {
                         let add = gtk::Button::builder()
                             .label(&label)
                             .valign(gtk::Align::Center)
@@ -318,57 +350,13 @@ impl Content {
                         field.add_suffix(&add);
                         field.connect_entry_activated(save);
                     } else {
+                        field
+                            .upcast_ref::<gtk::Widget>()
+                            .update_property(&[gtk::accessible::Property::Description(&label)]);
                         field.connect_apply(save);
                     }
                     entry = Some(field.upcast());
                     named = true;
-                }
-                Control::UniversityDomain { placeholder, label } => {
-                    let field = adw::EntryRow::builder()
-                        .title(format!("{} · {placeholder}", row.label))
-                        .use_markup(false)
-                        .show_apply_button(true)
-                        .build();
-                    field
-                        .upcast_ref::<gtk::Widget>()
-                        .update_property(&[gtk::accessible::Property::Description(&label)]);
-                    let content = Rc::downgrade(self);
-                    field.connect_apply(move |field| {
-                        let domain = field.text().trim().to_owned();
-                        if let Some(content) = content.upgrade().filter(|_| !domain.is_empty()) {
-                            content.perform(Effect::Change {
-                                request: Change::SetUniversityDomain { domain: Some(domain) },
-                                return_to_parent: false,
-                            });
-                        }
-                    });
-                    entry = Some(field.upcast());
-                    named = true;
-                }
-                Control::SecretEntry {
-                    placeholder, purpose, ..
-                } => {
-                    let field = adw::PasswordEntryRow::builder()
-                        .title(&placeholder)
-                        .use_markup(false)
-                        .show_apply_button(true)
-                        .build();
-                    field
-                        .upcast_ref::<gtk::Widget>()
-                        .update_property(&[gtk::accessible::Property::Description(&row.label)]);
-                    field.connect_unmap(|field| field.set_text(""));
-                    let content = Rc::downgrade(self);
-                    field.connect_apply(move |field| {
-                        let text = field.text().trim().to_owned();
-                        field.set_text("");
-                        if let Some(content) = content.upgrade().filter(|_| !text.is_empty()) {
-                            content.perform(Effect::Change {
-                                request: Change::Enter { purpose, text },
-                                return_to_parent: false,
-                            });
-                        }
-                    });
-                    entry = Some(field.upcast());
                 }
             }
         }
@@ -408,8 +396,7 @@ impl Content {
                     launch(&gio::File::for_path(folder).uri());
                 }
             }
-            Effect::PickFile { purpose } => self.pick_file(purpose),
-            Effect::PickProjectFile { name } => self.pick_project_file(name),
+            Effect::PickFile { picker } => self.pick_file(picker),
             Effect::InstallUserPath { .. } => {}
             Effect::Agent { request } => self.write(false, false, move |stream| {
                 stream.request_settings_ai_change(&request).map(|result| result.outcome)
@@ -430,107 +417,36 @@ impl Content {
         }
     }
 
-    fn pick_project_file(self: &Rc<Self>, name: String) {
+    fn pick_file(self: &Rc<Self>, picker: SettingsFilePicker) {
         let Some(window) = self.host.window.upgrade() else {
             return;
         };
-        let dialog = gtk::FileDialog::builder()
-            .modal(true)
-            .title(word("settings-project-choose-bibliography"))
-            .default_filter(&super::files_named(&["bib"]))
-            .build();
-        let content = Rc::downgrade(self);
-        dialog.open(Some(&window), gio::Cancellable::NONE, move |response| {
-            let file = response.ok().and_then(|file| file.path());
-            if let Some(content) = content.upgrade()
-                && let Some(file) = file.and_then(|path| path.into_os_string().into_string().ok())
-            {
-                content.perform(Effect::Change {
-                    request: Change::SetProjectFile { name, file: Some(file) },
-                    return_to_parent: false,
-                });
-            }
-        });
-    }
-
-    fn pick_file(self: &Rc<Self>, purpose: SettingsFilePurpose) {
-        let Some(window) = self.host.window.upgrade() else {
-            return;
-        };
-        if matches!(purpose, SettingsFilePurpose::BackupFolder) {
-            let dialog = gtk::FileDialog::builder()
-                .modal(true)
-                .title(word("settings-backup-folder"))
-                .build();
-            let content = Rc::downgrade(self);
-            dialog.select_folder(Some(&window), gio::Cancellable::NONE, move |response| {
-                let Some(content) = content.upgrade() else { return };
-                if let Some(folder) = response.ok().and_then(crate::local_path) {
-                    let request = Change::SetBackupFolder { folder: Some(folder) };
-                    content.write(false, true, move |stream| {
-                        stream.request_settings_change(&request).map(|result| result.notice)
-                    });
-                }
-            });
-            return;
+        let dialog = gtk::FileDialog::builder().modal(true).title(&picker.title).build();
+        dialog.set_initial_name(picker.name.as_deref());
+        if !picker.extensions.is_empty() {
+            let extensions: Vec<_> = picker.extensions.iter().map(String::as_str).collect();
+            dialog.set_default_filter(Some(&super::files_named(&extensions)));
         }
-        use SettingsFilePurpose::*;
-        let (title, suffixes, importing): (_, &[&str], _) = match purpose {
-            KeptBib => ("settings-kept-bib-choose", &["bib"], false),
-            ImportPreflight => (
-                "import-preflight-choose",
-                &["bib", "bibtex", "biblatex", "ris", "xml"],
-                true,
-            ),
-            ImportStyle => ("settings-custom-style-load", &["csl"], true),
-            ExportSettings => ("settings-export", &["json"], false),
-            ImportSettings | InstallDirectory | BackupFolder => ("settings-import", &["json"], true),
-        };
-        let dialog = gtk::FileDialog::builder().modal(true).title(word(title)).build();
-        if matches!(purpose, KeptBib) {
-            dialog.set_initial_name(Some("Library.bib"));
-        } else if matches!(purpose, ExportSettings) {
-            let today = glib::DateTime::now_local().and_then(|now| now.format("%Y-%m-%d"));
-            dialog.set_initial_name(today.ok().map(|day| format!("ibis-settings-{day}.json")).as_deref());
-        }
-        dialog.set_default_filter(Some(&super::files_named(suffixes)));
         let content = Rc::downgrade(self);
-        let selected = move |response: Result<gio::File, glib::Error>| {
+        let chosen = move |response: Result<gio::File, glib::Error>| {
             let Some(content) = content.upgrade() else { return };
             if let Some(file) = response.ok().and_then(crate::local_path) {
-                if matches!(purpose, ImportPreflight) {
-                    content.host.open(Target::ImportPreflight { file: Some(file) });
-                    return;
-                }
-                if matches!(purpose, KeptBib) {
-                    content.write(false, true, move |stream| {
-                        stream
-                            .request_settings_change(&Change::KeepBib { file: Some(file) })
-                            .map(|_| None)
-                    });
-                    return;
-                }
-                content.write(false, importing, move |stream| {
-                    if matches!(purpose, ImportStyle) {
-                        stream
-                            .request_settings_change(&Change::ImportStyle { file })
-                            .map(|_| None)
-                    } else {
-                        let request = ibis_core::contract::settings::SettingsBackupRequest { file };
-                        if importing {
-                            stream.request_settings_import(&request)
-                        } else {
-                            stream.request_settings_export(&request)
-                        }
-                        .map(|result| Some(result.message))
-                    }
+                content.perform(match picker.entry {
+                    Some(entry) => Effect::Change {
+                        request: Change::Enter { entry, text: Some(file) },
+                        return_to_parent: false,
+                    },
+                    None => Effect::Navigate {
+                        target: Target::ImportPreflight { file: Some(file) },
+                    },
                 });
             }
         };
-        if importing {
-            dialog.open(Some(&window), gio::Cancellable::NONE, selected);
-        } else {
-            dialog.save(Some(&window), gio::Cancellable::NONE, selected);
+        let window = Some(&window);
+        match picker.kind {
+            SettingsFileKind::Open => dialog.open(window, gio::Cancellable::NONE, chosen),
+            SettingsFileKind::Save => dialog.save(window, gio::Cancellable::NONE, chosen),
+            SettingsFileKind::Folder => dialog.select_folder(window, gio::Cancellable::NONE, chosen),
         }
     }
 

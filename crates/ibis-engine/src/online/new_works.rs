@@ -90,7 +90,7 @@ pub(crate) struct Found {
 }
 
 /// Today where the person is.
-pub(super) fn today() -> Date {
+pub(crate) fn today() -> Date {
     jiff::Timestamp::now()
         .to_zoned_datetime(jiff::tz::TimeZone::system())
         .date()

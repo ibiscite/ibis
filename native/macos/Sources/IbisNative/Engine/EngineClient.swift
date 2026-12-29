@@ -582,17 +582,6 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
-    func backupSettings(_ file: URL, importing: Bool) async throws -> String {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            let request = SettingsBackupRequest(file: file.path)
-            if importing {
-                return try self.exchange(SettingsImportMethod.self, request, on: link).message
-            }
-            return try self.exchange(SettingsExportMethod.self, request, on: link).message
-        }
-    }
-
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
         try await requestSettingsSearch(.init(query: query)).hits
     }
@@ -642,9 +631,6 @@ final class EngineClient: @unchecked Sendable {
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
     func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
         try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
-    }
-    func setUnpaywallEmail(_ email: String?) async throws -> SettingsResult {
-        try await changeSettings(.setUnpaywallEmail(email: email), confirming: { $0.unpaywallEmail == email })
     }
     func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
         try await changeSettings(.undoReset(token: token))

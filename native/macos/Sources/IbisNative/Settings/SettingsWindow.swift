@@ -217,7 +217,7 @@ final class SettingsModel: ObservableObject {
     }
     private var readWhenIdle = false
     private var readingSettings = false
-    private var pendingEmail: String?
+    private var pendingEntry: (SettingsEntry, String)?
     private var askedZotero = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
@@ -435,76 +435,40 @@ final class SettingsModel: ObservableObject {
         }) { [engine] in try await engine.changeSettings(.resetPage(page: pane)) }
     }
 
-    func backup(_ file: URL, importing: Bool) {
-        guard !busy else { return }
-        busy = true
-        notice = nil
-        problem = nil
+    /// A detail that is one file chooser opens at once, without its page.
+    func pickFile(of target: SettingsDetailTarget) {
         Task {
-            defer { busy = false }
             do {
-                let message = try await engine.backupSettings(file, importing: importing)
-                if importing {
-                    let reply = try await engine.readSettings()
-                    useSaved(reply)
-                    notice = reply.resetUndo == nil ? message : nil
-                } else {
-                    notice = message
+                let detail = try await engine.requestSettingsDetail(.init(query: nil, target: target))
+                for case let .button(.pickFile(picker), _, _) in detail.groups.flatMap(\.rows).flatMap(\.controls) {
+                    return pickFile(picker)
                 }
             } catch { problem = pickerError(error) }
         }
     }
 
-    func pickProjectFile(_ project: String) {
+    func pickFile(_ picker: SettingsFilePicker) {
         guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
-        choosingFile = true
-        panel.beginSheetModal(for: hostWindow) { [weak self] response in
-            guard let self else { return }
-            choosingFile = false
-            guard response == .OK, let file = panel.url else { return }
-            applyDetail(.setProjectFile(file: file.path, name: project), back: false)
-        }
-    }
-
-    func pickFile(_ purpose: SettingsFilePurpose) {
-        guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
-        let saving = purpose == .exportSettings || purpose == .keptBib
-        let panel: NSSavePanel = saving ? NSSavePanel() : NSOpenPanel()
-        let styleType = UTType(filenameExtension: "csl") ?? .xml
-        switch purpose {
-        case .importPreflight:
-            panel.allowedContentTypes = ["bib", "bibtex", "biblatex", "ris", "xml"].compactMap { UTType(filenameExtension: $0) }
-        case .installDirectory, .backupFolder:
-            guard let open = panel as? NSOpenPanel else { return }
+        let panel: NSSavePanel = picker.kind == .save ? NSSavePanel() : NSOpenPanel()
+        if picker.kind == .folder, let open = panel as? NSOpenPanel {
             open.canChooseFiles = false
             open.canChooseDirectories = true
-            open.canCreateDirectories = purpose != .installDirectory
-        case .importStyle: panel.allowedContentTypes = [styleType]
-        case .keptBib: panel.offer("Library.bib", ext: "bib")
-        default: panel.allowedContentTypes = [.json]
+            open.canCreateDirectories = true
         }
-        if purpose == .exportSettings {
-            let date = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
-            panel.nameFieldStringValue = "ibis-settings-\(date).json"
-        }
+        panel.allowedContentTypes = picker.extensions.compactMap { UTType(filenameExtension: $0) }
+        if let name = picker.name { panel.nameFieldStringValue = name }
         choosingFile = true
         panel.beginSheetModal(for: hostWindow) { [weak self] response in
             guard let self else { return }
             defer { choosingFile = false }
             guard response == .OK, let file = panel.url else { return }
-            switch purpose {
-            case .importPreflight:
+            guard let entry = picker.entry else {
                 let target = SettingsDetailTarget.importPreflight(file: file.path)
                 if case .importPreflight? = details.last { details[details.count - 1] = target }
                 else { details.append(target) }
-            case .importStyle: apply(.importStyle(file: file.path))
-            case .keptBib: apply(.keepBib(file: file.path))
-            case .installDirectory: apply(.installCli(directory: file.path))
-            case .backupFolder: apply(.setBackupFolder(folder: file.path))
-            default: backup(file, importing: purpose == .importSettings)
+                return
             }
+            enter(entry, file.path)
         }
     }
 
@@ -541,13 +505,12 @@ final class SettingsModel: ObservableObject {
         send { [engine] in try await engine.setEditorEndpoint(on) }
     }
 
-    func setUnpaywallEmail(_ email: String) {
+    func enter(_ entry: SettingsEntry, _ text: String) {
         if readingSettings {
-            pendingEmail = email
+            pendingEntry = (entry, text)
             return
         }
-        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        send { [engine] in try await engine.setUnpaywallEmail(trimmed.isEmpty ? nil : trimmed) }
+        apply(.enter(entry: entry, text: text))
     }
 
     /// The row whose new key is being recorded.
@@ -618,11 +581,11 @@ final class SettingsModel: ObservableObject {
     }
 
     private func useSaved(_ reply: SettingsResult, notifying: Bool = true) {
-        if let undo = reply.resetUndo, undo.token != resetUndo?.token {
-            showUndo(undo)
-        }
+        let undo = reply.resetUndo.flatMap { $0.token == resetUndo?.token ? nil : $0 }
+        if let undo { showUndo(undo) }
         saved = reply
-        if let message = reply.notice { notice = message }
+        // An Undo receipt already says what happened.
+        if undo == nil, let message = reply.notice { notice = message }
         refreshDetails()
         file = reply.file
         libraries.read(reply)
@@ -666,9 +629,9 @@ final class SettingsModel: ObservableObject {
             defer {
                 readingSettings = false
                 busy = false
-                if let email = pendingEmail {
-                    pendingEmail = nil
-                    setUnpaywallEmail(email)
+                if let (entry, text) = pendingEntry {
+                    pendingEntry = nil
+                    enter(entry, text)
                 }
             }
             var reply: SettingsResult?
