@@ -74,6 +74,7 @@ final class SceneDriver: ObservableObject {
     private var drags: [String: AsyncStream<PickerDragResult>.Continuation] = [:]
     private var opening: Task<Void, Never>?
     private var openingNow = false
+    private var reopened = false
     private var listener: Task<Void, Never>?
     private(set) var openingGeneration: UInt64 = 0
     private(set) var dismissal: Task<Void, Never>?
@@ -146,6 +147,7 @@ final class SceneDriver: ObservableObject {
         capture = nil
         openingSelection = nil
         if !reload {
+            reopened = false
             textTarget = nil
             destinationDocument = nil
         }
@@ -272,7 +274,14 @@ final class SceneDriver: ObservableObject {
             await previous?.value
             guard generation == openingGeneration, let revision = catalog?.revision else { return }
             do { try await input(revision) }
-            catch { window?.refuse(pickerError(error)) }
+            catch {
+                // The engine restarted under the open picker. Open it again once, with its text and draft.
+                if let link = error as? LinkError, link == .changed || link == .disconnected, !reopened,
+                   window?.isVisible == true, editor == nil, let request, request.practice == nil, request.choose == nil {
+                    reopened = true
+                    reload()
+                } else { window?.refuse(pickerError(error)) }
+            }
         }
     }
 

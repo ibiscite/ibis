@@ -1087,7 +1087,10 @@ export function mountPane(page, office, word, host, platform) {
     }
     options.hidden = get("locator").hidden = !ref;
     if (ref && edited !== ref.id) citeLocator.value.focus();
-    if (edited && !ref) query.focus();
+    if (edited && !ref) {
+      citeLocator.value.value = "";
+      query.focus();
+    }
     edited = ref?.id;
     notes.hidden = !notes.childElementCount;
     const primary = scene.buttons.find(b => b.id === scene.main);

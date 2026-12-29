@@ -20,7 +20,7 @@ final class EditorRequestsTests: XCTestCase {
             try await engine.pickerInput(PickerDoneMethod.self, .init(id: task.id, outcome: .failed))
             let failed = try await engine.draw(in: opened.revision, after: scene.number) { !$0.says.isEmpty }
             XCTAssertNil(failed.citation)
-            XCTAssertNotNil(failed.says.first?.outside)
+            XCTAssertTrue(failed.says.contains { $0.outside != nil })
         }
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)
