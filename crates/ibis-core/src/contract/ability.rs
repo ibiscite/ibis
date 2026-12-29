@@ -1,5 +1,6 @@
 //! What an ability answers: rows, a change to say yes to, or files to send. Every window draws these rows the same way, the command
 //! line prints them, and `--json` gives them whole. No ability has a type of its own here.
+use super::write::Claim;
 use super::{Fingerprint, ItemRef};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,6 +63,9 @@ pub struct ShownChange {
     pub yes: Option<Fingerprint>,
     /// Once it is made: what `undo` takes.
     pub made: Option<Fingerprint>,
+    /// Once it is made: what became of each place. It can be a part of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<Claim>,
     pub documents: Vec<ShownDocument>,
 }
 
