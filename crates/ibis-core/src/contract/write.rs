@@ -76,6 +76,8 @@ pub enum WriteProblem {
     NewerIbis,
     /// Two others saved the file while Ibis wrote. Both versions are there.
     OtherSave,
+    /// Replacing one hard link would leave the other names behind.
+    HardLink,
 }
 
 /// What became of one part of a change. Everything a person is told of a change
@@ -211,6 +213,7 @@ impl WriteProblem {
             | Self::NotOpen
             | Self::ZoteroReadOnly
             | Self::LinkMoved
+            | Self::HardLink
             | Self::KeptByBetterBibtex => R::ChooseLibrary,
             Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
             Self::Damaged
@@ -257,6 +260,7 @@ impl WriteProblem {
             | Self::LibraryKind
             | Self::AlreadyInLibrary
             | Self::LinkMoved
+            | Self::HardLink
             | Self::NoSafeRename
             | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,
