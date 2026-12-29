@@ -90,6 +90,19 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
         .request::<PracticePaper>(json!({"citations":[landed["cited"]],"output":"ieee"}))
         .unwrap();
     assert_eq!(sheet["citations"], json!(["[1]"]));
+    s.run(
+        ShellMethod::PracticePaper,
+        json!({"citations":[landed["cited"]],"output":"apa"}),
+    );
+    s.run(ShellMethod::PracticeOpen, json!({"language":language}));
+    s.run(ShellMethod::Practice, json!({"action":"type","query":"Turing 433"}));
+    let paged = s.run(ShellMethod::Practice, json!({"action":"complete"}));
+    let apa = s.run(
+        ShellMethod::PracticePaper,
+        json!({"citations":[landed["cited"], paged["cited"]],"output":"apa"}),
+    );
+    assert_eq!(apa["citations"], json!(["(Shannon, 1948)", "(Turing, 1950, p. 433)"]));
+    assert_eq!(apa["references"].as_array().unwrap().len(), 2);
 
     let opened = s
         .request::<Open>(json!({"language":language,"app":"com.apple.TextEdit","file":file,
