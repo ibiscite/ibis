@@ -51,6 +51,7 @@ public sealed partial class PickerWindow
         bool cited = scene?.Citation?.Text != next.Citation?.Text || scene?.Format != next.Format;
         TellOutside(next);
         scene = next;
+        ApplyLook(density);
         demo?.Observe(next);
         SetField(next.Field);
         ShowScene(next);
@@ -244,8 +245,8 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(made, button.Label);
         AutomationProperties.SetHelpText(made, button.Off ?? button.Description ?? "");
         AutomationProperties.SetAcceleratorKey(made, key);
-        string tip = button.Off ?? button.Description ?? button.Label;
-        ToolTipService.SetToolTip(made, key.Length == 0 ? tip : $"{tip} ({key})");
+        ToolTipService.SetToolTip(made, button.Off ?? button.Description ??
+            (key.Length == 0 ? button.Label : $"{button.Label} ({key})"));
     }
 
     private sealed record ButtonSet(PickerButton[] Buttons, PickerSpot? On);
@@ -309,7 +310,7 @@ public sealed partial class PickerWindow
         foreach (var filter in filters)
         {
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
-            content.Children.Add(new TextBlock { Text = filter.Label });
+            content.Children.Add(PanelText(filter.Label));
             content.Children.Add(new FontIcon { Glyph = "\uE711", FontSize = 12 });
             var chip = new Button { Content = content };
             string remove = Named(filter.Button)?.Label ?? filter.Label;

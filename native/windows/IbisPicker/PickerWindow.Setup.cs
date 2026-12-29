@@ -198,7 +198,7 @@ public sealed partial class PickerWindow
                 if (!ReferenceEquals(practice, request)) return;
                 opening = false;
                 catalog = opened;
-                ApplyLook(opened.TextSize, opened.Density);
+                ApplyLook(opened.Density);
                 ShowSearchMark(opened.SearchIcon);
                 showItemType = opened.ShowItemType;
                 welcome.Progress(new WelcomeActionOpened());
@@ -512,7 +512,7 @@ public sealed partial class PickerWindow
             home.Shortcuts = state.HomeShortcuts;
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
-        ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
+        ApplyLook(state.Preferences.Density);
         ShowSearchMark(state.Preferences.SearchIcon);
         if (showItemType != state.Preferences.ShowItemType)
         {

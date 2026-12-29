@@ -20,7 +20,6 @@ public sealed partial class PickerWindow
     private double TextFactor => ScaleFor(textSize);
     private double ReadingScale => TextFactor * appearance.TextScaleFactor;
     private const double TextEdge = DesignTokens.GapSection + DesignTokens.GapPage + DesignTokens.GapRelated;
-    private const double CaptionText = 12;
     private const double BodyLine = 20;
 
     internal static double ScaleFor(TextSize size) => size switch
@@ -123,9 +122,9 @@ public sealed partial class PickerWindow
         FitBody();
     }
 
-    /// <summary>The saved size and density, from an opening or from Settings.</summary>
-    private void ApplyLook(TextSize size, Density rows)
+    private void ApplyLook(Density rows)
     {
+        var size = scene?.TextSize ?? textSize;
         if (textSize == size && density == rows)
             return;
         density = rows;

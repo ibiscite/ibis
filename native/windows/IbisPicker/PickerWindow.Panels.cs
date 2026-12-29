@@ -71,7 +71,7 @@ public sealed partial class PickerWindow
         if (editor?.Shows(panel.Reference, reference) != true)
         {
             var row = scene?.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == reference.Item);
-            var opened = new CitationDetailsEditor(panel.Reference, reference, row, panel.Locators, showItemType,
+            var opened = new CitationDetailsEditor(panel.Reference, reference, row, panel.Locators, showItemType, TrackPickerText,
                 (control, kind, details) =>
                 {
                     if (scene?.Panel is PickerPanelDetails current && current.Reference == panel.Reference &&
@@ -95,7 +95,8 @@ public sealed partial class PickerWindow
                     opened.FocusLocator();
             });
         }
-        editor!.ShowForms(choices.Forms.Where(option => panel.Forms.Contains(option.Form)).ToArray(), panel.Examples);
+        var forms = panel.Forms.Join(choices.Forms, form => form, option => option.Form, (_, option) => option);
+        editor!.ShowForms(forms.ToArray(), panel.Examples);
     }
 
     private bool CloseDetails()
