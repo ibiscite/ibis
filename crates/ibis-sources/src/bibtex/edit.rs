@@ -4,7 +4,7 @@
 //! would take. An entry may still be added after damaged ones that are closed,
 //! under a key none of them holds.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use super::dates::{DATE_PARTS, simple_date};
@@ -31,6 +31,7 @@ pub enum EditProblem {
 pub struct BibFile<'a> {
     text: &'a str,
     scan: KeyScan,
+    pub(super) links: Links,
     entries: Vec<Entry<'a>>,
     /// Where each part that could not be read, or that BibTeX may read an entry
     /// in, starts, and its text.
@@ -40,6 +41,14 @@ pub struct BibFile<'a> {
     /// Text that may hold a key beside those read: BibTeX reads an entry inside
     /// `@string`, `@preamble` and `@comment`, and a macro may give an alias.
     held: Vec<&'a str>,
+}
+
+/// First entry using each key, even if the entry it names is absent.
+#[derive(Default)]
+pub(super) struct Links {
+    pub targets: BTreeMap<String, usize>,
+    pub indirect: HashSet<String>,
+    unread: Option<usize>,
 }
 
 /// One entry and where each of its parts is written in the file.
@@ -195,6 +204,9 @@ impl<'a> BibFile<'a> {
             return Err(EditProblem::Damaged);
         }
         let mut entries = Vec::new();
+        let mut macros = Vec::new();
+        let mut damaged_string = false;
+        let mut linked = Vec::new();
         let mut unread = Vec::new();
         let mut held = Vec::new();
         let mut keyless = Vec::new();
@@ -206,6 +218,12 @@ impl<'a> BibFile<'a> {
             end = start + block.text.len();
             end_line = block.line + block.text.matches('\n').count();
             if matches!(block.kind.as_str(), "comment" | "preamble" | "string") {
+                if block.kind == "string" {
+                    match parse_string(block) {
+                        Some(definition) => macros.push(definition),
+                        None => damaged_string = true,
+                    }
+                }
                 held.push(block.text);
                 unread.extend(Some((block.line, block.text)).filter(|(_, text)| text[1..].contains('@')));
                 continue;
@@ -222,6 +240,9 @@ impl<'a> BibFile<'a> {
                 continue;
             };
             let shift = |range: Range<usize>| range.start + body..range.end + body;
+            if fields.iter().any(|field| LINKS.contains(&field.name.as_str())) {
+                linked.push((entries.len(), block.line, macros.len(), damaged_string));
+            }
             entries.push(Entry {
                 text,
                 newline: if block.text.contains('\n') {
@@ -248,9 +269,52 @@ impl<'a> BibFile<'a> {
         for entry in &entries {
             held.extend(entry.written("ids"));
         }
+        let mut links = Links::default();
+        for &(line, block) in &unread {
+            if block.match_indices('=').any(|(at, _)| {
+                let name = block[..at]
+                    .trim_end()
+                    .rsplit(|c: char| !c.is_ascii_alphabetic())
+                    .next()
+                    .unwrap_or("");
+                LINKS.iter().any(|link| name.eq_ignore_ascii_case(link))
+            }) {
+                links.unread = Some(line);
+                break;
+            }
+        }
+        let budget = super::Budget::for_input(text.len());
+        let resolver = super::resolve::Resolver::new(macros, &[], &budget);
+        for (index, line, epoch, damaged) in linked {
+            let fields = entries[index]
+                .fields
+                .iter()
+                .filter(|f| LINKS.contains(&f.name.as_str()));
+            for field in fields {
+                let mut problems = Vec::new();
+                let value = resolver.expand(&field.name, &field.parts, epoch, &mut problems, true);
+                if budget.exhausted()
+                    || !problems.is_empty()
+                    || damaged && field.parts.iter().any(|part| matches!(part, Part::Macro(_)))
+                {
+                    links.unread.get_or_insert(line);
+                    continue;
+                }
+                let value = super::convert::literal_value(&value);
+                let indirect = !matches!(field.parts.as_slice(), [Part::Text(_)]);
+                for key in value.split(',').map(str::trim).filter(|key| !key.is_empty()) {
+                    let key = key.to_lowercase();
+                    if indirect {
+                        links.indirect.insert(key.clone());
+                    }
+                    links.targets.entry(key).or_insert(index);
+                }
+            }
+        }
         Ok(Self {
             text,
             scan,
+            links,
             entries,
             unread,
             keyless,
@@ -277,7 +341,12 @@ impl<'a> BibFile<'a> {
     /// Whether `key` names nothing here yet: it is not taken, and no entry
     /// takes details from an entry under it that is missing.
     pub fn key_unused(&self, key: &str) -> bool {
-        !self.key_taken(key) && !matches!(self.needs_key(key), Some(Need::By(_)))
+        !self.key_taken(key) && self.links.unread.is_none() && !self.links.targets.contains_key(&key.to_lowercase())
+    }
+
+    /// A missing abbreviation can hide any target. Check before looking for a free suffix.
+    pub fn unread_link(&self) -> Option<usize> {
+        self.links.unread
     }
 
     /// Whether something in the file needs what `name` names, as it is or once it
@@ -291,21 +360,10 @@ impl<'a> BibFile<'a> {
     }
 
     fn needs_key(&self, key: &str) -> Option<Need> {
-        let strings = self.strings();
-        let mut unread = self.unread.iter().any(|(_, text)| names(text, key));
-        let lower = key.to_lowercase();
-        for entry in &self.entries {
-            let links = entry.fields.iter().filter(|field| LINKS.contains(&field.name.as_str()));
-            for link in links {
-                match joined(&link.parts, &strings, 0) {
-                    Some(value) if value.split(',').any(|name| name.trim().to_lowercase() == lower) => {
-                        return Some(Need::By(entry.key.clone()));
-                    }
-                    Some(_) => {}
-                    None => unread = true,
-                }
-            }
+        if let Some(&index) = self.links.targets.get(&key.to_lowercase()) {
+            return Some(Need::By(self.entries[index].key.clone()));
         }
+        let unread = self.links.unread.is_some() || self.unread.iter().any(|(_, text)| names(text, key));
         unread.then_some(Need::CantTell)
     }
 

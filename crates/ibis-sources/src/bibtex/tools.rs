@@ -636,48 +636,8 @@ fn relinked_value(inner: &str, new_key: impl Fn(&str) -> Option<String>) -> Stri
         .join(",")
 }
 
-// Resolve nonliteral links at the point where they occur. If a definition
-// is missing or expansion exceeds the reader's limits, any key could be used.
-fn indirect_keys(file: &BibFile<'_>) -> Option<BTreeSet<String>> {
-    let mut keys = BTreeSet::new();
-    if !file.entries().iter().any(|entry| {
-        entry
-            .fields()
-            .any(|(name, value)| LINKS.contains(&name) && inner(value).is_none())
-    }) {
-        return Some(keys);
-    }
-    let mut macros = Vec::new();
-    let mut links = Vec::new();
-    for block in split_blocks(file.text()).0 {
-        match block.kind.as_str() {
-            "comment" | "preamble" => continue,
-            "string" => macros.push(parse_string(&block)?),
-            _ => {
-                for field in field_spans(block.body)?.1 {
-                    if LINKS.contains(&field.name.as_str()) && inner(&block.body[field.value]).is_none() {
-                        links.push((macros.len(), field.name, field.parts));
-                    }
-                }
-            }
-        }
-    }
-    let budget = super::Budget::for_input(file.text().len());
-    let resolver = super::resolve::Resolver::new(macros, &[], &budget);
-    for (epoch, name, parts) in links {
-        let mut problems = Vec::new();
-        let value = resolver.expand(&name, &parts, epoch, &mut problems, true);
-        if budget.exhausted() || !problems.is_empty() {
-            return None;
-        }
-        keys.extend(value.split(',').map(|key| key.trim().to_lowercase()));
-    }
-    Some(keys)
-}
-
 /// Keys named by groups or indirect links must stay reserved during a rename.
 pub fn protected_keys(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
-    let indirect = indirect_keys(file);
     fn is_key_char(c: char) -> bool {
         c.is_alphanumeric() || "-_:./".contains(c)
     }
@@ -695,7 +655,7 @@ pub fn protected_keys(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
         .collect();
     move |key: &str| {
         let needle = key.to_lowercase();
-        if indirect.as_ref().is_none_or(|keys| keys.contains(&needle)) {
+        if file.unread_link().is_some() || file.links.indirect.contains(&needle) {
             return true;
         }
         if needle.is_empty() {
@@ -718,7 +678,9 @@ pub fn protected_keys(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
 /// keys left as they were.
 pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<String>) {
     let named = protected_keys(file);
-    let (kept, renames): (Vec<_>, Vec<_>) = renames.iter().partition(|(old, to)| named(old) || named(to));
+    let (kept, renames): (Vec<_>, Vec<_>) = renames
+        .iter()
+        .partition(|(old, to)| named(old) || named(to) || file.links.targets.contains_key(&to.to_lowercase()));
     let new_key = |old: &str| {
         let mut matches = file
             .entries()

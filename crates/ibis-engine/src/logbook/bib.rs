@@ -19,12 +19,17 @@ pub(super) struct Input {
 }
 
 impl Input {
+    pub(super) fn drafts_changed(&self, path: &Path, staged: Option<&std::path::PathBuf>) -> bool {
+        self.drafts
+            .as_ref()
+            .is_some_and(|drafts| !drafts.unchanged(path, staged))
+    }
     // After a completed edit, the path and the unchanged entry survive
     // a restore or an editor's replacement. During this write the file
     // reviewed must be the very one that comes out of the exchange.
     fn unchanged(&self, path: &Path, file: &Path) -> bool {
         file::identity(file).as_ref() == Some(&self.file)
-            && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path)))
+            && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path, None)))
     }
 }
 
@@ -32,6 +37,7 @@ impl Input {
 /// it, and says nothing about whether it is the same.
 fn kept(text: &str) -> Text {
     Text {
+        bytes: None,
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
     }
@@ -65,6 +71,7 @@ pub(crate) fn adding(path: &Path, file: &BibFile<'_>, entries: &[(String, String
 pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Step, WriteError> {
     let new = List::read(after)?;
     let whole = |text: &str| Text {
+        bytes: None,
         print: print(text),
         text: Some(text.into()),
     };
@@ -81,7 +88,13 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         if swapped(&old.file, &new.file) {
             return Err(WriteProblem::Changed.into());
         }
-        if let Some(edits) = edits(&old, &new).filter(|edits| !edits.is_empty()) {
+        // Two identical keyless entries can only be told apart in the whole file.
+        let mut unnamed = std::collections::HashSet::new();
+        let twins = old
+            .pieces
+            .iter()
+            .any(|piece| piece.name == Name::None && !unnamed.insert(piece.text));
+        if !twins && let Some(edits) = edits(&old, &new).filter(|edits| !edits.is_empty()) {
             let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: false }).collect();
             if moved(text, &moves)? == after {
                 step.edits = edits;
@@ -590,7 +603,7 @@ impl Carrier for Bib<'_> {
         Ok(stands.map(|(text, _)| print(text)))
     }
 
-    fn review(&self, files: &Proposals, moves: &[Move<'_>]) -> Result<Review, WriteError> {
+    fn review(&self, files: &Proposals, moves: &[Move<'_>], skip: &[&Path]) -> Result<Review, WriteError> {
         if let [m] = moves
             && !m.back
             && m.edit.spot == WHOLE
@@ -646,8 +659,8 @@ impl Carrier for Bib<'_> {
             Name::Key(key) => Some(key.clone()),
             _ => None,
         });
-        let cited = needed::Cited::around(files, self.0, keys);
-        let relied = aliases.is_none() || remaining.is_none() || write::change::relied_on(files, "", &[self.0]);
+        let cited = needed::Cited::around(files, self.0, keys, skip);
+        let relied = aliases.is_none() || remaining.is_none();
         let mut needed = Vec::new();
         for (place, names) in gone.iter().enumerate() {
             let why = needed::why(names, &rest, &cited).or(relied.then_some(Why::CantTell(None)));
@@ -693,7 +706,7 @@ impl Carrier for Bib<'_> {
             if !missing(self.0) {
                 return Err(WriteProblem::Changed.into());
             }
-            return file::create(self.0, text, check);
+            return file::create(order, self.0, text, check);
         }
         let before = write::bib::read(self.0)?;
         let input = print(&before);
@@ -714,7 +727,8 @@ impl Carrier for Bib<'_> {
         if back && next != *order.mark {
             return Err(WriteProblem::Changed.into());
         }
-        let staged = file::staged(self.0, after.as_bytes(), &input, &next)?;
+        let staged = order.stage(self.0, after.as_bytes(), &input, &next)?;
+        let _ = order.temporary.set(staged.staged_path().to_owned());
         let old = file::identity(self.0).ok_or(WriteProblem::Changed)?;
         check(Some(Staged {
             file: file::identity(staged.staged_path()).ok_or(WriteProblem::NotWritten)?,

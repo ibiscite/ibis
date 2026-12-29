@@ -21,6 +21,7 @@ pub(super) const MAX_FILES: usize = 100;
 pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Sent, EngineError> {
     let &Sending {
         engine,
+        permit,
         token,
         title,
         cancel,
@@ -42,6 +43,7 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
     }
     let api = Url::parse(api).map_err(|_| refused())?;
     cancel.check()?;
+    permit.check().map_err(|_| refused())?;
     let metadata = json!({"metadata": {
         "title": title,
         "upload_type": "other",
@@ -65,6 +67,7 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
                 .pop_if_empty()
                 .push(&name);
             engine.check_online_actions(cancel)?;
+            permit.check().map_err(|_| refused())?;
             let size = file.metadata().map_err(|_| ErrorCode::Internal)?.len();
             let receipt = answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
             if receipt["key"] == name.as_str() && receipt["size"] == size {

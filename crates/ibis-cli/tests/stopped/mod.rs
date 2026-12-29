@@ -4,8 +4,8 @@
 //! it one step later each time: at its first change to the disk, its second and
 //! so on. Once the process is killed there, as in a crash. Once the disk is
 //! full. Once the drive stops answering, as when a network folder goes away.
-//! Whatever the step, the save is wholly there or not there at all, Ibis says
-//! "saved" only if it is, and doing it again works.
+//! Each file is wholly there or unchanged. A merge can stop after its list.
+//! Ibis says "saved" only if the whole change is there.
 //!
 //! To cover another way to save, add a test with its own `Save`.
 use super::*;
@@ -19,6 +19,8 @@ struct Save<T> {
     save: fn(&Home, &str, Command) -> Answer,
     /// What is kept, read by a process that was not there.
     look: fn(&Home) -> T,
+    /// The only safe place to stop between files, if there is one.
+    between: Option<fn(&T, &T, &T) -> bool>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -146,6 +148,10 @@ impl<T: Debug + PartialEq + Send + Sync> Save<T> {
         };
         let place = format!("{stop:?} at change {step}, `{hit}`: {answer:?}\n{log}");
         let kept = (self.look)(&home);
+        if self.between.is_some_and(|between| between(before, &kept, after)) {
+            assert_ne!(answer, Answer::Saved, "Ibis said it made the whole change\n{place}");
+            return true;
+        }
         assert!(
             kept == *before || kept == *after,
             "half a save is left\n{kept:?}\n{place}"
@@ -193,6 +199,7 @@ fn sort(home: &Home, mut command: Command) -> Command {
 #[test]
 fn a_change_to_a_bib_file() {
     Save {
+        between: None,
         arrange: |home| {
             std::fs::write(bib(home), BIB).unwrap();
             String::new()
@@ -205,6 +212,7 @@ fn a_change_to_a_bib_file() {
 
 /// The list and the text that cites it change together.
 const MERGE: Save<(String, String)> = Save {
+    between: Some(|before, kept, after| kept.0 == after.0 && kept.1 == before.1),
     arrange: |home| {
         let write = |name: &str, text: &str| std::fs::write(home.0.path().join(name), text).unwrap();
         write("refs.bib", "@book{fen,title={Invented Clouds}}\n");
@@ -305,6 +313,7 @@ fn a_merge_that_can_never_be_put_back_is_ended_by_the_person() {
 #[test]
 fn an_export_over_a_kept_bib() {
     Save {
+        between: None,
         arrange: |home| {
             let source = home.0.path().join("library.bib");
             let export = |entries: &str| {
@@ -331,6 +340,7 @@ fn export_kept(home: &Home, mut command: Command) -> Command {
 }
 
 const UNDO: Save<String> = Save {
+    between: None,
     arrange: |home| {
         std::fs::write(bib(home), BIB).unwrap();
         let done = sort(home, alone(home)).output().unwrap();
@@ -355,7 +365,8 @@ fn extract(home: &Home) -> String {
     let source = home.0.path().join("library.bib");
     let draft = home.0.path().join("draft.tex");
     std::fs::write(&source, "@book{vale,title={Invented Atlas}}\n").unwrap();
-    std::fs::write(&draft, "\\cite{vale}\n").unwrap();
+    // The draft names the library it uses, so it doesn't need the extracted list.
+    std::fs::write(&draft, "\\cite{vale}\n\\bibliography{library}\n").unwrap();
     let output = alone(home)
         .args(["--json", "bib", "export", "--from"])
         .arg(source)
@@ -449,6 +460,7 @@ fn obsidian(home: &Home, mut command: Command, action: &str) -> Command {
 #[test]
 fn the_plugin_set_up_in_an_obsidian_vault() {
     Save {
+        between: None,
         arrange: |home| {
             std::fs::create_dir_all(home.0.path().join("Notes/.obsidian")).unwrap();
             String::new()
@@ -553,6 +565,7 @@ fn a_reference_added_to_a_project() {
         return;
     }
     Save {
+        between: None,
         arrange: |home| {
             library(home);
             String::new()
@@ -569,6 +582,7 @@ fn an_undo_of_a_reference_added_to_a_project() {
         return;
     }
     Save {
+        between: None,
         arrange: |home| {
             library(home);
             let done = append(home, alone(home)).arg("--json").output().unwrap();
@@ -587,6 +601,7 @@ fn an_undo_of_a_reference_added_to_a_project() {
 #[test]
 fn a_new_reference_in_the_chosen_file() {
     Save {
+        between: None,
         arrange: |home| {
             let mut window = choose(home);
             let overview = window.call("home/overview", json!({"language":"en-US"}));
@@ -604,6 +619,7 @@ fn a_new_reference_in_the_chosen_file() {
 #[test]
 fn a_file_imported_into_the_chosen_file() {
     Save {
+        between: None,
         arrange: |home| {
             choose(home).close();
             let import = home.0.path().join("import.bib");
@@ -619,6 +635,7 @@ fn a_file_imported_into_the_chosen_file() {
 #[test]
 fn a_new_reference_with_its_pdf() {
     Save {
+        between: None,
         arrange: |home| {
             std::fs::write(bib(home), BIB).unwrap();
             std::fs::write(home.0.path().join("beacon.pdf"), b"%PDF-1.7\ninvented\n").unwrap();
@@ -673,6 +690,7 @@ fn undo(_: &Home, id: &str, mut command: Command) -> Answer {
 #[test]
 fn an_undo_of_a_new_reference() {
     Save {
+        between: None,
         arrange: added,
         save: undo,
         look: |home| {
@@ -759,6 +777,7 @@ fn an_edit_of_the_settings_file_during_a_save_is_never_replaced() {
 }
 
 const BACKUP: Save<String> = Save {
+    between: None,
     arrange: |home| {
         set_appearance(home, "dark");
         let backup = home.0.path().join("backup.json");

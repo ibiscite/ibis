@@ -547,7 +547,12 @@ pub(super) fn plan(
                 refreshed: None,
             }));
         }
-        Err(tools::MergeProblem::Unreadable) => return Ok(Err(refused(WriteProblem::Damaged.into()))),
+        Err(tools::MergeProblem::Unreadable) => {
+            let error = bib::check_links(&into)
+                .err()
+                .unwrap_or_else(|| WriteProblem::Damaged.into());
+            return Ok(Err(refused_in(before, error)));
+        }
         Err(tools::MergeProblem::StringConflict(_)) => return Ok(Err(refused(WriteProblem::StringConflict.into()))),
     };
     let Ok(file) = BibFile::read(&merged.text) else {
@@ -975,13 +980,15 @@ fn preview_text(
             continue;
         };
         let mut editable = BTreeMap::<String, Vec<usize>>::new();
+        let mut changes = Vec::new();
         let mut lines = Vec::new();
         for line in keys.lines() {
             let to = |key: &str| replacements.get(key).map(String::as_str);
             let Some(edit) = manuscript::renamed(&before, &keys, line, to) else {
                 continue;
             };
-            for key in keys.replaced(&edit) {
+            for (index, key) in keys.replaced(&edit) {
+                changes.push((index, replacements[key].clone()));
                 editable.entry(key.into()).or_default().push(line);
                 change.count += 1;
             }
@@ -1038,6 +1045,7 @@ fn preview_text(
         }
         if taken {
             plan.texts.push(Text {
+                changes,
                 path: path.clone(),
                 before,
                 after,
@@ -1050,9 +1058,30 @@ fn preview_text(
 
 /// A text whose citations follow the merge.
 pub(in crate::write) struct Text {
+    pub changes: Vec<(usize, String)>,
     pub path: PathBuf,
     pub before: String,
     pub after: String,
+}
+
+impl Text {
+    pub fn step(&self, list: Option<&crate::logbook::Step>) -> Result<crate::logbook::Step, WriteError> {
+        use crate::logbook::text;
+        let target = manuscript::target(&self.path)?;
+        let places: Vec<_> = self.changes.iter().map(|(i, to)| (*i, to.as_str())).collect();
+        let mut step = text::following(
+            &target.resolved,
+            &self.before,
+            &self.after,
+            text::Change::Keys(&places),
+            list,
+        )?;
+        let file = super::super::place(&target.resolved);
+        for edit in &mut step.edits {
+            edit.spot = format!("{file} ({})", edit.spot);
+        }
+        Ok(step)
+    }
 }
 
 /// What a merge writes, and the files it was made from.
@@ -1066,46 +1095,123 @@ pub(in crate::write) struct Merged {
 /// to be as the preview showed them.
 pub(in crate::write) fn write(
     store: &Proposals,
-    step: change::Step,
     list: &Path,
     before: &str,
     merged: Merged,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let store = store.lock()?;
-    let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
-    if matches!(step, change::Step::Merge) {
-        // The first is the other list.
-        merge.read = merged.inputs.iter().skip(1).map(|(path, _)| path.clone()).collect();
-    }
-    merge.step = step;
-    for text in merged.texts {
-        merge.edits.push(change::Edit {
-            target: manuscript::target(&text.path)?,
-            before: Some(text.before),
-            after: text.after,
-        });
-    }
-    let check = || {
-        for (i, (input, expected)) in merged.inputs.iter().enumerate() {
-            cancel.check().map_err(|_| WriteProblem::Cancelled)?;
-            let current = if i == 0 {
-                bib::read(input).ok().map(|text| Fingerprint::of_bytes(text.as_bytes()))
+    let title = words("home-merge", &[]);
+    merged.save(store, list, before, "merge", title, cancel)
+}
+
+impl Merged {
+    pub(in crate::write) fn save(
+        self,
+        store: &Proposals,
+        path: &Path,
+        before: &str,
+        action: &str,
+        title: String,
+        cancel: &Cancellation,
+    ) -> Result<Fingerprint, WriteError> {
+        use crate::logbook::{self, Document, Relied};
+        let files = store.lock()?;
+        let list = bib::target(Chosen::saved(path))?;
+        let mut inputs = vec![Relied {
+            document: Document::Bib {
+                path: list.resolved.clone(),
+            },
+            spot: String::new(),
+            print: Some(Fingerprint::of_bytes(before.as_bytes())),
+        }];
+        let mut targets = vec![list];
+        for (path, print) in &self.inputs {
+            let document = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+                Document::Bib { path: path.clone() }
+            } else if self.texts.iter().any(|text| text.path == *path) || action == "carry" && inputs.len() == 1 {
+                let paper = manuscript::target(path)?;
+                let path = paper.resolved.clone();
+                targets.push(paper);
+                Document::Text { path }
             } else {
-                let stop = cancel.clone();
-                ibis_sources::document::read(
-                    input,
-                    ibis_sources::document::MAX_OFFICE_BYTES,
-                    std::sync::Arc::new(move || stop.is_cancelled()),
-                )
-                .ok()
-                .map(|bytes| Fingerprint::of_bytes(&bytes))
+                Document::Text { path: path.clone() }
             };
-            if current.as_ref() != Some(expected) {
-                return Err(WriteProblem::Changed.into());
-            }
+            inputs.push(Relied {
+                document,
+                spot: String::new(),
+                print: Some(print.clone()),
+            });
         }
-        Ok(())
-    };
-    change::write(&store, merge, |_| Ok(()), check, cancel)
+        // The source list stays intact. Add its papers before the texts
+        // cite them. Undo restores the texts before asking who still cites them.
+        let mut steps = Vec::new();
+        let list = &targets[0];
+        if self.after != before {
+            steps.push(logbook::bib::step(&list.resolved, Some(before), &self.after)?);
+        }
+        for text in &self.texts {
+            let list = steps
+                .first()
+                .filter(|step| matches!(step.document, Document::Bib { .. }));
+            steps.push(text.step(list)?);
+        }
+        let check = || {
+            super::super::cancelled(cancel)?;
+            for target in &targets {
+                if target.path.canonicalize().ok().as_ref() != Some(&target.resolved) {
+                    return Err(WriteProblem::LinkMoved.into());
+                }
+            }
+            bib::ours(&list.resolved)?;
+            Ok(())
+        };
+        check()?;
+        for step in &mut steps {
+            let path = step.document.file().ok_or(WriteProblem::Invalid)?;
+
+            step.document.carrier()?.settle(&files)?;
+            if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
+                return Err(WriteProblem::HardLink.into());
+            }
+            if path
+                .metadata()
+                .map_err(|_| WriteProblem::Unreadable)?
+                .permissions()
+                .readonly()
+            {
+                return Err(WriteProblem::NotWritten.into());
+            }
+            step.relies.clone_from(&inputs);
+        }
+        if steps.is_empty() {
+            return Err(WriteProblem::Invalid.into());
+        }
+        for step in &steps {
+            let path = step.document.file().ok_or(WriteProblem::Invalid)?;
+            let target = targets
+                .iter()
+                .find(|target| target.resolved == path)
+                .ok_or(WriteProblem::Invalid)?;
+            let original = self
+                .texts
+                .iter()
+                .find(|text| text.path == target.path)
+                .map_or(before, |text| &text.before);
+            let backup = files.back_up(target, original)?;
+            super::super::requests::prune_backups(&backup);
+        }
+        let plan = logbook::Change::by_person(action, title, steps)?;
+        let receipt = files.logbook().make(&files, plan, &check)?;
+        if !Claim::all_done(&receipt.claims) {
+            return Err(WriteError::naming(
+                WriteProblem::MergeHalfway,
+                receipt
+                    .claims
+                    .iter()
+                    .filter(|claim| claim.is != ibis_core::contract::write::Became::Done)
+                    .map(|claim| claim.spot.as_str()),
+            ));
+        }
+        Ok(receipt.change)
+    }
 }

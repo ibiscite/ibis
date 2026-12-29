@@ -56,6 +56,7 @@ impl Tried {
             proposed_by: None,
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
+            renamed: vec![],
             steps: vec![self.step.clone()],
         }
     }
@@ -74,13 +75,13 @@ impl Tried {
     }
 
     fn look(&self) -> Vec<Now> {
-        self.step.document.carrier().look(&self.step).unwrap().now
+        self.step.document.carrier().unwrap().look(&self.step).unwrap().now
     }
 }
 
 /// The spots that Undo left, or an error when it left all.
 pub(super) fn stays(claims: Result<Vec<Claim>, WriteError>) -> Result<Vec<String>, WriteError> {
-    let undone = crate::write::change::Undone {
+    let undone = crate::write::undo::Undone {
         claims: claims?,
         ..Default::default()
     };
@@ -191,7 +192,13 @@ fn equal_words_alone_are_unknown_and_nobody_touches_them() {
     let id = tried.logbook.begin(tried.change()).unwrap();
     let permit = tried.logbook.start(&id, 0).unwrap();
     let order = tried.step.order(&permit, &[State::Started, State::Started]);
-    tried.step.document.carrier().carry_out(&order, &|_| Ok(())).unwrap();
+    tried
+        .step
+        .document
+        .carrier()
+        .unwrap()
+        .carry_out(&order, &|_| Ok(()))
+        .unwrap();
     (tried.someone)(None);
     let left = (tried.all)();
     let said = tried.files.interrupted(ibis_core::contract::Language::default());
@@ -457,7 +464,7 @@ fn a_step_is_made_only_by_what_it_was_planned_by() {
     let relied = |tried: &Tried, spot: &str| Relied {
         document: tried.step.document.clone(),
         spot: spot.into(),
-        print: tried.step.document.carrier().print(spot).unwrap(),
+        print: tried.step.document.carrier().unwrap().print(spot).unwrap(),
     };
     for (first, second) in [(true, false), (false, true), (false, false)] {
         let (tried, other) = (a_bib(), a_bib());

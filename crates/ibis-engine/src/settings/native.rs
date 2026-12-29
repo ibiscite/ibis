@@ -640,7 +640,7 @@ pub fn change_settings(
                 LibrarySetting::Bibtex(path)
             }
             SettingsChangeRequest::StartFile { file } => {
-                LibrarySetting::Bibtex(crate::write::start_file(Path::new(&file))?)
+                LibrarySetting::Bibtex(crate::write::start_file(owner.path(), Path::new(&file))?)
             }
             SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
             SettingsChangeRequest::RestoreNightly {} => {

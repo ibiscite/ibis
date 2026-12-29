@@ -212,7 +212,7 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Bibliograp
     named_from(kind, text, folder, folder)
 }
 
-fn named_from(kind: TextKind, text: &str, folder: &Path, root: &Path) -> Vec<BibliographyName> {
+pub(crate) fn named_from(kind: TextKind, text: &str, folder: &Path, root: &Path) -> Vec<BibliographyName> {
     let names = match kind {
         TextKind::Latex => latex_bibliography(text),
         TextKind::Markdown | TextKind::Quarto => front_matter(text),

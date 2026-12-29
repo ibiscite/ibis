@@ -1,0 +1,786 @@
+//! A manuscript has no place for an identity. If someone cuts out the
+//! exact piece and pastes it elsewhere, Ibis follows it there.
+use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text};
+use crate::write::WriteProblem::Changed;
+use crate::write::{self, Locked, Target, WriteError, WriteProblem};
+use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, ScanProblem, TextKind};
+use ibis_core::syntax::manuscript::{self, Places};
+use ibis_sources::document::without_bom;
+use serde::{Deserialize, Serialize};
+use std::ops::Range;
+use std::path::Path;
+
+pub(crate) struct Paper<'a>(pub &'a Path);
+
+/// The keys in reading order that change, or the mark that gets a citation.
+pub(crate) enum Change<'a> {
+    Keys(&'a [(usize, &'a str)]),
+    Mark(Range<usize>, &'a [String]),
+}
+
+fn print(text: &str) -> Fingerprint {
+    Fingerprint::of_bytes(text.as_bytes())
+}
+
+#[derive(PartialEq, Eq, Serialize)]
+enum Item {
+    Key(String, usize),
+    Mark(String),
+    Problem(ScanProblem),
+}
+
+struct Read {
+    items: Vec<(usize, Item)>,
+    all: bool,
+}
+
+impl Read {
+    fn of(path: &Path, text: &str) -> Result<Self, WriteError> {
+        if text.len() > MAX_TEXT_BYTES {
+            return Err(WriteProblem::TooLarge.into());
+        }
+        let kind = TextKind::of(path).ok_or(WriteProblem::Invalid)?;
+        let body = without_bom(text);
+        let read = manuscript::scan(kind, body, &|| false);
+        if !read.complete() {
+            return Err(Changed.into());
+        }
+        let mut places = Places::new(body);
+        let bom = text.len() - body.len();
+        let mut at = |place| places.offset(place).map(|i| i + bom).ok_or(Changed);
+        let mut items = Vec::new();
+        for citation in read.citations {
+            let start = at(citation.place)?;
+            let end = at(citation.end.ok_or(Changed)?)?;
+            for cite in citation.cites {
+                items.push((start, Item::Key(cite.key, end - start)));
+            }
+        }
+        for mark in read.marks {
+            items.push((at(mark.place)?, Item::Mark(mark.words)));
+        }
+        for problem in read.problems {
+            items.push((at(problem.place)?, Item::Problem(problem.kind)));
+        }
+        items.sort_by_key(|(at, _)| *at);
+        Ok(Self {
+            items,
+            all: read.cites_everything,
+        })
+    }
+
+    fn part(&self, range: Range<usize>) -> impl Iterator<Item = (usize, &Item)> {
+        let from = self.items.partition_point(|(at, _)| *at < range.start);
+        let to = self.items.partition_point(|(at, _)| *at < range.end);
+        self.items[from..to]
+            .iter()
+            .map(move |(at, item)| (at - range.start, item))
+    }
+
+    fn keys(&self) -> impl Iterator<Item = (Range<usize>, &str)> {
+        self.items.iter().filter_map(|(at, item)| match item {
+            Item::Key(key, len) => Some((*at..at + len, key.as_str())),
+            _ => None,
+        })
+    }
+
+    /// What must still be read here, even if the words now stand in code.
+    fn stamp(&self, range: Range<usize>) -> Result<Fingerprint, WriteError> {
+        let items: Vec<_> = self.part(range).collect();
+        Ok(Fingerprint::of_bytes(&serde_json::to_vec(&items).map_err(|_| Changed)?))
+    }
+}
+
+struct Piece {
+    context: bool,
+    old: Range<usize>,
+    new: Range<usize>,
+    name: String,
+}
+
+fn pieces(
+    old: &Read,
+    new: &Read,
+    change: Change<'_>,
+    before_len: usize,
+    after_len: usize,
+) -> Result<Vec<Piece>, WriteError> {
+    let mut pieces = Vec::new();
+    match change {
+        Change::Keys(keys) => {
+            let mut next = keys.iter().peekable();
+            let mut written = new.keys();
+            for (i, (before, key)) in old.keys().enumerate() {
+                let (after, now) = written.next().ok_or(Changed)?;
+                if let Some(&(_, to)) = next.next_if(|(index, _)| *index == i) {
+                    if now != to || key == to {
+                        return Err(Changed.into());
+                    }
+                    pieces.push(Piece {
+                        context: false,
+                        old: before,
+                        new: after,
+                        name: to.into(),
+                    });
+                } else if key != now {
+                    return Err(Changed.into());
+                }
+            }
+            if next.next().is_some() || written.next().is_some() {
+                return Err(Changed.into());
+            }
+        }
+        Change::Mark(before, keys) => {
+            let tail = before_len.checked_sub(before.end).ok_or(Changed)?;
+            let after = before.start..after_len.checked_sub(tail).ok_or(Changed)?;
+            if before.is_empty() || after.is_empty() {
+                return Err(Changed.into());
+            }
+            let mut marks = old.part(before.clone());
+            let cited = new.part(after.clone()).map(|(_, item)| match item {
+                Item::Key(key, _) => Some(key),
+                _ => None,
+            });
+            if !matches!(marks.next(), Some((0, Item::Mark(_))))
+                || marks.next().is_some()
+                || keys.is_empty()
+                || !cited.eq(keys.iter().map(Some))
+            {
+                return Err(Changed.into());
+            }
+            pieces.push(Piece {
+                context: false,
+                old: before,
+                new: after,
+                name: keys.join(", "),
+            });
+        }
+    }
+    if pieces.is_empty() {
+        return Err(Changed.into());
+    }
+    Ok(pieces)
+}
+
+/// The two places count only under their own whole file print. The other
+/// prints say what the reader must find in the piece in either direction.
+#[derive(Serialize, Deserialize)]
+struct At {
+    context: bool,
+    original: Fingerprint,
+    written: Fingerprint,
+    before: usize,
+    after: usize,
+    was: Fingerprint,
+    became: Fingerprint,
+}
+
+fn once(text: &str, piece: &str) -> Option<usize> {
+    let at = text.find(piece)?;
+    (text.rfind(piece)? == at).then_some(at)
+}
+
+fn locate(text: &str, before: &str, after: &str) -> Option<(Now, usize)> {
+    if before.contains(after) || after.contains(before) {
+        return None;
+    }
+    if let Some(at) = once(text, before) {
+        return (!text.contains(after)).then_some((Now::Before, at));
+    }
+    if text.contains(before) {
+        return None;
+    }
+    Some((Now::After, once(text, after)?))
+}
+
+// Up to three words on each side, stopping at a blank line.
+fn widths(chars: impl Iterator<Item = char>) -> Vec<usize> {
+    let mut widths = vec![0];
+    let (mut width, mut word, mut line) = (0, false, false);
+    for ch in chars {
+        if ch.is_whitespace() {
+            if word {
+                widths.push(width);
+                if widths.len() == 4 {
+                    return widths;
+                }
+            }
+            if ch == '\n' && line {
+                break;
+            }
+            line |= ch == '\n';
+            word = false;
+        } else {
+            word = true;
+            line = false;
+        }
+        width += ch.len_utf8();
+    }
+    if word {
+        widths.push(width);
+    }
+    widths
+}
+
+impl Piece {
+    fn widen(&mut self, before: &str, after: &str, from: usize, to: usize) {
+        let left = widths(before[from..self.old.start].chars().rev());
+        let right = widths(before[self.old.end..to].chars());
+        let mut choices: Vec<_> = left
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &l)| right.iter().enumerate().map(move |(j, &r)| (i + j, j, l, r)))
+            .collect();
+        choices.sort_unstable();
+        for (_, _, l, r) in choices {
+            if !before[self.old.start - l..self.old.start]
+                .chars()
+                .chain(before[self.old.end..self.old.end + r].chars())
+                .any(char::is_alphanumeric)
+            {
+                continue;
+            }
+            self.context = true;
+            let a = &before[self.old.start - l..self.old.end + r];
+            let b = &after[self.new.start - l..self.new.end + r];
+            if locate(before, a, b).is_some() && locate(after, a, b).is_some() {
+                self.old = self.old.start - l..self.old.end + r;
+                self.new = self.new.start - l..self.new.end + r;
+                return;
+            }
+        }
+        let l = left.last().copied().unwrap_or_default();
+        let r = right.last().copied().unwrap_or_default();
+        self.old = self.old.start - l..self.old.end + r;
+        self.new = self.new.start - l..self.new.end + r;
+    }
+}
+
+fn join(pieces: Vec<Piece>) -> Vec<Piece> {
+    let mut joined: Vec<Piece> = Vec::new();
+    for piece in pieces {
+        if let Some(last) = joined.last_mut().filter(|last| last.old.end >= piece.old.start) {
+            last.context |= piece.context;
+            last.old.end = last.old.end.max(piece.old.end);
+            last.new.end = last.new.end.max(piece.new.end);
+            if last.name != piece.name {
+                last.name.push_str(", ");
+                last.name.push_str(&piece.name);
+            }
+        } else {
+            joined.push(piece);
+        }
+    }
+    joined
+}
+
+pub(crate) fn step(path: &Path, before: &str, after: &str, change: Change<'_>) -> Result<Step, WriteError> {
+    following(path, before, after, change, None)
+}
+
+/// Citations that name an entry brought by the first step depend on it.
+pub(crate) fn following(
+    path: &Path,
+    before: &str,
+    after: &str,
+    change: Change<'_>,
+    list: Option<&Step>,
+) -> Result<Step, WriteError> {
+    let old = Read::of(path, before)?;
+    let new = Read::of(path, after)?;
+    let rename = matches!(change, Change::Keys(_));
+    let mut pieces = join(pieces(&old, &new, change, before.len(), after.len())?);
+    let (mut a, mut b) = (0, 0);
+    for piece in &pieces {
+        if before.get(a..piece.old.start) != after.get(b..piece.new.start)
+            || !old.part(a..piece.old.start).eq(new.part(b..piece.new.start))
+        {
+            return Err(Changed.into());
+        }
+        let other = |(_, item): &(usize, &Item)| !matches!(item, Item::Key(..));
+        if rename
+            && !old
+                .part(piece.old.clone())
+                .filter(other)
+                .eq(new.part(piece.new.clone()).filter(other))
+        {
+            return Err(Changed.into());
+        }
+        (a, b) = (piece.old.end, piece.new.end);
+    }
+    if old.all != new.all
+        || before.get(a..) != after.get(b..)
+        || !old.part(a..before.len()).eq(new.part(b..after.len()))
+    {
+        return Err(Changed.into());
+    }
+    let mut from = before.len() - without_bom(before).len();
+    for i in 0..pieces.len() {
+        let to = pieces.get(i + 1).map_or(before.len(), |p| p.old.start);
+        let end = pieces[i].old.end;
+        pieces[i].widen(before, after, from, to);
+        from = end;
+    }
+    let original = print(before);
+    let written = print(after);
+    let mut edits = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    for piece in join(pieces) {
+        let at = At {
+            context: piece.context,
+            original: original.clone(),
+            written: written.clone(),
+            before: piece.old.start,
+            after: piece.new.start,
+            was: old.stamp(piece.old.clone())?,
+            became: new.stamp(piece.new.clone())?,
+        };
+        let kept = |text: &str| {
+            Some(Text {
+                bytes: None,
+                print: print(text),
+                text: Some(text.into()),
+            })
+        };
+        let mut spot = piece.name.clone();
+        while !names.insert(spot.clone()) {
+            spot = format!("{} ({})", piece.name, &write::Proposals::new_id()[..6]);
+        }
+        let mut needs = Vec::new();
+        if let Some(list) = list {
+            for (_, item) in new.part(piece.new.clone()) {
+                if let Item::Key(key, _) = item
+                    && let Some(index) = list
+                        .edits
+                        .iter()
+                        .position(|edit| edit.spot == *key || edit.spot.is_empty())
+                    && !needs.contains(&(0, index))
+                {
+                    needs.push((0, index));
+                }
+            }
+        }
+        edits.push(Edit {
+            spot,
+            before: kept(&before[piece.old]),
+            after: kept(&after[piece.new]),
+            at: Some(serde_json::to_string(&at).map_err(|_| Changed)?),
+            needs,
+        });
+    }
+    Ok(Step {
+        created: None,
+        staged: None,
+        document: Document::Text { path: path.into() },
+        edits,
+        relies: Vec::new(),
+        mark: written,
+    })
+}
+
+struct Found<'a> {
+    now: Now,
+    range: Range<usize>,
+    put: &'a str,
+    here: Fingerprint,
+    there: Fingerprint,
+}
+
+fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>> {
+    let at: At = serde_json::from_str(edit.at.as_deref()?).ok()?;
+    let before = edit.before.as_ref()?.text.as_deref()?;
+    let after = edit.after.as_ref()?.text.as_deref()?;
+    let (now, start) = if file == &at.original {
+        (Now::Before, at.before)
+    } else if file == &at.written {
+        (Now::After, at.after)
+    } else {
+        if !at.context {
+            return None;
+        }
+        locate(text, before, after)?
+    };
+    let (own, put, here, there) = match now {
+        Now::Before => (before, after, at.was, at.became),
+        Now::After => (after, before, at.became, at.was),
+        Now::Changed => return None,
+    };
+    let range = start..start.checked_add(own.len())?;
+    (text.get(range.clone())? == own).then_some(Found {
+        now,
+        range,
+        put,
+        here,
+        there,
+    })
+}
+
+pub(super) fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Result<String, WriteError> {
+    let old = Read::of(path, text)?;
+    let mut places = Vec::new();
+    for m in moves {
+        let place = found(text, file, m.edit).ok_or(Changed)?;
+        if place.now != if m.back { Now::After } else { Now::Before } {
+            return Err(Changed.into());
+        }
+        places.push(place);
+    }
+    places.sort_by_key(|place| place.range.start);
+    let mut after = String::new();
+    let mut from = 0;
+    for place in &places {
+        let gap = text.get(from..place.range.start).ok_or(Changed)?;
+        if after.len() + gap.len() + place.put.len() > MAX_TEXT_BYTES {
+            return Err(WriteProblem::TooLarge.into());
+        }
+        after.push_str(gap);
+        after.push_str(place.put);
+        from = place.range.end;
+    }
+    after.push_str(&text[from..]);
+    let new = Read::of(path, &after)?;
+    let (mut a, mut b) = (0, 0);
+    for place in places {
+        let start = b + (place.range.start - a);
+        let end = start + place.put.len();
+        if !old.part(a..place.range.start).eq(new.part(b..start))
+            || old.stamp(place.range.clone())? != place.here
+            || new.stamp(start..end)? != place.there
+        {
+            return Err(Changed.into());
+        }
+        (a, b) = (place.range.end, end);
+    }
+    if old.all != new.all || !old.part(a..text.len()).eq(new.part(b..after.len())) {
+        return Err(Changed.into());
+    }
+    Ok(after)
+}
+
+impl Carrier for Paper<'_> {
+    fn settle(&self, files: &Locked) -> Result<(), WriteError> {
+        super::file::settle_beside(files, self.0)
+    }
+
+    fn look(&self, step: &Step) -> Result<Seen, WriteError> {
+        let text = write::bib::read(self.0)?;
+        let file = print(&text);
+        let read = Read::of(self.0, &text)?;
+        let now = step
+            .edits
+            .iter()
+            .map(|edit| {
+                let Some(place) = found(&text, &file, edit) else {
+                    return Ok(Now::Changed);
+                };
+                Ok(if read.stamp(place.range)? == place.here {
+                    place.now
+                } else {
+                    Now::Changed
+                })
+            })
+            .collect::<Result<_, WriteError>>()?;
+        Ok(Seen {
+            now,
+            marked: file == step.mark,
+        })
+    }
+
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        if !spot.is_empty() {
+            return Err(WriteProblem::Invalid.into());
+        }
+        let bytes = ibis_sources::document::read(
+            self.0,
+            ibis_sources::document::MAX_OFFICE_BYTES,
+            std::sync::Arc::new(|| false),
+        )
+        .map_err(|_| Changed)?;
+        Ok(Some(Fingerprint::of_bytes(&bytes)))
+    }
+
+    fn review(&self, _: &write::Proposals, moves: &[Move<'_>], _: &[&Path]) -> Result<super::Review, WriteError> {
+        let text = write::bib::read(self.0)?;
+        Ok(super::Review {
+            input: None,
+            mark: print(&moved(self.0, &text, &print(&text), moves)?),
+            needed: vec![],
+        })
+    }
+
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<super::Staged>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
+        let moves = order.moves(&Document::Text { path: self.0.into() })?;
+        let text = write::bib::read(self.0)?;
+        let file = print(&text);
+        let after = moved(self.0, &text, &file, moves)?;
+        if ibis_os::atomic_file::has_other_name(self.0).map_err(|_| WriteProblem::Unreadable)? {
+            return Err(WriteProblem::HardLink.into());
+        }
+        let next = print(&after);
+        if moves.iter().any(|m| m.back) && next != *order.mark {
+            return Err(Changed.into());
+        }
+        let staged = order.stage(self.0, after.as_bytes(), &file, &next)?;
+        check(Some(super::file::publication(self.0, &staged, true)?))?;
+        write::bib::check_same(&Target::real(self.0), &file, &Default::default())?;
+        super::file::replace(self.0, staged, &file, &next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logbook::{self, Logbook};
+    use crate::write::{Proposals, manuscript, undo};
+    use std::fs;
+
+    struct Trial {
+        _dir: tempfile::TempDir,
+        path: std::path::PathBuf,
+        files: Proposals,
+    }
+
+    impl Trial {
+        fn new(name: &str, text: &str) -> Self {
+            let dir = crate::test_support::scratch().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let path = root.join(name);
+            fs::write(&path, text).unwrap();
+            Self {
+                _dir: dir,
+                path,
+                files: Proposals::beside(&root.join("settings.json")),
+            }
+        }
+
+        fn read(&self) -> String {
+            fs::read_to_string(&self.path).unwrap()
+        }
+
+        fn put(&self, text: &str) {
+            fs::write(&self.path, text).unwrap();
+        }
+
+        fn rename(&self, line: usize, from: &str, to: &str) -> Fingerprint {
+            manuscript::rename_key(
+                &self.files,
+                &self.path,
+                line,
+                from,
+                to,
+                &print(&self.read()),
+                &Default::default(),
+            )
+            .unwrap()
+        }
+
+        fn book(&self) -> Logbook {
+            self.files.logbook()
+        }
+
+        fn undo(&self, id: &Fingerprint) -> Result<Vec<String>, WriteError> {
+            let files = Proposals::beside(&self.path.with_file_name("settings.json"));
+            let offer = undo::offer(&files, id).unwrap();
+            assert_eq!(offer.file, self.path);
+            logbook::tests::stays(undo::undo(&files, &self.path, id, &Default::default()).map(|undone| undone.claims))
+        }
+    }
+
+    #[test]
+    fn an_unfinished_citation_or_include_elsewhere_does_not_prevent_a_fix() {
+        for (name, text) in [
+            ("a.md", "See [@lake].\n\nLater [@unfinished"),
+            ("a.tex", "\\cite{lake}\\input{chapter}\n\\cite{unfinished"),
+            ("a.typ", "@lake\n#include \"chapter.typ\""),
+        ] {
+            let t = Trial::new(name, text);
+            let id = t.rename(1, "lake", "river");
+            assert_eq!(t.read(), text.replace("lake", "river"));
+            t.undo(&id).unwrap();
+            assert_eq!(t.read(), text);
+        }
+    }
+
+    #[test]
+    fn a_mark_before_an_unclosed_bracket() {
+        let original = "[cite: Maps]\n\nLater [@unfinished";
+        let t = Trial::new("a.md", original);
+        let fill = manuscript::Fill {
+            place: ibis_core::contract::Place {
+                line: 1,
+                column: 1,
+                aside: false,
+            },
+            words: "Maps",
+            citation: "[@lake]",
+            keys: &["lake".into()],
+        };
+        let id = manuscript::fill(&t.files, &t.path, &fill, &print(original), &Default::default()).unwrap();
+        assert_eq!(t.read(), "[@lake]\n\nLater [@unfinished");
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), original);
+    }
+
+    #[test]
+    fn a_link_made_since_the_correction_keeps_both_names_together() {
+        let t = Trial::new("paper.md", "See [@lake].");
+        let id = t.rename(1, "lake", "river");
+        let other = t.path.with_file_name("copy.md");
+        fs::hard_link(&t.path, &other).unwrap();
+        assert!(t.undo(&id).is_err());
+        assert_eq!(t.read(), "See [@river].");
+        assert_eq!(fs::read_to_string(other).unwrap(), t.read());
+    }
+
+    #[test]
+    fn a_new_citation_is_not_the_one_we_changed() {
+        let t = Trial::new("paper.md", "Beside [@lake].");
+        let id = t.rename(1, "lake", "bay");
+        t.put("Elsewhere [@bay].");
+        assert!(t.undo(&id).is_err());
+        assert_eq!(t.read(), "Elsewhere [@bay].");
+        t.put("Intro.\n\nBeside [@bay].");
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), "Intro.\n\nBeside [@lake].");
+    }
+
+    #[test]
+    fn one_of_many() {
+        let original = "First [@lake].\nSecond [@lake].\nLast [@lake].";
+        let t = Trial::new("paper.md", original);
+        let id = t.rename(2, "lake", "bay");
+        let written = "First [@lake].\nSecond [@bay].\nLast [@lake].";
+        assert_eq!(t.read(), written);
+        let step = &t.book().record(&id).unwrap().change.steps[0];
+        assert_eq!(
+            step.edits[0].before.as_ref().unwrap().text.as_deref(),
+            Some("Second [@lake]")
+        );
+        for changed in [written.replace("Second", "New"), format!("{written}\n\nSecond [@bay].")] {
+            t.put(&changed);
+            assert_eq!(step.document.carrier().unwrap().look(step).unwrap().now, [Now::Changed]);
+            assert!(t.undo(&id).is_err());
+            assert_eq!(t.read(), changed);
+        }
+        t.put(&format!("Intro [@new].\n{written}"));
+        assert!(t.undo(&id).unwrap().is_empty());
+        assert_eq!(t.read(), format!("Intro [@new].\n{original}"));
+    }
+
+    #[test]
+    fn identical_paragraphs_need_the_same_file() {
+        let original = "See [@lake].\n\nSee [@lake].";
+        let t = Trial::new("paper.md", original);
+        let id = t.rename(3, "lake", "river");
+        assert_eq!(t.read(), "See [@lake].\n\nSee [@river].");
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), original);
+        let id = t.rename(1, "lake", "river");
+        let changed = t.read() + "\n\nElsewhere.";
+        t.put(&changed);
+        assert!(t.undo(&id).is_err());
+        assert_eq!(t.read(), changed);
+    }
+
+    #[test]
+    fn the_mark_comes_back_after_other_edits() {
+        let original = "\u{feff}See [cite: Maps].\r\n\r\nEnd";
+        let t = Trial::new("paper.typ", original);
+        let fill = manuscript::Fill {
+            place: ibis_core::contract::Place {
+                line: 1,
+                column: 5,
+                aside: false,
+            },
+            words: "Maps",
+            citation: "@lake @bay",
+            keys: &["lake".into(), "bay".into()],
+        };
+        let id = manuscript::fill(&t.files, &t.path, &fill, &print(original), &Default::default()).unwrap();
+        assert_eq!(t.read(), "\u{feff}See @lake @bay.\r\n\r\nEnd");
+        assert!(matches!(
+            undo::offer(&t.files, &id).unwrap().step,
+            undo::Step::Named { action, title, .. } if action == "fill-mark" && title.contains("lake, bay")
+        ));
+        let elsewhere = "Now @new. [cite: Still missing]";
+        t.put(&t.read().replace("End", elsewhere));
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), original.replace("End", elsewhere));
+    }
+
+    #[test]
+    fn two_on_one_line_and_one_left() {
+        let t = Trial::new("paper.tex", r"First \cite{lake} and last \cite{lake}.");
+        let id = t.rename(1, "lake", "bay");
+        assert_eq!(t.read(), r"First \cite{bay} and last \cite{bay}.");
+        let edits = &t.book().record(&id).unwrap().change.steps[0].edits;
+        assert_eq!(edits.len(), 2);
+        assert_ne!(edits[0].spot, edits[1].spot);
+        t.put(r"First \cite{sea} and last \cite{bay}.");
+        assert_eq!(t.undo(&id).unwrap(), [edits[0].spot.clone()]);
+        assert_eq!(t.read(), r"First \cite{sea} and last \cite{lake}.");
+    }
+
+    #[test]
+    fn keys_in_one_citation_and_touching_citations_go_together() {
+        let original = r"\cite{lake,lake}\cite{lake}";
+        let t = Trial::new("paper.tex", original);
+        let id = t.rename(1, "lake", "bay");
+        assert_eq!(t.read(), r"\cite{bay,bay}\cite{bay}");
+        assert_eq!(t.book().record(&id).unwrap().change.steps[0].edits.len(), 1);
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), original);
+    }
+
+    #[test]
+    fn a_comment_or_code_is_no_longer_a_citation() {
+        for (name, original, hidden) in [
+            ("paper.tex", r"See \cite{lake}", r"% See \cite{bay}"),
+            ("paper.qmd", "See [@lake]", "See `[@bay]`"),
+        ] {
+            let t = Trial::new(name, original);
+            let id = t.rename(1, "lake", "bay");
+            t.put(hidden);
+            assert!(t.undo(&id).is_err());
+            assert_eq!(t.read(), hidden);
+        }
+    }
+
+    #[test]
+    fn a_new_label_can_hide_the_key_about_to_be_written() {
+        let original = "See @lake.";
+        let t = Trial::new("paper.typ", original);
+        let step = step(&t.path, original, "See @bay.", Change::Keys(&[(0, "bay")])).unwrap();
+        let plan = logbook::Change::by_person("rename-key", "Use bay".into(), vec![step]).unwrap();
+        let changed = "See @lake.\n= Bay <bay>";
+        t.put(changed);
+        assert!(t.book().make(&t.files.lock().unwrap(), plan, &|| Ok(())).is_err());
+        assert_eq!(t.read(), changed);
+        t.put(original);
+        let id = t.rename(1, "lake", "bay");
+        let changed = "See @bay.\n= Lake <lake>";
+        t.put(changed);
+        assert!(t.undo(&id).is_err());
+        assert_eq!(t.read(), changed);
+    }
+
+    #[test]
+    fn one_key_contains_the_other() {
+        for (from, to) in [("lake", "lakes"), ("lakes", "lake")] {
+            let original = format!("See @{from} here.");
+            let t = Trial::new("paper.typ", &original);
+            let id = t.rename(1, from, to);
+            let edit = &t.book().record(&id).unwrap().change.steps[0].edits[0];
+            let a = edit.before.as_ref().unwrap().text.as_deref().unwrap();
+            let b = edit.after.as_ref().unwrap().text.as_deref().unwrap();
+            assert!(!a.contains(b) && !b.contains(a));
+            t.put(&format!("New. See @{to} here."));
+            t.undo(&id).unwrap();
+            assert_eq!(t.read(), format!("New. {original}"));
+        }
+    }
+}

@@ -5,8 +5,8 @@
 #[cfg(test)]
 mod tests;
 
-use super::bibtools::merge::{self, Merged, Text};
-use super::{WriteError, WriteProblem, bib, change, manuscript};
+use super::bibtools::merge::{Merged, Text};
+use super::{WriteError, WriteProblem, bib, manuscript};
 use crate::chosen::Chosen;
 use crate::service::{DispatchResult, bibliography_files};
 use crate::{Cancellation, Engine, catalogue};
@@ -324,6 +324,7 @@ fn planned(
     }
     result.unknown = unsettled.into_iter().map(str::to_owned).collect();
 
+    let mut changes = Vec::new();
     let mut after = String::with_capacity(before.len());
     let mut done = 0;
     for &line in &copied {
@@ -332,6 +333,9 @@ fn planned(
             continue;
         }
         let edit = manuscript::renamed(&before, &keys, line, change).ok_or(WriteProblem::Invalid)?;
+        for (index, key) in keys.replaced(&edit) {
+            changes.push((index, settled[key].0.clone()));
+        }
         after.push_str(&before[done..edit.line.start]);
         after.push_str(&edit.after);
         done = edit.line.end;
@@ -382,7 +386,9 @@ fn planned(
         }
         result.confirm = Some(Fingerprint::of_bytes(all.as_bytes()));
     }
+    inputs.insert(0, (document.to_owned(), Fingerprint::of_bytes(before.as_bytes())));
     let text = (after != before).then(|| Text {
+        changes,
         path: document.to_owned(),
         before,
         after,
@@ -453,17 +459,12 @@ pub(crate) fn carry(
         return Err(WriteError::from(WriteProblem::Changed).into());
     }
     let store = engine.project_store()?;
-    let undo = merge::write(
-        &store,
-        change::Step::Carry {
-            document: manuscript::target(&document)?.resolved,
-        },
-        &plan.list.path,
-        &plan.list.text,
-        plan.merged,
-        cancel,
-    )?;
-    result.undo = Some(undo);
+    let name = document.file_name().unwrap_or_default().to_string_lossy();
+    let title = catalogue::say(catalogue::language(), "home-carry-done", &[("document", &name)]);
+    result.undo = Some(
+        plan.merged
+            .save(&store, &plan.list.path, &plan.list.text, "carry", title, cancel)?,
+    );
     result.confirm = None;
     Ok(result)
 }

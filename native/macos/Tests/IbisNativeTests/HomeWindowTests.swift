@@ -874,9 +874,11 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.librarySearch?.hasFocus == false }
         XCTAssertFalse(store.busy)
         XCTAssertNotNil(store.library?.undo)
-        // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.
+        // Someone else changed the entry, so Undo is refused. It stays, and works once the entry is as Ibis left it.
         let corrected = try Data(contentsOf: library)
-        try (corrected + Data("\n% A note by hand\n".utf8)).write(to: library)
+        let edited = String(decoding: corrected, as: UTF8.self).replacingOccurrences(of: "Bridges}, year", with: "Viaducts}, year")
+        XCTAssertNotEqual(Data(edited.utf8), corrected)
+        try Data(edited.utf8).write(to: library)
         store.libraryUndo()
         try await eventually { store.messages[.library] != nil && !store.busy }
         XCTAssertNotNil(store.library?.undo)

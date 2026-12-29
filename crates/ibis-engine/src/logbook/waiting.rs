@@ -1,7 +1,7 @@
 //! Changes an AI app planned. Each is kept whole until a person says yes to what
 //! was shown, or no. A yes needs nothing but the change itself.
+use super::now;
 use super::{Change, Logbook, Record, State};
-use crate::write::change::now;
 use crate::write::{WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;
@@ -113,7 +113,7 @@ impl Logbook {
         Some(waiting)
     }
 
-    fn made_for(&self, id: &Fingerprint) -> Option<Fingerprint> {
+    pub(crate) fn made_for(&self, id: &Fingerprint) -> Option<Fingerprint> {
         let mut places = self.places().into_iter();
         places.find_map(|(made, ..)| {
             let record = self.record(&made)?;
@@ -122,8 +122,25 @@ impl Logbook {
         })
     }
 
+    pub(super) fn answered(&self, request: &Fingerprint, change: &Fingerprint) -> Result<(), WriteError> {
+        if self.waiting_place(request).exists() {
+            self.decide_locked(
+                request,
+                Became::Made {
+                    change: change.clone(),
+                    seen: false,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn decide(&self, id: &Fingerprint, became: Became) -> Result<(), WriteError> {
         let _turn = self.turn()?;
+        self.decide_locked(id, became)
+    }
+
+    fn decide_locked(&self, id: &Fingerprint, became: Became) -> Result<(), WriteError> {
         let mut waiting = self.asked(id).ok_or(WriteProblem::UnknownProposal)?;
         let follows = match (&waiting.became, &became) {
             (Became::Undecided, _) => true,
@@ -132,6 +149,11 @@ impl Logbook {
         };
         if !follows {
             return Err(WriteProblem::Decided.into());
+        }
+        if became != Became::Undecided {
+            waiting.change.steps.clear();
+            waiting.change.renamed.clear();
+            waiting.change.title.clear();
         }
         waiting.became = became;
         self.keep_waiting(id, &waiting)
