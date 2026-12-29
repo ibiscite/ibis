@@ -441,6 +441,12 @@ impl Validator<'_> {
                         return Err(format!("{at}: {value} isn’t a {rule}"));
                     }
                 }
+                "maxLength" => {
+                    let length = value.as_str().map_or(0, |text| text.chars().count() as u64);
+                    if rule.as_u64().is_none_or(|most| length > most) {
+                        return Err(format!("{at}: {value} is longer than {rule}"));
+                    }
+                }
                 "pattern" => {
                     // The patterns in the method schemas; another needs its own check here.
                     let Some(text) = value.as_str() else { continue };

@@ -1,8 +1,9 @@
 //! Compact MCP text; structuredContent retains the complete answer.
 //! Keep findings and page attribution, flatten library line breaks, and mark
 //! library text as data. JSON-quote citations so they cannot forge warning lines.
-use ibis_engine::catalogue;
-use serde_json::{Map, Value};
+use crate::human;
+use ibis_engine::catalogue::{self, Audience};
+use serde_json::{Map, Value, from_value};
 
 /// Authors named in one search line before "et al.".
 const AUTHORS_SHOWN: usize = 3;
@@ -96,6 +97,11 @@ fn line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A sentence the command line says too, with what an agent should do about it.
+fn agent(id: &str) -> String {
+    catalogue::render(id, Audience::Agent, None, &[])
+}
+
 fn array<'a>(data: &'a Map<String, Value>, field: &str) -> &'a [Value] {
     data.get(field).and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
@@ -147,8 +153,8 @@ fn scalar(value: &Value) -> Option<String> {
 fn record_losses(record: &Map<String, Value>) -> impl Iterator<Item = String> {
     array(record, "losses").iter().map(|loss| {
         let field = loss["field"].as_str().unwrap_or_default();
-        let what = crate::human::cli(&format!("loss-{field}"), &[]);
-        let sentence = crate::human::cli(
+        let what = human::cli(&format!("loss-{field}"), &[]);
+        let sentence = human::cli(
             "cli-loss-left-out",
             &[("output", "Ibis"), ("what", &what), ("target", "")],
         );
@@ -163,8 +169,7 @@ fn search(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         (0, _) => data
             .get("empty_message")
             .and_then(Value::as_str)
-            .unwrap_or("No references match. Say so; never cite from memory.")
-            .to_owned(),
+            .map_or_else(|| agent("cli-search-no-match"), str::to_owned),
         (1, true) => "1 reference matches.".to_owned(),
         (count, true) => format!("{count} references match."),
         (count, false) => format!("{count} references shown; more match, so use more distinctive words."),
@@ -172,7 +177,7 @@ fn search(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     if !hits.is_empty()
         && let Some(line) = data
             .get("unread")
-            .and_then(|unread| serde_json::from_value::<Vec<ibis_engine::UnreadPdfs>>(unread.clone()).ok())
+            .and_then(|unread| from_value::<Vec<ibis_engine::UnreadPdfs>>(unread.clone()).ok())
             .and_then(|unread| ibis_engine::unread_summary(&unread, ibis_core::contract::Language::English))
     {
         // Incomplete coverage alone doesn’t mean there are more matches.
@@ -182,13 +187,13 @@ fn search(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         lines.push(guidance.keep(line));
     }
     for issue in array(data, "ignored") {
-        if let Ok(issue) = serde_json::from_value::<ibis_core::search::query::QueryIssue>(issue.clone()) {
+        if let Ok(issue) = from_value::<ibis_core::search::query::QueryIssue>(issue.clone()) {
             lines.push(format!("{} {}", issue.message(), line(&issue.token)));
         }
     }
     for found in array(data, "collections") {
-        if let Ok(found) = serde_json::from_value(found.clone()) {
-            lines.push(crate::human::collection_match(&found));
+        if let Ok(found) = from_value(found.clone()) {
+            lines.push(human::collection_match(&found));
         }
     }
     for hit in hits.iter().filter_map(Value::as_object) {
@@ -377,11 +382,10 @@ fn check_bib(data: &Map<String, Value>) -> Vec<String> {
 fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     let text = |value: &Value| value.as_str().map(line).unwrap_or_default();
     if data.get("outcome").and_then(Value::as_str) == Some("refused") {
-        return vec![guidance.keep(format!(
-            "Not checked: the {} could not be read ({}).",
-            text(&data["file"]),
-            text(&data["reason"])
-        ))];
+        let (Ok(file), Ok(reason)) = (from_value(data["file"].clone()), from_value(data["reason"].clone())) else {
+            return vec![];
+        };
+        return vec![guidance.keep(human::check_refusal(file, reason))];
     }
     let findings = array(data, "findings");
     let complete = data.get("complete").and_then(Value::as_bool) != Some(false);
@@ -430,42 +434,17 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         lines.push(guidance.keep(format!("{} more; fix these and check again.", count("more"))));
     }
     if !complete {
-        lines.push(guidance.keep("Part of the text was not read, so the check does not settle.".to_owned()));
+        lines.push(guidance.keep(agent("cli-check-incomplete")));
     }
     if data.get("cites_everything").and_then(Value::as_bool) == Some(true) {
-        lines.push(
-            guidance.keep("\\nocite{*} cites the whole bibliography; only keys cited by name were checked.".to_owned()),
-        );
+        lines.push(guidance.keep(agent("cli-check-cites-everything")));
     }
-    let files = strings(data.get("bibliography"));
-    let mut coverage = Vec::new();
-    if !files.is_empty() {
-        coverage.push(catalogue::say(
-            None,
-            "home-check-bibliography",
-            &[("files", &files.join(", "))],
-        ));
-    } else if skipped.is_empty() {
-        coverage.push(catalogue::say(None, "home-check-open-library", &[]));
-    }
-    if !skipped.is_empty() {
-        coverage.push(guidance.keep(catalogue::say(
-            None,
-            "check-unread-bibliography",
-            &[("files", &skipped.join(", "))],
-        )));
-    }
-    if !unread.is_empty() {
-        coverage.push(
-            catalogue::counted(
-                "check-unread-files",
-                &[("files", &unread.join(", "))],
-                &[("count", unread.len())],
-            )
-            .unwrap_or_else(|| format!("Included files weren’t read: {}.", unread.join(", "))),
-        );
-    }
-    lines.push(coverage.join(" "));
+    let coverage = human::check_coverage(&strings(data.get("bibliography")), &skipped, &unread);
+    lines.push(if skipped.is_empty() {
+        coverage
+    } else {
+        guidance.keep(coverage)
+    });
     lines
 }
 
@@ -538,7 +517,7 @@ fn libraries(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> 
         }
     }
     if lines.is_empty() {
-        lines.push(guidance.keep("No library is open. Ask the user to choose one in Ibis.".to_owned()));
+        lines.push(guidance.keep(agent("mcp-error-no-library")));
     }
     let projects = strings(data.get("projects"));
     if !projects.is_empty() {
@@ -550,7 +529,7 @@ fn libraries(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> 
 fn outline(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     let attachments = array(data, "attachments");
     let mut lines = vec![match attachments.len() {
-        0 => "This reference has no attachments.".to_owned(),
+        0 => agent("cli-outline-none"),
         1 => "1 attachment; pass its id to read, find or quote.".to_owned(),
         count => format!("{count} attachments; pass an id to read, find or quote."),
     }];
@@ -561,35 +540,13 @@ fn outline(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
                 parts.push(value);
             }
         }
-        parts.push(match attachment["text"].as_str() {
-            Some("available") => match (attachment["pages_known"].as_bool(), attachment["pages"].as_u64()) {
-                (Some(true), Some(pages)) => format!("text of {pages} pages"),
-                _ => "text, pages not known: read with offset".to_owned(),
-            },
-            Some("not-indexed") => "no text: Zotero has not indexed it".to_owned(),
-            Some("indexing") => "Ibis is preparing this PDF’s text. Try attachments again later.".to_owned(),
-            Some("no-file") => "no text: a link".to_owned(),
-            Some("too-large") => "no text: too large to read".to_owned(),
-            Some("missing") => "no text: the file is missing".to_owned(),
-            Some("not-local") => "no text: not a plain file on this computer".to_owned(),
-            Some("cloud-only") => {
-                "no text: the file is kept online only; the person can download it to this computer".to_owned()
-            }
-            Some("not-downloaded") => {
-                "no text: Zotero has not downloaded this file; the person can open it in Zotero once".to_owned()
-            }
-            Some("not-pdf") => "no text: the file is not a PDF".to_owned(),
-            Some("damaged") => "no text: the PDF is damaged".to_owned(),
-            Some("locked") => "no text: the PDF needs a password to open".to_owned(),
-            Some("no-text") => ibis_engine::catalogue::text("reason-no-pdf-text", None, &[]).unwrap_or_default(),
-            Some("no-reader") => ibis_engine::catalogue::text("reason-no-pdf-reader", None, &[]).unwrap_or_default(),
-            Some("timed-out") => "no text: reading the PDF took too long".to_owned(),
-            Some("outside-library") => {
-                "no text: the file is outside the library's folders; the person can allow it in Ibis Settings › Libraries"
-                    .to_owned()
-            }
-            _ => "no text: Ibis cannot read this file yet".to_owned(),
-        });
+        let pages = attachment["pages"].as_u64().and_then(|pages| u32::try_from(pages).ok());
+        parts.push(human::attachment_text(
+            from_value(attachment["text"].clone()).unwrap_or(ibis_engine::TextAvailability::NotYet),
+            pages.filter(|_| attachment["pages_known"] == true),
+            attachment["cite_pages_known"] == true,
+            Audience::Agent,
+        ));
         if attachment["text"] != "available" {
             guidance.keep(parts.join(" · "));
         } else if attachment["cite_pages_known"] != true {
@@ -629,9 +586,12 @@ fn find_in(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     let passages = array(data, "passages");
     let complete = data.get("complete").and_then(Value::as_bool).unwrap_or(true);
     let mut lines = vec![match (passages.len(), complete) {
-        (0, _) => guidance.keep(data.get("notice").and_then(Value::as_str).map(line).unwrap_or_else(|| {
-            "No passage holds those words. Say so; never guess what the attachment says.".to_owned()
-        })),
+        (0, _) => guidance.keep(
+            data.get("notice")
+                .and_then(Value::as_str)
+                .map(line)
+                .unwrap_or_else(|| agent("cli-find-in-none")),
+        ),
         (1, true) => "1 passage holds the words.".to_owned(),
         (count, true) => format!("{count} passages hold the words."),
         // Only a full answer is cut short, so there are several.
@@ -657,7 +617,7 @@ fn highlights(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String>
     let shown = array(data, "highlights");
     let total = data.get("total").and_then(Value::as_u64).unwrap_or_default();
     let mut lines = vec![match total {
-        0 => "The user has no highlights or notes on this reference.".to_owned(),
+        0 => agent("cli-highlights-none"),
         1 => "1 highlight or note.".to_owned(),
         total => format!("{total} highlights and notes."),
     }];
@@ -703,7 +663,7 @@ mod tests {
 
         let summary = text("check", &mut json!({"complete":false,"findings":[]}));
         assert!(summary.contains("0 problems."), "{summary}");
-        assert!(summary.contains("Part of the text was not read"), "{summary}");
+        assert!(summary.contains("Part of the manuscript wasn’t read"), "{summary}");
 
         let summary = text(
             "check",

@@ -421,34 +421,12 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
     attachments
         .iter()
         .map(|attachment| {
-            let pages = attachment.pages;
-            let text = match attachment.text {
-                ibis_engine::TextAvailability::Available if attachment.pages_known => cli(
-                    if attachment.cite_pages_known {
-                        "cli-outline-printed-pages"
-                    } else {
-                        "cli-outline-pages"
-                    },
-                    &[("count", &pages.unwrap_or_default().to_string())],
-                ),
-                ibis_engine::TextAvailability::Available => cli("cli-outline-text", &[]),
-                ibis_engine::TextAvailability::NotIndexed => cli("cli-outline-not-indexed", &[]),
-                ibis_engine::TextAvailability::NoFile => cli("cli-outline-no-file", &[]),
-                ibis_engine::TextAvailability::TooLarge => cli("cli-outline-too-large", &[]),
-                ibis_engine::TextAvailability::Missing => cli("cli-outline-missing", &[]),
-                ibis_engine::TextAvailability::NotLocal => cli("cli-outline-not-local", &[]),
-                ibis_engine::TextAvailability::CloudOnly => cli("cli-outline-cloud-only", &[]),
-                ibis_engine::TextAvailability::NotDownloaded => cli("cli-outline-not-downloaded", &[]),
-                ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
-                ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
-                ibis_engine::TextAvailability::Locked => cli("cli-outline-locked", &[]),
-                ibis_engine::TextAvailability::NoText => cli("reason-no-pdf-text", &[]),
-                ibis_engine::TextAvailability::Indexing => cli("reason-pdf-indexing", &[]),
-                ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
-                ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
-                ibis_engine::TextAvailability::NoReader => cli("reason-no-pdf-reader", &[]),
-                ibis_engine::TextAvailability::OutsideLibrary => cli("cli-outline-outside-library", &[]),
-            };
+            let text = attachment_text(
+                attachment.text,
+                attachment.pages.filter(|_| attachment.pages_known),
+                attachment.cite_pages_known,
+                Audience::Cli,
+            );
             format!(
                 "{}\t{}\t{}\t{text}",
                 field(&attachment.id),
@@ -458,6 +436,27 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Whether an attachment's text can be read, and if not, why.
+pub(crate) fn attachment_text(
+    text: ibis_engine::TextAvailability,
+    pages: Option<u32>,
+    printed: bool,
+    audience: Audience,
+) -> String {
+    use ibis_engine::TextAvailability::*;
+    match (text, pages) {
+        (Available, Some(pages)) => {
+            let shown = if printed { "printed-pages" } else { "pages" };
+            catalogue::sentence("cli-outline", shown, audience, &[("count", &pages.to_string())])
+        }
+        (Available, None) => catalogue::sentence("cli-outline", "text", audience, &[]),
+        (NoText, _) => cli("reason-no-pdf-text", &[]),
+        (NoReader, _) => cli("reason-no-pdf-reader", &[]),
+        (Indexing, _) => cli("reason-pdf-indexing", &[]),
+        (refused, _) => catalogue::sentence("cli-outline", refused, audience, &[]),
+    }
 }
 
 /// Attachment text as it reads, each page under its number, then how to go on.
@@ -813,30 +812,8 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
 /// One line per problem, at its line and column, then what was read.
 fn check_report(result: &CheckResult) -> String {
     use ibis_engine::ManuscriptKind;
-    use ibis_sources::document::Refusal;
     let checked = match result {
-        CheckResult::Refused { file, reason } => {
-            let reason = cli(
-                match reason {
-                    Refusal::Missing => "cli-check-file-missing",
-                    Refusal::NotLocal => "cli-check-file-not-local",
-                    Refusal::TimedOut => "cli-check-file-timed-out",
-                    Refusal::Unsupported => "cli-check-file-unsupported",
-                    Refusal::TooLarge => "cli-check-file-too-large",
-                    Refusal::NotText => "cli-check-file-not-text",
-                    Refusal::Damaged | Refusal::Unsafe | Refusal::Mismatch => "cli-check-file-damaged",
-                    Refusal::Unavailable => "cli-check-file-unavailable",
-                },
-                &[],
-            );
-            return cli(
-                match file {
-                    Which::Document => "cli-check-document-unreadable",
-                    Which::Set => "cli-check-set-unreadable",
-                },
-                &[("reason", &reason)],
-            );
-        }
+        CheckResult::Refused { file, reason } => return check_refusal(*file, *reason),
         CheckResult::Checked(checked) => checked,
     };
     let offers = &checked.set_offers;
@@ -889,38 +866,11 @@ fn check_report(result: &CheckResult) -> String {
     if checked.cites_everything {
         report.push(cli("cli-check-cites-everything", &[]));
     }
-    let mut coverage = Vec::new();
-    if !checked.bibliography.is_empty() {
-        coverage.push(cli(
-            "home-check-bibliography",
-            &[("files", &field(&checked.bibliography.join(", ")))],
-        ));
-    } else if checked.unread_bibliography.is_empty() {
-        coverage.push(cli("home-check-open-library", &[]));
-    }
-    if !checked.unread_bibliography.is_empty() {
-        coverage.push(cli(
-            "check-unread-bibliography",
-            &[("files", &field(&checked.unread_bibliography.join(", ")))],
-        ));
-    }
-    if !checked.unread_files.is_empty() {
-        let files = checked
-            .unread_files
-            .iter()
-            .map(|name| field(name))
-            .collect::<Vec<_>>()
-            .join(", ");
-        coverage.push(
-            catalogue::counted(
-                "check-unread-files",
-                &[("files", &files)],
-                &[("count", checked.unread_files.len())],
-            )
-            .unwrap_or_else(|| "check-unread-files".to_owned()),
-        );
-    }
-    report.push(coverage.join(" "));
+    report.push(check_coverage(
+        &checked.bibliography,
+        &checked.unread_bibliography,
+        &checked.unread_files,
+    ));
     if !without_pdf.is_empty() {
         let keys = (without_pdf.iter())
             .map(|work| field(&work.key))
@@ -936,6 +886,56 @@ fn check_report(result: &CheckResult) -> String {
         ibis_engine::SetOffer::Forget { key } => cli("cli-set-offer-forget", &[("key", &field(key))]),
     }));
     report.join("\n")
+}
+
+/// Why a manuscript, or the set it is checked against, couldn't be read.
+pub(crate) fn check_refusal(file: Which, reason: ibis_sources::document::Refusal) -> String {
+    use ibis_sources::document::Refusal;
+    let reason = cli(
+        match reason {
+            Refusal::Missing => "cli-check-file-missing",
+            Refusal::NotLocal => "cli-check-file-not-local",
+            Refusal::TimedOut => "cli-check-file-timed-out",
+            Refusal::Unsupported => "cli-check-file-unsupported",
+            Refusal::TooLarge => "cli-check-file-too-large",
+            Refusal::NotText => "cli-check-file-not-text",
+            Refusal::Damaged | Refusal::Unsafe | Refusal::Mismatch => "cli-check-file-damaged",
+            Refusal::Unavailable => "cli-check-file-unavailable",
+        },
+        &[],
+    );
+    cli(
+        match file {
+            Which::Document => "cli-check-document-unreadable",
+            Which::Set => "cli-check-set-unreadable",
+        },
+        &[("reason", &reason)],
+    )
+}
+
+/// What the keys were checked against, and what couldn't be read of it.
+pub(crate) fn check_coverage<T: AsRef<str>>(read: &[T], unread: &[T], unread_files: &[T]) -> String {
+    let named = |names: &[T]| {
+        let names: Vec<_> = names.iter().map(|name| field(name.as_ref())).collect();
+        names.join(", ")
+    };
+    let mut coverage = Vec::new();
+    if !read.is_empty() {
+        coverage.push(cli("home-check-bibliography", &[("files", &named(read))]));
+    } else if unread.is_empty() {
+        coverage.push(cli("home-check-open-library", &[]));
+    }
+    if !unread.is_empty() {
+        coverage.push(cli("check-unread-bibliography", &[("files", &named(unread))]));
+    }
+    if !unread_files.is_empty() {
+        coverage.extend(catalogue::counted(
+            "check-unread-files",
+            &[("files", &named(unread_files))],
+            &[("count", unread_files.len())],
+        ));
+    }
+    coverage.join(" ")
 }
 
 /// The table by kind, each authority with its lines, then what was not traced.
