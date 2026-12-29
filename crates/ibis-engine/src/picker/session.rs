@@ -3206,7 +3206,7 @@ impl PickerSession {
     fn chosen_format(&self) -> Option<String> {
         self.held
             .clone()
-            .or_else(|| self.opening.document_format.map(str::to_owned))
+            .or_else(|| self.opening.document_format.clone())
             .or_else(|| self.scope.as_ref().and_then(|scope| scope.format.clone()))
             .filter(|format| !format.is_empty())
     }

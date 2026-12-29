@@ -123,16 +123,13 @@ impl Snapshot {
     }
 
     /// Orders fields as the document does and joins the preference pieces.
-    pub(crate) fn new(name: String, mut pieces: Vec<(String, String)>, mut fields: Vec<DocField>) -> Self {
+    pub(crate) fn new(name: String, pieces: Vec<(String, String)>, mut fields: Vec<DocField>) -> Self {
         // Fields in one note share its position and arrive in Word's order.
         fields.sort_by_key(|field| field.at);
         fields.retain(|field| is_citation(&field.code));
-        pieces.retain(|(name, _)| name.starts_with(PREF));
-        pieces.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
-        let prefs: String = pieces.into_iter().map(|(_, value)| value).collect();
         Self {
             name,
-            prefs: (!prefs.is_empty()).then_some(prefs),
+            prefs: Field::joined_preferences(pieces),
             fields,
             notes: 0,
             tracked: false,
