@@ -2555,6 +2555,7 @@ home-pages-unresolved = { $key }, page { $page }: { $why }
 # $pages lists the printed pages found.
 home-pages-unresolved-found = { $key }, page { $page }: { $why } Found on: { $pages }.
 home-pages-no-quotation = There is no quotation beside this citation to match.
+home-pages-quotation-unclear = Ibis can’t tell which quotation this citation is for.
 home-pages-several-references = This citation names several references.
 home-pages-reference = The key doesn’t name one reference in the library.
 home-pages-not-found = The quotation isn’t in the attached files.
@@ -3388,6 +3389,7 @@ check-quote-one-label = Part of the quotation is on { $pages }. Check the full r
 check-quote-beginning = Found the start of the quotation at a page break. Check the rest in the PDF.
 check-quote-beginning-page = Found the start of the quotation on { $pages }. Check the rest in the PDF.
 check-quote-unread-pages = Quotation not checked. Ibis couldn’t read these PDF pages ({ $pages }).
+check-quote-unclear = Ibis can’t tell which quotation this citation is for, so its page wasn’t checked. Put the quotation right before the citation, or check the page yourself.
 home-check-quote-unchecked = Ibis couldn’t read the source to check this quotation.
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page wasn’t checked
 cli-check-quote-unchecked = Quotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.
