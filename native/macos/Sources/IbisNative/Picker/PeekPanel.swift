@@ -288,6 +288,8 @@ private struct PeekEngineView: View {
     let openPreview: () -> Void
     @Environment(\.displayScale) private var displayScale
     @State private var tile: CGImage?
+    /// The part of the page's width its words take, so Peek spends no room on empty margins.
+    @State private var print: ClosedRange<CGFloat> = 0...1
     @State private var drawFailed = false
 
     private static let found = "found"
@@ -322,8 +324,14 @@ private struct PeekEngineView: View {
                         .task(id: document.doc) {
                             let height = Self.pageHeight(reader, width: width)
                             do {
-                                tile = try await reader.thumbnail(reader.current.page, in: document.doc,
-                                    backingScale: displayScale, edge: max(width, height), prefetch: false)
+                                // A small drawing finds the margins, then the page is drawn once at its real size.
+                                let small = try await reader.thumbnail(reader.current.page, in: document.doc,
+                                    backingScale: 1, edge: 260, prefetch: false)
+                                let found = Self.printed(small)
+                                let whole = try await reader.thumbnail(reader.current.page, in: document.doc,
+                                    backingScale: displayScale,
+                                    edge: max(width, height) / (found.upperBound - found.lowerBound), prefetch: false)
+                                (tile, print) = (whole, found)
                             } catch {
                                 if !Task.isCancelled { drawFailed = true }
                             }
@@ -355,10 +363,46 @@ private struct PeekEngineView: View {
         .padding(.bottom, scale.columnGap)
     }
 
+    /// Where the page's print begins and ends across it, with a little air on both sides.
+    private static func printed(_ page: CGImage) -> ClosedRange<CGFloat> {
+        let across = 200, down = 260
+        var grey = [UInt8](repeating: 255, count: across * down)
+        let drawn = grey.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: across, height: down, bitsPerComponent: 8,
+                                          bytesPerRow: across, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(page, in: CGRect(x: 0, y: 0, width: across, height: down))
+            return true
+        }
+        let inked = (0..<across).filter { x in (0..<down).contains { grey[$0 * across + x] < 235 } }
+        guard drawn, let first = inked.first, let last = inked.last else { return 0...1 }
+        let air: CGFloat = 0.03, whole = CGFloat(across)
+        let left = max(0, CGFloat(first) / whole - air), right = min(1, CGFloat(last + 1) / whole + air)
+        // A page with little on it keeps its look, and a page without margins stays whole.
+        guard right - left > 0.6, right - left < 0.95 else { return 0...1 }
+        return left...right
+    }
+
     /// As wide as Peek, less a scroll bar that always shows.
     private func page(_ document: PreviewDocumentInfo) -> some View {
+        let height = Self.pageHeight(reader, width: width)
+        let zoom = 1 / (print.upperBound - print.lowerBound)
+        return Color.clear
+            .aspectRatio(width / (height * zoom), contentMode: .fit)
+            .overlay {
+                GeometryReader { place in
+                    sheet(document)
+                        .frame(width: place.size.width * zoom, height: place.size.height)
+                        .offset(x: -place.size.width * zoom * print.lowerBound)
+                }
+            }
+            .clipped()
+            .accessibilityHidden(tile != nil)
+    }
+
+    private func sheet(_ document: PreviewDocumentInfo) -> some View {
         Color.white
-            .aspectRatio(width / Self.pageHeight(reader, width: width), contentMode: .fit)
             .overlay {
                 if let tile {
                     Image(decorative: tile, scale: min(2, displayScale)).resizable()
@@ -369,7 +413,6 @@ private struct PeekEngineView: View {
                     ProgressView().controlSize(.small).environment(\.colorScheme, .light)
                 }
             }
-            .accessibilityHidden(tile != nil)
     }
 
     /// What was marked in Zotero on this page, and the passage the search found.
