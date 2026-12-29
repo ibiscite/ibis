@@ -552,7 +552,7 @@ pub enum ExitCode {
     NotFound = 4,
     SourceUnavailable = 5,
     NewerFormat = 6,
-    /// An upload began, and not every file is known to have arrived.
+    /// Something was sent, and not every file is known to have arrived.
     Unconfirmed = 7,
     Internal = 70,
     Cancelled = 130,

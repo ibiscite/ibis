@@ -339,10 +339,10 @@ impl Http {
         self.cancel.check()
     }
 
-    /// Send `body` with a bearer `token`, for an upload the person asked
+    /// Send `body` with a bearer `token`, for what the person asked
     /// for. Only to `url`'s own host, never following a redirect, and with
     /// up to ten minutes for a large file.
-    pub(super) fn send(
+    pub(crate) fn send(
         &self,
         method: &str,
         url: &Url,
@@ -742,7 +742,7 @@ pub(super) fn page_prefix(mut response: Response<Body>) -> Result<Vec<u8>, Engin
     Ok(bytes)
 }
 
-pub(super) fn json<T: DeserializeOwned>(response: Response<Body>) -> Result<T, EngineError> {
+pub(crate) fn json<T: DeserializeOwned>(response: Response<Body>) -> Result<T, EngineError> {
     let bytes = body(response)?;
     if bytes.is_empty() {
         return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound));

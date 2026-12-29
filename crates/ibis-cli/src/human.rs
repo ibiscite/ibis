@@ -3,6 +3,7 @@ mod projection;
 mod record;
 use super::out::{self, Out};
 use crate::{DispatchResult, Response};
+use ibis_core::contract::ability::{AbilityAnswer, ShownChange, ShownSend};
 pub(super) use ibis_core::model::is_hidden;
 use ibis_core::{
     contract::*,
@@ -217,7 +218,11 @@ fn summary_reply(
         Reply::FindIn(data) => Some(find_in_summary(&data.value)),
         Reply::Highlights(data) => Some(highlights_summary(&data.value)),
         Reply::Ability(data) => {
-            let shown = &data.value;
+            let shown = match &data.value {
+                AbilityAnswer::Rows(shown) => shown,
+                AbilityAnswer::Send(shown) => return Some(send_preview(shown)),
+                AbilityAnswer::Change(shown) => return Some(format!("{}\n{}", change(shown, out), change_end(shown))),
+            };
             let row = |row: &ibis_core::contract::ability::ShownRow| {
                 let optional = |text: &Option<String>| field(text.as_deref().unwrap_or_default());
                 [
@@ -273,7 +278,6 @@ fn summary_reply(
         | Reply::CorrectPages(_)
         | Reply::ReferenceSet(_)
         | Reply::Share(_)
-        | Reply::Upload(_)
         | Reply::ExportBib(_)
         | Reply::Fields(_)
         | Reply::Placement(_)
@@ -353,18 +357,18 @@ pub(super) fn share_report(
 }
 
 /// Who would receive which files, and their size together.
-pub(super) fn upload_preview(upload: &ibis_engine::UploadResult) -> String {
-    let mut text = crate::terminal_display(&upload.message);
-    if upload.ready {
-        let total = upload.files.iter().map(|file| file.bytes).sum();
+pub(super) fn send_preview(send: &ShownSend) -> String {
+    let mut text = crate::terminal_display(&send.message);
+    if send.ready {
+        let total = send.files.iter().map(|file| file.bytes).sum();
         text.push('\n');
-        text.push_str(&cli("cli-upload-size", &[("size", &size(total))]));
+        text.push_str(&cli("cli-send-size", &[("size", &size(total))]));
     }
     text
 }
 
-/// What became of an upload, and the page to look at.
-pub(super) fn uploaded(sent: &ibis_engine::Uploaded) -> String {
+/// What became of it, and the page to look at.
+pub(super) fn sent(sent: &ibis_engine::abilities::sending::SendDone) -> String {
     format!("{}\n{}", crate::terminal_display(&sent.message), field(&sent.link))
 }
 
@@ -529,6 +533,32 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
 }
 
 /// A `.bib` change as `git diff` shows it, coloured at a terminal, then its summary.
+/// A change, every part before and after. It says the same whichever ability planned it.
+pub(super) fn change(change: &ShownChange, out: Out) -> String {
+    let mut lines = vec![out.bold(&field(&change.title))];
+    for document in &change.documents {
+        lines.push(field(&document.name));
+        for edit in &document.edits {
+            let side = |text: &Option<String>, sign: &str| -> Vec<String> {
+                let text = text.as_deref().unwrap_or_default().lines();
+                text.map(|line| format!("{sign}{}", field(line))).collect()
+            };
+            lines.extend(side(&edit.before, "-").iter().map(|line| out.red(line)));
+            lines.extend(side(&edit.after, "+").iter().map(|line| out.green(line)));
+        }
+    }
+    lines.extend(change.notices.iter().map(|notice| field(notice)));
+    lines.join("\n")
+}
+
+fn change_end(change: &ShownChange) -> String {
+    match &change.made {
+        Some(made) => cli("cli-change-made", &[("undo", made.as_str())]),
+        None if change.yes.is_none() => cli("cli-change-nothing", &[]),
+        None => cli("cli-change-say-yes", &[]),
+    }
+}
+
 pub(super) fn bib_preview(change: &BibChange, out: Out) -> String {
     let paint = |line: &str| match line.as_bytes().first() {
         _ if line.starts_with("---") || line.starts_with("+++") => out.bold(line),
@@ -697,8 +727,9 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             let files: Vec<_> = files.iter().map(|file| field(file)).collect();
             cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
-        BibResult::Undone { pdfs } => {
-            let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
+        BibResult::Undone { pdfs, claims } => {
+            let whole = claims.is_empty().then(|| cli("cli-bib-undone", &[]));
+            let said = [whole, catalogue::left(None, pdfs, claims)];
             said.into_iter().flatten().collect::<Vec<_>>().join(" ")
         }
         BibResult::Refused {
@@ -754,7 +785,9 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
                 ("undo", undo.as_str()),
             ],
         )),
-        Some(ibis_engine::ProjectMutation::Undone) => report.push(cli("cli-project-undone", &[("name", &name)])),
+        Some(ibis_engine::ProjectMutation::Undone { claims }) => {
+            report.extend(ibis_engine::catalogue::left(None, &[], claims));
+        }
         Some(ibis_engine::ProjectMutation::Refused { problem }) => report.push(ibis_engine::catalogue::problem(
             problem,
             ibis_engine::catalogue::Audience::Cli,

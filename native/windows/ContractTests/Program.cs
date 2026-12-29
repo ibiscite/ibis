@@ -263,8 +263,8 @@ try
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
     if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Uploads is not [{ Confirmation: null, Review.Length: > 0 }])
-        throw new Exception("An upload was offered without an account.");
+    if (pack.Sends.Any(offer => offer.Confirmation != null || offer.Review.Length == 0))
+        throw new Exception("A pack could be sent without an account.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))

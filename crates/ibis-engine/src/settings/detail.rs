@@ -2243,7 +2243,8 @@ mod online_services_tests {
                         None
                     }
                 });
-            assert!(accounts.eq(["courtlistener", "zenodo", "gist"]));
+            let offered = crate::service::accounts::offered().filter(|account| !account.quiet);
+            assert!(accounts.eq(offered.map(|account| account.name)));
             let rows = &page.groups[0].rows;
             let lab = rows.iter().find(|row| row.id == "lab").unwrap();
             assert!(lab.value.is_some());

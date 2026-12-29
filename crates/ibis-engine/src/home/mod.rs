@@ -1,6 +1,7 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod ability;
 mod card;
 mod checked_documents;
 mod cloud;
@@ -31,10 +32,13 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
+use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::home::*;
+use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
@@ -81,8 +85,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             change_selection: words.get("home-change-selection"),
             open_with: words.get("home-open-with"),
             share_pack: words.get("home-share-pack"),
-            open_upload: words.get("home-upload-open"),
-            upload_unknown: words.get("home-upload-unknown"),
+            open_sent: words.get("send-open"),
             open_document: words.get("home-open-document"),
             reveal_file: words.get("home-reveal-file"),
             copy_pack: words.get("home-copy-pack"),
@@ -230,7 +233,7 @@ struct State {
 
 struct Job {
     withheld: Option<HomeResult>,
-    upload: Option<crate::service::UploadPlan>,
+    sending: Option<crate::abilities::sending::SendPlan>,
     reviewed: Option<Arc<crate::service::PackedDocument>>,
     /// Captured before review, even when exclusions delay the handoff.
     origin: Option<Arc<saving::Origin>>,
@@ -268,7 +271,7 @@ fn writes(work: &HomeWork) -> bool {
         | SaveRevision { .. }
         | SaveCorrections { .. }
         | ExportReferences { .. }
-        | Upload { .. }
+        | Send { .. }
         | Offered { .. } => true,
         ChooseDocument { .. }
         | OpenDocument { .. }
@@ -292,7 +295,7 @@ impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool, writes: bool) -> Self {
         Self {
             withheld: None,
-            upload: None,
+            sending: None,
             reviewed: None,
             origin: None,
             original_library: None,
@@ -487,10 +490,10 @@ impl Session {
         };
         // Consume the previous review under the session lock. A replay,
         // reconnect or superseding job has no authority to send the pack.
-        let upload = if matches!(request.work, Upload { .. }) {
+        let sending = if matches!(request.work, Send { .. }) {
             let current = Arc::make_mut(&mut job.state);
             current.cancellable = false;
-            current.status = words.get("home-uploading");
+            current.status = words.get("send-status");
             state
                 .last
                 .as_mut()
@@ -502,17 +505,17 @@ impl Session {
                         })
                     )
                 })
-                .and_then(|prior| prior.upload.take())
+                .and_then(|prior| prior.sending.take())
         } else {
             None
         };
         // Consume the approval under the lock, then check its sources on the worker.
         job.library_file = request.library_file.clone();
-        if (acknowledged.is_some() || upload.is_some())
+        if (acknowledged.is_some() || sending.is_some())
             && let Some(prior) = state.last.as_mut()
         {
-            // The sheet stays open after an upload. Save still refers to the
-            // same reviewed files, even though the upload confirmation is spent.
+            // The sheet stays open after sending. Save still refers to the
+            // same reviewed files, even though the confirmation is spent.
             job.origin = prior.origin.take();
             job.original_library = prior.original_library.take();
             job.staged = std::mem::take(&mut prior.staged);
@@ -586,10 +589,10 @@ impl Session {
                         return Err(words.get("home-report-changed"));
                     }
                     if let AcknowledgeShare { .. } = request.work {
-                        return acknowledged.ok_or_else(|| words.get("home-upload-changed"));
+                        return acknowledged.ok_or_else(|| words.get("send-changed"));
                     }
-                    if let Upload { confirmation } = &request.work {
-                        return work.upload(upload, confirmation);
+                    if let Send { confirmation } = &request.work {
+                        return work.send(sending, confirmation);
                     }
                     work.run(request, target).inspect(|result| {
                         if let Some(path) = work.checked_path.take()
@@ -845,7 +848,7 @@ impl Work {
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         // A library switch must never turn a request for the local Zotero into an online read.
-        if let Ability { id } = &work
+        if let Ability { id, .. } = &work
             && !crate::abilities::find(id).is_some_and(|ability| {
                 ability
                     .reads
@@ -934,11 +937,7 @@ impl Work {
             *items = self.listed()?;
         }
         match work {
-            Ability { id } => {
-                let shown = self.engine.ability(&id, self.words.0, &self.cancel);
-                let rows = shown.map_err(|error| self.words.error(error))?.value;
-                Ok(HomeResult::Rows { rows })
-            }
+            Ability { id, items } => self.run_ability(id, items),
             LibraryChange { change } => self.change_library(change),
             Card { revision, act, typed } => self.answer_card(revision, act, &typed),
             ChooseDocument { path } => Ok(HomeResult::Document {
@@ -1029,7 +1028,7 @@ impl Work {
                 self.export_references(items, format, to, style, saved)
             }),
             PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
-            AcknowledgeShare { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
+            AcknowledgeShare { .. } | Send { .. } => Err(self.words.get("send-changed")),
             SaveRevision { destination, .. } => {
                 let Some(Target::SaveRevision { key, confirm, .. }) = target else {
                     return Err(self.words.get("revision-unavailable-now"));
@@ -1096,8 +1095,9 @@ impl Words {
         }
     }
 
-    fn pdfs_stay(self, pdfs: &[String]) -> Option<String> {
-        catalogue::pdfs_stay(Some(self.0), pdfs)
+    /// What an Undo leaves.
+    fn left(self, pdfs: &[String], claims: &[Claim]) -> Option<String> {
+        catalogue::left(Some(self.0), pdfs, claims)
     }
 
     fn error(self, error: EngineError) -> String {

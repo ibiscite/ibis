@@ -299,9 +299,16 @@ public sealed partial class IbisWindow
     }
 
     /// <summary>What an ability shows, whichever it is.</summary>
-    private Task ShowAbilityAsync(string id) => RunAsync(async client =>
+    private Task ShowAbilityAsync(string id, params ItemRef[] items) => RunAsync(async client =>
     {
-        if (await JobAsync(client, new HomeWorkAbility(id)) is not HomeResultRows result) return;
+        var source = libraryGeneration;
+        var answer = await JobAsync(client, new HomeWorkAbility(id, items));
+        if (source != libraryGeneration) return;
+        if (answer is not HomeResultRows result)
+        {
+            await AnsweredAsync(client, answer);
+            return;
+        }
         var shown = result.Rows;
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         var onlyNotes = new CheckBox { Content = shown.OnlyNotes };
@@ -466,6 +473,8 @@ public sealed partial class IbisWindow
             Command("LibraryKeepAll", SettingsDeclaration.Text("aiKeepAll"), Symbol.Accept, () => ReviewAdditionAsync(keepAll));
         Command("LibraryOpen", loaded.Words.OpenReference, Symbol.OpenFile, () => OpenReferenceAsync(single!.Item)).IsEnabled = single is { CanOpen: true };
         Command("LibraryAttachPdf", w.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, w)).IsEnabled = single is { CanAttach: true };
+        foreach (var ability in w.OnReferences)
+            Command("LibraryAbility-" + ability.Id, ability.Title, Symbol.Add, () => ShowAbilityAsync(ability.Id, ids)).IsEnabled = ids.Length > 0;
         Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync, "Ctrl+A").IsEnabled = view.CanSelectAll;
         if (view.Undo is { } undo)
             Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), receipt: undo);
@@ -569,6 +578,7 @@ public sealed partial class IbisWindow
             menu.Items.Add(MenuItem(w.Details, () => { OpenLibraryDetails(); return Task.CompletedTask; }));
             if (single.CanAttach) menu.Items.Add(MenuItem(w.AttachPdf, () => AttachPdfAsync(single, w)));
         }
+        foreach (var ability in w.OnReferences) menu.Items.Add(MenuItem(ability.Title, () => ShowAbilityAsync(ability.Id, ids)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(MenuItem(loaded.Words.Share, () => ShareLibrary(ids)));
         var exports = new MenuFlyoutSubItem { Text = loaded.Words.ExportReferences };

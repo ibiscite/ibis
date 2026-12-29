@@ -54,7 +54,6 @@ const COMMANDS: &[(&str, &str)] = &[
         "share-references document:export-document document:export-references document:prepare-share \
          home/save-share",
     ),
-    ("upload", "document:upload"),
     ("archive-link", "archive-link save-archive-link"),
     ("word bibliography", "word-bibliography"),
     ("word refresh", "word-refresh word-restyle"),
@@ -107,12 +106,12 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 /// answering between it and the engine.
 /// `read-page-photo` is a local file chooser and transient selection editor. Its photo and text stay in the window.
 /// `picker/pick` is the Google Docs connection asking for the window's picker. `ibis cite` picks by name.
-/// `document:ability` runs an ability, and each is a command by itself.
+/// `document:ability` runs an ability, and each is a command by itself. `document:send` is the yes to one that sends a pack.
 /// `document:card` is a press on a card the window shows. Each card belongs to a command, such as `ibis bib merge`.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
-    document:choose-document document:card document:acknowledge-share document:library-change document:ability \
+    document:choose-document document:card document:acknowledge-share document:library-change document:ability document:send \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open picker/practice-open \
     picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \

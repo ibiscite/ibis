@@ -862,7 +862,7 @@ impl Browse {
             lists: lists.into_iter().map(|list| list.row).collect(),
             selected,
             matches,
-            words: library_words(words, zotero.is_some()),
+            words: library_words(words, settings, zotero.is_some()),
         })
     }
 }
@@ -920,7 +920,7 @@ fn summary(record: &Record) -> (String, String, String) {
     )
 }
 
-fn library_words(words: Words, zotero: bool) -> HomeLibraryWords {
+fn library_words(words: Words, settings: &Path, zotero: bool) -> HomeLibraryWords {
     let get = |id: &str| words.get(id);
     HomeLibraryWords {
         filter: get("home-local-filter"),
@@ -946,9 +946,13 @@ fn library_words(words: Words, zotero: bool) -> HomeLibraryWords {
         check_results: get("home-check-results"),
         abilities: crate::abilities::ALL
             .iter()
-            .filter(|ability| ability.reads.allows(zotero))
+            .filter(|ability| ability.takes.is_empty() && ability.reads.allows(zotero))
             .map(|ability| ability.offer(words))
             .collect(),
+        on_references: crate::settings::load(settings)
+            .cites()
+            .map(|saved| super::ability::for_works(words, saved, zotero))
+            .unwrap_or_default(),
     }
 }
 

@@ -130,8 +130,7 @@ fn public_actions() -> impl Iterator<Item = Method> {
 
 // Schema describes the protocol too. Only product actions are call targets.
 fn cli_methods() -> impl Iterator<Item = Method> {
-    // A program can only preview an upload, with the command itself. A person at a terminal says yes.
-    public_actions().chain([Method::Upload, Method::Schema, Method::Call])
+    public_actions().chain([Method::Schema, Method::Call])
 }
 
 #[derive(Clone)]
@@ -165,6 +164,10 @@ impl TypedValueParser for Targets {
     fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
         Some(Box::new(self.0.iter().map(|&(name, _)| PossibleValue::new(name))))
     }
+}
+
+fn sends_a_pack(name: &str) -> bool {
+    ibis_engine::abilities::find(name).is_some_and(|ability| ability.sends().is_some())
 }
 
 /// The engine method behind a command. Every ability is a command of its own.
@@ -362,7 +365,7 @@ pub fn command() -> Command {
         }
     }
     for ability in ibis_engine::abilities::ALL {
-        root = root.subcommand(Command::new(ability.id).about(ability.docs));
+        root = root.subcommand(commands::abilities::declare(ability));
     }
     root = root
         .subcommand(
@@ -1241,8 +1244,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return libreoffice::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
-    // An upload's yes belongs to this process, never to the engine others share.
-    let shared = command_method(name).is_ok_and(|method| method != Method::Upload)
+    // The yes to sending something belongs to this process, never to the engine others share.
+    let sends = sends_a_pack(name);
+    let shared = !sends && command_method(name).is_ok()
         || name == "mcp"
         || keep_folder
         || name == "settings"
@@ -1598,7 +1602,8 @@ fn open_libraries_using(
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "upload" | "new-works" | "grant-report" | "correct-pages"), args)) = matches.subcommand()
+        && let Some((verb, args)) = matches.subcommand()
+        && (sends_a_pack(verb) || matches!(verb, "check" | "pack" | "new-works" | "grant-report" | "correct-pages"))
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {

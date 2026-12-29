@@ -3,11 +3,10 @@
 //! private: anyone with its link can read it. The token needs only the
 //! `gist` scope (or a fine-grained token's Gists write permission).
 
-use crate::abilities::sending::{Sending, Sent};
+use crate::abilities::sending::{Files, Sending, Sent};
 use crate::online::http::json;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde_json::{Map, Value, json};
-use std::fs::File;
 use std::io::Read;
 use url::Url;
 
@@ -17,7 +16,7 @@ pub(super) const MAX_FILES: usize = 300;
 pub(super) const MAX_FILE_BYTES: usize = 1024 * 1024;
 
 /// Create a secret Gist of the text `files`, and give its page.
-pub(super) fn create(sending: &Sending, files: Vec<(String, File)>) -> Result<Sent, EngineError> {
+pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineError> {
     let &Sending {
         engine,
         token,

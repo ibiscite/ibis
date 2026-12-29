@@ -42,7 +42,9 @@ pub(crate) const COURTS: ServiceAccount = ServiceAccount {
 pub(crate) fn offered() -> impl Iterator<Item = ServiceAccount> {
     use crate::resting::{Resting, offered};
     let courts = offered(Resting::CaseChecks).then_some(COURTS);
-    let abilities = crate::abilities::sends().flat_map(|sends| sends.to).map(|service| service.account);
+    let abilities = crate::abilities::sends()
+        .flat_map(|sends| sends.to)
+        .map(|service| service.account);
     courts.into_iter().chain(abilities)
 }
 

@@ -3,6 +3,10 @@
 //! own (its own main, a process-wide identity key, a release-only filter) has
 //! its own `[[test]]` in Cargo.toml instead.
 #![cfg(test)]
+#[path = "private_home/project_ability.rs"]
+mod project_ability;
+use project_ability::changes_a_project;
+
 #[cfg(unix)]
 mod accounts;
 mod app_libraries;

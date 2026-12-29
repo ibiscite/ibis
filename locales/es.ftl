@@ -1140,7 +1140,6 @@ key-remove-from-citation = Eliminar de la cita
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 picker-project-undo = Deshacer la incorporación de referencias a la bibliografía de { $project }
-picker-project-undone = Se restauró la bibliografía de { $project }.
 picker-project-missing =
     { $count ->
         [0] «{ $title }» aún no está en la bibliografía de { $project }.
@@ -3307,7 +3306,6 @@ mcp-strict-help = Rechaza si hay pérdidas, rechazos o problemas con las fuentes
 mcp-citation-hidden = La cita contiene caracteres ocultos y no se puede devolver intacta. Pide al usuario que corrija la fuente o elija otra salida.
 mcp-add-instructions = Usa add_reference para proponer una referencia nueva. El usuario debe confirmar cada incorporación en Ibis.
 mcp-add-description = Propón una referencia nueva con un DOI, un ID de arXiv, un ISBN, un ID de PubMed o campos CSL-JSON. Incluso si hay una coincidencia en el catálogo, se requiere confirmación en Ibis. Las referencias existentes no cambian.
-mcp-append-description = Propón una referencia para el archivo .bib de un proyecto guardado, salvo que su dueño haya desactivado las adiciones. Usa el nombre exacto del proyecto y un ref de la búsqueda. El usuario confirma en Ibis.
 mcp-duplicate-id = ID de solicitud duplicado
 mcp-cite-description = Cita los ref de la búsqueda en orden, con localizadores opcionales. Usa el texto devuelto sin cambios e informa al usuario de avisos, pérdidas y advertencias.
 mcp-error-arguments = arguments debe ser un objeto.
@@ -3528,7 +3526,6 @@ cli-key-empty = La clave de cita no puede estar vacía.
 cli-styles-showing = Se muestran { $shown } de { $total } estilos. Filtra con ibis styles WORDS
 cli-project-unreadable = No se pudo leer { $name }: { $reason }.
 cli-project-appended = Se añadieron { $count } entradas a { $name }. Token para deshacer: { $undo }
-cli-project-undone = Se restauró { $name } al estado previo a la adición.
 cli-project-damaged = No se pudo leer todo { $name }. Revisa la línea { $lines }.
 cli-warning-text-kept = no se pudo convertir todo { $subject }. Ibis usa el texto original
 cli-warning-date = no se convirtió todo { $subject }. Ibis conservó la referencia. Comprueba la fecha antes de citar
