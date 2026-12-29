@@ -170,9 +170,18 @@ impl Work {
                 if warning.code == ibis_sources::WarningCode::Syntax
                     && let Some(line) = warning.line
                 {
-                    let text = self.words.with("home-bib-damaged-at", &[("line", &line.to_string())]);
+                    let keyless = bib.filter(|_| warning.cause == Some(ibis_sources::WarningCause::NoKey));
+                    let keyless = keyless.and_then(|bib| Chosen::file(bib).ok());
+                    let id = match keyless {
+                        Some(_) => "home-bib-keyless-at",
+                        None => "home-bib-damaged-at",
+                    };
+                    let text = self.words.with(id, &[("line", &line.to_string())]);
                     let mut finding = self.library_finding(HomeFindingKind::Document, text, None);
-                    finding.action = open.clone();
+                    finding.action = match keyless {
+                        Some(path) => Some(self.action(Target::GiveKeys { path: path.into() })),
+                        None => open.clone(),
+                    };
                     findings.push(finding);
                 }
             }
