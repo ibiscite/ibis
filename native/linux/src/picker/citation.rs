@@ -19,7 +19,7 @@ impl Picker {
                 card.set_margin_top(design::GAP_TIGHT);
                 card.set_margin_bottom(design::GAP_TIGHT);
                 let preview = column();
-                self.bind_drag(&preview);
+                self.bind_drag(&preview, None);
                 card.append(&preview);
                 let strip = bar();
                 self.bind_strip(&strip);

@@ -30,7 +30,7 @@ fn day() -> u32 {
 
 fn used(button: &str) -> Option<Tip> {
     use Tip::*;
-    Some(match button {
+    Some(match button.split_once(':').map_or(button, |(name, _)| name) {
         "cmd-Page" | "page" => PageTip,
         "add" | "add-row" => AddTip,
         "cmd-Actions" => ActionsTip,

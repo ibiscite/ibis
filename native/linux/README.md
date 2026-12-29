@@ -43,8 +43,9 @@ Settings asks the Background portal to manage autostart. Ibis offers **Open
 Ibis**, **Settings** and **Quit Ibis** from its status item if the desktop has a
 StatusNotifierItem tray host.
 
-The shell launches the adjacent `ibis` executable and uses the private
-picker stream relayed to the warm daemon. The engine owns the library,
+GTK calls `ibis-link` directly. Each session connects to the same engine
+for this installation and profile. The link starts the adjacent `ibis` when
+needed and checks the user and build. The engine owns the library,
 results, highlighted item, citation draft, preview and delivery ticket. GTK
 owns windows, focus, clipboard and desktop integration.
 

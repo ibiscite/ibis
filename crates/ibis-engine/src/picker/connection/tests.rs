@@ -940,8 +940,14 @@ fn a_late_selection_cannot_replace_the_persons_search() {
     let tide = p.scene();
     assert!(tide.field.set.is_none());
     assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    let inline = &tide.row_menus[0].inline;
+    for key in ["picker-add-named", "picker-peek-named"] {
+        let name = crate::catalogue::say(None, key, &[("name", "Tide Tables")]);
+        assert!(tide.buttons.iter().any(|b| inline.contains(&b.id) && b.label == name));
+    }
     p.press(&tide, button("cmd-Peek"), 1);
-    let paper = p.scene();
+    let peek = p.scene();
+    let paper = &peek;
     assert!(matches!(
         paper.panel,
         Some(ibis_core::contract::picking::PickerPanel::Paper { .. })
@@ -960,6 +966,10 @@ fn a_late_selection_cannot_replace_the_persons_search() {
             .as_ref()
             .is_some_and(|entry| entry.text.to_lowercase().contains("tide tables"))
     );
+    p.press(&peek, button("peek-copy-key"), 1);
+    let (_, tasks) = p.settle();
+    assert_eq!(tasks.len(), 1);
+    assert!(matches!(&tasks[0].task, PickerTask::Copy { text, .. } if text == "tide"));
 }
 
 #[test]
@@ -1170,6 +1180,42 @@ fn correcting_one_work_keeps_prefix_but_the_page_belongs_to_the_work() {
     };
     assert_eq!(delivery.over.as_ref().unwrap().text, "[see @atlas, p. 3]");
     assert_eq!(delivery.text, "[see @tide, p. 41]");
+}
+
+#[test]
+fn only_the_current_pdf_handle_can_drag_a_copy_of_its_file() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    let bytes = "%PDF-1.7\ninvented";
+    let original = rig.file("first.pdf", bytes);
+    p.choose(&rig.file(
+        "drag.bib",
+        "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}\n@book{other,title={Other book}}",
+    ));
+    let opening = p.open(false);
+    p.type_in(opening, 1, "lanterns");
+    let one = p.scene();
+    assert!(one.row_menus[0].drag_file.is_some());
+    let drag = json!({"touch":"drag-file","provider":"file","row":0});
+    p.press(&one, drag.clone(), 1);
+    let (earlier, tasks) = p.settle();
+    let PickerTask::Drag { content, provider } = &tasks[0].task else {
+        panic!("missing PDF drag")
+    };
+    assert_eq!(provider, "file");
+    let path = url::Url::parse(content.file_uri.as_deref().unwrap())
+        .unwrap()
+        .to_file_path()
+        .unwrap();
+    assert_ne!(path, PathBuf::from(original));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), bytes);
+    p.type_in(opening, 2, "Other");
+    let other = p.scene();
+    assert!(other.row_menus[0].drag_file.is_none());
+    p.press(&earlier, drag.clone(), 2);
+    assert!(p.settle().1.is_empty());
+    p.press(&other, drag, 2);
+    assert!(p.settle().1.is_empty());
 }
 
 #[test]

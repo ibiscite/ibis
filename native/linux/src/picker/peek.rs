@@ -77,7 +77,7 @@ impl Picker {
             item,
             paper: peek,
             close,
-            ..
+            buttons,
         }) = &scene.panel
         else {
             return;
@@ -169,6 +169,16 @@ impl Picker {
                     section.append(&line(place, &[]));
                 }
             }
+        }
+        if let Some(section) = part(
+            previous.is_some()
+                && old.is_some_and(|s| {
+                    matches!(&s.panel, Some(PickerPanel::Paper {buttons: prior, ..}) if prior == buttons)
+                        && reply::same_buttons(s, scene, buttons.iter())
+                }),
+        ) {
+            section.set_visible(!buttons.is_empty());
+            self.actions(scene, &section, buttons);
         }
         self.close_button(&card, scene, close, old);
     }

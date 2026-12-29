@@ -131,6 +131,11 @@ pub enum PickerTouch {
         row: Option<usize>,
         provider: String,
     },
+    /// Only the file handle, never a drag of the row itself.
+    DragFile {
+        row: usize,
+        provider: String,
+    },
     /// Search inside a menu without replacing the search field.
     Filter {
         text: String,
@@ -324,6 +329,8 @@ pub struct PickerRowMenuPlace {
     /// Inline controls, double click and modifier click, all with a Row spot.
     pub inline: Vec<String>,
     pub activate: Option<String>,
+    /// Label of a separate PDF drag handle when available.
+    pub drag_file: Option<String>,
     pub toggle: Option<String>,
     pub groups: Vec<PickerButtonGroup>,
 }
