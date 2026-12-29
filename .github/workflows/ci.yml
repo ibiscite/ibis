@@ -225,7 +225,9 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shell-replies-${{ github.run_attempt }}
+          # A name that isn't there yet is reported as a failure, a pattern isn't.
+          pattern: shell-replies-${{ github.run_attempt }}
+          merge-multiple: true
           path: target/shell-replies
       - name: Run GTK tests on a disposable desktop
         if: "!cancelled() && matrix.part == 'linux'"
@@ -291,13 +293,16 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shell-replies-${{ github.run_attempt }}
+          pattern: shell-replies-${{ github.run_attempt }}
+          merge-multiple: true
           path: ${{ runner.temp }}/shell-replies
       - name: Decode engine replies in the Mac client
         timeout-minutes: 10
         env:
-          IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
-        run: python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
+          FETCHED: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
+        run: |
+          if [[ $FETCHED && -s $FETCHED/settings-read.json ]]; then export IBIS_SHELL_REPLIES_DIR=$FETCHED; fi
+          python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
 
   # Beside the app and not after it: in one job they took 24 minutes, and compiled
   # the same code three times.
