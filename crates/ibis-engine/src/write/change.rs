@@ -9,7 +9,7 @@ use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use crate::logbook::Document;
 use ibis_core::contract::write::{Became, Claim};
-use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
+use ibis_core::contract::{Fingerprint, Language, LibraryId};
 use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside, sync_directory};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde::{Deserialize, Serialize};
@@ -36,11 +36,6 @@ pub(crate) enum Step {
     Add,
     /// Several at once.
     Import,
-    /// The PDF, by the name it had, now with the reference.
-    Attach {
-        item: ItemRef,
-        pdf: String,
-    },
     Merge,
     /// References added to Zotero, which has their changes, by journal ID.
     Zotero {
@@ -530,7 +525,7 @@ pub(super) fn settle(store: &Locked, id: &str) {
 }
 
 /// Whole-file Undo needs the earlier text; an entry is taken out without it.
-fn forget_without_backups(store: &Locked) {
+pub(super) fn forget_without_backups(store: &Locked) {
     for id in store.notes(DONE) {
         if let Some(change) = read(store, DONE, &id)
             && change.entry.is_none()
@@ -1076,7 +1071,13 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         let offer = Offer {
             change,
             file,
-            step: if cited.is_some() { Step::Change } else { Step::Add },
+            step: if step.edits.iter().any(|edit| edit.before.is_some()) {
+                Step::Change
+            } else if step.edits.len() > 1 {
+                Step::Import
+            } else {
+                Step::Add
+            },
             cited,
             stuck: false,
         };

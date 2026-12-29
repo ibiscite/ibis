@@ -133,16 +133,20 @@ impl Engine {
             }
         }
         let after = pdfs.attached(after)?;
-        let plan = change::Plan {
-            step: if keys.len() == 1 {
-                change::Step::Add
-            } else {
-                change::Step::Import
-            },
-            ..pdfs.plan(file, &before, &after)?
-        };
         let store = store.lock()?;
-        let token = change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
+        let token = if pdfs.first().is_none() {
+            bib::save(&store, file, &before, &after, cancel, || Ok(()))?
+        } else {
+            let plan = change::Plan {
+                step: if keys.len() == 1 {
+                    change::Step::Add
+                } else {
+                    change::Step::Import
+                },
+                ..pdfs.plan(file, &before, &after)?
+            };
+            change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?
+        };
         drop(store);
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let items = self

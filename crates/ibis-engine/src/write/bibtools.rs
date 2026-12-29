@@ -240,6 +240,8 @@ struct Plan {
     free_pdfs: Vec<FreePdf>,
     /// The text before `free_pdfs` were attached.
     without_pdfs: String,
+    /// Only additions or field edits, with the existing keys in their order.
+    entries_only: bool,
     /// `renamed` names keys of entries already in the file.
     in_place: bool,
 }
@@ -1000,6 +1002,7 @@ impl Engine {
                 if ((*files || *pdfs) && keys.is_some()) || (*files && *pdfs) {
                     return Err(bad_input());
                 }
+                plan.entries_only = keys.is_none() && !sort && !files && !pdfs;
                 if let Some(pattern) = keys {
                     let file = BibFile::read(before).map_err(|_| bad_input())?;
                     let (renames, mut kept) = renames(path, &file, *pattern)?;
@@ -1081,6 +1084,7 @@ impl Engine {
             BibRequest::Replace {
                 find, replace, fields, ..
             } => {
+                plan.entries_only = true;
                 let pattern = regex::RegexBuilder::new(find)
                     .size_limit(MAX_PATTERN)
                     .build()
@@ -1127,7 +1131,12 @@ impl Engine {
                         Err(error) => return refuse(error),
                     });
                 }
-                plan.after = file.append(&texts.join("\n\n"));
+                let keys: Vec<_> = entries.iter().map(|cited| cited.key.trim()).collect();
+                plan.after = match bib::appended(&file, &texts.join("\n\n"), &keys) {
+                    Ok(after) => after,
+                    Err(error) => return refuse(error),
+                };
+                plan.entries_only = true;
             }
             BibRequest::Check { .. }
             | BibRequest::Undo { .. }
@@ -1211,6 +1220,16 @@ impl Engine {
             let written = self
                 .project_store()
                 .and_then(|store| merge::write(&store, path, before, merged, cancel));
+            return Ok(written.map_or_else(refused, |undo| {
+                change.undo = Some(undo);
+                BibResult::Applied(change)
+            }));
+        }
+        if plan.entries_only {
+            let written = self.project_store().and_then(|store| {
+                let target = bib::target(Chosen::saved(path))?;
+                bib::save(&store.lock()?, &target, before, &plan.after, cancel, || Ok(()))
+            });
             return Ok(written.map_or_else(refused, |undo| {
                 change.undo = Some(undo);
                 BibResult::Applied(change)

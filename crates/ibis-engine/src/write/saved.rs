@@ -283,15 +283,13 @@ impl crate::Engine {
         if !chosen(last) || !old.iter().map(|t| &t.path).eq(existing.iter().map(|t| &t.path)) {
             return Err(WriteProblem::Invalid.into());
         }
-        super::bib::check_write(&file, &before, cancel)?;
-        let plan = Plan {
-            step: super::change::Step::Attach {
-                item: item.clone(),
-                pdf: pdf.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-            },
-            ..Plan::edit(&file, &before, &after)
+        let check = || {
+            if !chosen(last) || FileIdentity::of(&pdf, false) != identity || !pdf.is_file() {
+                return Err(WriteProblem::Changed);
+            }
+            Ok(())
         };
-        let token = super::change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
+        let token = super::bib::save(&store, &file, &before, &after, cancel, check)?;
         let _ = self.reload_libraries(Some(&file.library), &crate::Cancellation::default());
         Ok(Some(token))
     }

@@ -1,7 +1,8 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
-use super::{Target, WriteError, WriteProblem};
+use super::{Locked, Target, WriteError, WriteProblem, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
+use crate::logbook;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
 use ibis_core::syntax::BibDialect;
@@ -61,6 +62,47 @@ pub(crate) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellat
         return Err(WriteProblem::Changed);
     }
     cancel.check().map_err(|_| WriteProblem::Cancelled)
+}
+
+/// Save the reviewed entries of an existing file. An unrelated change
+/// invalidates the review, even when each of these entries still stands.
+pub(super) fn save(
+    store: &Locked,
+    target: &Target,
+    before: &str,
+    after: &str,
+    cancel: &Cancellation,
+    check: impl Fn() -> Result<(), WriteProblem>,
+) -> Result<Fingerprint, WriteError> {
+    change::may_write(store, &target.resolved)?;
+    change::settle_beside(store, &target.resolved)?;
+    check_write(target, before, cancel)?;
+    let step = logbook::bib::step(&target.resolved, before, after)?;
+    let keys: Vec<_> = step
+        .edits
+        .iter()
+        .filter(|edit| edit.before.is_none())
+        .map(|edit| edit.spot.clone())
+        .collect();
+    let plan = logbook::Change {
+        proposed_by: None,
+        yes: token(&target.path, before, after),
+        steps: vec![step],
+    };
+    let last = || {
+        check()?;
+        check_write(target, before, cancel)?;
+        let backup = store.back_up(target, before)?;
+        if super::store::prune_backups(&backup) > 0 {
+            change::forget_without_backups(store);
+        }
+        Ok(())
+    };
+    let id = store.logbook().make(store, plan, &last)?;
+    if !keys.is_empty() {
+        change::retire(store, &target.resolved, &keys);
+    }
+    Ok(id)
 }
 
 pub(crate) fn problem(problem: EditProblem) -> WriteError {
