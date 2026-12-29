@@ -3,15 +3,14 @@
 //! then the first file does. Saving, recovery after a stop and Undo all follow
 //! that record, so they can't disagree: all of the change stands, or none.
 use super::files::{self, Left, RenamedFile, Traits};
-use super::folder::FileIdentity;
 use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use crate::logbook::Document;
-use crate::logbook::file::{replace, settle_beside, staged};
+use crate::logbook::file::{identity, remove, replace, settle_beside, staged};
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
-use ibis_os::atomic_file::{AtomicFile, StoredFile, sync_directory};
+use ibis_os::atomic_file::{AtomicFile, StoredFile};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -236,10 +235,6 @@ enum End {
     },
 }
 
-fn identity(path: &Path) -> Option<Fingerprint> {
-    FileIdentity::of(path, false).map(|file| file.named())
-}
-
 fn print(text: &str) -> Fingerprint {
     Fingerprint::of_bytes(text.as_bytes())
 }
@@ -268,37 +263,12 @@ impl Text {
     /// Put `before` in place of what the change left, or remove the file.
     fn put_back(&self, before: Option<&str>) -> Result<(), WriteError> {
         let Some(before) = before else {
-            return self.remove();
+            return remove(&self.path, &self.after, self.file.as_ref());
         };
         let next = print(before);
         let staged = staged(&self.path, before.as_bytes(), &self.after, &next)?;
         bib::check_same(&self.target(), &self.after, &Cancellation::default())?;
         replace(&self.path, staged, &self.after, &next)
-    }
-
-    /// Remove the file the change created, only while it is that very file.
-    fn remove(&self) -> Result<(), WriteError> {
-        #[cfg(windows)]
-        {
-            let file = ibis_os::checked_file::windows_file(&self.path, true).map_err(|_| WriteProblem::NotWritten)?;
-            let same = FileIdentity::opened(&file).map(|file| file.named()) == self.file
-                && self.file.is_some()
-                && bib::read_file(&file).is_ok_and(|text| print(&text) == self.after);
-            if !same {
-                return Err(WriteProblem::Changed.into());
-            }
-            ibis_os::checked_file::remove_opened(file).map_err(|_| WriteProblem::NotWritten)?;
-        }
-        #[cfg(not(windows))]
-        {
-            bib::check_same(&self.target(), &self.after, &Cancellation::default())?;
-            if self.file.is_none() || identity(&self.path) != self.file {
-                return Err(WriteProblem::Changed.into());
-            }
-            std::fs::remove_file(&self.path).map_err(|_| WriteProblem::NotWritten)?;
-        }
-        sync_directory(&self.path);
-        Ok(())
     }
 }
 

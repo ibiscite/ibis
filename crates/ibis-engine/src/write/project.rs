@@ -248,18 +248,9 @@ pub(crate) fn append(
 /// Make a change in files. An older Undo must not take out what it brings.
 pub(crate) fn make(
     store: &Locked,
-    mut change: Change,
+    change: Change,
     check: &dyn Fn() -> Result<(), WriteError>,
 ) -> Result<Receipt, WriteError> {
-    for step in &mut change.steps {
-        // An app's question can wait for days, and the file goes on meanwhile.
-        let moves: Vec<_> = step
-            .edits
-            .iter()
-            .map(|edit| logbook::Move { edit, back: false })
-            .collect();
-        step.mark = step.document.carrier().mark(&moves)?;
-    }
     let steps = change.steps.clone();
     let made = store.logbook().make(store, change, check)?;
     for step in steps {

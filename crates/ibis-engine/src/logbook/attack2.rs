@@ -213,14 +213,20 @@ probe!(undo_rechecks_a_new_crossref_before_removing_its_parent, p, {
     let record = p.book.record(&id).unwrap();
     let step = &record.change.steps[0];
     let carrier = step.document.carrier();
-    assert!(carrier.needed(&p.store, &[&step.edits[0]]).unwrap().is_empty());
+    let moves = [Move {
+        edit: &step.edits[0],
+        back: true,
+    }];
+    let review = carrier.review(&p.store, &moves).unwrap();
+    assert!(review.needed.is_empty());
     let files = p.store.lock().unwrap();
     let record = p.start_undo(&files, &id);
     let step = record.asked(0);
     let permit = permit(&id, &record, 0, true);
-    let order = step.order(&permit, &record.states[0]);
+    let mut order = step.order(&permit, &record.states[0]);
+    order.input = review.input;
     p.save(&(p.read() + "@inbook{leaf,crossref={cedar}}\n"));
-    let _ = carrier.carry_out(&order, &|| permit.check());
+    let _ = carrier.carry_out(&order, &|_| permit.check());
     assert!(p.read().contains("@book{cedar,"));
 });
 
@@ -254,8 +260,8 @@ probe!(a_known_draft_that_is_away_is_not_a_clean_negative, p, {
     fs::write(&draft, "").unwrap();
     let text = p.read();
     let steps = vec![
-        bib::step(&list, &text, &format!("{text}\n@book{{elm,title={{Elm}}}}\n")).unwrap(),
-        bib::step(&draft, "", TREE).unwrap(),
+        bib::step(&list, Some(&text), &format!("{text}\n@book{{elm,title={{Elm}}}}\n")).unwrap(),
+        bib::step(&draft, Some(""), TREE).unwrap(),
     ];
     let files = p.store.lock().unwrap();
     let mut change = plan(steps);
@@ -413,7 +419,7 @@ probe!(a_duplicate_after_append_spares_the_other_independent_undo, p, {
 probe!(a_second_definition_of_a_string_does_not_block_an_independent_edit, p, {
     let first = "@string{press={Cove}}\n";
     let after = format!("{first}\n{TREE}");
-    let step = bib::step(&p.path.canonicalize().unwrap(), "", &after).unwrap();
+    let step = bib::step(&p.path.canonicalize().unwrap(), Some(""), &after).unwrap();
     let id = p
         .book
         .make(&p.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
@@ -480,4 +486,74 @@ probe!(a_draft_named_like_a_mac_file_counts, p, {
     let id = p.add(&["cedar"]);
     p.draft("._draft.md", "[@cedar]");
     p.keep_cedar(&id);
+});
+
+impl Paper {
+    fn revise(&self, before: &str, after: &str) -> Fingerprint {
+        self.save(before);
+        let step = bib::step(&self.path.canonicalize().unwrap(), Some(before), after).unwrap();
+        self.book
+            .make(&self.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
+            .unwrap()
+            .change
+    }
+}
+
+probe!(returning_a_key_that_was_reused_would_make_two_owners, p, {
+    for other in [
+        "@book{cedar,title={Other}}",
+        "@book{CEDAR,title={Other}}",
+        "@book{o,ids={Cedar}}",
+    ] {
+        let after = TREE.replace("cedar", "pine");
+        let id = p.revise(TREE, &after);
+        let theirs = after + other;
+        p.save(&theirs);
+        let claims = p.book.undo(&p.store.lock().unwrap(), &id, &Default::default()).unwrap();
+        assert_eq!(claims[0].is, Became::Changed);
+        assert_eq!(p.read(), theirs);
+    }
+});
+
+probe!(undo_of_a_whole_file_keeps_later_whitespace, p, {
+    let other = "@book{ash,title={Ash}}\n";
+    let sorted = other.to_owned() + TREE;
+    let id = p.revise(&(TREE.to_owned() + other), &sorted);
+    let theirs = format!("\n{sorted}\n");
+    p.save(&theirs);
+    let claims = p.book.undo(&p.store.lock().unwrap(), &id, &Default::default()).unwrap();
+    assert_eq!(claims[0].is, Became::Changed);
+    assert_eq!(p.read(), theirs);
+});
+
+probe!(a_keyless_entry_returning_twice_must_not_hold_an_independent_edit, p, {
+    let blank = "@book{,title={Maple}}\n";
+    let keyed = blank.replace("{,", "{maple,");
+    let id = p.revise(blank, &(keyed.clone() + "\n" + TREE));
+    let theirs = format!("{keyed}{blank}{blank}");
+    p.save(&(theirs.clone() + "\n" + TREE));
+    let claims = p.book.undo(&p.store.lock().unwrap(), &id, &Default::default()).unwrap();
+    assert_eq!(
+        claims.iter().map(|c| c.is).collect::<Vec<_>>(),
+        [Became::Changed, Became::TakenBack]
+    );
+    assert_eq!(p.read(), theirs);
+});
+
+probe!(crossref_to_a_longer_key_does_not_use_its_prefix, p, {
+    let id = p.add(&["cedar"]);
+    let child = "@inbook{child,crossref={cedar-east}}\n";
+    p.save(&(p.read() + child));
+    p.undo(&id).unwrap();
+    assert_eq!(p.read(), child);
+});
+
+probe!(a_macro_alias_can_take_over_the_citation, p, {
+    let id = p.add(&["cedar"]);
+    let other = "@string{stem={ce}}\n@book{other,ids=stem # {dar}}\n";
+    let both = p.read() + other;
+    p.save(&both);
+    let claims = p.book.undo(&p.store.lock().unwrap(), &id, &Default::default()).unwrap();
+    assert_eq!(claims[0].is, Became::Changed);
+    assert_eq!(p.read(), both);
 });
