@@ -30,6 +30,9 @@ fn reference(root: &Command) -> String {
             );
         }
     }
+    for ability in ibis_engine::abilities::ALL {
+        let _ = write!(out, "\n#### About `ibis {}`\n\n{}", ability.id, ability.help);
+    }
     out
 }
 
