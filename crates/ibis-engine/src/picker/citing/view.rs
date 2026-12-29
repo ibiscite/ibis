@@ -453,6 +453,7 @@ impl Session {
             .and_then(|asked| self.known.citation_for(&asked)?.as_ref().err());
         let status = self.failure().into_iter().chain(refused);
         let offer = self.offer();
+        let searching = self.known.searching(person, self.language);
         // Search cannot see a choice already made for a finished part.
         // Once every part is accounted for, don't ask for it again.
         let messages = shown.into_iter().flat_map(|rows| &rows.status).filter(|status| {
@@ -484,7 +485,7 @@ impl Session {
             count_label: shown.and_then(|rows| rows.count_label.clone()),
             empty: shown.and_then(|rows| rows.empty.clone()),
             hint: shown.and_then(|rows| rows.hint.clone()),
-            searching: self.known.searching(person, self.language),
+            searching,
             can_undo: !person.undo.is_empty(),
             can_redo: !person.redo.is_empty(),
             keep_order: person.draft.keep_order,
@@ -492,7 +493,6 @@ impl Session {
                 number,
                 typing: person.field.number(),
                 words: shown.map(|rows| rows.words.clone()).unwrap_or_default(),
-                picks,
                 marked,
                 marked_typed,
                 unknown: self.unknown(),
@@ -504,7 +504,14 @@ impl Session {
                     .focus
                     .clone()
                     .filter(|t| citation.iter().any(|c| c.token == *t))
-                    .or_else(|| citation.last().map(|c| c.token.clone())),
+                    .or_else(|| citation.last().map(|c| c.token.clone()))
+                    // While the last keystroke is being searched the old rows
+                    // are still drawn. Page can name the visible work, never its rank.
+                    .or_else(|| {
+                        let row = &picks.get(marked?)?.row;
+                        (searching && row.is_reference()).then(|| Token::Typed(Arc::new(Work::of(row))))
+                    }),
+                picks,
                 tokens: citation.iter().map(|cite| cite.token.clone()).collect(),
                 bindings: Vec::new(),
                 panel: self.panel.clone(),
