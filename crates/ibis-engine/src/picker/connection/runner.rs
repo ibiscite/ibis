@@ -485,6 +485,13 @@ impl Connection<'_> {
                 session.notice = Some(crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]));
             }
         }
+        // Library reading and processor construction can run in parallel.
+        // Key formats leave the formatter worker unstarted.
+        if let Some(output) = session.current_style().and_then(crate::outputs::find)
+            && let ibis_core::contract::OutputSpec::Csl { style } = &output.output
+        {
+            self.engine.warm_style(style, session.known.front.locale.as_deref());
+        }
         // Share the ticket lock across openings on this engine.
         let entries = self.runner.take().map(|r| r.entries.clone()).unwrap_or_default();
         self.runner = Some(Runner {
