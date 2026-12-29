@@ -1074,6 +1074,8 @@ pub(super) fn write(
     let store = store.lock()?;
     let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
     merge.step = change::Step::Merge;
+    // The first is the other list.
+    merge.read = merged.inputs.iter().skip(1).map(|(path, _)| path.clone()).collect();
     for text in merged.texts {
         merge.edits.push(change::Edit {
             target: manuscript::target(&text.path)?,
