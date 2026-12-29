@@ -541,7 +541,7 @@ public sealed partial class IbisWindow : Window
         if (paths is { Length: 0 })
         {
             if (text is { Length: > 0 })
-                await QueueFilesAsync(client => source == libraryGeneration ? IntakeReviewAsync(client, [], text) : Task.CompletedTask);
+                await QueueFilesAsync(client => source == libraryGeneration ? AddAsync(client, [], text) : Task.CompletedTask);
             return;
         }
         if (paths is null)
@@ -559,7 +559,7 @@ public sealed partial class IbisWindow : Window
                         && string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase))
                         await ApplyLibraryChangeAsync(client, Attachment(row, path));
                     else
-                        await IntakeReviewAsync(client, import.Paths, "", dropped: true);
+                        await AddAsync(client, import.Paths, "", dropped: true);
                     break;
                 case DroppedFilesOpenDocument document:
                     await OpenPathAsync(client, document.Path);
@@ -730,7 +730,7 @@ public sealed partial class IbisWindow : Window
     {
         var token = closing.Token;
         var source = libraryGeneration;
-        bool Switched() => source != libraryGeneration && work is HomeWorkLibraryChange or HomeWorkExportReferences
+        bool Switched() => source != libraryGeneration && work is HomeWorkLibraryChange or HomeWorkCard or HomeWorkExportReferences
             or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference
             or HomeWorkCheckLibrary or HomeWorkSaveRevision or HomeWorkReadingWeek;
         await client.EnsureSubscribedAsync(token);

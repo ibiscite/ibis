@@ -1,6 +1,7 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod card;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
@@ -225,8 +226,7 @@ pub(crate) struct Session {
     pub(crate) checked_documents: CheckedDocuments,
     /// Where a citation copied here is noted as cited.
     pub(crate) cited: Option<SessionReferences>,
-    intake: library::intake::Pending,
-    merge: library::merge::Pending,
+    card: card::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
     watch: live::Watch,
@@ -269,13 +269,10 @@ fn writes(work: &HomeWork) -> bool {
         LibraryChange { change } => !matches!(
             change,
             HomeLibraryChange::ReadIntake { .. }
-                | HomeLibraryChange::LookUpIntake { .. }
                 | HomeLibraryChange::DropFiles { .. }
                 | HomeLibraryChange::ReadMerge { .. }
-                | HomeLibraryChange::MergeDetails { .. }
-                | HomeLibraryChange::ToggleMerge { .. }
-                | HomeLibraryChange::PreviewMergeText { .. }
         ),
+        Card { act, .. } => card::writes(act),
         UndoRename { .. }
         | ExportDocument { .. }
         | FinishDocument { .. }
@@ -375,12 +372,12 @@ impl Progress {
         self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
-            // The held merge selection already has this revision. A late Cancel
-            // must still deliver it so the next press can name that selection.
+            // The held card already has this revision. A late Cancel must still
+            // deliver it so the next press can name it.
             match result {
                 _ if job.cancel.is_cancelled()
                     && !(job.writes && result.is_ok())
-                    && !matches!(result, Ok(HomeResult::Merge { .. })) =>
+                    && !matches!(result, Ok(HomeResult::Card { .. })) =>
                 {
                     state.status = job.words.get("home-cancelled")
                 }
@@ -547,8 +544,7 @@ impl Session {
             compared: false,
             fingerprint: Default::default(),
             works: Default::default(),
-            intake: self.intake.clone(),
-            merge: self.merge.clone(),
+            card: self.card.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -704,8 +700,7 @@ impl Session {
             job.changes.clear_job();
         }
         state.memory = Memory::default();
-        self.intake = Default::default();
-        self.merge = Default::default();
+        self.card = Default::default();
     }
 }
 
@@ -725,8 +720,7 @@ struct Work {
     fingerprint: std::cell::OnceCell<(Fingerprint, usize)>,
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
-    intake: library::intake::Pending,
-    merge: library::merge::Pending,
+    card: card::Pending,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -753,8 +747,7 @@ impl Work {
             compared: false,
             fingerprint: Default::default(),
             works: Default::default(),
-            intake: Default::default(),
-            merge: Default::default(),
+            card: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -871,14 +864,14 @@ impl Work {
             let original = saving::resolved_library(file).map_err(|error| self.words.error(error))?;
             self.progress.update(|job, _| job.original_library = Some(original));
         }
-        if let LibraryChange {
-            change: HomeLibraryChange::ToggleMerge { revision, id },
-        } = &work
-            && let Some(settings::LibrarySetting::Bibtex(path)) = &source
-            && let Ok(file) = crate::chosen::file(path)
-            && let Some(answer) = self.tick_held(&file, *revision, *id)
-        {
-            return Ok(answer);
+        if let Card { revision, act, typed } = &work {
+            let file = match &source {
+                Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
+                _ => None,
+            };
+            if let Some(answer) = self.answer_held(file, *revision, act, typed) {
+                return Ok(answer);
+            }
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
             && !matches!(
@@ -947,6 +940,7 @@ impl Work {
         match work {
             ReadingWeek {} => self.reading_week(),
             LibraryChange { change } => self.change_library(change),
+            Card { revision, act, typed } => self.answer_card(revision, act, &typed),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),

@@ -2,9 +2,10 @@
 //! A save may select offered rows, never supply replacement data.
 use super::*;
 use crate::chosen;
+use crate::home::card::{self, Held};
 use crate::{
     online,
-    write::{Destination, Identity, NewWork, WriteError, WriteProblem},
+    write::{Identity, NewWork, WriteError, WriteProblem},
 };
 use ibis_core::contract::{Fingerprint, SnapshotObject};
 use ibis_core::identifier::Identifier;
@@ -17,7 +18,6 @@ use ibis_sources::{
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::Mutex,
 };
 
 const MAX_FILES: usize = 128;
@@ -29,7 +29,6 @@ const MAX_ROWS: usize = 1000;
 const MAX_UNREADABLE: usize = 200;
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 type Result<T> = std::result::Result<T, EngineError>;
-pub(in crate::home) type Pending = Arc<Mutex<Option<Proposal>>>;
 
 /// What the person gave. A review can always be read again from it.
 #[derive(Clone)]
@@ -106,7 +105,7 @@ impl Inputs {
 }
 
 pub(in crate::home) struct Proposal {
-    revision: u64,
+    pub(super) review: Review,
     /// The library the review names and compares with: nothing is saved elsewhere.
     library: Option<LibraryId>,
     inputs: Inputs,
@@ -116,6 +115,97 @@ pub(in crate::home) struct Proposal {
     listed: usize,
     /// What the one row for the others saves.
     rest: Vec<usize>,
+}
+
+/// What the person sees and has decided so far.
+#[derive(Clone)]
+#[cfg_attr(test, derive(serde::Serialize))]
+pub(super) struct Review {
+    pub revision: u64,
+    pub heading: String,
+    pub message: Option<String>,
+    /// How many can be saved at once, and what to say above that.
+    pub limit: usize,
+    pub limit_message: String,
+    pub look_up: Option<String>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize))]
+pub(super) enum State {
+    Ticked,
+    Unticked,
+    /// Cannot be saved: it is there already, or Ibis could not read it.
+    Blocked,
+}
+
+#[derive(Clone)]
+#[cfg_attr(test, derive(serde::Serialize))]
+pub(super) struct Row {
+    /// Only the first row of a group carries its heading.
+    pub heading: String,
+    pub title: String,
+    pub reason: String,
+    pub state: State,
+    /// How many references it saves.
+    pub weight: usize,
+    /// The title the person typed, for a work that has none.
+    pub draft: String,
+    pub needs_title: bool,
+    pub existing: Option<ItemRef>,
+    pub comparison: Vec<RecordProperty>,
+    pub details: Vec<RecordProperty>,
+    pub open: bool,
+}
+
+impl Row {
+    fn ticked(&self) -> bool {
+        self.state == State::Ticked
+    }
+    fn awaits_title(&self) -> bool {
+        self.ticked() && self.needs_title
+    }
+
+    fn card(&self, words: Words, index: usize) -> CardRow {
+        let said = |text: &String| (!text.is_empty()).then(|| text.clone());
+        let part = |heading: &str, fields: &[RecordProperty]| {
+            let fields = fields.iter().map(|field| format!("{}: {}", field.label, field.value));
+            let heading = (fields.len() > 0).then(|| words.get(heading));
+            heading.into_iter().chain(fields).collect::<Vec<_>>()
+        };
+        let more = !self.details.is_empty() || !self.comparison.is_empty();
+        CardRow {
+            id: index.to_string(),
+            heading: said(&self.heading),
+            tick: Some(CardTick {
+                on: self.ticked(),
+                enabled: self.state != State::Blocked,
+            }),
+            title: Some(self.title.clone()),
+            details: said(&self.reason).into_iter().collect(),
+            input: self.needs_title.then(|| CardInput {
+                label: words.get("home-local-title"),
+                value: self.draft.clone(),
+            }),
+            more: more.then(|| CardMore {
+                label: words.get("home-local-details"),
+                lines: self.open.then(|| {
+                    let mut lines = part("home-library", &self.comparison);
+                    lines.extend(part("intake-incoming", &self.details));
+                    lines
+                }),
+            }),
+            action: self.existing.clone().filter(|_| self.open).map(|item| HomeAction {
+                target: HomeTarget::OpenReference { item },
+                label_id: "home-open-reference".into(),
+                label: words.get("home-open-reference"),
+                help: String::new(),
+                line: None,
+                batch: None,
+            }),
+        }
+    }
 }
 
 struct Pdf {
@@ -155,13 +245,6 @@ pub(super) struct Decisions {
     /// The person left out the row for the works not listed. It can be ticked again.
     without_rest: bool,
 }
-impl Decisions {
-    pub(super) fn drafts(&mut self, titles: Vec<String>) {
-        for (work, title) in self.works.iter_mut().zip(titles) {
-            work.kept.draft = title;
-        }
-    }
-}
 /// One work, however many files and entries it came from.
 struct Candidate {
     record: Record,
@@ -198,7 +281,7 @@ struct Read<'a> {
     work: &'a Work,
     proposal: Proposal,
     known: Known,
-    unreadable: Vec<IntakeRow>,
+    unreadable: Vec<Row>,
     /// How many there are, also those without a row.
     unread: usize,
     /// Linked PDFs that are missing or can’t be opened.
@@ -432,7 +515,15 @@ impl Work {
             pdfs: HashMap::new(),
             known: Known::default(),
             proposal: Proposal {
-                revision: self.revision,
+                review: Review {
+                    revision: crate::home::offers::revision()?,
+                    heading: String::new(),
+                    message: None,
+                    limit: 0,
+                    limit_message: String::new(),
+                    look_up: None,
+                    rows: vec![],
+                },
                 library: self.engine.add_library(),
                 inputs,
                 sources: Default::default(),
@@ -486,16 +577,18 @@ impl Work {
             .as_ref()
             .is_some_and(|id| self.engine.proposal_path(id).is_none());
         let limit = if zotero { crate::write::MAX_ZOTERO } else { MAX_WORKS };
-        let result = IntakeReview {
+        if let [only] = rows.as_mut_slice() {
+            only.open = true;
+        }
+        let mut proposal = read.proposal;
+        proposal.review = Review {
+            revision: proposal.review.revision,
             limit,
             limit_message: if zotero {
                 self.words.with("intake-zotero-limit", &[("count", &limit.to_string())])
             } else {
                 String::new()
             },
-            save_count: self.words.with("intake-save-count", &[("count", "%n")]),
-            incoming: self.words.get("intake-incoming"),
-            revision: self.revision,
             rows,
             message: (!message.is_empty()).then(|| message.join(" · ")),
             look_up: read.look_up.then(|| {
@@ -506,15 +599,15 @@ impl Work {
                 })
             }),
             // Named, so nobody wonders where their references went.
-            save: library.and_then(|id| self.engine.picker_library_name(&id)).map_or_else(
+            heading: library.and_then(|id| self.engine.picker_library_name(&id)).map_or_else(
                 || self.words.get("home-local-save"),
                 |name| self.words.with("intake-save-to", &[("library", &name)]),
             ),
         };
-        // Until here an earlier review stays valid, so a cancelled read loses nothing.
-        self.merge.recover_lock().take();
-        *self.intake.recover_lock() = Some(read.proposal);
-        Ok(HomeResult::Intake { review: result })
+        let card = proposal.card(self.words, None);
+        // Until here an earlier card stays valid, so a cancelled read loses nothing.
+        *self.card.recover_lock() = Some(Held::Intake(Box::new(proposal)));
+        Ok(HomeResult::Card { card: Box::new(card) })
     }
 }
 
@@ -538,17 +631,18 @@ impl Read<'_> {
             self.unreadable.push(row);
         }
     }
-    fn unreadable_row(&self, title: String, reason: &str) -> IntakeRow {
-        IntakeRow {
+    fn unreadable_row(&self, title: String, reason: &str) -> Row {
+        Row {
             heading: String::new(),
             weight: 0,
             comparison: vec![],
             existing: None,
             draft: String::new(),
-            title_prompt: None,
+            needs_title: false,
+            open: false,
             title,
             reason: self.work.words.get(reason),
-            state: IntakeState::Blocked,
+            state: State::Blocked,
             details: vec![],
         }
     }
@@ -1072,7 +1166,7 @@ impl Read<'_> {
         there: &[Arc<SnapshotObject>],
         decided: Decisions,
         common: bool,
-    ) -> Result<(Vec<IntakeRow>, [usize; 3])> {
+    ) -> Result<(Vec<Row>, [usize; 3])> {
         let mut counts = [0; 3];
         let words = self.work.words;
         let saved = Saved::of(there, self.work, &self.proposal.candidates);
@@ -1088,13 +1182,13 @@ impl Read<'_> {
             c.compared = matched.map(|i| saved.comparison(i, met));
             c.key_taken = saved.key_taken(&c);
             let mut reasons = vec![];
-            let (mut need, mut state) = (Need::New, IntakeState::Selected);
+            let (mut need, mut state) = (Need::New, State::Ticked);
             if let (Met::File, Some(i)) = (met, matched) {
                 let title = &summary(saved.records[i].0).0;
                 reasons.push(words.with("intake-existing-pdf", &[("title", title)]));
-                (need, state) = (Need::Decision, IntakeState::Available);
+                (need, state) = (Need::Decision, State::Unticked);
             } else if met == Met::Same {
-                (need, state) = (Need::Nothing, IntakeState::Blocked);
+                (need, state) = (Need::Nothing, State::Blocked);
             } else {
                 if met == Met::Alike {
                     reasons.push(words.get("intake-alike"));
@@ -1112,20 +1206,20 @@ impl Read<'_> {
                     reasons.push(words.get("intake-guess"));
                 }
                 if c.repeat || met == Met::Alike || guess {
-                    (need, state) = (Need::Decision, IntakeState::Available);
+                    (need, state) = (Need::Decision, State::Unticked);
                 }
             }
             let left_out = before.as_ref().is_some_and(|before| before.unlisted);
-            if state != IntakeState::Blocked
+            if state != State::Blocked
                 && !left_out
                 // The person ticked the words, not the work that was found for them.
                 && !c.lines.iter().any(|line| self.fresh_guesses.contains(line))
                 && let Some(before) = &before
             {
                 state = if before.ticked && before.compared == c.compared && before.repeat == c.repeat {
-                    IntakeState::Selected
+                    State::Ticked
                 } else {
-                    IntakeState::Available
+                    State::Unticked
                 };
             }
             let unfinished = c.unfinished() && met != Met::Same;
@@ -1140,10 +1234,10 @@ impl Read<'_> {
                     }),
                 );
                 if c.lines.is_empty() && !c.untitled {
-                    state = IntakeState::Blocked;
-                } else if c.untitled && before.is_none() && !alone && state == IntakeState::Selected {
+                    state = State::Blocked;
+                } else if c.untitled && before.is_none() && !alone && state == State::Ticked {
                     // A folder of scans can be saved without a title for each.
-                    state = IntakeState::Available;
+                    state = State::Unticked;
                 }
             }
             if !common {
@@ -1152,14 +1246,14 @@ impl Read<'_> {
             reasons.push(c.note.clone());
             reasons.retain(|reason| !reason.is_empty());
             counts[need as usize] += 1;
-            let row = IntakeRow {
+            let row = Row {
                 heading: String::new(),
-                weight: usize::from(state != IntakeState::Blocked),
+                weight: usize::from(state != State::Blocked),
                 comparison: vec![],
                 existing: c.compared.as_ref().map(|(item, ..)| item.clone()),
                 draft: before.map(|b| b.draft).unwrap_or_default(),
-                title_prompt: (unfinished && (c.untitled || !c.lines.is_empty()))
-                    .then(|| words.get("home-local-title")),
+                needs_title: unfinished && (c.untitled || !c.lines.is_empty()),
+                open: false,
                 title: summary(&c.record).0,
                 reason: reasons.join(" · "),
                 state,
@@ -1174,8 +1268,8 @@ impl Read<'_> {
         for (index, (need, c, mut row, left_out, matched)) in found.into_iter().enumerate() {
             if index < MAX_ROWS {
                 // Left out before it had a row of its own, it stays so.
-                if left_out && row.state == IntakeState::Selected {
-                    row.state = IntakeState::Available;
+                if left_out && row.state == State::Ticked {
+                    row.state = State::Unticked;
                 }
                 if previous != Some(need) {
                     row.heading = words.get(match need {
@@ -1195,7 +1289,7 @@ impl Read<'_> {
                     link: None,
                 }));
                 rows.push(row);
-            } else if row.state == IntakeState::Selected && need != Need::Decision {
+            } else if row.state == State::Ticked && need != Need::Decision {
                 // Nothing that needs the person's decision is saved unseen.
                 self.proposal.rest.push(index);
             }
@@ -1204,21 +1298,22 @@ impl Read<'_> {
         self.proposal.listed = rows.len();
         if more > 0 {
             let saves = self.proposal.rest.len();
-            rows.push(IntakeRow {
+            rows.push(Row {
                 heading: words.get("intake-more"),
                 weight: saves,
                 comparison: vec![],
                 existing: None,
                 draft: String::new(),
-                title_prompt: None,
+                needs_title: false,
+                open: false,
                 title: words.counted("intake-rest", &[("count", more)]),
                 reason: words.counted("intake-rest-reason", &[("saves", saves), ("left", more - saves)]),
                 state: if saves == 0 {
-                    IntakeState::Blocked
+                    State::Blocked
                 } else if decided.without_rest {
-                    IntakeState::Available
+                    State::Unticked
                 } else {
-                    IntakeState::Selected
+                    State::Ticked
                 },
                 details: vec![],
             });
@@ -1366,38 +1461,111 @@ fn local_record(csl: Csl) -> Record {
 }
 
 impl Proposal {
-    /// Every work the ticked rows stand for.
-    fn picked(&self, picks: &[usize]) -> Result<Vec<usize>> {
-        let bad = || EngineError::from(ErrorCode::BadInput);
-        let mut rows = BTreeSet::new();
-        let mut works = vec![];
-        for &pick in picks {
-            if !rows.insert(pick) {
-                return Err(bad());
-            }
-            if pick < self.listed && !matches!(self.candidates[pick].compared, Some((_, _, Met::Same))) {
-                works.push(pick);
-            } else if pick == self.listed && !self.rest.is_empty() {
-                works.extend(&self.rest);
-            } else {
-                return Err(bad());
-            }
-        }
-        Ok(works)
+    pub(in crate::home) fn revision(&self) -> u64 {
+        self.review.revision
     }
-    /// What it takes to read this review again without losing a decision.
-    pub(super) fn again(&self, revision: u64, picks: &[usize]) -> Result<(Inputs, Decisions)> {
-        if self.revision != revision {
-            return Err(stale());
+
+    /// Every work the ticked rows stand for.
+    fn picked(&self) -> Vec<usize> {
+        let mut works = vec![];
+        for (index, _) in self.review.rows.iter().enumerate().filter(|(_, row)| row.ticked()) {
+            if index < self.listed {
+                works.push(index);
+            } else {
+                works.extend(&self.rest);
+            }
         }
-        let ticked = self.picked(picks)?;
+        works
+    }
+
+    /// How many references a save adds.
+    fn count(&self) -> usize {
+        let ticked = self.review.rows.iter().filter(|row| row.ticked());
+        ticked.map(|row| row.weight).sum()
+    }
+
+    /// Tick or open one row.
+    pub(in crate::home) fn turn(
+        &mut self,
+        words: Words,
+        index: usize,
+        open: bool,
+        typed: &[CardTyped],
+    ) -> Option<HomeCard> {
+        let next = crate::home::offers::revision().ok()?;
+        let row = self.review.rows.get_mut(index)?;
+        if open {
+            row.open = !row.open;
+        } else {
+            row.state = match row.state {
+                State::Ticked => State::Unticked,
+                State::Unticked => State::Ticked,
+                State::Blocked => return None,
+            };
+        }
+        self.review.revision = next;
+        self.typed(typed);
+        Some(self.card(words, (!open).then_some(index)))
+    }
+
+    /// Keep what was typed, whatever the answer to it is.
+    fn typed(&mut self, typed: &[CardTyped]) {
+        for one in typed {
+            let Ok(index) = one.row.parse::<usize>() else { continue };
+            let row = self.review.rows.get_mut(index);
+            if let Some(row) = row.filter(|row| row.needs_title) {
+                row.draft.clone_from(&one.text);
+            }
+        }
+    }
+
+    fn card(&self, words: Words, focus: Option<usize>) -> HomeCard {
+        let review = &self.review;
+        let count = self.count();
+        let many = count > review.limit;
+        let main = if count == 0 {
+            words.get("home-add-reference")
+        } else if review.rows.iter().any(Row::awaits_title) {
+            words.get("intake-review")
+        } else {
+            words.with("intake-save-count", &[("count", &count.to_string())])
+        };
+        let look_up = review.look_up.clone();
+        let mut buttons: Vec<_> = look_up
+            .map(|label| card::button(CardRole::More, label, true))
+            .into_iter()
+            .collect();
+        buttons.push(card::button(CardRole::Cancel, words.get("home-cancel"), true));
+        buttons.push(card::button(CardRole::Main, main, count > 0 && !many));
+        let rows: Vec<_> = review
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| row.card(words, index))
+            .collect();
+        let limit = many.then(|| review.limit_message.clone());
+        let message: Vec<_> = limit.into_iter().chain(review.message.clone()).collect();
+        HomeCard {
+            revision: review.revision,
+            heading: review.heading.clone(),
+            message: (!message.is_empty()).then(|| message.join(" · ")),
+            focus: focus.map(|index| index.to_string()).or_else(|| card::first_tick(&rows)),
+            rows,
+            buttons,
+        }
+    }
+
+    /// What it takes to read this review again without losing a decision.
+    fn again(&self) -> (Inputs, Decisions) {
+        let rows = &self.review.rows;
+        let ticked = self.picked();
         let ticked = ticked.iter().filter_map(|&pick| self.candidates.get(pick));
         let inputs = Inputs {
             ticked: Some(ticked.flat_map(Candidate::leads).collect()),
             ..self.inputs.clone()
         };
-        let without_rest = !self.rest.is_empty() && !picks.contains(&self.listed);
-        let decided = |index: usize, unlisted| {
+        let without_rest = !self.rest.is_empty() && !rows[self.listed].ticked();
+        let decided = |index: usize, unlisted: bool| {
             let c = &self.candidates[index];
             Decided {
                 record: c.record.clone(),
@@ -1406,10 +1574,10 @@ impl Proposal {
                 files: c.files.iter().map(|file| file.path.clone()).collect(),
                 origin: c.origin,
                 kept: Kept {
-                    draft: String::new(),
+                    draft: rows[index.min(self.listed)].draft.clone(),
                     compared: c.compared.clone(),
                     repeat: c.repeat,
-                    ticked: picks.contains(&index),
+                    ticked: !unlisted && rows[index].ticked(),
                     unlisted,
                 },
             }
@@ -1418,22 +1586,21 @@ impl Proposal {
         if without_rest {
             works.extend(self.rest.iter().map(|&index| decided(index, true)));
         }
-        Ok((inputs, Decisions { works, without_rest }))
+        (inputs, Decisions { works, without_rest })
     }
 
-    pub(super) fn titled(&self, revision: u64, picks: &[usize], titles: &[String]) -> Result<(Inputs, Decisions)> {
-        let (mut inputs, decided) = self.again(revision, picks)?;
+    /// The works that need a title now have the one that was typed. The first
+    /// row without a good one instead.
+    fn titled(&self) -> std::result::Result<(Inputs, Decisions), usize> {
+        let (mut inputs, decided) = self.again();
         inputs.send_nothing();
-        if titles.len() != picks.len() {
-            return Err(ErrorCode::BadInput.into());
-        }
-        for (&index, title) in picks.iter().zip(titles) {
-            let Some(c) = self.candidates.get(index).filter(|c| c.unfinished()) else {
+        for (index, row) in self.review.rows.iter().enumerate() {
+            let Some(c) = self.candidates.get(index).filter(|_| row.awaits_title()) else {
                 continue;
             };
-            let title = title.trim();
+            let title = row.draft.trim();
             if title.is_empty() || title.len() > 4096 || online::lookup_input::identifier_title(title) {
-                return Err(ErrorCode::BadInput.into());
+                return Err(index);
             }
             let mut record = c.record.clone();
             record.csl.insert("title".into(), json!(title));
@@ -1498,40 +1665,77 @@ impl Proposal {
 }
 
 impl Work {
-    pub(super) fn save_intake(
+    pub(in crate::home) fn answer_intake(
         &self,
         revision: u64,
-        picks: &[usize],
-    ) -> std::result::Result<std::result::Result<HomeResult, String>, WriteError> {
-        let mut pending = self.intake.recover_lock();
-        let Some(proposal) = pending.as_ref().filter(|proposal| proposal.revision == revision) else {
-            return Ok(Err(self.words.error(stale())));
+        act: &CardAct,
+        typed: &[CardTyped],
+    ) -> std::result::Result<HomeResult, String> {
+        let CardAct::Press { button, file: None } = act else {
+            return Err(self.card_ended());
         };
-        let picks = match proposal.picked(picks) {
-            Ok(picks) if !picks.is_empty() => picks,
-            Ok(_) => return Ok(Err(self.words.error(ErrorCode::BadInput.into()))),
-            Err(error) => return Ok(Err(self.words.error(error))),
+        let mut held = self.card.recover_lock();
+        let Some(Held::Intake(proposal)) = held.as_mut().filter(|held| held.revision() == revision) else {
+            return Err(self.card_ended());
         };
+        let count = proposal.count();
+        if *button == CardRole::Main && (count == 0 || count > proposal.review.limit) {
+            return Err(self.card_ended());
+        }
+        proposal.typed(typed);
+        let mut why = None;
+        let (inputs, decided) = match button {
+            CardRole::More if proposal.review.look_up.is_some() => {
+                let (mut inputs, decided) = proposal.again();
+                inputs.online = true;
+                (inputs, decided)
+            }
+            CardRole::Main if proposal.review.rows.iter().any(Row::awaits_title) => match proposal.titled() {
+                Ok(again) => again,
+                Err(row) => {
+                    let mut card = proposal.card(self.words, Some(row));
+                    card.message = Some(self.words.get("picker-flag-needs-title"));
+                    return Ok(HomeResult::Card { card: Box::new(card) });
+                }
+            },
+            CardRole::Main => match self.save_intake(proposal) {
+                Err(error) if error.kind() == WriteProblem::Changed => {
+                    // Something changed since the review: show it again as it is now.
+                    let (mut inputs, decided) = proposal.again();
+                    inputs.send_nothing();
+                    // A file edit can reach the writer before its watcher has
+                    // published the new edition for this comparison.
+                    self.engine.read_changed_files(&self.cancel);
+                    let mut said = vec![self.words.get("intake-changed")];
+                    said.extend(self.words.pdfs_stay(error.pdfs()));
+                    why = Some(said.join(" "));
+                    (inputs, decided)
+                }
+                Err(error) => return Err(self.words.problem(error.into())),
+                Ok(added) => {
+                    *held = None;
+                    return Ok(self.added(added));
+                }
+            },
+            _ => return Err(self.card_ended()),
+        };
+        drop(held);
+        self.read_intake(inputs, why, decided)
+            .map_err(|error| self.words.error(error))
+    }
+
+    fn save_intake(&self, proposal: &Proposal) -> std::result::Result<crate::write::Batch, WriteError> {
+        let picks = proposal.picked();
         if proposal.sources.iter().any(|(path, read)| !read.is_current(path)) {
             return Err(WriteProblem::Changed.into());
-        }
-        if picks.iter().any(|&i| proposal.candidates[i].unfinished()) {
-            return Ok(Err(self.words.get("picker-flag-needs-title")));
         }
         if self.engine.add_library() != proposal.library {
             return Err(WriteProblem::Changed.into());
         }
         let library = proposal.library.as_ref().ok_or(WriteProblem::NoTarget)?;
         let destination = self.engine.add_destination(&self.settings, Some(library))?;
-        if matches!(destination, Destination::Zotero { .. }) && picks.len() > crate::write::MAX_ZOTERO {
-            let most = crate::write::MAX_ZOTERO.to_string();
-            return Ok(Err(self.words.with("intake-zotero-limit", &[("count", &most)])));
-        }
         let choose = |there: &[Arc<SnapshotObject>]| proposal.chosen(self, &picks, there);
-        let added = self
-            .engine
-            .add_works(&self.settings, &destination, choose, &self.cancel)?;
-        pending.take();
-        Ok(Ok(self.added(added)))
+        self.engine
+            .add_works(&self.settings, &destination, choose, &self.cancel)
     }
 }
