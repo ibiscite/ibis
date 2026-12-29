@@ -385,6 +385,7 @@ picker-matched-in =
         [year] 在年份中匹配
        *[other] 在 { $field } 中匹配
     }
+picker-matched-collection = 在分类“{ $name }”中匹配
 picker-matched-highlight =
     { $found ->
         [no-page] 在高亮中匹配
@@ -992,7 +993,6 @@ settings-online-service-clinical-trials-line = 将 NCT 编号发送至 ClinicalT
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = 将文件编号发送至 Federal Register 以查找文件。
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = 在线核对卷号、判例汇编和页码。需要在引擎环境中设置 COURTLISTENER_API_TOKEN。
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = 将链接发送到 Wayback Machine 以查找快照。只有在你请求时才会保存公开快照。
 settings-online-service-websites = 链接的网站
@@ -1281,22 +1281,17 @@ settings-google-docs = Google 文档
 settings-google-docs-line = 在 Google 文档的 Ibis 边栏中插入和更新引用。
 settings-google-docs-add = 添加到 Google 文档
 settings-google-docs-connected = 已连接。
-settings-google-docs-off = 未连接。
-google-docs-pair = Google 文档想使用你的文献库。要允许吗？
 google-docs-allow = 允许
 google-docs-connect = 连接 Ibis
 google-docs-import-word = 从 Word 加载引文数据
 google-docs-return-word = 保存供 Word 使用的引文数据
-google-docs-pairing = 请在 Ibis 中允许访问，以便在这里使用你的文献库。
 google-docs-caret = 请将光标放在引用之外的段落中。
 google-docs-storage = 此文稿的引用数据过多。请尝试较短的文稿。
 google-docs-missing = 有一处引用缺少数据。请检查原始文稿。
 google-docs-bibl = 此标签页已有参考文献表。更新它即可更新其中的条目。
 google-docs-kept = 已保留编辑内容
-google-docs-origin-help = 已部署的边栏或桥接的确切 HTTPS 来源
 google-docs-language-help = 边栏的界面语言标签
 google-docs-service = 在这台电脑上提供 Google 文档边栏
-google-docs-start-failed = Ibis 无法启动与 Google 文档的连接。请检查边栏来源和端口 37478。
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = 在 Writer 中，使用 Ibis 菜单更新引用并添加参考文献表。
 settings-accent = 强调色
@@ -3702,7 +3697,7 @@ intake-skipped = Ibis 已跳过无法在本地读取的文件或文件夹。
 search-unread-still-reading = { $count } 个 PDF（正在读取）
 search-unread-too-large = { $count } 个 PDF（文件过大）
 search-unread-could-not-open = { $count } 个 PDF（无法打开）
-search-unread-outside-library = { $count } 个 PDF（位于文献库文件夹之外）
+search-unread-outside-library = { $count } 个 PDF（位于文献库文件夹之外，可在“设置”›“文献库”中允许读取）
 search-unread-switched-off = { $count } 个 PDF（已关闭读取功能）
 search-unread-line = Ibis 尚未搜索以下文件：{ $reasons }。
 search-no-matches-reading = 暂时没有匹配项。 { $coverage }

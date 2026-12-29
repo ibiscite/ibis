@@ -518,7 +518,6 @@ settings-online-service-clinical-trials-line = 試験を検索するため、NCT
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = 文書を検索するため、文書番号を Federal Register に送信します。
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = 判例集の巻、名称、ページをオンラインで照合します。エンジンの環境変数 COURTLISTENER_API_TOKEN が必要です。
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = スナップショットを探すため、リンクを Wayback Machineに送信します。公開スナップショットは、保存を指定したときだけ作成します。
 settings-online-service-websites = リンク先のウェブサイト
@@ -1168,6 +1167,7 @@ picker-matched-in =
         [year] 年で一致
        *[other] { $field }で一致
     }
+picker-matched-collection = コレクション「{ $name }」で一致
 picker-matched-highlight =
     { $found ->
         [no-page] ハイライトで一致
@@ -2212,22 +2212,17 @@ settings-google-docs = Google Docs
 settings-google-docs-line = Google DocsのIbisサイドバーから引用を挿入、更新できます。
 settings-google-docs-add = Google Docsに追加
 settings-google-docs-connected = 接続済み。
-settings-google-docs-off = 未接続。
-google-docs-pair = Google Docsがライブラリの使用を求めています。許可しますか？
 google-docs-allow = 許可
 google-docs-connect = Ibisに接続
 google-docs-import-word = Word から引用データを読み込む
 google-docs-return-word = Word 用に引用データを保存する
-google-docs-pairing = ここでライブラリを使うには、Ibisでアクセスを許可してください。
 google-docs-caret = 引用の外の段落にカーソルを置いてください。
 google-docs-storage = この書類には引用データが多すぎます。短い書類でお試しください。
 google-docs-missing = データのない引用があります。元の書類を確認してください。
 google-docs-bibl = このタブにはすでに文献リストがあります。更新すると項目が最新になります。
 google-docs-kept = 編集内容を保持
-google-docs-origin-help = デプロイ済みのサイドバーまたはブリッジの正確なHTTPSオリジン
 google-docs-language-help = サイドバーの表示言語タグ
 google-docs-service = このコンピュータでGoogle Docsのサイドバーを提供
-google-docs-start-failed = IbisはGoogle Docsとの接続を開始できませんでした。サイドバーのオリジンとポート37478を確認してください。
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = WriterのIbisメニューから引用を更新したり、参考文献一覧を追加したりできます。
 settings-accent = アクセントカラー
@@ -3881,7 +3876,7 @@ intake-skipped = このデバイスで読み込めないファイルやフォル
 search-unread-still-reading = PDF { $count } 件（読み込み中）
 search-unread-too-large = PDF { $count } 件（サイズ超過）
 search-unread-could-not-open = PDF { $count } 件（開けませんでした）
-search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外）
+search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外。「設定」›「ライブラリ」で許可できます）
 search-unread-switched-off = PDF { $count } 件（読み込みがオフ）
 search-unread-line = 検索対象外のファイルは { $reasons } です。
 search-no-matches-reading = まだ一致する結果はありません。 { $coverage }

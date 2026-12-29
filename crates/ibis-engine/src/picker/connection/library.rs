@@ -306,7 +306,7 @@ impl<'a> Connection<'a> {
 
     /// Check beside the opening. A stalled read of another selection can use
     /// a worker slot, but it cannot hold this connection's check or cooldown.
-    pub(super) fn start_check(&mut self, source: &settings::LibrarySetting, whole: bool) {
+    pub(super) fn start_check(&mut self, source: &settings::LibrarySetting) {
         // A check would go online, and only the person's own Reload may.
         if matches!(source, settings::LibrarySetting::SharedBib(_)) {
             return;
@@ -344,7 +344,7 @@ impl<'a> Connection<'a> {
             let started = Instant::now();
             match checking {
                 settings::LibrarySetting::Zotero(_) => {
-                    let check = cache.check(&engine, &worker_cancel, whole, within_budget)?;
+                    let check = cache.check(&engine, &worker_cancel, within_budget)?;
                     cache.keep(&engine, &check, started);
                     let rest = FULL_CHECK_REST.max(started.elapsed() * 10);
                     Ok(Found::Zotero(check, Instant::now() + rest))
@@ -381,15 +381,13 @@ impl<'a> Connection<'a> {
 
     /// Accept staged results only at a search or opening boundary. The
     /// prepared reads also check the exact publication they started from.
-    pub(super) fn take_found(&mut self, whole: bool) -> bool {
+    pub(super) fn take_found(&mut self) -> bool {
         let web_changed = self.engine.accept_web().unwrap_or(false);
-        let found = {
-            let mut slot = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !whole && matches!(&*slot, Some((_, Found::Zotero(check, _))) if check.full && check.healthy) {
-                return false;
-            }
-            slot.take()
-        };
+        let found = self
+            .found
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         if found.is_some() {
             self.check = None;
         }
@@ -478,7 +476,7 @@ impl<'a> Connection<'a> {
         }
         if open {
             self.last_known = None;
-            self.rows_changed |= self.take_found(true);
+            self.rows_changed |= self.take_found();
             // Another opening may have read Zotero since. A read of this one's own comes first.
             if self.check.is_none() {
                 self.rows_changed |= self.services.checks.zotero.use_newer(
@@ -491,7 +489,7 @@ impl<'a> Connection<'a> {
             if !request.again || retired || look_again {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.
                 self.next_full = None;
-                self.start_check(&selection.source, true);
+                self.start_check(&selection.source);
             }
         } else if self.loading.is_none() && (!request.again || look_again) {
             self.start_loading(selection.clone(), None, 0)?;
@@ -529,12 +527,7 @@ impl<'a> Connection<'a> {
     }
 
     /// Explicit file openings stay scoped to the named file.
-    pub(super) fn read_library(
-        &mut self,
-        selection: Option<&Selection>,
-        reload: bool,
-        whole: bool,
-    ) -> Result<Library, EngineError> {
+    pub(super) fn read_library(&mut self, selection: Option<&Selection>, reload: bool) -> Result<Library, EngineError> {
         let changed = selection != self.selection.as_ref() || (selection.is_none() && self.checked.is_some());
         if changed || reload {
             self.stop_check();
@@ -565,8 +558,8 @@ impl<'a> Connection<'a> {
             if reload || self.selection.is_none() {
                 return Ok(Library::Loading);
             }
-            self.take_found(whole);
-            self.start_check(&selection.source, whole);
+            self.take_found();
+            self.start_check(&selection.source);
         }
         Ok(Library::Read(None))
     }
@@ -632,15 +625,14 @@ impl<'a> Connection<'a> {
         } = self.loading.take()?;
         let Some(mut opening) = opening else {
             let before = self.retained_failure;
-            if let Library::Read(Some(failure)) = self.take_up(selection, completion.read, true) {
+            if let Library::Read(Some(failure)) = self.take_up(selection, completion.read) {
                 self.retained_failure = Some(failure);
             }
             self.rows_changed |= self.retained_failure.is_none() || self.retained_failure != before;
             return None;
         };
         let source = selection.source.clone();
-        let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
-        let library = self.take_up(selection, completion.read, whole);
+        let library = self.take_up(selection, completion.read);
         let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
         if let Some(changes) = &self.changes {
             changes.opened(result);
@@ -650,7 +642,7 @@ impl<'a> Connection<'a> {
     }
 
     /// On a failed refresh, only a complete matching publication may stay.
-    pub(super) fn take_up(&mut self, selection: Selection, read: Result<Loaded, EngineError>, whole: bool) -> Library {
+    pub(super) fn take_up(&mut self, selection: Selection, read: Result<Loaded, EngineError>) -> Library {
         self.checked = None;
         let read = read.and_then(|loaded| {
             if !selection.explicit {
@@ -674,7 +666,7 @@ impl<'a> Connection<'a> {
                 self.engine = engine;
                 self.looked = looked;
                 if looked.is_none() {
-                    self.start_check(&selection.source, whole);
+                    self.start_check(&selection.source);
                 }
                 self.selection = Some(selection);
             }
@@ -682,7 +674,7 @@ impl<'a> Connection<'a> {
                 if self.selection.as_ref() == Some(&selection) && error.reason != Some(ErrorReason::MissingFile) =>
             {
                 self.retained_failure = Some(error);
-                self.start_check(&selection.source, whole);
+                self.start_check(&selection.source);
             }
             Err(error) => {
                 self.selection = None;

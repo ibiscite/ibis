@@ -4,7 +4,7 @@ use super::*;
 use crate::request::{BibRequest, MergeChoice};
 use crate::write::{
     Destination,
-    bibtools::{BibChange, BibResult, FileUndo, ReviewNote},
+    bibtools::{BibChange, BibResult, ReviewNote},
 };
 use ibis_core::contract::{Fingerprint, TextKind};
 use ibis_os::sync::MutexExt;
@@ -324,24 +324,9 @@ impl Work {
         }
     }
 
-    fn merge_receipt(&self, selection: Selection, mut change: BibChange) -> HomeResult {
+    fn merge_receipt(&self, selection: Selection, change: BibChange) -> HomeResult {
         *self.merge.recover_lock() = None;
-        if let Some(token) = change.undo {
-            change.undos.push(FileUndo {
-                file: selection.path.clone(),
-                token,
-            });
-        }
-        let message = if !change.not_written.is_empty() {
-            let text = change
-                .not_written
-                .iter()
-                .map(|path| crate::write::place(path))
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.words
-                .with("home-merge-partial", &[("list", &change.changes.file), ("text", &text)])
-        } else if selection.document.is_some() && !change.changes.diff.is_empty() {
+        let message = if selection.document.is_some() && !change.changes.diff.is_empty() {
             self.words
                 .with("home-merge-done-text", &[("summary", &change.changes.summary)])
         } else {
@@ -350,8 +335,8 @@ impl Work {
         HomeResult::LibraryChanged {
             message,
             items: vec![],
-            problem: !change.not_written.is_empty(),
-            undo: (!change.undos.is_empty()).then(|| self.merged(selection.path, change.undos)),
+            problem: false,
+            undo: change.undo.and_then(|undo| self.undoable(&undo)),
         }
     }
 

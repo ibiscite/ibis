@@ -465,6 +465,7 @@ pub enum IntegrationAction {
     LibreOfficeStatus {},
     AddToLibreOffice {},
     GoogleDocsStatus {},
+    TurnOnGoogleDocs {},
     DisconnectGoogleDocs {},
 }
 
@@ -520,4 +521,8 @@ pub struct IntegrationResult {
     pub vaults: Vec<IntegrationVault>,
     pub copies: Option<WordCopies>,
     pub word_server: Option<WordServerChange>,
+    /// Google Docs is turned on: start `ibis gdocs serve` unless it runs
+    /// already. It ends by itself once that is turned off.
+    #[serde(default)]
+    pub docs_server: bool,
 }

@@ -125,9 +125,17 @@ impl<T: Debug + PartialEq + Send + Sync> Save<T> {
 
     /// Whether the save got as far as `step`.
     fn stopped_at(&self, stop: (&str, &str), step: usize, before: &T, after: &T) -> bool {
+        self.stopped_with(stop, step, before, after, false)
+    }
+
+    fn stopped_with(&self, stop: (&str, &str), step: usize, before: &T, after: &T, by_daemon: bool) -> bool {
         let home = Home::new();
         let given = (self.arrange)(&home);
-        let answer = (self.save)(&home, &given, stopping(&home, stop, step));
+        let mut command = stopping(&home, stop, step);
+        if by_daemon {
+            command.env("XDG_RUNTIME_DIR", home.0.path());
+        }
+        let answer = (self.save)(&home, &given, command);
         let log = std::fs::read_to_string(home.0.path().join("strace.log")).unwrap();
         let hit = log
             .lines()
@@ -195,19 +203,147 @@ fn a_change_to_a_bib_file() {
     .holds();
 }
 
+/// The list and the text that cites it change together.
+const MERGE: Save<(String, String)> = Save {
+    arrange: |home| {
+        let write = |name: &str, text: &str| std::fs::write(home.0.path().join(name), text).unwrap();
+        write("refs.bib", "@book{fen,title={Invented Clouds}}\n");
+        write("theirs.bib", "@book{fen,title={Invented Mist}}\n");
+        write("draft.md", "See [@fen].\n");
+        String::new()
+    },
+    save: |home, _, mut command| {
+        let file = |name: &str| home.0.path().join(name);
+        command.args(["bib", "merge"]).arg(bib(home)).arg(file("theirs.bib"));
+        command.arg("--document").arg(file("draft.md"));
+        command.args(["--change-text", "--yes"]);
+        run(command)
+    },
+    look: |home| {
+        // The next look at any bibliography settles what stopped.
+        let _ = alone(home).args(["bib", "check"]).arg(bib(home)).output().unwrap();
+        let draft = std::fs::read_to_string(home.0.path().join("draft.md")).unwrap();
+        (text(home), draft)
+    },
+};
+
 #[test]
-fn an_undo_in_a_bib_file() {
+fn a_merge_into_a_bib_file_and_its_text() {
+    MERGE.holds();
+}
+
+/// The command asks the background program, and that one stops while the files
+/// change.
+#[test]
+fn a_merge_by_a_daemon_that_stops() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let [before, after] = [false, true].map(|merged| {
+        let home = Home::new();
+        let given = (MERGE.arrange)(&home);
+        if merged {
+            assert_eq!((MERGE.save)(&home, &given, alone(&home)), Answer::Saved);
+        }
+        (MERGE.look)(&home)
+    });
+    for step in 1..=3 {
+        assert!(MERGE.stopped_with((CRASH, "renameat2"), step, &before, &after, true));
+    }
+}
+
+/// A person who can't put a stopped merge right ends it.
+#[test]
+fn a_merge_that_can_never_be_put_back_is_ended_by_the_person() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    // Stopped when the list is written and the text is not yet.
+    let halfway = (1..20).find_map(|step| {
+        let home = Home::new();
+        let given = (MERGE.arrange)(&home);
+        let draft = home.0.path().join("draft.md");
+        let started = std::fs::read_to_string(&draft).unwrap();
+        let answer = (MERGE.save)(&home, &given, stopping(&home, (CRASH, "renameat2"), step));
+        let written = text(&home).contains("Mist") && std::fs::read_to_string(&draft).unwrap() == started;
+        (answer == Answer::Gone && written).then_some((home, draft))
+    });
+    let (home, draft) = halfway.unwrap();
+    std::fs::write(&draft, b"\xff not text").unwrap();
+    let merged = text(&home);
+    let said = |answer| match answer {
+        Answer::Refused(said) => said,
+        other => panic!("{other:?}"),
+    };
+    let change = || {
+        let mut change = alone(&home);
+        change.args(["bib", "replace"]).arg(bib(&home)).args([
+            "--find",
+            "Mist",
+            "--replace",
+            "Fog",
+            "--field",
+            "title",
+            "--yes",
+        ]);
+        run(change)
+    };
+    let refused = said(change());
+    assert!(refused.contains("--keep-files"), "{refused}");
+    let keep = || {
+        let mut keep = alone(&home);
+        keep.args(["bib", "undo"]).arg(bib(&home)).arg("--keep-files");
+        String::from_utf8(keep.output().unwrap().stdout).unwrap()
+    };
+    assert!(keep().contains("draft.md"));
+    assert_eq!(text(&home), merged);
+    assert!(keep().starts_with("No merge"));
+    assert_eq!(change(), Answer::Saved);
+}
+
+/// The file Ibis keeps of a library is replaced as a whole.
+#[test]
+fn an_export_over_a_kept_bib() {
     Save {
         arrange: |home| {
-            std::fs::write(bib(home), BIB).unwrap();
-            let done = sort(home, alone(home)).output().unwrap();
-            let said = String::from_utf8(done.stdout).unwrap();
-            said.split_whitespace().last().unwrap().to_owned()
+            let source = home.0.path().join("library.bib");
+            let export = |entries: &str| {
+                std::fs::write(&source, entries).unwrap();
+                run(export_kept(home, alone(home)))
+            };
+            assert_eq!(export("@book{fen,title={Invented Clouds}}\n"), Answer::Saved);
+            std::fs::write(&source, "@book{vale,title={Invented Atlas}}\n").unwrap();
+            String::new()
         },
-        save: undo_bib,
-        look: |home| std::fs::read_to_string(bib(home)).unwrap(),
+        save: |home, _, command| run(export_kept(home, command)),
+        look: text,
     }
     .holds();
+}
+
+fn export_kept(home: &Home, mut command: Command) -> Command {
+    command
+        .args(["bib", "export", "--all", "--file"])
+        .arg(home.0.path().join("library.bib"))
+        .arg("--to")
+        .arg(bib(home));
+    command
+}
+
+const UNDO: Save<String> = Save {
+    arrange: |home| {
+        std::fs::write(bib(home), BIB).unwrap();
+        let done = sort(home, alone(home)).output().unwrap();
+        let said = String::from_utf8(done.stdout).unwrap();
+        said.split_whitespace().last().unwrap().to_owned()
+    },
+    save: undo_bib,
+    look: text,
+};
+
+#[test]
+fn an_undo_in_a_bib_file() {
+    UNDO.holds();
 }
 
 fn undo_bib(home: &Home, token: &str, mut command: Command) -> Answer {
@@ -237,33 +373,14 @@ fn extract(home: &Home) -> String {
         .to_owned()
 }
 
-/// An edit before recovery must survive without costing the previous list its
-/// backup. Return whether the stopped Undo had already marked its stage.
-fn edit_before_retry(home: &Home, token: &str) -> bool {
+/// An edit before recovery must survive.
+fn edit_before_retry(home: &Home, token: &str) {
     let edited = "@book{lin,title={Invented Garden}}\n";
     std::fs::write(bib(home), edited).unwrap();
-    let refused = || {
+    for _ in 0..2 {
         assert!(matches!(undo_bib(home, token, alone(home)), Answer::Refused(_)));
         assert_eq!(text(home), edited);
-    };
-    let stage = std::fs::read_dir(home.0.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.file_name().unwrap().to_string_lossy().starts_with(".ibis-undo-"));
-    let Some(stage) = stage else {
-        refused();
-        return false;
-    };
-    // Only the original temporary file may be removed, even if a copy has
-    // taken its place and has exactly the same bytes.
-    let held = stage.with_extension("held");
-    std::fs::rename(&stage, &held).unwrap();
-    std::fs::copy(&held, &stage).unwrap();
-    refused();
-    assert_eq!(std::fs::read(&stage).unwrap(), std::fs::read(&held).unwrap());
-    std::fs::rename(held, &stage).unwrap();
-    refused();
-    !stage.exists()
+    }
 }
 
 /// Once Undo has put the old list back, the same extraction is a new change.
@@ -289,7 +406,8 @@ fn an_extraction_repeated_after_its_undo_stopped() {
             }
             if text(&home) == extracted {
                 if !another_extraction {
-                    recovered += usize::from(edit_before_retry(&home, &first));
+                    edit_before_retry(&home, &first);
+                    recovered += 1;
                     std::fs::write(bib(&home), &extracted).unwrap();
                 }
                 assert_eq!(undo_bib(&home, &first, alone(&home)), Answer::Saved, "{call} {step}");
@@ -315,7 +433,7 @@ fn an_extraction_repeated_after_its_undo_stopped() {
         }
         assert!(restored > 0, "no {call} stopped after restoring the old list");
     }
-    assert!(recovered > 0, "no stop left a marked, unpublished Undo to recover");
+    assert!(recovered > 0, "no stop left an unpublished Undo to recover");
 }
 
 fn obsidian(home: &Home, mut command: Command, action: &str) -> Command {
@@ -494,7 +612,7 @@ fn added(home: &Home) -> String {
     let work = home.0.path().join("beacon.json");
     std::fs::write(work, r#"{"type":"book","title":"Invented Beacon"}"#).unwrap();
     let said: Value = serde_json::from_slice(&add(home, alone(home)).stdout).unwrap();
-    said["data"]["undo"]["addition"]
+    said["data"]["undo"]
         .as_str()
         .unwrap_or_else(|| panic!("{said}"))
         .to_owned()
@@ -521,7 +639,6 @@ fn an_undo_of_a_new_reference() {
             assert_eq!(entries.len(), 1);
             let entry = &entries[0];
             let kept = text(home);
-            assert!(entry.undoing.is_none());
             assert_eq!(entry.status, if kept == BIB { Status::Undone } else { Status::Kept });
             kept
         },
@@ -625,13 +742,6 @@ fn a_backup_put_back_by_a_daemon_that_stops() {
     if !ibis_engine::test_support::has_program("strace") {
         return;
     }
-    let by_daemon = Save {
-        save: |home, backup, mut command| {
-            command.env("XDG_RUNTIME_DIR", home.0.path());
-            (BACKUP.save)(home, backup, command)
-        },
-        ..BACKUP
-    };
     let [before, after] = ["light", "dark"].map(|value| {
         let home = Home::new();
         set_appearance(&home, value);
@@ -639,7 +749,7 @@ fn a_backup_put_back_by_a_daemon_that_stops() {
     });
     // It flushes the kept copy, its folder, the settings and their folder.
     for step in 1..=4 {
-        assert!(by_daemon.stopped_at((CRASH, "fsync"), step, &before, &after));
+        assert!(BACKUP.stopped_with((CRASH, "fsync"), step, &before, &after, true));
     }
 }
 

@@ -98,7 +98,13 @@ fn a_typed_path_reads_and_changes_the_real_file_and_leaves_the_link() {
 
 /// The tools an AI app names a file to, always under `path`.
 const LOCAL: [&str; 2] = ["check", "bib_check"];
-const ONLINE: [&str; 4] = ["retraction_check", "open_access", "check_identifiers", "suggest_names"];
+const ONLINE: [&str; 5] = [
+    "retraction_check",
+    "open_access",
+    "dead_link_check",
+    "check_identifiers",
+    "suggest_names",
+];
 
 /// What an AI app is told of each `(tool, path)`, with `library` open:
 /// whether Ibis read the file.

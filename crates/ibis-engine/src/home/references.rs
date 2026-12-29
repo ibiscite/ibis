@@ -13,6 +13,23 @@ use ibis_os::atomic_file::AtomicFile;
 use std::path::{Path, PathBuf};
 use std::{fs, io, time::Duration};
 
+fn citing(
+    items: Vec<ItemRef>,
+    output: OutputSpec,
+    form: CitationForm,
+    output_locale: Option<String>,
+) -> CitationRequest {
+    CitationRequest {
+        strict: false,
+        items: items.into_iter().map(CitationItem::new).collect(),
+        form,
+        keep_order: true,
+        output,
+        input_language: None,
+        output_locale,
+    }
+}
+
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
     let root = crate::identity::cache_dir()
@@ -173,18 +190,14 @@ impl Work {
         output_locale: Option<String>,
     ) -> Result<CitationResult, String> {
         self.engine
-            .cite(
-                &CitationRequest {
-                    strict: false,
-                    items: items.into_iter().map(CitationItem::new).collect(),
-                    form,
-                    keep_order: true,
-                    output,
-                    input_language: None,
-                    output_locale,
-                },
-                &self.cancel,
-            )
+            .cite(&citing(items, output, form, output_locale), &self.cancel)
+            .map_err(|error| self.words.error(error))
+    }
+
+    /// The same for a file made to share.
+    pub(super) fn cite_to_share(&self, items: Vec<ItemRef>, output: OutputSpec) -> Result<CitationResult, String> {
+        self.engine
+            .cite_to_share(&citing(items, output, CitationForm::Normal, None), &self.cancel)
             .map_err(|error| self.words.error(error))
     }
 

@@ -17,8 +17,8 @@ mod shown;
 pub(crate) use shown::Shown;
 
 pub(crate) use checked_documents::CheckedDocuments;
+pub(crate) use library::Beside;
 pub use library::record_form;
-pub(crate) use library::{Beside, Last};
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -27,7 +27,6 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
-use crate::request::BibRequest;
 use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
@@ -289,6 +288,7 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
+        | RecheckDocument { .. }
         | CompareReply { .. }
         | CheckDocumentForShortcut { .. }
         | CopyCitation { .. }
@@ -416,32 +416,29 @@ impl Session {
         self.state.recover_lock().memory.change(request)
     }
 
-    /// Answer the window, and keep the change that Undo takes back.
+    /// Answer the window.
     pub(crate) fn changed(&self, change: Change, result: BibResult) -> HomeChangeResult {
-        let (words, last) = (Words(crate::catalogue::language()), &self.browse.last);
-        if let (BibResult::Undone { .. }, BibRequest::Undo { token, .. }) = (&result, &change.request) {
-            library::taken_back(last, token);
-        }
-        let reply = change.reply(words, result);
-        if let HomeChangeResult::Applied {
-            undo: Some(HomeChange::Undo { path, token }),
-            ..
-        } = &reply
-        {
-            library::changed_file(last, words, Path::new(path), token, false);
-        }
-        reply
+        change.reply(Words(crate::catalogue::language()), result)
     }
 
     pub(crate) fn start(
         &mut self,
-        request: HomeStartRequest,
+        mut request: HomeStartRequest,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         settings: PathBuf,
         changes: Arc<Subscription>,
     ) -> Result<HomeJobState, EngineError> {
         // A new document can supersede a read, never an in-flight write.
         use HomeWork::*;
+        let mut state = self.state.recover_lock();
+        if let RecheckDocument { path } = &request.work {
+            let path = path.clone();
+            request.work = if state.memory.online.as_ref() == Some(&path) {
+                CheckDocument { path }
+            } else {
+                CheckDocumentLocal { path }
+            };
+        }
         let read = matches!(
             request.work,
             CheckDocument { .. }
@@ -454,7 +451,6 @@ impl Session {
         let share = matches!(request.work, PrepareShare { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. } | Answered { .. });
         let checks_library = matches!(request.work, CheckLibrary {});
-        let mut state = self.state.recover_lock();
         if state
             .last
             .as_ref()
@@ -463,6 +459,11 @@ impl Session {
             return Err(ErrorCode::BadInput.into());
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
+        match &request.work {
+            CheckDocument { path } => state.memory.online = Some(path.clone()),
+            CheckDocumentLocal { .. } | OpenDocument { .. } => state.memory.online = None,
+            _ => {}
+        }
         let words = Words(request.language);
         let target = match &request.work {
             Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } | SaveCorrections { offer, .. } => {
@@ -548,7 +549,6 @@ impl Session {
             works: Default::default(),
             intake: self.intake.clone(),
             merge: self.merge.clone(),
-            last: self.browse.last.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -727,7 +727,6 @@ struct Work {
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     intake: library::intake::Pending,
     merge: library::merge::Pending,
-    last: Last,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -756,7 +755,6 @@ impl Work {
             works: Default::default(),
             intake: Default::default(),
             merge: Default::default(),
-            last: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -902,7 +900,6 @@ impl Work {
                 | CheckDocumentLocal { path }
                 | OpenDocument { path }
                 | ExportDocument { path, .. }
-                | UndoRename { path, .. }
                 | PrepareShare {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
@@ -920,6 +917,7 @@ impl Work {
                             | Target::PageCorrections { path }
                     ) if names_own(path)
                 ),
+                UndoRename { .. } => true,
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -989,11 +987,11 @@ impl Work {
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),
             CheckDocument { path } => self.check(self.document(path)?, true),
-            CheckDocumentForShortcut { .. } => Err(self.words.error(ErrorCode::Usage.into())),
+            CheckDocumentForShortcut { .. } | RecheckDocument { .. } => Err(self.words.error(ErrorCode::Usage.into())),
             CheckDocumentLocal { path } | OpenDocument { path } => {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }
-            UndoRename { path, token } => self.undo_rename(path, &token),
+            UndoRename { change } => self.undo_rename(&change),
             ExportDocument {
                 path,
                 format,

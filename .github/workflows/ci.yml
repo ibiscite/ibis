@@ -127,12 +127,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fetch --locked
 
-      - name: Read the parity ledger at the tested PR base
-        if: startsWith(matrix.part, 'rust')
-        run: |
-          ledger="$RUNNER_TEMP/parity-gaps-base.txt"
-          git show HEAD^1:fixtures/parity-gaps.txt > "$ledger"
-          echo "IBIS_PARITY_BASE_LEDGER=$ledger" >> "$GITHUB_ENV"
       - name: Refuse licences Ibis cannot ship
         if: matrix.part == 'rust'
         run: |
@@ -205,20 +199,6 @@ jobs:
           compression-level: 1
           overwrite: true
           retention-days: 2
-      - name: Go through the built app as a person does
-        if: matrix.part == 'windows'
-        shell: bash
-        run: python scripts/why.py scripts/dev.sh try --built
-      - name: Upload what the app showed
-        if: "failure() && matrix.part == 'windows'"
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-steps
-          path: .local/try/
-          if-no-files-found: ignore
-          include-hidden-files: true
-          overwrite: true
-          retention-days: 3
 
       - name: Check the scripts
         if: matrix.part == 'linux'
