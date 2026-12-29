@@ -169,7 +169,7 @@ impl People {
         let mut state = started.clone();
         while state["running"] == true {
             let notice = read_response_frame(&mut self.window.output).unwrap().unwrap();
-            let job = &notice["params"]["event"]["job"];
+            let job = &notice["params"]["job"];
             if job["id"] == started["id"] {
                 state = job.clone();
             }

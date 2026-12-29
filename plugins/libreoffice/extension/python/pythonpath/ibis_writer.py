@@ -860,6 +860,30 @@ class Writer:
                 return field
         raise WriterError("not-in-citation")
 
+    def on_citation(self):
+        """Whether the cursor is in a citation, or selects one whole. At its edge a new one goes beside it."""
+        try:
+            cursor = self.cursor()
+        except WriterError:
+            return False
+        text, start, end = self.selection
+        cursor.gotoRange(start, False)
+        cursor.gotoRange(end, True)
+        for field, obj in self.fields():
+            anchor = obj.getAnchor()
+            # One pasted from Word is still a field of Word, which Edit Citation turns into a mark.
+            if not bare(field["code"]).startswith(CITATION) or not self.holds(text, anchor, cursor):
+                continue
+            # A mark grows over words typed at its end. Looking it over takes longer, so only here.
+            with self.still():
+                self.look_over()
+            outer = self.span(field, anchor)
+            if not self.holds(text, outer, cursor):
+                return False
+            edges = (text.compareRegionStarts(outer, cursor), text.compareRegionEnds(outer, cursor))
+            return 0 not in edges or edges == (0, 0) and not cursor.isCollapsed()
+        return False
+
     @staticmethod
     def holds(text, outer, inner):
         """Whether one place in a text is inside another, or the same."""

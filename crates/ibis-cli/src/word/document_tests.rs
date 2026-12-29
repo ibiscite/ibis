@@ -433,6 +433,110 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
 }
 
 #[test]
+fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    let mut first = cite("vale2024");
+    first[0].locator = Some(Locator {
+        term: LocatorTerm::Page,
+        value: "41".into(),
+    });
+    let insert = |paper: &mut Paper, command| run(paper, command, Some("apa"), false, &mut ask(&engine));
+    insert(&mut paper, Command::Insert(first)).unwrap();
+    insert(&mut paper, Command::Insert(cite("vale2024"))).unwrap();
+    let snapshot = paper.read().unwrap();
+    let start = snapshot.fields[0].at;
+    let asked = snapshot.citation_at(start).unwrap();
+    assert_eq!((asked.id.as_str(), asked.style.as_deref()), ("b1", Some("apa")));
+    let item = serde_json::json!({
+        "id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
+        "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}
+    });
+    let marsh = serde_json::from_value(serde_json::json!({
+        "identity": item["id"], "item_data": item.to_string()
+    }))
+    .unwrap();
+    let change = ibis_engine::Corrected {
+        asked,
+        cites: vec![ibis_engine::CorrectedCite::New(marsh)],
+        unsorted: false,
+    };
+    let before = paper.clone();
+    insert(&mut paper, Command::Correct(change.clone())).unwrap();
+    assert_eq!(paper.fields.len(), 2);
+    assert_eq!(paper.fields[0].1, "(Marsh, 2017)");
+    assert_eq!(paper.fields[1], before.fields[1]);
+    // It is no longer the one that was shown, or this is another document.
+    let written = paper.fields.clone();
+    let refused = |paper: &mut Paper| match insert(paper, Command::Correct(change.clone())) {
+        Err(problem) => problem.insertion(),
+        Ok(_) => panic!("another citation was replaced"),
+    };
+    let changed = WordInsertion::Refused {
+        reason: WordRefusal::Changed,
+    };
+    assert_eq!(refused(&mut paper), changed);
+    assert_eq!(paper.fields, written);
+    let mut other = before.clone();
+    other.name = "Another.docx".into();
+    assert_eq!(refused(&mut other), changed);
+    // The person gave it other words meanwhile. Neither they nor the paper under them change.
+    let mut reworded = before;
+    reworded.fields[0].1 = "(VALE, 2024)".into();
+    let whole = reworded.fields.clone();
+    let edited = WordInsertion::Refused {
+        reason: WordRefusal::Edited,
+    };
+    assert_eq!(refused(&mut reworded), edited);
+    assert_eq!(reworded.fields, whole);
+}
+
+#[test]
+fn of_two_equal_citations_only_the_one_that_was_shown_is_replaced() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    let insert = |paper: &mut Paper, command| run(paper, command, Some("apa"), false, &mut ask(&engine));
+    insert(&mut paper, Command::Insert(cite("vale2024"))).unwrap();
+    // Copied and pasted.
+    paper.fields.push(paper.fields[0].clone());
+    paper.noted.push(false);
+    paper.held.push(false);
+    let snapshot = paper.read().unwrap();
+    let asked = |place: usize| snapshot.citation_at(snapshot.fields[place].at).unwrap();
+    let change = |asked: ibis_engine::Asked| {
+        let item = serde_json::json!({"id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
+            "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}});
+        let marsh = serde_json::json!({"identity": item["id"], "item_data": item.to_string()});
+        Command::Correct(ibis_engine::Corrected {
+            asked,
+            cites: vec![ibis_engine::CorrectedCite::New(serde_json::from_value(marsh).unwrap())],
+            unsorted: false,
+        })
+    };
+    let mut same = paper.clone();
+    insert(&mut same, change(asked(1))).unwrap();
+    let texts: Vec<_> = same.fields.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(texts, ["(Vale & Øster, 2024)", "(Marsh, 2017)"]);
+
+    // Someone cites something before both, so the numbers name others now.
+    let mut moved = paper.clone();
+    moved.insert_at = Some(0);
+    insert(&mut moved, Command::Insert(cite("vale2024"))).unwrap();
+    // Or one of the two is gone.
+    let mut fewer = paper.clone();
+    fewer.fields.remove(0);
+    fewer.noted.remove(0);
+    fewer.held.remove(0);
+    for mut paper in [moved, fewer] {
+        for place in 0..2 {
+            let before = paper.fields.clone();
+            assert!(insert(&mut paper, change(asked(place))).is_err());
+            assert_eq!(paper.fields, before);
+        }
+    }
+}
+
+#[test]
 fn a_second_word_citation_keeps_the_first_one_with_its_page_and_words() {
     let engine = engine();
     let mut original = Paper::new();

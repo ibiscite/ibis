@@ -1015,6 +1015,17 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.everything(), before)
         self.assertFalse(self.document.isModified())
 
+    def test_a_cursor_in_a_citation_is_told_from_one_beside_it(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" More words.")
+        on = lambda place: (self.view().gotoRange(place, False),  # noqa: E731
+                            self.writer.Writer(self.document, live=True).on_citation())[1]
+        mark = self.mark()
+        self.assertTrue(on(self.within(mark, 3)))
+        self.assertTrue(on(mark))
+        self.assertFalse(on(mark.getStart()) or on(mark.getEnd()) or on(self.body.getStart()))
+
     def test_an_edited_citation_goes_back_with_every_change(self):
         self.type("Claim.")
         self.cite(VALE)

@@ -1,9 +1,10 @@
-use ibis_core::contract::events::{Change, ChangeSnapshot, Event};
+use ibis_core::contract::events::Event;
 use ibis_engine::protocol;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader};
+use std::mem::discriminant;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -60,7 +61,6 @@ struct Route {
 
 struct Pending {
     id: u64,
-    subscribe: bool,
     answer: mpsc::SyncSender<io::Result<Value>>,
 }
 
@@ -78,14 +78,6 @@ struct Envelope {
     frame: Option<Value>,
 }
 
-pub enum Notice {
-    Settings,
-    Job(Arc<ibis_core::contract::home::HomeJobState>),
-    Opened(Box<ibis_core::contract::picker::PickerOpenResult>),
-    Worker(Box<Change>),
-    Resync,
-}
-
 pub struct Changes {
     ready: wake::Receiver<()>,
     notices: Arc<Mutex<Notices>>,
@@ -93,19 +85,12 @@ pub struct Changes {
 
 struct Notices {
     ready: Option<wake::Sender<()>>,
-    pending: VecDeque<Notice>,
-    cursor: Option<Cursor>,
+    pending: VecDeque<Event>,
     completions: Option<broadcast::Sender<Completion>>,
 }
 
-struct Cursor {
-    epoch: u64,
-    sequence: u64,
-    session: Option<String>,
-}
-
 impl Changes {
-    pub async fn recv(&mut self) -> Option<VecDeque<Notice>> {
+    pub async fn recv(&mut self) -> Option<VecDeque<Event>> {
         self.ready.recv().await?;
         Some(std::mem::take(&mut lock(&self.notices).pending))
     }
@@ -117,7 +102,6 @@ impl Route {
         let notices = Arc::new(Mutex::new(Notices {
             ready: Some(sender),
             pending: VecDeque::new(),
-            cursor: None,
             completions: None,
         }));
         self.notices = Some(notices.clone());
@@ -136,18 +120,6 @@ impl Route {
         }
         let Some(pending) = self.pending.take() else { return };
         let result = if frame["jsonrpc"] == "2.0" && frame["id"] == pending.id {
-            if pending.subscribe
-                && let Some(notices) = &self.notices
-                && let Some(snapshot) = frame.get("result")
-            {
-                match ChangeSnapshot::deserialize(snapshot) {
-                    Ok(snapshot) => lock(notices).snapshot(snapshot),
-                    Err(_) => {
-                        let _ = pending.answer.try_send(Err(io::ErrorKind::InvalidData.into()));
-                        return;
-                    }
-                }
-            }
             Ok(frame)
         } else {
             Err(io::ErrorKind::InvalidData.into())
@@ -168,95 +140,18 @@ impl Drop for Route {
 }
 
 impl Notices {
-    fn snapshot(&mut self, snapshot: ChangeSnapshot) {
-        self.pending.clear();
-        self.cursor = Some(Cursor {
-            epoch: snapshot.epoch,
-            sequence: 0,
-            session: snapshot.session,
-        });
-        for change in snapshot.changes {
-            if change.sequence <= snapshot.sequence && !matches!(change.event, Event::QuoteOffer { .. }) {
-                self.change(change);
+    /// A newer event replaces the waiting one of its kind, as in the engine.
+    fn change(&mut self, event: Event) {
+        if let Event::Preview { job, reply } = event {
+            if let Some(done) = &self.completions {
+                let _ = done.send(Some((job, reply)));
             }
-        }
-        if let Some(cursor) = self.cursor.as_mut() {
-            cursor.sequence = snapshot.sequence;
-        }
-    }
-
-    fn change(&mut self, change: Change) {
-        let Some(cursor) = self.cursor.as_mut() else { return };
-        if change.epoch != cursor.epoch || change.sequence <= cursor.sequence {
             return;
         }
-        let scoped = change.session.is_some() && change.session == cursor.session;
-        let sequence = change.sequence;
-        let notice = match change.event {
-            Event::Preview { job, ref reply } if scoped && job == change.revision => {
-                cursor.sequence = sequence;
-                if let Some(done) = &self.completions {
-                    let _ = done.send(Some((job, reply.clone())));
-                }
-                return;
-            }
-            Event::Peek { .. } | Event::Suggestion { .. } | Event::Picker { .. } if scoped => {
-                Notice::Worker(Box::new(change))
-            }
-            Event::Job { job } if scoped && job.id == change.revision => Notice::Job(job),
-            Event::Opened { opening } if scoped && opening.revision == change.revision => {
-                let Ok(opening) = Arc::try_unwrap(opening) else { return };
-                Notice::Opened(Box::new(opening))
-            }
-            Event::Library { .. } | Event::Settings { .. } if change.session.is_none() => Notice::Settings,
-            Event::Resync {} if change.session.is_none() || scoped => Notice::Resync,
-            Event::Delivery { .. } if scoped => {
-                // Delivery's live grant and final receipt have their own reply IDs.
-                cursor.sequence = sequence;
-                return;
-            }
-            Event::QuoteOffer { .. }
-            | Event::Editor { .. }
-            | Event::AiAdditions { .. }
-            | Event::ProjectAdditions { .. }
-            | Event::Update { .. }
-                if scoped =>
-            {
-                Notice::Worker(Box::new(change))
-            }
-            Event::QuoteOffer { .. }
-            | Event::Editor { .. }
-            | Event::AiAdditions { .. }
-            | Event::ProjectAdditions { .. }
-            | Event::Update { .. }
-            | Event::WordSuggestion { .. }
-            | Event::Job { .. }
-            | Event::Opened { .. }
-            | Event::Library { .. }
-            | Event::Settings { .. }
-            | Event::Resync {}
-            | Event::Delivery { .. }
-            | Event::Document { .. }
-            | Event::Preview { .. }
-            | Event::Peek { .. }
-            | Event::Suggestion { .. }
-            | Event::Picker { .. } => return,
-        };
-        cursor.sequence = sequence;
-        if !matches!(notice, Notice::Worker(_)) {
-            let kind = std::mem::discriminant(&notice);
-            self.pending.retain(|old| std::mem::discriminant(old) != kind);
-        }
-        if matches!(notice, Notice::Resync) || self.pending.len() >= 64 {
-            if let Some(done) = &self.completions {
-                let _ = done.send(None);
-            }
-            self.pending.clear();
-            self.cursor = None;
-            self.pending.push_back(Notice::Resync);
-        } else {
-            self.pending.push_back(notice);
-        }
+        self.pending.retain(|old| {
+            matches!(old, Event::Job { job } if !job.running) || discriminant(old) != discriminant(&event)
+        });
+        self.pending.push_back(event);
         if let Some(ready) = &self.ready {
             let _ = ready.try_send(());
         }
@@ -473,11 +368,7 @@ impl Channel {
             if route.pending.is_some() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            route.pending = id.map(|id| Pending {
-                id,
-                subscribe: frame["method"] == "changes/subscribe",
-                answer,
-            });
+            route.pending = id.map(|id| Pending { id, answer });
             if writer
                 .try_send(Write {
                     channel: self.number,
@@ -561,95 +452,58 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    fn pending(route: &mut Route, id: u64, subscribe: bool) -> mpsc::Receiver<io::Result<Value>> {
+    fn pending(route: &mut Route, id: u64) -> mpsc::Receiver<io::Result<Value>> {
         let (answer, response) = mpsc::sync_channel(1);
-        route.pending = Some(Pending { id, subscribe, answer });
+        route.pending = Some(Pending { id, answer });
         response
     }
 
-    fn library(sequence: u64, epoch: u64, session: Option<&str>) -> Value {
+    fn offer(id: Option<&str>) -> Value {
         json!({"jsonrpc": "2.0", "method": "ibis/changed", "params": {
-            "epoch": epoch, "sequence": sequence, "session": session, "revision": sequence,
-            "event": {"kind": "library", "libraries": 1, "objects": 42},
+            "kind": "quote-offer", "offer": id, "label": "Read quotation",
         }})
     }
 
-    #[test]
-    fn quote_offers_only_reach_the_live_desktop_session() {
-        let mut route = Route::default();
-        let changes = route.changes();
-        let offer = |sequence: u64, session: Option<&str>, id: Option<&str>| {
-            let mut frame = library(sequence, 3, session);
-            frame["params"]["revision"] = json!(0);
-            frame["params"]["event"] = json!({"kind":"quote-offer", "offer":id, "label":"Read quotation"});
-            frame
-        };
-        let snapshot = pending(&mut route, 1, true);
-        route.receive(json!({"jsonrpc":"2.0","id":1,"result":{
-            "epoch":3,"sequence":4,"session":"desktop",
-            "changes":[offer(4, Some("desktop"), Some("old"))["params"]]
-        }}));
-        assert!(snapshot.try_recv().unwrap().is_ok());
-        route.receive(offer(5, None, Some("public")));
-        route.receive(offer(6, Some("other"), Some("foreign")));
-        route.receive(offer(4, Some("desktop"), Some("stale")));
-        assert!(lock(&changes.notices).pending.is_empty());
-        for (sequence, id) in [(7, Some("first")), (8, Some("second")), (9, None)] {
-            route.receive(offer(sequence, Some("desktop"), id));
-            let Some(Notice::Worker(change)) = lock(&changes.notices).pending.pop_front() else {
-                panic!("missing quote event");
-            };
-            assert!(matches!(change.event, Event::QuoteOffer { offer, label }
-                if offer.as_deref() == id && label == "Read quotation"));
-        }
-        route.receive(offer(10, Some("desktop"), Some("last")));
-        drop(route);
-        assert!(lock(&changes.notices).pending.is_empty());
+    fn waiting(changes: &Changes) -> Vec<Option<String>> {
+        let pending = std::mem::take(&mut lock(&changes.notices).pending);
+        let offers = pending.into_iter().map(|event| match event {
+            Event::QuoteOffer { offer, .. } => offer,
+            _ => panic!("another kind of news"),
+        });
+        offers.collect()
     }
 
     #[test]
-    fn interleaved_changes_and_replies_stay_with_their_live_channel() {
+    fn news_and_replies_stay_with_their_live_channel() {
         let mut picker = Route::default();
         let changes = picker.changes();
-        let snapshot = pending(&mut picker, 1, true);
         let mut editor = Route::default();
-        let wait = pending(&mut editor, 1, false);
+        let wait = pending(&mut editor, 1);
         let mut router = Router {
             channels: HashMap::from([(1, picker), (2, editor)]),
             ..Router::default()
         };
-        router.receive(
-            1,
-            Some(json!({"jsonrpc":"2.0","id":1,"result":{
-                "epoch":3,"sequence":4,"session":"picker","changes":[]
-            }})),
-        );
-        assert!(snapshot.try_recv().unwrap().is_ok());
-
-        let read = pending(router.channels.get_mut(&1).unwrap(), 2, false);
-        router.receive(1, Some(library(5, 2, None)));
-        router.receive(1, Some(library(5, 3, Some("other"))));
-        router.receive(1, Some(library(4, 3, None)));
-        assert!(lock(&changes.notices).pending.is_empty());
-
+        let read = pending(router.channels.get_mut(&1).unwrap(), 2);
         assert!(router.receive(2, None));
         router.receive(2, Some(json!({"jsonrpc":"2.0","id":1,"result":true})));
         assert!(!router.receive(2, None));
         assert_eq!(wait.try_recv().unwrap_err(), mpsc::TryRecvError::Disconnected);
 
-        router.receive(1, Some(library(6, 3, None)));
+        // The newest of a kind is enough, and it can come before a reply.
+        router.receive(1, Some(offer(Some("first"))));
+        router.receive(1, Some(offer(None)));
         router.receive(1, Some(json!({"jsonrpc":"2.0","id":2,"result":true})));
         assert_eq!(read.try_recv().unwrap().unwrap()["result"], true);
-        assert!(matches!(
-            lock(&changes.notices).pending.pop_front(),
-            Some(Notice::Settings)
-        ));
-        router.receive(1, Some(library(6, 3, None)));
-        assert!(lock(&changes.notices).pending.is_empty());
+        assert_eq!(waiting(&changes), [None]);
 
-        let read = pending(router.channels.get_mut(&1).unwrap(), 3, false);
+        let read = pending(router.channels.get_mut(&1).unwrap(), 3);
         router.receive(1, Some(json!({"jsonrpc":"2.0","id":2,"result":false})));
         assert_eq!(read.try_recv().unwrap().unwrap_err().kind(), io::ErrorKind::InvalidData);
+
+        // What waits about a closed channel is gone with it.
+        router.receive(1, Some(offer(Some("last"))));
+        assert!(router.receive(1, None));
+        assert!(waiting(&changes).is_empty());
     }
 
     #[test]

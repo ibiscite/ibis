@@ -132,7 +132,7 @@ internal sealed class PickerEngine : IDisposable
     private readonly object jobLock = new();
     private readonly Dictionary<ulong, TaskCompletionSource<PreviewWireReply>> previewJobs = [];
     private IOException? changeFailure;
-    internal event Action<Change>? Changed;
+    internal event Action<Event>? Changed;
     private readonly string program;
     private readonly bool useDaemon;
 
@@ -164,25 +164,20 @@ internal sealed class PickerEngine : IDisposable
         return result;
     }
 
-    internal void PublishChange(Change change)
+    internal void PublishChange(Event change)
     {
-        if (change.Event is EventPreview preview)
+        if (change is EventPreview preview)
         {
-            if (change.Revision != preview.Job)
-                return;
             lock (jobLock)
                 Job(preview.Job).TrySetResult(preview.Reply);
         }
         else
             Changed?.Invoke(change);
     }
-    private Channel<HomeJobState?>? home;
+    private Channel<HomeJobState>? home;
     public Task<PickerOpenResult>? LibraryChange => loading?.Task;
-    private ulong epoch, sequence;
-    private string? session;
+    private Task? subscription;
     internal event Action? SettingsChanged;
-    internal event Action? Resync;
-    internal event Action<EventDelivery>? DeliveryChanged;
     internal event Action<string?>? EditorChanged;
     internal Language InterfaceLanguage { get; }
     private int nextId;
@@ -201,13 +196,11 @@ internal sealed class PickerEngine : IDisposable
         }
     }
 
-    public Task<ChangeSnapshot> SubscribeAsync(string? resume, CancellationToken cancellation) =>
-        this.ChangesSubscribeAsync(new Subscribe(Resume: resume), cancellation);
-
+    // What stands now and every later change follow the reply. A channel asks once.
     internal Task EnsureSubscribedAsync(CancellationToken cancellation)
     {
         lock (Gate)
-            return session is null ? SubscribeAsync(null, cancellation) : Task.CompletedTask;
+            return subscription ??= this.ChangesSubscribeAsync(new Subscribe(), cancellation);
     }
 
     // One reader and one ordered writer for all windows. A cancelled turn
@@ -380,20 +373,14 @@ internal sealed class PickerEngine : IDisposable
 
     private volatile bool desktopSubscribed;
     internal DesktopQuotes Quotes { get; } = new();
-    private readonly Channel<Change> changes = Channel.CreateBounded<Change>(16);
+    private readonly Channel<Event> changes = Channel.CreateBounded<Event>(16);
 
     public async IAsyncEnumerable<Event> DesktopChanges([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
     {
         desktopSubscribed = true;
-        var snapshot = await this.ChangesSubscribeAsync(new Subscribe(Desktop: true), cancellation);
-        foreach (var change in snapshot.Changes)
-            yield return change.Event;
+        await this.ChangesSubscribeAsync(new Subscribe(Desktop: true), cancellation);
         await foreach (var change in changes.Reader.ReadAllAsync(cancellation))
-        {
-            if (change.Event is EventResync)
-                yield break;
-            yield return change.Event;
-        }
+            yield return change;
     }
 
     public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
@@ -405,10 +392,10 @@ internal sealed class PickerEngine : IDisposable
     public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)
     {
-        if (session is null) await SubscribeAsync(null, closing);
+        await EnsureSubscribedAsync(closing);
         // Register before sending the request. A fast job can finish before
         // the UI thread resumes from the start reply.
-        var updates = Channel.CreateBounded<HomeJobState?>(new BoundedChannelOptions(1)
+        var updates = Channel.CreateBounded<HomeJobState>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest
         });
@@ -437,8 +424,7 @@ internal sealed class PickerEngine : IDisposable
                     continue;
                 }
                 if (!updates.Reader.TryRead(out var next)) continue;
-                if (next is null) await SubscribeAsync(null, closing);
-                else if (next.Id == job.Id) job = next;
+                if (next.Id == job.Id) job = next;
             }
             return job;
         }
@@ -464,7 +450,7 @@ internal sealed class PickerEngine : IDisposable
         await GreetAsync(cancellation);
         var request = new PickerDeliverRequest(ContentHash: press.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
             Intent: press.Intent, Refusal: refusal, Ticket: press.Ticket);
-        var lookup = new WriteLookup(request.Delivery, session);
+        var lookup = new WriteLookup(request.Delivery);
         uint published = 0;
         DeliveryReceipt LostCopy() =>
             DeliveryReceipt.Disconnected(new DeliveryEffectCopied(CopyReason.ClipboardChanged), false)
@@ -473,7 +459,7 @@ internal sealed class PickerEngine : IDisposable
             effect is DeliveryEffectCopied && !copyCurrent(published) ? LostCopy() : DeliveryReceipt.Disconnected(effect, held);
         async Task<DeliveryReceipt?> RecoverAsync()
         {
-            // The original session owns the receipt even on a new relay.
+            // Whoever knows the id of a delivery can read its receipt, also on a new relay.
             try
             {
                 using var recovery = new PickerEngine(program, useDaemon, language);
@@ -778,7 +764,7 @@ internal sealed class PickerEngine : IDisposable
         return result;
     }
 
-    // Register the snapshot and pending library revision on the pipe reader.
+    // Register the pending library revision on the pipe reader.
     // An immediate event may already be buffered behind the reply.
     private void Receive(JsonElement frame)
     {
@@ -787,9 +773,9 @@ internal sealed class PickerEngine : IDisposable
         {
             if (frame.GetProperty("method").GetString() != "ibis/changed")
                 throw InvalidResponse("notification");
-            var change = Read(frame.GetProperty("params"), EngineContractJson.Default.Change)
+            var change = Read(frame.GetProperty("params"), EngineContractJson.Default.Event)
                 ?? throw InvalidResponse("change");
-            Apply(change, live: true);
+            Apply(change);
             return;
         }
         if (frame.TryGetProperty("method", out _) || !pending.TryGetValue(id.GetInt32(), out var turn)
@@ -797,19 +783,7 @@ internal sealed class PickerEngine : IDisposable
             throw InvalidResponse("reply-id");
         if (result.ValueKind != JsonValueKind.Undefined)
         {
-            if (turn.Method == EngineMethods.ChangesSubscribe.Name)
-            {
-                var snapshot = Read(result, EngineMethods.ChangesSubscribe.Reply)
-                    ?? throw InvalidResponse("snapshot");
-                session = snapshot.Session ?? throw InvalidResponse("session");
-                epoch = snapshot.Epoch;
-                lock (jobLock) changeFailure = null;
-                sequence = 0;
-                foreach (var change in snapshot.Changes)
-                    if (change.Sequence <= snapshot.Sequence) Apply(change);
-                sequence = snapshot.Sequence;
-            }
-            else if (turn.Method == EngineMethods.LibraryOpen.Name)
+            if (turn.Method == EngineMethods.LibraryOpen.Name)
             {
                 loading?.TrySetCanceled();
                 opening = result.GetProperty("revision").GetUInt64();
@@ -822,56 +796,36 @@ internal sealed class PickerEngine : IDisposable
         turn.Reply.TrySetResult(frame.Clone());
     }
 
-    private void Apply(Change change, bool live = false)
+    private void Apply(Event change)
     {
-        if (session is null || (change.Session is not null && change.Session != session)) return;
-        if (change.Epoch != epoch)
+        if (desktopSubscribed)
         {
-            if (desktopSubscribed) throw InvalidResponse("change-epoch");
-            FailPreviews(InvalidResponse("change-epoch"));
-            home?.Writer.TryWrite(null);
-            Resync?.Invoke();
-            return;
+            // Keep offers out of the queued events, even while the UI awaits a tray refresh.
+            if (change is EventQuoteOffer quote)
+            {
+                Quotes.Update(quote);
+                return;
+            }
+            if (change is EventEditor editor)
+                EditorChanged?.Invoke(editor.Request);
+            if (!changes.Writer.TryWrite(change))
+                throw InvalidResponse("desktop-changes");
         }
-        if (change.Sequence <= sequence) return;
-        // Keep offers out of the queued events, even while the UI awaits a tray refresh.
-        if (change.Event is EventQuoteOffer quote)
+        switch (change)
         {
-            if (live && desktopSubscribed) Quotes.Update(quote);
-            sequence = change.Sequence;
-            return;
-        }
-        if (change.Event is EventResync) Quotes.Update(null);
-        if (live && desktopSubscribed && change.Event is EventEditor editor)
-            EditorChanged?.Invoke(editor.Request);
-        if (live && desktopSubscribed && !changes.Writer.TryWrite(change))
-            throw InvalidResponse("desktop-changes");
-        switch (change.Event)
-        {
-            case EventLibrary when change.Session is null:
-            case EventSettings when change.Session is null:
+            case EventSettings:
                 SettingsChanged?.Invoke();
                 break;
-            case EventOpened opened when change.Session == session && change.Revision == opening &&
-                opened.Opening.Revision == opening:
+            case EventOpened opened when opened.Opening.Revision == opening:
                 loading?.TrySetResult(opened.Opening);
                 break;
-            case EventJob update when change.Session == session && change.Revision == update.Job.Id:
+            case EventJob update:
                 home?.Writer.TryWrite(update.Job);
                 break;
-            case EventDelivery delivery when change.Session == session:
-                DeliveryChanged?.Invoke(delivery);
-                break;
-            case EventResync:
-                FailPreviews(InvalidResponse("change-resync"));
-                home?.Writer.TryWrite(null);
-                Resync?.Invoke();
-                break;
-            case EventPeek or EventSuggestion or EventPreview or EventPicker when change.Session == session:
+            case EventPeek or EventSuggestion or EventPreview or EventPicker:
                 PublishChange(change);
                 break;
         }
-        sequence = change.Sequence;
     }
 
     internal static async Task<byte[]> ReadFrameAsync(Stream output)

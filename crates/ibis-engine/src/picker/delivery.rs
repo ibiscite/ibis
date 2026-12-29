@@ -6,20 +6,20 @@ use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
     PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
-    PickerFix, PickerWordReference, WordInsertion, WordRefusal,
+    PickerFix, PickerOver, PickerWordReference, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
-    citation_host, decide, finds_in_app, lookup, paste_hazard,
+    citation_host, decide, finds_in_app, lookup, paste_hazard, takes_word_fields,
 };
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Makes the document's citation of the references as a new one would hold them.
-type Corrects<'a> = &'a dyn Fn(Vec<PickerWordReference>) -> Option<crate::libreoffice::Corrected>;
+type Corrects<'a> = &'a dyn Fn(Vec<PickerWordReference>) -> Option<crate::Corrected>;
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
 /// The target and native proofs for this opening. Policy is checked again
@@ -28,7 +28,6 @@ pub(super) struct Context<'a> {
     /// Plain text approved on the matching picker screen. Never a field or a project entry.
     pub placeholder: Option<&'a str>,
     pub additions: &'a crate::additions::Additions,
-    pub session: Option<&'a str>,
     /// The collected citation, if this delivers one that is kept for a restart.
     pub draft: Option<Fingerprint>,
     pub until: Instant,
@@ -43,6 +42,8 @@ pub(super) struct Context<'a> {
     pub writer_binding: &'a WriterBinding,
     /// The document's own citation this changes. It goes there and nowhere else.
     pub corrected: Option<Corrects<'a>>,
+    /// The text of the app in front that a paste replaces.
+    pub over: Option<&'a PickerOver>,
     /// When Return was pressed, if the engine saw it.
     pub entered: Option<Instant>,
     pub shares_references: bool,
@@ -66,7 +67,6 @@ impl Default for Context<'_> {
         Self {
             placeholder: None,
             additions: &NO_ADDITIONS,
-            session: None,
             draft: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
             now: &Instant::now,
@@ -77,6 +77,7 @@ impl Default for Context<'_> {
             promised_editable: false,
             writer_binding: &WriterBinding::Ordinary,
             corrected: None,
+            over: None,
             entered: None,
             shares_references: false,
             language: Language::English,
@@ -277,7 +278,7 @@ fn citation_keys(engine: &Engine, items: &[ItemRef]) -> Option<Vec<String>> {
 
 /// The footer and the held grant offer the same field on every desktop.
 pub(super) fn word_paste(plan: &DeliveryPlan, app: Option<&AppId>, enabled: bool) -> bool {
-    enabled && plan.action == DeliveryAction::Paste && app.is_some_and(ibis_core::destination::takes_word_fields)
+    enabled && plan.action == DeliveryAction::Paste && app.is_some_and(takes_word_fields)
 }
 
 pub(super) fn editor_plan(language: Language, docs: bool) -> DeliveryPlan {
@@ -612,6 +613,12 @@ pub(super) fn receipt(
         DeliveryEffect::Stopped {} => crate::catalogue::say(language, "picker-delivery-stopped", &[]),
         DeliveryEffect::WriteFailed {} => match &word {
             Some(WordInsertion::Damaged { message }) => message.clone(),
+            Some(WordInsertion::Refused {
+                reason: WordRefusal::Edited,
+            }) => crate::catalogue::say(language, "word-pane-refusal-kept-edited", &[]),
+            Some(WordInsertion::Refused {
+                reason: WordRefusal::Held,
+            }) => crate::catalogue::say(language, "word-pane-refusal-kept-held", &[]),
             Some(WordInsertion::Refused { reason }) => {
                 fix = (*reason == WordRefusal::Automation && system == System::Macos)
                     .then_some(PickerFix::AllowAutomation);
@@ -728,7 +735,8 @@ impl<'a> Context<'a> {
             return Write::Clipboard;
         }
         if self.corrected.is_some() {
-            return Write::Writer;
+            let word = self.destination.is_some_and(|(app, _)| takes_word_fields(app));
+            return if word { Write::Word } else { Write::Writer };
         }
         if self.editor.is_some() {
             return Write::Editor;
@@ -950,7 +958,13 @@ pub(super) fn deliver(
             Write::Clipboard
         };
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
-            .then(|| citation?.word_citation())
+            .then(|| {
+                let mut word = citation?.word_citation()?;
+                if let Some(corrected) = context.corrected {
+                    word.change = Some(serde_json::to_string(&corrected(word.references.clone())?).ok()?);
+                }
+                Some(word)
+            })
             .flatten();
         // The button promised an editable citation. If a setting changed since, draw it again first.
         // A corrected one goes into its document or nowhere.
@@ -983,7 +997,7 @@ pub(super) fn deliver(
             .map(|(writing, citation)| context.additions.owe(&request.delivery, writing, citation))
             .transpose()?;
         if !claims
-            .claim(&request.delivery, target, context.session)
+            .claim(&request.delivery, target)
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
@@ -1016,6 +1030,7 @@ pub(super) fn deliver(
                     destination_send: None,
                     editor: None,
                     word: None,
+                    over: None,
                 })
             });
             matches!(answer, Ok(DeliveryAck::Held))
@@ -1083,6 +1098,8 @@ pub(super) fn deliver(
         if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, now()).is_zero() {
             plan = make_plan(Some(CopyReason::PasteExpired), false, false);
         }
+        // Without the paste it is a copy like any other.
+        let over = context.over.filter(|_| plan.action == DeliveryAction::Paste).cloned();
         let give_back = plan.action == DeliveryAction::Paste
             && matches!(context.system, System::Macos | System::Windows | System::Linux)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
@@ -1109,6 +1126,7 @@ pub(super) fn deliver(
             editor: context.editor,
             destination_send,
             word,
+            over,
         };
         // The transport refuses a late answer itself. It must still learn that the citation was sent.
         let in_time = || now() < context.until || destination_send.is_some();
@@ -1580,14 +1598,13 @@ mod tests {
         let receipt = || {
             let request = WriteLookup {
                 operation: id.clone().into(),
-                session: None,
             };
             resolve_write(&settings, request, Language::English, &settings::Portable::default())
                 .map(|found| found.receipt)
         };
         // Never claimed: nothing can have happened.
         assert!(receipt().is_err());
-        assert!(claims.claim(&id, WriteTarget::Document, None).unwrap());
+        assert!(claims.claim(&id, WriteTarget::Document).unwrap());
         assert!(receipt().unwrap().is_none());
         claims.send(&id, None).unwrap();
         let said = receipt().unwrap().unwrap();
@@ -1735,7 +1752,6 @@ mod tests {
             assert!(drafts.unsent(None, &deliveries).is_some());
             let lookup = WriteLookup {
                 operation: id.clone().into(),
-                session: None,
             };
             let outcome = deliveries.lookup(&lookup).unwrap().unwrap();
             assert_eq!(outcome.status, ibis_core::contract::write::WriteStatus::Refused);

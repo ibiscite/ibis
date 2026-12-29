@@ -721,7 +721,6 @@ pub(super) fn run() -> io::Result<()> {
         }
     }
     clients.drain();
-    host.wake_picker_watches();
     drop(
         clients
             .closed

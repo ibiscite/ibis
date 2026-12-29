@@ -22,15 +22,15 @@ final class DiagnosticsTests: XCTestCase {
     func testTheDeliveryLogKeepsTheLatestDeliveriesNewestFirst() {
         var log = Diagnostics.DeliveryLog()
         for index in 0..<25 {
-            log.record(app: "com.example.app\(index % 3)", result: IbisPasted)
+            log.record(app: "com.example.app\(index % 3)", effect: .pasteSent)
         }
-        log.record(app: nil, result: nil)
+        log.record(app: nil, effect: .writeFailed)
         XCTAssertEqual(log.entries.count, Diagnostics.DeliveryLog.limit)
-        XCTAssertEqual(log.entries.first, DeliveryFact(app: "none", appVersion: nil, outcome: .failed))
+        XCTAssertEqual(log.entries.first, DeliveryFact(app: "none", appVersion: nil, effect: .writeFailed))
         XCTAssertEqual(log.entries[1].app, "com.example.app0")
         XCTAssertEqual(log.entries.last?.app, "com.example.app0")
         let versioned = log.withVersions { app in app == "com.example.app1" ? "14.2" : nil }
-        XCTAssertEqual(versioned[3], DeliveryFact(app: "com.example.app1", appVersion: "14.2", outcome: .pasted))
+        XCTAssertEqual(versioned[3], DeliveryFact(app: "com.example.app1", appVersion: "14.2", effect: .pasteSent))
     }
 
     func testAConnectionFailureIsACodeNotAMessage() {
@@ -42,7 +42,7 @@ final class DiagnosticsTests: XCTestCase {
 
     func testTheShellSendsOnlyItsFactsAndAReportWithoutAnEngineStillHasThem() throws {
         var log = Diagnostics.DeliveryLog()
-        log.record(app: "com.example.writer", result: IbisSecureInput)
+        log.record(app: "com.example.writer", effect: .copied(reason: .secureInput))
         let facts = ShellFacts(appBuild: "7", appVersion: "0.0.1", deliveries: nil, lastConnectionError: nil,
                                osVersion: "26.1", pastePermission: true, secureInput: false,
                                shortcutRegistered: true, system: .macos, updates: nil)
@@ -51,8 +51,10 @@ final class DiagnosticsTests: XCTestCase {
         let shell = try XCTUnwrap((request as? [String: Any])?["shell"] as? [String: Any])
         XCTAssertEqual(Set(shell.keys), ["system", "app_version", "app_build", "os_version", "last_connection_error",
                                          "paste_permission", "secure_input", "shortcut_registered", "deliveries"])
-        XCTAssertEqual(shell["deliveries"] as? [[String: String]],
-                       [["app": "com.example.writer", "app_version": "14.2", "outcome": "secure-input"]])
+        let delivery = try XCTUnwrap((shell["deliveries"] as? [[String: Any]])?.first)
+        XCTAssertEqual(delivery["app"] as? String, "com.example.writer")
+        XCTAssertEqual(delivery["app_version"] as? String, "14.2")
+        XCTAssertEqual(delivery["effect"] as? [String: String], ["outcome": "copied", "reason": "secure-input"])
         // The engine's own lines, linked into the app, with the updater facts
         // and every value that is not an identifier redacted.
         XCTAssertEqual(Diagnostics.unreachable(facts), """
@@ -65,7 +67,7 @@ final class DiagnosticsTests: XCTestCase {
         shortcut: registered
         updates: not available in this build
         deliveries (newest first):
-          com.example.writer 14.2: secure-input
+          com.example.writer 14.2: copied (secure-input)
 
         """)
         let hostile = ShellFacts(appBuild: "7", appVersion: "0.0.1", deliveries: nil,

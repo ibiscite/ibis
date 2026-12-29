@@ -25,8 +25,8 @@ enum Diagnostics {
         static let limit = 20
         private(set) var entries: [DeliveryFact] = []
 
-        mutating func record(app: String?, result: IbisDelivery?) {
-            entries.insert(DeliveryFact(app: app ?? "none", appVersion: nil, outcome: Diagnostics.outcome(result)), at: 0)
+        mutating func record(app: String?, effect: DeliveryEffect) {
+            entries.insert(DeliveryFact(app: app ?? "none", appVersion: nil, effect: effect), at: 0)
             entries = Array(entries.prefix(Self.limit))
         }
 
@@ -35,27 +35,8 @@ enum Diagnostics {
             return entries.map { entry in
                 let found = versions[entry.app] ?? version(entry.app)
                 versions[entry.app] = found
-                return DeliveryFact(app: entry.app, appVersion: found, outcome: entry.outcome)
+                return DeliveryFact(app: entry.app, appVersion: found, effect: entry.effect)
             }
-        }
-    }
-
-    static func outcome(_ result: IbisDelivery?) -> DeliveryOutcome {
-        switch result {
-        case IbisPasted: .pasted
-        case IbisCopied: .copied
-        case IbisPasteOff: .pasteOff
-        case IbisNoTarget: .noTarget
-        case IbisCopyOnly: .copyOnly
-        case IbisTargetChanged: .targetChanged
-        case IbisSecureField: .secureField
-        case IbisSecureInput: .secureInput
-        case IbisPasteUnavailable, IbisPasteExpired: .pasteUnavailable
-        case IbisNoPermission: .noPermission
-        case IbisAccessibilityRequired: .accessibilityRequired
-        case IbisSelectionNotShown, IbisCitationNotSelected: .selectionNotShown
-        case IbisClipboardChanged: .clipboardChanged
-        default: .failed
         }
     }
 

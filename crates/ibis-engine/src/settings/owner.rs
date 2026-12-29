@@ -42,7 +42,6 @@ struct WatchState {
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
     published: Option<Published>,
-    changes: Arc<crate::picker::watches::Changes>,
     events: crate::events::Feed,
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
@@ -57,14 +56,6 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
                 && old.problem.as_ref().map(ToString::to_string) == view.problem.as_ref().map(ToString::to_string)
         }) {
             return;
-        }
-        state.changes.settings.advance();
-        if state.view.as_ref().is_none_or(|old| {
-            old.settings.portable.library != view.settings.portable.library
-                || old.settings.device.zotero_profile != view.settings.device.zotero_profile
-                || old.problem.is_some() != view.problem.is_some()
-        }) {
-            state.changes.libraries.advance();
         }
         state.view = Some(Arc::clone(&view));
         state.events.publish(ibis_core::contract::events::Event::Settings {
@@ -674,19 +665,9 @@ impl Owner {
     }
     pub(crate) fn subscribe(
         &self,
-        resume: Option<String>,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<crate::events::Subscription, ibis_core::contract::EngineError> {
-        self.watch.recover_lock().events.subscribe(resume, move || wake())
-    }
-    pub(crate) fn changes(&self) -> Arc<crate::picker::watches::Changes> {
-        self.watch.recover_lock().changes.clone()
-    }
-    /// Wake long reads so a draining daemon can close their connections.
-    pub fn wake_picker_watches(&self) {
-        let changes = self.changes();
-        changes.settings.wake();
-        changes.libraries.wake();
+        self.watch.recover_lock().events.subscribe(move || wake())
     }
     /// Call `published` when a turn or an outside edit changes the loaded view.
     /// One listener; a later call replaces it, and closing drops it.
@@ -1349,15 +1330,21 @@ mod tests {
         assert_eq!(owner.read().settings.portable.density, Some(Density::Large));
     }
 
+    fn changes(owner: &Owner) -> mpsc::Receiver<()> {
+        let (send, receive) = mpsc::channel();
+        owner.on_publish(move |_| {
+            let _ = send.send(());
+        });
+        receive
+    }
+
     #[test]
     fn an_external_settings_edit_advances_the_published_watch() {
         let (_directory, owner) = owner();
         density(&owner, Density::Small).unwrap();
         let _watching = owner.watch(|_, _| {}).unwrap();
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
-        let changes = owner.changes();
-        let initial = changes.settings.wait(0, Duration::ZERO, None);
-        let library = changes.libraries.wait(0, Duration::ZERO, None);
+        let changed = changes(&owner);
         let saved = Settings {
             portable: crate::settings::Portable {
                 density: Some(Density::Large),
@@ -1366,9 +1353,8 @@ mod tests {
             ..Default::default()
         };
         replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
-        assert_ne!(changes.settings.wait(initial, CHANNEL_LIMIT, None), initial);
+        changed.recv_timeout(CHANNEL_LIMIT).unwrap();
         assert_eq!(owner.view().settings.portable.density, Some(Density::Large));
-        assert_eq!(changes.libraries.wait(0, Duration::ZERO, None), library);
     }
 
     #[test]
@@ -1378,12 +1364,11 @@ mod tests {
         let none_left = |_: &Path, _, _| Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch));
         let _watching = owner.watch_with(|_, _| {}, none_left).unwrap();
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
-        let changes = owner.changes();
-        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        let changed = changes(&owner);
         let mut saved = owner.read().settings;
         saved.portable.density = Some(Density::Large);
         replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
-        assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
+        changed.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(owner.view().settings.portable.density, Some(Density::Large));
     }
 
@@ -1399,13 +1384,12 @@ mod tests {
         let owner = Owner::open(path);
         let _watching = owner.watch(|_, _| {}).unwrap();
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
-        let changes = owner.changes();
-        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        let changed = changes(&owner);
         std::fs::create_dir(&away).unwrap();
         let mut saved = owner.read().settings;
         saved.portable.density = Some(Density::Large);
         std::fs::write(away.join("settings.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
-        assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
+        changed.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(owner.view().settings.portable.density, Some(Density::Large));
     }
 
