@@ -123,13 +123,13 @@ public sealed partial class IbisWindow
             _ = ReadLibraryAgainAsync(client, wait);
     }
 
-    private async Task CheckLibraryAsync(PickerEngine client, string title)
+    private async Task CheckLibraryAsync(PickerEngine client, string title, HomeOffer offer)
     {
         if (overview is not { } source)
             return;
         ClearLibraryReport();
         var generation = libraryGeneration;
-        var result = await JobAsync(client, new HomeWorkCheckLibrary(), source.Path);
+        var result = await JobAsync(client, new HomeWorkOffered(offer), source.Path, fromLibrary: true);
         if (generation != libraryGeneration) return;
         await ReadOverviewAsync(client);
         if (generation != libraryGeneration) return;

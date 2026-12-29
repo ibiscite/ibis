@@ -1,5 +1,5 @@
 use super::references::record_title;
-use super::{Rename, Target, Words, Work, card, offers};
+use super::{Rename, Target, Words, Work};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
 use crate::service::verification::ConfirmedWork;
@@ -15,7 +15,6 @@ use ibis_core::contract::{
 };
 use ibis_core::identifier::{public_doi, record_doi};
 use ibis_core::syntax::manuscript::comments::Source;
-use ibis_os::sync::MutexExt;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
 
@@ -31,12 +30,23 @@ pub(crate) const EXTENSIONS: &[&str] = &[
     Source::Rust.extension(),
 ];
 
-// Extra formats for the document window only. The citation picker keeps its existing file types.
-pub(crate) const REPLY_ONLY: &[&str] = &["txt", "markdown"];
-
-pub(super) fn reply_only(path: &Path) -> bool {
+pub(super) fn checks_citations(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|ext| REPLY_ONLY.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+        .is_some_and(|ext| EXTENSIONS.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+}
+
+/// An extra file type offered in the document window never becomes a picker input.
+pub(super) fn window_extensions() -> Vec<String> {
+    let mut names: Vec<_> = EXTENSIONS.iter().map(|ext| (*ext).to_owned()).collect();
+    for ext in crate::abilities::file_checks()
+        .filter_map(|ability| ability.file_types())
+        .flatten()
+    {
+        if !names.iter().any(|name| name == *ext) {
+            names.push((*ext).to_owned());
+        }
+    }
+    names
 }
 
 use HomeExportFormat::*;
@@ -175,7 +185,7 @@ impl Work {
             .map_err(|_| self.words.get("home-unsupported-document"))?;
         let document = Path::new(&path);
         let mut actions = Vec::new();
-        if !reply_only(document) {
+        if checks_citations(document) {
             actions.push(self.action(Target::CheckDocument { path: path.clone() }));
         }
         // Opening a script with the system's default app can run it.
@@ -183,8 +193,14 @@ impl Work {
             actions.push(self.action(Target::OpenDocument { path: path.clone() }));
         }
         actions.push(self.action(Target::Reveal { path: path.clone() }));
-        if crate::reviewer_reply::supported(document) {
-            actions.push(self.action(Target::CompareReply { path: path.clone() }));
+        for ability in crate::abilities::file_checks().filter(|ability| ability.accepts_file(document)) {
+            if let Some(extensions) = ability.file_types() {
+                actions.push(self.action(Target::WithFile {
+                    id: ability.id,
+                    path: path.clone(),
+                    extensions,
+                }));
+            }
         }
         Ok(HomeDocument {
             actions,
@@ -200,14 +216,9 @@ impl Work {
     }
 
     fn supported(&self, document: &Path) -> Result<(), String> {
-        let extension = document
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase);
         if !document.is_absolute()
-            || extension
-                .as_deref()
-                .is_none_or(|ext| !EXTENSIONS.contains(&ext) && !REPLY_ONLY.contains(&ext))
+            || (!checks_citations(document)
+                && !crate::abilities::file_checks().any(|ability| ability.accepts_file(document)))
         {
             return Err(self.words.get("home-unsupported-document"));
         }
@@ -219,35 +230,41 @@ impl Work {
     }
 
     /// The same check, also against the reference set saved at `set`.
-    pub(super) fn check_against(
+    pub(crate) fn check_against(
         &self,
         document: HomeDocument,
         allow_online: bool,
-        set: Option<&Path>,
+        comparison: Option<(&Path, &str)>,
     ) -> Result<HomeResult, String> {
+        let set = comparison.map(|(path, _)| path);
         self.phase("home-checking")?;
         // Before anything is read, so no save in between is missed. A
         // comparison with a saved set stays as it was asked for.
         if set.is_none() {
             self.sources.set(Some(self.sources(&document)));
         }
+        let path = Path::new(&document.path);
+        let (check, reviews) = self
+            .engine
+            .check_with_links_against(path, set, &self.cancel, |engine, check| {
+                crate::abilities::reviews(engine, path, set, check, &self.cancel)
+            })
+            .map_err(|error| self.words.error(error))?;
         let crate::service::DocumentCheck {
             result,
             online: links,
             citations: cited,
             additions_file,
-            saved_sets,
             marks,
-        } = self
-            .engine
-            .check_with_links_against(Path::new(&document.path), set, &self.cancel)
-            .map_err(|error| self.words.error(error))?;
+        } = check;
         let CheckResult::Checked(checked) = result else {
             let CheckResult::Refused { reason, file } = result else {
                 unreachable!()
             };
-            if file == crate::Which::Set {
-                return Err(self.words.get("home-set-unreadable"));
+            if file == crate::Which::Set
+                && let Some((_, unreadable)) = comparison
+            {
+                return Err(self.words.get(unreadable));
             }
             return Err(self.words.document_refusal(reason));
         };
@@ -261,7 +278,6 @@ impl Work {
         // Only a complete Office scan whose markers resolve can be formatted.
         // Notes are left as they are, so nothing in them stands in the way.
         // Checking the source text, DOIs or links does not change whether the markers resolve.
-        let path = Path::new(&document.path);
         let finish = match read.kind {
             crate::service::ManuscriptKind::Docx => Some("docx"),
             crate::service::ManuscriptKind::Odt => Some("odt"),
@@ -300,10 +316,6 @@ impl Work {
         } else {
             self.words.counted("home-library-references", &[("count", references)])
         };
-        // An older Zotero index can still put the words on their old page.
-        // Offer a fresh PDF comparison even when the first check passed.
-        let review_pages =
-            !comments && read.complete && set.is_none() && cited.iter().any(|citation| citation.quoted_page);
         let additions = additions(additions_file.as_deref(), &read.findings);
         let snapshot = links
             .as_ref()
@@ -623,19 +635,11 @@ impl Work {
                 }
             }
         }
-        if read.citations > 0 {
-            report.actions.extend(saved_sets.into_iter().map(|set| {
-                self.action(Target::CompareSet {
-                    path: document.path.clone(),
-                    set,
-                })
-            }));
-        }
-        if review_pages {
-            report.actions.push(self.action(Target::PageReview {
-                path: document.path.clone(),
-            }));
-        }
+        report.actions.extend(
+            reviews
+                .into_iter()
+                .map(|request| self.action(Target::Ability { request, shown: None })),
+        );
         report
             .actions
             .extend(self.offers_carry(&document.path).map(|target| self.action(target)));
@@ -970,7 +974,7 @@ impl Work {
         }
     }
 
-    fn pages(
+    pub(crate) fn pages(
         &self,
         document: &HomeDocument,
         apply: Vec<String>,
@@ -991,7 +995,7 @@ impl Work {
             .map_err(|error| self.words.error(error))
     }
 
-    fn unresolved_pages(&self, document: &HomeDocument, pages: &[UnresolvedPage]) -> Vec<HomeFinding> {
+    pub(crate) fn unresolved_pages(&self, document: &HomeDocument, pages: &[UnresolvedPage]) -> Vec<HomeFinding> {
         pages
             .iter()
             .map(|page| {
@@ -999,67 +1003,6 @@ impl Work {
                 self.finding(document, text, Some(page.place), HomeFindingKind::Quote)
             })
             .collect()
-    }
-
-    /// The document's moved quotations, each with a page to tick, and the cited
-    /// pages that could not be confirmed.
-    pub(super) fn review_pages(&self, path: String) -> Result<HomeResult, String> {
-        let document = self.standing(&path)?;
-        let review = match self.pages(&document, Vec::new(), None)? {
-            PagesResult::Review(review) => review,
-            PagesResult::Refused(refusal) => return Err(refusal.message(self.words)),
-            PagesResult::Written(_) => return Err(self.words.error(ErrorCode::Internal.into())),
-        };
-        let findings = self.unresolved_pages(&document, &review.unresolved);
-        let HomeResult::Report { mut report } = report(review.count(self.words.0), findings, None) else {
-            unreachable!()
-        };
-        let paragraphs = matches!(review.kind, crate::ManuscriptKind::Docx | crate::ManuscriptKind::Odt);
-        report.note = Some(self.words.get("home-pages-limits"));
-        if !review.corrections.is_empty() {
-            let name = Path::new(&document.path);
-            let part = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
-            let rows: Vec<_> = review
-                .corrections
-                .into_iter()
-                .map(|found| CardRow {
-                    id: found.id,
-                    title: Some(found.quote),
-                    tick: Some(CardTick {
-                        on: false,
-                        enabled: true,
-                    }),
-                    details: vec![self.place(paragraphs, &found.place)],
-                    line: Some(HomeLineChange {
-                        before: found.before,
-                        after: found.after,
-                    }),
-                    ..Default::default()
-                })
-                .collect();
-            let file = HomeSave {
-                basename: format!("{}-{}", part(name.file_stem()), self.words.get("home-pages-suffix")),
-                extension: part(name.extension()),
-            };
-            let mut save = card::button(CardRole::Main, self.words.get("home-pages-save"), false);
-            save.ask = Some(CardAsk::Save {
-                file,
-                help: self.words.get("home-pages-save-help"),
-            });
-            report.card = Some(Box::new(HomeCard {
-                revision: offers::revision().map_err(|error| self.words.error(error))?,
-                heading: self.words.get("home-pages-title"),
-                message: None,
-                focus: card::first_tick(&rows),
-                rows,
-                buttons: vec![save],
-            }));
-        }
-        *self.pages_card.recover_lock() = report.card.as_deref().map(|card| (document.path.clone(), card.clone()));
-        report
-            .actions
-            .push(self.action(Target::CheckDocument { path: document.path }));
-        Ok(HomeResult::Report { report })
     }
 
     /// A copy of the document with the ticked corrections, if each still holds.
@@ -1165,7 +1108,7 @@ impl Work {
     }
 
     /// “Paragraph 5” in Word and OpenDocument, “Line 5” in text files.
-    fn place(&self, paragraphs: bool, place: &Place) -> String {
+    pub(crate) fn place(&self, paragraphs: bool, place: &Place) -> String {
         let id = if place.aside {
             "home-place-aside"
         } else if paragraphs {
@@ -1395,7 +1338,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
     HomeResult::Report { report }
 }
 
-pub(super) fn plain_report(message: String, findings: Vec<HomeFinding>) -> HomeReport {
+pub(crate) fn plain_report(message: String, findings: Vec<HomeFinding>) -> HomeReport {
     HomeReport {
         actions: Vec::new(),
         tools: None,

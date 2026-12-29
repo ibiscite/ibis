@@ -1209,24 +1209,26 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         }
         _ => (name, args),
     };
-    // A reply comparison reads only the two selected files, even if the manuscript names a library.
-    if name == Method::Check.as_str()
-        && let Some(reply) = args.get_one::<PathBuf>("reply")
-    {
-        let manuscript = args
-            .get_one::<PathBuf>("document")
-            .ok_or(EngineError::new(ErrorCode::Usage))?;
-        let absolute = |path: &Path| std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput));
-        let language = ibis_engine::catalogue::language();
-        let report = ibis_engine::reviewer_reply::compare(
-            &absolute(manuscript)?,
-            &absolute(reply)?,
-            language,
-            &Cancellation::default(),
-        )?;
-        let mut result = success(json!(report), Some(report.display(language)));
-        result.exit_code = ExitCode::from_check(report.settled());
-        return Ok(Execution::Result(local(result), None));
+    // Read only the two chosen files, even if the first one names a library.
+    if name == Method::Check.as_str() {
+        for ability in ibis_engine::abilities::file_checks() {
+            let Some(file) = args.get_one::<PathBuf>(ability.id) else {
+                continue;
+            };
+            let manuscript = args
+                .get_one::<PathBuf>("document")
+                .ok_or(EngineError::new(ErrorCode::Usage))?;
+            let absolute = |path: &Path| std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput));
+            let (data, text, settled) = ability.check_files(
+                &absolute(manuscript)?,
+                &absolute(file)?,
+                ibis_engine::catalogue::language(),
+                &Cancellation::default(),
+            )?;
+            let mut result = success(data, Some(text));
+            result.exit_code = ExitCode::from_check(settled);
+            return Ok(Execution::Result(local(result), None));
+        }
     }
     if name == Method::Check.as_str()
         && let Some(ability) = ibis_engine::abilities::for_quotation()

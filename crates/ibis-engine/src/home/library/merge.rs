@@ -38,6 +38,10 @@ impl Selection {
         self.revision
     }
 
+    pub(in crate::home) fn base(&self) -> u64 {
+        self.card.as_ref().map_or(self.revision, |card| card.base)
+    }
+
     /// Tick a row without planning again. None when the tick changes others too
     /// or a file is no longer as it was shown.
     pub(in crate::home) fn tick(&mut self, words: Words, path: &Path, id: usize, on: bool) -> Option<HomeCard> {
@@ -151,7 +155,8 @@ impl Work {
         let place = |row: String| row.parse().map_err(|_| self.card_ended());
         match act {
             CardAct::Set { row, on } => self.set_merge(held, place(row)?, on),
-            CardAct::Open { row } => self.merge_details(held, place(row)?),
+            CardAct::Choose { .. } | CardAct::Refresh {} => Err(self.card_ended()),
+            CardAct::Open { row, open } => self.merge_details(held, place(row)?, open),
             CardAct::Press { button, file } => match (button, file) {
                 (CardRole::Main, None) => self.apply_merge(held),
                 (CardRole::Back, None) => self.merge_text(held, None),
@@ -191,13 +196,14 @@ impl Work {
         self.run_merge(selection, false, false)
     }
 
-    fn merge_details(&self, mut selection: Selection, id: usize) -> Result<HomeResult, String> {
+    fn merge_details(&self, mut selection: Selection, id: usize, expand: bool) -> Result<HomeResult, String> {
         let ended = || self.card_ended();
         let (row, card) = (id.to_string(), selection.card.as_mut().ok_or_else(ended)?);
         let shown = |row: &CardRow| row.more.as_ref().map(|more| more.lines.is_some());
         let open = card.rows.iter().find(|line| line.id == row).and_then(shown);
         let _speaking = crate::catalogue::speak(self.words.0);
-        let lines = if open.ok_or_else(ended)? {
+        open.ok_or_else(ended)?;
+        let lines = if !expand {
             None
         } else {
             let lists = selection.lists.as_ref().ok_or_else(ended)?;
@@ -487,6 +493,7 @@ impl Work {
         buttons.push(card::button(CardRole::Main, apply, can_apply));
         let ticked = selection.ticked.take().filter(|_| message.is_none());
         let card = HomeCard {
+            base: if changed { selection.revision } else { selection.base() },
             revision: selection.revision,
             heading: words.with(
                 "home-merge-heading",

@@ -25,6 +25,8 @@ WHOLE = {"E2"}
 
 # The words every app reads, so wording changes cannot strand a check.
 _FTL = (ROOT / "locales/en-US.ftl").read_text(encoding="utf-8")
+for _words in (ROOT / "crates/ibis-engine/src/abilities").glob("*/words/en-US.ftl"):
+    _FTL += "\n" + _words.read_text(encoding="utf-8")
 # Terms such as `-commands-name` are spelled out where messages use them.
 _TERMS = dict(re.findall(r"^(-[a-z][a-z0-9-]*) = (.+)$", _FTL, re.M))
 _CATALOGUE = {

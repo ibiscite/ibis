@@ -10,16 +10,17 @@ pub(crate) const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={
 
 pub(crate) struct Fixture {
     http: Option<Arc<crate::online::http::Http>>,
+    pub(crate) reader: Option<PathBuf>,
     _folder: tempfile::TempDir,
     pub(crate) settings: PathBuf,
     pub(crate) library: PathBuf,
-    jobs: Session,
+    pub(crate) jobs: Session,
     changes: Arc<Subscription>,
     ready: mpsc::Receiver<()>,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = ibis_sources::plain_disk(&folder.path().canonicalize().unwrap());
         let settings = path.join("settings.json");
@@ -36,6 +37,7 @@ impl Fixture {
             changes: Arc::new(changes),
             ready,
             http: None,
+            reader: None,
             _folder: folder,
             settings,
             library,
@@ -50,7 +52,7 @@ impl Fixture {
         }
     }
 
-    fn engine() -> Result<Engine, EngineError> {
+    pub(crate) fn engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
     }
 
@@ -59,7 +61,7 @@ impl Fixture {
     }
 
     /// Without a file named, the window reads the saved library.
-    fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
+    pub(crate) fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
         let job = self
             .jobs
             .start(
@@ -71,6 +73,9 @@ impl Fixture {
                 || {
                     let mut engine = Self::engine()?;
                     engine.online_test_http = self.http.clone();
+                    if let Some(path) = &self.reader {
+                        engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(path.clone()));
+                    }
                     Ok(engine)
                 },
                 self.settings.clone(),
@@ -117,7 +122,7 @@ impl Fixture {
             )
             .unwrap()
     }
-    fn overview(&mut self) -> HomeLibraryOverview {
+    pub(crate) fn overview(&mut self) -> HomeLibraryOverview {
         let request = HomeOverviewRequest {
             language: Language::default(),
             library_file: Some(self.library.to_str().unwrap().into()),
@@ -137,7 +142,7 @@ impl Fixture {
     }
 
     /// What the engine remembers under the action an app would send back.
-    fn target(&self, action: &HomeAction) -> Target {
+    pub(crate) fn target(&self, action: &HomeAction) -> Target {
         self.jobs
             .state
             .recover_lock()
@@ -195,10 +200,10 @@ fn the_window_runs_every_ability_and_never_on_another_library() {
             .start(request, engine, settings, fixture.changes.clone())
             .unwrap();
         let done = fixture.wait_for(job.id, |state| !state.running);
-        let Some(HomeResult::Rows { rows }) = done.result else {
+        let Some(HomeResult::Page { card }) = done.result else {
             panic!("{}: {}", ability.id, done.status);
         };
-        assert_eq!(rows.title, ability.offer(Words(Language::English)).title);
+        assert_eq!(card.heading, ability.offer(Words(Language::English)).title);
     }
     let unknown = HomeWork::Ability {
         id: "gone".into(),
@@ -275,8 +280,16 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
         act,
         typed: vec![],
     };
-    let second = card(run(answer(
+    let same = card(run(answer(
         &first,
+        CardAct::Set {
+            row: "0".into(),
+            on: false,
+        },
+    )));
+    assert_eq!(ticked(&same), ticked(&first));
+    let second = card(run(answer(
+        &same,
         CardAct::Set {
             row: "1".into(),
             on: true,
@@ -376,6 +389,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
             Ok(HomeResult::Document {
                 document: document("stale.md"),
             }),
+            None,
             |_, _| {},
         );
     };
@@ -492,7 +506,7 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
             !report
                 .actions
                 .iter()
-                .any(|action| action.label_id == "home-compare-set")
+                .any(|action| action.label_id == "compare-set-title")
         );
         assert_eq!(report.citations.len(), 2);
         assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
@@ -510,36 +524,6 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
         assert_eq!(checked.findings.len(), 1);
         assert_eq!(fs::read_to_string(path).unwrap(), text);
     }
-}
-
-#[test]
-fn reviewer_reply_offers_only_a_local_copy_of_a_unique_revision() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("draft.txt");
-    let reply = fixture.path("response.md");
-    let draft = "We found six lanterns by the river.\n";
-    let response = "Line 1: “We found four lanterns by the river.”\n“Unrelated words.”";
-    fs::write(&path, draft).unwrap();
-    fs::write(&reply, response).unwrap();
-    fs::remove_file(&fixture.library).unwrap();
-    let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
-    let document = opened.opened_document.unwrap();
-    assert!(document.actions.iter().any(|action| matches!(
-        &action.target, HomeTarget::CompareReply { path: selected, extensions }
-            if selected == &path && extensions.iter().any(|ext| ext == "md")
-    )));
-    let report = fixture.report(HomeWork::CompareReply {
-        path: path.clone(),
-        reply: reply.clone(),
-    });
-    assert!(report.tools.is_none() && report.saved.is_none());
-    assert!(matches!(
-        &report.findings[0].action.as_ref().unwrap().target,
-        HomeTarget::CopyReply { text, .. } if text == "“We found six lanterns by the river.” (Line 1)"
-    ));
-    assert!(report.findings[1].action.is_none());
-    assert_eq!(fs::read_to_string(path).unwrap(), draft);
-    assert_eq!(fs::read_to_string(reply).unwrap(), response);
 }
 
 /// Adding a reference and undoing that check the document again, and must not
@@ -577,19 +561,17 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
     let document = opened.opened_document.unwrap();
     assert_eq!(document.path, path);
-    assert_eq!(
-        document
-            .actions
-            .iter()
-            .map(|action| action.label_id.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "home-check-document",
-            "home-open-document",
-            "home-reveal-file",
-            "reply-compare"
-        ]
+    let mut labels = vec![
+        "home-check-document".to_owned(),
+        "home-open-document".to_owned(),
+        "home-reveal-file".to_owned(),
+    ];
+    labels.extend(
+        crate::abilities::file_checks()
+            .filter(|ability| ability.accepts_file(Path::new(&path)))
+            .map(|ability| format!("{}-title", ability.id)),
     );
+    assert!(document.actions.iter().map(|action| &action.label_id).eq(&labels));
     assert!(matches!(&document.actions[1].target, HomeTarget::OpenDocument {path:p} if p == &path));
     assert!(matches!(&document.actions[2].target, HomeTarget::Reveal {path:p} if p == &path));
     let Some(HomeResult::Report { report }) = opened.result else {
@@ -1436,94 +1418,6 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
 }
 
 #[test]
-fn check_library_shows_the_broken_line_before_offering_changes() {
-    let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.library,
-        "@book{fen,title={Invented Rivers},doi={https://doi.org/10.5555/rivers}}\n@book{broken,title={Unclosed\n",
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert!(report.fixes.is_none(), "a damaged file can't preview fixes");
-    assert!(report.findings.iter().any(|f| crate::catalogue::unmarked(&f.text).contains("line 2")
-        && matches!(&f.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())));
-    assert_eq!(report.message, "No changes to suggest, 1 other finding.");
-    assert!(report.note.as_deref().unwrap().contains("One entry can’t be read"));
-}
-
-#[test]
-fn check_library_opens_duplicates_and_names_missing_pdfs() {
-    let mut fixture = Fixture::new();
-    fs::write(fixture.path("here.pdf"), b"%PDF-1.7\n").unwrap();
-    fs::write(&fixture.library, "@book{fen,title={Invented Rivers},author={Rook, Mo},year=1999,file={gone.pdf}}\n@book{reed,title={Invented Rivers},author={Rook, Mo},year=1999,file={here.pdf}}\n").unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    let duplicate = report
-        .findings
-        .iter()
-        .find(|f| matches!(f.kind, HomeFindingKind::Duplicate))
-        .unwrap();
-    assert!(
-        matches!(&duplicate.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())
-    );
-    let missing = report
-        .findings
-        .iter()
-        .filter(|f| f.text.contains("PDF"))
-        .collect::<Vec<_>>();
-    assert_eq!(missing.len(), 1);
-    assert!(missing[0].text.contains("fen"));
-}
-
-#[test]
-fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
-    let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.library,
-        format!("{LIBRARY}\n@article{{fen2025, author={{Fen, Rui}}, title={{Invented Bridges}}, year={{2025}}, doi={{https://doi.org/10.5555/Bridges}}}}\n"),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert_eq!(report.message, "1 change to review, 1 other finding.");
-    assert_eq!(report.findings.len(), 1);
-    assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
-    assert!(report.findings[0].action.is_none());
-    assert!(
-        report.findings[0].text.contains("not-a-doi"),
-        "{}",
-        report.findings[0].text
-    );
-    let offer = report.fixes.unwrap();
-    // Reading the overview again must not end the review the check opened.
-    assert_eq!(fixture.overview().checked, "Partly checked today");
-    let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
-    let BibRequest::Fix { path, set, .. } = change.request else {
-        panic!("expected corrections")
-    };
-    assert_eq!(path, fixture.library);
-    let [entry] = set.as_slice() else {
-        panic!("expected one correction")
-    };
-    assert_eq!(
-        (entry.key.as_str(), entry.doi.as_deref()),
-        ("fen2025", Some("10.5555/Bridges"))
-    );
-    let words = Words(Language::default());
-    assert_eq!(report.note.unwrap(), words.get("review-offline"));
-
-    fs::write(
-        &fixture.library,
-        "@article{fen, author={Fen, Rui}, title={Invented Bridges}, year={2025}, doi={10.5555/bridges}}\n",
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert_eq!(report.note.unwrap(), words.get("review-offline"));
-    assert_eq!(
-        report.message,
-        "No changes to suggest, nothing else found in what was checked."
-    );
-}
-
-#[test]
 fn library_copy_keeps_the_numbered_style() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"output":"nature"}"#).unwrap();
@@ -1602,86 +1496,6 @@ fn a_citation_copied_in_the_library_window_counts_as_cited() {
             ("ibis".into(), vec![item])
         ]
     );
-}
-
-/// Two keys for one paper print it twice, so the check names them. Another
-/// edition is a work of its own.
-#[test]
-fn check_library_names_a_paper_kept_under_two_keys() {
-    let mut fixture = Fixture::new();
-    let fen = "author={Fen, Rui}, title={Invented Bridges}, year={2025}";
-    fs::write(
-        &fixture.library,
-        format!(
-            "@article{{fen2025, {fen}, doi={{10.5555/bridges}}}}\n@article{{fenbridges, {fen}}}\n\
-             @book{{moss1, author={{Moss, Ivo}}, title={{Moss}}, year={{2020}}, edition={{1}}}}\n\
-             @book{{moss2, author={{Moss, Ivo}}, title={{Moss}}, year={{2020}}, edition={{2}}}}\n"
-        ),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    let named: Vec<_> = report.findings.iter().map(|finding| finding.text.as_str()).collect();
-    assert_eq!(
-        named,
-        ["“\u{2068}Invented Bridges\u{2069}” is in this library more than once: \u{2068}fen2025, fenbridges\u{2069}"]
-    );
-}
-
-/// The file gives the key to another paper after the check, before the change is
-/// shown or after.
-#[test]
-fn a_fix_from_a_check_is_never_written_to_another_paper() {
-    let lantern = "@book{k,title={Lantern},doi={https://doi.org/10.5555/lantern}}\n";
-    let other = "@book{k,title={Other Lamp},doi={10.5555/lamp}}\n";
-    let more = "@book{moss,title={Moss}}\n";
-    for named in [false, true] {
-        let mut fixture = Fixture::new();
-        let file = fixture.library.clone();
-        let source = crate::settings::LibrarySetting::Bibtex(file.clone());
-        let saved = serde_json::json!({"online_actions": false, "library": source});
-        fs::write(&fixture.settings, saved.to_string()).unwrap();
-        fs::write(&file, lantern).unwrap();
-        let job = fixture.run_from(named.then(|| file.to_str().unwrap().into()), HomeWork::CheckLibrary {});
-        let Some(HomeResult::Report { report }) = job.result else {
-            panic!("{}", job.status)
-        };
-        let offer = report.fixes.unwrap();
-        let engine = Fixture::engine()
-            .unwrap()
-            .with_online_settings(fixture.settings.clone());
-        let ask = |apply| {
-            let request = fixture
-                .jobs
-                .change(HomeChange::Offered { offer, apply })
-                .unwrap()
-                .request;
-            engine.bib(&request, &Cancellation::default()).unwrap()
-        };
-        let changed = |result| {
-            matches!(
-                result,
-                BibResult::Refused {
-                    refusal: WriteProblem::Changed,
-                    ..
-                }
-            )
-        };
-        // Another entry in the file is no reason to refuse.
-        fs::write(&file, format!("{lantern}{more}")).unwrap();
-        let BibResult::Preview(shown) = ask(None) else {
-            panic!("expected the change")
-        };
-        fs::write(&file, format!("{other}{more}")).unwrap();
-        assert!(changed(ask(None)));
-        assert!(changed(ask(Some(shown.changes.confirm.clone()))));
-        fs::write(&file, more).unwrap();
-        assert!(changed(ask(None)));
-        assert_eq!(fs::read_to_string(&file).unwrap(), more);
-        fs::write(&file, format!("{lantern}{more}")).unwrap();
-        let made = ask(Some(shown.changes.confirm));
-        assert!(matches!(made, BibResult::Applied(_)), "{made:?}");
-        assert!(fs::read_to_string(&file).unwrap().contains("doi={10.5555/lantern}"));
-    }
 }
 
 #[test]
@@ -2038,138 +1852,6 @@ fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
         crate::catalogue::unmarked(&finding.action.as_ref().unwrap().label),
         "Add to refs.bib"
     );
-}
-
-#[test]
-fn a_check_offers_to_compare_each_distinct_set_even_with_identical_bytes() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("draft.md");
-    let saved = r#"[{"citation-key":"lantern2026","type":"book","title":"An Invented Lantern"}]"#;
-    for name in ["draft.json", "References.json"] {
-        fs::write(fixture.path(name), saved).unwrap();
-    }
-    for text in ["No citations.", "See [@lantern2026]."] {
-        fs::write(&path, text).unwrap();
-        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-        let actions: Vec<_> = report
-            .actions
-            .iter()
-            .filter(|action| action.label_id == "home-compare-set")
-            .map(|action| crate::catalogue::unmarked(&action.label).to_string())
-            .collect();
-        if text.starts_with("No") {
-            assert!(actions.is_empty());
-        } else {
-            assert_eq!(actions, ["Compare with draft.json", "Compare with References.json"]);
-        }
-    }
-}
-
-#[test]
-fn lab_note_citations_show_only_the_chosen_sets_revision_at_every_mention() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("lab.md");
-    fs::write(&path, "[@lantern2026; @wash]. Again [@wash].").unwrap();
-    for (file, version) in [("lab.json", "1"), ("references.json", "3")] {
-        let saved = serde_json::json!([
-            {"id":"wash","citation-key":"wash","type":"report","title":"Invented rinse protocol",
-             "version":version, "DOI":format!("10.5555/rinse.v{version}")},
-            {"id":"lantern2026","citation-key":"lantern2026","type":"book",
-             "title":"An Invented Lantern","author":[{"family":"Vale","given":"Ada"}],
-             "version":"2","issued":{"date-parts":[[2025,3,4]]}}
-        ]);
-        fs::write(fixture.path(file), saved.to_string()).unwrap();
-    }
-    let mut report = fixture.report(HomeWork::CheckDocumentLocal { path });
-    assert!(report.citations.iter().all(|row| row.revisions.is_empty()));
-    for (file, version) in [("references.json", "3"), ("lab.json", "1")] {
-        let compare = report
-            .actions
-            .iter()
-            .find(|action| {
-                action.label_id == "home-compare-set" && crate::catalogue::unmarked(&action.label).ends_with(file)
-            })
-            .unwrap();
-        report = fixture.report(HomeWork::Offered { offer: offer(compare) });
-        let [first, second] = report.citations.as_slice() else {
-            panic!()
-        };
-        assert_eq!(first.revisions.len(), 2);
-        assert!(
-            crate::catalogue::unmarked(&first.revisions[0]).contains("In your library now: no version, dated 2026")
-        );
-        assert_eq!(second.revisions, first.revisions[1..]);
-        assert_eq!(
-            crate::catalogue::unmarked(&second.revisions[0]),
-            format!("wash · Saved: version {version}, DOI 10.5555/rinse.v{version}.")
-        );
-        assert!(second.items.is_empty());
-    }
-}
-
-#[test]
-fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("draft.md");
-    fs::write(&path, "See [@lantern2026].\n").unwrap();
-    let compares = |report: &HomeReport| -> Vec<HomeAction> {
-        report
-            .actions
-            .iter()
-            .filter(|action| action.label_id == "home-compare-set")
-            .cloned()
-            .collect()
-    };
-    // Another JSON file of that name is not a set, and offers nothing.
-    let set = fixture.path("references.json");
-    fs::write(&set, r#"{"name": "invented"}"#).unwrap();
-    fs::write(fixture.path("draft.json"), "[]").unwrap();
-    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    assert!(compares(&report).is_empty());
-
-    let saved = r#"[{"id": "lantern2026", "citation-key": "lantern2026", "type": "book",
-        "title": "An Invented Lantern", "author":[{"family":"Vale","given":"Ada"}], "version": "1", "issued": {"date-parts": [[2025, 3, 4]]}}]"#;
-    fs::write(&set, saved).unwrap();
-    let library = fs::read_to_string(&fixture.library).unwrap();
-    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    // Until asked, the check says nothing about the set.
-    assert!(report.findings.iter().all(|finding| !finding.text.contains("saved")));
-    let offers = compares(&report);
-    let [compare] = offers.as_slice() else {
-        panic!("{offers:?}")
-    };
-    assert_eq!(
-        crate::catalogue::unmarked(&compare.label),
-        "Compare with references.json"
-    );
-
-    let compared = fixture.report(HomeWork::Offered { offer: offer(compare) });
-    let texts: Vec<_> = compared
-        .findings
-        .iter()
-        .map(|finding| crate::catalogue::unmarked(&finding.text).to_string())
-        .collect();
-    assert!(
-        texts.iter().any(|text| {
-            text.starts_with("lantern2026 changed since the references were saved. Saved: version 1, dated 2025-03-04")
-                && text.contains("In your library now: no version, dated 2026")
-        }),
-        "{texts:?}"
-    );
-    let note = compared.note.as_deref().map(crate::catalogue::unmarked).unwrap();
-    assert!(note.contains("Compared with references.json."), "{note}");
-    assert_eq!(fs::read_to_string(&set).unwrap(), saved);
-    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), library);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "See [@lantern2026].\n");
-
-    // The set was damaged after it was offered.
-    let again = compares(&compared);
-    fs::write(&set, "{").unwrap();
-    let job = fixture.run(HomeWork::Offered {
-        offer: offer(&again[0]),
-    });
-    assert!(job.result.is_none());
-    assert_eq!(job.status, Words(Language::default()).get("home-set-unreadable"));
 }
 
 #[test]
@@ -2638,24 +2320,6 @@ fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
 }
 
 #[test]
-fn an_entry_without_a_key_is_named_and_offered_one() {
-    let mut fixture = Fixture::new();
-    let kept = fs::read_to_string(&fixture.library).unwrap();
-    fs::write(
-        &fixture.library,
-        format!("{kept}\n@book{{, title={{Tide songs}}, author={{Moss, Lee}}, year={{2020}}}}\n"),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    let finding = (report.findings.iter())
-        .find(|finding| finding.text.contains("has no citation key"))
-        .unwrap();
-    let action = finding.action.as_ref().unwrap();
-    assert_eq!(action.label_id, "home-give-keys");
-    assert!(matches!(fixture.target(action), Target::GiveKeys { .. }));
-}
-
-#[test]
 fn a_copied_paragraph_brings_its_paper_along_from_a_text_checked_before() {
     let mut fixture = Fixture::new();
     let line = "Lanterns stood along the invented harbour [@vale2024].\n";
@@ -3018,10 +2682,13 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let changes = fixture.changes.clone();
     let session = &mut fixture.jobs;
     let mut finish = |id, saved: Result<HomeResult, String>| {
-        let work = HomeWork::LibraryChange {
-            change: HomeLibraryChange::Undo {
-                change: Fingerprint::of_bytes(b"invented"),
+        let work = HomeWork::Card {
+            revision: 7,
+            act: CardAct::Press {
+                button: CardRole::More,
+                file: Some("draft.md".into()),
             },
+            typed: vec![],
         };
         session.next = id;
         session.state.recover_lock().last = Some(Job::new(
@@ -3036,7 +2703,7 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
             session: Arc::downgrade(&session.state),
         };
         session.cancel(id).unwrap();
-        worker.finish(saved, |_, _| {});
+        worker.finish(saved, None, |_, _| {});
         let state = session.state.recover_lock().last.as_ref().unwrap().state.clone();
         assert!(!state.running);
         state
@@ -3846,7 +3513,13 @@ mod merge {
     }
 
     fn open(revision: u64, id: usize) -> HomeWork {
-        answer(revision, CardAct::Open { row: id.to_string() })
+        answer(
+            revision,
+            CardAct::Open {
+                row: id.to_string(),
+                open: true,
+            },
+        )
     }
 
     fn press(revision: u64, button: CardRole, file: Option<String>) -> HomeWork {
@@ -4180,7 +3853,13 @@ mod merge {
             assert!(text.contains(value), "{text}")
         }
         assert!(!text.contains("Trees"));
-        let closed = f.compare(show(open.revision));
+        let closed = f.compare(answer(
+            open.revision,
+            CardAct::Open {
+                row: id.to_string(),
+                open: false,
+            },
+        ));
         assert!(closed.lines.iter().all(|l| l.details.as_ref().unwrap().is_empty()));
         fs::write(&path, "@book{b,title={Trees}}").unwrap();
         let fresh = f.compare(show(closed.revision));
@@ -4613,7 +4292,7 @@ mod merge {
             session: Arc::downgrade(&f.jobs.state),
         };
         f.jobs.cancel(id).unwrap();
-        progress.finish(Ok(HomeResult::Card { card }), |_, _| {});
+        progress.finish(Ok(HomeResult::Card { card }), None, |_, _| {});
         assert!(
             matches!(&f.jobs.state.recover_lock().last.as_ref().unwrap().state.result,
             Some(HomeResult::Card{card}) if card.revision==revision)
@@ -4907,177 +4586,6 @@ fn a_mistyped_key_on_the_second_line_of_a_citation_is_corrected() {
         fs::read_to_string(&path).unwrap(),
         text.replace("lanternn2025", "lantern2025")
     );
-}
-
-#[cfg(unix)]
-fn run_pages(fixture: &mut Fixture, work: HomeWork) -> HomeJobState {
-    let program = PathBuf::from(fixture.path("invented-ibis"));
-    let job = fixture
-        .jobs
-        .start(
-            HomeStartRequest {
-                language: Language::default(),
-                library_file: Some(fixture.library.to_str().unwrap().into()),
-                work,
-            },
-            move || Ok(Fixture::engine()?.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program))),
-            fixture.settings.clone(),
-            fixture.changes.clone(),
-        )
-        .unwrap();
-    fixture.wait_for(job.id, |state| !state.running)
-}
-
-#[cfg(unix)]
-fn page_report(job: HomeJobState) -> HomeReport {
-    match job.result {
-        Some(HomeResult::Report { report }) => report,
-        _ => panic!("{}", job.status),
-    }
-}
-
-#[cfg(unix)]
-fn checked_pages() -> (Fixture, HomeOffer) {
-    use std::os::unix::fs::PermissionsExt;
-    let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.library,
-        "@book{lantern2026, title={An Invented Lantern}, year={2026}, file={exhibit.pdf}}\n",
-    )
-    .unwrap();
-    fs::write(fixture.path("exhibit.pdf"), "%PDF-1.7\n").unwrap();
-    let program = PathBuf::from(fixture.path("invented-ibis"));
-    fs::write(
-        &program,
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s' '{"read":{"pages":2,"labels":["11","12"],"text":["Lanterns guide every ship home.","The tide turns at dawn here."]}}'
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-    let path = fixture.path("brief.md");
-    let draft = "\"Lanterns guide every ship\" [@lantern2026, p. 8].\n\n\
-                 \"The tide turns at dawn\" [@lantern2026, p. 9].\n\nPlain [@lantern2026, p. 9].\n";
-    fs::write(&path, draft).unwrap();
-    let checked = page_report(run_pages(&mut fixture, HomeWork::CheckDocument { path }));
-    let action = checked
-        .actions
-        .iter()
-        .find(|action| action.label_id == "home-pages-review")
-        .expect("no review is offered");
-    (fixture, offer(action))
-}
-
-#[cfg(unix)]
-#[test]
-fn page_review_is_available_even_when_the_first_check_agrees() {
-    let (mut fixture, _) = checked_pages();
-    let path = fixture.path("brief.md");
-    fs::write(&path, "\"Lanterns guide every ship\" [@lantern2026, p. 11].").unwrap();
-    let checked = page_report(run_pages(&mut fixture, HomeWork::CheckDocument { path }));
-    assert!(
-        checked
-            .actions
-            .iter()
-            .any(|action| action.label_id == "home-pages-review")
-    );
-}
-
-#[cfg(unix)]
-fn select_page(fixture: &mut Fixture, card: &HomeCard, index: usize) -> Box<HomeCard> {
-    let act = CardAct::Set {
-        row: card.rows[index].id.clone(),
-        on: true,
-    };
-    let job = run_pages(
-        fixture,
-        HomeWork::Card {
-            revision: card.revision,
-            act,
-            typed: vec![],
-        },
-    );
-    let Some(HomeResult::Card { card }) = job.result else {
-        panic!("{}", job.status)
-    };
-    card
-}
-
-#[cfg(unix)]
-fn save_page(card: &HomeCard, path: &str) -> HomeWork {
-    HomeWork::Card {
-        revision: card.revision,
-        act: CardAct::Press {
-            button: CardRole::Main,
-            file: Some(path.into()),
-        },
-        typed: vec![],
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_moved_page_is_saved_only_when_it_is_ticked_in_the_review_on_screen() {
-    let (mut fixture, action) = checked_pages();
-    let path = fixture.path("brief.md");
-    let draft = fs::read_to_string(&path).unwrap();
-    let copy = fixture.path("brief-pages.md");
-    let review = page_report(run_pages(&mut fixture, HomeWork::Offered { offer: action }));
-    assert_eq!(review.findings.len(), 1);
-    let card = review.card.unwrap();
-    assert!(matches!(&card.buttons[0].ask, Some(CardAsk::Save {file,..}) if file.basename=="brief-pages"));
-    assert_eq!(card.buttons.len(), 1);
-    assert!(!card.buttons[0].enabled);
-    assert_eq!(card.rows.len(), 2);
-    assert!(card.rows.iter().all(|row| !row.tick.unwrap().on));
-    assert_eq!(card.rows[1].line.as_ref().unwrap().after, "[@lantern2026, p. 12]");
-    assert!(run_pages(&mut fixture, save_page(&card, &copy)).result.is_none());
-    let selected = select_page(&mut fixture, &card, 1);
-    let selected = select_page(&mut fixture, &selected, 1);
-    assert!(selected.buttons[0].enabled && selected.rows[1].tick.unwrap().on);
-    assert!(run_pages(&mut fixture, save_page(&card, &copy)).result.is_none());
-    let saved = page_report(run_pages(&mut fixture, save_page(&selected, &copy)));
-    assert_eq!(saved.saved.as_deref(), Some(copy.as_str()));
-    assert_eq!(fs::read_to_string(&copy).unwrap(), draft.replacen("p. 9", "p. 12", 1));
-    assert_eq!(fs::read_to_string(&path).unwrap(), draft);
-
-    // The review stays on screen after a save, and ends with the text it read.
-    fs::write(&path, format!("{draft}More.\n")).unwrap();
-    let other = fixture.path("later.md");
-    let stale = run_pages(&mut fixture, save_page(&selected, &other));
-    assert_eq!(stale.status, Words(Language::default()).get("home-pages-changed"));
-    assert!(!Path::new(&other).exists());
-}
-
-#[cfg(unix)]
-#[test]
-fn page_corrections_never_replace_an_existing_destination() {
-    use std::os::unix::fs::symlink;
-
-    let (mut fixture, offer) = checked_pages();
-    let review = page_report(run_pages(&mut fixture, HomeWork::Offered { offer }));
-    let selected = select_page(&mut fixture, &review.card.unwrap(), 0);
-    let file = fixture.path("notes.md");
-    let link = fixture.path("link.md");
-    let dangling = fixture.path("dangling.md");
-    let absent = fixture.path("absent.md");
-    fs::write(&file, "Keep these notes.").unwrap();
-    symlink(&file, &link).unwrap();
-    symlink(&absent, &dangling).unwrap();
-
-    for destination in [&file, &link, &dangling] {
-        let refused = run_pages(&mut fixture, save_page(&selected, destination));
-        assert_eq!(
-            refused.status,
-            Words(Language::default()).get("home-finish-destination")
-        );
-        assert!(refused.result.is_none());
-    }
-    assert_eq!(fs::read_to_string(&file).unwrap(), "Keep these notes.");
-    assert_eq!(fs::read_link(link).unwrap(), Path::new(&file));
-    assert_eq!(fs::read_link(dangling).unwrap(), Path::new(&absent));
-    assert!(!Path::new(&absent).exists());
 }
 
 #[test]
