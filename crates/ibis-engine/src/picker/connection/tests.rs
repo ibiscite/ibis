@@ -1551,18 +1551,12 @@ fn shell_observations_do_not_consume_a_held_press_or_its_clipboard_guard() {
 #[cfg(unix)]
 #[test]
 fn a_pane_quotation_needs_a_new_press_and_the_same_file_through_delivery() {
-    use std::os::unix::fs::PermissionsExt;
+    // A concurrent fork can keep a just-written executable busy. An unreadable
+    // outline would then name a different revision from the subsequent read.
+    let program = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/picker-quotation.sh");
     for changed in [false, true] {
         let rig = Switching::new();
         let mut p = rig.picker();
-        let program = rig.file(
-            "invented-ibis",
-            r#"#!/bin/sh
-cat >/dev/null
-printf '%s' '{"read":{"pages":1,"labels":["17"],"text":["The atlas holds a brass lantern."]}}'
-"#,
-        );
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         rig.file("atlas.pdf", "%PDF-1.7\n");
         p.choose(&rig.file(
             "quote.bib",
@@ -1574,8 +1568,8 @@ printf '%s' '{"read":{"pages":1,"labels":["17"],"text":["The atlas holds a brass
             .picker
             .engine
             .clone()
-            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program.into()));
-        let attachment = p
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program.clone()));
+        let outline = p
             .picker
             .engine
             .outline(
@@ -1585,10 +1579,9 @@ printf '%s' '{"read":{"pages":1,"labels":["17"],"text":["The atlas holds a brass
                 &Cancellation::default(),
             )
             .unwrap()
-            .value
-            .attachments[0]
-            .id
-            .clone();
+            .value;
+        assert_eq!(outline.attachments[0].text, crate::service::TextAvailability::Available);
+        let attachment = &outline.attachments[0].id;
         p.press(&first, json!({"touch":"document-style","id":"apa"}), 0);
         p.type_in(opening, 1, "atlas");
         let atlas = p.scene();
@@ -1610,6 +1603,7 @@ printf '%s' '{"read":{"pages":1,"labels":["17"],"text":["The atlas holds a brass
         );
         p.press(&atlas, button("cite"), 0);
         let same = p.scene();
+        assert!(same.says.iter().any(|s| s.text.contains("brass lantern")));
         if changed {
             rig.file("atlas.pdf", "%PDF-1.7\nreplaced");
         }
