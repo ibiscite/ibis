@@ -52,6 +52,7 @@ impl Tried {
     fn change(&self) -> Change {
         Change {
             proposed_by: None,
+            answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
             steps: vec![self.step.clone()],
         }

@@ -85,8 +85,10 @@ fn a_typed_path_reads_and_changes_the_real_file_and_leaves_the_link() {
         let undo = merged["data"]["undo"].as_str().unwrap_or_else(|| panic!("{merged}"));
         files.ibis(&["bib", "undo", &refs, undo]);
         assert_eq!(files.read("refs.bib"), BIB);
-        files.ibis(&["project", &refs, "--append", "alpha2024", "--file", &other]);
-        assert!(files.read("refs.bib").contains("alpha2024"));
+        if let Some(ability) = crate::changes_a_project() {
+            files.ibis(&[ability.id, &refs, "alpha2024", "--yes", "--file", &other]);
+            assert!(files.read("refs.bib").contains("alpha2024"));
+        }
         std::fs::write(files.root.join("real/refs.bib"), BIB).unwrap();
     }
     for entry in std::fs::read_dir(files.root.join("real")).unwrap() {

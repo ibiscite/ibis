@@ -28,24 +28,6 @@ pub(super) const TOOLS: &[Tool] = &[
         answer: Answer::Adds(add_reference),
     },
     Tool {
-        name: "project_append",
-        title: "Append a reference to a project bibliography",
-        description: "mcp-append-description",
-        input: || {
-            json!({
-                "type":"object",
-                "properties":{
-                    "project":{"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."},
-                    "ref":{"type":"string","description":"A ref from search."}
-                },
-                "required":["project","ref"],
-                "additionalProperties":false
-            })
-        },
-        output: addition_schema,
-        answer: Answer::Adds(append_to_project),
-    },
-    Tool {
         name: "additions",
         title: "List your additions",
         description: "What became of the references this app asked to add: waiting for the user, added, declined or undone.",
@@ -209,36 +191,13 @@ fn add_reference(
     add(
         engine,
         session,
-        AddReference::Library {
+        AddReference {
             library,
             identifier,
             fields,
         },
         cancel,
     )
-}
-
-fn append_to_project(
-    engine: &Engine,
-    session: &Session,
-    arguments: &Map<String, Value>,
-    cancel: &Cancellation,
-) -> Result<Value, Refusal> {
-    let project = arguments
-        .get("project")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?
-        .to_owned();
-    let projects = projects(session);
-    if !projects.contains(&project) {
-        return Err(if projects.is_empty() {
-            Refusal::bad(ToolProblem::NoProject, &[])
-        } else {
-            Refusal::bad(ToolProblem::Project, &[("names", &projects.join(", "))])
-        });
-    }
-    let item = selected(engine, arguments, cancel)?.value.object.id().clone();
-    add(engine, session, AddReference::Project { project, item }, cancel)
 }
 
 fn add(engine: &Engine, session: &Session, request: AddReference, cancel: &Cancellation) -> Result<Value, Refusal> {
@@ -255,7 +214,7 @@ fn add(engine: &Engine, session: &Session, request: AddReference, cancel: &Cance
     Ok(addition(&proposal))
 }
 
-fn addition_schema() -> Value {
+pub(super) fn addition_schema() -> Value {
     json!({
         "type":"object",
         "properties": {
@@ -299,8 +258,13 @@ fn additions(_: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancella
             .filter(|proposal| {
                 proposal.edit.is_none() && proposal.source.as_ref().is_some_and(|source| &source.app == app)
             })
-            .take(MAX_LIST)
             .map(addition)
+            .chain(
+                ibis_engine::abilities::changes::asked_by(settings, app)
+                    .iter()
+                    .map(super::abilities::asked),
+            )
+            .take(MAX_LIST)
             .collect()
     } else {
         vec![]

@@ -283,20 +283,10 @@ probe!(offer, p, {
 probe!(absent, p, {
     let id = p.add(&["cedar"]);
     p.save("% co-author removed it\n");
-    let request = crate::request::ProjectRequest {
-        path: p.path.clone(),
-        keys: vec![],
-        append: false,
-        undo: Some(id.clone()),
-    };
-    let result = crate::service::answers::project(&p.engine(), request, &Cancellation::default())
-        .unwrap()
-        .data
-        .value;
+    let settings = p.path.with_file_name("settings.json");
+    let claims = crate::abilities::changes::undo(&p.engine(), &settings, id.as_str(), &Cancellation::default());
+    let claims = claims.unwrap().unwrap();
     assert_eq!(p.book.record(&id).unwrap().states[0], [State::Gone]);
-    let Some(crate::ProjectMutation::Undone { claims }) = result.mutation else {
-        panic!("no answer")
-    };
     assert_eq!(claims.iter().map(|claim| claim.is).collect::<Vec<_>>(), [Became::Gone]);
 });
 
@@ -392,49 +382,6 @@ probe!(order, p, {
     }
     assert!(!p.book.record(&first).unwrap().change.steps[0].edits[0].has_way_back());
     assert!(p.undo(&first).is_err() && p.read().contains("first"));
-});
-
-probe!(ai_version, p, {
-    use crate::write::AddReference;
-    use ibis_core::contract::system_actions::AiAdditionDecision;
-    let id = p.add(&["cedar"]);
-    let settings = p.path.with_file_name("settings.json");
-    let library = p.path.with_file_name("from.bib");
-    fs::write(
-        &library,
-        "@book{elm,title={Ocean maps},author={Pine, Vera},year=1999}\n",
-    )
-    .unwrap();
-    fs::write(
-        &settings,
-        serde_json::json!({"online_actions":false, "writings":[
-            {"name":"Draft","format":"pandoc","bibliography":p.path,"followed":true}
-        ]})
-        .to_string(),
-    )
-    .unwrap();
-    let engine = crate::Engine::new().unwrap().without_file_watches();
-    let cancel = Cancellation::default();
-    engine.open_file(&library, &cancel).unwrap();
-    let item = engine.snapshot().unwrap().unique_key_owner("elm").unwrap().clone();
-    let before = p.read();
-    let request = AddReference::Project {
-        project: "Draft".into(),
-        item,
-    };
-    let proposal = engine
-        .add_from_ai(&settings, Some("codex"), "Invented", request, &cancel)
-        .unwrap();
-    assert_eq!(p.read(), before);
-    let path = p.book.place(&id);
-    let newer = fs::read_to_string(&path)
-        .unwrap()
-        .replace("\"logbook\":1", "\"logbook\":2");
-    fs::write(path, newer).unwrap();
-    assert_eq!(p.book.known().unwrap_err().kind(), WriteProblem::NewerIbis);
-    let decision = AiAdditionDecision::Add { id: proposal.id };
-    let result = engine.review_ai_addition(&settings, decision, &cancel);
-    assert_eq!(p.read(), before, "review returned {result:?}");
 });
 
 probe!(moves, p, {

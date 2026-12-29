@@ -161,8 +161,11 @@ fn fix(report: &HomeReport) -> &HomeAction {
 fn the_window_runs_every_ability_and_never_on_another_library() {
     let server = crate::service::sources::zotero_fixture::Server::new();
     let mut fixture = Fixture::new();
-    for ability in crate::abilities::ALL {
-        let work = || HomeWork::Ability { id: ability.id.into() };
+    for ability in crate::abilities::ALL.iter().filter(|ability| ability.takes.is_empty()) {
+        let work = || HomeWork::Ability {
+            id: ability.id.into(),
+            items: vec![],
+        };
         if ability.reads == crate::abilities::Reads::LocalZotero {
             assert!(fixture.run(work()).result.is_none(), "{} read a .bib", ability.id);
         }
@@ -184,8 +187,99 @@ fn the_window_runs_every_ability_and_never_on_another_library() {
         };
         assert_eq!(rows.title, ability.offer(Words(Language::English)).title);
     }
-    let unknown = HomeWork::Ability { id: "gone".into() };
+    let unknown = HomeWork::Ability {
+        id: "gone".into(),
+        items: vec![],
+    };
     assert!(fixture.run(unknown).result.is_none());
+}
+
+/// Whichever ability brings references into a project, from the window's card to its Undo.
+#[test]
+fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
+    use crate::abilities::{ALL, Takes};
+    let takes = [Takes::Project, Takes::Works];
+    let Some(ability) = ALL.iter().find(|ability| ability.takes == takes) else {
+        return;
+    };
+    let mut fixture = Fixture::new();
+    let words = |fixture: &Fixture| {
+        let saved = settings::load(&fixture.settings);
+        super::ability::for_works(Words(Language::English), saved.cites().unwrap(), false)
+    };
+    assert!(words(&fixture).is_empty(), "offered with no project to change");
+    let files = ["essay.bib", "thesis.bib"].map(|name| fixture.path(name));
+    for file in &files {
+        fs::write(file, "% Invented\n").unwrap();
+    }
+    let project = |name: &str, file: &str, takes: bool| serde_json::json!({"name":name, "format":"pandoc", "bibliography":file, "append_to_bibliography":takes});
+    let writings = [
+        project("Essay", &files[0], true),
+        project("Notes", &files[0], false),
+        project("Thesis", &files[1], true),
+    ];
+    let saved = serde_json::json!({"schema_version":2, "online_actions":false, "writings":writings});
+    fs::write(&fixture.settings, saved.to_string()).unwrap();
+    assert_eq!(words(&fixture)[0].id, ability.id);
+
+    let item = fixture.rows().rows[0].item.clone();
+    let mut run = |work| {
+        let settings = fixture.settings.clone();
+        let engine = move || Ok(Fixture::engine()?.with_online_settings(settings));
+        let request = HomeStartRequest {
+            language: Language::English,
+            library_file: Some(fixture.library.to_str().unwrap().into()),
+            work,
+        };
+        let settings = fixture.settings.clone();
+        let job = fixture
+            .jobs
+            .start(request, engine, settings, fixture.changes.clone())
+            .unwrap();
+        let done = fixture.wait_for(job.id, |state| !state.running);
+        done.result.ok_or(done.status)
+    };
+    let card = |result| match result {
+        Ok(HomeResult::Card { card }) => *card,
+        Ok(_) => panic!("no card"),
+        Err(status) => panic!("{status}"),
+    };
+    let first = card(run(HomeWork::Ability {
+        id: ability.id.into(),
+        items: vec![item],
+    }));
+    let ticked = |card: &HomeCard| -> Vec<(String, bool)> {
+        let rows = card.rows.iter();
+        rows.filter_map(|row| Some((row.title.clone()?, row.tick?.on)))
+            .collect()
+    };
+    assert_eq!(ticked(&first), [("Essay".into(), true), ("Thesis".into(), false)]);
+    let answer = |card: &HomeCard, act| HomeWork::Card {
+        revision: card.revision,
+        act,
+        typed: vec![],
+    };
+    let second = card(run(answer(&first, CardAct::Tick { row: "1".into() })));
+    assert_eq!(ticked(&second), [("Essay".into(), false), ("Thesis".into(), true)]);
+    let shown = second.rows.last().unwrap();
+    assert_eq!(shown.heading.as_deref(), Some("thesis.bib"));
+    assert!(shown.details[0].contains("lantern2026"), "{:?}", shown.details);
+    for file in &files {
+        assert_eq!(fs::read_to_string(file).unwrap(), "% Invented\n");
+    }
+    let press = || CardAct::Press {
+        button: CardRole::Main,
+        file: None,
+    };
+    let Ok(HomeResult::LibraryChanged { undo: Some(undo), .. }) = run(answer(&second, press())) else {
+        panic!("no change with an Undo");
+    };
+    assert!(fs::read_to_string(&files[1]).unwrap().contains(&shown.details[0]));
+    assert_eq!(fs::read_to_string(&files[0]).unwrap(), "% Invented\n");
+    assert!(run(answer(&second, press())).is_err(), "one yes made two changes");
+    let change = HomeLibraryChange::Undo { change: undo.change };
+    assert!(run(HomeWork::LibraryChange { change }).is_ok());
+    assert_eq!(fs::read_to_string(&files[1]).unwrap(), "% Invented\n");
 }
 
 #[test]
@@ -2981,7 +3075,12 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     assert!(matches!(f.run(copy.clone()).result, Some(HomeResult::Copied { .. })));
     fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
     let destination = f.path("out.bib");
-    for work in [
+    let ability = crate::abilities::ALL.iter().find(|ability| !ability.takes.is_empty());
+    let ability = ability.map(|ability| HomeWork::Ability {
+        id: ability.id.into(),
+        items: items.clone(),
+    });
+    let others = [
         copy,
         HomeWork::ExportReferences {
             replace: false,
@@ -2995,7 +3094,8 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
             source: HomePackSource::Selection { items },
             choice: as_pack(),
         },
-    ] {
+    ];
+    for work in others.into_iter().chain(ability) {
         let job = f.run(work);
         assert!(
             job.result.is_none() && job.status.contains("Invented Lantern"),
