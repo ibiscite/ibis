@@ -975,13 +975,15 @@ fn preview_text(
             continue;
         };
         let mut editable = BTreeMap::<String, Vec<usize>>::new();
+        let mut changes = Vec::new();
         let mut lines = Vec::new();
         for line in keys.lines() {
             let to = |key: &str| replacements.get(key).map(String::as_str);
             let Some(edit) = manuscript::renamed(&before, &keys, line, to) else {
                 continue;
             };
-            for key in keys.replaced(&edit) {
+            for (index, key) in keys.replaced(&edit) {
+                changes.push((index, replacements[key].clone()));
                 editable.entry(key.into()).or_default().push(line);
                 change.count += 1;
             }
@@ -1038,6 +1040,7 @@ fn preview_text(
         }
         if taken {
             plan.texts.push(Text {
+                changes,
                 path: path.clone(),
                 before,
                 after,
@@ -1050,9 +1053,25 @@ fn preview_text(
 
 /// A text whose citations follow the merge.
 pub(in crate::write) struct Text {
+    pub changes: Vec<(usize, String)>,
     pub path: PathBuf,
     pub before: String,
     pub after: String,
+}
+
+impl Text {
+    pub fn step(&self, list: Option<&crate::logbook::Step>) -> Result<crate::logbook::Step, WriteError> {
+        use crate::logbook::text;
+        let target = manuscript::target(&self.path)?;
+        let places: Vec<_> = self.changes.iter().map(|(i, to)| (*i, to.as_str())).collect();
+        text::following(
+            &target.resolved,
+            &self.before,
+            &self.after,
+            text::Change::Keys(&places),
+            list,
+        )
+    }
 }
 
 /// What a merge writes, and the files it was made from.
@@ -1066,7 +1085,6 @@ pub(in crate::write) struct Merged {
 /// to be as the preview showed them.
 pub(in crate::write) fn write(
     store: &Proposals,
-    step: change::Step,
     list: &Path,
     before: &str,
     merged: Merged,
@@ -1074,11 +1092,9 @@ pub(in crate::write) fn write(
 ) -> Result<Fingerprint, WriteError> {
     let store = store.lock()?;
     let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
-    if matches!(step, change::Step::Merge) {
-        // The first is the other list.
-        merge.read = merged.inputs.iter().skip(1).map(|(path, _)| path.clone()).collect();
-    }
-    merge.step = step;
+    // The first is the other list.
+    merge.read = merged.inputs.iter().skip(1).map(|(path, _)| path.clone()).collect();
+    merge.step = change::Step::Merge;
     for text in merged.texts {
         merge.edits.push(change::Edit {
             target: manuscript::target(&text.path)?,

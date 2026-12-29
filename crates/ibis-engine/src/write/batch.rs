@@ -2,7 +2,6 @@
 use super::*;
 use ibis_core::contract::SnapshotObject;
 use std::collections::HashSet;
-use std::io::Write as _;
 use std::sync::Arc;
 
 /// Zotero takes one reference at a time, and the journal that undoes them keeps
@@ -133,20 +132,14 @@ impl Engine {
             }
         }
         let after = pdfs.attached(after)?;
-        let store = store.lock()?;
-        let token = if pdfs.first().is_none() {
-            bib::save(&store, file, &before, &after, cancel, || Ok(()))?
+        let action = if keys.len() == 1 {
+            ("add-reference", "home-add-reference")
         } else {
-            let plan = change::Plan {
-                step: if keys.len() == 1 {
-                    change::Step::Add
-                } else {
-                    change::Step::Import
-                },
-                ..pdfs.plan(file, &before, &after)?
-            };
-            change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?
+            ("import", "home-local-import")
         };
+        let plan = bib::plan(action, pdfs.steps(file, &before, &after)?)?;
+        let store = store.lock()?;
+        let token = bib::publish(&store, file, &before, plan, cancel, || Ok(()))?;
         drop(store);
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let items = self
@@ -378,14 +371,6 @@ fn keys(works: &[NewWork], style: KeyStyle, taken: impl Fn(&str) -> bool) -> Vec
             })
         })
         .collect()
-}
-
-/// `bytes` in a new file in `directory`, to be put in place later.
-pub(super) fn staged(directory: &Path, bytes: &[u8]) -> Result<tempfile::NamedTempFile, WriteError> {
-    let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|_| WriteProblem::NotWritten)?;
-    file.write_all(bytes).map_err(|_| WriteProblem::NotWritten)?;
-    file.as_file().sync_all().map_err(|_| WriteProblem::NotWritten)?;
-    Ok(file)
 }
 
 #[cfg(test)]

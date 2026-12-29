@@ -5,6 +5,21 @@ use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside};
 use std::path::{Path, PathBuf};
 
+/// Compare binary copies too, without holding a whole PDF in memory.
+pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
+    use std::io::Read;
+    let path = path.to_owned();
+    ibis_sources::inspect_io(move || {
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let file = std::fs::File::open(&path).ok()?;
+        Fingerprint::of_reader(file.take(meta.len().saturating_add(1)), &|| false).ok()
+    })
+    .flatten()
+}
+
 /// `text`, on the disk already, to [`replace`] the file at `path`. A stop
 /// before that leaves a record for [`settle_beside`].
 pub(crate) fn staged(
@@ -30,9 +45,7 @@ pub(crate) fn replace(
         return Err(WriteProblem::HardLink.into());
     }
     let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
-    let holds = |file: &Path, text: &Fingerprint| {
-        write::bib::read(file).is_ok_and(|now| Fingerprint::of_bytes(now.as_bytes()) == *text)
-    };
+    let holds = |file: &Path, text: &Fingerprint| fingerprint(file).as_ref() == Some(text);
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
     // A disk that failed can have kept an earlier try there.
     match settle_aside(&aside, path, seen, ours) {
@@ -85,9 +98,7 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         else {
             continue;
         };
-        let holds = |file: &Path, text: &str| {
-            write::bib::read(file).is_ok_and(|now| short(&Fingerprint::of_bytes(now.as_bytes())) == text)
-        };
+        let holds = |file: &Path, text: &str| fingerprint(file).is_some_and(|now| short(&now) == text);
         let writing = after.split_once(WRITING);
         let after = writing.map_or(after, |(text, _)| text);
         if ![before, after]

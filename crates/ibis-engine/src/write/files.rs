@@ -590,7 +590,7 @@ mod tests {
         for (text, linked, missing) in [(LEE, &named, &scan), (&after, &scan, &named)] {
             std::fs::write(&bib, text).unwrap();
             let lock = store.lock().unwrap();
-            open(&store, &bib, &files, []);
+            open(&store, &bib, &files);
             std::fs::rename(missing, linked).unwrap();
             drop(lock);
             let text = with_full_path(text, linked);
@@ -687,7 +687,7 @@ mod tests {
             std::fs::write(&bib, &text).unwrap();
             let store = Proposals::beside(&base.join("settings.json"));
             let lock = store.lock().unwrap();
-            open(&store, &bib, &files, []);
+            open(&store, &bib, &files);
             drop(lock);
             let message = store.interrupted(ibis_core::contract::Language::English).unwrap();
             if direct {
@@ -774,7 +774,7 @@ mod tests {
         };
         let files = vec![(file, Traits::read(&new).unwrap())];
         let lock = store.lock().unwrap();
-        open(&store, &bib, &files, []);
+        open(&store, &bib, &files);
         drop(lock);
         let restart = || store.interrupted(ibis_core::contract::Language::English);
         assert!(restart().unwrap().contains("maps.bib"));
@@ -863,7 +863,7 @@ mod tests {
         let files = noted(&bib, files, &Cancellation::default()).unwrap();
         let store = Proposals::beside(&base.join("settings.json"));
         let lock = store.lock().unwrap();
-        open(&store, &bib, &files, []);
+        open(&store, &bib, &files);
         drop(lock);
         std::fs::write(&scan, "other").unwrap();
         let message = store.interrupted(ibis_core::contract::Language::English).unwrap();

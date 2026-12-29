@@ -26,8 +26,9 @@ mod attack2;
 pub(crate) mod bib;
 pub(crate) mod file;
 #[cfg(test)]
-mod laws;
+pub(crate) mod laws;
 mod needed;
+pub(crate) mod output;
 #[cfg(test)]
 mod tests;
 pub(crate) mod text;
@@ -108,6 +109,9 @@ pub(crate) enum Document {
     Text {
         path: PathBuf,
     },
+    Output {
+        path: PathBuf,
+    },
     #[cfg(test)]
     Invented {
         path: PathBuf,
@@ -135,6 +139,9 @@ pub(crate) struct Edit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Text {
+    /// A copy in flight. Its print alone goes into the record.
+    #[serde(skip)]
+    pub bytes: Option<output::Ready>,
     pub print: Fingerprint,
     /// Kept only while Undo is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -379,7 +386,7 @@ impl Document {
     /// The file it is, if it is one that Ibis writes.
     pub fn file(&self) -> Option<&Path> {
         match self {
-            Self::Bib { path } | Self::Text { path } => Some(path),
+            Self::Bib { path } | Self::Text { path } | Self::Output { path } => Some(path),
             #[cfg(test)]
             Self::Invented { .. } => None,
         }
@@ -388,7 +395,7 @@ impl Document {
     /// Its name for a person. Not every document has a path.
     pub fn place(&self) -> String {
         match self {
-            Self::Bib { path } | Self::Text { path } => crate::write::place(path),
+            Self::Bib { path } | Self::Text { path } | Self::Output { path } => crate::write::place(path),
             #[cfg(test)]
             Self::Invented { path } => crate::write::place(path),
         }
@@ -398,7 +405,7 @@ impl Document {
     fn asks_folder(&self, edit: &Edit) -> bool {
         match self {
             Self::Bib { .. } => bib::adds_entry(edit),
-            Self::Text { .. } => false,
+            Self::Text { .. } | Self::Output { .. } => false,
             #[cfg(test)]
             Self::Invented { .. } => false,
         }
@@ -414,6 +421,10 @@ impl Document {
             Self::Text { path } => Box::new(text::Paper(path)),
             #[cfg(test)]
             Self::Text { path } => laws::watched(path, Box::new(text::Paper(path))),
+            #[cfg(not(test))]
+            Self::Output { path } => Box::new(output::Output(path)),
+            #[cfg(test)]
+            Self::Output { path } => laws::watched(path, Box::new(output::Output(path))),
             #[cfg(test)]
             Self::Invented { path } => laws::carrier(path),
         }
@@ -431,9 +442,14 @@ pub(crate) struct Record {
     /// For each step that Undo is at, the mark that proves it was taken back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     back: Vec<Option<Fingerprint>>,
+    /// A replacement during a stopped Undo can contain an identical entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    originals: Vec<Option<Fingerprint>>,
     /// How often Undo was refused for what someone changed since.
     #[serde(default)]
     pub refused: u8,
+    #[serde(default)]
+    warned: bool,
 }
 
 /// What happened since the line before. One that a stop cut short says nothing:
@@ -450,9 +466,11 @@ enum Line {
     Undo {
         states: Vec<Vec<State>>,
         marks: Vec<Option<Fingerprint>>,
+        originals: Vec<Option<Fingerprint>>,
         at: u64,
     },
     Refused,
+    Warned,
 }
 
 impl Record {
@@ -464,13 +482,20 @@ impl Record {
                     *states = is;
                 }
             }
-            Line::Undo { states, marks, .. } => {
+            Line::Undo {
+                states,
+                marks,
+                originals,
+                ..
+            } => {
                 if self.states.len() == states.len() && self.states.iter().zip(&states).all(|(old, new)| fits(old, new))
                 {
                     self.states = states;
                     self.back = marks;
+                    self.originals = originals;
                 }
             }
+            Line::Warned => self.warned = true,
             Line::Refused => self.refused = self.refused.saturating_add(1),
         }
     }
@@ -665,7 +690,7 @@ impl Logbook {
             let relies = step.relies.into_iter().map(|relied| relied.document);
             std::iter::once(step.document).chain(relies).collect::<Vec<_>>()
         });
-        let others = named.filter(|named| named != document);
+        let others = named.filter(|named| named != document && !matches!(named, Document::Output { .. }));
         others.filter_map(|named| named.file().map(Path::to_owned)).collect()
     }
 
@@ -706,7 +731,9 @@ impl Logbook {
                 .collect(),
             change,
             back: Vec::new(),
+            originals: Vec::new(),
             refused: 0,
+            warned: false,
         };
         write(&self.dir.join(format!("{OPEN}{}", id.as_str())), &record)?;
         Ok(id)
@@ -961,7 +988,29 @@ impl Logbook {
                 }
                 let carrier = step.document.carrier();
                 carrier.settle(files)?;
-                let is = came(states, &carrier.look(step)?);
+                let mut is = came(states, &carrier.look(step)?);
+                if states.contains(&State::TakingBack)
+                    && let Some(path) = step.document.file()
+                {
+                    let old = record.originals.get(at).and_then(Option::as_ref);
+                    let same = old.is_some() && old == crate::write::change::identity(path).as_ref();
+                    for (was, now) in states.iter().zip(&mut is) {
+                        if *was == State::TakingBack
+                            && (*now == State::Left(Why::Changed) || *now == State::Done && !same)
+                        {
+                            *now = State::Unknown;
+                        }
+                    }
+                    let moved = states.iter().zip(&is).filter(|(was, _)| **was == State::TakingBack);
+                    let message = if moved.clone().all(|(_, state)| *state == State::TakenBack) {
+                        "recovered-undo-done"
+                    } else if moved.clone().all(|(_, state)| *state == State::Done) {
+                        "recovered-undo-ready"
+                    } else {
+                        "recovered-undo-changed"
+                    };
+                    files.report(&[(message.into(), vec![("file".into(), step.document.place())])])?;
+                }
                 let unknown = step.edits.iter().zip(&is).filter(|(_, is)| **is == State::Unknown);
                 let unknown: Vec<_> = unknown.map(|(edit, _)| edit.spot.as_str()).collect();
                 if !unknown.is_empty() {
@@ -969,6 +1018,13 @@ impl Logbook {
                 }
                 self.add(&id, &said(at, is), false)
             });
+            if (ended.is_ok() || !record.warned)
+                && let Some(current) = self.record(&id)
+                && output::copies(files, &current).unwrap_or(false)
+                && ended.is_err()
+            {
+                let _ = self.add(&id, &Line::Warned, true);
+            }
             // A drive that is away can come back.
             if ended.is_ok() {
                 self.close(&id);
@@ -981,14 +1037,40 @@ impl Logbook {
     /// still stood, as far as the record knew.
     pub fn undo(&self, files: &Locked, id: &Fingerprint, cancel: &Cancellation) -> Result<Vec<Claim>, WriteError> {
         self.known()?;
-        let ours = |edit: &Edit, state: &State| state.stands() && edit.has_way_back();
         let undoable = |record: &Record| !record.under_way() && record.undoable();
-        let mut record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        let record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        // Ask who still cites a carried paper only once its text is back.
+        // A stop between the two leaves every cited paper in place.
+        if record.change.action == "carry" && record.change.steps.len() == 2 {
+            let text = self.take_back(files, id, cancel, record, |doc| matches!(doc, Document::Text { .. }))?;
+            let Some(list) = self.record(id).filter(undoable) else {
+                return Ok(text);
+            };
+            let mut claims = self.take_back(files, id, cancel, list, |doc| matches!(doc, Document::Bib { .. }))?;
+            claims.extend(text);
+            return Ok(claims);
+        }
+        self.take_back(files, id, cancel, record, |_| true)
+    }
+
+    fn take_back(
+        &self,
+        files: &Locked,
+        id: &Fingerprint,
+        cancel: &Cancellation,
+        mut record: Record,
+        include: impl Fn(&Document) -> bool,
+    ) -> Result<Vec<Claim>, WriteError> {
+        let ours = |edit: &Edit, state: &State| state.stands() && edit.has_way_back();
         let was = record.states.clone();
         let steps = record.change.steps.clone();
         let mut marks = vec![None; steps.len()];
+        let originals = steps
+            .iter()
+            .map(|step| step.document.file().and_then(crate::write::change::identity))
+            .collect();
         for (at, step) in steps.iter().enumerate().rev() {
-            if !step.edits.iter().zip(&was[at]).any(|(edit, state)| ours(edit, state)) {
+            if !include(&step.document) || !step.edits.iter().zip(&was[at]).any(|(edit, state)| ours(edit, state)) {
                 continue;
             }
             let carrier = step.document.carrier();
@@ -1051,6 +1133,7 @@ impl Logbook {
                 &Line::Undo {
                     states,
                     marks,
+                    originals,
                     at: now(),
                 },
                 true,
@@ -1102,7 +1185,7 @@ impl Logbook {
         self.close(id);
         let documents = steps.iter().flat_map(|step| step.edits.iter().map(|_| &step.document));
         let edits = record.edits().zip(was.iter().flatten()).zip(documents);
-        let edits = edits.filter(|(((edit, _), was), _)| ours(edit, was));
+        let edits = edits.filter(|(((edit, _), was), document)| include(document) && ours(edit, was));
         let claims = edits
             .map(|(((edit, state), _), document)| state.claim(document, edit))
             .collect();

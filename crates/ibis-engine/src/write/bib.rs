@@ -71,38 +71,76 @@ pub(super) fn save(
     target: &Target,
     before: &str,
     after: &str,
+    action: (&str, &str),
+    cancel: &Cancellation,
+    check: impl Fn() -> Result<(), WriteProblem>,
+) -> Result<Fingerprint, WriteError> {
+    let step = logbook::bib::step(&target.resolved, before, after)?;
+    let plan = plan(action, vec![step])?;
+    publish(store, target, before, plan, cancel, check)
+}
+
+pub(super) fn plan(action: (&str, &str), steps: Vec<logbook::Step>) -> Result<logbook::Change, WriteError> {
+    let title = crate::catalogue::say(crate::catalogue::language(), action.1, &[]);
+    logbook::Change::by_person(action.0, title, steps)
+}
+
+pub(super) fn publish(
+    store: &Locked,
+    target: &Target,
+    before: &str,
+    plan: logbook::Change,
     cancel: &Cancellation,
     check: impl Fn() -> Result<(), WriteProblem>,
 ) -> Result<Fingerprint, WriteError> {
     change::may_write(store, &target.resolved)?;
-    change::settle_beside(store, &target.resolved)?;
+    logbook::file::settle_beside(store, &target.resolved)?;
     check_write(target, before, cancel)?;
-    let step = logbook::bib::step(&target.resolved, before, after)?;
-    let keys: Vec<_> = step
-        .edits
+    let copies: Vec<_> = plan
+        .steps
         .iter()
-        .filter(|edit| edit.before.is_none())
-        .map(|edit| edit.spot.clone())
+        .filter_map(|step| match &step.document {
+            logbook::Document::Output { path } => Some(super::place(path)),
+            _ => None,
+        })
         .collect();
-    let plan = logbook::Change {
-        proposed_by: None,
-        yes: token(&target.path, before, after),
-        steps: vec![step],
-    };
+    if !copies.is_empty() {
+        if target
+            .resolved
+            .metadata()
+            .map_err(|_| WriteProblem::Unreadable)?
+            .permissions()
+            .readonly()
+        {
+            return Err(WriteProblem::NotWritten.into());
+        }
+        if ibis_os::atomic_file::has_other_name(&target.resolved).map_err(|_| WriteProblem::Unreadable)? {
+            return Err(WriteProblem::HardLink.into());
+        }
+    }
+    let backed_up = std::cell::Cell::new(false);
     let last = || {
         check()?;
         check_write(target, before, cancel)?;
-        let backup = store.back_up(target, before)?;
-        if super::store::prune_backups(&backup) > 0 {
-            change::forget_without_backups(store);
+        if !backed_up.replace(true) {
+            let backup = store.back_up(target, before)?;
+            if super::store::prune_backups(&backup) > 0 {
+                change::forget_without_backups(store);
+            }
         }
         Ok(())
     };
-    let id = store.logbook().make(store, plan, &last)?;
-    if !keys.is_empty() {
-        change::retire(store, &target.resolved, &keys);
+    let made = store.logbook().make(store, plan, &last)?;
+    if !ibis_core::contract::write::Claim::all_done(&made.claims) {
+        let placed: Vec<_> = copies
+            .into_iter()
+            .zip(&made.claims)
+            .filter(|(_, claim)| claim.is == ibis_core::contract::write::Became::Done)
+            .map(|(file, _)| file)
+            .collect();
+        return Err(WriteError::from(WriteProblem::NotWritten).staying(&placed));
     }
-    Ok(id)
+    Ok(made.change)
 }
 
 pub(crate) fn problem(problem: EditProblem) -> WriteError {

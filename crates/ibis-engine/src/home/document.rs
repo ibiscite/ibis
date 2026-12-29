@@ -754,28 +754,17 @@ impl Work {
         use crate::write::change;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let name = document.file_name().unwrap_or_default().to_string_lossy();
-        let stands = |change: &str| {
-            let record = store.logbook().record(change)?;
-            let step = record.change.steps.first()?;
-            let seen = step.document.carrier().look(step).ok()?;
-            seen.now.contains(&crate::logbook::Now::After).then_some(())
+        let offer = change::offers(&store)
+            .into_iter()
+            .rev()
+            .find(|offer| matches!(&offer.step, change::Step::Named { document: Some(path), .. } if path == &real))?;
+        if !change::still_undoes(&store, &offer.file, &offer.change) {
+            return None;
+        }
+        let change::Step::Named { title: label, .. } = offer.step else {
+            return None;
         };
-        let (change, label) = change::offers(&store).into_iter().rev().find_map(|offer| {
-            if let Some(key) = offer.cited.as_deref().filter(|_| offer.file == real) {
-                let args = [("document", &*name), ("key", key)];
-                let label = self.words.with("home-fix-renamed", &args);
-                return Some(stands(&offer.change).map(|()| (offer.change, label)));
-            }
-            match &offer.step {
-                change::Step::Carry { document } if *document == real => {
-                    let label = self.words.with("home-carry-done", &[("document", &name)]);
-                    let can = change::can_undo(&store, &offer.file, &offer.change);
-                    Some(can.then_some((offer.change, label)))
-                }
-                _ => None,
-            }
-        })??;
+        let change = offer.change;
         Some(Box::new(UndoOffer { change, label }))
     }
 
@@ -789,7 +778,10 @@ impl Work {
             let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
             let left = change::undo(&store, &offer.file, change, &self.cancel)?;
             let document = match offer.step {
-                change::Step::Carry { document } => document,
+                change::Step::Named {
+                    document: Some(document),
+                    ..
+                } => document,
                 _ => offer.file,
             };
             Ok((document, left.claims))

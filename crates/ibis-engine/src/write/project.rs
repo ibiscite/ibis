@@ -1,5 +1,5 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
-use super::{Locked, Proposals, Target, WriteError, WriteProblem, bib, change};
+use super::{Locked, Proposals, Target, WriteError, WriteProblem, bib};
 use crate::catalogue;
 use crate::chosen::Chosen;
 use crate::logbook::{self, Change, Receipt, Step};
@@ -260,14 +260,7 @@ pub(crate) fn make(
             .collect();
         step.mark = step.document.carrier().mark(&moves)?;
     }
-    let steps = change.steps.clone();
-    let made = store.logbook().make(store, change, check)?;
-    for step in steps {
-        let new = step.edits.iter().filter(|edit| edit.before.is_none());
-        let Some(file) = step.document.file() else { continue };
-        change::retire(store, file, &new.map(|edit| edit.spot.clone()).collect::<Vec<_>>());
-    }
-    Ok(made)
+    store.logbook().make(store, change, check)
 }
 
 #[cfg(test)]

@@ -602,6 +602,7 @@ probe!(stopped_undo, p, {
         let open = p.book.dir.join(format!("{OPEN}{}", id.as_str()));
         disk::rename(&p.book.place(&id), &open).unwrap();
         let line = Line::Undo {
+            originals: vec![],
             states: vec![vec![State::TakingBack]],
             marks: vec![None],
             at: now(),

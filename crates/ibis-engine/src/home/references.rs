@@ -357,6 +357,10 @@ impl Work {
         let file_error = |error| self.words.error(crate::write::not_created(error));
         let staged = AtomicFile::export(&path, bytes).map_err(file_error)?;
         self.cancel.check().map_err(|error| self.words.error(error))?;
-        staged.create().map_err(file_error)
+        let stored = staged.stored().map_err(file_error)?;
+        crate::service::place_copy(&self.settings, "export-references", stored, &path, None, || {
+            !self.cancel.is_cancelled()
+        })
+        .map_err(|error| self.words.error(error))
     }
 }

@@ -143,6 +143,7 @@ impl Paper {
         let open = self.book.dir.join(format!("{OPEN}{}", id.as_str()));
         disk::rename(&self.book.place(id), &open).unwrap();
         let undo = Line::Undo {
+            originals: vec![],
             states: vec![vec![State::TakingBack]],
             marks: vec![Some(Fingerprint::of_bytes(b""))],
             at: now(),

@@ -180,7 +180,15 @@ fn publish_library(
         resolved: path.to_owned(),
     };
     let written = if let Some(before) = before {
-        bib::save(store, &target, before, after, &Cancellation::default(), check)
+        bib::save(
+            store,
+            &target,
+            before,
+            after,
+            ("index-folder", "home-local-import"),
+            &Cancellation::default(),
+            check,
+        )
     } else {
         let plan = Plan {
             edits: vec![Edit {

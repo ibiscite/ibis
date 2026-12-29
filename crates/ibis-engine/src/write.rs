@@ -324,6 +324,15 @@ impl Proposal {
         }
     }
 
+    fn question(&self) -> Fingerprint {
+        Fingerprint::of_bytes(self.id.as_bytes())
+    }
+
+    fn answer(&self, change: &mut crate::logbook::Change) {
+        change.answers = Some(self.question());
+        change.proposed_by = self.source.as_ref().map(|source| source.app.clone());
+    }
+
     fn changed(&mut self, made: &Fingerprint) {
         if let Some(Receipt::Bibtex { change, .. }) = &mut self.receipt {
             *change = Some(made.clone());
@@ -971,23 +980,13 @@ impl Engine {
                 (
                     Destination::Bibtex { file, .. },
                     Plan::Bibtex {
-                        before,
-                        after,
-                        key,
-                        pdfs,
+                        before, after, pdfs, ..
                     },
                 ) => {
-                    let plan = change::Plan {
-                        entry: Some(change::Entry::new(&key, &before, &after)),
-                        step: change::Step::Add,
-                        ..pdfs.plan(file, &before, &after)?
-                    };
-                    let noted = |change: &Fingerprint| {
-                        let mut writing = proposal.clone();
-                        writing.changed(change);
-                        store.save(&writing)
-                    };
-                    made = Some(change::write(store, plan, noted, || Ok(()), cancel)?);
+                    let steps = pdfs.steps(file, &before, &after)?;
+                    let mut plan = bib::plan(("add-reference", "home-add-reference"), steps)?;
+                    proposal.answer(&mut plan);
+                    made = Some(bib::publish(store, file, &before, plan, cancel, || Ok(()))?);
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {

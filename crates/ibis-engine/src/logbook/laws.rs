@@ -64,6 +64,28 @@ impl Rig for Bib {
     }
 }
 
+struct Output;
+impl Rig for Output {
+    const COUNT: usize = 2;
+    fn arrange(dir: &Path, i: usize) -> Site {
+        let path = dir.join(format!("set{i}.json"));
+        let old = "[]";
+        let written = r#"["Lake"]"#;
+        fs::write(&path, old).unwrap();
+        let step = output::step(&path, Some(old.as_bytes()), written.as_bytes(), i == 0);
+        Site {
+            path,
+            step,
+            old: old.into(),
+            written: written.into(),
+            back: String::new(),
+            second: String::new(),
+            read: |p| fs::read_to_string(p).unwrap(),
+            save: |p, s| fs::write(p, s).unwrap(),
+        }
+    }
+}
+
 struct Latex;
 struct Markdown;
 struct Typst;
@@ -134,6 +156,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
             spot: s.split_once(' ').unwrap().0.into(),
             before: None,
             after: Some(Text {
+                bytes: None,
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
             }),
@@ -255,7 +278,7 @@ pub(super) mod disk {
 }
 
 /// Do `act` at the document at `path` each time a carrier comes to `event`.
-pub(super) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
+pub(crate) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
     HOOK.set(Some((path.into(), event, act)));
 }
 
@@ -362,7 +385,13 @@ impl Trial {
         let check = || {
             let (id, path, open) = self.book.places().pop().unwrap();
             let record = self.book.record(&id).unwrap();
-            assert_eq!(record.change, self.change(), "plan at check {path:?}");
+            let mut expected = self.change();
+            for step in &mut expected.steps {
+                if let Document::Output { .. } = step.document {
+                    step.edits[0].after.as_mut().unwrap().bytes = None;
+                }
+            }
+            assert_eq!(record.change, expected, "plan at check {path:?}");
             let at = record.states.iter().position(|s| s[0] == Started).unwrap();
             assert!(open, "closed before write {path:?}");
             assert!(
@@ -505,6 +534,11 @@ fn check<R: Rig>() {
 
 #[test]
 fn documents() {
+    for power in [true, false] {
+        stops::<Output>(false, power);
+    }
+    let (t, id) = made::<Output>();
+    assert!(!t.book.record(&id).unwrap().undoable());
     check::<Bib>();
     check::<Latex>();
     check::<Markdown>();
@@ -715,4 +749,45 @@ fn a_stop_between_trades_keeps_the_other_save() {
     stopped(|| staged.replace_only(&aside, seen, |_| false));
     t.twice();
     assert_eq!((s.all(), t.states(&id)), (theirs, vec![NotDone]), "between trades");
+}
+
+/// The open record as it stood just before a file traded places.
+pub(crate) struct Begun(PathBuf, Vec<u8>);
+impl Begun {
+    pub(crate) fn leave(&self, store: &Proposals) {
+        let book = store.logbook();
+        let done = self
+            .0
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .strip_prefix(OPEN)
+            .unwrap();
+        let _ = fs::remove_file(book.dir.join(done));
+        fs::write(&self.0, &self.1).unwrap();
+    }
+}
+
+pub(crate) fn begun_undo(files: &Locked, id: &Fingerprint) -> Begun {
+    let book = files.logbook();
+    let record = book.record(id).unwrap();
+    let step = &record.change.steps[0];
+    let path = step.document.file().unwrap();
+    if step.document.carrier().look(step).unwrap().now.contains(&Now::After) {
+        when(path, "carry", stop);
+        stopped(|| book.undo(files, id, &Cancellation::default()).unwrap());
+    } else {
+        book.undo(files, id, &Cancellation::default()).unwrap();
+    }
+    let path = book.place(id);
+    let bytes = fs::read(&path).unwrap();
+    Begun(path, bytes)
+}
+
+pub(crate) fn before_write(files: &Locked, step: Step) {
+    let path = step.document.file().unwrap();
+    when(path, "carry", stop);
+    let plan = Change::by_person("import", "Import".into(), vec![step]).unwrap();
+    stopped(|| files.logbook().make(files, plan, &|| Ok(())).unwrap());
 }

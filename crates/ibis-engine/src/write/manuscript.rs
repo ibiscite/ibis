@@ -91,11 +91,11 @@ impl Keys {
     }
 
     /// The keys `change` replaces, one for each citation.
-    pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = &'a str> {
+    pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = (usize, &'a str)> {
         change
             .changed
             .iter()
-            .map(|&index| self.read.cited[index].value.as_str())
+            .map(|&index| (index, self.read.cited[index].value.as_str()))
     }
 
     /// Whether `after` cites what the manuscript cited, in the same order, with
@@ -208,7 +208,7 @@ pub(crate) fn rename_key(
     after.replace_range(change.line, &change.after);
     let places: Vec<_> = change.changed.into_iter().map(|i| (i, to)).collect();
     let step = text::step(&target.resolved, &before, &after, text::Change::Keys(&places))?;
-    make(&store, &target, original, step, cancel)
+    make(&store, &target, "rename-key", to, step, cancel)
 }
 
 /// The mark at `place` of `text`, with its line and what the line becomes.
@@ -266,23 +266,25 @@ pub(crate) fn fill(
     after.replace_range(change.range.clone(), fill.citation);
     let mark = text::Change::Mark(change.range, fill.keys);
     let step = text::step(&target.resolved, &before, &after, mark)?;
-    make(&store, &target, original, step, cancel)
+    make(&store, &target, "fill-mark", &fill.keys.join(", "), step, cancel)
 }
 
 fn make(
     store: &Locked,
     target: &Target,
-    original: &Fingerprint,
+    action: &str,
+    key: &str,
     step: logbook::Step,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     change::may_write(store, &target.resolved)?;
-    let shown = [original.as_str(), step.mark.as_str()].concat();
-    let change = logbook::Change {
-        proposed_by: None,
-        yes: Fingerprint::of_bytes(shown.as_bytes()),
-        steps: vec![step],
-    };
+    let name = target.path.file_name().unwrap_or_default().to_string_lossy();
+    let title = crate::catalogue::say(
+        crate::catalogue::language(),
+        "home-fix-renamed",
+        &[("document", &name), ("key", key)],
+    );
+    let change = logbook::Change::by_person(action, title, vec![step])?;
     let check = || {
         super::cancelled(cancel)?;
         if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
@@ -290,7 +292,7 @@ fn make(
         }
         Ok(())
     };
-    store.logbook().make(store, change, &check)
+    Ok(store.logbook().make(store, change, &check)?.change)
 }
 
 #[cfg(test)]

@@ -12,11 +12,10 @@ use crate::logbook::file::{replace, settle_beside, staged};
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, Language, LibraryId};
 use ibis_os::atomic_file::{AtomicFile, StoredFile, sync_directory};
-use ibis_sources::bibtex_edit::{BibFile, EditProblem};
+use ibis_sources::bibtex_edit::BibFile;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use tempfile::NamedTempFile;
 
 /// How a record's file name starts, beside the proposals, while its files are
 /// being written or put back.
@@ -34,17 +33,12 @@ const MAX_CHANGES: usize = 300;
 pub(crate) enum Step {
     #[default]
     Change,
-    Add,
-    /// Several at once.
-    Import,
     Merge,
     /// One of the logbook, by the words the person agreed to.
     Named {
+        document: Option<PathBuf>,
+        action: String,
         title: String,
-    },
-    /// Copied lines in a document, and the references they brought to the list.
-    Carry {
-        document: PathBuf,
     },
     /// References added to Zotero, which has their changes, by journal ID.
     Zotero {
@@ -60,9 +54,6 @@ pub(super) struct Edit {
     pub after: String,
 }
 
-/// A PDF for a place beside the list. Without a file it is there already.
-pub(super) type NewPdf = (String, Fingerprint, Option<NamedTempFile>);
-
 /// A change, all decided and nothing written.
 #[derive(Default)]
 pub(super) struct Plan {
@@ -70,64 +61,9 @@ pub(super) struct Plan {
     pub edits: Vec<Edit>,
     /// Files the list, the first edit, attaches.
     pub renamed: Vec<(RenamedFile, Traits)>,
-    pub pdfs: Vec<NewPdf>,
-    /// The one entry it gets, which Undo takes out also after other edits.
-    pub entry: Option<Entry>,
     /// Documents the person named for it, whether or not it writes to them.
     pub read: Vec<PathBuf>,
     pub step: Step,
-}
-
-/// One entry put at the end of a list.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Entry {
-    key: String,
-    /// What was put there, with the space around the entry, and from where on.
-    added: String,
-    from: usize,
-}
-
-impl Entry {
-    pub(super) fn new(key: &str, before: &str, after: &str) -> Self {
-        Self {
-            key: key.into(),
-            added: after[before.len()..].into(),
-            from: before.len(),
-        }
-    }
-
-    /// `list` without the entry, while that is as it was put there. One whose
-    /// entry is gone already is as Undo leaves it.
-    fn taken_out(&self, list: &str) -> Result<String, WriteError> {
-        let file = BibFile::for_adding(list).map_err(bib::problem)?;
-        let place = match file.entry(&self.key) {
-            // Its key still stands here, in an entry that changed since.
-            Err(EditProblem::NotFound) if file.key_taken(&self.key) => return Err(WriteProblem::Changed.into()),
-            Err(EditProblem::NotFound) => return Ok(list.into()),
-            entry => entry.map_err(bib::problem)?.place(),
-        };
-        let bounds = self.from..self.from + self.added.len();
-        // The same text can stand at the old place inside another entry.
-        let same = place.start >= bounds.start
-            && place.end <= bounds.end
-            && list.get(bounds.clone()) == Some(self.added.as_str());
-        if !same {
-            return Err(WriteProblem::Changed.into());
-        }
-        // Keep the text written after the entry off the line before it.
-        let joins = bounds.start > 0
-            && !list[..bounds.start].ends_with('\n')
-            && list[bounds.end..].starts_with(|ch| ch != '\n' && ch != '\r');
-        let line = match (joins, self.added.starts_with("\r\n")) {
-            (false, _) => "",
-            (true, true) => "\r\n",
-            (true, false) => "\n",
-        };
-        let mut without = list.to_owned();
-        without.replace_range(bounds, line);
-        Ok(without)
-    }
 }
 
 impl Plan {
@@ -157,12 +93,6 @@ struct Change {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     read: Vec<PathBuf>,
     renamed: Vec<(RenamedFile, Traits)>,
-    /// New PDFs, from the list's folder. Undo leaves them.
-    pdfs: BTreeMap<String, Fingerprint>,
-    entry: Option<Entry>,
-    /// Earlier additions of a key this one puts in the list. Their Undo would
-    /// take out what this one added, so they are over once this one stands.
-    replaces: Vec<String>,
     /// Undo of it began.
     undoing: bool,
     step: Step,
@@ -227,7 +157,7 @@ enum End {
     },
 }
 
-fn identity(path: &Path) -> Option<Fingerprint> {
+pub(crate) fn identity(path: &Path) -> Option<Fingerprint> {
     FileIdentity::of(path, false).map(|file| file.named())
 }
 
@@ -383,9 +313,6 @@ impl Change {
                 text.file = identity(&text.path);
             }
             store.put_note(DONE, id, &done)?;
-            for other in &self.replaces {
-                store.drop_note(DONE, other);
-            }
             store.keep_newest(DONE, MAX_CHANGES);
             let kept = self.texts.iter().filter_map(|text| text.before.as_ref());
             if kept
@@ -432,15 +359,13 @@ impl Change {
                 args.map(|(name, value)| (name.to_owned(), value.to_owned())).collect(),
             ));
         };
-        let pdfs = match end {
+        match end {
             End::Misnamed { names, .. } => {
                 say("rename-interrupted", &[("files", &names.join(", "))]);
-                false
             }
             End::Changed(paths) if self.texts.len() > 1 => {
                 let changed: Vec<_> = paths.iter().map(|path| super::place(path)).collect();
                 say("merge-changed", &[("changed", &changed.join(", "))]);
-                false
             }
             _ => {
                 match end {
@@ -453,29 +378,8 @@ impl Change {
                 if !self.renamed.is_empty() {
                     say("recovered-rename", &[]);
                 }
-                !self.pdfs.is_empty() && !self.undoing
             }
         };
-        if pdfs {
-            say(
-                match end {
-                    End::Stands => "attachments-written",
-                    End::PutBack(_) => "attachments-unwritten",
-                    _ => "attachments-interrupted",
-                },
-                &[],
-            );
-            // Even a matching copy may belong to another entry now.
-            let base = self.list.parent().unwrap_or(Path::new(""));
-            let (present, missing): (Vec<_>, Vec<_>) =
-                (self.pdfs.iter()).partition(|(name, pdf)| saved::holds(base, name, pdf));
-            for (id, files) in [("attachments-present", present), ("attachments-missing", missing)] {
-                if !files.is_empty() {
-                    let names: Vec<_> = files.into_iter().map(|(name, _)| super::visible(name)).collect();
-                    say(id, &[("files", &names.join(", "))]);
-                }
-            }
-        }
         if lines.is_empty() { Ok(()) } else { store.report(&lines) }
     }
 }
@@ -533,11 +437,10 @@ pub(super) fn settle(store: &Locked, id: &str) {
     }
 }
 
-/// Whole-file Undo needs the earlier text; an entry is taken out without it.
+/// Whole file Undo needs the earlier text.
 pub(super) fn forget_without_backups(store: &Locked) {
     for id in store.notes(DONE) {
         if let Some(change) = read(store, DONE, &id)
-            && change.entry.is_none()
             && (change.texts.iter()).any(|text| text.before.as_ref().is_some_and(|(backup, _)| !backup.exists()))
         {
             store.drop_note(DONE, &id);
@@ -554,8 +457,6 @@ pub(super) fn waiting(store: &Proposals, language: Language) -> Vec<String> {
             "rename-interrupted"
         } else if change.texts.len() > 1 {
             "merge-interrupted"
-        } else if !change.pdfs.is_empty() {
-            "attachments-interrupted"
         } else {
             return None;
         };
@@ -634,8 +535,6 @@ pub(super) fn write(
     let Plan {
         edits,
         renamed,
-        pdfs,
-        entry,
         read,
         step,
     } = plan;
@@ -646,9 +545,6 @@ pub(super) fn write(
         relies: Vec::new(),
         read,
         renamed,
-        pdfs: (pdfs.iter()).map(|(to, pdf, _)| (to.clone(), pdf.clone())).collect(),
-        entry,
-        replaces: earlier_additions(store, &edits[0]),
         undoing: false,
         step,
         made: now(),
@@ -678,8 +574,7 @@ pub(super) fn write(
         }
     };
     let (moved, named) = files::rename(&change.list, &change.renamed, false);
-    let mut placed = Vec::new();
-    let written = named.and_then(|()| change.place(pdfs, &mut placed)).and_then(|()| {
+    let written = named.and_then(|()| {
         ready.into_iter().enumerate().try_for_each(|(at, one)| {
             change.stands_so_far(at)?;
             publish(one, cancel)
@@ -718,28 +613,6 @@ pub(super) fn write(
         Err(_) if change.texts.len() > 1 => Err(change.halfway(&[])),
         Err(_) => Err(error),
     }
-    // They stay: another save may name them by now.
-    .map_err(|error| {
-        if placed.is_empty() {
-            error
-        } else {
-            error.staying(&placed)
-        }
-    })
-}
-
-/// `keys` were free in the list at `path` until now, so the Undo of an earlier
-/// addition of one would take out what came instead.
-pub(super) fn retire(store: &Locked, path: &Path, keys: &[String]) {
-    for id in store.notes(DONE) {
-        let change = read(store, DONE, &id).filter(|change| change.list == path);
-        if change
-            .and_then(|change| change.entry)
-            .is_some_and(|entry| keys.contains(&entry.key))
-        {
-            store.drop_note(DONE, &id);
-        }
-    }
 }
 
 /// The keys that `edit` brings into the list.
@@ -750,25 +623,6 @@ fn returned(edit: &Edit) -> Vec<String> {
     };
     let keys = after.entries().iter().map(|entry| entry.key.clone());
     keys.filter(|key| !before.key_taken(key)).collect()
-}
-
-/// The additions whose key `edit` brings back to the list.
-fn earlier_additions(store: &Proposals, edit: &Edit) -> Vec<String> {
-    let mut done = store.notes(DONE).into_iter().filter_map(|id| {
-        let change = read(store, DONE, &id).filter(|change| change.list == edit.target.resolved)?;
-        Some((id, change.entry?.key))
-    });
-    let Some(first) = done.next() else {
-        return Vec::new();
-    };
-    let lists = [edit.before.as_deref().unwrap_or_default(), &edit.after].map(BibFile::for_adding);
-    let [Ok(before), Ok(after)] = lists else {
-        return Vec::new();
-    };
-    let back = std::iter::once(first)
-        .chain(done)
-        .filter(|(_, key)| after.key_taken(key) && !before.key_taken(key));
-    back.map(|(id, _)| id).collect()
 }
 
 /// A text on the disk, to take its place with one rename.
@@ -853,27 +707,6 @@ impl Change {
         }
         Ok(())
     }
-
-    /// Put the new PDFs beside the list, never over a file, and look once more
-    /// at all it will name.
-    fn place(&self, pdfs: Vec<NewPdf>, placed: &mut Vec<String>) -> Result<(), WriteError> {
-        if pdfs.is_empty() {
-            return Ok(());
-        }
-        let base = files::folder(&self.list).ok_or(WriteProblem::Changed)?;
-        for (to, _, pdf) in pdfs {
-            if let Some(pdf) = pdf {
-                saved::place(&base, &to, pdf)?;
-                placed.push(to);
-            }
-        }
-        let other = self.pdfs.iter().filter(|(to, pdf)| !saved::holds(&base, to, pdf));
-        let mut other = other.map(|(to, _)| to.as_str()).peekable();
-        if other.peek().is_some() {
-            return Err(WriteError::naming(WriteProblem::FilesReplaced, other));
-        }
-        Ok(())
-    }
 }
 
 /// The change `named` that wrote the file at `path`, if its Undo is still kept.
@@ -892,15 +725,16 @@ fn done(store: &Proposals, path: &Path, named: &Fingerprint) -> Result<(String, 
 /// one that waits for a drive isn't settled yet.
 pub(super) fn known(store: &Proposals) -> BTreeMap<Fingerprint, bool> {
     let kinds = [(DONE, true), (OPEN, false)].into_iter();
+    let written = store.logbook().undoable().into_iter().map(|(id, _)| (id, true));
     kinds
         .flat_map(|(kind, whole)| store.notes(kind).into_iter().map(move |id| (token(&id), whole)))
+        .chain(written)
         .collect()
 }
 
 impl Change {
     /// The record of its Undo, and what each text holds then, none for a file
-    /// it created. Refused unless every text is as the change left it: only an
-    /// added entry can be taken out of a list that got other edits.
+    /// it created. Refused unless every text is as the change left it.
     fn reversed(&self) -> Result<(Self, Vec<Option<String>>), WriteError> {
         let mut undo = Self {
             undoing: true,
@@ -910,12 +744,10 @@ impl Change {
         for text in &mut undo.texts {
             let now = bib::read(&text.path)?;
             let file = identity(&text.path);
-            let back = match (&self.entry, &text.before) {
-                (None, None) if file.is_none() || file != text.file => return Err(WriteProblem::Changed.into()),
-                (None, _) if print(&now) != text.after => return Err(WriteProblem::Changed.into()),
-                (None, _) => text.earlier()?,
-                (Some(entry), _) => Some(entry.taken_out(&now)?),
-            };
+            if print(&now) != text.after || text.before.is_none() && (file.is_none() || file != text.file) {
+                return Err(WriteProblem::Changed.into());
+            }
+            let back = text.earlier()?;
             text.file = file;
             text.after = print(&now);
             if let (Some((_, before)), Some(back)) = (&mut text.before, &back) {
@@ -932,7 +764,6 @@ impl Change {
 pub(crate) struct Offer {
     pub change: Fingerprint,
     pub file: PathBuf,
-    pub cited: Option<String>,
     pub step: Step,
     /// It can't end, and all it takes back is its hold on the files.
     pub stuck: bool,
@@ -946,7 +777,6 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         let offer = Offer {
             change: token(&id),
             file: change.list,
-            cited: None,
             step: change.step,
             stuck: false,
         };
@@ -959,26 +789,34 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         let offer = Offer {
             change: token(&id),
             file: head.list,
-            cited: None,
             step: Step::Change,
             stuck: true,
         };
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
     let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let step = record.change.steps.first()?;
+        let step = record
+            .change
+            .steps
+            .iter()
+            .find(|step| !matches!(step.document, Document::Output { .. }))?;
         let file = step.document.file()?.to_owned();
-        let cited = match step.document {
-            Document::Text { .. } => Some(step.edits.first()?.spot.clone()),
+        let document = match record.change.action.as_str() {
+            "rename-key" | "fill-mark" => Some(file.clone()),
+            "carry" => step.relies.iter().find_map(|input| match &input.document {
+                Document::Text { path } => Some(path.clone()),
+                _ => None,
+            }),
             _ => None,
         };
         let offer = Offer {
             change,
             file,
             step: Step::Named {
-                title: record.change.title.clone(),
+                document,
+                action: record.change.action,
+                title: record.change.title,
             },
-            cited,
             stuck: false,
         };
         (record.refused < 2).then_some((record.at, offer))
@@ -1020,9 +858,6 @@ pub(super) fn keep_zotero(
         relies: Vec::new(),
         read: Vec::new(),
         renamed: Vec::new(),
-        pdfs: BTreeMap::new(),
-        entry: None,
-        replaces: Vec::new(),
         undoing: false,
         step: Step::Zotero {
             library: library.clone(),
@@ -1108,14 +943,40 @@ pub(super) fn undo_locked(
             return Err(WriteProblem::Changed.into());
         }
         may_write(store, &real)?;
-        if relied_on(store, "", &[&real]) {
+        // A later whole file replacement still has to put this revision back.
+        let later = store
+            .notes(DONE)
+            .iter()
+            .filter_map(|id| read(store, DONE, id))
+            .any(|other| {
+                other.made > record.at && other.texts.iter().any(|text| text.path == real) && other.reversed().is_ok()
+            });
+        if later || relied_on(store, "", &[&real]) {
             return Err(WriteProblem::Changed.into());
         }
+        if record.change.answers.is_some() {
+            for step in &record.change.steps {
+                if matches!(step.document, Document::Bib { .. }) && !reviewed(step, &record.change.action)? {
+                    return Err(WriteProblem::Changed.into());
+                }
+            }
+        }
         let claims = logbook.undo(store, named, cancel)?;
-        return Ok(Undone {
-            claims,
-            ..Undone::default()
-        });
+        let base = real.parent().ok_or(WriteProblem::Invalid)?;
+        let pdfs = record
+            .change
+            .steps
+            .iter()
+            .flat_map(|step| &step.relies)
+            .filter_map(|input| {
+                let Document::Output { path } = &input.document else {
+                    return None;
+                };
+                let name = path.strip_prefix(base).ok()?.to_str()?;
+                saved::beside(&real, name).then(|| name.to_owned())
+            })
+            .collect();
+        return Ok(Undone { claims, pdfs });
     }
     let (id, change) = done(store, path, named)?;
     for text in &change.texts {
@@ -1194,8 +1055,47 @@ pub(crate) fn relied_on(store: &Proposals, id: &str, written: &[&Path]) -> bool 
     })
 }
 
+/// A request's Undo covers exactly the reviewed file. Later entries may
+/// follow an append, but the same words pasted elsewhere are not that append.
+fn reviewed(step: &crate::logbook::Step, action: &str) -> Result<bool, WriteError> {
+    let list = bib::read(step.document.file().ok_or(WriteProblem::Invalid)?)?;
+    if print(&list) == step.mark {
+        return Ok(true);
+    }
+    if action != "add-reference" {
+        return Ok(false);
+    }
+    let [edit] = step.edits.as_slice() else {
+        return Ok(false);
+    };
+    let Some(added) = edit.after.as_ref().and_then(|after| after.text.as_ref()) else {
+        return Ok(false);
+    };
+    let file = BibFile::for_adding(&list).map_err(bib::problem)?;
+    let Ok(entry) = file.entry(&edit.spot) else {
+        return Ok(false);
+    };
+    let end = entry.place().end + added.len() - added.trim_end().len();
+    Ok(list
+        .get(..end)
+        .is_some_and(|prefix| prefix.ends_with(added) && print(prefix) == step.mark))
+}
+
 /// Whether the earlier file change can still be taken back.
-pub(super) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
+pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
+    if let Some(record) = store.logbook().record(named) {
+        let Ok(real) = path.canonicalize() else { return false };
+        return record.undoable()
+            && record.change.steps.iter().any(|step| {
+                step.document.file() == Some(real.as_path())
+                    && (record.change.answers.is_none() || reviewed(step, &record.change.action).unwrap_or(false))
+                    && step
+                        .document
+                        .carrier()
+                        .look(step)
+                        .is_ok_and(|seen| seen.now.contains(&crate::logbook::Now::After))
+            });
+    }
     done(store, path, named)
         .and_then(|(_, change)| change.reversed())
         .is_ok()
@@ -1241,12 +1141,7 @@ pub(super) mod tests {
     }
 
     /// A change that only renames files, of which some moved.
-    pub(in crate::write) fn open<const N: usize>(
-        store: &Proposals,
-        list: &Path,
-        renamed: &[(RenamedFile, Traits)],
-        pdfs: [(String, Fingerprint); N],
-    ) {
+    pub(in crate::write) fn open(store: &Proposals, list: &Path, renamed: &[(RenamedFile, Traits)]) {
         let change = Change {
             version: VERSION,
             list: list.into(),
@@ -1254,9 +1149,6 @@ pub(super) mod tests {
             relies: Vec::new(),
             read: Vec::new(),
             renamed: renamed.to_vec(),
-            pdfs: pdfs.into(),
-            entry: None,
-            replaces: Vec::new(),
             undoing: false,
             step: Step::Change,
             made: 0,
