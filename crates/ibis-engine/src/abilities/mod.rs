@@ -9,12 +9,14 @@
 use crate::health::Checked;
 use crate::home::Words;
 use crate::logbook::Step;
-use crate::request::AbilityRequest;
+use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::reading::Marked;
 use crate::write::{WriteProblem, project};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::ability::{AbilityAnswer, AbilityOffer, ShownRows};
 use ibis_core::contract::{EngineError, ErrorCode, Language, LibraryId, Record};
+use ibis_sources::project::other_doi;
+use std::collections::BTreeSet;
 
 pub mod changes;
 pub mod sending;
@@ -124,15 +126,23 @@ impl Known<'_> {
         &self.works
     }
 
-    /// The step that brings `works` into the project, each under its own key.
-    /// What an AI app asked for is marked so in the entry.
-    pub(crate) fn adding(&self, works: &[&Record]) -> Result<project::Adding, EngineError> {
-        Ok(project::adding(
-            &self.project()?.file,
-            works,
-            self.app.is_some(),
-            self.cancel,
-        )?)
+    /// The step that brings the works into the project, each once and under its
+    /// own key, and the keys of those it has. What an AI app asked for is marked
+    /// so in the entry.
+    pub(crate) fn adding(&self) -> Result<project::Adding, EngineError> {
+        let file = &self.project()?.file;
+        let mut there = Vec::new();
+        let mut new: Vec<&Record> = Vec::new();
+        for work in &self.works {
+            match project::held(file, work)? {
+                Some(key) => there.push(key.to_owned()),
+                None if new.iter().any(|other| other_doi(other, work) == Some(false)) => {}
+                None => new.push(work),
+            }
+        }
+        let mut adding = project::adding(file, &new, self.app.is_some(), self.cancel)?;
+        adding.there.extend(there);
+        Ok(adding)
     }
 
     /// One of the ability's words, in the reader's language.
@@ -224,6 +234,12 @@ impl Engine {
             return Err(ErrorCode::BadInput.into());
         }
         cancel.check()?;
+        if request.yes.is_some() {
+            // It is for what the libraries hold now, not when they were opened.
+            for library in self.libraries_of(&request.items)? {
+                let _ = self.reload_libraries(Some(&library), cancel);
+            }
+        }
         let project = request.project.as_deref();
         let project = project
             .map(|name| self.project_named(name, app.is_some()))
@@ -237,6 +253,11 @@ impl Engine {
             project,
             works: works.collect::<Result<_, _>>()?,
         })
+    }
+
+    fn libraries_of(&self, items: &[ItemSelector]) -> Result<BTreeSet<LibraryId>, EngineError> {
+        let records = items.iter().map(|item| Ok(self.record_of(item)?.id.library));
+        records.collect()
     }
 
     /// A project by the name a person gave it. A person may also name a `.bib`;

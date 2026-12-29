@@ -116,7 +116,7 @@ fn joined(parts: &[Part<'_>], strings: &HashMap<String, Option<Vec<Part<'_>>>>, 
 }
 
 /// Whether the body of an entry can be read once it has a key.
-fn lacks_key(body: &str) -> bool {
+pub(super) fn lacks_key(body: &str) -> bool {
     let after = if body.trim_start().starts_with(',') { "" } else { "," };
     field_spans(body).is_none()
         && field_spans(&format!("key{after}{body}")).is_some_and(|(_, fields)| !fields.is_empty())
