@@ -70,6 +70,7 @@ impl Logbook {
         Ok(true)
     }
 
+    #[cfg(test)]
     pub fn contains(&self, id: &DeliveryId) -> bool {
         let operation = String::from(id.clone());
         self.deliveries()

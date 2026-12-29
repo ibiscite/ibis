@@ -187,7 +187,7 @@ impl Logbook {
         let mut states: Vec<_> = steps.iter().map(planned).collect();
         for step in &steps {
             let free = |spot: &str| step.edits.iter().any(|edit| edit.spot == spot && edit.before.is_none());
-            self.gone(&step.document, &free);
+            self.gone(&step.document, &free)?;
         }
         let mut problem = None;
         for at in 0..steps.len() {
@@ -289,17 +289,27 @@ impl Logbook {
 
     /// What earlier changes put at a spot of `document` that is `free` stands
     /// there no more. Their Undo must not take what comes there next for it.
-    pub fn gone(&self, document: &Document, free: &dyn Fn(&str) -> bool) {
-        let Ok(_turn) = self.turn() else { return };
+    fn gone(&self, document: &Document, free: &dyn Fn(&str) -> bool) -> Result<(), WriteError> {
+        let _turn = self.turn()?;
         for (id, mut record) in self.undoable() {
-            let steps = record.change.steps.iter_mut().filter(|step| step.document == *document);
-            let edits = steps.flat_map(|step| &mut step.edits);
-            let mut edits = edits.filter(|edit| edit.has_way_back() && free(&edit.spot)).peekable();
-            if edits.peek().is_some() {
-                edits.for_each(Edit::drop_text);
-                let _ = write(&self.place(&id), &record);
+            let mut changed = false;
+            for (step, states) in record.change.steps.iter_mut().zip(&mut record.states) {
+                if step.document != *document {
+                    continue;
+                }
+                for (edit, state) in step.edits.iter_mut().zip(states) {
+                    if state.stands() && edit.has_way_back() && free(&edit.spot) {
+                        *state = State::Gone;
+                        edit.drop_text();
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                write(&self.place(&id), &record)?;
             }
         }
+        Ok(())
     }
 
     /// End what a stop left under way in files, by what stands there. Whoever

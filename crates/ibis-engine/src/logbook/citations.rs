@@ -975,3 +975,52 @@ fn title(title: Option<&Value>, key: &str) -> String {
     }
     format!("{}…", title.chars().take(MOST - 1).collect::<String>().trim_end())
 }
+
+#[test]
+fn project_undo_survives_a_restart_until_the_next_citation() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let path = root.join("project.bib");
+    std::fs::write(&path, "% Invented\n")?;
+    let settings = root.join("settings.json");
+    std::fs::write(
+        &settings,
+        serde_json::json!({
+            "schema_version":2,
+            "writings":[{"name":"Invented atlas","format":"pandoc","bibliography":path}]
+        })
+        .to_string(),
+    )?;
+    let cite = |seed: &str| -> io::Result<()> {
+        let delivery = DeliveryId::try_from(seed.repeat(32)).map_err(io::Error::other)?;
+        let worker = Additions::new(settings.clone());
+        worker.0.change(|rows| {
+            rows.push(Row {
+                delivery,
+                project: "Invented atlas".into(),
+                file: place(&path),
+                key: "oak".into(),
+                fields: Map::from_iter([
+                    ("type".into(), "book".into()),
+                    ("title".into(), "Invented trees".into()),
+                ]),
+                add: true,
+                wanted: true,
+                trouble: None,
+            });
+            true
+        })?;
+        worker.0.settle(&path);
+        Ok(())
+    };
+    let offer = || {
+        Additions::new(settings.clone())
+            .0
+            .last(settings::load_at_once(&settings).cites().ok(), Language::English)
+    };
+    cite("a")?;
+    assert!(offer().is_some());
+    cite("b")?;
+    assert!(offer().is_none());
+    Ok(())
+}

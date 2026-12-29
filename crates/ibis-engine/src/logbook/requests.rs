@@ -35,6 +35,9 @@ struct Reference {
     question: Option<String>,
     notified: bool,
     decided_ms: Option<u64>,
+    /// Zotero had no item when asked about this attempt. Only another
+    /// approval may try the same key again.
+    retry: Option<Fingerprint>,
 }
 
 const RECOVERED: &str = "recovered-";
@@ -252,6 +255,7 @@ impl Proposals {
                 request.status = match record.item().and_then(|(at, _)| record.states[at].first()) {
                     Some(State::Gone | State::TakenBack) => ReviewState::Undone,
                     Some(State::NotDone) => ReviewState::Pending,
+                    Some(State::Unknown) if reference.retry.as_ref() == Some(&change) => ReviewState::Pending,
                     Some(State::Done | State::Left(_)) => written,
                     _ if seen => ReviewState::Kept,
                     _ => ReviewState::Writing,
@@ -548,6 +552,11 @@ fn text(proposal: &ReferenceRequest, made: Option<Fingerprint>) -> Result<Vec<u8
         proposal.preferred_key = None;
         proposal.question = None;
     }
+    let retry = if proposal.status == ReviewState::Pending && matches!(proposal.receipt, Some(AddedTo::Zotero { .. })) {
+        made.clone()
+    } else {
+        None
+    };
     let became = match (proposal.status, made) {
         (ReviewState::Rejected, _) => Became::Declined,
         (ReviewState::Applied | ReviewState::Kept | ReviewState::Undone, Some(change)) => Became::Made {
@@ -569,6 +578,7 @@ fn text(proposal: &ReferenceRequest, made: Option<Fingerprint>) -> Result<Vec<u8
             question: proposal.question,
             notified: proposal.notified,
             decided_ms: proposal.decided_ms,
+            retry,
         },
         became,
     };

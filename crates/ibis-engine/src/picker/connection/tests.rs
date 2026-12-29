@@ -443,7 +443,9 @@ fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
     p.press(&atlas, button("add"), 1);
     assert!(p.scene().citation.as_ref().unwrap().references[0].added);
     drop(p);
-    std::fs::write(rig.settings.with_file_name("logbook").join("deliveries"), "{").unwrap();
+    let book = rig.settings.with_file_name("logbook");
+    std::fs::create_dir_all(&book).unwrap();
+    std::fs::write(book.join("deliveries"), "{").unwrap();
     let mut p = rig.picker();
     p.open_with(json!({"language":"en-US", "resume":true}));
     let back = p.scene();

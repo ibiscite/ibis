@@ -919,7 +919,11 @@ fn the_rest_never_includes_an_unlisted_decision() {
     std::fs::write(&path, incoming).unwrap();
     let review = page.files(&[&path]);
     assert_eq!(review.rows.last().unwrap().weight, 1);
-    page.change(ticked(&review));
+    match page.change(ticked(&review)) {
+        HomeResult::LibraryChanged { problem: false, .. } => {}
+        HomeResult::Card { card } => panic!("the review reopened: {:?}", card.message),
+        _ => panic!("the addition did not finish"),
+    }
     assert_eq!(page.all().total, 1002);
     assert_eq!(page.record("only").summary().title.as_deref(), Some("Invented harbour"));
 }
