@@ -11,7 +11,8 @@ use ibis_core::contract::diagnostics::FeedbackKind;
 use ibis_core::contract::picker::{PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
-    Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsLibrarySourceId, TextSize, WritingPlace,
+    Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsEntry, SettingsLibrarySourceId, TextSize,
+    WritingPlace,
 };
 pub use ibis_core::contract::settings::{OnboardingMomentId, OnboardingPlaceId, PracticeProgress};
 use schemars::JsonSchema;
@@ -52,6 +53,8 @@ pub struct Row {
     pub label: &'static str,
     /// One short sentence shown under the control.
     pub help_line: &'static str,
+    /// The label says enough: the Mac keeps the help line in the row's menu.
+    pub quiet: bool,
     /// The whole explanation, shown as a tooltip. It may be the help line.
     pub help: &'static str,
     /// More words search finds this row by, beside its label, help and choices.
@@ -113,6 +116,8 @@ pub enum Control {
     Detail {
         button: Option<&'static str>,
         target: Detail,
+        /// The detail is one button, which the Mac presses without showing it.
+        direct: bool,
     },
     /// Live state and actions from system/integration.
     Integration {
@@ -125,6 +130,7 @@ pub enum Control {
     /// A line of text the person types.
     Text {
         placeholder: Option<&'static str>,
+        entry: SettingsEntry,
     },
     /// A button that runs the row's action.
     Action {
@@ -411,10 +417,12 @@ macro_rules! preference_control {
 macro_rules! rows {
     (help $line:literal) => { $line };
     (help $line:literal => $help:literal) => { $help };
+    (quiet) => { false };
+    (quiet quiet) => { true };
     (when) => { None };
     (when $on:ident) => { Some(Condition::On { key: Preference::$on }) };
     ($($variant:ident $field:ident: $type:ident ($control:tt) {
-        $label:literal, $line:literal $(=> $help:literal)?, $words:expr, $capability:ident $(on [$($system:ident),+])? $(if $on:ident)?
+        $label:literal, $line:literal $(=> $help:literal)?, $words:expr, $capability:ident $(on [$($system:ident),+])? $(if $on:ident)? $(; $quiet:ident)?
     },)*) => {
         fn available(row: &Row, platform: Platform) -> bool {
             match row.binding {
@@ -432,6 +440,7 @@ macro_rules! rows {
                     id: RowId::$variant,
                     label: $label,
                     help_line: $line,
+                    quiet: rows!(quiet $($quiet)?),
                     help: rows!(help $line $(=> $help)?),
                     search_words: &$words,
                     control: preference_control!($type, $control),
@@ -1173,6 +1182,7 @@ fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'s
     } else {
         Binding::Control
     };
+    let direct = matches!(target, Detail::Import {} | Detail::Export {});
     // The labels on the page it opens, so a search for one finds the way there.
     let search_words: &[&str] = match &target {
         Detail::Library {} => &[
@@ -1194,7 +1204,7 @@ fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'s
     };
     Row {
         search_words,
-        ..command_row(id, label, line, Control::Detail { button, target }, binding)
+        ..command_row(id, label, line, Control::Detail { button, target, direct }, binding)
     }
 }
 
@@ -1203,6 +1213,7 @@ fn command_row(id: RowId, label: &'static str, line: &'static str, control: Cont
         id,
         label,
         help_line: line,
+        quiet: false,
         help: line,
         search_words: &[],
         control,
@@ -1413,6 +1424,7 @@ fn unpaywall_email_row() -> Row {
             "settings-unpaywall-email-line",
             Control::Text {
                 placeholder: Some("settings-unpaywall-email-placeholder"),
+                entry: SettingsEntry::UnpaywallEmail {},
             },
             Binding::Control,
         )
@@ -2218,7 +2230,7 @@ impl Control {
                 .collect(),
             Self::Detail { button, .. } => button.iter().copied().collect(),
             Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
-            Self::Text { placeholder } => placeholder.iter().copied().collect(),
+            Self::Text { placeholder, .. } => placeholder.iter().copied().collect(),
             Self::Action { button } => vec![button],
             Self::EditorEndpoint => vec![
                 "citations-editor-address",

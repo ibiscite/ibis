@@ -1125,7 +1125,10 @@ fn a_loaded_custom_style_can_be_pinned_and_used() {
     )
     .unwrap();
     let mut picker = PrivateEngine::start(&home);
-    picker.call("settings/change", json!({"operation":"import-style", "file":file}));
+    picker.call(
+        "settings/change",
+        json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
+    );
     let page = picker.call(
         "settings/detail",
         json!({"target":{"kind":"pinned-styles"},"query":"invented title style"}),
@@ -1370,7 +1373,10 @@ fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
         let file = home.0.path().join(format!("{key}.bib"));
         std::fs::write(&file, format!("@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
         engine.call("settings/change", json!({"operation":"choose-file","file":file}));
-        engine.call("settings/change", json!({"operation":"keep-bib","file":kept}));
+        engine.call(
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"kept-bib"},"text":kept}),
+        );
         engine.call("library/open", json!({"language":"en-US"}));
         until("the library opens", &mut || {
             let state = engine.call("picker/act", json!({"intent":"type","query":key}));
@@ -1949,8 +1955,8 @@ fn project_transcript() -> Vec<Value> {
     assert!(appended.starts_with(before) && appended.contains("@book{lantern,"));
     // It undoes the addition itself, whatever the project is called or uses now.
     for change in [
-        json!({"operation":"set-project-file","name":"Invented atlas","file":null}),
-        json!({"operation":"name-project","existing":"Invented atlas","name":"Atlas of islands"}),
+        json!({"operation":"enter","entry":{"kind":"project-file","name":"Invented atlas"},"text":null}),
+        json!({"operation":"enter","entry":{"kind":"project-name","existing":"Invented atlas"},"text":"Atlas of islands"}),
     ] {
         picker.engine.call("settings/change", change);
     }
@@ -2567,17 +2573,17 @@ fn shell_replies_are_captured_for_the_shells() {
     let backup_file = home.0.path().join("invented-backup.json");
     let export = shell_turn(
         engine,
-        shell_action(ActionId::SettingsExport),
-        json!({"file":backup_file}),
+        "settings/change",
+        json!({"operation":"enter","entry":{"kind":"export-settings"},"text":backup_file}),
     );
     assert!(backup_file.is_file());
-    transcripts.push(("settings-export", export));
+    transcripts.push(("settings-change.export", export));
     transcripts.push((
-        "settings-import",
+        "settings-change.import",
         shell_turn(
             engine,
-            shell_action(ActionId::SettingsImport),
-            json!({"file":backup_file}),
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"import-settings"},"text":backup_file}),
         ),
     ));
     let lookup = shell_turn(
@@ -4599,11 +4605,11 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     };
     let list = json!({"kind":"projects"});
     let atlas = json!({"kind":"project","name":"Atlas"});
-    let name = |name: &str, existing: Value| json!({"operation":"name-project","existing":existing,"name":name});
+    let name = |name: &str, existing: Value| json!({"operation":"enter","entry":{"kind":"project-name","existing":existing},"text":name});
 
     let empty = page(&mut engine, list.clone());
     assert_eq!(empty.len(), 1, "a project can be made: {empty:?}");
-    assert_eq!(empty[0]["controls"][0]["kind"], "project-name");
+    assert_eq!(empty[0]["controls"][0]["entry"]["kind"], "project-name");
     engine.call("settings/change", name(" Atlas ", Value::Null));
     let taken = engine.reply("settings/change", name("atlas", Value::Null));
     assert_eq!(taken["error"]["data"]["reason"], "project-name", "{taken}");
@@ -4614,7 +4620,7 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     let pandoc = formats.iter().find(|row| row["id"] == "pandoc").unwrap();
     engine.call("settings/change", pandoc["controls"][0]["action"]["request"].clone());
     assert_eq!(page(&mut engine, atlas.clone()).len(), 4, "nothing to add to yet");
-    let file = json!({"operation":"set-project-file","name":"Atlas","file":bib});
+    let file = json!({"operation":"enter","entry":{"kind":"project-file","name":"Atlas"},"text":bib});
     engine.call("settings/change", file);
     let rows = page(&mut engine, atlas.clone());
     let append = &rows[3]["controls"][0];
@@ -5401,9 +5407,9 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let mut shell = PrivateEngine::start(&home);
     shell.call("settings/change", json!({"operation":"choose-file","file":library}));
-    let named = json!({"operation":"name-project","existing":null,"name":"Invented project"});
+    let named = json!({"operation":"enter","entry":{"kind":"project-name","existing":null},"text":"Invented project"});
     shell.call("settings/change", named);
-    let chosen = json!({"operation":"set-project-file","name":"Invented project","file":picked});
+    let chosen = json!({"operation":"enter","entry":{"kind":"project-file","name":"Invented project"},"text":picked});
     shell.call("settings/change", chosen);
     // All an app is ever told, its error output included.
     let told = std::cell::RefCell::new(String::new());
@@ -6026,7 +6032,10 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             ),
         )
         .unwrap();
-        engine.call("settings/change", json!({"operation":"import-style","file":file}));
+        engine.call(
+            "settings/change",
+            json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
+        );
         let page = engine.call(
             "settings/detail",
             json!({"target":{"kind":"pinned-styles"},"query":title}),

@@ -541,7 +541,7 @@ public sealed partial class PickerWindow
             origin.Complete(request, SettingsDeclaration.Text("disconnected"));
             return;
         }
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestEnter or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
@@ -851,7 +851,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestFinishWelcome or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
+        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestFinishWelcome or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestEnter or SettingsChangeRequestSetKey or
             SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;
