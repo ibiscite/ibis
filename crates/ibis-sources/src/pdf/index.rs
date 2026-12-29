@@ -92,34 +92,25 @@ impl PdfIndex {
         let lock = FileLock::acquire(lock, Duration::from_millis(100)).map_err(|_| Refusal::Unavailable)?;
         let entry = self.0.entry(path, stamp);
         let queued = match read::<Job>(&entry, MAX_JOB_BYTES) {
-            Some(job)
-                if (refresh && matches!(job.state, State::Ready))
-                    || matches!(job.state, State::Failed(reason) if retryable(reason)) =>
-            {
-                self.0.save(
-                    &entry,
-                    &Job {
-                        file: path.to_owned(),
-                        stamp,
-                        state: State::Waiting,
-                    },
-                )?;
-                true
+            Some(job) => {
+                (refresh && matches!(job.state, State::Ready))
+                    || matches!(job.state, State::Failed(reason) if retryable(reason))
             }
-            Some(_) => false,
             None => {
                 self.0.make_room()?;
-                self.0.save(
-                    &entry,
-                    &Job {
-                        file: path.to_owned(),
-                        stamp,
-                        state: State::Waiting,
-                    },
-                )?;
                 true
             }
         };
+        if queued {
+            self.0.save(
+                &entry,
+                &Job {
+                    file: path.to_owned(),
+                    stamp,
+                    state: State::Waiting,
+                },
+            )?;
+        }
         drop(lock);
         self.wake();
         Ok(queued)

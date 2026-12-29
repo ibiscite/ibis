@@ -412,6 +412,7 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
     assert_eq!(read(paper).warnings, [skipped(1, WarningCause::UnknownType, None)]);
     for (dates, year) in [
         ("PY  - 2018 Mar\n", json!({"date-parts": [[2018]]})),
+        ("PY  - 2018 Sept\n", json!({"date-parts": [[2018]]})),
         ("DA  - 14 March 2018\n", json!({"date-parts": [[2018]]})),
         ("PY  - 2018-2019\n", Value::Null),
         ("PY  - Spring 2018\n", json!({"date-parts": [[2018]]})),

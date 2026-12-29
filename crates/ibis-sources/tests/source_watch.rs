@@ -4,8 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use crate::support::bib::records;
-use ibis_sources::LoadedLibrary;
-use ibis_sources::{SourceError, SourceWatch};
+use ibis_sources::{LoadedLibrary, SourceError, SourceWatch};
 
 fn next(rx: &Receiver<Result<LoadedLibrary, SourceError>>) -> Result<LoadedLibrary, SourceError> {
     let deadline = Instant::now() + Duration::from_secs(10);

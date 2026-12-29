@@ -15,7 +15,7 @@ use ibis_sources::zotero_source::{LiveError, ZoteroError, ZoteroSource};
 use ibis_sources::{LoadedLibrary, WarningCode};
 use serde_json::{Value, json};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fault {
     None,
     /// The inventory declares this many results, whatever it lists.
@@ -191,22 +191,17 @@ fn fixture_rows(file: &str) -> Vec<Value> {
 }
 
 #[test]
-fn a_changed_total_at_one_version_cannot_publish_a_partial_snapshot() {
-    let mut api = Api::new((0..51).map(book));
-    api.fault = Fault::InventoryTotal(200);
-    let result = refresh(&mut api);
-    assert!(
-        result.is_err(),
-        "inconsistent totals must not publish {} synthetic records",
-        result.as_ref().map_or(0, |loaded| records(loaded).len())
-    );
-}
-
-#[test]
-fn a_short_page_never_publishes_a_snapshot_with_missing_items() {
-    let mut api = Api::new((0..51).map(book));
-    api.fault = Fault::ShortFirstBatch(20);
-    assert!(refresh(&mut api).is_err());
+fn inconsistent_pages_never_publish_a_partial_snapshot() {
+    for fault in [Fault::InventoryTotal(200), Fault::ShortFirstBatch(20)] {
+        let mut api = Api::new((0..51).map(book));
+        api.fault = fault;
+        let result = refresh(&mut api);
+        assert!(
+            result.is_err(),
+            "{fault:?} published {} synthetic records",
+            result.as_ref().map_or(0, |loaded| records(loaded).len())
+        );
+    }
 }
 
 #[test]
