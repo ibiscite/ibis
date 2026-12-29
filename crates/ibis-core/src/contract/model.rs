@@ -122,6 +122,38 @@ impl Fingerprint {
     }
 }
 
+/// Passes on what is written and takes its fingerprint on the way, so that
+/// what was checked is what was written.
+pub struct FingerprintWriter<W> {
+    out: W,
+    digest: Sha256,
+}
+
+impl<W: std::io::Write> FingerprintWriter<W> {
+    pub fn new(out: W) -> Self {
+        Self {
+            out,
+            digest: Sha256::new(),
+        }
+    }
+
+    pub fn finish(self) -> (Fingerprint, W) {
+        (Fingerprint(hex(&self.digest.finalize())), self.out)
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for FingerprintWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let count = self.out.write(bytes)?;
+        self.digest.update(&bytes[..count]);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
+}
+
 impl<'de> Deserialize<'de> for Fingerprint {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;

@@ -8,10 +8,11 @@ use crate::service::accounts::{self, ServiceAccount};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::home::HomeUploadOffer;
 use ibis_core::contract::settings::SettingsEntryPurpose;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, FingerprintWriter};
 use ibis_os::secrets::Account;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::io::{Seek, Write};
 
 /// The one line shown when no account can receive the pack.
 fn blocked(words: Words, why: &str) -> HomeUploadOffer {
@@ -50,12 +51,21 @@ fn listed(words: Words, name: &str, content: &Content) -> String {
     }
 }
 
+/// Reads a file once: writes it to `out` and says what it held.
+fn held<W: Write>(content: &Content, out: W, cancel: &Cancellation) -> Result<(Fingerprint, W), EngineError> {
+    let mut out = FingerprintWriter::new(out);
+    write_content(content, &mut out, cancel)?;
+    Ok(out.finish())
+}
+
 #[derive(Default)]
 pub(crate) struct UploadPlan {
     pub(super) files: Vec<(String, Content)>,
     /// Links in the pack that can open a page that isn't public.
     pub(super) links: Vec<String>,
     offers: Vec<(String, ServiceAccount, Fingerprint)>,
+    /// What every file held when it was shown, in the order of `files`.
+    prints: Vec<Fingerprint>,
 }
 
 /// What an upload would send. Reading this sends nothing.
@@ -128,9 +138,11 @@ impl UploadPlan {
         &mut self,
         online: bool,
         words: Words,
+        cancel: &Cancellation,
         read: impl Fn(Account) -> Result<Option<String>, EngineError>,
     ) -> Result<Vec<HomeUploadOffer>, EngineError> {
         self.offers.clear();
+        self.prints.clear();
         if !online {
             return Ok(vec![blocked(words, "reason-online-actions-off")]);
         }
@@ -170,6 +182,13 @@ impl UploadPlan {
                     words.get("home-upload-limit")
                 }
                 Ok(token) => {
+                    if self.prints.is_empty() {
+                        self.prints = self
+                            .files
+                            .iter()
+                            .map(|(_, content)| held(content, std::io::sink(), cancel).map(|(print, _)| print))
+                            .collect::<Result<_, _>>()?;
+                    }
                     let mut bytes = [0u8; 16];
                     getrandom::fill(&mut bytes).map_err(|_| ErrorCode::Internal)?;
                     let confirmation = Fingerprint::of_bytes(&bytes).as_str().to_owned();
@@ -251,11 +270,12 @@ impl UploadPlan {
             gist::create(&engine.online_http(cancel)?, token.trim(), &title, &texts, cancel)
                 .map(|link| (UploadState::Complete, "home-uploaded-gist", link))
         } else {
-            // Revalidate all attachments before creating anything remotely.
-            let stage = tempfile::tempdir().map_err(|e| written(&e))?;
-            let mut paths = Vec::new();
+            // Compare every file with what was shown before creating anything
+            // remotely. What is sent is the copy that was compared, in a file no
+            // name leads to.
+            let mut copies = Vec::new();
             let mut description = String::new();
-            for (name, content) in self.selected(false) {
+            for ((name, content), shown) in self.selected(false).zip(&self.prints) {
                 cancel.check()?;
                 if name == READING_LIST
                     && let Content::Bytes(bytes) = content
@@ -267,14 +287,17 @@ impl UploadPlan {
                         description = format!("<ol>{items}</ol>");
                     }
                 }
-                let path = stage.path().join(paths.len().to_string());
-                let mut file = std::fs::File::create_new(&path).map_err(|e| written(&e))?;
-                write_content(content, &mut file, cancel)?;
-                paths.push((name.to_owned(), path));
+                let copy = tempfile::tempfile().map_err(|e| written(&e))?;
+                let (print, mut copy) = held(content, copy, cancel)?;
+                if print != *shown {
+                    return Err(changed());
+                }
+                copy.rewind().map_err(|e| written(&e))?;
+                copies.push((name.to_owned(), copy));
                 files.push(name.to_owned());
             }
             let sandbox = account.purpose == SettingsEntryPurpose::ZenodoSandboxToken;
-            zenodo::draft(engine, token.trim(), sandbox, &title, &description, &paths, cancel).map(|draft| {
+            zenodo::draft(engine, token.trim(), sandbox, &title, &description, copies, cancel).map(|draft| {
                 if draft.complete {
                     (UploadState::Complete, "home-uploaded-zenodo", draft.link)
                 } else {
@@ -350,7 +373,7 @@ impl Engine {
             if named { read(account) } else { Ok(None) }
         };
         let offer = plan
-            .review(self.online_actions_enabled(), words, only)?
+            .review(self.online_actions_enabled(), words, cancel, only)?
             .pop()
             .ok_or(ErrorCode::Internal)?;
         // The reading lists are written again for an upload, so their sizes are taken here.
