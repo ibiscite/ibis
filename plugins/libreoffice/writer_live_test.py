@@ -46,7 +46,7 @@ FEN = reference("Fen, Rowan", "Clouds over Hills", 2023)
 
 
 def load_tests(loader, tests, pattern):
-    """Give each half its own Writer and its own deadline. A direct run still gets every case."""
+    """Give each group its own Writer and its own deadline. A direct run still gets every case."""
     group = os.environ.get("IBIS_WRITER_TEST_GROUP")
     if group is None:
         return tests
