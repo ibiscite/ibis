@@ -231,6 +231,14 @@ fn test_folders(variable: impl Fn(&str) -> Option<PathBuf>, account: Option<&Pat
     true
 }
 
+/// Secrets require their own mark even in a release build, after the cached
+/// folder check, and in a demo (which normally borrows its parent's mark).
+pub(crate) fn marked_config() -> Option<PathBuf> {
+    let root: PathBuf = config_dir()?.components().collect();
+    let meta = fs::symlink_metadata(&root).ok()?;
+    (meta.is_dir() && crate::checked_file::resident(&meta) && marked(&root).ok()?).then_some(root)
+}
+
 fn marked(folder: &Path) -> io::Result<bool> {
     let marker = folder.join(".ibis-test-profile");
     let metadata = fs::symlink_metadata(&marker)?;
@@ -280,7 +288,7 @@ fn check_entry(path: &Path, paths: &mut Vec<PathBuf>) -> io::Result<bool> {
     Ok(true)
 }
 
-fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
+pub(crate) fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
     if !metadata.is_file() || !crate::checked_file::resident(metadata) {
         return Ok(false);
     }
