@@ -76,6 +76,8 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &undo::Offer) -> S
         {
             return words.with("home-local-undo-file", &[("file", &file)]);
         }
+        // Its title is the name of the PDF.
+        Named { action, .. } if action == "attach-pdf" => words.get("home-attach-pdf"),
         Named { title, .. } | Zotero { title, .. } | Collection { title, .. } => title.clone(),
     };
     let library = match &offer.step {

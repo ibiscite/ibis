@@ -365,7 +365,8 @@ fn extract(home: &Home) -> String {
     let source = home.0.path().join("library.bib");
     let draft = home.0.path().join("draft.tex");
     std::fs::write(&source, "@book{vale,title={Invented Atlas}}\n").unwrap();
-    std::fs::write(&draft, "\\cite{vale}\n").unwrap();
+    // The draft names the library it uses, so it doesn't need the extracted list.
+    std::fs::write(&draft, "\\cite{vale}\n\\bibliography{library}\n").unwrap();
     let output = alone(home)
         .args(["--json", "bib", "export", "--from"])
         .arg(source)
