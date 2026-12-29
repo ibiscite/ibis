@@ -2317,7 +2317,7 @@ are, since PDFs are already compressed, and a pack holds at most 2 GiB.
 The reading lists, BibTeX and RIS metadata, and filenames omit library notes, annotations,
 links to files on this computer and file locations, including paths into named home
 directories. Web links go along as they are, also one whose address gives access to a page
-that isn't public; an upload names every link with such extra parts before you say yes.
+that isn't public; before Ibis sends a pack for you, it names every link with such extra parts.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from

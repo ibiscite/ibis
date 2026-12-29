@@ -342,6 +342,7 @@ impl Http {
     /// Send `body` with a bearer `token`, for what the person asked
     /// for. Only to `url`'s own host, never following a redirect, and with
     /// up to ten minutes for a large file.
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     pub(crate) fn send(
         &self,
         method: &str,

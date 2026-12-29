@@ -104,6 +104,7 @@ impl Server {
         }
     }
 
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     pub(crate) fn answering(answers: Answers) -> Self {
         Self { answers, ..Self::new() }
     }
