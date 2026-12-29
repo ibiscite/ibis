@@ -5,8 +5,8 @@ use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
-    PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
-    PickerFix, PickerOver, PickerWordReference, WordInsertion, WordRefusal,
+    PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerEditorDelivery, PickerFix, PickerOver,
+    PickerWordReference, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
@@ -349,7 +349,7 @@ fn keeps_draft(effect: DeliveryEffect) -> bool {
     effect == CLIPBOARD_CHANGED || matches!(effect, DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
 }
 
-/// `MINIMUM` with that rule, for the generated clients.
+#[cfg(test)]
 pub(crate) fn minimum() -> Vec<(DeliveryEffect, &'static str, bool)> {
     MINIMUM
         .iter()
@@ -391,79 +391,9 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
     .then_some(PickerFix::AllowPaste)
 }
 
-/// The pane can insert either a field or plain text. Only the former can
-/// report a confirmed field insertion. Both can lose their host reply.
-pub fn held_effect(field: bool, effect: DeliveryEffect) -> bool {
-    match effect {
-        DeliveryEffect::WordInserted {} => field,
-        DeliveryEffect::PasteSent {} => !field,
-        DeliveryEffect::Stopped {}
-        | DeliveryEffect::WriteFailed {}
-        | DeliveryEffect::Unknown {
-            uncertainty: PasteUncertainty::WordField,
-        } => true,
-        _ => false,
-    }
-}
-
-/// Keep the facts of the grant until its one matching receipt. The desktop
-/// can report its clipboard result, but cannot upgrade an unconfirmed send.
-pub(super) enum Expected {
-    Held(bool),
-    Sent(DestinationSend, bool),
-    Clipboard(DeliveryAction, Option<CopyReason>),
-    Refused(DeliveryEffect),
-}
-
 pub(super) const CLIPBOARD_CHANGED: DeliveryEffect = DeliveryEffect::Copied {
     reason: Some(CopyReason::ClipboardChanged),
 };
-
-pub(super) fn clipboard_changed(language: Language) -> DeliveryReceipt {
-    DeliveryReceipt {
-        effect: DeliveryEffect::WriteFailed {},
-        keep_draft: true,
-        text: crate::catalogue::say(language, "picker-delivery-clipboard-changed", &[]),
-        show: true,
-        needs_attention: true,
-        say_outside: true,
-        counts_for_login: false,
-        copied_text: None,
-        fix: None,
-    }
-}
-
-impl Expected {
-    pub(super) fn from_grant(grant: &PickerDeliverResult, ack: DeliveryAck) -> Self {
-        if let Some(send) = grant.destination_send {
-            return Self::Sent(send, ack == DeliveryAck::Written);
-        }
-        match ack {
-            DeliveryAck::Held => Self::Held(grant.word.is_some()),
-            DeliveryAck::Written => Self::Clipboard(grant.plan.action, grant.plan.reason),
-            DeliveryAck::Declined => Self::Refused(DeliveryEffect::WriteFailed {}),
-            DeliveryAck::Stopped => Self::Refused(DeliveryEffect::Stopped {}),
-        }
-    }
-
-    pub(super) fn accepts(&self, effect: DeliveryEffect) -> bool {
-        match *self {
-            Self::Held(field) => held_effect(field, effect),
-            Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
-            Self::Refused(DeliveryEffect::WriteFailed {}) if effect == CLIPBOARD_CHANGED => true,
-            Self::Refused(expected) => effect == expected,
-            Self::Clipboard(action, _) => match effect {
-                DeliveryEffect::Copied { .. } => true,
-                DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
-                DeliveryEffect::Unknown { uncertainty } => {
-                    action == DeliveryAction::Paste
-                        && !matches!(uncertainty, PasteUncertainty::WordField | PasteUncertainty::NoAnswer)
-                }
-                _ => false,
-            },
-        }
-    }
-}
 
 /// What the shell answered to a grant.
 pub(super) struct Delivered {
@@ -471,61 +401,6 @@ pub(super) struct Delivered {
     pub items: Vec<ItemRef>,
     /// Still open: the receipt decides whether the references are added.
     pub owed: Option<crate::additions::Owed>,
-}
-
-/// The grant owns the target and paste decision. Only the native outcome
-/// and an OS permission refusal come back across the wire.
-pub(super) struct Granted {
-    pub id: ibis_core::contract::picker::DeliveryId,
-    pub promised_paste: bool,
-    pub left_out: Option<String>,
-    pub expected: Expected,
-    pub text: String,
-    pub target_label: Option<String>,
-    pub language: Language,
-}
-
-impl Granted {
-    /// Normalize before saving the outcome so a lost reply cannot change its reason.
-    pub fn validate(&self, report: &mut PickerDeliveryReceiptRequest) -> Result<(), ErrorCode> {
-        if self.id != report.delivery || !self.expected.accepts(report.effect) {
-            return Err(ErrorCode::BadInput);
-        }
-        if let Expected::Clipboard(DeliveryAction::Copy, reason) = self.expected {
-            report.effect = DeliveryEffect::Copied { reason };
-        }
-        Ok(())
-    }
-
-    pub fn finish(self, report: PickerDeliveryReceiptRequest, preferences: &settings::Portable) -> DeliveryReceipt {
-        let effect = report.effect;
-        if effect == CLIPBOARD_CHANGED && matches!(self.expected, Expected::Refused(_)) {
-            return clipboard_changed(self.language);
-        }
-        let facts = ReceiptFacts {
-            effect,
-            language: self.language,
-            target_label: self.target_label,
-            attempted_paste: self.promised_paste
-                || matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
-            word: report.word.or_else(|| {
-                (matches!(self.expected, Expected::Held(_)) && matches!(effect, DeliveryEffect::WriteFailed {}))
-                    .then_some(WordInsertion::Refused {
-                        reason: WordRefusal::Failed,
-                    })
-            }),
-        };
-        let mut receipt = receipt(crate::SYSTEM, facts, preferences, Some(self.text));
-        if matches!(effect, DeliveryEffect::Copied { .. } | DeliveryEffect::PasteSent {})
-            && let Some(line) = self.left_out
-        {
-            receipt.text.push(' ');
-            receipt.text.push_str(&line);
-            receipt.show = true;
-            receipt.needs_attention = true;
-        }
-        receipt
-    }
 }
 
 pub(super) struct ReceiptFacts {
@@ -1133,7 +1008,7 @@ pub(super) fn deliver(
         // Recorded at the last moment, and taken back if that took too long: only
         // what left Ibis may be in a document.
         let mut recorded = Ok(());
-        if leaving.is_some() && in_time() {
+        if destination_send.is_none() && in_time() {
             recorded = claims.hand_over(&request.delivery, leaving);
             if recorded.is_ok() && !in_time() {
                 recorded = claims.hand_over(&request.delivery, None);
@@ -1385,37 +1260,6 @@ mod tests {
                     "Ctrl+V"
                 })
         );
-    }
-
-    #[test]
-    fn only_the_granted_destination_can_confirm_an_insertion() {
-        let sent = |send, copied| DeliveryEffect::DestinationSent { send, copied };
-        for send in [DestinationSend::Confirmed, DestinationSend::Unconfirmed] {
-            for copied in [false, true] {
-                let grant = Expected::Sent(send, copied);
-                assert!(grant.accepts(sent(send, copied)));
-                assert!(!grant.accepts(sent(send, !copied)));
-                assert_eq!(
-                    grant.accepts(sent(DestinationSend::Confirmed, copied)),
-                    send == DestinationSend::Confirmed
-                );
-                assert!(!grant.accepts(DeliveryEffect::PasteSent {}));
-                assert!(!grant.accepts(DeliveryEffect::Stopped {}));
-            }
-        }
-        for field in [false, true] {
-            let held = Expected::Held(field);
-            assert_eq!(held.accepts(DeliveryEffect::WordInserted {}), field);
-            assert_eq!(held.accepts(DeliveryEffect::PasteSent {}), !field);
-            assert!(held.accepts(DeliveryEffect::Unknown {
-                uncertainty: PasteUncertainty::WordField
-            }));
-            assert!(!held.accepts(DeliveryEffect::Unknown {
-                uncertainty: PasteUncertainty::PartialInput
-            }));
-            assert!(held.accepts(DeliveryEffect::WriteFailed {}));
-            assert!(held.accepts(DeliveryEffect::Stopped {}));
-        }
     }
 
     #[test]

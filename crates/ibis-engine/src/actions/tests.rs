@@ -4,7 +4,7 @@ use super::{ActionId, Route};
 use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
 use crate::{Cancellation, Engine, ShellMethod, ShellRow, shell_methods};
 use ibis_core::contract::actions::Surface;
-use ibis_core::contract::picker::{DeliveryAck, ShellError};
+use ibis_core::contract::picker::ShellError;
 use ibis_core::contract::{ErrorCode, Language};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -155,11 +155,7 @@ impl Session<'_> {
 
     fn turn(&mut self, method: ShellMethod, args: Value) -> Result<Value, ShellError> {
         let until = std::time::Instant::now() + method.deadline().duration();
-        match self
-            .connection
-            .answer(method, &args, until, |_| unreachable!())
-            .unwrap()
-        {
+        match self.connection.answer(method, &args, until).unwrap() {
             Turned::Reply(reply) => reply,
             _ => panic!("expected a reply to {method:?}"),
         }

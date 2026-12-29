@@ -34,7 +34,7 @@ pub(super) mod surface;
 mod why_format;
 use ibis_core::search::query::{filter_tokens, without_filters};
 use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
-pub use notice::{NoticeMemory, today};
+pub use notice::NoticeMemory;
 use suggestion::{SuggestionCard, SuggestionRead};
 
 pub(super) fn tidy(mut details: PickerDetails) -> PickerDetails {
@@ -4241,14 +4241,7 @@ impl PickerSession {
             .rendered
             .as_ref()
             .filter(|_| screen.preview.is_some())
-            .and_then(|cached| {
-                let mut add_page = cached.add_page.clone()?;
-                let entry = entries
-                    .iter()
-                    .find(|entry| entry.edit_target.index == add_page.target.index)?;
-                add_page.target = entry.edit_target.clone();
-                Some(add_page)
-            });
+            .and_then(|cached| cached.add_page.clone());
         if let Some(shown) = &screen.preview {
             let line = PickerShownPreview {
                 text: shown.text.clone(),

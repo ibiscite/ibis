@@ -44,6 +44,11 @@ pub(in crate::picker) struct Shown {
     pub unknown: Option<u64>,
     pub added: Vec<u64>,
     pub offer: Option<Offer>,
+    pub spent: u64,
+    pub bindings: Vec<super::wire::Binding>,
+    pub tokens: Vec<Token>,
+    pub rows: Vec<Option<usize>>,
+    pub panel: Option<u64>,
 }
 
 /// What a press that cites would take. Two are the same only when all of it is: a page or
@@ -51,6 +56,9 @@ pub(in crate::picker) struct Shown {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::picker) struct Offer {
     pub works: Vec<Work>,
+    pub front: super::Front,
+    pub style: Option<String>,
+    pub keep_order: bool,
     /// None while it isn't written yet, or can't be. It can be put on the shelf even so.
     pub arrives: Option<Arrives>,
 }
@@ -59,6 +67,10 @@ pub(in crate::picker) struct Offer {
 pub(in crate::picker) struct Work {
     pub item: ItemRef,
     pub cite: Fingerprint,
+    kind: u8,
+    passage: Option<(String, Vec<String>)>,
+    pub proposed: Option<ibis_core::contract::Locator>,
+    manual: Option<(u64, PickerDetails)>,
 }
 
 impl Work {
@@ -66,6 +78,13 @@ impl Work {
         Self {
             item: row.id.clone(),
             cite: row.cite.clone(),
+            kind: row.kind as u8,
+            passage: row
+                .sentence
+                .as_ref()
+                .map(|s| (s.place.clone(), s.words.iter().map(|w| w.text.clone()).collect())),
+            proposed: None,
+            manual: None,
         }
     }
 }
@@ -120,6 +139,7 @@ impl Session {
         for item in &person.draft.items {
             let row = match self.known.standing_of(item.occurrence) {
                 Some(Standing::Same(row)) => Some(row),
+                Some(Standing::Changed(row)) => item.row.as_ref().or(Some(row)),
                 _ => item.row.as_ref(),
             };
             if let Some(row) = row {
@@ -171,6 +191,7 @@ impl Session {
         };
         let parts = person.field.parts();
         shelf
+            || rows.entry.is_some()
             || parts.iter().enumerate().any(|(at, part)| {
                 let last = at + 1 == parts.len();
                 // A finished part that is empty names nothing, and asks for nothing.
@@ -184,13 +205,36 @@ impl Session {
 
     /// What a press that cites would take now. None while it isn't settled or there is nothing.
     pub(super) fn offer(&self) -> Option<Offer> {
+        let mut offer = self.delivery_offer()?;
+        if self.sent().is_some() {
+            offer.arrives = None;
+        }
+        Some(offer)
+    }
+
+    pub(super) fn delivery_offer(&self) -> Option<Offer> {
         if self.known.searching(&self.person, self.language) || self.blocked() {
             return None;
         }
         let cites = self.citation();
-        let works: Vec<_> = cites.iter().map(|cite| Work::of(&cite.row)).collect();
+        let works: Vec<_> = cites
+            .iter()
+            .map(|cite| {
+                let mut work = Work::of(&cite.row);
+                if let Some(id) = cite.occurrence() {
+                    let item = self.person.draft.items.iter().find(|i| i.occurrence == id)?;
+                    work.manual = Some((id, item.kept.details.clone()));
+                } else if cite.page_proposed {
+                    work.proposed = cite.details.locator.clone();
+                }
+                Some(work)
+            })
+            .collect::<Option<_>>()?;
         (!works.is_empty()).then(|| Offer {
             works,
+            front: self.known.front.clone(),
+            keep_order: self.person.draft.keep_order,
+            style: self.person.draft.style.clone(),
             arrives: self.arrives(cites),
         })
     }
@@ -213,7 +257,7 @@ impl Session {
 
     /// Nothing goes out while an order is on its way, or may have arrived.
     fn arrives(&self, cites: Vec<Cite>) -> Option<Arrives> {
-        let asked = self.citation_asked(cites).filter(|_| self.sent().is_none())?;
+        let asked = self.citation_asked(cites)?;
         let citation = self.known.citation_for(&asked)?.as_ref().ok()?;
         let shares = crate::outputs::find(&asked.format).is_some_and(|output| output.exports_records);
         let (plan, live) = self.known.front.plan(self.language, citation.editable, shares);
@@ -278,6 +322,22 @@ impl Session {
                 unknown: self.unknown(),
                 added: person.draft.order(),
                 offer: self.offer(),
+                spent: self.known.spent,
+                tokens: citation.iter().map(|cite| cite.token.clone()).collect(),
+                bindings: Vec::new(),
+                panel: self.panel,
+                rows: shown
+                    .into_iter()
+                    .flat_map(|r| &r.sections)
+                    .flat_map(|s| &s.rows)
+                    .scan(0usize, |index, row| {
+                        Some(super::known::paper(row).then(|| {
+                            let place = *index;
+                            *index += 1;
+                            place
+                        }))
+                    })
+                    .collect(),
             },
             citation,
         }

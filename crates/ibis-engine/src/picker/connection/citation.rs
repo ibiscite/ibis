@@ -82,7 +82,7 @@ impl<'a> Connection<'a> {
     pub(super) fn put_citation_away(&mut self, library: Option<settings::LibrarySetting>) {
         // One whose library is still being read waits in that opening.
         let citation = match self.loading.as_mut().and_then(|loading| loading.opening.as_mut()) {
-            Some(opening) => opening.resume.take(),
+            Some(_) => None,
             None if self.session.keeps_draft() => self.session.take_resume(true),
             None => None,
         };
@@ -141,6 +141,9 @@ impl<'a> Connection<'a> {
     /// Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     pub(super) fn keep(&mut self) {
+        if self.runner.is_some() {
+            return;
+        }
         if self.memory_only_draft
             || self.loading.is_some()
             || !self.session.keeps_draft()

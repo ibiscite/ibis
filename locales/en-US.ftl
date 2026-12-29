@@ -3391,7 +3391,15 @@ picker-native-search-hint = Search by anything in your library.
 picker-try-search = Try an author, title or DOI
 picker-native-resumed-other-app = Your draft is open in a different app.
 # $words: what was typed, one or more searches.
-picker-not-added = Not added because not shown yet: { $words }
+picker-not-added = No single match to add for “{ $words }”.
+picker-delivery-too-late = Too late to stop the citation. Check the document or clipboard.
+picker-already-there = It’s There
+picker-pane-insert = Insert Citation
+picker-remove-reference = Remove Reference
+picker-accept-record = Use This Record
+picker-record-replaced = The record now reads “{ $title }”. Check it before citing.
+picker-save-unavailable = Saving a pasted reference isn’t available in the picker yet.
+picker-will-be-editable = This citation stays editable in the document.
 picker-citation-missing =
     { $count ->
         [one] 1 paper isn’t in the open library.

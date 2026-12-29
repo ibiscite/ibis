@@ -34,9 +34,6 @@ impl Stream {
     pub fn request_picker_done(&mut self, params: &<Done as ShellRow>::Params) -> io::Result<<Done as ShellRow>::Result> {
         self.call::<Done>(params)
     }
-    pub fn request_picker_act(&mut self, params: &<Act as ShellRow>::Params) -> io::Result<<Act as ShellRow>::Result> {
-        self.call::<Act>(params)
-    }
     pub fn request_picker_format(&mut self, params: &<Format as ShellRow>::Params) -> io::Result<<Format as ShellRow>::Result> {
         self.call::<Format>(params)
     }
@@ -69,9 +66,6 @@ impl Stream {
     }
     pub fn request_write_lookup(&mut self, params: &<WriteLookup as ShellRow>::Params) -> io::Result<<WriteLookup as ShellRow>::Result> {
         self.call::<WriteLookup>(params)
-    }
-    pub fn request_picker_delivery_receipt(&mut self, params: &<DeliveryReceipt as ShellRow>::Params) -> io::Result<<DeliveryReceipt as ShellRow>::Result> {
-        self.call::<DeliveryReceipt>(params)
     }
     pub fn request_bib_run(&mut self, params: &<Bib as ShellRow>::Params) -> io::Result<<Bib as ShellRow>::Result> {
         self.call::<Bib>(params)

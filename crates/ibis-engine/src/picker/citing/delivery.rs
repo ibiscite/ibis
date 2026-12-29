@@ -8,7 +8,7 @@ use ibis_core::contract::picker::{DeliveryAction, DeliveryIntent, DeliveryPlan, 
 use ibis_core::destination::{AppId, CopyReason};
 
 /// The app the picker opened over, and what may be done there.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::picker) struct Front {
     pub app: Option<AppId>,
     pub label: Option<String>,
@@ -18,6 +18,7 @@ pub(in crate::picker) struct Front {
     pub pastes: bool,
     /// Citations in Word and Writer stay editable.
     pub fields: bool,
+    pub pane: bool,
     /// Writer's add-on puts it in, without a paste.
     pub writer: bool,
     /// An editor asked for the citation. Whether it is Google Docs.
@@ -55,6 +56,9 @@ pub(in crate::picker) struct Order {
     pub ticket: String,
     pub content_hash: String,
     pub intent: DeliveryIntent,
+    pub action: DeliveryAction,
+    pub live: bool,
+    pub shares: bool,
 }
 
 #[derive(Default)]
@@ -70,6 +74,7 @@ pub(in crate::picker) enum Delivery {
 
 #[derive(Clone)]
 pub(in crate::picker) struct Sent {
+    opening: u64,
     id: u64,
     /// The references that went, which a success takes out. Others were added since.
     added: Vec<u64>,
@@ -84,12 +89,28 @@ pub(in crate::picker) enum Outcome {
     Unknown,
 }
 
+impl Sent {
+    pub(super) fn matches(&self, s: &Shown) -> bool {
+        s.offer.as_ref().is_some_and(|o| {
+            o.works == self.offer.works
+                && o.front == self.offer.front
+                && o.style == self.offer.style
+                && o.keep_order == self.offer.keep_order
+        })
+    }
+}
+
 impl Front {
     pub fn plan(&self, language: Language, editable: bool, shares: bool) -> (DeliveryPlan, bool) {
         if let Some(docs) = self.editor {
             return (delivery::editor_plan(language, docs), docs);
         }
         let plan = |reason, copy| delivery::plan(language, crate::SYSTEM, self.label.clone(), reason, copy, shares);
+        if self.pane {
+            let mut insertion = plan(None, true);
+            insertion.action = DeliveryAction::SendToEditor;
+            return (insertion, self.fields && editable && !shares);
+        }
         if self.writer && self.fields && editable && !shares && delivery::only_keys_refused(self.refusal) {
             return (plan(None, false), true);
         }
@@ -100,6 +121,10 @@ impl Front {
 }
 
 impl Session {
+    pub(in crate::picker) fn still_offered(&self, order: &Order) -> bool {
+        matches!(&self.delivery, Delivery::Out(sent) if sent.id == order.id && self.delivery_offer().as_ref() == Some(&sent.offer))
+    }
+
     pub(super) fn send(&mut self, way: Way, out: &mut Vec<Out>) {
         let Some(offer) = self.offer() else { return };
         let (Some(arrives), Some(citation)) = (&offer.arrives, self.known.citation_now()) else {
@@ -120,8 +145,12 @@ impl Session {
             ticket: citation.shown.ticket.clone(),
             content_hash: citation.shown.content_hash.clone(),
             intent,
+            action: if way == Way::Copy { DeliveryAction::Copy } else { shown },
+            live: way == Way::Main && arrives.live,
+            shares: crate::outputs::find(&arrives.format).is_some_and(|output| output.exports_records),
         };
         self.delivery = Delivery::Out(Sent {
+            opening: self.opening,
             id: order.id,
             added: self.person.draft.order(),
             typing: self.person.field.number(),
@@ -159,7 +188,9 @@ impl Session {
         if self.person.draft.is_empty() {
             (self.person.draft.keep_order, self.person.draft.style) = (false, None);
         }
-        if self.person.field.number() == sent.typing {
+        if (self.opening == sent.opening && self.person.field.number() == sent.typing)
+            || (self.opening != sent.opening && self.person.field.number() == 0)
+        {
             self.clear_search(out);
         }
     }
@@ -193,8 +224,9 @@ impl Session {
         if screen.marked_typed {
             offer.works.pop();
         }
-        let work = Work::of(&pick.row);
-        if !offer.works.contains(&work) {
+        let mut work = Work::of(&pick.row);
+        work.proposed = pick.page.clone();
+        if !offer.works.iter().any(|w| w.item == work.item) {
             offer.works.push(work);
         }
         self.ask(out);

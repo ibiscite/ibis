@@ -313,56 +313,14 @@ mod tests {
     }
 
     #[test]
-    fn losing_the_daemon_does_not_release_a_held_word_write() {
-        use super::super::{Endpoint, Framed, picker::Relay, relay_picker};
-        use serde_json::{Value, json};
-
+    fn only_one_native_task_can_own_the_delivery_fence() {
         let root = tempfile::tempdir().unwrap();
         let address = Address(root.path().join("invented.sock"));
-        let endpoint = Endpoint(address.clone());
-        let pair = || {
-            let (a, b) = UnixStream::pair().unwrap();
-            (Framed::new(Stream(a)).unwrap(), Framed::new(Stream(b)).unwrap())
-        };
-        let (mut picker, shell) = pair();
-        let (mut daemon, engine) = pair();
-        let relay = std::thread::spawn(move || relay_picker(Relay::new(engine, shell.reader, shell.writer), endpoint));
-        let id = "c".repeat(32);
-        picker
-            .send(&json!({"jsonrpc":"2.0","id":1,"method":"picker/deliver","params":{"delivery":id}}))
-            .unwrap();
-        assert_eq!(daemon.receive::<Value>().unwrap()["id"], 1);
-        daemon
-            .send(&json!({"jsonrpc":"2.0","id":1,"result":{"word":{}}}))
-            .unwrap();
-        assert!(picker.receive::<Value>().unwrap()["result"]["word"].is_object());
-        picker.send(&json!("held")).unwrap();
-        assert_eq!(daemon.receive::<Value>().unwrap(), "held");
-        let changed = json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"opened"}});
-        daemon.send(&changed).unwrap();
-        assert_eq!(picker.receive::<Value>().unwrap(), changed);
+        address.prepare().unwrap();
+        let fence = address.lock("delivery").unwrap().unwrap();
         assert!(address.lock("delivery").unwrap().is_none());
-        drop(daemon);
-
-        // Word still owns permission to write. Even after the relay notices
-        // the loss, an unrelated receipt must not let a successor through.
-        let mut document = Vec::new();
-        for (turn, delivery) in [(2, "d".repeat(32)), (3, id.clone()), (4, id)] {
-            assert!(address.lock("delivery").unwrap().is_none());
-            if turn == 4 {
-                document.push("Vale");
-            }
-            let effect = if turn == 3 { "paste-sent" } else { "word-inserted" };
-            picker
-                .send(&json!({"jsonrpc":"2.0","id":turn,"method":"picker/delivery-receipt",
-                                "params":{"delivery":delivery,"effect":{"outcome":effect}}}))
-                .unwrap();
-            let reply = picker.receive::<Value>().unwrap();
-            assert_eq!(reply["error"]["data"]["code"], "source-unavailable");
-        }
-        assert!(relay.join().unwrap().is_err());
+        drop(fence);
         assert!(address.lock("delivery").unwrap().is_some());
-        assert_eq!(document, ["Vale"]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use ibis_core::contract::picker::{
     DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction,
     PickerNoticeKind, PickerProblemKind, ProjectOpenReference, ProjectReferenceDecision,
 };
-use ibis_core::contract::{Language, Loss, LossField, Notice};
+use ibis_core::contract::{Language, Loss, LossField, LossReason, Notice};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -460,10 +460,11 @@ pub(in crate::picker) fn left_out(language: Language, citation: &PreparedCitatio
     let result = citation.result();
     let numbered = result.notices.contains(&Notice::ReferenceEntry);
     let typed = |loss: &&Loss| {
-        matches!(
-            loss.field,
-            LossField::Locator | LossField::Prefix | LossField::Suffix | LossField::AuthorSuppression
-        )
+        loss.reason != LossReason::Flattened
+            && matches!(
+                loss.field,
+                LossField::Locator | LossField::Prefix | LossField::Suffix | LossField::AuthorSuppression
+            )
     };
     if let Some(loss) = result.losses.iter().find(typed).filter(|_| !(live && numbered)) {
         let what = catalogue::say(language, &catalogue::id("loss", loss.field), &[]);

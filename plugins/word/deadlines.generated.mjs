@@ -59,7 +59,6 @@ export const deadlineMs = {
   "picker/typed": 20000,
   "picker/press": 20000,
   "picker/done": 20000,
-  "picker/act": 20000,
   "picker/format": 10000,
   "picker/format-menu": 10000,
   "picker/format-preview": 10000,
@@ -86,10 +85,8 @@ export const deadlineMs = {
   "preview/words": 10000,
   "picker/change-format": 20000,
   "picker/forms": 10000,
-  "picker/deliver": 10000,
   "picker/pick": 10000,
   "write/lookup": 10000,
-  "picker/delivery-receipt": 180000,
   "bib/run": 20000,
   "picker/project-undo": 20000,
   "picker/project-decide": 20000,
@@ -123,4 +120,3 @@ export const deadlineMs = {
   "home/start": 20000,
   "home/cancel": 20000
 };
-export const deliveryAck = {"written":"written","declined":"declined","stopped":"stopped","held":"held"};

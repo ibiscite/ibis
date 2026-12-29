@@ -1,6 +1,5 @@
 //! One native shell's picker connection: the engine answers each turn of the
-//! shell method table. The transport frames requests and replies, holds the
-//! delivery fence and bounds the acknowledgement; it knows nothing of turns.
+//! shell method table. The runner orders scenes, tasks and their receipts.
 mod acting;
 mod citation;
 mod delivering;
@@ -8,20 +7,17 @@ mod document;
 mod history;
 mod library;
 mod opening;
+mod runner;
 
 use super::LibraryRead as Library;
 use super::announcements::Change;
-use super::correction::{Correcting, Here};
-pub use super::delivery::held_effect;
 use super::editors::{self, Attached, Editors};
 use super::watches;
-use super::{
-    Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, WriterBinding, assistant, delivery,
-};
+use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, WriterBinding, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
-use crate::recents::{CitationCapture, DocumentScope, List, RecentGroup, SessionReferences};
+use crate::recents::{CitationCapture, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;
@@ -70,14 +66,11 @@ pub struct Services<'a> {
 pub enum Access<'a> {
     /// The shell's own engine on its standard streams.
     Private { paste: bool },
-    /// The warm daemon. A delivery turn holds `turn`, so a drain waits for
-    /// the shell's acknowledgement. A delivery may paste only when `unfenced`
-    /// is given and says the shell holds the delivery fence; with no fence
-    /// the connection copies only.
+    /// The warm daemon serializes delivery with drain.
     Warm {
         turn: &'a Mutex<()>,
         draining: &'a AtomicBool,
-        unfenced: Option<&'a (dyn Fn() -> io::Result<bool> + Sync)>,
+        paste: bool,
         editors: &'a OnceLock<Arc<Editors>>,
     },
 }
@@ -86,7 +79,7 @@ impl Access<'_> {
     fn permits_paste(&self) -> bool {
         match self {
             Self::Private { paste } => *paste,
-            Self::Warm { unfenced, .. } => unfenced.is_some(),
+            Self::Warm { paste, .. } => *paste,
         }
     }
 }
@@ -95,8 +88,6 @@ impl Access<'_> {
 pub enum Turned {
     /// The reply to send.
     Reply(Result<Value, ShellError>),
-    /// A delivery whose grant went out through `grant`; nothing more to send.
-    Delivered,
     /// The engine is draining: end the connection without a reply.
     Draining,
 }
@@ -129,15 +120,9 @@ pub struct Connection<'a> {
     active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
+    runner: Option<runner::Runner>,
+    pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<std::fs::File>> + Sync)>,
     session: PickerSession,
-    /// The citation at the cursor, until the library is there to open it with.
-    here: Option<Here>,
-    /// The first revision of the opening that may still hear what is at the cursor.
-    asks_here: Option<u64>,
-    pending: Option<(Instant, Delivered)>,
-    /// Typing and moving answer with the rows; the citation follows (`rows_first`).
-    rows_first: bool,
-    /// A citation formatted by `send_preview`, for the next drain.
     pushed: Option<PickerState>,
     home: crate::home::Session,
     /// Whose last known references the Library window shows.
@@ -182,9 +167,6 @@ pub struct Connection<'a> {
     editor_listener: Option<Attached>,
     /// The citation this connection asked for, for a Google document.
     asked: Option<editors::Asked>,
-    last_delivery: Option<delivery::Granted>,
-    /// A copy can be replaced while its confirmation travels back to the picker.
-    confirming_copy: Option<(DeliveryId, PickerResume)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
 }
@@ -235,9 +217,9 @@ impl<'a> Connection<'a> {
             active_document: None,
             _history_files: None,
             site: None,
+            runner: None,
+            delivery_fence: None,
             session: PickerSession::default(),
-            pending: None,
-            rows_first: false,
             pushed: None,
             home: crate::home::Session::default(),
             last_known: None,
@@ -254,30 +236,13 @@ impl<'a> Connection<'a> {
             check: None,
             next_full: None,
             found: Arc::default(),
-            here: None,
-            asks_here: None,
             loading: None,
             editor: None,
             editor_listener: None,
             asked: None,
-            last_delivery: None,
-            confirming_copy: None,
             ai_files: None,
             ai_dirty: Arc::default(),
         })
-    }
-
-    /// The last reply left its citation pending and this shell listens for
-    /// changes, so `send_preview` is due once the shell stops sending.
-    pub fn owes_preview(&self) -> bool {
-        self.changes.is_some() && self.practice.is_none() && self.session.owes_preview
-    }
-
-    /// Format the pending citation and queue it with the other changes.
-    pub fn send_preview(&mut self) {
-        self.session.owes_preview = false;
-        let _speaking = crate::catalogue::speak(self.language);
-        self.pushed = self.act_announced(PickerIntent::Preview).ok();
     }
 
     fn quote_desktop(&self) -> Option<(&Arc<crate::events::Subscription>, &Owner)> {
@@ -296,6 +261,7 @@ impl<'a> Connection<'a> {
             .into_iter()
             .chain(self.session.passage_deadline())
             .chain(quote)
+            .chain(self.runner.as_ref().and_then(runner::Runner::deadline))
             .min()
     }
 
@@ -364,6 +330,7 @@ impl<'a> Connection<'a> {
         }
         let mut pending = self.changes.as_ref().map(|changes| changes.drain()).unwrap_or_default();
         pending.extend(events);
+        self.drain_picker(&mut pending);
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c, Event::Settings { .. }));
             if settings {
@@ -437,14 +404,7 @@ impl<'a> Connection<'a> {
         refusal(self.language, error)
     }
 
-    /// A direct send asks permission before the final native grant.
-    pub fn answer(
-        &mut self,
-        method: ShellMethod,
-        params: &Value,
-        until: Instant,
-        grant: impl FnMut(&PickerDeliverResult) -> io::Result<DeliveryAck>,
-    ) -> io::Result<Turned> {
+    pub fn answer(&mut self, method: ShellMethod, params: &Value, until: Instant) -> io::Result<Turned> {
         // Every word in this turn is in the shell's language, whatever the
         // process's: Settings, notices and refusals included.
         let _speaking = crate::catalogue::speak(self.language);
@@ -464,9 +424,6 @@ impl<'a> Connection<'a> {
         }
         let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
         self.session.set_pdf_places(places);
-        if !matches!(method, ShellMethod::DeliveryReceipt) {
-            self.confirming_copy = None;
-        }
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
         #[deny(unreachable_patterns)]
@@ -528,61 +485,6 @@ impl<'a> Connection<'a> {
                     self.language,
                     &self.owner().view().settings.portable,
                 )
-            }),
-            ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |mut request| {
-                // Only the very next turn can take back this exact copy. Never repeat the write.
-                if self.last_delivery.is_none()
-                    && request.effect == delivery::CLIPBOARD_CHANGED
-                    && request.word.is_none()
-                    && let Some((_, resume)) = self.confirming_copy.take_if(|(id, _)| *id == request.delivery)
-                {
-                    self.session.restore_copy(&self.engine, resume)?;
-                    self.keep();
-                    let mut receipt = delivery::clipboard_changed(self.language);
-                    self.session.set_receipt(&mut receipt);
-                    return Ok(receipt);
-                }
-                let grant = self.last_delivery.as_ref().ok_or(ErrorCode::BadInput)?;
-                grant.validate(&mut request)?;
-                let delivery::Granted { id, expected, .. } = grant;
-                if self.pending.as_ref().is_some_and(|(until, _)| Instant::now() >= *until) {
-                    return Err(ErrorCode::TimedOut.into());
-                }
-                // A refusal or direct send already settled at the grant.
-                if !matches!(expected, delivery::Expected::Refused(_) | delivery::Expected::Sent(..)) {
-                    crate::delivered::Deliveries::beside(&self.settings)
-                        .finish(id, request.effect)
-                        .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    if let Some((_, mut delivered)) = self.pending.take() {
-                        let owed = delivered.owed.take();
-                        match request.effect {
-                            DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {} => {
-                                if let Some(owed) = owed {
-                                    owed.failed();
-                                }
-                                self.session.forget_preview();
-                            }
-                            DeliveryEffect::Unknown { .. } => {
-                                self.citation_left(delivered.library, delivered.corrected);
-                            }
-                            _ => {
-                                if let Some(owed) = owed {
-                                    owed.arrived();
-                                }
-                                let (library, corrected) = (delivered.library.clone(), delivered.corrected);
-                                self.record_delivery(delivered);
-                                self.citation_left(library, corrected);
-                            }
-                        }
-                    }
-                }
-                let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
-                if !matches!(request.effect, DeliveryEffect::Copied { .. }) {
-                    self.confirming_copy = None;
-                }
-                let mut receipt = grant.finish(request, &self.owner().view().settings.portable);
-                self.session.set_receipt(&mut receipt);
-                Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
                 let change = self.home.change(request)?;
@@ -664,8 +566,9 @@ impl<'a> Connection<'a> {
                 };
                 super::practice::paper(samples, request)
             }),
-            ShellMethod::Type | ShellMethod::Press | ShellMethod::Done => Err(ErrorCode::Usage.into()),
-            ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act_announced(intent)),
+            ShellMethod::Type => answer::<shell_methods::Type>(params, |typed| self.typed(typed)),
+            ShellMethod::Press => answer::<shell_methods::Press>(params, |press| self.pressed(press)),
+            ShellMethod::Done => answer::<shell_methods::Done>(params, |done| self.done(done)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
                 let mut state = self.read_format()?;
                 // The shell now shows what is really there. What is pressed on that means it.
@@ -1027,7 +930,6 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
             }
-            ShellMethod::Deliver => return self.deliver(params, until, grant),
         };
         if let Err(error) = &result
             && !noted
@@ -1099,9 +1001,15 @@ impl<'a> Connection<'a> {
         mut request: PickerOpenRequest,
         asked: Option<crate::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
+        // Refuse unsupported openings before touching the current target or its orders.
+        let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
+        if request.editor.is_some()
+            || (asked.is_some() && !super::open_destination(&request).as_ref().is_some_and(elsewhere))
+        {
+            return Err(ErrorCode::Usage.into());
+        }
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
-        let foreground = document::foreground_document(&mut request, choice);
         let mut writer_style = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = request.summoned.unwrap_or(!request.resume);
@@ -1141,10 +1049,7 @@ impl<'a> Connection<'a> {
                 WriterBinding::Unverified
             }
         });
-        let document_requested = self.pending_document.is_some() || request.reload && self.active_document.is_some();
-        let document = self.reopen_document(&request, choice, asked.is_some());
-        let mut document_notice = (document_requested && document.is_none())
-            .then(|| crate::catalogue::say(request.language, "picker-manuscript-changed", &[]));
+        let document = self.reopen_document(&request, choice, false);
         let selection = if let Some((offer, _)) = &document {
             Some(Selection::file(offer.file.clone()))
         } else {
@@ -1158,188 +1063,31 @@ impl<'a> Connection<'a> {
             .loading
             .as_ref()
             .is_some_and(|loading| loading.can_join(selection.as_ref(), request.reload));
-        let continuing_editor = self
-            .editor
-            .as_ref()
-            .is_some_and(|editor| request.editor.as_ref() == Some(&editor.id));
-        let editor = request
-            .editor
-            .as_deref()
-            .map(|id| self.editors.claim(id, continuing_editor).ok_or(ErrorCode::NotFound))
-            .transpose()?;
-        if !continuing_editor {
-            self.leave_editor();
-            self.keep_editor_citation();
-        }
-        self.editor = editor.clone();
+        self.leave_editor();
+        self.keep_editor_citation();
         self.session.clear_suggestion();
-        let summoned = request.summoned.unwrap_or(!request.resume);
-        if summoned {
-            self.here = None;
-        }
         let _speaking = self.speak_as(request.language)?;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
-        (self.site, self.target, self.target_identity) = if editor.is_some() {
-            (None, None, None)
-        } else {
-            (
-                super::open_site(&request),
-                super::open_destination(&request),
-                request.identity,
-            )
-        };
+        (self.site, self.target, self.target_identity) = (
+            super::open_site(&request),
+            super::open_destination(&request),
+            request.identity,
+        );
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
-        self.rows_first = request.rows_first;
+
         self.memory_only_draft |= request
             .presentation
             .as_ref()
             .is_some_and(|presentation| presentation.word_pane);
-        let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
-        // Asked in Writer. With another known app in front, that picker never opened.
-        let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
-        let asked = asked.filter(|_| !self.target.as_ref().is_some_and(elsewhere));
-        if asked.is_some() && !self.target.as_ref().is_some_and(delivery::is_writer) {
-            (self.target, self.target_identity) = (Some(crate::libreoffice::app()), None);
-        }
-        // The library can be read again while a citation is being changed.
-        let unread = (self.loading.as_ref())
-            .and_then(|loading| loading.opening.as_ref()?.resume.as_ref())
-            .is_some_and(|resume| resume.correcting.is_some());
-        let still_correcting = asked.is_none() && editor.is_none() && !fresh && (unread || self.session.corrects());
-        let corrects = asked.is_some() || still_correcting;
-        let library = selection.as_ref().map(|selection| selection.source.clone());
-        let switched = self.citing != library;
-        if switched {
-            self.switch_citation(library.clone());
-            // A new summon might be over another document, even in the same
-            // app. Say where the shelf went instead of choosing its file.
-            if let Some(active) = &self.active_document
-                && self.waiting.iter().any(|(source, ..)| {
-                    matches!(source, Some(settings::LibrarySetting::Bibtex(path)) if path == &active.file)
-                })
-            {
-                document_notice = Some(active.draft_notice(request.language));
-            }
-        } else if asked.is_some() || editor.is_some() && !continuing_editor {
-            self.put_citation_away(library.clone());
-        }
-        let waiting = if editor.is_none() && !corrects {
-            self.waiting_citation(library.as_ref(), fresh)
-                .filter(|_| request.resume)
-        } else {
-            None
-        };
-        // The session owns the latest query. A pending draft follows a
-        // continuing opening and is verified against the library it receives.
-        let pending = self.loading.as_mut().filter(|_| {
-            corrects == unread
-                && asked.is_none()
-                && request.resume
-                && !switched
-                && (continuing_editor || corrects || (editor.is_none() && self.session.keeps_draft()))
-        });
-        let continuing_pending = pending.is_some();
-        let mut resume = if let Some(asked) = asked {
-            Some(PickerResume {
-                correcting: Some(Correcting::Asked(super::correction::Source::Field(asked))),
-                ..PickerResume::default()
-            })
-        } else if let Some(loading) = pending {
-            let mut current = self.session.take_resume(true).unwrap_or_default();
-            if let Some(saved) = loading.opening.as_mut().and_then(|opening| opening.resume.take()) {
-                current.citation = saved.citation;
-                current.correcting = saved.correcting;
-                current.dismissed_for = saved.dismissed_for;
-                current.destination = saved.destination;
-            }
-            Some(current)
-        } else if still_correcting {
-            self.session.take_resume(true)
-        } else if editor.is_some() {
-            continuing_editor
-                .then(|| self.session.take_resume(request.resume))
-                .flatten()
-        } else if waiting.is_some() {
-            waiting
-        } else if !switched && (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
-            self.session.take_resume(request.resume)
-        } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
-            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
-            self.drafts
-                .unsent(library.as_ref(), &deliveries)
-                .map(|(draft, age, unknown)| PickerResume {
-                    not_taken: unknown.then(|| {
-                        let text = crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]);
-                        crate::picker::session::not_taken(&text)
-                    }),
-                    citation: draft,
-                    dismissed_for: fresh.then_some(age),
-                    ..PickerResume::default()
-                })
-        } else {
-            None
-        };
         if !join {
             self.stop_loading();
         }
-        if fresh
-            && let Some(resumed) = &mut resume
-            && resumed.highlight != resumed.chosen
-        {
-            resumed.highlight = None;
-        }
-        if fresh
-            && !corrects
-            && !continuing_pending
-            && saved.cites().is_ok_and(|saved| saved.portable.remember_search())
-            && let Some(query) = self.session.last_search()
-        {
-            let resumed = resume.get_or_insert_with(PickerResume::default);
-            if resumed.query.is_empty() {
-                resumed.query = query.to_owned();
-                resumed.query_offered = true;
-            }
-        }
-        if !self.memory_only_draft && editor.is_none() && resume.is_none() {
-            let _ = self.drafts.save(library.as_ref(), &PickerDraft::default());
-        }
-        let owner = self.owner();
-        // A desktop watches the journal. Without one, count once at opening, never while citing.
-        if !owner.additions.has_desktop() {
-            let entries = crate::write::Proposals::beside(&self.settings)
-                .list()
-                .unwrap_or_default();
-            owner
-                .additions
-                .set_awaiting_confirmation(entries.iter().filter(|entry| entry.awaits_confirmation()).count());
-        }
-        self.session.additions = Some(owner.additions.clone());
-        if fresh {
-            if let Ok((_, prior)) = owner.change(|saved| {
-                let show_tips = saved.portable.show_tips();
-                let commands = saved.portable.commands_in_search();
-                let memory = &mut saved.device.picker_notices;
-                if show_tips {
-                    memory.choose_daily_tip(super::session::today(SystemTime::now()), |tip| match tip {
-                        NoticePrompt::CommandsTip => commands,
-                        NoticePrompt::DragTip | NoticePrompt::VerifyTip | NoticePrompt::DetailsTip => {
-                            cfg!(target_os = "macos")
-                        }
-                        _ => true,
-                    });
-                }
-                let prior = memory.clone();
-                memory.previous_opening_offered = false;
-                Ok::<_, settings::SettingsError>(prior)
-            }) {
-                self.session.begin_notices(prior);
-            } else {
-                self.session.suppress_notices();
-            }
-        }
+        let library = selection.as_ref().map(|selection| selection.source.clone());
+        let continuing = library == self.citing && (request.resume || request.reload);
+        self.citing = library;
         let (active, prepared) = document.unzip();
         self.active_document = active;
         let library = if let (Some(read), Some(selection)) = (prepared.flatten(), selection.as_ref()) {
@@ -1351,12 +1099,6 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
-            foreground: foreground.filter(|_| !corrects && !self.memory_only_draft && !document_requested),
-            document_notice: if self.memory_only_draft || editor.is_some() || corrects {
-                None
-            } else {
-                document_notice
-            },
             language: request.language,
             presentation: request.presentation,
             reload: request.reload
@@ -1366,16 +1108,13 @@ impl<'a> Connection<'a> {
                         .as_ref()
                         .and_then(|loading| loading.opening.as_ref())
                         .is_some_and(|opening| opening.reload)),
-            fresh,
-            resume,
-            app_run: request.app_run,
+            restore: request.resume,
+            continuing,
         };
         let loading = matches!(library, Library::Loading);
         let source = selection.as_ref().map(|selection| &selection.source);
         let result = self.finish_open(source, library, &mut opening, None);
-        if summoned {
-            self.asks_here = Some(result.revision);
-        }
+
         if let Some(pending) = self.loading.as_mut().filter(|_| join) {
             pending.opening = Some(opening);
             pending.revision = result.revision;

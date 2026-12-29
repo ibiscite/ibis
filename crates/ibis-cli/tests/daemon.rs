@@ -4204,7 +4204,7 @@ fn stalled_word(home: &Home, mode: &str) {
     shell.call("picker/deliver", request);
     let start = std::time::Instant::now();
     write_frame(&mut shell.input, &json!("held")).unwrap();
-    let budget = ibis_engine::ShellMethod::DeliveryReceipt.deadline().duration();
+    let budget = ibis_engine::Deadline::HeldWrite.duration();
     wait_for("held write deadline", budget + Duration::from_secs(5), || {
         shell.child.try_wait().unwrap().ok_or("still fenced")
     })

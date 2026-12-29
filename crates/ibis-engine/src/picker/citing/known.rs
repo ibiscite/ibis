@@ -139,6 +139,7 @@ impl PartialEq for Asked {
 
 pub(in crate::picker) struct Citation {
     pub shown: PickerPreviewResult,
+    pub add_page: Option<ibis_core::contract::picker::PickerAddPage>,
     pub bibliography: Option<Bibliography>,
     /// Word and Writer can keep it editable.
     pub editable: bool,
@@ -164,6 +165,7 @@ pub(in crate::picker) enum Standing {
 pub(in crate::picker) struct Rows {
     /// The words that found the last part's papers.
     pub words: String,
+    pub entry: Option<String>,
     pub sections: Vec<PickerSection>,
     /// The papers of `sections`, in order.
     pub picks: Arc<Vec<Arc<Pick>>>,
@@ -188,6 +190,10 @@ pub(in crate::picker) struct Found {
     pub unresolved: bool,
 }
 
+pub(super) fn paper(row: &PickerRow) -> bool {
+    row.is_reference() && row.id.library != crate::online::lookup_library()
+}
+
 impl Rows {
     pub fn part(&self, at: usize) -> Option<&Found> {
         self.parts.get(at)
@@ -199,7 +205,13 @@ impl Rows {
         self.picks.first().filter(|_| !self.near && !listed)
     }
 
-    fn new(asked: &RowsAsked, found: PickerSearchResult) -> Self {
+    fn new(asked: &RowsAsked, mut found: PickerSearchResult) -> Self {
+        let entry = crate::online::lookup_input::pasted_title(&asked.text);
+        if entry.is_some() {
+            found.sections.clear();
+            found.segments.clear();
+            found.count_label = None;
+        }
         let pages = found.evidence.pages;
         let pick = |row: &PickerRow, page: Option<&Locator>| {
             Arc::new(Pick {
@@ -208,10 +220,7 @@ impl Rows {
             })
         };
         let rows = found.sections.iter().flat_map(|section| &section.rows);
-        let picks = rows
-            .filter(|row| row.is_reference())
-            .map(|row| pick(row, None))
-            .collect();
+        let picks = rows.filter(|row| paper(row)).map(|row| pick(row, None)).collect();
         // The search answers for the parts that say something, in order.
         let mut segments = found.segments.iter();
         let mut parts: Vec<_> = crate::picker::pieces(&asked.text)
@@ -236,6 +245,7 @@ impl Rows {
             parts.push(Found::default());
         }
         Self {
+            entry,
             words: found.words.trim().to_owned(),
             picks: Arc::new(picks),
             sections: found.sections,
@@ -295,6 +305,13 @@ impl Known {
     }
 
     pub fn want_citation(&mut self, citation: Option<CitationAsked>, out: &mut Vec<Out>) {
+        // A different preparation can spend the old ticket even if cancelled
+        // before its answer arrives. Going back must prepare a fresh ticket.
+        if let Some((running, _)) = &self.citation.running
+            && citation.as_ref() != Some(running)
+        {
+            self.citation.have = None;
+        }
         self.citation.want(citation, &mut self.jobs, Question::Citation, out);
     }
 
@@ -315,7 +332,9 @@ impl Known {
     /// have changed since: `searching` says so, and nothing is offered until it is read.
     pub fn rows_now(&self, person: &Person) -> Option<&Rows> {
         let (asked, rows) = self.rows.have.as_ref()?;
-        rows.as_ref().ok().filter(|_| asked.text == person.field.asked())
+        rows.as_ref().ok().filter(|_| {
+            Some(asked.library) == self.library && asked.sort == person.sort && asked.text == person.field.asked()
+        })
     }
 
     /// The newest rows there are. They stay on screen until the next ones come.
@@ -414,7 +433,20 @@ fn write(engine: &Engine, drawn: &mut Entries, asked: &CitationAsked) -> Result<
         let prepared = prepared.as_deref()?;
         crate::picker::session::left_out(asked.language, prepared, live)
     };
+    let add_page = crate::picker::add_page::find(
+        engine,
+        &entries,
+        |items| {
+            let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && entries.len() > 1);
+            draft.output_locale.clone_from(&asked.locale);
+            draft
+        },
+        &written.shown,
+        asked.language,
+        None,
+    );
     Ok(Citation {
+        add_page,
         editable: prepared
             .as_ref()
             .is_some_and(|citation| citation.word_citation().is_some()),
