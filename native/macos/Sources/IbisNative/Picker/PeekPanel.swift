@@ -447,7 +447,7 @@ private struct PeekOpenElsewhere: View {
     var body: some View {
         if let document = reader.document {
             HStack {
-                if document.zotero { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
+                if document.offers(.zotero) { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
                 Button(reader.word("open-in")) { reader.act(.open) }
             }
             Divider()
