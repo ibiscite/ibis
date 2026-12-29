@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn declare_cite(subcommand: Command) -> Command {
+pub(super) fn declare_cite(_: Method, subcommand: Command) -> Command {
     subcommand
     .about("Write a citation")
     .after_help(
@@ -171,7 +171,7 @@ pub(super) fn declare_cite(subcommand: Command) -> Command {
     )
 }
 
-pub(super) fn cite_request<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+fn cite_request<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run {
         engine,
         args,
@@ -222,7 +222,7 @@ pub(super) fn cite_request<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure>
     Ok(Step::Done(Box::new(Execution::Result(result, Some(citing)))))
 }
 
-pub(super) fn cite_records<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+fn cite_records<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run {
         engine,
         args,
@@ -264,6 +264,12 @@ pub(super) fn cite_records<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure>
 }
 
 pub(super) fn cite<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+    if run.args.get_flag("request") {
+        return cite_request(run);
+    }
+    if run.args.get_flag("records") {
+        return cite_records(run);
+    }
     let Run {
         engine,
         matches,

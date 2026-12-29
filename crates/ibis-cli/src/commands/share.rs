@@ -1,7 +1,7 @@
 use super::*;
 use ibis_engine::UploadState;
 
-pub(super) fn declare_share(subcommand: Command) -> Command {
+pub(super) fn declare_share(_: Method, subcommand: Command) -> Command {
     subcommand
         .about("Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional attached files")
         .after_help(
@@ -185,7 +185,7 @@ fn unpacked(
     }
 }
 
-pub(super) fn declare_upload(subcommand: Command) -> Command {
+pub(super) fn declare_upload(_: Method, subcommand: Command) -> Command {
     subcommand
         .about("Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist")
         .after_help(
