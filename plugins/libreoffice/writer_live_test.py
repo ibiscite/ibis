@@ -110,6 +110,9 @@ class WriterLiveTest(unittest.TestCase):
     def open(self, url):
         type(self).document = self.desktop.loadComponentFromURL(url, "_blank", 0, ())
         self.body = self.document.getText()
+        if self.session.front:
+            # The news that it is in front can come late, and would hold a citation back.
+            self.in_front(self.document)
 
     def save_as(self, name):
         path = self.folder / name
