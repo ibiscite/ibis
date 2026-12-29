@@ -43,17 +43,17 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
     let action = match &offer.step {
         Change | Repair { .. } | Carry { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
         Merge => return words.with("home-merge-undo", &[("file", &file)]),
-        Attach { .. } => "home-attach-pdf",
-        Zotero { ids, .. } if ids.len() > 1 => "home-local-import",
-        Import => "home-local-import",
-        Add | Zotero { .. } => "home-add-reference",
+        Named { title } => title.clone(),
+        Attach { .. } => words.get("home-attach-pdf"),
+        Zotero { ids, .. } if ids.len() > 1 => words.get("home-local-import"),
+        Import => words.get("home-local-import"),
+        Add | Zotero { .. } => words.get("home-add-reference"),
     };
     let library = match &offer.step {
         Zotero { library, .. } => library.clone(),
         _ => ibis_sources::library_id(&offer.file),
     };
     let name = engine.and_then(|engine| engine.picker_library_name(&library));
-    let action = words.get(action);
     let action = format!(
         "{} · {}",
         action.trim_end_matches('…'),
@@ -190,7 +190,7 @@ impl Work {
         let newest = offered(&self.settings, Some(&self.engine), self.words);
         // A project's file is not the open library, so its own newest counts.
         let project = |offer: &change::Offer| {
-            matches!(offer.step, change::Step::Add)
+            matches!(offer.step, change::Step::Add | change::Step::Named { .. })
                 && change::offers(&store)
                     .into_iter()
                     .rfind(|other| other.file == offer.file)

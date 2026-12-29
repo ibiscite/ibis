@@ -1590,7 +1590,7 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
     let theirs = format!("{before}\n@book{{theirs,title={{A Quiet Save}}}}\n");
     let aside = {
         let print = |text: &str| Fingerprint::of_bytes(text.as_bytes());
-        change::aside(&path, &print(&before), &print(&after)).unwrap()
+        crate::logbook::file::aside(&path, &print(&before), &print(&after)).unwrap()
     };
     let newer = format!("{theirs}% Saved again\n");
     for (came_out, now, ends, kept) in [

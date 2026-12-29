@@ -262,6 +262,21 @@ impl StoredFile {
         end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade))
     }
 
+    /// Where the file can be identified before it takes its final name.
+    pub fn staged_path(&self) -> &Path {
+        &self.0.temporary.path
+    }
+
+    /// Publish this very file or fail. A copy would have another identity.
+    pub fn create_original(self) -> io::Result<()> {
+        self.publish_with(
+            rename_new,
+            |from, to| fs::hard_link(from, to),
+            |_, _| Err(io::ErrorKind::Unsupported.into()),
+        )
+        .map(|_| ())
+    }
+
     /// Take a free name without replacing a file that appears during the write.
     /// The file appears whole or not at all: a no-replace rename where the
     /// system has one, else a hard link. Many USB sticks have neither: there

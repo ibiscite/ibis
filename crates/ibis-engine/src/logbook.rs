@@ -24,6 +24,7 @@ mod attack;
 #[cfg(test)]
 mod attack2;
 pub(crate) mod bib;
+pub(crate) mod file;
 #[cfg(test)]
 mod laws;
 mod needed;
@@ -45,16 +46,29 @@ const OPEN: &str = "open-";
 /// What a person agreed to, whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Change {
+    /// The stable name of what the person did, such as `add-reference`.
+    pub action: String,
+    /// The same in the words they agreed to, for its Undo. Whatever made the
+    /// change can be gone by then.
+    pub title: String,
     /// The app that proposed it. Only a person agrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposed_by: Option<String>,
     /// The question this is the yes to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Fingerprint>,
-    /// The print of what the person was shown.
+    /// The print of `action` and what the person was shown, see [`Change::shown`].
     pub yes: Fingerprint,
     /// In their order: a later one can count on what an earlier one put.
     pub steps: Vec<Step>,
+}
+
+/// What a change came to. It can be a part of it, as the claims say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Receipt {
+    /// Its name, for Undo.
+    pub change: Fingerprint,
+    pub claims: Vec<Claim>,
 }
 
 /// What one document does in one go: all of its edits, or none.
@@ -62,10 +76,27 @@ pub(crate) struct Change {
 pub(crate) struct Step {
     pub document: Document,
     pub edits: Vec<Edit>,
+    /// What it was planned by and doesn't write itself. When one of them reads
+    /// otherwise, the step isn't made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relies: Vec<Relied>,
     /// What tells this very step from the same words of someone else. The
     /// document keeps it in the same write, or shows it: a `.bib` is a person's
     /// own and gets no mark, so it is the print of the whole file as written.
     pub mark: Fingerprint,
+    /// Identity of the staged file, written down before it takes a free name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created: Option<Fingerprint>,
+}
+
+/// What stood somewhere when a step was planned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Relied {
+    pub document: Document,
+    /// As in an [`Edit`], or empty for the whole document.
+    pub spot: String,
+    /// As [`Carrier::print`] gives it. None where nothing stood.
+    pub print: Option<Fingerprint>,
 }
 
 /// Where a step happens. Each kind has one [`Carrier`].
@@ -152,6 +183,9 @@ pub(crate) struct Order<'a> {
     /// To keep in the same write, where the document has a place for it.
     pub mark: &'a Fingerprint,
     moves: Vec<Move<'a>>,
+    created: Option<&'a Fingerprint>,
+    /// The file whose remaining users were checked.
+    input: Option<Fingerprint>,
 }
 
 impl<'a> Order<'a> {
@@ -204,6 +238,13 @@ impl Permit {
     }
 }
 
+/// Both prints and the reasons to leave edits come from one reading.
+pub(crate) struct Review {
+    input: Option<Fingerprint>,
+    mark: Fingerprint,
+    needed: Vec<(usize, Why)>,
+}
+
 /// What writes into one kind of document. It decides nothing: it is given
 /// edits, and says what stands.
 pub(crate) trait Carrier {
@@ -214,20 +255,23 @@ pub(crate) trait Carrier {
     /// What stands at each spot. An error when nobody can tell now.
     fn look(&self, step: &Step) -> Result<Seen, WriteError>;
 
-    /// Of the edits `going` back, by their place, those that something still
-    /// needs, such as a citation by a co-author, and why. An error when nobody
-    /// can tell, and then all of them stay.
-    fn needed(&self, files: &Proposals, going: &[&Edit]) -> Result<Vec<(usize, Why)>, WriteError>;
+    /// The print of what stands at `spot`, trimmed as a [`Text`] has it, or of the
+    /// whole document as it is for an empty one. None where nothing stands, an
+    /// error when nobody can tell.
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError>;
 
-    /// The mark that the document shows once `moves` are carried out as it is
-    /// now, for proof after a stop.
-    fn mark(&self, moves: &[Move<'_>]) -> Result<Fingerprint, WriteError>;
+    /// Who would still need what goes, and the mark after these moves.
+    fn review(&self, files: &Proposals, moves: &[Move<'_>]) -> Result<Review, WriteError>;
 
     /// Carry `order` out only while every spot still says what its move starts
     /// from, or else answer [`WriteProblem::Changed`]: nothing was written. Comparing and writing are
     /// one act: nobody's words can get lost between them. `check` is the last
     /// look at everything else, and at the permit.
-    fn carry_out(&self, order: &Order<'_>, check: &dyn Fn() -> Result<(), WriteError>) -> Result<(), WriteError>;
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<Fingerprint>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError>;
 }
 
 impl Edit {
@@ -237,6 +281,7 @@ impl Edit {
     }
 
     fn drop_text(&mut self) {
+        self.at = None;
         for text in self.before.iter_mut().chain(&mut self.after) {
             text.text = None;
         }
@@ -259,23 +304,28 @@ impl Step {
             permit,
             mark: &self.mark,
             moves: moves.collect(),
+            created: self.created.as_ref(),
+            input: None,
         }
     }
 }
 
 impl Change {
-    pub fn by_person(steps: Vec<Step>) -> Result<Self, WriteError> {
+    pub fn by_person(action: &str, title: String, steps: Vec<Step>) -> Result<Self, WriteError> {
         Ok(Self {
+            action: action.into(),
+            title,
             proposed_by: None,
             answers: None,
-            yes: Self::shown(&steps)?,
+            yes: Self::shown(action, &steps)?,
             steps,
         })
     }
 
-    /// The print a person says yes to: every spot, before and after. The rest
-    /// of a document may change meanwhile, and the yes still stands.
-    fn shown(steps: &[Step]) -> Result<Fingerprint, WriteError> {
+    /// The print a person says yes to: the action and every spot, before and
+    /// after. The rest of a document may change meanwhile, and the language of
+    /// the title too, and the yes still stands.
+    fn shown(action: &str, steps: &[Step]) -> Result<Fingerprint, WriteError> {
         let side = |text: &Option<Text>| text.as_ref().map(|text| text.print.clone());
         let edits = |step: &Step| -> Vec<_> {
             let edits = step.edits.iter();
@@ -291,7 +341,7 @@ impl Change {
                 .collect()
         };
         let all: Vec<_> = steps.iter().map(|step| (&step.document, edits(step))).collect();
-        let bytes = serde_json::to_vec(&all).map_err(|_| WriteProblem::Invalid)?;
+        let bytes = serde_json::to_vec(&(action, &all)).map_err(|_| WriteProblem::Invalid)?;
         Ok(Fingerprint::of_bytes(&bytes))
     }
 }
@@ -397,6 +447,10 @@ enum Line {
         is: Vec<State>,
         at: u64,
     },
+    Creating {
+        step: usize,
+        file: Fingerprint,
+    },
     /// Of all steps at once.
     Undo {
         states: Vec<Vec<State>>,
@@ -413,6 +467,11 @@ impl Record {
             Line::Step { step, is, .. } => {
                 if let Some(states) = self.states.get_mut(step).filter(|states| fits(states, &is)) {
                     *states = is;
+                }
+            }
+            Line::Creating { step, file } => {
+                if let Some(step) = self.change.steps.get_mut(step) {
+                    step.created = Some(file);
                 }
             }
             Line::Undo { states, marks, .. } => {
@@ -461,7 +520,7 @@ impl Record {
 }
 
 enum Read {
-    Known(Record),
+    Known(Box<Record>),
     /// Of a newer Ibis.
     Newer,
     /// Something was here, and nobody knows what.
@@ -494,7 +553,7 @@ fn read(bytes: &[u8], open: bool) -> Read {
     if !open && record.under_way() {
         return Read::Damaged;
     }
-    Read::Known(record)
+    Read::Known(Box::new(record))
 }
 
 /// The folder of the records, beside the app's `settings.json`.
@@ -593,7 +652,7 @@ impl Logbook {
         let path = self.place(id);
         let open = path.file_name()?.to_str()?.starts_with(OPEN);
         match read(&std::fs::read(path).ok()?, open) {
-            Read::Known(record) => Some(record),
+            Read::Known(record) => Some(*record),
             Read::Newer | Read::Damaged => None,
         }
     }
@@ -615,10 +674,12 @@ impl Logbook {
         let records = self.places().into_iter().filter_map(|(id, ..)| self.record(&id));
         let steps = records.map(|record| record.change.steps);
         let steps = steps.filter(|steps| steps.iter().any(|step| step.document == *document));
-        let others = steps.flatten().filter(|step| step.document != *document);
-        others
-            .filter_map(|step| step.document.file().map(Path::to_owned))
-            .collect()
+        let named = steps.flatten().flat_map(|step| {
+            let relies = step.relies.into_iter().map(|relied| relied.document);
+            std::iter::once(step.document).chain(relies).collect::<Vec<_>>()
+        });
+        let others = named.filter(|named| named != document);
+        others.filter_map(|named| named.file().map(Path::to_owned)).collect()
     }
 
     /// Refused while a record is there that only a newer Ibis can follow.
@@ -677,6 +738,7 @@ impl Logbook {
         if !planned || busy || edits.iter().flat_map(|edit| &edit.needs).any(missing) {
             return Err(WriteProblem::Changed.into());
         }
+        relied(&record.change.steps, step, &record.states)?;
         // On the disk first: after a power cut, "planned" means that nothing was written.
         self.add(id, &said(step, vec![State::Started; edits.len()]), true)?;
         Ok(permit(id, &record, step, false))
@@ -785,12 +847,13 @@ impl Logbook {
     pub fn make(
         &self,
         files: &Locked,
-        change: Change,
+        mut change: Change,
         check: &dyn Fn() -> Result<(), WriteError>,
-    ) -> Result<Fingerprint, WriteError> {
+    ) -> Result<Receipt, WriteError> {
         self.known()?;
         may_write(files, &change.steps)?;
-        for step in &change.steps {
+        for (at, step) in change.steps.iter().enumerate() {
+            relied(&change.steps, at, &[])?;
             if step
                 .document
                 .carrier()
@@ -802,8 +865,22 @@ impl Logbook {
                 return Err(WriteProblem::Changed.into());
             }
         }
+        // A question can wait for days. Record what would be written now.
+        for step in &mut change.steps {
+            if step.document.file().is_some() {
+                let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back: false }).collect();
+                let review = step.document.carrier().review(files, &moves)?;
+                if !review.needed.is_empty() {
+                    return Err(WriteProblem::Changed.into());
+                }
+                step.mark = review.mark;
+            }
+        }
         let steps = change.steps.clone();
         let id = self.begin(change)?;
+        let planned = |step: &Step| vec![State::Planned; step.edits.len()];
+        // What is known here, also where it can't be written down.
+        let mut states: Vec<_> = steps.iter().map(planned).collect();
         for step in &steps {
             let free = |spot: &str| step.edits.iter().any(|edit| edit.spot == spot && edit.before.is_none());
             self.gone(&step.document, &free);
@@ -818,42 +895,74 @@ impl Logbook {
                     let _turn = self.turn();
                     let _ = self.add(&id, &said(at, vec![State::NotDone; step.edits.len()]), false);
                     self.close(&id);
+                    states[at].fill(State::NotDone);
                     continue;
                 }
             };
             let carrier = step.document.carrier();
             let sent = std::cell::Cell::new(false);
-            let last = || permit.check().and_then(|()| check()).map(|()| sent.set(true));
+            let last = |created| {
+                permit.check()?;
+                relied(&steps, at, &states)?;
+                check()?;
+                if let Some(file) = created {
+                    let _turn = self.turn()?;
+                    self.add(&id, &Line::Creating { step: at, file }, true)?;
+                }
+                sent.set(true);
+                Ok(())
+            };
             let started = vec![State::Started; step.edits.len()];
+            let mut order = step.order(&permit, &started);
+            let mut send = || {
+                if order.moves.iter().any(|m| m.edit.before.is_some()) {
+                    let review = carrier.review(files, &order.moves)?;
+                    if !review.needed.is_empty() {
+                        return Err(WriteProblem::Changed.into());
+                    }
+                    order.input = review.input;
+                }
+                carrier.carry_out(&order, &last)
+            };
             // Not written down, the next look finds it.
-            let _ = match carrier.carry_out(&step.order(&permit, &started), &last) {
-                Ok(()) => self.ended(&permit, State::Done),
+            let _ = match send() {
+                Ok(()) => {
+                    states[at].fill(State::Done);
+                    self.ended(&permit, State::Done)
+                }
                 Err(error) => {
                     let nothing = !sent.get() || error.kind() == WriteProblem::Changed;
                     problem.get_or_insert(error);
                     if nothing {
                         // The same words there now are someone else's.
                         let _ = self.ended(&permit, State::NotDone);
+                        states[at].fill(State::NotDone);
                         continue;
                     }
                     // The file can hold it although the disk complained.
+                    states[at].fill(State::Unknown);
                     let Ok(seen) = carrier.look(step) else { continue };
                     let came = came(&started, &seen);
+                    states[at].clone_from(&came);
                     self.became(&permit, |at| came[at].clone())
                 }
             };
         }
-        let states = self
-            .record(&id)
-            .map(|record| record.states.concat())
-            .unwrap_or_default();
-        let Some(problem) = problem.filter(|_| !states.contains(&State::Done)) else {
-            return Ok(id);
-        };
-        if states.iter().all(|state| *state == State::NotDone) {
-            let _ = std::fs::remove_file(self.place(&id));
+        let all = || states.iter().flatten();
+        if let Some(problem) = problem.filter(|_| !all().any(|state| *state == State::Done)) {
+            if all().all(|state| *state == State::NotDone) {
+                let _ = std::fs::remove_file(self.place(&id));
+            }
+            return Err(problem);
         }
-        Err(problem)
+        let edits = steps.iter().zip(&states).flat_map(|(step, states)| {
+            let edits = step.edits.iter().zip(states);
+            edits.map(|(edit, state)| state.claim(&step.document, edit))
+        });
+        Ok(Receipt {
+            claims: edits.collect(),
+            change: id,
+        })
     }
 
     /// What earlier changes put at a spot of `document` that is `free` stands
@@ -891,6 +1000,9 @@ impl Logbook {
                 if !states.iter().any(|state| state.open()) {
                     return Ok(());
                 }
+                if states.iter().all(|state| *state == State::Planned) {
+                    return self.add(&id, &said(at, vec![State::NotDone; states.len()]), false);
+                }
                 let carrier = step.document.carrier();
                 carrier.settle(files)?;
                 let is = came(states, &carrier.look(step)?);
@@ -920,6 +1032,7 @@ impl Logbook {
         let was = record.states.clone();
         let steps = record.change.steps.clone();
         let mut marks = vec![None; steps.len()];
+        let mut inputs = vec![None; steps.len()];
         for (at, step) in steps.iter().enumerate().rev() {
             if !step.edits.iter().zip(&was[at]).any(|(edit, state)| ours(edit, state)) {
                 continue;
@@ -954,16 +1067,22 @@ impl Logbook {
                 if going.is_empty() {
                     break;
                 }
-                let edits: Vec<_> = going.iter().map(|place| &step.edits[*place]).collect();
-                let all = |_| (0..going.len()).map(|place| (place, Why::CantTell(None))).collect();
-                let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: true }).collect();
-                // Before asking, so that a save made meanwhile stops the write.
-                let mark = carrier.mark(&moves);
-                let needed = carrier.needed(files, &edits).unwrap_or_else(all);
-                if needed.is_empty() {
-                    marks[at] = Some(mark?);
-                    break;
-                }
+                let moves: Vec<_> = going
+                    .iter()
+                    .map(|place| Move {
+                        edit: &step.edits[*place],
+                        back: true,
+                    })
+                    .collect();
+                let needed = match carrier.review(files, &moves) {
+                    Ok(review) if review.needed.is_empty() => {
+                        marks[at] = Some(review.mark);
+                        inputs[at] = review.input;
+                        break;
+                    }
+                    Ok(review) => review.needed,
+                    Err(_) => (0..going.len()).map(|place| (place, Why::CantTell(None))).collect(),
+                };
                 for (place, why) in needed {
                     record.states[at][going[place]] = State::Left(why);
                 }
@@ -997,11 +1116,13 @@ impl Logbook {
             let step = &record.asked(at);
             let carrier = step.document.carrier();
             let permit = permit(id, &record, at, true);
-            let check = || {
+            let check = |_| {
                 let cancelled = |_| WriteProblem::Cancelled.into();
                 permit.check().and_then(|()| cancel.check().map_err(cancelled))
             };
-            let Err(error) = carrier.carry_out(&step.order(&permit, going), &check) else {
+            let mut order = step.order(&permit, going);
+            order.input = inputs[at].take();
+            let Err(error) = carrier.carry_out(&order, &check) else {
                 // Not written down, the next look finds it. The person is told now.
                 let _ = self.ended(&permit, State::Done);
                 let going = record.states[at].iter_mut().filter(|state| state.runs(true));
@@ -1051,6 +1172,35 @@ impl Logbook {
         let _turn = self.turn();
         let _ = self.add(id, &Line::Refused, false);
     }
+}
+
+/// Refuse the step `at` when something it was planned by reads otherwise. What
+/// an earlier step of the same change put there, by its `states`, is no one
+/// else's.
+fn relied(steps: &[Step], at: usize, states: &[Vec<State>]) -> Result<(), WriteError> {
+    for Relied { document, spot, print } in &steps[at].relies {
+        let done = steps[..at]
+            .iter()
+            .zip(states)
+            .filter(|(step, _)| step.document == *document);
+        let done = done.filter(|(_, states)| states.contains(&State::Done));
+        let mut expected = print.clone();
+        for (step, states) in done {
+            if spot.is_empty() {
+                // The print of a file is its mark. Others have to say it by spot.
+                expected = document.file().map(|_| step.mark.clone());
+            }
+            let edits = step.edits.iter().zip(states);
+            let mut own = edits.filter(|(edit, state)| edit.spot == *spot && **state == State::Done);
+            if let Some((edit, _)) = own.next() {
+                expected = edit.after.as_ref().map(|text| text.print.clone());
+            }
+        }
+        if document.carrier().print(spot)? != expected {
+            return Err(WriteProblem::Changed.into());
+        }
+    }
+    Ok(())
 }
 
 fn permit(id: &Fingerprint, record: &Record, step: usize, back: bool) -> Permit {

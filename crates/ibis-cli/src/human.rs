@@ -4,6 +4,7 @@ mod record;
 use super::out::{self, Out};
 use crate::{DispatchResult, Response};
 use ibis_core::contract::ability::{AbilityAnswer, ShownChange, ShownSend};
+use ibis_core::contract::write::Claim;
 pub(super) use ibis_core::model::is_hidden;
 use ibis_core::{
     contract::*,
@@ -561,7 +562,11 @@ fn change_summary(shown: &ShownChange) -> String {
     };
     let preview = change(shown, plain);
     let end = match &shown.made {
-        Some(made) => cli("cli-change-made", &[("undo", made.as_str())]),
+        Some(made) if Claim::all_done(&shown.claims) => cli("cli-change-made", &[("undo", made.as_str())]),
+        Some(made) => {
+            let became = catalogue::left(None, &[], &shown.claims).unwrap_or_default();
+            cli("cli-change-partly", &[("became", &became), ("undo", made.as_str())])
+        }
         None if shown.yes.is_none() => cli("cli-change-nothing", &[]),
         None => cli("cli-change-say-yes", &[]),
     };
