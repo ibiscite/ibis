@@ -464,7 +464,6 @@ pub(crate) struct Browse {
     /// What the overview read, for a search to use as the picker does.
     pub(super) engine: Option<crate::Engine>,
     /// What Undo takes back.
-    pub(crate) last: adding::Last,
     cache: Option<Cache>,
 }
 
@@ -548,10 +547,10 @@ impl Browse {
             problem,
             reading,
             engine,
-            last,
             cache,
         } = self;
         let words = Words(request.language);
+        let settings = beside.settings;
         let mut query = request.query;
         text(&query.query, 4096)?;
         let (snapshot, health) = match engine {
@@ -895,11 +894,11 @@ impl Browse {
             selection,
             positions,
             total: count,
-            undo: adding::offered(last, engine.as_ref()),
-            keep_all: (list.is_some_and(|list| !list.is_cited()) && !verified.is_empty())
+            undo: adding::offered(settings, engine.as_ref(), words),
+            keep_all: (list.is_some_and(lists::List::is_added_by_ai) && !verified.is_empty())
                 .then_some(AiAdditionDecision::KeepAll { ids: verified }),
             note: list
-                .filter(|list| !list.is_cited() && elsewhere > 0)
+                .filter(|list| list.is_added_by_ai() && elsewhere > 0)
                 .map(|_| words.counted("home-ai-elsewhere", &[("count", elsewhere)])),
             sorts,
             lists: lists.into_iter().map(|list| list.row).collect(),
@@ -1002,8 +1001,6 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
 mod adding;
 mod lists;
 pub(super) mod merge;
-pub(crate) use adding::Last;
-pub(super) use adding::{changed_file, taken_back};
 pub(crate) use lists::Beside;
 mod fields;
 
@@ -1030,11 +1027,7 @@ impl Browse {
             ..
         }
         | HomeWork::ReviewBibliography { view: Some(query), .. }
-        | HomeWork::ExportReferences { view: Some(query), .. }
-        | HomeWork::Share {
-            source: HomePackSource::Shown { query },
-            ..
-        }) = work
+        | HomeWork::ExportReferences { view: Some(query), .. }) = work
         else {
             return None;
         };

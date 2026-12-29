@@ -45,18 +45,6 @@ pub struct AddRequest {
     pub confirm: Option<Fingerprint>,
 }
 
-/// An addition in the journal, undone as AI review removes one.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AddUndo {
-    addition: String,
-}
-impl AddUndo {
-    pub fn addition(&self) -> &str {
-        &self.addition
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdditionPreview {
@@ -81,14 +69,16 @@ pub enum Added {
     Bibtex {
         key: String,
         record: Box<Record>,
-        undo: AddUndo,
+        /// The addition in the journal, undone as AI review removes one.
+        undo: String,
         /// Whether the PDF was stored, when there was one.
         attachment_saved: Option<bool>,
     },
     Zotero {
         item: ItemRef,
         record: Option<Box<Record>>,
-        undo: AddUndo,
+        /// The addition in the journal, undone as AI review removes one.
+        undo: String,
         /// Whether the PDF was stored, when there was one.
         attachment_saved: Option<bool>,
     },
@@ -97,7 +87,7 @@ pub enum Added {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UndoRequest {
-    pub undo: AddUndo,
+    pub undo: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -201,9 +191,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
             attachment_saved,
         } => (proposal, record, attachment_saved),
     };
-    let undo = AddUndo {
-        addition: proposal.id.clone(),
-    };
+    let undo = proposal.id.clone();
     match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
         write::Receipt::Bibtex { key, .. } => {
             let with = if attachment_saved.is_some() {
@@ -305,7 +293,7 @@ fn review(preview: AdditionPreview) -> Answer<Added> {
 pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation) -> Answer<Undone> {
     let settings = engine.write_settings().map_err(EngineError::from)?;
     let removed = engine
-        .undo_addition(&settings, &request.undo.addition, cancel)
+        .undo_addition(&settings, &request.undo, cancel)
         .map_err(EngineError::from)?;
     let (undone, text) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
         write::Receipt::Bibtex { key, pdf, .. } => {

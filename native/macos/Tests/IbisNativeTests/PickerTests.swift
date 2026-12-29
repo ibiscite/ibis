@@ -192,7 +192,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testManuscriptShortcutOffersOnlyTheChosenFileUntilHistoryIsCleared() async throws {
+    func testManuscriptShortcutOffersTheDocumentsOwnFileWithoutSwitching() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
@@ -207,8 +207,8 @@ final class PickerTests: XCTestCase {
         try Data("@book{vale,title={Invented Tides},author={Vale, Ann}}".utf8).write(to: library)
         let editor = "com.apple.TextEdit"
         store.present(app: editor, foregroundDocument: draft.absoluteString)
-        try await eventually { store.settled }
-        XCTAssertNil(store.highlightCard)
+        try await eventually { store.settled && store.highlightCard?.title == "tides.bib" }
+        XCTAssertFalse(store.libraryReady)
         store.send(.suggestDocument(path: draft.path))
         try await eventually { store.settled && store.highlightCard?.kind == .documentLibrary }
         store.send(.useDocumentLibrary(shown: try XCTUnwrap(store.state?.revision)))
@@ -218,16 +218,14 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(store.canSuggestManuscript)
 
         store.present(app: editor, foregroundDocument: other.absoluteString)
-        try await eventually { store.settled }
-        XCTAssertNil(store.highlightCard)
+        try await eventually { store.settled && store.highlightCard?.kind == .documentLibrary }
         store.present(app: editor, foregroundDocument: draft.absoluteString)
         try await eventually { store.settled && store.highlightCard?.title == "tides.bib" }
         XCTAssertFalse(store.libraryReady)
         store.applySettings(try await client.changeSettings(.clearHistory))
-        XCTAssertFalse(store.canSuggestManuscript)
         store.present(app: editor, foregroundDocument: draft.absoluteString)
-        try await eventually { store.settled }
-        XCTAssertNil(store.highlightCard)
+        try await eventually { store.settled && store.highlightCard?.kind == .documentLibrary }
+        XCTAssertFalse(store.libraryReady)
     }
 
     @MainActor
@@ -811,7 +809,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.setKey(.copy, "Control+Alt+Shift+F6")
+        _ = try await engine.setKey(.keyCopy, "Control+Alt+Shift+F6")
         let store = PickerStore(engine: engine, file: fixture.library)
         defer { store.dismiss() }
         store.present(app: "com.example.writer")

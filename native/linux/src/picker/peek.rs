@@ -1,6 +1,7 @@
 //! Peek beside the results, and the window that shows a PDF.
 
 use super::*;
+use ibis_core::contract::preview::PreviewNext;
 
 impl Picker {
     pub(crate) fn preview_client(self: &Rc<Self>) -> preview_client::Client {
@@ -35,8 +36,12 @@ impl Picker {
         )
     }
 
-    pub(super) fn preview_added(self: &Rc<Self>) {
+    /// The PDF window put a citation here. It goes into the writing at once, or Search waits for the next.
+    pub(super) fn preview_added(self: &Rc<Self>, next: PreviewNext) {
         self.enqueue(Input::Edit(PickerIntent::Preview));
+        if next == PreviewNext::Deliver {
+            self.enqueue(Input::Return);
+        }
         if let Some(window) = self.search.root().and_downcast::<gtk::Window>()
             && window.is_visible()
         {
@@ -62,9 +67,9 @@ impl Picker {
             preview_client::item_target(item),
             self.library_file.borrow().clone(),
             location,
-            move || {
+            move |next| {
                 if let Some(picker) = picker.upgrade() {
-                    picker.preview_added();
+                    picker.preview_added(next);
                 }
             },
         );
@@ -170,9 +175,9 @@ impl Picker {
                     picker.open_preview(&id, location);
                 }
             }),
-            Rc::new(move || {
+            Rc::new(move |next| {
                 if let Some(picker) = update.upgrade() {
-                    picker.preview_added();
+                    picker.preview_added(next);
                 }
             }),
         );
@@ -181,6 +186,9 @@ impl Picker {
     /// The engine's citation and reference-list entry for the reference Peek shows,
     /// in the chosen format and with its styling, and where it was cited before.
     pub(super) fn show_peek_text(&self, peek: &PickerPeek) {
+        if let Some(demo) = crate::demo_window::current() {
+            demo.record(ibis_engine::demo::DemoEvent::Peek);
+        }
         let Some((section, passage)) = self.peek_section.borrow().clone() else {
             return;
         };

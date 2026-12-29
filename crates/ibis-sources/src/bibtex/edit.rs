@@ -22,6 +22,8 @@ pub enum EditProblem {
     Repeated,
     /// The value uses a macro or joins parts, so it is not plain text to edit.
     NotLiteral,
+    /// Copied into a file of their own, some entries would say something else.
+    Altered,
 }
 
 /// A `.bib` file read for editing.

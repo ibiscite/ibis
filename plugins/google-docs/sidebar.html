@@ -7,34 +7,33 @@
   * { box-sizing: border-box }
   button, input, select, textarea { font: inherit; padding: .4rem; max-width: 100%; min-width: 0 }
   button { cursor: pointer; font-weight: 500 }
-  button:hover, button[aria-selected=true], button.primary { background: Highlight; color: HighlightText }
+  button:hover, button.primary { background: Highlight; color: HighlightText }
   :focus-visible { outline: 2px solid Highlight; outline-offset: 1px }
   button.primary { font-weight: bold }
   label, h2, h3, small { display: block; font-size: .9rem; margin: .5rem 0 .25rem }
   h2 { font-size: 1rem; margin-top: 1.2rem; border-top: 1px solid ButtonBorder; padding-top: .8rem }
-  input:not([type=checkbox]), select, textarea, .row { width: 100% }
-  #results { max-height: 38vh; overflow-y: auto; margin-block: .5rem }
-  .row { text-align: start; background: Canvas; color: CanvasText; border: 0; overflow-wrap: anywhere }
-  .row[aria-selected=true] { background: Highlight; color: HighlightText }
+  input:not([type=checkbox]), select, textarea { width: 100% }
   small { margin: 0; font-weight: 400 }
-  .actions, .page, #basket { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem }
+  #adopt small { white-space: pre-line }
+  .actions, .page, [role=group] { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem }
   .page input { flex: 1 1 6rem }
-  #status, #preview { white-space: pre-wrap; margin-block: .5rem }
+  [role=group] small { flex-basis: 100% }
+  [role=group]:empty { display: none }
+  #status { white-space: pre-wrap; margin-block: .5rem }
   #status:not(:empty) { border-inline-start: 3px solid Highlight; padding: .6rem }
-  #basket button { font-size: .9rem }
   [aria-busy=true] { opacity: .7; pointer-events: none }
+  #cancel { pointer-events: auto }
 </style>
 <div id="status" role="status"></div>
-<button id="connect" data-word="connect"></button>
+<div class="actions">
+  <button id="connect" data-word="connect"></button>
+  <button id="bridge" data-word="bridge" hidden></button>
+</div>
 <main hidden>
-  <input type="search" id="query" role="combobox" aria-controls="results" aria-autocomplete="list" aria-expanded="false">
-  <div id="results" role="listbox"></div>
-  <div id="empty"></div>
-  <div id="basket"></div>
-  <div id="preview" aria-live="polite"></div>
   <div class="actions">
-    <button id="insert" disabled class="primary" data-word="insert"></button>
-    <button id="add" disabled data-word="add"></button>
+    <button id="cite" class="primary" data-word="cite"></button>
+    <button id="again" data-word="again" hidden></button>
+    <button id="cancel" data-word="cancel" hidden></button>
   </div>
   <h2 data-word="document"></h2>
   <label for="style" data-word="style"></label>
@@ -48,13 +47,23 @@
   <div id="entry-editor"></div>
   <div id="list-edited"></div>
   <label><input type="checkbox" id="delay-updates"> <span data-word="delayUpdates"></span></label>
+  <section id="plain-area" hidden>
+    <h2 data-word="plain"></h2>
+    <small data-word="plainLine"></small>
+    <div id="plain"></div>
+    <button id="repair-all" data-word="repairAll"></button>
+  </section>
   <h2 data-word="citations"></h2>
   <div id="citations"></div>
   <label for="import-word" data-word="importWord"></label>
   <input id="import-word" type="file" accept=".json">
   <div id="adopt" role="group"></div>
   <button id="return-word" data-word="returnWord" hidden></button>
-  <button id="disconnect" data-word="disconnect"></button>
+  <div class="actions">
+    <button id="unlink" data-word="unlink"></button>
+    <button id="disconnect" data-word="disconnect"></button>
+  </div>
+  <div id="unlink-ask" role="group"></div>
 </main>
 <script type="module">
 /* ibis */

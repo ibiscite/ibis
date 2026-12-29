@@ -5,13 +5,30 @@ use crate::request::ShareRequest;
 use crate::{outputs, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, CitationResult, ErrorCode, ItemOutcome, ItemRef, LibraryObject,
-    OutputSpec, Snapshot,
+    CitationForm, CitationItem, CitationRequest, CitationResult, ItemOutcome, ItemRef, LibraryObject, OutputSpec,
+    Snapshot,
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
 use std::path::{Path, PathBuf};
 use std::{fs, io, time::Duration};
+
+fn citing(
+    items: Vec<ItemRef>,
+    output: OutputSpec,
+    form: CitationForm,
+    output_locale: Option<String>,
+) -> CitationRequest {
+    CitationRequest {
+        strict: false,
+        items: items.into_iter().map(CitationItem::new).collect(),
+        form,
+        keep_order: true,
+        output,
+        input_language: None,
+        output_locale,
+    }
+}
 
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
@@ -39,6 +56,22 @@ pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String
         return None;
     };
     Some(record.summary().title.unwrap_or_else(|| item.key.clone()))
+}
+
+/// A pack written to temporary storage. A later job never replaces it while
+/// a recipient can still read it.
+pub(super) struct StagedPack {
+    pub(super) references: usize,
+    pub(super) files: usize,
+    pub(super) preview: Vec<String>,
+    pub(super) exclusions: Vec<String>,
+    pub(super) bytes: u64,
+    pub(super) filename: String,
+    pub(super) path: String,
+    pub(super) uploads: Vec<HomeUploadOffer>,
+    /// Copy as a formatted list only when no extra files were requested.
+    pub(super) text: Option<String>,
+    pub(super) html: Option<String>,
 }
 
 impl Work {
@@ -71,7 +104,7 @@ impl Work {
         )?;
         let copied = citation
             .copy_content(count)
-            .ok_or_else(|| self.words.error(ErrorCode::BadInput.into()))?;
+            .ok_or_else(|| self.refused(&citation, "error-bad-input"))?;
         Ok(HomeResult::Copied {
             text: copied.text.to_owned(),
             html: copied.html.map(str::to_owned),
@@ -98,7 +131,7 @@ impl Work {
         )?;
         let content = citation
             .copy_content(count)
-            .ok_or_else(|| self.words.error(ErrorCode::BadInput.into()))?;
+            .ok_or_else(|| self.refused(&citation, "error-bad-input"))?;
         Ok(HomeResult::Bibliography {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),
@@ -146,16 +179,23 @@ impl Work {
         };
         let references = self.cite(items, output, form, saved.portable.citation_locale.clone())?;
         if references.copy_content(count).is_none() {
-            for outcome in &references.outcomes {
-                if let ItemOutcome::Refused { error, .. } = outcome {
-                    return Err(self.words.problem(error.problem()));
-                }
-            }
-            return Err(self.words.get("home-export-empty"));
+            return Err(self.refused(&references, "home-export-empty"));
         }
         self.write_new(&destination, export_text(format, &references).as_bytes())?;
         let summary = super::document::export_summary(self.words, self.words.get("home-exported"), &references);
         Ok(report(summary, Vec::new(), Some(destination)))
+    }
+
+    /// Why a citation could not be made: what the first refused reference lacks, or `otherwise`.
+    fn refused(&self, citation: &CitationResult, otherwise: &str) -> String {
+        let error = citation.outcomes.iter().find_map(|outcome| match outcome {
+            ItemOutcome::Refused { error, .. } => Some(error),
+            _ => None,
+        });
+        match error {
+            Some(error) => self.words.problem(error.problem()),
+            None => self.words.get(otherwise),
+        }
     }
 
     pub(super) fn cite(
@@ -166,18 +206,14 @@ impl Work {
         output_locale: Option<String>,
     ) -> Result<CitationResult, String> {
         self.engine
-            .cite(
-                &CitationRequest {
-                    strict: false,
-                    items: items.into_iter().map(CitationItem::new).collect(),
-                    form,
-                    keep_order: true,
-                    output,
-                    input_language: None,
-                    output_locale,
-                },
-                &self.cancel,
-            )
+            .cite(&citing(items, output, form, output_locale), &self.cancel)
+            .map_err(|error| self.words.error(error))
+    }
+
+    /// The same for a file made to share.
+    pub(super) fn cite_to_share(&self, items: Vec<ItemRef>, output: OutputSpec) -> Result<CitationResult, String> {
+        self.engine
+            .cite_to_share(&citing(items, output, CitationForm::Normal, None), &self.cancel)
             .map_err(|error| self.words.error(error))
     }
 
@@ -204,9 +240,9 @@ impl Work {
     pub(super) fn stage_pack(
         &self,
         source: HomePackSource,
-        choice: HomePackOptions,
+        choice: &HomeShareChoice,
         saved: &settings::Settings,
-    ) -> Result<(HomePack, HomeHandoff, Vec<String>, u64), String> {
+    ) -> Result<StagedPack, String> {
         self.phase("home-packing")?;
         let (items, document) = self.pack_items(source, saved)?;
         let mut filename = document
@@ -244,7 +280,7 @@ impl Work {
                     document,
                     pdfs: choice.pdfs,
                     reference_files: choice.reference_files,
-                    style: Some(choice.style.unwrap_or_else(|| style(saved))),
+                    style: Some(choice.style.clone().unwrap_or_else(|| style(saved))),
                     output_locale: saved.portable.citation_locale.clone(),
                     folder: choice.folder,
                     numbered: choice.numbered,
@@ -295,40 +331,23 @@ impl Work {
         ] {
             exclusions.extend(titles.iter().map(|title| self.words.with(id, &[("title", title)])));
         }
-        let summary = self.words.with(
-            "home-pack-total",
-            &[
-                ("summary", &self.pack_summary(review.titles.len(), review.attachments)),
-                ("files", &pack.files.len().to_string()),
-                ("bytes", &pack.total_bytes.to_string()),
-            ],
-        );
         self.cancel.check().map_err(|error| self.words.error(error))?;
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Keep the staging directory for a day.
         let uploads = self.upload_offers(review.upload)?;
         let _ = stage.keep();
-        let handoff = HomeHandoff {
-            uploads,
-            filename: filename.clone(),
+        Ok(StagedPack {
+            references: review.titles.len(),
+            files: pack.files.len(),
+            preview: review.preview,
+            exclusions,
+            bytes: pack.total_bytes,
+            filename,
             path: path.to_string_lossy().into_owned(),
+            uploads,
             text: review.text,
             html: review.html,
-        };
-        Ok((
-            HomePack {
-                acknowledge: None,
-                handoff: None,
-                filename,
-                summary,
-                titles: review.titles,
-                files: pack.files.into_iter().map(|file| file.path).collect(),
-                exclusions,
-            },
-            handoff,
-            review.preview,
-            pack.total_bytes,
-        ))
+        })
     }
 
     pub(super) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {

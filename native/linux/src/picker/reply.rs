@@ -180,6 +180,9 @@ impl Picker {
         stream: Stream,
         rows_started: Option<Instant>,
     ) {
+        if let Some(demo) = crate::demo_window::current() {
+            demo.observe(&state);
+        }
         self.escape_steps
             .replace(std::mem::take(&mut state.screen.escape_steps));
         self.stay_rules.replace(std::mem::take(&mut state.screen.stay_rules));
@@ -494,6 +497,17 @@ impl Picker {
             .as_ref()
             .and_then(|empty| empty.detail.as_deref())
             .filter(|detail| notice.as_deref() != Some(*detail));
+        // A hint with nothing to press is a line of text, not a card that looks like a button.
+        let card = detail.is_some()
+            || empty.is_some_and(|empty| empty.primary.is_some() || !matches!(empty.kind, PickerEmptyKind::NewLibrary));
+        for class in ["card", "ibis-state-card"] {
+            if card {
+                self.empty_card.add_css_class(class);
+            } else {
+                self.empty_card.remove_css_class(class);
+            }
+        }
+        self.empty_icon.set_visible(card);
         self.empty_detail.set_text(detail.unwrap_or_default());
         self.empty_detail.set_visible(detail.is_some());
         self.empty_detail.set_tooltip_text(detail);

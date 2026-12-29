@@ -298,6 +298,7 @@ public sealed partial class PickerWindow
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
         };
+        window.Shortcuts = savedSettings?.HomeShortcuts ?? [];
         window.StartReferences = () => StartLibraryFile(window);
         if (list is not null)
             window.ShowLibraryList(list);

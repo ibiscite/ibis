@@ -73,7 +73,7 @@ pub(crate) fn archive(engine: &Engine, request: ArchiveRequest, cancel: &Cancell
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Wayback)?;
     let settings = engine.online_permission(cancel)?;
-    let url = http.link(&request.url)?;
+    let url = http.link_to_name(&request.url)?;
     let (status, capture) = if let Some(capture) = closest(http, &url)? {
         (ArchiveStatus::Existing, Some(capture))
     } else if request.save {

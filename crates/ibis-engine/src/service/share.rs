@@ -25,6 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod upload;
 pub(crate) use upload::UploadPlan;
+pub use upload::{UploadResult, UploadReview, UploadState, Uploaded};
 
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
@@ -852,6 +853,7 @@ impl Engine {
                 files[1].1 = Content::Bytes(remote.markdown.into_bytes());
             }
             review.upload.files = files;
+            review.upload.links = fields.iter().flat_map(|fields| open_links(fields.plain())).collect();
         }
         Ok(health::Checked {
             source_health,
@@ -1057,6 +1059,37 @@ fn date_access(map: &mut serde_json::Map<String, serde_json::Value>, kept: &crat
         return true;
     }
     false
+}
+
+/// The links in one record that carry a query, a fragment with a value or a
+/// name, any of which can open a page that isn't public.
+fn open_links(fields: &serde_json::Map<String, Value>) -> Vec<String> {
+    fn texts<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+        match value {
+            Value::String(text) => found.push(text),
+            Value::Array(values) => values.iter().for_each(|value| texts(value, found)),
+            Value::Object(fields) => fields.values().for_each(|value| texts(value, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    fields.values().for_each(|value| texts(value, &mut found));
+    let mut links: Vec<String> = found
+        .iter()
+        .flat_map(|text| text.split_whitespace())
+        .filter_map(|word| url::Url::parse(&word[word.find("http")?..]).ok())
+        .filter(|url| {
+            url.has_host()
+                && (url.query().is_some_and(|query| !query.is_empty())
+                    || url.fragment().is_some_and(|fragment| fragment.contains('='))
+                    || !url.username().is_empty()
+                    || url.password().is_some())
+        })
+        .map(String::from)
+        .collect();
+    links.sort();
+    links.dedup();
+    links
 }
 
 /// What a link check found, while it is recent enough to show.

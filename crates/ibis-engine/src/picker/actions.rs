@@ -58,6 +58,7 @@ pub(super) struct ScreenInput<'a> {
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
+    pub reader_keys: &'a [crate::preview::contract::PreviewShortcut],
     pub online: &'a [PickerActionId],
     /// The citation keys the message asks about.
     pub key_offer: Option<&'a ibis_core::contract::Fingerprint>,
@@ -118,7 +119,9 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
-        let editor = self.scope.is_some_and(|scope| scope.from == FormatFrom::Editor);
+        let editor = self
+            .scope
+            .is_some_and(|scope| matches!(scope.from, FormatFrom::Editor | FormatFrom::GoogleDocs));
         let copy = if self.delivery_plan.action == DeliveryAction::Paste {
             super::delivery::copy_title(lang, false)
         } else {
@@ -571,12 +574,12 @@ impl ScreenInput<'_> {
             )
             .chain(
                 (!self.practice && !self.presentation.word_pane)
-                    .then(crate::keys::preview_shortcuts)
+                    .then_some(self.reader_keys)
                     .into_iter()
                     .flatten()
                     .map(|shortcut| PickerKey {
-                        label: shortcut.title,
-                        keys: vec![shortcut.key],
+                        label: shortcut.title.clone(),
+                        keys: vec![shortcut.key.clone()],
                         group: Some(w("preview-shortcuts")),
                     }),
             )
@@ -683,6 +686,7 @@ impl ScreenInput<'_> {
             FormatFrom::Yours => Some(w("picker-pick-heading-default", &[])),
             FormatFrom::Writing => None,
             FormatFrom::Editor => Some(w("picker-editor-waiting", &[("format", name)])),
+            FormatFrom::GoogleDocs => Some(w("picker-docs-waiting", &[("format", name)])),
         }
     }
 

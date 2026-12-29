@@ -25,6 +25,8 @@ pub(super) struct Listener {
 
 pub(super) struct Answer {
     pub(super) text: String,
+    /// The same citation with its records, as a document's field holds it.
+    pub(super) live: Option<ibis_core::contract::picker::PickerWordCitation>,
     pub(super) until: Instant,
     pub(super) written: mpsc::SyncSender<bool>,
 }
@@ -304,7 +306,7 @@ mod tests {
         assert!(editors.claim(&id, true).is_some());
         let until = Instant::now() + WRITE_DEADLINE;
         thread::scope(|scope| {
-            let sending = scope.spawn(|| editors.answer(&id, "invented".to_owned(), until));
+            let sending = scope.spawn(|| editors.answer(&id, "invented".to_owned(), None, until));
             let answer = answers.recv_timeout(WRITE_DEADLINE).unwrap();
             std::fs::write(path, r#"{"schema_version":2}"#).unwrap();
             let sent = write_by(

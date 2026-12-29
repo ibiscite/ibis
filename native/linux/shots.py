@@ -29,6 +29,7 @@ REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 PREVIEW = {"id": "preview"}
 PREVIEW_LINK = {"id": "preview-link"}
 HOME = {"id": "home"}
+DEMO = {"id": "demo", "library": "none"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
@@ -171,7 +172,9 @@ def capture_welcome(desktop, pid, out, appearance, opened):
 
 def open_format_chooser(frame, query, citation):
     check.output("xdotool", "mousemove", "0", "0")
-    check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
+    check.open_format_control(check.wait(lambda: next((node for node in check.walk(frame)
+        if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and check.plain(node.name).startswith(
+            check.say("picker-native-format-value", format=""))), None), "no Format control"))
     entry = check.focus_format_search(frame)
     check.type_text(query)
 
@@ -209,24 +212,30 @@ def seed_document_editor(document):
 def check_home_document(window, frame, document, out, appearance):
     choose_home_document(frame, document)
     finding = check.say("home-check-missing", key="clouds2052")
-    offline = check.say("home-local-check")
+    offline = check.say("home-local-first")
 
     def missing(text=finding):
         # The finding may also name the correction offered by the engine.
         return next((node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_LIST_ITEM
                      and check.plain(node.name).startswith(text)), None)
 
-    check.wait(lambda: missing() and check.named(frame, offline),
+    def checked_offline():
+        # The library that was used comes first in the same line.
+        return any(offline in check.plain(node.name) for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_LABEL)
+
+    check.wait(lambda: missing() and checked_offline(),
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
     actions = [check.say(key, key="clouds2025") for key in
-               ("home-check-document", "home-open-document", "home-reveal-file", "reply-compare", "home-fix-rename")]
+               ("home-open-document", "home-reveal-file", "home-check-document", "reply-compare", "home-fix-rename")]
     buttons = [node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
                and check.plain(node.name) in actions]
-    assert [check.plain(node.name) for node in buttons] == actions
-    assert all(node.getState().contains(pyatspi.STATE_SENSITIVE) for node in buttons)
+    names = [check.plain(node.name) for node in buttons]
+    assert names == actions, f"the document's buttons were {names}"
+    assert all(node.getState().contains(pyatspi.STATE_SENSITIVE) for node in buttons), "a button of the document was off"
     citations = ["atlas2026, 12", "clouds2025, 12", "clouds2052, 14"]
-    assert [title for title, _ in check.result_rows(frame, citations)] == citations
+    titles = [title for title, _ in check.result_rows(frame, citations)]
+    assert titles == citations, f"the document's citations were {titles}"
     original = document.read_bytes()
     for label, expected in [(actions[-1], original.replace(b"clouds2052", b"clouds2025")),
                             (check.say("picker-undo"), original)]:
@@ -248,7 +257,7 @@ def check_home_document(window, frame, document, out, appearance):
     with document.open("a") as manuscript:
         manuscript.write("\nA second survey [@nowhere1943].\n")
     check.click(frame, check.say("home-check-document"))
-    check.wait(lambda: missing() and not check.named(frame, offline),
+    check.wait(lambda: missing() and not checked_offline(),
                "the explicit check did not use the online-enabled settings")
     unknown = check.say("home-check-missing", key="nowhere1943")
     row = check.wait(lambda: missing(unknown), "the finding without a repair was absent")
@@ -263,7 +272,7 @@ def check_home_document(window, frame, document, out, appearance):
     check.wait(lambda: check.named(frame, check.say("home-unreadable-document")),
                "the unreadable document did not show its check error")
     assert check.named(frame, unreadable.name), "the failed check lost the selected document"
-    assert not missing() and not check.named(frame, offline), "the prior report is still visible"
+    assert not missing() and not checked_offline(), "the prior report is still visible"
     picture(window, out, appearance, "home-error")
 
 
@@ -319,28 +328,22 @@ def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="W
                 engine.kill()
 
 
-def shown_list(frame):
-    """The button that names the list the Library shows, as "Show, All"."""
-    return next((check.plain(node.name) for node in check.walk(frame)
-                 if check.plain(node.name).startswith(f"{check.say('home-local-show')}, ")), None)
-
-
 def show_list(frame, title):
-    """One of the Library's lists, whose entry in the menu has its count."""
-    entry = f"{title} (1)"
-    check.wait(lambda: shown_list(frame), "the Library had no Show menu")
+    """One of the Library's lists, whose entry in the Filter menu has its count."""
+    entry, menu = f"{title} (1)", check.say("home-local-filter")
+    check.wait(lambda: check.named(frame, menu), "the Library had no Filter menu")
 
     # The entries are there only while the menu is open, and a list that is drawn again closes it.
     def opened():
         if not check.named(frame, entry):
-            check.click(frame, shown_list(frame))
+            check.click(frame, menu)
             settle()
         return check.named(frame, entry)
 
     check.wait(opened, f"the Library had no list {title}")
     check.click(frame, entry, item=True)
-    check.wait(lambda: shown_list(frame).endswith(f", {title}"), f"the Library did not show {title}")
-    check.wait(lambda: check.named(frame, check.say_one("home-library-references")), f"{title} did not have one reference")
+    check.wait(lambda: any(check.plain(node.name).startswith(check.say_one("home-library-references"))
+                           for node in check.walk(frame)), f"{title} did not have one reference")
 
 
 def check_cited_actions(window, frame, binary, environment, library, out, appearance):
@@ -355,7 +358,8 @@ def check_cited_actions(window, frame, binary, environment, library, out, appear
 
     # The same reference is now cited in another editor too, and counts once.
     seed_cited(binary.with_name("ibis"), environment, library, app="org.example.Notepad", name="Invented Notepad")
-    check.click(frame, check.say("home-refresh"))
+    check.click(frame, check.say("picker-native-main-menu"))
+    check.click(frame, check.say("home-refresh"), item=True)
     settle()
     show_list(frame, "Invented Notepad")
     show_list(frame, check.say("home-cited"))
@@ -606,6 +610,53 @@ def check_online_grant(settings):
                            for node in check.walk(settings)), "Online services was absent from Libraries")
 
 
+def check_demo(binary, environment, out, appearance):
+    """Cite in the Demo, step through the whole talk, and run its check and pack on the way."""
+    title = check.say("demo-title")
+    check.output("gapplication", "action", check.output(binary, "--application-id"), "demo", env=environment)
+    window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                        "the Demo did not open", 30).splitlines()[0]
+    check.output("xdotool", "windowactivate", "--sync", window)
+    desktop = pyatspi.Registry.getDesktop(0)
+    frame = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME), "the Demo was absent from AT-SPI")
+    picture(window, out, appearance, "demo")
+
+    def shown():
+        return "\n".join(node.queryText().getText(0, -1) for node in check.walk(frame)
+                         if node.getState().contains(pyatspi.STATE_EDITABLE))
+
+    before = shown()
+    check.click(frame, check.say("demo-cite"))
+    check.wait(lambda: check.output("xdotool", "getactivewindow") != window, "the picker did not open over the Demo")
+    settle()
+    check.type_text("turing")
+    settle()
+    check.key("Return")
+    check.wait(lambda: "uring" in shown().replace(before, ""), "the citation did not land in the Demo's document")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, "demo-cited")
+
+    check.click(frame, check.say("demo-present"))
+    settle()
+    forward = check.say("demo-next-scene")
+    ran = set()
+    for stop in range(1, 30):
+        picture(window, out, appearance, f"demo-talk-{stop:02}")
+        for action in ("demo-check-action", "demo-share-action"):
+            if action not in ran and check.named(frame, check.say(action)):
+                check.click(frame, check.say(action))
+                time.sleep(3)
+                picture(window, out, appearance, f"demo-talk-{stop:02}-done")
+                ran.add(action)
+        button = check.named(frame, forward)
+        if button is None or not button.getState().contains(pyatspi.STATE_SENSITIVE):
+            break
+        check.click(frame, forward)
+    assert len(ran) == 2, "the talk left out the check or the pack"
+    check.key("Escape")
+    check.wait(lambda: check.named(frame, check.say("demo-present")), "Escape did not end the talk")
+
+
 def check_tidy(window, frame, desktop, library, out, appearance):
     menu = check.say("picker-native-main-menu")
     check.wait(lambda: any(check.plain(node.name).startswith("Paper lanterns and DNA") for node in check.walk(frame)),
@@ -630,7 +681,7 @@ def check_tidy(window, frame, desktop, library, out, appearance):
                        "Review Changes had no Apply button")
     check.click(frame, apply)
     check.wait(lambda: "{DNA}" in library.read_text(), "Apply did not tidy the file")
-    undo = check.say("picker-undo")
+    undo = check.say("home-local-undo-file", file=library.name)
     check.wait(lambda: check.named(frame, undo), "no Undo after Apply")
     picture(window, out, appearance, "home-tidy-applied")
     check.click(frame, undo)
@@ -686,6 +737,11 @@ def capture(binary, scenario, appearance, out):
             subprocess.run([binary.with_name("ibis"), "settings", "set", "online_actions", "false"],
                            env=environment, check=True, stdout=subprocess.DEVNULL)
         if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
+            # The invented references have no citation keys, which an unlisted app's Pandoc would need.
+            settings = next(Path(environment["IBIS_CONFIG_DIR"]).rglob("settings.json"))
+            saved = json.loads(settings.read_text())
+            saved["app_outputs"] = [{"app": {"system": "linux", "id": "org.example.writingdesk"}, "output": "apa"}]
+            settings.write_text(json.dumps(saved))
             seed_cited(binary.with_name("ibis"), environment, library[0])
         if scenario == SETTINGS_BACKUP:
             seed_backup_folder(binary.with_name("ibis"), environment, profile)
@@ -731,6 +787,9 @@ def capture(binary, scenario, appearance, out):
                                            and node.queryText().characterCount == 0 for node in check.walk(desktop)),
                                "Preview did not reopen Find with an empty search")
                     assert not check.named(desktop, count), "Preview kept a stale Find result"
+                    return
+                if scenario == DEMO:
+                    check_demo(binary, environment, out, appearance)
                     return
                 if scenario == HOME:
                     window, frame = open_home(binary, environment, app, window, desktop)
@@ -785,7 +844,7 @@ def capture(binary, scenario, appearance, out):
                             settle()
                     if scenario["id"] == "peek":
                         check.output("xdotool", "mousemove", "0", "0")
-                        check.click(frame, check.say("palette-peek"))
+                        check.click(frame, check.say("picker-peek-named", name="Shorelines in motion: sediment, memory and the invented coast"))
                         check.wait(lambda: check.named(frame, check.say("picker-peek-entry")),
                                    "Peek did not render the bibliography")
                 if scenario["id"].startswith("settings"):
@@ -829,6 +888,10 @@ def capture(binary, scenario, appearance, out):
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:
                     check_cited_actions(window, frame, binary, environment, library[0], out, appearance)
+            except AssertionError:
+                # What was there instead tells more than the step that failed.
+                check.output("import", "-window", "root", str(out / f"failed-{appearance}-{scenario['id']}.png"))
+                raise
             finally:
                 check.stop_app(app, environment)
 
@@ -842,7 +905,7 @@ if __name__ == "__main__":
     parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
     args = parser.parse_args()
     scenarios = list(REVIEW["scenarios"])
-    extra = [HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
+    extra = [HOME, DEMO, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
              SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE]
     # A build can use a packaged or explicitly configured PDFium.
     if args.only or os.environ.get("IBIS_PDFIUM") or args.binary.resolve().with_name("libpdfium.so").is_file():

@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
-    Disclosure, LookedUp, LookupChoice, LookupRequest, UndoRequest,
+    AddRequest, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, Disclosure,
+    LookedUp, LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -27,11 +27,13 @@ pub(super) struct Online {
     pdf: Option<PathBuf>,
     pdf_lookup: Option<crate::online::lookup_input::PdfLookup>,
     review: Option<Review>,
-    undo: Option<(AddUndo, Option<ItemRef>)>,
+    undo: Option<(String, Option<ItemRef>)>,
     result: Option<(String, bool)>,
     copies: Option<ibis_core::contract::picker::PickerCopies>,
     /// What the failed result offers: the setting that is off, or trying again.
     follow_up: Option<PickerActionId>,
+    /// The address the last message said Wayback would make public.
+    publishing: Option<String>,
     cited: Cited,
 }
 
@@ -154,6 +156,7 @@ impl Online {
         self.waiting = None;
         self.result = None;
         self.follow_up = None;
+        self.publishing = None;
         self.copies = None;
         self.cited = Cited::No;
         self.cancel_preview();
@@ -1036,6 +1039,7 @@ impl PickerSession {
         use PickerActionId::*;
         let inputs = self.online_inputs(engine);
         let required = crate::online::input;
+        let publishing = self.online.publishing.take();
         let check = |value| CheckOnlineRequest {
             target: CheckScope::One { value },
         };
@@ -1087,8 +1091,17 @@ impl PickerSession {
                 (result.text, true)
             }
             ArchiveLink | SaveArchiveLink => {
+                let url = inputs.url.ok_or_else(required)?;
+                // It becomes public, so the person sees the whole address before their yes.
+                if command == SaveArchiveLink && publishing.as_ref() != Some(&url) {
+                    let text = catalogue::say(self.language, "picker-online-publishes", &[("url", &url)]);
+                    self.online.result = Some((text, false));
+                    self.online.follow_up = Some(SaveArchiveLink);
+                    self.online.publishing = Some(url);
+                    return Ok(());
+                }
                 let request = ArchiveRequest {
-                    url: inputs.url.ok_or_else(required)?,
+                    url,
                     save: command == SaveArchiveLink,
                 };
                 let result = engine.call::<methods::ArchiveLink>(request, cancel)?;
@@ -1109,6 +1122,9 @@ impl PickerSession {
                 let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
                 self.online.undo = None;
                 self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
+                // An earlier step would put back the reference that just left the library.
+                self.undo = None;
+                self.redo = None;
                 if let Some(lookup) = &mut self.online.lookup
                     && (lookup.saved || lookup.existing && lookup.item == item)
                 {

@@ -157,7 +157,8 @@ if [[ "$replay_shell_replies" == false ]]; then
   # The bundled licence inventory reads workspace metadata offline. A build
   # of just these two packages does not fetch all of that metadata on its own.
   if [[ $mode != package ]]; then cargo fetch --locked; fi
-  bash scripts/serial.sh cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
+  bash scripts/serial.sh cargo build --locked -p ibis -p ibis-native-ffi -p ibis-gen ${rust_build[@]+"${rust_build[@]}"}
+  node scripts/gen.mjs --native "$rust_bin/ibis-gen"
   # SwiftPM treats both files as linker flags, so it cannot see their contents
   # change. Remove only what links them, the app and the test bundle, so those
   # relink and the compiled Swift is kept.

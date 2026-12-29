@@ -1,97 +1,49 @@
 //! New references, saved where the library keeps its own: Zotero or the `.bib`.
 use super::*;
-use crate::write::{self, WriteProblem};
+use crate::write::{self, WriteProblem, change};
 use ibis_core::contract::Fingerprint;
 use ibis_os::sync::MutexExt;
-use std::sync::Mutex;
 
-/// The last change made here, while it can be taken back. The profile keeps it
-/// (`picker/connection/history.rs`), so it outlives the window that made it.
-pub(crate) type Last = Arc<Mutex<Option<Added>>>;
-
-pub(crate) struct Added {
-    library: Option<LibraryId>,
-    offer: HomeLibraryUndo,
-    undo: TakeBack,
-    /// The reference that stays when this is undone, and what to say then.
-    kept: Option<(ItemRef, String)>,
+/// What Undo takes back, and the words for it, as the open library shows it.
+pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
+    let store = write::Proposals::beside(settings);
+    let open = engine.and_then(crate::Engine::add_library);
+    let belongs = |offer: &change::Offer| match &offer.step {
+        change::Step::Repair { .. } => true,
+        // Its list may be what can't be opened.
+        _ if offer.stuck && open.is_none() => true,
+        change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
+        _ => Some(ibis_sources::library_id(&offer.file)) == open,
+    };
+    let offer = change::offers(&store).into_iter().rfind(belongs)?;
+    Some(UndoOffer {
+        change: offer.change.clone(),
+        label: label(words, engine, &offer),
+    })
 }
 
-enum TakeBack {
-    Works(write::BatchUndo),
-    /// A key corrected in a document.
-    Manuscript(PathBuf),
-    /// In the order the command returned, their text before our list.
-    Merge {
-        library: PathBuf,
-        files: std::collections::VecDeque<write::bibtools::FileUndo>,
-        restored: Option<(PathBuf, Fingerprint)>,
-    },
-}
-
-// A chosen Windows file has a drive path, but the library reader identifies
-// it by its verbatim path. Never bind the receipt to a redirected file.
-fn changed_library(path: &Path) -> LibraryId {
-    #[cfg(windows)]
-    {
-        let chosen = path.to_owned();
-        if let Some(Some(real)) = ibis_sources::inspect_io(move || std::fs::canonicalize(chosen).ok())
-            && ibis_sources::plain_disk(&real).as_os_str() == path.as_os_str()
-        {
-            return ibis_sources::library_id(&real);
-        }
+fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) -> String {
+    use change::Step::*;
+    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
+    if offer.stuck {
+        return words.with("home-let-go", &[("file", &file)]);
     }
-    ibis_sources::library_id(path)
-}
-
-/// Keep the change `token` names to the file at `path`: a document's keys, or a
-/// bibliography.
-pub(in crate::home) fn changed_file(last: &Last, words: Words, path: &Path, token: &Fingerprint, document: bool) {
-    let file = path.file_name().unwrap_or_default().to_string_lossy();
-    *last.recover_lock() = Some(Added {
-        library: (!document).then(|| changed_library(path)),
-        offer: HomeLibraryUndo {
-            change: token.clone(),
-            label: words.with("home-local-undo-file", &[("file", &file)]),
-        },
-        undo: if document {
-            TakeBack::Manuscript(path.into())
-        } else {
-            TakeBack::Works(write::BatchUndo::File {
-                path: path.into(),
-                token: token.clone(),
-            })
-        },
-        kept: None,
-    });
-}
-
-/// The change `token` names was taken back where it was made.
-pub(in crate::home) fn taken_back(last: &Last, token: &Fingerprint) {
-    last.recover_lock().take_if(|added| added.offer.change == *token);
-}
-
-impl Added {
-    fn belongs_to(&self, engine: Option<&crate::Engine>) -> bool {
-        let current = engine.and_then(crate::Engine::add_library);
-        if self.library.is_some() && self.library != current {
-            return false;
-        }
-        let TakeBack::Merge { library, .. } = &self.undo else {
-            return true;
-        };
-        current
-            .and_then(|id| engine?.proposal_path(&id))
-            .and_then(|path| Chosen::file(&path).ok())
-            .is_some_and(|file| file.as_os_str() == library.as_os_str())
-    }
-}
-
-pub(super) fn offered(last: &Last, engine: Option<&crate::Engine>) -> Option<HomeLibraryUndo> {
-    last.recover_lock()
-        .as_ref()
-        .filter(|added| added.belongs_to(engine))
-        .map(|added| added.offer.clone())
+    let action = match &offer.step {
+        Change | Repair { .. } => return words.with("home-local-undo-file", &[("file", &file)]),
+        Merge => return words.with("home-merge-undo", &[("file", &file)]),
+        Attach { .. } => "home-attach-pdf",
+        Zotero { ids, .. } if ids.len() > 1 => "home-local-import",
+        Import => "home-local-import",
+        Add | Zotero { .. } => "home-add-reference",
+    };
+    let library = match &offer.step {
+        Zotero { library, .. } => library.clone(),
+        _ => ibis_sources::library_id(&offer.file),
+    };
+    let name = engine.and_then(|engine| engine.picker_library_name(&library));
+    let action = words.get(action);
+    let action = format!("{} · {}", action.trim_end_matches('…'), name.unwrap_or_default());
+    words.with("home-local-undo", &[("action", &action)])
 }
 
 impl Work {
@@ -195,7 +147,7 @@ impl Work {
             .add_destination(&self.settings, library.as_ref())
             .and_then(|to| self.engine.add_new(&self.settings, to, csl.to_map(), key, &self.cancel));
         match added {
-            Ok(added) => Ok(self.added(added, "home-add-reference")),
+            Ok(added) => Ok(self.added(added)),
             Err(error) => {
                 let text = self.words.problem(error.clone().into());
                 let key = form.fields.iter_mut().find(|field| field.id == fields::KEY);
@@ -211,7 +163,7 @@ impl Work {
     }
 
     /// What was added, and its Undo.
-    pub(super) fn added(&self, batch: write::Batch, action: &str) -> HomeResult {
+    pub(super) fn added(&self, batch: write::Batch) -> HomeResult {
         let mut message = vec![self.words.counted("intake-saved", &[("count", batch.added)])];
         if batch.without_pdf > 0 {
             message.push(self.words.counted("intake-no-pdf", &[("count", batch.without_pdf)]));
@@ -227,7 +179,7 @@ impl Work {
             } else {
                 vec![]
             },
-            undo: Some(self.undoable(batch.undo, action, None)),
+            undo: batch.undo.and_then(|undo| self.undoable(&undo)),
         }
     }
 
@@ -253,162 +205,50 @@ impl Work {
         Ok(HomeResult::LibraryChanged {
             problem: false,
             message,
-            undo: undo.map(|undo| {
-                let undone = self.words.with("home-pdf-detached", &[("file", &name)]);
-                self.undoable(undo, "home-attach-pdf", Some((item.clone(), undone)))
-            }),
+            undo: undo.and_then(|undo| self.undoable(&undo)),
             items: vec![item],
         })
     }
 
-    /// Keep `undo` as the last change, named after `action`.
-    fn undoable(&self, undo: write::BatchUndo, action: &str, kept: Option<(ItemRef, String)>) -> HomeLibraryUndo {
-        let library = kept
-            .as_ref()
-            .map(|(item, _)| item.library.clone())
-            .or_else(|| self.engine.add_library());
-        let name = library
-            .as_ref()
-            .and_then(|id| self.engine.picker_library_name(id))
-            .unwrap_or_default();
-        let action = self.words.get(action);
-        let offer = HomeLibraryUndo {
-            change: Fingerprint::of_bytes(format!("{undo:?}").as_bytes()),
-            label: self.words.with(
-                "home-local-undo",
-                &[("action", &format!("{} · {name}", action.trim_end_matches('…')))],
-            ),
-        };
-        *self.last.recover_lock() = Some(Added {
-            library,
-            offer: offer.clone(),
-            undo: TakeBack::Works(undo),
-            kept,
-        });
-        offer
-    }
-
-    pub(super) fn merged(&self, library: PathBuf, files: Vec<write::bibtools::FileUndo>) -> HomeLibraryUndo {
-        let offer = HomeLibraryUndo {
-            change: Fingerprint::of_bytes(format!("{library:?}{files:?}").as_bytes()),
-            label: self.words.with(
-                "home-merge-undo",
-                &[("file", &library.file_name().unwrap_or_default().to_string_lossy())],
-            ),
-        };
-        *self.last.recover_lock() = Some(Added {
-            library: self.engine.add_library(),
-            offer: offer.clone(),
-            undo: TakeBack::Merge {
-                library,
-                files: files.into(),
-                restored: None,
-            },
-            kept: None,
-        });
-        offer
+    /// The Undo of the change just made.
+    pub(super) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
+        let offer = change::offer(&write::Proposals::beside(&self.settings), change)?;
+        Some(UndoOffer {
+            change: change.clone(),
+            label: label(self.words, Some(&self.engine), &offer),
+        })
     }
 
     fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
-        let added = {
-            let mut last = self.last.recover_lock();
-            last.take_if(|added| added.offer.change == *change && added.belongs_to(Some(&self.engine)))
-        };
-        let added = added.ok_or_else(|| self.words.error(stale()))?;
-        let retrying_list = matches!(&added.undo, TakeBack::Merge { restored: Some(_), .. });
-        let undone = match added.undo {
-            TakeBack::Works(undo) => self
-                .engine
-                .undo_works(&self.settings, undo, &self.cancel)
-                .map_err(|(error, left)| (error, TakeBack::Works(left))),
-            TakeBack::Merge {
-                library,
-                mut files,
-                mut restored,
-            } => {
-                let store = write::Proposals::beside(&self.settings);
-                let mut result = Ok(Vec::new());
-                while let Some(file) = files.front() {
-                    let undo = if file.file == library {
-                        // Keep the stamp from the backup, even across a failed
-                        // list Undo. Check it inside the final replacement guard.
-                        write::bib::undo_while(&store, &library, &file.token, &self.cancel, &|| {
-                            if let Some((path, stamp)) = &restored {
-                                write::manuscript::target(path).map_err(|_| WriteProblem::Changed)?;
-                                let text = write::bib::read(path).map_err(|_| WriteProblem::Changed)?;
-                                if Fingerprint::of_bytes(text.as_bytes()) != *stamp {
-                                    return Err(WriteProblem::Changed);
-                                }
-                            }
-                            Ok(())
-                        })
-                        .map(|_| ())
-                    } else {
-                        // The manuscript checks its own token before writing.
-                        // Preflight the list first so both must still match.
-                        files
-                            .iter()
-                            .find(|next| next.file == library)
-                            .map_or(Ok(()), |list| {
-                                write::bib::check_merge_undo(&store, &library, &list.token)
-                            })
-                            .and_then(|()| {
-                                write::manuscript::undo_and_stamp(&store, &file.file, &file.token, &self.cancel)
-                            })
-                            .map(|stamp| restored = Some((file.file.clone(), stamp)))
-                    };
-                    if let Err(error) = undo {
-                        result = Err((
-                            error,
-                            TakeBack::Merge {
-                                library,
-                                files,
-                                restored,
-                            },
-                        ));
-                        break;
-                    }
-                    files.pop_front();
-                }
-                result
-            }
-            TakeBack::Manuscript(path) => {
-                let store = write::Proposals::beside(&self.settings);
-                write::manuscript::undo(&store, &path, change, &self.cancel)
-                    .map(|()| Vec::new())
-                    .map_err(|error| (error, TakeBack::Manuscript(path)))
+        // Only the newest: an older one may stand on what a newer one wrote.
+        let newest = offered(&self.settings, Some(&self.engine), self.words);
+        let offer = newest
+            .filter(|newest| newest.change == *change)
+            .and_then(|_| change::offer(&write::Proposals::beside(&self.settings), change))
+            .ok_or_else(|| self.words.error(stale()))?;
+        let pdfs = self
+            .engine
+            .undo_change(&self.settings, &offer, &self.cancel)
+            .map_err(|error| self.words.problem(error.into()))?;
+        let (item, message) = match &offer.step {
+            _ if offer.stuck => (None, self.words.get("home-let-go-done")),
+            change::Step::Attach { item, pdf } => (
+                Some(item.clone()),
+                self.words.with("home-pdf-detached", &[("file", pdf)]),
+            ),
+            _ => {
+                let said = [
+                    Some(self.words.get("picker-online-undone")),
+                    self.words.pdfs_stay(&pdfs),
+                ];
+                (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
             }
         };
-        match undone {
-            Ok(pdfs) => {
-                let (item, message) = added.kept.unzip();
-                let undone = || {
-                    let stay = self.words.pdfs_stay(&pdfs);
-                    let said = [Some(self.words.get("picker-online-undone")), stay];
-                    said.into_iter().flatten().collect::<Vec<_>>().join(" ")
-                };
-                Ok(HomeResult::LibraryChanged {
-                    problem: !pdfs.is_empty(),
-                    message: message.unwrap_or_else(undone),
-                    items: item.into_iter().collect(),
-                    undo: None,
-                })
-            }
-            Err((error, undo)) => {
-                let message = match &undo {
-                    TakeBack::Merge {
-                        library,
-                        restored: Some((text, _)),
-                        ..
-                    } if !retrying_list => self.words.with(
-                        "home-merge-undo-partial",
-                        &[("text", &write::place(text)), ("list", &write::place(library))],
-                    ),
-                    _ => self.words.problem(error.into()),
-                };
-                self.last.recover_lock().get_or_insert(Added { undo, ..added });
-                Err(message)
-            }
-        }
+        Ok(HomeResult::LibraryChanged {
+            problem: !pdfs.is_empty(),
+            message,
+            items: item.into_iter().collect(),
+            undo: None,
+        })
     }
 }

@@ -2,6 +2,10 @@
 //! native answer to the current notice can issue one. The settings file holds
 //! a hash of its random key, so reading the file does not give access, and a
 //! Disconnect in Settings reaches the running listener at its next request.
+//!
+//! Google serves every script's pages from an address of its own, so nobody can
+//! know the sidebar's in advance. Any script's page may ask; the notice shows
+//! the number the sidebar shows, and an address keeps only its own key.
 use crate::{
     catalogue,
     settings::{self, SettingsError},
@@ -10,7 +14,23 @@ use ibis_core::contract::Fingerprint;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Google Docs is turned on. Off, nothing listens for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct GoogleDocs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grant: Option<Grant>,
+}
+
+impl GoogleDocs {
+    pub fn connected(&self) -> bool {
+        self.grant.is_some()
+    }
+}
+
+/// Where the listener says how a document gets the sidebar.
+pub const INSTALL: &str = "http://127.0.0.1:37478/install";
 
 /// The one connected sidebar. It stays on this computer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -30,9 +50,25 @@ impl Grant {
 
 #[cfg(test)]
 #[test]
-fn setup_only_prompts_for_a_supported_pinned_origin() {
-    for origin in ["null", "https://-bad.googleusercontent.com", "https://ibiscite.org/"] {
-        assert!(pairing_notice(origin).is_none());
+fn setup_only_prompts_for_a_page_of_a_google_script_with_its_number() {
+    let origin = "https://n-invented-0lu-script.googleusercontent.com";
+    assert!(pairing_notice(origin, "4821").is_some_and(|notice| notice.detail.contains("4821")));
+    for code in ["", "482", "48211", "48 1", "allow"] {
+        assert!(pairing_notice(origin, code).is_none(), "{code}");
+    }
+    for origin in [
+        "null",
+        "https://ibiscite.org",
+        "https://-script.googleusercontent.com",
+        "https://script.googleusercontent.com",
+        "https://lh3.googleusercontent.com",
+        "https://a.b-script.googleusercontent.com",
+        "https://-bad-script.googleusercontent.com",
+        "http://n-invented-script.googleusercontent.com",
+        "https://n-invented-script.googleusercontent.com/",
+        "https://n-invented-script.googleusercontent.com.example",
+    ] {
+        assert!(pairing_notice(origin, "4821").is_none(), "{origin}");
     }
 }
 
@@ -40,20 +76,21 @@ fn setup_only_prompts_for_a_supported_pinned_origin() {
 pub struct PairingNotice {
     pub id: String,
     pub title: String,
-    pub origin: String,
+    /// What to compare before allowing it.
+    pub detail: String,
     pub allow: String,
     pub cancel: String,
 }
 
-fn pairing_notice(origin: &str) -> Option<PairingNotice> {
-    if !deployment(origin) {
+fn pairing_notice(origin: &str, code: &str) -> Option<PairingNotice> {
+    if !sidebar(origin) || code.len() != 4 || !code.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let say = |key| catalogue::say(catalogue::language(), key, &[]);
     Some(PairingNotice {
         id: random_key()?,
         title: say("google-docs-pair"),
-        origin: origin.to_owned(),
+        detail: catalogue::say(catalogue::language(), "google-docs-pair-detail", &[("code", code)]),
         allow: say("google-docs-allow"),
         cancel: say("settings-cancel"),
     })
@@ -65,22 +102,20 @@ fn random_key() -> Option<String> {
     Some(ibis_core::contract::hex(&bytes))
 }
 
-// A deployment pins exactly one origin. This checks configuration only.
-// Never match a request by suffix or reflect a supplied origin.
-pub fn deployment(value: &str) -> bool {
-    value == "https://ibiscite.org"
-        || value
-            .strip_prefix("https://")
-            .and_then(|s| s.strip_suffix(".googleusercontent.com"))
-            .is_some_and(|host| {
-                !host.is_empty()
-                    && !host.starts_with('-')
-                    && !host.ends_with('-')
-                    && host.len() <= 63
-                    && host
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            })
+/// Whether Google serves a script's page from this address. It says nothing
+/// about whose script it is: that takes the person's answer.
+pub fn sidebar(origin: &str) -> bool {
+    origin
+        .strip_prefix("https://")
+        .and_then(|rest| rest.strip_suffix("-script.googleusercontent.com"))
+        .is_some_and(|host| {
+            !host.is_empty()
+                && !host.starts_with('-')
+                && host.len() <= 56
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
 }
 
 #[derive(Deserialize)]
@@ -101,13 +136,22 @@ pub enum ConsentError {
 pub struct Pairing {
     settings: PathBuf,
     pending: Mutex<Option<(String, mpsc::Sender<bool>)>>,
+    /// Refusals in a row, and the last one's time.
+    refused: Mutex<(u8, Option<Instant>)>,
 }
+
+/// After this many refusals in a row, a page can't ask again for a while.
+const MOST_REFUSED: u8 = 3;
+const QUIET: Duration = Duration::from_secs(60);
+/// How many works a notice names. The rest are counted.
+const NAMED: usize = 5;
 
 impl Pairing {
     pub fn new(settings: PathBuf) -> Self {
         Self {
             settings,
             pending: Mutex::default(),
+            refused: Mutex::default(),
         }
     }
 
@@ -120,16 +164,15 @@ impl Pairing {
         }
     }
 
-    /// An allowed request replaces the connection and ends its sessions.
-    /// A denied one leaves the connection as it was.
-    pub fn pair(
-        &self,
-        origin: &str,
-        show: impl FnOnce(&PairingNotice) -> bool,
-        revoke: impl FnOnce(),
-    ) -> Result<String, ConsentError> {
+    /// One notice at a time, and none for a while after several refusals.
+    fn ask(&self, notice: &PairingNotice, show: impl FnOnce(&PairingNotice) -> bool) -> Result<bool, ConsentError> {
         use ConsentError::*;
-        let notice = pairing_notice(origin).ok_or(Denied)?;
+        if let Ok(refused) = self.refused.lock()
+            && refused.0 >= MOST_REFUSED
+            && refused.1.is_some_and(|last| last.elapsed() < QUIET)
+        {
+            return Err(Pending);
+        }
         let (tx, rx) = mpsc::channel();
         {
             let mut pending = self.pending.lock().map_err(|_| Denied)?;
@@ -138,18 +181,91 @@ impl Pairing {
             }
             *pending = Some((notice.id.clone(), tx));
         }
-        let allowed = show(&notice) && rx.recv_timeout(Duration::from_secs(60)) == Ok(true);
+        let allowed = show(notice) && rx.recv_timeout(Duration::from_secs(60)) == Ok(true);
         let mut pending = self.pending.lock().map_err(|_| Denied)?;
         *pending = None;
+        if let Ok(mut refused) = self.refused.lock() {
+            *refused = if allowed {
+                (0, None)
+            } else {
+                (refused.0.saturating_add(1), Some(Instant::now()))
+            };
+        }
+        Ok(allowed)
+    }
+
+    /// The library's current details of the works with these `titles` go into
+    /// the document, if the person agrees now. Without any the document still
+    /// learns that they aren't there, so that takes a yes too. The request can come from a
+    /// script someone changed, so no earlier yes covers it.
+    pub fn update(&self, titles: &[String], show: impl FnOnce(&PairingNotice) -> bool) -> Result<(), ConsentError> {
+        let language = catalogue::language();
+        let say = |key| catalogue::say(language, key, &[]);
+        let counted = |key, count: usize| catalogue::say(language, key, &[("count", &count.to_string())]);
+        let mut detail = vec![if titles.is_empty() {
+            say("google-docs-update-none")
+        } else {
+            counted("google-docs-update-detail", titles.len())
+        }];
+        detail.extend(titles.iter().take(NAMED).map(|title| {
+            let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut short: String = title.chars().filter(|c| !c.is_control()).take(100).collect();
+            if short.is_empty() {
+                return say("picker-native-untitled");
+            }
+            if short.len() < title.len() {
+                short.push('…');
+            }
+            short
+        }));
+        if titles.len() > NAMED {
+            detail.push(counted("google-docs-update-more", titles.len() - NAMED));
+        }
+        let notice = PairingNotice {
+            id: random_key().ok_or(ConsentError::Denied)?,
+            title: say("google-docs-update"),
+            detail: detail.join("\n"),
+            allow: say("google-docs-allow"),
+            cancel: say("settings-cancel"),
+        };
+        if self.ask(&notice, show)? {
+            Ok(())
+        } else {
+            Err(ConsentError::Denied)
+        }
+    }
+
+    /// An allowed request replaces the connection and ends its sessions.
+    /// A denied one leaves the connection as it was.
+    pub fn pair(
+        &self,
+        origin: &str,
+        code: &str,
+        show: impl FnOnce(&PairingNotice) -> bool,
+        revoke: impl FnOnce(),
+    ) -> Result<String, ConsentError> {
+        use ConsentError::*;
+        let notice = pairing_notice(origin, code).ok_or(Denied)?;
+        if !self.turned_on() {
+            return Err(Denied);
+        }
+        let allowed = self.ask(&notice, show)?;
         let key = allowed.then(random_key).flatten().ok_or(Denied)?;
-        settings::transaction(&self.settings, |saved| {
-            saved.device.google_docs = Some(Grant {
+        let (_, kept) = settings::transaction(&self.settings, |saved| {
+            // Turned off while the notice was open: the answer comes too late.
+            let Some(docs) = saved.device.google_docs.as_mut() else {
+                return Ok::<_, SettingsError>(false);
+            };
+            docs.grant = Some(Grant {
                 origin: origin.to_owned(),
                 key: Fingerprint::of_bytes(key.as_bytes()),
             });
-            Ok::<_, SettingsError>(())
+            Ok(true)
         })
         .map_err(|_| Unsaved)?;
+        if !kept {
+            return Err(Denied);
+        }
         revoke();
         Ok(key)
     }
@@ -166,7 +282,8 @@ impl Pairing {
                 saved
                     .device
                     .google_docs
-                    .take_if(|grant| grant.accepts(origin, header))
+                    .as_mut()
+                    .and_then(|docs| docs.grant.take_if(|grant| grant.accepts(origin, header)))
                     .is_some(),
             )
         })?;
@@ -186,8 +303,24 @@ impl Pairing {
                 .settings
                 .device
                 .google_docs
+                .and_then(|docs| docs.grant)
                 .is_some_and(|grant| grant.accepts(origin, header))),
         }
+    }
+
+    /// Turned on and connected to nothing, Google Docs is off again once the
+    /// app closes. A write that fails leaves it on for the next time.
+    pub fn leave(&self) {
+        let _ = settings::transaction(&self.settings, |saved| {
+            saved.device.google_docs.take_if(|docs| !docs.connected());
+            Ok::<_, SettingsError>(())
+        });
+    }
+
+    /// Settings that cannot be read now turn nothing off.
+    pub fn turned_on(&self) -> bool {
+        let loaded = settings::load(&self.settings);
+        loaded.problem.is_some() || loaded.settings.device.google_docs.is_some()
     }
 }
 
@@ -199,13 +332,39 @@ fn a_connection_outlives_the_app_until_either_side_disconnects() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("settings.json");
     let pairing = Pairing::new(path.clone());
-    let origin = "https://invented.googleusercontent.com";
+    let origin = "https://n-invented-script.googleusercontent.com";
+    let owner = settings::Owner::open(path.clone());
+    let turn = |action| {
+        crate::system_actions::integration(
+            IntegrationRequest {
+                language: catalogue::language(),
+                action,
+                server_ready: None,
+                placement_blocked: None,
+            },
+            &owner,
+        )
+        .unwrap()
+    };
+    // Turned off, nobody is asked anything.
+    assert!(!pairing.turned_on());
+    assert!(matches!(
+        pairing.pair(origin, "4821", |_| panic!(), || panic!()),
+        Err(ConsentError::Denied)
+    ));
+    let off = turn(IntegrationAction::GoogleDocsStatus {});
+    assert!(!off.docs_server);
+    let on = turn(off.button.unwrap().action);
+    assert!(on.docs_server);
+    assert_eq!(on.button.unwrap().open.as_deref(), Some(INSTALL));
+    assert!(pairing.turned_on());
     let grant = |allow| {
         pairing.pair(
             origin,
+            "4821",
             |notice| {
                 assert!(matches!(
-                    pairing.pair(origin, |_| panic!(), || panic!()),
+                    pairing.pair(origin, "4821", |_| panic!(), || panic!()),
                     Err(ConsentError::Pending)
                 ));
                 pairing.answer(Answer {
@@ -229,7 +388,7 @@ fn a_connection_outlives_the_app_until_either_side_disconnects() {
     };
     let key = grant(true).unwrap();
     assert!(accepts(origin, &key));
-    assert!(!accepts("https://other.googleusercontent.com", &key));
+    assert!(!accepts("https://n-other-script.googleusercontent.com", &key));
     assert!(!std::fs::read_to_string(&path).unwrap().contains(&key));
     assert!(grant(false).is_err());
     assert!(accepts(origin, &key));
@@ -238,27 +397,13 @@ fn a_connection_outlives_the_app_until_either_side_disconnects() {
     assert!(!accepts(origin, &key));
 
     // Settings ends the connection of a listener that is still running.
-    let owner = settings::Owner::open(path.clone());
-    let turn = |action| {
-        crate::system_actions::integration(
-            IntegrationRequest {
-                language: catalogue::language(),
-                action,
-                server_ready: None,
-                placement_blocked: None,
-            },
-            &owner,
-        )
-        .unwrap()
-        .button
-        .unwrap()
-    };
-    let button = turn(IntegrationAction::GoogleDocsStatus {});
+    let button = turn(IntegrationAction::GoogleDocsStatus {}).button.unwrap();
     assert_eq!(button.action, IntegrationAction::DisconnectGoogleDocs {});
     assert!(button.open.is_none());
-    assert!(turn(button.action).open.unwrap().starts_with("https://"));
+    assert!(!turn(button.action).docs_server);
     assert!(!accepts(origin, &replaced));
-    drop(owner);
+    assert!(grant(true).is_err(), "off again");
+    turn(IntegrationAction::TurnOnGoogleDocs {});
 
     let replaced = grant(true).unwrap();
     let end = |key: &str| {
@@ -271,8 +416,23 @@ fn a_connection_outlives_the_app_until_either_side_disconnects() {
     assert!(end(&replaced));
     assert!(!accepts(origin, &replaced));
 
+    // The sidebar's own Disconnect leaves Google Docs on, so it can ask again.
+    assert!(pairing.turned_on());
+    pairing.leave();
+    assert!(!pairing.turned_on(), "until the app closes");
+    turn(IntegrationAction::TurnOnGoogleDocs {});
+
+    for _ in 0..MOST_REFUSED {
+        assert!(matches!(grant(false), Err(ConsentError::Denied)));
+    }
+    assert!(matches!(
+        pairing.pair(origin, "4821", |_| panic!("asked again"), || {}),
+        Err(ConsentError::Pending)
+    ));
+    drop(owner);
+    let pairing = Pairing::new(path.clone());
+
     std::fs::write(&path, "{").unwrap();
     assert!(pairing.accepts(origin, None).is_err());
-    assert!(matches!(grant(true), Err(ConsentError::Unsaved)));
     assert!(serde_json::from_str::<Answer>(r#"{"id":"a","allow":true,"extra":1}"#).is_err());
 }

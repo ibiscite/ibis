@@ -12,19 +12,14 @@ pub enum Resting {
     CaseChecks,
     /// Handing references over through Zenodo or a Gist.
     Uploads,
-    /// Showing the demo as a talk.
-    Presentation,
-    /// Citations in Google Docs that can be updated later. Pasting finished
-    /// ones there stays.
-    LiveGoogleDocs,
 }
 
 impl Resting {
     /// Whether people see it.
     pub const fn offered(self) -> bool {
         match self {
-            Self::DraftLanguages | Self::Uploads | Self::Presentation | Self::LiveGoogleDocs => false,
-            Self::LinkChecks | Self::CaseChecks => true,
+            Self::DraftLanguages => false,
+            Self::LinkChecks | Self::CaseChecks | Self::Uploads => true,
         }
     }
 

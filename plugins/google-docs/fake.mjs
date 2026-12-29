@@ -1,10 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Exercise the shipped Apps Script against the Docs v1 wire shape. A batch
 // mutates a private copy and enters history only if every request succeeds.
+// What ranges, notes, tables and stripped characters do here is what a real
+// document did when asked through Docs v1 (December 2026).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+
+/** Docs' positions for a table's start, a row, a cell and a table's end. */
+export const TABLE = "\u0010", ROW = "\u0011", CELL = "\u0012", END = "\u0013";
+export const table = (...rows) => TABLE + rows.map(cells => ROW + cells.map(text => CELL + text + "\n").join("")).join("") + END;
+
+const type = { TEXT: 1, PARAGRAPH: 2, BODY_SECTION: 3, LIST_ITEM: 4, EQUATION: 5, DATE: 6, FOOTNOTE: 7,
+  TABLE: 8, TABLE_ROW: 9, TABLE_CELL: 10, FOOTNOTE_SECTION: 11, INLINE_IMAGE: 12 };
+
+// Apps Script's own tree of the same text, as far as a caret needs it.
+function node(kind, children = [], text = "") {
+  const self = { getType: () => kind, getParent: () => self.parent ?? null, getChild: i => children[i],
+    getChildIndex: child => children.indexOf(child), asText: () => self,
+    getText: () => text || children.map(child => child.getText()).join([type.PARAGRAPH].includes(kind) ? "" : "\n") };
+  for (const child of children) child.parent = self;
+  return self;
+}
 
 export class FakeDoc {
   id = "invented-doc";
@@ -13,11 +31,14 @@ export class FakeDoc {
   history = [];
   batches = [];
   writes = 0;
+  /** Where the caret is: in the first line, or `at` a position of the text or of the note `segment`. */
+  at = null;
+  segment = null;
   constructor(text = "", offset = text.length, source = readFileSync(new URL("Code.js", import.meta.url), "utf8")) {
     this.data = { text: " " + text + "\n", names: {}, notes: {}, marks: {} };
     this.offset = offset;
     this.context = vm.createContext({
-      DocumentApp: { getActiveDocument: () => this, ElementType: { TEXT: 1, PARAGRAPH: 2, BODY_SECTION: 3 } },
+      DocumentApp: { getActiveDocument: () => this, ElementType: type },
       Docs: { Documents: {
         get: () => this.get(),
         batchUpdate: (body, id) => this.batch(structuredClone(body), id),
@@ -38,33 +59,87 @@ export class FakeDoc {
   getActiveTab() { return { getId: () => this.tab }; }
   getCursor() {
     if (this.offset == null) return null;
-    const body = { getType: () => 3, getChildIndex: () => 0 };
-    const p = { getType: () => 2, getChildIndex: () => 0, getParent: () => body };
-    return { getElement: () => ({ getType: () => 1, getParent: () => p }), getOffset: () => this.offset };
+    const { documentTab } = this.get().tabs[0];
+    const content = this.segment ? documentTab.footnotes[this.segment].content : documentTab.body.content;
+    const index = this.at ?? this.offset + 1;
+    let caret = null;
+    const block = l => {
+      if (l.table) return node(type.TABLE, l.table.tableRows.map(row => node(type.TABLE_ROW, row.tableCells.map(cell =>
+        node(type.TABLE_CELL, cell.content.map(block))))));
+      const pieces = [];
+      for (const e of l.paragraph.elements) {
+        const at = e.startIndex ?? 0, text = e.textRun?.content.replace("\n", "");
+        const last = pieces.at(-1);
+        if (e.textRun && last?.text != null) last.text += text;
+        else if (!e.textRun || text) pieces.push({ at, text, kind: e.textRun ? type.TEXT : e.footnoteReference ? type.FOOTNOTE : type.INLINE_IMAGE });
+      }
+      const children = pieces.map(({ kind, text }) => node(kind, [], text));
+      const p = node(type.PARAGRAPH, children);
+      if (index >= (l.startIndex ?? 0) && index < l.endIndex) {
+        const i = pieces.findIndex(({ at, text }) => text != null && at <= index && index <= at + text.length);
+        const child = pieces.findIndex(({ at }) => at >= index);
+        caret = i < 0 ? { getElement: () => p, getOffset: () => child < 0 ? pieces.length : child }
+          : { getElement: () => children[i], getOffset: () => index - pieces[i].at };
+      }
+      return p;
+    };
+    node(this.segment ? type.FOOTNOTE_SECTION : type.BODY_SECTION, content.filter(l => !l.sectionBreak).map(block));
+    return caret;
   }
   get() {
     const { text, names, notes, marks } = this.data;
-    let pos = 1;
-    const content = text.slice(1, -1).split("\n").map(line => {
-      const startIndex = pos;
-      const elements = (line + "\n").split("").map(ch => {
-        const at = pos++;
-        return { startIndex: at, endIndex: pos, ...(marks[at] ?
-          { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
-            { inlineObjectElement: {} } : { textRun: { content: ch } }) };
-      });
-      return { startIndex, endIndex: pos, paragraph: { elements } };
-    });
-    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, content]) =>
-      [id, { content: [{ paragraph: { elements: [{ textRun: { content } }] } }] }]));
+    const read = (story, from, marks = {}) => {
+      let pos = from;
+      const position = at => at ? { startIndex: at } : {};
+      const paragraph = () => {
+        const startIndex = pos, elements = [];
+        for (let ch; ch !== "\n";) {
+          ch = story[pos];
+          assert.ok(ch, "a paragraph without its end");
+          const at = pos++;
+          elements.push({ ...position(at), endIndex: pos, ...(marks[at] ?
+            { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
+              { inlineObjectElement: {} } : { textRun: { content: ch,
+              ...(from === 1 && this.raised?.includes(at) && { textStyle: { baselineOffset: "SUPERSCRIPT" } }) } }) });
+        }
+        return { ...position(startIndex), endIndex: pos, paragraph: { elements } };
+      };
+      const blocks = until => {
+        const content = [];
+        while (pos < story.length && !until.includes(story[pos])) {
+          if (story[pos] !== TABLE) { content.push(paragraph()); continue; }
+          const startIndex = pos++, tableRows = [];
+          while (story[pos] === ROW) {
+            pos++;
+            const tableCells = [];
+            while (story[pos] === CELL) { pos++; tableCells.push({ content: blocks([CELL, ROW, END]) }); }
+            tableRows.push({ tableCells });
+          }
+          pos++;
+          content.push({ startIndex, endIndex: pos, table: { tableRows } });
+        }
+        return content;
+      };
+      return blocks([]);
+    };
+    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, said]) => [id, { content: read(said, 0) }]));
     const namedRanges = Object.fromEntries(Object.entries(names).map(([id, range]) => [id, { namedRanges: [range] }]));
     return { documentId: this.id, revisionId: String(this.revision),
-      tabs: [{ tabId: this.tab, documentTab: { body: { content }, footnotes, namedRanges } }] };
+      tabs: [{ tabProperties: { tabId: this.tab }, documentTab: {
+        body: { content: [{ endIndex: 1, sectionBreak: {} }, ...read(text, 1, marks)] }, footnotes, namedRanges } }] };
   }
   undo() {
     this.data = this.history.pop();
     this.revision++;
   }
+  /** A person changes the text: ranges move, shrink and go as Docs has them do. */
+  edit(start, end, insert = "", segment = null) {
+    this.data = structuredClone(this.data);
+    splice(this.data, start, end, insert, segment);
+    this.revision++;
+  }
+  /** Cut or copied text comes back without its ranges and with new notes. */
+  paste(at, text) { this.edit(at, at, text); }
   batch({ writeControl, requests }, id) {
     assert.equal(id, this.id);
     assert.equal(writeControl.requiredRevisionId, String(this.revision));
@@ -72,37 +147,35 @@ export class FakeDoc {
     const replies = requests.map(request => {
       const [method, value] = Object.entries(request)[0];
       const at = value.location || value.range;
-      if (at) assert.equal(at.tabId, this.tab);
-      if (method === "deleteNamedRange") delete next.names[value.namedRangeId];
-      else if (method === "createNamedRange") {
-        assert.ok(value.name.length <= 256 && at.startIndex >= 1 && at.endIndex <= next.text.length);
+      if (at) {
+        assert.equal(at.tabId, this.tab);
+        assert.ok(!("segmentId" in at) || typeof at.segmentId === "string");
+      }
+      const story = at?.segmentId ? next.notes[at.segmentId] : next.text;
+      if (method === "deleteNamedRange") {
+        assert.ok(next.names[value.namedRangeId], "no such range");
+        delete next.names[value.namedRangeId];
+      } else if (method === "createNamedRange") {
+        assert.ok(value.name.length <= 256 && at.startIndex >= (at.segmentId ? 0 : 1) && at.startIndex < at.endIndex && at.endIndex <= story.length);
         const namedRangeId = crypto.randomUUID();
-        next.names[namedRangeId] = { namedRangeId, name: value.name, ranges: [at] };
+        const { segmentId, startIndex, endIndex } = at;
+        next.names[namedRangeId] = { namedRangeId, name: value.name,
+          ranges: [{ ...(segmentId && { segmentId }), ...(startIndex && { startIndex }), endIndex }] };
       } else if (method === "updateParagraphStyle" || method === "updateTextStyle") {
-        assert.ok(at.endIndex > at.startIndex);
+        assert.ok(at.endIndex > at.startIndex && at.endIndex <= story.length);
       } else {
         assert.ok(["insertText", "deleteContentRange", "createFootnote"].includes(method));
         const start = at.index ?? at.startIndex, end = at.endIndex ?? start;
-        const story = at.segmentId ? next.notes[at.segmentId] : next.text;
-        assert.ok(start >= 1 && end < story.length);
-        const insert = value.text ?? (method === "createFootnote" ? "\ufffc" : "");
-        const result = story.slice(0, start) + insert + story.slice(end);
-        if (at.segmentId) next.notes[at.segmentId] = result;
-        else {
-          next.text = result;
-          const marks = {};
-          for (const [key, note] of Object.entries(next.marks)) {
-            if (+key < start) marks[key] = note;
-            else if (+key >= end) marks[+key + start - end + insert.length] = note;
-            else delete next.notes[note];
-          }
-          next.marks = marks;
-          if (method === "createFootnote") {
-            const footnoteId = crypto.randomUUID();
-            marks[start] = footnoteId;
-            next.notes[footnoteId] = " \n";
-            return { createFootnote: { footnoteId } };
-          }
+        assert.ok(start >= (at.segmentId ? 0 : 1) && end < story.length);
+        assert.ok(method !== "deleteContentRange" || end > start);
+        const text = method === "createFootnote" ? "\ufffc"
+          : (value.text ?? "").replace(/[\u0000-\u0008\u000c-\u001f\ue000-\uf8ff]/g, "");
+        splice(next, start, end, text, at.segmentId);
+        if (method === "createFootnote") {
+          const footnoteId = crypto.randomUUID();
+          next.marks[start] = footnoteId;
+          next.notes[footnoteId] = " \n";
+          return { createFootnote: { footnoteId } };
         }
       }
       if (this.reject === method) throw Error("denied");
@@ -113,6 +186,34 @@ export class FakeDoc {
     this.data = next;
     this.offset = this.line.value.length;
     return { replies, writeControl: { requiredRevisionId: String(++this.revision) } };
+  }
+}
+
+function splice(data, start, end, insert, segment) {
+  const story = segment ? data.notes[segment] : data.text;
+  const result = story.slice(0, start) + insert + story.slice(end);
+  if (segment) data.notes[segment] = result;
+  else {
+    data.text = result;
+    const marks = {};
+    for (const [key, note] of Object.entries(data.marks)) {
+      if (+key < start) marks[key] = note;
+      else if (+key >= end) marks[+key + start - end + insert.length] = note;
+      else {
+        delete data.notes[note];
+        for (const [id, { ranges }] of Object.entries(data.names)) if (ranges?.[0].segmentId === note) delete data.names[id];
+      }
+    }
+    data.marks = marks;
+  }
+  for (const [id, { ranges }] of Object.entries(data.names)) {
+    const [range] = ranges ?? [];
+    if (!range || (range.segmentId ?? null) !== (segment ?? null)) continue;
+    // Text put at either edge of a range stays out of it.
+    const from = range.startIndex ?? 0, to = range.endIndex, by = insert.length + start - end;
+    range.startIndex = from >= end ? from + by : from >= start ? start + insert.length : from;
+    range.endIndex = to <= start ? to : to > end || to === end && start === end ? to + by : start;
+    if (range.startIndex >= range.endIndex) delete data.names[id];
   }
 }
 

@@ -3,13 +3,12 @@
 //! declared here needs no shell code on any system.
 use super::paste_default;
 use crate::catalogue;
+use crate::keys::KeyCommand;
 use crate::resting::{Resting, offered};
 use crate::system_actions::destinations;
 use ibis_core::contract::Language;
 use ibis_core::contract::diagnostics::FeedbackKind;
-use ibis_core::contract::picker::{
-    PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
-};
+use ibis_core::contract::picker::{PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
     Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsLibrarySourceId, TextSize, WritingPlace,
@@ -181,10 +180,8 @@ pub enum Binding {
     Control,
     /// Open the declared detail with a summary of its current state.
     DetailLink,
-    /// One picker command's key; `settings/change` `set-key` saves it.
-    PickerKey {
-        command: PickerActionId,
-    },
+    /// The key of the command this row names, saved on its own.
+    Command,
 }
 
 /// When a row can be changed.
@@ -470,12 +467,12 @@ pub(super) fn library_help_line_id() -> &'static str {
     "picker-native-settings-library-description"
 }
 
-pub(super) fn picker_key_help_lines() -> impl Iterator<Item = (PickerActionId, &'static str)> {
+pub(super) fn key_help_lines() -> impl Iterator<Item = (KeyCommand, &'static str)> {
     shortcut_groups(Platform::HERE)
         .into_iter()
         .flat_map(|group| group.rows)
         .filter_map(|row| match row.binding {
-            Binding::PickerKey { command } => Some((command, row.help_line)),
+            Binding::Command => Some((KeyCommand::of_row(row.id)?, row.help_line)),
             _ => None,
         })
 }
@@ -1085,20 +1082,21 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
         (Section::View, "view", "settings-keys-view"),
         (Section::Help, "help", "settings-keys-help"),
     ];
-    let key_row = |(command, id)| Row {
+    let key_row = |id, label, line| Row {
         help: "settings-key-help",
         search_words: &["settings-key-words"],
         ..command_row(
             id,
-            crate::keys::label_id(command),
-            "settings-key-line",
+            label,
+            line,
             Control::Shortcut {
                 recordable: true,
                 unavailable: None,
             },
-            Binding::PickerKey { command },
+            Binding::Command,
         )
     };
+    let picker_row = |(command, id)| key_row(id, crate::keys::label_id(command), "settings-key-line");
     let mut groups = Vec::new();
     let mut unkeyed = Vec::new();
     let mut shortcuts: Vec<_> = crate::keys::COMMANDS
@@ -1112,9 +1110,31 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
             .iter()
             .filter_map(|&(cmd, (group, _, row))| (group == section).then_some((cmd, row)))
             .partition(|&(cmd, _)| !crate::keys::defaults(cmd, system).is_empty());
-        unkeyed.extend(rest.into_iter().map(key_row));
-        let rows: Vec<_> = keyed.into_iter().map(key_row).collect();
+        unkeyed.extend(rest.into_iter().map(picker_row));
+        let rows: Vec<_> = keyed.into_iter().map(picker_row).collect();
         groups.push(group(id, Some(title), rows));
+    }
+    for (id, title, line, commands) in [
+        (
+            "reader",
+            "preview-shortcuts",
+            "settings-key-reader-line",
+            crate::keys::READER
+                .iter()
+                .map(|key| KeyCommand::from(key.command))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "window",
+            "settings-keys-window",
+            "settings-key-window-line",
+            crate::keys::HOME.iter().map(|key| key.command.into()).collect(),
+        ),
+    ] {
+        let rows = commands
+            .into_iter()
+            .filter_map(|command| Some(key_row(command.row()?, command.label_id(), line)));
+        groups.push(group(id, Some(title), rows.collect()));
     }
     unkeyed.push(detail(
         RowId::ResetPickerKeys,
@@ -1222,8 +1242,9 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
         Binding::Native {
             key: Native::OpeningShortcut,
         } => return Some(format!("shortcut.{system}").into()),
-        Binding::PickerKey { command } => {
-            return Some(format!("keys.{}.{system}", serde_json::to_value(command).ok()?.as_str()?).into());
+        Binding::Command => {
+            let command = serde_json::to_value(KeyCommand::of_row(row.id)?).ok()?;
+            return Some(format!("keys.{}.{system}", command.as_str()?).into());
         }
         Binding::Native {
             key: Native::AutomaticUpdates | Native::Updates,
@@ -1460,7 +1481,7 @@ pub struct HelpItem {
 pub enum HelpCommand {
     /// The Welcome window, to learn the basics again.
     Welcome,
-    /// The Demo window (Mac).
+    /// The Demo window, to show Ibis to others.
     Demo,
     /// Every key: GNOME's shortcuts window (Ctrl+?), Settings > Shortcuts on
     /// the Mac and Windows, where each key can also be changed.
@@ -1488,10 +1509,10 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
         label,
         group_start,
     };
-    let mut items = vec![item(Welcome, "onboarding-title", false)];
-    if matches!(platform, Platform::MacOS) {
-        items.push(item(Demo, crate::demo::demo(system).title, false));
-    }
+    let mut items = vec![
+        item(Welcome, "onboarding-title", false),
+        item(Demo, crate::demo::demo(system).title, false),
+    ];
     items.extend([
         item(KeyboardShortcuts, "app-tray-shortcuts", false),
         item(
@@ -1973,11 +1994,7 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
             GoogleDocs,
             "settings-welcome-writing-google-docs",
             "welcome-document-docs",
-            if offered(Resting::LiveGoogleDocs) {
-                "settings-welcome-writing-google-docs-line"
-            } else {
-                ANYWHERE
-            },
+            "settings-welcome-writing-google-docs-line",
             &[WritingApp::GoogleDocs],
         ),
         place(
@@ -2289,7 +2306,7 @@ impl Declaration {
                         }
                         3
                     };
-                    let rank = if matches!(row.binding, Binding::PickerKey { .. }) {
+                    let rank = if matches!(row.binding, Binding::Command) {
                         rank + 4
                     } else {
                         rank
@@ -2634,15 +2651,13 @@ mod tests {
             1
         );
         let picker_keys = rows(declaration)
-            .filter_map(|row| match row.binding {
-                Binding::PickerKey { command } => Some(command),
-                _ => None,
-            })
+            .filter(|row| matches!(row.binding, Binding::Command))
+            .map(|row| row.id)
             .collect::<HashSet<_>>();
         let system = platform.system();
-        let rebindable = crate::keys::COMMANDS
-            .into_iter()
-            .filter(|&command| crate::keys::rebindable(command, system))
+        let rebindable = KeyCommand::all()
+            .filter(|command| command.rebindable(system))
+            .filter_map(KeyCommand::row)
             .collect::<HashSet<_>>();
         assert_eq!(picker_keys, rebindable, "{platform:?}");
         assert_eq!(declaration.search("command palette")[0].page, PageId::Citing);
@@ -2777,7 +2792,7 @@ mod tests {
                     Binding::Preference { key } => Some(key.file_key()),
                     Binding::Native { .. }
                     | Binding::Action { .. }
-                    | Binding::PickerKey { .. }
+                    | Binding::Command
                     | Binding::Control
                     | Binding::DetailLink => None,
                 })

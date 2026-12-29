@@ -336,7 +336,7 @@ impl Engine {
         let mutation = if let Some(undo) = &request.undo {
             Some(
                 self.project_store()
-                    .and_then(|store| write::bib::undo(&store, &path, undo, cancel))
+                    .and_then(|store| write::change::undo(&store, &path, undo, cancel))
                     .map(|_| ProjectMutation::Undone),
             )
         } else if request.append {
