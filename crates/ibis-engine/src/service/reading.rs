@@ -29,6 +29,7 @@ mod image;
 pub use image::PageImageResult;
 mod file;
 pub use file::AttachmentFile;
+pub(crate) use file::FileChoice;
 mod marks;
 pub use marks::Marked;
 mod highlights;

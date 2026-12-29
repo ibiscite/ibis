@@ -81,6 +81,7 @@ impl Picker {
             s.filters == scene.filters
                 && s.search_tools == scene.search_tools
                 && s.clue == scene.clue
+                && inline_empty(s) == inline_empty(&scene)
                 && inline_info(s) == inline_info(&scene)
                 && same_buttons(
                     s,
@@ -90,6 +91,7 @@ impl Picker {
                         .iter()
                         .map(|c| &c.button)
                         .chain(&scene.search_tools)
+                        .chain(inline_empty(&scene).into_iter().flat_map(|card| &card.buttons))
                         .chain(scene.clue.iter().flat_map(|c| &c.buttons)),
                 )
         }) {
@@ -136,13 +138,17 @@ impl Picker {
         self.draw_panel(&scene, old);
         // The menu has its own input method and cursor. Filtering must
         // never change the citation search or consume a typing number.
-        if let Some(PickerPanel::Menu { title, .. }) = &scene.panel {
-            if self.filter.placeholder_text().as_deref() != Some(title) {
+        if let Some(PickerPanel::Menu { title, filter, .. }) = &scene.panel {
+            if !self.filter.is_child_visible() || self.filter.placeholder_text().as_deref() != Some(title) {
+                // Commands can switch directly to Attachments. Do not keep
+                // the previous menu's filter, or send it back as new typing.
+                self.assigning.set(true);
+                self.filter.set_text(filter);
+                self.assigning.set(false);
                 self.filter.set_placeholder_text(Some(title));
                 self.filter.update_property(&[gtk::accessible::Property::Label(title)]);
             }
             if !self.filter.is_child_visible() {
-                self.filter.set_text("");
                 self.fields.set_visible_child(&self.filter);
                 self.filter.grab_focus();
             }
@@ -154,6 +160,26 @@ impl Picker {
         }
         if let Some(change) = scene.announcement.as_ref() {
             self.announce_change(&self.search.text(), change);
+        }
+        // The tray opens a fresh picker. Ask for the same command as the menu,
+        // once its first scene is ready, never through an earlier drawing.
+        if !scene.searching
+            && self.screen_on_open.replace(false)
+            && self.typed.get() == 0
+            && !self.composing.get()
+            && self.search.is_mapped()
+            && let Some(button) = scene
+                .buttons
+                .iter()
+                .find(|b| b.id == "cmd-SearchFromScreen" && b.off.is_none())
+        {
+            self.press(
+                Drawn::new(&scene, self.clipboard_changes.get()),
+                PickerTouch::Button {
+                    id: button.id.clone(),
+                    on: None,
+                },
+            );
         }
         // The capture belongs to this open reply. Only a drawing can
         // receive it, and typing or composition takes precedence.
@@ -193,14 +219,18 @@ impl Picker {
             }
             self.above.append(&line);
         }
-        if let Some(clue) = &scene.clue {
+        let clue = scene.clue.as_ref().map(|c| (&c.title, c.detail.as_str(), &c.buttons));
+        let miss = inline_empty(scene).map(|c| (&c.title, c.detail.as_deref().unwrap_or_default(), &c.buttons));
+        for (title, detail, actions) in clue.into_iter().chain(miss) {
             let line = bar();
             let words = column();
             words.set_hexpand(true);
-            words.append(&heading(&clue.title));
-            words.append(&label(&clue.detail));
+            words.append(&heading(title));
+            if !detail.is_empty() {
+                words.append(&label(detail));
+            }
             line.append(&words);
-            self.actions(scene, &line, &clue.buttons);
+            self.actions(scene, &line, actions);
             self.above.append(&line);
         }
         if inline_info(scene).is_some() {
@@ -738,6 +768,14 @@ fn headers(scene: &PickerScene) -> impl Iterator<Item = impl PartialEq + '_> {
 
 fn info(scene: &PickerScene) -> (Option<&str>, Option<&str>, bool) {
     (scene.hint.as_deref(), scene.count.as_deref(), scene.searching)
+}
+
+// A closest match can follow a no-match card. The empty panel replaces only a bare list.
+fn inline_empty(scene: &PickerScene) -> Option<&PickerNothing> {
+    scene
+        .empty
+        .as_ref()
+        .filter(|_| scene.panel.is_none() && scene.sections.iter().any(|s| !s.rows.is_empty()))
 }
 
 fn inline_info(scene: &PickerScene) -> Option<(Option<&str>, Option<&str>, bool)> {

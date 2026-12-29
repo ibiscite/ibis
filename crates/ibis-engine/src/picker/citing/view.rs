@@ -180,7 +180,7 @@ impl Session {
         }
     }
 
-    pub(super) fn shelf_row<'a>(&'a self, item: &'a super::Item) -> Option<&'a PickerRow> {
+    pub(in crate::picker) fn shelf_row<'a>(&'a self, item: &'a super::Item) -> Option<&'a PickerRow> {
         match self.known.standing_of(item.occurrence) {
             Some(Standing::Same(row) | Standing::DocumentOnly(row)) => Some(row),
             Some(Standing::Changed(row)) => item.row.as_ref().or(Some(row)),

@@ -5,10 +5,12 @@ mod connection;
 mod drag;
 mod key_presses;
 mod library;
+mod page_photo;
 mod panels;
 mod peek;
 mod placement;
 mod preferences;
+mod quick_look;
 mod reply;
 pub(crate) mod rows;
 mod speech;
@@ -166,8 +168,11 @@ struct Picker {
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
     tasks: RefCell<HashSet<DeliveryId>>,
+    share: OnceCell<Box<dyn Fn(Vec<ItemRef>)>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
     active_drag: glib::WeakRef<gdk::Drag>,
+    quick_look: glib::WeakRef<adw::Dialog>,
+    screen_on_open: Cell<bool>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -215,6 +220,8 @@ impl Picker {
     }
 
     fn hide(&self) {
+        self.screen_on_open.set(false);
+        self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
         self.placement.cancel();

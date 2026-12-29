@@ -627,6 +627,53 @@ fn a_repeated_task_closes_only_once_and_answers_once() {
 
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
+fn quick_look_owns_return_and_closes_with_the_picker() {
+    let PickerWindow { window, picker } = window("PickerQuickLook");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    picker.sender.replace(Some(tx));
+    picker.draw(Arc::new(scene(1, 1)));
+    window.present();
+    let row = invented_row("2026");
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard: None,
+        task: PickerTask::QuickLook {
+            title: "Quick Look PDF".into(),
+            item: row.id,
+            files: vec![PickerPdf {
+                uri: "file:///invented/lanterns.pdf".into(),
+                attachment: row.cite,
+            }],
+        },
+    };
+    glib::MainContext::default().block_on(picker.task(&task));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Done(PickerDone {
+            outcome: PickerOutcome::Done {},
+            ..
+        }))
+    ));
+    let sheet = window.visible_dialog().unwrap();
+    assert_eq!(sheet.title(), "Quick Look PDF");
+    fn page_control(widget: &gtk::Widget) -> Option<gtk::SpinButton> {
+        widget.clone().downcast().ok().or_else(|| {
+            std::iter::successors(widget.first_child(), gtk::Widget::next_sibling)
+                .find_map(|child| page_control(&child))
+        })
+    }
+    let page = page_control(sheet.upcast_ref()).unwrap();
+    assert!(gtk::test_accessible_has_property(&page, gtk::AccessibleProperty::Label));
+    let _ = picker.key(gdk::Key::Return, 36, gdk::ModifierType::empty());
+    assert!(rx.try_recv().is_err());
+    picker.hide();
+    assert!(window.visible_dialog().is_none());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
 fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     use ibis_core::contract::{
         citation::LocatorTerm,

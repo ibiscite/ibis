@@ -192,6 +192,24 @@ fn short_label(meta: &PageMeta) -> String {
     meta.label.clone().unwrap_or_else(place)
 }
 
+/// A page small enough for one texture, in the sidebar or in Quick Look.
+pub(super) async fn page_texture(
+    client: &Client,
+    doc: u64,
+    meta: &PageMeta,
+    pixels: u32,
+    prefetch: bool,
+    current: impl Fn() -> bool,
+) -> Option<gdk::MemoryTexture> {
+    let longest = meta.width.max(meta.height).max(1) as u32;
+    let scale = (pixels.min(2048) * 1_000_000 / longest).clamp(1, 16_000);
+    let (clip, bytes) = client
+        .texture_bytes(doc, meta.page, scale, None, prefetch, current)
+        .await
+        .ok()?;
+    crate::preview_page::texture(clip, bytes)
+}
+
 fn page_widget(meta: &PageMeta, width: i32, scale: u32) -> Option<Page> {
     let info = PageInfo {
         page: meta.page,
@@ -1457,16 +1475,9 @@ impl Reader {
             {
                 label.set_text(&short_label(&meta));
             }
-            let longest = meta.width.max(meta.height).max(1) as u32;
-            let scale = (144_000_000 / longest).clamp(1, 16_000);
-            let tile = reader
-                .client
-                .texture_bytes(doc, number, scale, None, true, current)
-                .await;
-            if current()
+            if let Some(texture) = page_texture(&reader.client, doc, &meta, 144, true, current).await
+                && current()
                 && let Some(image) = image.upgrade()
-                && let Ok((clip, bytes)) = tile
-                && let Some(texture) = crate::preview_page::texture(clip, bytes)
             {
                 image.set_paintable(Some(&texture));
             }

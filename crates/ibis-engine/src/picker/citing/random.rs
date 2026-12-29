@@ -94,6 +94,8 @@ impl Desk {
                 Out::Recover(_)
                 | Out::Inspect(_)
                 | Out::Paper(..)
+                | Out::File(..)
+                | Out::One(..)
                 | Out::Read(..)
                 | Out::Stage(..)
                 | Out::Enable(..)

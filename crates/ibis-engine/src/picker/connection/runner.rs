@@ -1,5 +1,6 @@
 //! The ordered side of a picker connection. Workers only answer questions.
 //! Only this thread changes the session, publishes scenes and hands out tasks.
+mod files;
 mod questions;
 
 use super::*;
@@ -42,6 +43,7 @@ pub(super) struct Runner {
     pending: Option<(Order, Option<u64>)>,
     extra_copy: Option<DeliveryId>,
     actions: VecDeque<DeliveryId>,
+    save: Option<files::Save>,
     exporting: Option<(DeliveryId, ibis_core::contract::Fingerprint)>,
     choosing: Option<(DeliveryId, u64, Option<Fingerprint>)>,
     capture: Option<(DeliveryId, u64, PickerCapture)>,
@@ -226,6 +228,13 @@ impl Runner {
         ) {
             self.exporting = None;
         }
+        if let Input::Library(library) = &input {
+            self.session.files = if library.is_some() && !cx.sample && !cx.memory_only_draft {
+                citing::files::Files::index(&cx.engine)
+            } else {
+                Default::default()
+            };
+        }
         let out = self.session.step(input);
         self.run(cx, out);
     }
@@ -336,6 +345,16 @@ impl Runner {
                         self.run(cx, work);
                     }
                 }
+                Out::One(request) => {
+                    if let Some(task) = request.task(&self.session, &cx.engine)
+                        && let Ok(id) = task_id()
+                    {
+                        self.task(id, task);
+                    } else {
+                        self.session.notice = Some(crate::catalogue::say(cx.language, request.unavailable(), &[]));
+                    }
+                }
+                Out::File(target, action) => self.file(cx, target, action),
                 Out::Read(item, cite, printed, words) => {
                     if cx.sample || cx.memory_only_draft {
                         continue;
@@ -350,7 +369,15 @@ impl Runner {
                             .is_ok_and(|pdf| pdf.is_some())
                         && let Ok(id) = task_id()
                     {
-                        self.task(id, PickerTask::Read { item, printed, words });
+                        self.task(
+                            id,
+                            PickerTask::Read {
+                                item,
+                                attachment: None,
+                                printed,
+                                words,
+                            },
+                        );
                     } else {
                         self.session.notice = Some(crate::catalogue::say(cx.language, "preview-error-no-pdf", &[]));
                     }
@@ -402,6 +429,19 @@ impl Runner {
                     }
                 }
                 Out::Task(task) => {
+                    if let PickerTask::Share { works } = &task
+                        && !cx.engine.snapshot().is_ok_and(|snapshot| {
+                            works.iter().all(|work| {
+                                snapshot
+                                    .get(&work.item)
+                                    .is_some_and(|row| row.fingerprints.cite == work.cite)
+                            })
+                        })
+                    {
+                        self.session.notice =
+                            Some(crate::catalogue::say(cx.language, "picker-native-engine-changed", &[]));
+                        continue;
+                    }
                     if let Ok(id) = task_id() {
                         if let PickerTask::Capture { source } = &task {
                             self.capture = Some((id.clone(), self.session.person.field.number(), *source));
@@ -1212,10 +1252,10 @@ impl Runner {
     }
 
     fn task(&mut self, id: DeliveryId, task: PickerTask) {
-        if !matches!(
-            task,
-            PickerTask::Deliver { .. } | PickerTask::Copy { .. } | PickerTask::Close {}
-        ) {
+        if !matches!(task, PickerTask::Deliver { .. } | PickerTask::Close {})
+            && self.extra_copy.as_ref() != Some(&id)
+            && self.save.as_ref().is_none_or(|save| save.id != id)
+        {
             if self.actions.len() == 64 {
                 self.actions.pop_front();
             }
@@ -1550,6 +1590,7 @@ impl Connection<'_> {
             pending: None,
             extra_copy: None,
             actions: VecDeque::new(),
+            save: None,
             exporting: None,
             choosing: None,
             capture: None,
@@ -1593,6 +1634,12 @@ impl Connection<'_> {
                 None
             };
             r.session.zotero = writable && matches!(self.source(), Some(settings::LibrarySetting::Zotero(_)));
+            if ready && !r.session.zotero && matches!(r.session.fact, Some(known::Fact::Zotero(_))) {
+                r.session.fact = None;
+            }
+            if r.session.zotero && self.target.as_ref().is_some_and(ibis_core::destination::finds_in_app) {
+                r.session.offer_selection(vec![]);
+            }
             r.session.save_entry = writable
                 && (matches!(self.source(), Some(settings::LibrarySetting::Bibtex(_)))
                     || (r.session.zotero && self.engine.default_add_library().is_some()));
@@ -1684,7 +1731,7 @@ impl Connection<'_> {
                     .draft
                     .items
                     .iter()
-                    .filter_map(|i| i.row.as_ref())
+                    .filter_map(|i| r.session.shelf_row(i))
                     .find(|row| row.id == reference.item)
                 {
                     history
@@ -1781,6 +1828,28 @@ impl Connection<'_> {
             return Ok(PickerHeard::default());
         }
         // Observations about the shell are not input from the person.
+        if let PickerTouch::Manager {
+            zotero: ibis_core::contract::settings::ZoteroPresence::Available,
+            previous: true,
+        }
+        | PickerTouch::ZoteroRows { .. } = &press.what
+        {
+            if let Some(mut r) = self.runner.take() {
+                if r.session.opening == press.opening {
+                    let titles = match press.what {
+                        PickerTouch::ZoteroRows { titles } => titles,
+                        _ => vec![],
+                    };
+                    r.session.offer_selection(titles);
+                    let mut out = Vec::new();
+                    r.session.ask(&mut out);
+                    r.run(self, out);
+                    r.draw();
+                }
+                self.runner = Some(r);
+            }
+            return Ok(PickerHeard::default());
+        }
         if matches!(
             press.what,
             PickerTouch::Manager { .. } | PickerTouch::Shown { .. } | PickerTouch::Used { .. }
@@ -1945,7 +2014,9 @@ impl Connection<'_> {
 
     pub(super) fn done(&mut self, done: PickerDone) -> Result<PickerHeard, EngineError> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
-        if let Some(at) = r.actions.iter().position(|id| *id == done.id) {
+        if let Some(save) = r.save.take_if(|save| save.id == done.id) {
+            r.save_choice(self, save, done.outcome);
+        } else if let Some(at) = r.actions.iter().position(|id| *id == done.id) {
             r.actions.remove(at);
             if let Some((_, id)) = r.exporting.take_if(|(id, _)| id == &done.id) {
                 if let PickerOutcome::Chosen { path: Some(path) } = done.outcome
@@ -1961,10 +2032,19 @@ impl Connection<'_> {
                     && r.session.correction.is_none()
                 {
                     match (source, done.outcome) {
-                        (PickerCapture::Clipboard, PickerOutcome::Text { text })
-                            if !text.trim().is_empty() && text.len() <= crate::MAX_VERIFY_BYTES =>
-                        {
-                            r.session.fact = Some(known::Fact::Check(text.into()));
+                        (PickerCapture::Screen | PickerCapture::Screenshot | PickerCapture::Photo, outcome) => {
+                            let out = r.session.captured_image(source, outcome);
+                            r.run(self, out);
+                        }
+                        (
+                            source @ (PickerCapture::Clipboard | PickerCapture::ClipboardMatch),
+                            PickerOutcome::Text { text },
+                        ) if !text.trim().is_empty() && text.len() <= crate::MAX_VERIFY_BYTES => {
+                            r.session.fact = Some(if source == PickerCapture::ClipboardMatch {
+                                known::Fact::Clipboard(text.into())
+                            } else {
+                                known::Fact::Check(text.into())
+                            });
                             let mut out = Vec::new();
                             r.session.ask(&mut out);
                             r.run(self, out);

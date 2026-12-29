@@ -22,6 +22,40 @@ fn page(cite: &Cite) -> Option<&str> {
 }
 
 #[test]
+fn a_selection_stays_in_zotero_order_and_needs_a_fresh_return() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.can_use_library = true;
+    desk.session.zotero = true;
+    desk.session.offer_selection(vec![]);
+    let mut out = Vec::new();
+    desk.session.ask(&mut out);
+    let [Out::Start(job, Question::Clue(_))] = out.as_slice() else {
+        panic!("expected a selection question")
+    };
+    let snapshot = desk.engine.snapshot().unwrap();
+    let rows = Arc::new(
+        ["lanterns", "census", "atlas"]
+            .map(|key| {
+                let object = snapshot.get(&desk.item(key)).unwrap();
+                crate::picker::row(object, desk.session.language, Default::default()).unwrap()
+            })
+            .to_vec(),
+    );
+    desk.input(Input::Answer {
+        job: *job,
+        answer: Box::new(Answer::Clue(Some(known::Hint::Selection(rows.clone())))),
+    });
+    let shown = desk.screen();
+    let staged = desk.press(Press::StageSelection(rows));
+    assert_eq!(keys(&staged.citation), ["lanterns", "census", "atlas"]);
+    assert!(staged.keep_order);
+    desk.press_on(shown.shown.number, Press::Cite(Way::Main));
+    assert!(desk.orders.is_empty());
+    desk.press(Press::Cite(Way::Main));
+    assert_eq!(desk.orders.len(), 1);
+}
+
+#[test]
 fn each_part_of_a_search_keeps_its_own_choice() {
     let mut desk = Desk::new(LIBRARY);
     desk.search("quartz");

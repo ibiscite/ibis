@@ -314,10 +314,13 @@ impl Client {
     }
 }
 
-pub fn item_target(item: &ibis_core::contract::ItemRef) -> PreviewTargetRequest {
+pub fn item_target(
+    item: &ibis_core::contract::ItemRef,
+    attachment: Option<ibis_core::contract::Fingerprint>,
+) -> PreviewTargetRequest {
     PreviewTargetRequest::Item {
         item: ibis_engine::request::ItemSelector::Id(item.clone()),
-        attachment: None,
+        attachment,
     }
 }
 
