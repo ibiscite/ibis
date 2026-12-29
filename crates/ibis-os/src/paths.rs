@@ -231,12 +231,19 @@ fn test_folders(variable: impl Fn(&str) -> Option<PathBuf>, account: Option<&Pat
     true
 }
 
-/// Whether this process may be in a test folder. Any trace of a mark counts, also
+/// Whether this process is in a test folder. Any trace of a mark counts, also
 /// one [`marked_config`] refuses: behind a link, not empty, or a demo's parent's.
-/// So does a folder Ibis may not use.
-pub(crate) fn maybe_test_config() -> bool {
-    let trace = |folder: &Path| !matches!(fs::symlink_metadata(folder.join(MARK)), Err(e) if e.kind() == io::ErrorKind::NotFound);
-    config_dir().is_none_or(|config| trace(&config) || demo_parent(&config).is_some_and(trace))
+/// `None` when that can't be told now, as for a folder Ibis may not read.
+pub(crate) fn test_config() -> Option<bool> {
+    let config = config_dir()?;
+    for folder in [Some(config.as_path()), demo_parent(&config)].into_iter().flatten() {
+        match fs::symlink_metadata(folder.join(MARK)) {
+            Ok(_) => return Some(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    Some(false)
 }
 
 /// Secrets require their own mark even in a release build, after the cached

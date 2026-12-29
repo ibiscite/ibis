@@ -54,10 +54,16 @@ fn kept(account: Account<'_>) -> Account<'_> {
 /// under a running Ibis.
 fn in_test_profile() -> bool {
     static SEEN: AtomicBool = AtomicBool::new(false);
-    if paths::test_profile() || paths::maybe_test_config() {
+    let test = if paths::test_profile() {
+        Some(true)
+    } else {
+        paths::test_config()
+    };
+    if test == Some(true) {
         SEEN.store(true, Relaxed);
     }
-    SEEN.load(Relaxed)
+    // A folder that can't be read keeps every key back only until it can be.
+    test.is_none() || SEEN.load(Relaxed)
 }
 
 /// The secret kept for `account`, or `None` when there is none.
@@ -253,6 +259,16 @@ mod tests {
                     read_with(account, |_| Err(SecretError::Locked)),
                     Err(SecretError::Locked)
                 );
+                #[cfg(unix)]
+                if !nix::unistd::Uid::effective().is_root() {
+                    use std::os::unix::fs::PermissionsExt;
+                    let config = paths::config_dir().unwrap();
+                    fs::set_permissions(&config, fs::Permissions::from_mode(0))?;
+                    let refused = in_test_profile();
+                    fs::set_permissions(&config, fs::Permissions::from_mode(0o700))?;
+                    assert!(refused, "the folder can't be read");
+                    assert!(!in_test_profile(), "it can be read again");
+                }
             } else if step == "refused" {
                 assert_eq!(read(account), Ok(None));
                 assert_eq!(write(account, "invented"), Err(SecretError::Unavailable));
