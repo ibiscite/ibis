@@ -137,14 +137,14 @@ fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
     let mut edited = appended.clone();
     edited.extend(b"% An intervening edit\r\n");
     std::fs::write(&bib, &edited)?;
-    assert_eq!(run(&["project", "Project.bib", "--undo", undo])?.0, Some(1));
-    assert_eq!(std::fs::read(&bib)?, edited);
-    std::fs::write(&bib, appended)?;
     assert_eq!(
         run(&["project", "Project.bib", "--undo", undo])?.1["data"]["mutation"]["outcome"],
         "undone"
     );
-    assert_eq!(std::fs::read(&bib)?, original);
+    let mut left = original.to_vec();
+    left.extend(b"\r\n% An intervening edit\r\n");
+    assert_eq!(std::fs::read(&bib)?, left);
+    std::fs::write(&bib, original)?;
     assert_eq!(run(&["project", "Project.bib", "--undo", undo])?.0, Some(1));
 
     assert_eq!(

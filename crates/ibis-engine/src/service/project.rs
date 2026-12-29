@@ -3,6 +3,7 @@
 use super::*;
 use crate::chosen::{Chosen, NamedByApp};
 use crate::write::{self, Proposals, WriteError, WriteProblem};
+use ibis_core::contract::write::Claim;
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 
@@ -72,10 +73,18 @@ pub struct ProjectResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum ProjectMutation {
-    Appended { keys: Vec<String>, undo: Fingerprint },
+    Appended {
+        keys: Vec<String>,
+        undo: Fingerprint,
+    },
     Unchanged,
-    Undone,
-    Refused { problem: ibis_core::contract::Problem },
+    Undone {
+        /// What became of each entry.
+        claims: Vec<Claim>,
+    },
+    Refused {
+        problem: ibis_core::contract::Problem,
+    },
 }
 
 impl From<Option<write::project::Appended>> for ProjectMutation {
@@ -96,7 +105,8 @@ impl ProjectMutation {
         let (status, undo) = match self {
             Self::Appended { undo, .. } => (WriteStatus::Committed, Some(undo.as_str().to_owned())),
             Self::Unchanged => return None,
-            Self::Undone => (WriteStatus::Undone, None),
+            Self::Undone { claims } if Claim::none_back(claims) => (WriteStatus::Refused, None),
+            Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
         Some(WriteOutcome {
@@ -113,7 +123,11 @@ impl ProjectResult {
     /// Every key is in the file, as far as a check can say.
     pub fn settled(&self) -> bool {
         if let Some(mutation) = &self.mutation {
-            return !matches!(mutation, ProjectMutation::Refused { .. });
+            return match mutation {
+                ProjectMutation::Refused { .. } => false,
+                ProjectMutation::Undone { claims } => !Claim::none_back(claims),
+                _ => true,
+            };
         }
         self.problem.is_none() && self.keys.iter().all(|key| matches!(key.check, KeyCheck::In { .. }))
     }
@@ -337,7 +351,7 @@ impl Engine {
             Some(
                 self.project_store()
                     .and_then(|store| write::change::undo(&store, &path, undo, cancel))
-                    .map(|_| ProjectMutation::Undone),
+                    .map(|undone| ProjectMutation::Undone { claims: undone.claims }),
             )
         } else if request.append {
             let state = self.state()?;

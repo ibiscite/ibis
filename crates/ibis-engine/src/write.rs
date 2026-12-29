@@ -95,6 +95,15 @@ impl Target {
         Ok(target)
     }
 
+    /// A file by its real place, as a record names it.
+    pub(crate) fn real(path: &Path) -> Self {
+        Self {
+            library: ibis_sources::library_id(path),
+            path: path.into(),
+            resolved: path.into(),
+        }
+    }
+
     fn standing(chosen: Chosen) -> Result<Self, WriteError> {
         // Off this computer's disks nothing was looked at, so look before writing.
         let linked = |place: &Path| place.symlink_metadata().is_ok_and(|seen| seen.is_symlink());

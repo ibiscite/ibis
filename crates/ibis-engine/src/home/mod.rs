@@ -35,6 +35,7 @@ use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
+use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
@@ -1096,8 +1097,9 @@ impl Words {
         }
     }
 
-    fn pdfs_stay(self, pdfs: &[String]) -> Option<String> {
-        catalogue::pdfs_stay(Some(self.0), pdfs)
+    /// What an Undo leaves.
+    fn left(self, pdfs: &[String], claims: &[Claim]) -> Option<String> {
+        catalogue::left(Some(self.0), pdfs, claims)
     }
 
     fn error(self, error: EngineError) -> String {
