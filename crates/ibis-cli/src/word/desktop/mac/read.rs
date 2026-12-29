@@ -49,6 +49,17 @@ pub(super) struct Bound {
 }
 
 impl Bound {
+    /// A document that no window has.
+    #[cfg(test)]
+    pub(super) fn invented() -> Self {
+        Self {
+            pid: 0,
+            name: "Invented".into(),
+            file: String::new(),
+            window: String::new(),
+        }
+    }
+
     fn doc(&self) -> Result<Desc> {
         spec(b"docu", b"name", &string(&self.name), &app())
     }
