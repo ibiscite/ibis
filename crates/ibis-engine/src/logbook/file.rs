@@ -30,6 +30,18 @@ pub(crate) fn replace(
     before: &Fingerprint,
     after: &Fingerprint,
 ) -> Result<(), WriteError> {
+    replace_if(path, staged, before, after, |_| true)
+}
+
+/// Check what the edit depends on at the last comparison and the identity
+/// of the file that actually came out of the trade.
+pub(super) fn replace_if(
+    path: &Path,
+    staged: StoredFile,
+    before: &Fingerprint,
+    after: &Fingerprint,
+    check: impl Fn(&Path) -> bool,
+) -> Result<(), WriteError> {
     if ibis_os::atomic_file::has_other_name(path).map_err(|_| WriteProblem::Unreadable)? {
         return Err(WriteProblem::HardLink.into());
     }
@@ -41,7 +53,7 @@ pub(crate) fn replace(
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
         Err(_) => return Err(WriteProblem::NotWritten.into()),
     }
-    match staged.replace_only(&aside, seen, ours) {
+    match staged.replace_only(&aside, |file| seen(file) && check(file), ours) {
         Ok(Replaced::Yes) => Ok(()),
         Ok(Replaced::No) => Err(WriteProblem::Changed.into()),
         Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
