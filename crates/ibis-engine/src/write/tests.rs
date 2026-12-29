@@ -133,16 +133,18 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
     let store = Proposals::beside(&work.settings);
     // The new text waits in the first folder, so it can't reach the second.
-    let swapped = change::write(
+    let swapped = bib::save(
         &store.lock().unwrap(),
-        change::Plan::edit(&target, BIB, "@book{b,title={Invented}}"),
-        |_| Ok(()),
+        &target,
+        BIB,
+        "@book{b,title={Invented}}",
+        ("fix-entries", "home-review-changes"),
+        &Cancellation::default(),
         || {
             fs::rename(&folder, &away).unwrap();
             std::os::unix::fs::symlink(&other, &folder).unwrap();
             Ok(())
         },
-        &Cancellation::default(),
     );
     assert_eq!(swapped.unwrap_err().kind(), WriteProblem::LinkMoved);
     for place in [away, other] {
@@ -276,6 +278,27 @@ fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
     fixture.decide(DontAdd { id: other.id }).unwrap();
     fixture.decide(DontAdd { id: pending.id }).unwrap();
     assert!(fixture.state().confirmations.is_empty());
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+}
+
+#[test]
+fn a_yes_cannot_add_different_fields_under_the_same_request() {
+    let fixture = Fixture::new();
+    let mut request = fixture.add("codex", "Quiet signals").unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    request.fields.insert("title".into(), "Another study".into());
+    fs::write(
+        store.dir().join(format!("{}.json", request.id)),
+        serde_json::to_vec(&request).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        fixture
+            .decide(AiAdditionDecision::Add { id: request.id })
+            .unwrap_err()
+            .kind(),
+        WriteProblem::ProposalUnreadable
+    );
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
@@ -1139,7 +1162,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let reuse = plan(&proposal);
     fs::write(&path, b"%PDF-1.7 switched").unwrap();
     let refused = engine
-        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .commit_add(settings, &store, &mut proposal, reuse, None, cancel)
         .unwrap_err();
     assert_eq!(refused.files(), &[name.as_str()]);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
@@ -1147,7 +1170,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     fs::write(&path, original).unwrap();
     let reuse = plan(&proposal);
     engine
-        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .commit_add(settings, &store, &mut proposal, reuse, None, cancel)
         .unwrap();
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains(&name));
     assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
@@ -1604,24 +1627,11 @@ fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
         (&theirs, &newer, &newer, true),
     ] {
         fs::write(&path, &before).unwrap();
-        let file = bib::target(crate::chosen::Chosen::saved(&path)).unwrap();
-        let plan = change::Plan::edit(&file, &before, &after);
-        let locked = store.lock().unwrap();
-        change::write(&locked, plan, |_| Ok(()), || Ok(()), &Cancellation::default()).unwrap();
-        drop(locked);
+        let step = crate::logbook::bib::step(&path, &before, &after).unwrap();
+        crate::logbook::laws::before_write(&store.lock().unwrap(), step);
         // As it stood when Ibis stopped.
         fs::write(&aside, came_out).unwrap();
         fs::write(&path, now).unwrap();
-        let folder = fs::read_dir(store.dir()).unwrap();
-        for note in folder.flatten().map(|note| note.path()) {
-            let name = note
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .replace("changed-", "changing-");
-            fs::rename(&note, note.with_file_name(name)).unwrap();
-        }
         let told = store.interrupted(Language::default()).unwrap_or_default();
         let other = path.with_file_name("lanterns (other save 1).bib");
         assert_eq!(told.contains("other save 1"), kept, "{told}");

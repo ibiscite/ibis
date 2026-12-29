@@ -1,30 +1,32 @@
 //! AI clients may queue additions and individual edits. Only a local review
 //! decision can commit either. Edits never get an addition's removal receipt.
-mod batch;
+mod add;
+mod ai;
 pub(crate) mod bib;
 pub mod bibtools;
 pub(crate) mod carry;
 pub(crate) mod change;
 mod citation_keys;
 mod edit;
-mod files;
+pub(crate) mod files;
 mod folder;
 mod key;
 pub(crate) mod manuscript;
 pub(crate) mod project;
-mod review;
 mod saved;
-mod store;
+mod undo;
+use crate::logbook::requests;
 #[cfg(test)]
 mod tests;
 pub(crate) mod zotero;
-pub(crate) use batch::{Batch, MAX_ZOTERO, NewWork};
+pub(crate) use add::{Batch, MAX_ZOTERO, NewWork};
 pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
 pub(crate) use zotero::Pdf;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
 #[cfg(test)]
 pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
+pub(crate) use ai::{authorize_zotero, state as review_state, state_with_pending};
 pub use edit::Edit;
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
@@ -33,9 +35,8 @@ pub use ibis_core::contract::write::{
 };
 pub(crate) use key::KeyStyle;
 pub use key::citation_key;
-pub(crate) use review::{authorize_zotero, state as review_state, state_with_pending};
-pub(crate) use store::Locked;
-pub use store::{MAX_BACKUPS, Proposals};
+pub(crate) use requests::Locked;
+pub use requests::{MAX_BACKUPS, Proposals};
 pub(crate) use zotero::authorized as zotero_allows;
 
 use crate::chosen::Chosen;
@@ -56,7 +57,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-const FORMAT: u32 = 4;
+pub(crate) const FORMAT: u32 = 5;
 const MARKER: &str = "Added by AI";
 
 /// Say in a reference's keywords that an AI app added it.
@@ -442,7 +443,7 @@ impl WriteError {
     }
 
     /// The change was not made, and what it did to `files` stands.
-    fn naming<'a>(kind: WriteProblem, files: impl Iterator<Item = &'a str>) -> Self {
+    pub(crate) fn naming<'a>(kind: WriteProblem, files: impl Iterator<Item = &'a str>) -> Self {
         let files: Vec<_> = files.map(clean_label).collect();
         Self {
             problem: Box::new(kind.naming(&files)),
@@ -601,86 +602,6 @@ pub fn source(app: Option<&str>, claimed_name: &str) -> Source {
 }
 
 impl Engine {
-    /// Configuration may nominate an open library.
-    /// The application name in an MCP message never grants write access.
-    pub fn add_from_ai(
-        &self,
-        settings_path: &Path,
-        app: Option<&str>,
-        claimed_name: &str,
-        request: AddReference,
-        cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
-        cancelled(cancel)?;
-        let app = app.unwrap_or(agent_access::MANUAL);
-        let loaded = settings::load(settings_path);
-        let saved = loaded.cites().ok();
-        permission(saved, app)?;
-        let source = source(Some(app), claimed_name);
-        let target = self.add_destination(settings_path, request.library.as_ref())?;
-        let explicit = request.identifier;
-        let fields = checked_fields(request.fields)?;
-        let engine = self.clone().with_online_settings(settings_path.to_path_buf());
-        let (fields, unverified) =
-            resolve(&engine, fields, explicit.as_deref(), cancel).map_err(|error| match explicit.as_deref() {
-                // Without an answer from the service, the library still knows its own.
-                Some(id) if error.kind != WriteProblem::Cancelled && self.holds(target.library(), id) => {
-                    WriteProblem::AlreadyInLibrary.into()
-                }
-                _ => error,
-            })?;
-        let proposal = Proposal {
-            ibis_proposal: FORMAT,
-            id: String::new(),
-            created_ms: 0,
-            source: Some(source),
-            target,
-            fields,
-            edit: None,
-            preferred_key: None,
-            unverified,
-            status: Status::Pending,
-            decided_ms: None,
-            receipt: None,
-            notified: false,
-        };
-        self.submit_add(settings_path, proposal, cancel)
-    }
-
-    /// Whether a reference in `library` states this identifier. An ISBN can be
-    /// a chapter's, so it doesn't settle which work it is.
-    fn holds(&self, library: &LibraryId, identifier: &str) -> bool {
-        let Some(id) = identifier::parse_asked(identifier).filter(|id| id.kind != "isbn") else {
-            return false;
-        };
-        let work = id.of_work();
-        let version = identifier::arxiv_version_asked(&id);
-        self.snapshot().is_ok_and(|snapshot| {
-            let own = snapshot
-                .objects()
-                .iter()
-                .filter(|row| row.object.id().library == *library);
-            own.filter_map(|row| row.object.as_record()).any(|record| {
-                let held = Identity::of(record);
-                held.ids.contains(&work) && (held.version == version || article_doi(&id))
-            })
-        })
-    }
-
-    pub(crate) fn add_verified_citation(
-        &self,
-        settings_path: &Path,
-        library: &LibraryId,
-        identifier: &str,
-        cancel: &Cancellation,
-    ) -> Result<(), WriteError> {
-        let engine = self.clone().with_online_settings(settings_path.to_path_buf());
-        let (fields, _) = resolve(&engine, Map::new(), Some(identifier), cancel)?;
-        let proposal = Proposal::by_person(self.add_destination(settings_path, Some(library))?, fields);
-        self.submit_add(settings_path, proposal, cancel)?;
-        Ok(())
-    }
-
     pub(crate) fn default_add_library(&self) -> Option<LibraryId> {
         let mut targets = self.libraries().ok()?.libraries.into_iter().filter(|info| {
             info.zotero.is_some() || info.zotero_web.is_some() || self.proposal_path(&info.id).is_some()
@@ -689,133 +610,9 @@ impl Engine {
         targets.next().is_none().then_some(first.id)
     }
 
-    /// The one add path for every front end: the picker, `add-lookup`, an AI
-    /// app, a verified citation and an AI project append. One duplicate rule
-    /// ([`Identity`]), one key rule (the target library's own key style),
-    /// one entry writer ([`bib::entry`]), one journal and one undo
-    /// ([`Engine::remove_addition`]). With [`Review::Confirm`] nothing is
-    /// written until the preview's `confirm` comes back.
-    pub(crate) fn add(
-        &self,
-        settings_path: &Path,
-        proposal: Proposal,
-        review: Review,
-        pdf: Option<Pdf>,
-        cancel: &Cancellation,
-    ) -> Result<AddOutcome, WriteError> {
-        let library = proposal.target.library().clone();
-        let outcome = self.add_unread(settings_path, proposal, false, review, pdf, cancel)?;
-        if matches!(&outcome, AddOutcome::Added { proposal, .. } if proposal.receipt.is_some()) {
-            let _ = self.reload_libraries(Some(&library), &Cancellation::default());
-        }
-        Ok(outcome)
-    }
-
-    /// [`Engine::add`], for a caller that reads the library again itself.
-    /// `apart` adds what looks like a work that is there: the person said so.
-    fn add_unread(
-        &self,
-        settings_path: &Path,
-        proposal: Proposal,
-        apart: bool,
-        review: Review,
-        pdf: Option<Pdf>,
-        cancel: &Cancellation,
-    ) -> Result<AddOutcome, WriteError> {
-        let store = Proposals::beside(settings_path);
-        let store = store.lock()?;
-        permit_commit(settings_path, &proposal, |_| Ok(()))?;
-        let entries = store.list()?;
-        let unsure = entries.iter().filter(|other| other.broke_off());
-        let unsure: BTreeSet<String> = unsure.map(|other| other.id.clone()).collect();
-        let working = store.recover(entries, settings_path, &self.zotero_root())?;
-        let identity = Identity::new(&proposal.fields);
-        let same = |other: &&Proposal| {
-            other.edit.is_none()
-                && other.target.same_library(&proposal.target)
-                && identity.matches(&Identity::new(&other.fields))
-        };
-        // It came after all, which only this check found out. So this is the
-        // next try, which a separate copy gets no second time either.
-        let mut settled = working.iter().filter(|other| unsure.contains(&other.id));
-        if settled.any(|other| matches!(other.status, Status::Kept | Status::Applied) && same(&other)) {
-            return Err(WriteProblem::AlreadyInLibrary.into());
-        }
-        // Only a person's own try goes on from theirs: an AI app's request
-        // is never taken for something the person added, nor the reverse.
-        let tried = working.iter().find(|other| {
-            other.status == Status::Writing
-                && other.broke_off()
-                && other.source.is_none()
-                && proposal.source.is_none()
-                && same(other)
-        });
-        let tried = tried.cloned();
-        let mut waiting = working
-            .iter()
-            .filter(|other| matches!(other.status, Status::Pending | Status::Writing));
-        if let Some(same) = waiting.find(same).filter(|_| !apart && tried.is_none()) {
-            if same.status == Status::Pending
-                && proposal.source.is_some()
-                && same.source == proposal.source
-                && same.fields.get("wikidata") == proposal.fields.get("wikidata")
-            {
-                return Ok(AddOutcome::Added {
-                    proposal: Box::new(same.clone()),
-                    record: None,
-                    attachment_saved: None,
-                });
-            }
-            return Err(WriteProblem::AlreadyInLibrary.into());
-        }
-        let identity = (!apart).then_some(&identity);
-        let plan = match self.plan_add(settings_path, &proposal, identity, pdf, cancel)? {
-            Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
-            Planned::New(plan) => *plan,
-        };
-        if !apart {
-            // The library here may not show yet what Ibis just added, or what
-            // came only after the person said no to it.
-            let decided = |other: &&Proposal| matches!(other.status, Status::Kept | Status::Applied | Status::Rejected);
-            for other in working.iter().filter(decided).filter(same) {
-                plan.refuse_again(other.receipt.as_ref())?;
-            }
-        }
-        if let Review::Confirm(confirm) = review {
-            let preview = plan.preview(&proposal.target);
-            if confirm.as_ref() != Some(&preview.changes.confirm) {
-                return Ok(AddOutcome::Preview(Box::new(preview)));
-            }
-        }
-        let receipt = match plan.untaken(tried.as_ref().and_then(|tried| tried.receipt.clone())) {
-            Err(error) if apart && error.kind == WriteProblem::AlreadyInLibrary => None,
-            receipt => receipt?,
-        };
-        let record = plan.record(&proposal.target);
-        let mut proposal = match tried.filter(|_| receipt.is_some()) {
-            Some(tried) => Proposal {
-                id: tried.id,
-                created_ms: tried.created_ms,
-                receipt,
-                ..proposal
-            },
-            None => store.create(proposal, working)?,
-        };
-        let attachment_saved = if proposal.source.is_none() {
-            self.commit_add(settings_path, &store, &mut proposal, plan, cancel)?
-        } else {
-            None
-        };
-        Ok(AddOutcome::Added {
-            proposal: Box::new(proposal),
-            record,
-            attachment_saved,
-        })
-    }
-
     /// Only a person's verified citation commits here. Agent proposals wait
     /// for review even when the catalogue supplied all the fields.
-    fn submit_add(
+    pub(super) fn submit_add(
         &self,
         settings_path: &Path,
         proposal: Proposal,
@@ -868,182 +665,6 @@ impl Engine {
                 && std::fs::metadata(&file.resolved).is_ok_and(|file| !file.permissions().readonly())
                 && bib::read(&file.path).is_ok_and(|text| BibFile::for_adding(&text).is_ok())
         })
-    }
-
-    fn plan_add(
-        &self,
-        settings_path: &Path,
-        proposal: &Proposal,
-        identity: Option<&Identity>,
-        pdf: Option<Pdf>,
-        cancel: &Cancellation,
-    ) -> Result<Planned, WriteError> {
-        match &proposal.target {
-            Destination::Bibtex { file, .. } => {
-                let before = bib::read(&file.path)?;
-                let current = bib::load(file, &before)?;
-                if let Some(identity) = identity
-                    && let Some(record) = existing(current.snapshot.objects(), identity, cancel)?
-                {
-                    return Ok(Planned::Existing(record));
-                }
-                let bibliography = bib::to_add(&current, &before)?;
-                if let Some(line) = identity.and_then(|identity| identity.unread_in(&bibliography, &current)) {
-                    return Err(WriteError::on_line(WriteProblem::SameUnread, line));
-                }
-                let fields = CitableFields::new(proposal.fields.clone());
-                let key = match &proposal.preferred_key {
-                    // A key that was chosen, or that a document cites, may be a missing parent's.
-                    Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
-                    Some(key) => key.clone(),
-                    None => {
-                        KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| !bibliography.key_unused(key))
-                    }
-                };
-                let mut fields = proposal.fields.clone();
-                if proposal.source.is_some() {
-                    mark(&mut fields);
-                }
-                let entry = bib::entry(&bibliography, &key, &fields)?;
-                let after = bib::appended(&bibliography, &entry, &[&key])?;
-                let mut pdfs = saved::Copies::new(&file.path, &before, &bibliography)?;
-                if let Some(pdf) = pdf {
-                    pdfs.add(&key, &fields, pdf)?;
-                }
-                let after = pdfs.attached(after)?;
-                Ok(Planned::New(Box::new(Plan::Bibtex {
-                    before,
-                    after,
-                    key,
-                    pdfs,
-                })))
-            }
-            Destination::Zotero {
-                library, zotero, route, ..
-            } => {
-                let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
-                let version = client.library_version(*zotero)?;
-                cancelled(cancel)?;
-                if identity.is_some()
-                    && let Some(key) = client.lookup(*zotero, &proposal.fields)?
-                {
-                    let item = ItemRef {
-                        library: library.clone(),
-                        key,
-                    };
-                    let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
-                    let record = snapshot
-                        .get(&item)
-                        .and_then(|row| row.object.as_record())
-                        .ok_or(WriteProblem::AlreadyInLibrary)?;
-                    return Ok(Planned::Existing(Box::new(record.clone())));
-                }
-                let plan = client.prepare(
-                    *zotero,
-                    version,
-                    &proposal.fields,
-                    proposal.preferred_key.as_deref(),
-                    proposal.source.is_some(),
-                    pdf,
-                )?;
-                Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
-            }
-        }
-    }
-
-    fn commit_add(
-        &self,
-        settings_path: &Path,
-        store: &Locked,
-        proposal: &mut Proposal,
-        plan: Plan,
-        cancel: &Cancellation,
-    ) -> Result<Option<bool>, WriteError> {
-        cancelled(cancel)?;
-        let status = proposal.written();
-        let again = proposal.broke_off();
-        let receipt = match &plan {
-            Plan::Bibtex { key, pdfs, .. } => Receipt::Bibtex {
-                key: key.clone(),
-                pdf: pdfs.first(),
-                change: None,
-            },
-            Plan::Zotero { client, plan } => plan.receipt(client, proposal.receipt.take())?,
-        };
-        proposal.status = Status::Writing;
-        proposal.receipt = Some(receipt);
-        store.save(proposal)?;
-        let mut made = None;
-        let published = permit_commit(settings_path, proposal, |proposal| {
-            cancelled(cancel)?;
-            match (&proposal.target, plan) {
-                (
-                    Destination::Bibtex { file, .. },
-                    Plan::Bibtex {
-                        before, after, pdfs, ..
-                    },
-                ) => {
-                    let steps = pdfs.steps(file, &before, &after)?;
-                    let mut plan = bib::plan(("add-reference", "home-add-reference"), steps)?;
-                    proposal.answer(&mut plan);
-                    made = Some(bib::publish(store, file, &before, plan, cancel, || Ok(()))?);
-                    Ok(None)
-                }
-                (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
-                    let Some(Receipt::Zotero { key, attachment, .. }) = &proposal.receipt else {
-                        return Err(WriteProblem::Invalid.into());
-                    };
-                    let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
-                    let _writer = zotero::DirectWriter::open(settings_path, &client, *zotero)?;
-                    client.add(plan, key, attachment.as_deref()).map(Some)
-                }
-                _ => Err(WriteProblem::Invalid.into()),
-            }
-        });
-        if let Some(change) = &made {
-            proposal.changed(change);
-        }
-        let mut attachment_saved = None;
-        match published {
-            Ok(Some(made)) => {
-                if let Some(Receipt::Zotero {
-                    version,
-                    attachment,
-                    attachment_version,
-                    ..
-                }) = &mut proposal.receipt
-                {
-                    *version = made.version;
-                    *attachment_version = made.attachment_version;
-                    attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
-                }
-            }
-            Ok(None) => {
-                if let Some(Receipt::Bibtex { pdf, .. }) = &proposal.receipt {
-                    attachment_saved = pdf.as_ref().map(|_| true);
-                }
-            }
-            Err(error) => {
-                // A dropped Zotero response can follow a successful write.
-                // Recovery checks the exact object key before settling it, and
-                // an earlier try can still arrive whatever this one ran into.
-                if error.kind != WriteProblem::ZoteroWrite && !again {
-                    proposal.unwritten();
-                    // Why the library was not changed matters more than this.
-                    if store.save(proposal).is_err() {
-                        ibis_os::sync::log(format_args!("Ibis could not note that a reference was not added"));
-                    }
-                }
-                return Err(error);
-            }
-        }
-        proposal.status = status;
-        let _ = store.save(proposal);
-        if matches!(proposal.receipt, Some(Receipt::Zotero { .. })) {
-            let ids = vec![proposal.id.clone()];
-            let _ = change::keep_zotero(store, proposal.target.library(), ids, &[]);
-        }
-        Ok(attachment_saved)
     }
 
     /// Have the Zotero on this computer ask the person whether Ibis may write.
@@ -1131,6 +752,7 @@ pub(crate) enum Review {
     None,
     /// Shown first, and made only when this names the preview shown.
     Confirm(Option<Fingerprint>),
+    Import(String),
 }
 
 /// What [`Engine::add`] did.

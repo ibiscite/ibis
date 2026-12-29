@@ -30,7 +30,7 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
     }
     let action = match &offer.step {
         Change => return words.with("home-local-undo-file", &[("file", &file)]),
-        Merge => return words.with("home-merge-undo", &[("file", &file)]),
+        Named { action, .. } if action == "merge" => return words.with("home-merge-undo", &[("file", &file)]),
         Named { action, .. }
             if matches!(
                 action.as_str(),
@@ -40,8 +40,7 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &change::Offer) ->
             return words.with("home-local-undo-file", &[("file", &file)]);
         }
         Named { title, .. } => title.clone(),
-        Zotero { ids, .. } if ids.len() > 1 => words.get("home-local-import"),
-        Zotero { .. } => words.get("home-add-reference"),
+        Zotero { title, .. } => title.clone(),
     };
     let library = match &offer.step {
         Zotero { library, .. } => library.clone(),
@@ -223,7 +222,7 @@ impl Work {
                     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
                     self.words.with("home-change-undone", &[("file", &file)])
                 }
-                change::Step::Change | change::Step::Merge => {
+                change::Step::Change => {
                     let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
                     self.words.with("home-change-undone", &[("file", &file)])
                 }

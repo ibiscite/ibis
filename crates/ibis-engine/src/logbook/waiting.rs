@@ -1,7 +1,7 @@
 //! Changes an AI app planned. Each is kept whole until a person says yes to what
 //! was shown, or no. A yes needs nothing but the change itself.
+use super::now;
 use super::{Change, Logbook, Record, State};
-use crate::write::change::now;
 use crate::write::{WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;

@@ -114,9 +114,9 @@ fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
 }
 
 /// What a rename leaves as it is, to know a file by.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Traits {
+pub(crate) struct Traits {
     length: u64,
     modified_ns: u64,
     /// None for a file a sync service has not downloaded.
@@ -174,7 +174,7 @@ pub(super) fn noted(
 }
 
 /// Refuse an Undo when one of the files a change `renamed` is another by now.
-pub(super) fn check_named(
+pub(crate) fn check_named(
     bib: &Path,
     renamed: &[(RenamedFile, Traits)],
     cancel: &Cancellation,
@@ -198,7 +198,7 @@ pub(super) fn check_named(
 
 /// Give each file its new name, or its old one `back`, until one can't: it
 /// moved, or the name is taken by now. Returns how many have it.
-pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) -> (usize, Result<(), WriteError>) {
+pub(crate) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) -> (usize, Result<(), WriteError>) {
     if renamed.is_empty() {
         return (0, Ok(()));
     }
@@ -229,7 +229,7 @@ pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) 
 }
 
 /// A file without the name the library has for it.
-pub(super) struct Left<'a> {
+pub(crate) struct Left<'a> {
     pub name: &'a str,
     /// The library still needs both names.
     pub conflict: Option<&'a str>,
@@ -242,7 +242,7 @@ pub(super) struct Left<'a> {
 /// file that is not the one noted. One the library no longer names is
 /// left alone, and a name another reference uses by now stays: then the
 /// file is copied.
-pub(super) fn follow<'a>(bib: &Path, files: &'a [(RenamedFile, Traits)]) -> Vec<Left<'a>> {
+pub(crate) fn follow<'a>(bib: &Path, files: &'a [(RenamedFile, Traits)]) -> Vec<Left<'a>> {
     if files.is_empty() {
         return Vec::new();
     }
@@ -548,9 +548,18 @@ pub(super) fn free_name(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::super::change::{OPEN, tests::open};
     use super::*;
+    use crate::logbook;
     use crate::write::Proposals;
+
+    fn open(store: &Proposals, bib: &Path, names: &[(RenamedFile, Traits)]) {
+        let step = logbook::bib::step(bib, LEE, &LEE.replace("scan.pdf", &names[0].0.to)).unwrap();
+        let mut change = logbook::Change::by_person("rename-pdfs", "Rename".into(), vec![step]).unwrap();
+        change.renamed = names.to_vec();
+        let book = store.logbook();
+        let id = book.begin(change).unwrap();
+        book.start(&id, 0).unwrap();
+    }
 
     const LEE: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {scan.pdf},\n}\n";
 
@@ -599,7 +608,7 @@ mod tests {
             assert_eq!(std::fs::read(linked).unwrap(), b"atlas");
             assert_eq!(std::fs::read(missing).unwrap(), b"atlas");
             assert_eq!(std::fs::read_to_string(&bib).unwrap(), text);
-            assert!(store.notes(OPEN).is_empty());
+            assert!(!store.logbook().is_open());
             assert!(follow(&bib, &files).is_empty());
             // The full path may itself be the missing name.
             std::fs::remove_file(linked).unwrap();
@@ -749,13 +758,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Proposals::beside(&dir.path().join("settings.json"));
         let lock = store.lock().unwrap();
-        store.put_note(OPEN, "0123456789abcdef", &()).unwrap();
-        std::fs::write(store.dir().join("changing-0123456789abcdef.json"), "{").unwrap();
+        let path = store
+            .logbook()
+            .dir()
+            .join(format!("open-{}", Fingerprint::of_bytes(b"broken").as_str()));
+        store
+            .logbook()
+            .begin(logbook::Change::by_person("test", "Test".into(), vec![]).unwrap())
+            .unwrap();
+        std::fs::write(path, "{").unwrap();
         drop(lock);
         store.settle();
         let restart = || store.interrupted(ibis_core::contract::Language::English);
         assert!(restart().is_some());
-        assert!(store.notes(OPEN).is_empty());
+        assert!(!store.logbook().is_open());
         assert!(restart().is_none());
     }
 

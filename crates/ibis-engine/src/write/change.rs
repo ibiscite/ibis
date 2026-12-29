@@ -2,13 +2,15 @@
 //! ready on the disk first, then the record says what will change, and only
 //! then the first file does. Saving, recovery after a stop and Undo all follow
 //! that record, so they can't disagree: all of the change stands, or none.
+use super::Locked;
 use super::files::{self, Left, RenamedFile, Traits};
-use super::folder::FileIdentity;
-use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use crate::logbook::Document;
-use crate::logbook::file::{replace, settle_beside, staged};
+#[cfg(windows)]
+use crate::logbook::file::FileIdentity;
+use crate::logbook::file::{identity, replace, settle_beside, staged};
+use crate::logbook::now;
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, Language, LibraryId};
 use ibis_os::atomic_file::{AtomicFile, StoredFile, sync_directory};
@@ -19,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// How a record's file name starts, beside the proposals, while its files are
 /// being written or put back.
-pub(super) const OPEN: &str = "changing-";
+pub(crate) const OPEN: &str = "changing-";
 /// And once all are written, for its Undo.
 const DONE: &str = "changed-";
 /// Another number means another Ibis wrote the record.
@@ -33,7 +35,6 @@ const MAX_CHANGES: usize = 300;
 pub(crate) enum Step {
     #[default]
     Change,
-    Merge,
     /// One of the logbook, by the words the person agreed to.
     Named {
         document: Option<PathBuf>,
@@ -44,6 +45,7 @@ pub(crate) enum Step {
     Zotero {
         library: LibraryId,
         ids: Vec<String>,
+        title: String,
     },
 }
 
@@ -155,10 +157,6 @@ enum End {
         names: Vec<String>,
         wait: bool,
     },
-}
-
-pub(crate) fn identity(path: &Path) -> Option<Fingerprint> {
-    FileIdentity::of(path, false).map(|file| file.named())
 }
 
 fn print(text: &str) -> Fingerprint {
@@ -316,7 +314,7 @@ impl Change {
             store.keep_newest(DONE, MAX_CHANGES);
             let kept = self.texts.iter().filter_map(|text| text.before.as_ref());
             if kept
-                .map(|(backup, _)| super::store::prune_backups(backup))
+                .map(|(backup, _)| super::requests::prune_backups(backup))
                 .sum::<usize>()
                 > 0
             {
@@ -400,11 +398,6 @@ fn gone(path: &Path) -> bool {
     ibis_sources::inspect_io(look).unwrap_or(false)
 }
 
-pub(crate) fn now() -> u64 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    now.map_or(0, |now| u64::try_from(now.as_nanos()).unwrap_or(u64::MAX))
-}
-
 /// What Undo asks for.
 fn token(id: &str) -> Fingerprint {
     Fingerprint::of_bytes(format!("change {id}").as_bytes())
@@ -417,7 +410,7 @@ fn read(store: &Proposals, prefix: &str, id: &str) -> Option<Change> {
 }
 
 /// End a change that a crash cut short, and say so before its record goes.
-pub(super) fn settle(store: &Locked, id: &str) {
+pub(crate) fn settle(store: &Locked, id: &str) {
     let Some(change) = read(store, OPEN, id) else {
         return;
     };
@@ -449,7 +442,7 @@ pub(super) fn forget_without_backups(store: &Locked) {
 }
 
 /// What still waits for a drive or a program, by its list. Said once.
-pub(super) fn waiting(store: &Proposals, language: Language) -> Vec<String> {
+pub(crate) fn waiting(store: &Proposals, language: Language) -> Vec<String> {
     let new = store.notes(OPEN).into_iter().filter_map(|id| {
         let change = read(store, OPEN, &id)?;
         let left = names(&files::follow(&change.list, &change.renamed));
@@ -723,7 +716,7 @@ fn done(store: &Proposals, path: &Path, named: &Fingerprint) -> Result<(String, 
 
 /// The changes that still have their record, and whether all of each is written:
 /// one that waits for a drive isn't settled yet.
-pub(super) fn known(store: &Proposals) -> BTreeMap<Fingerprint, bool> {
+pub(crate) fn known(store: &Proposals) -> BTreeMap<Fingerprint, bool> {
     let kinds = [(DONE, true), (OPEN, false)].into_iter();
     let written = store.logbook().undoable().into_iter().map(|(id, _)| (id, true));
     kinds
@@ -794,13 +787,62 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         };
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
-    let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let step = record
+    let mut groups = BTreeMap::new();
+    let mut written = Vec::new();
+    for (change, record) in store.logbook().undoable() {
+        if record.change.action == "zotero-collection" {
+            continue;
+        }
+        if let [step] = record.change.steps.as_slice()
+            && let Document::Zotero { library } = &step.document
+            && let Some(edit) = step.edits.first()
+            && let Some(added) = record.added()
+        {
+            let id = added.id;
+            let group = edit.at.as_deref().unwrap_or(&id).to_owned();
+            let (at, offer) = groups.entry(group).or_insert_with(|| {
+                (
+                    record.at,
+                    Offer {
+                        change: change.clone(),
+                        file: PathBuf::new(),
+                        stuck: false,
+                        step: Step::Zotero {
+                            library: library.clone(),
+                            ids: vec![],
+                            title: record.change.title.clone(),
+                        },
+                    },
+                )
+            });
+            *at = record.at;
+            offer.change = change;
+            if let Step::Zotero { ids, .. } = &mut offer.step {
+                ids.push(id.clone());
+            }
+            continue;
+        }
+        let Some(step) = record
             .change
             .steps
             .iter()
-            .find(|step| !matches!(step.document, Document::Output { .. }))?;
-        let file = step.document.file()?.to_owned();
+            .find(|step| !matches!(step.document, Document::Output { .. }))
+        else {
+            continue;
+        };
+        let list = || {
+            step.relies.iter().find_map(|input| match &input.document {
+                Document::Bib { path } => Some(path.as_path()),
+                _ => None,
+            })
+        };
+        let file = match record.change.action.as_str() {
+            "merge" | "carry" => list(),
+            _ => step.document.file(),
+        };
+        let Some(file) = file.map(Path::to_owned) else {
+            continue;
+        };
         let document = match record.change.action.as_str() {
             "rename-key" | "fill-mark" => Some(file.clone()),
             "carry" => step.relies.iter().find_map(|input| match &input.document {
@@ -819,9 +861,11 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
             },
             stuck: false,
         };
-        (record.refused < 2).then_some((record.at, offer))
-    });
-    let mut offers: Vec<_> = done.chain(written).chain(stuck).collect();
+        if record.refused < 2 {
+            written.push((record.at, offer));
+        }
+    }
+    let mut offers: Vec<_> = done.chain(written).chain(groups.into_values()).chain(stuck).collect();
     offers.sort_by_key(|(made, _)| *made);
     offers.into_iter().map(|(_, offer)| offer).collect()
 }
@@ -842,52 +886,13 @@ pub(super) fn refused(store: &Locked, named: &Fingerprint) {
     }
 }
 
-/// Keep that `ids` were added to Zotero, and return what their Undo asks for.
-/// `instead` of the records that held them before.
-pub(super) fn keep_zotero(
-    store: &Locked,
-    library: &LibraryId,
-    ids: Vec<String>,
-    instead: &[Fingerprint],
-) -> Result<Fingerprint, WriteError> {
-    let id = Proposals::new_id();
-    let change = Change {
-        version: VERSION,
-        list: PathBuf::new(),
-        texts: Vec::new(),
-        relies: Vec::new(),
-        read: Vec::new(),
-        renamed: Vec::new(),
-        undoing: false,
-        step: Step::Zotero {
-            library: library.clone(),
-            ids,
-        },
-        made: now(),
-        refused: 0,
-    };
-    store.put_note(DONE, &id, &change)?;
-    for other in store.notes(DONE).iter().filter(|id| instead.contains(&token(id))) {
-        store.drop_note(DONE, other);
-    }
-    store.keep_newest(DONE, MAX_CHANGES);
-    Ok(token(&id))
-}
-
-/// The record that holds only the addition `id`.
 pub(super) fn of_zotero(store: &Proposals, id: &str) -> Option<Fingerprint> {
-    let found = store.notes(DONE).into_iter().find(|note| {
-        let step = read(store, DONE, note).map(|change| change.step);
-        matches!(step, Some(Step::Zotero { ids, .. }) if ids == [id])
-    });
-    found.map(|id| token(&id))
-}
-
-/// Forget the change `named`, and leave what it did.
-pub(super) fn forget(store: &Locked, named: &Fingerprint) {
-    for id in store.notes(DONE).iter().filter(|id| token(id) == *named) {
-        store.drop_note(DONE, id);
-    }
+    store
+        .logbook()
+        .undoable()
+        .into_iter()
+        .rev()
+        .find_map(|(name, record)| (record.added()?.id == id).then_some(name))
 }
 
 /// What an Undo leaves.
@@ -924,6 +929,16 @@ pub(crate) fn undo(
     undo_locked(&store.lock()?, path, named, cancel)
 }
 
+fn belongs(step: &crate::logbook::Step, action: &str, path: &Path) -> bool {
+    step.document.file() == Some(path)
+        || matches!(action, "merge" | "carry") && step.relies.first().and_then(|r| r.document.file()) == Some(path)
+        || action == "carry"
+            && step.relies.iter().find_map(|r| match &r.document {
+                Document::Text { path } => Some(path.as_path()),
+                _ => None,
+            }) == Some(path)
+}
+
 /// [`undo`], for a caller that holds the writer lock.
 pub(super) fn undo_locked(
     store: &Locked,
@@ -938,7 +953,7 @@ pub(super) fn undo_locked(
             .change
             .steps
             .iter()
-            .any(|step| step.document.file() == Some(real.as_path()))
+            .any(|step| belongs(step, &record.change.action, &real))
         {
             return Err(WriteProblem::Changed.into());
         }
@@ -1087,12 +1102,12 @@ pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) 
         let Ok(real) = path.canonicalize() else { return false };
         return record.undoable()
             && record.change.steps.iter().any(|step| {
-                step.document.file() == Some(real.as_path())
+                belongs(step, &record.change.action, &real)
                     && (record.change.answers.is_none() || reviewed(step, &record.change.action).unwrap_or(false))
                     && step
                         .document
                         .carrier()
-                        .look(step)
+                        .and_then(|carrier| carrier.look(step))
                         .is_ok_and(|seen| seen.now.contains(&crate::logbook::Now::After))
             });
     }
@@ -1138,23 +1153,6 @@ pub(super) mod tests {
         let begun = Begun { id, done, undo };
         begun.leave(store);
         begun
-    }
-
-    /// A change that only renames files, of which some moved.
-    pub(in crate::write) fn open(store: &Proposals, list: &Path, renamed: &[(RenamedFile, Traits)]) {
-        let change = Change {
-            version: VERSION,
-            list: list.into(),
-            texts: Vec::new(),
-            relies: Vec::new(),
-            read: Vec::new(),
-            renamed: renamed.to_vec(),
-            undoing: false,
-            step: Step::Change,
-            made: 0,
-            refused: 0,
-        };
-        store.put_note(OPEN, &Proposals::new_id(), &change).unwrap();
     }
 
     const LIST: &str = "@book{fen,title={Clouds}}\n";
@@ -1454,7 +1452,7 @@ pub(super) mod tests {
     fn only_the_newest_merges_keep_their_undo() {
         let merge = Stopped::after(0);
         let mut tokens = Vec::new();
-        for _ in 0..super::super::store::MAX_BACKUPS + 1 {
+        for _ in 0..super::super::MAX_BACKUPS + 1 {
             merge.write("ours.bib", LIST);
             merge.write(TEXTS[0], "[@fen]");
             tokens.push(merge.merge(&TEXTS[..1]).unwrap());

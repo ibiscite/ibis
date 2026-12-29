@@ -429,13 +429,16 @@ fn journey(engine: &Engine, settings: &Path, root: &str, indexed: impl Fn(&str))
     let other = &other.items[0].key;
     let version = client.library_version(*zotero).unwrap();
     let found: Value = read_json(client.get(&format!("users/0/items/{other}")).unwrap()).unwrap();
-    client
-        .post_objects(
-            "users/0/items",
-            version,
-            &[json!({"key":other,"version":found["version"],"collections":[held.key]})],
-        )
+    // Someone else files it, just as they made the highlight above.
+    let filed = json!([{"key":other,"version":found["version"],"collections":[held.key]}]);
+    let response = client
+        .headers(agent().post(format!("{root}users/0/items")), true)
+        .header(VERSION, version.to_string())
+        .header("Content-Type", "application/json")
+        .send(filed.to_string().as_bytes())
         .unwrap();
+    let result: Value = read_json(response).unwrap();
+    assert_eq!(written_key(&result, 0), Some(other.as_str()));
     assert_eq!(
         engine.undo_collection(&offered).unwrap_err().kind(),
         WriteProblem::Changed

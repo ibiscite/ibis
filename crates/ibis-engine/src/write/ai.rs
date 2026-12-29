@@ -11,6 +11,88 @@ use ibis_core::contract::system_actions::{
 use ibis_core::summary::full_date_text;
 use std::collections::BTreeMap;
 
+impl Engine {
+    /// Configuration may nominate an open library.
+    /// The application name in an MCP message never grants write access.
+    pub fn add_from_ai(
+        &self,
+        settings_path: &Path,
+        app: Option<&str>,
+        claimed_name: &str,
+        request: AddReference,
+        cancel: &Cancellation,
+    ) -> Result<Proposal, WriteError> {
+        cancelled(cancel)?;
+        let app = app.unwrap_or(agent_access::MANUAL);
+        let loaded = settings::load(settings_path);
+        let saved = loaded.cites().ok();
+        permission(saved, app)?;
+        let source = source(Some(app), claimed_name);
+        let target = self.add_destination(settings_path, request.library.as_ref())?;
+        let explicit = request.identifier;
+        let fields = checked_fields(request.fields)?;
+        let engine = self.clone().with_online_settings(settings_path.to_path_buf());
+        let (fields, unverified) =
+            resolve(&engine, fields, explicit.as_deref(), cancel).map_err(|error| match explicit.as_deref() {
+                // Without an answer from the service, the library still knows its own.
+                Some(id) if error.kind != WriteProblem::Cancelled && self.holds(target.library(), id) => {
+                    WriteProblem::AlreadyInLibrary.into()
+                }
+                _ => error,
+            })?;
+        let proposal = Proposal {
+            ibis_proposal: FORMAT,
+            id: String::new(),
+            created_ms: 0,
+            source: Some(source),
+            target,
+            fields,
+            edit: None,
+            preferred_key: None,
+            unverified,
+            status: Status::Pending,
+            decided_ms: None,
+            receipt: None,
+            notified: false,
+        };
+        self.submit_add(settings_path, proposal, cancel)
+    }
+
+    /// Whether a reference in `library` states this identifier. An ISBN can be
+    /// a chapter's, so it doesn't settle which work it is.
+    fn holds(&self, library: &LibraryId, identifier: &str) -> bool {
+        let Some(id) = identifier::parse_asked(identifier).filter(|id| id.kind != "isbn") else {
+            return false;
+        };
+        let work = id.of_work();
+        let version = identifier::arxiv_version_asked(&id);
+        self.snapshot().is_ok_and(|snapshot| {
+            let own = snapshot
+                .objects()
+                .iter()
+                .filter(|row| row.object.id().library == *library);
+            own.filter_map(|row| row.object.as_record()).any(|record| {
+                let held = Identity::of(record);
+                held.ids.contains(&work) && (held.version == version || article_doi(&id))
+            })
+        })
+    }
+
+    pub(crate) fn add_verified_citation(
+        &self,
+        settings_path: &Path,
+        library: &LibraryId,
+        identifier: &str,
+        cancel: &Cancellation,
+    ) -> Result<(), WriteError> {
+        let engine = self.clone().with_online_settings(settings_path.to_path_buf());
+        let (fields, _) = resolve(&engine, Map::new(), Some(identifier), cancel)?;
+        let proposal = Proposal::by_person(self.add_destination(settings_path, Some(library))?, fields);
+        self.submit_add(settings_path, proposal, cancel)?;
+        Ok(())
+    }
+}
+
 impl Proposals {
     pub fn reject(&self, id: &str, cancel: &Cancellation) -> Result<Proposal, WriteError> {
         let _lock = self.lock()?;
@@ -23,7 +105,7 @@ impl Proposals {
 
     /// Bring a request in line with its change to the library's file, whose own
     /// record is settled first and says whether that stands.
-    pub(super) fn follow_change(
+    pub(crate) fn follow_change(
         &self,
         proposal: &mut Proposal,
         known: &BTreeMap<Fingerprint, bool>,
@@ -107,7 +189,11 @@ impl Proposals {
             }
             let asked = proposal.source.is_some();
             proposal.status = match zotero::existing(settings, zotero_root, route, *zotero, key) {
-                Ok(Some(seen)) if seen == *version => proposal.written(),
+                Ok(Some(seen)) if seen == *version => {
+                    self.logbook()
+                        .received(&proposal.question(), proposal.target.library(), key)?;
+                    proposal.written()
+                }
                 // Absence cannot disprove a delayed commit, so the next
                 // try takes the same key. An AI app's request waits for
                 // the person again.
@@ -527,7 +613,7 @@ impl Engine {
                     match self.plan_add(settings, &proposal, Some(&identity), None, cancel)? {
                         Planned::New(plan) => {
                             proposal.receipt = plan.untaken(proposal.receipt.take())?;
-                            self.commit_add(settings, &store, &mut proposal, *plan, cancel)?;
+                            self.commit_add(settings, &store, &mut proposal, *plan, None, cancel)?;
                             let library = proposal.target.library();
                             let _ = self.reload_libraries(Some(library), &Cancellation::default());
                             Ok(())
@@ -585,91 +671,6 @@ impl Engine {
             }
             DontAdd { .. } => unreachable!("handled before taking the lock"),
         }
-    }
-
-    /// Undo one addition the person made, by its journal id.
-    pub(crate) fn undo_addition(
-        &self,
-        settings: &Path,
-        id: &str,
-        cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
-        let store = Proposals::beside(settings);
-        cancelled(cancel)?;
-        let store = store.lock()?;
-        self.remove_addition(settings, &store, id, cancel)
-    }
-
-    /// The one undo of an addition: take out exactly what its receipt names,
-    /// while it is unchanged. The caller holds the store's writer lock.
-    fn remove_addition(
-        &self,
-        settings: &Path,
-        store: &Locked,
-        id: &str,
-        cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
-        let undone = self.take_out(settings, store, id, cancel)?;
-        let _ = self.reload_libraries(Some(undone.target.library()), &Cancellation::default());
-        Ok(undone)
-    }
-
-    /// [`Engine::remove_addition`], for a caller that reads the library again itself.
-    pub(super) fn take_out(
-        &self,
-        settings: &Path,
-        store: &Locked,
-        id: &str,
-        cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
-        let mut proposal = store.get(id)?;
-        store.follow_change(&mut proposal, &change::known(store))?;
-        if proposal.edit.is_some()
-            || !matches!(proposal.status, Status::Applied | Status::Kept)
-            || proposal.receipt.is_none()
-            || !proposal.can_undo()
-        {
-            return Err(WriteProblem::Decided.into());
-        }
-        match (&proposal.target, proposal.receipt.as_ref()) {
-            (
-                Destination::Bibtex { file, .. },
-                Some(Receipt::Bibtex {
-                    change: Some(named), ..
-                }),
-            ) => {
-                let result = change::undo_locked(store, &file.path, named, cancel)?;
-                if result.refused() {
-                    return Err(WriteProblem::Changed.into());
-                }
-                // It is out, also where that can't be noted now: its record is gone.
-                return Ok(store.decide(id, Status::Undone).unwrap_or(Proposal {
-                    status: Status::Undone,
-                    ..proposal
-                }));
-            }
-            (
-                Destination::Zotero { zotero, route, .. },
-                Some(Receipt::Zotero {
-                    key,
-                    version,
-                    attachment,
-                    attachment_version,
-                }),
-            ) => {
-                zotero::connect(settings, &self.zotero_root(), route, *zotero)?.remove(
-                    *zotero,
-                    key,
-                    *version,
-                    attachment.as_deref().zip(*attachment_version),
-                )?;
-            }
-            _ => return Err(WriteProblem::Invalid.into()),
-        }
-        if let Some(named) = change::of_zotero(store, id) {
-            change::forget(store, &named);
-        }
-        store.decide(id, Status::Undone)
     }
 }
 

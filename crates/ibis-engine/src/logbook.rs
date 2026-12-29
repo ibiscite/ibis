@@ -9,7 +9,6 @@
 //! later line says what happened since. Only the first has to reach the disk in
 //! time: without a later one, the document itself is asked what stands there.
 use crate::Cancellation;
-use crate::write::change::now;
 use crate::write::{Locked, Proposals, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::{Became, Claim};
@@ -29,10 +28,12 @@ pub(crate) mod file;
 pub(crate) mod laws;
 mod needed;
 pub(crate) mod output;
+pub(crate) mod requests;
 #[cfg(test)]
 mod tests;
 pub(crate) mod text;
 pub(crate) mod waiting;
+pub(crate) mod zotero;
 
 /// Another number means that another version of Ibis wrote the record. This one
 /// then changes nothing.
@@ -44,6 +45,11 @@ const MAX_CHANGES: usize = 300;
 const MAX_UNDO: usize = 20;
 /// How the name of a record starts while its change is under way.
 const OPEN: &str = "open-";
+
+pub(crate) fn now() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |now| u64::try_from(now.as_nanos()).unwrap_or(u64::MAX))
+}
 
 /// What a person agreed to, whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +67,9 @@ pub(crate) struct Change {
     pub answers: Option<Fingerprint>,
     /// The print of `action` and what the person was shown, see [`Change::shown`].
     pub yes: Fingerprint,
+    /// The files whose names have to follow this list even after a stop.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renamed: Vec<file::Rename>,
     /// In their order: a later one can count on what an earlier one put.
     pub steps: Vec<Step>,
 }
@@ -111,6 +120,9 @@ pub(crate) enum Document {
     },
     Output {
         path: PathBuf,
+    },
+    Zotero {
+        library: ibis_core::contract::LibraryId,
     },
     #[cfg(test)]
     Invented {
@@ -195,12 +207,16 @@ pub(crate) struct Order<'a> {
     /// To keep in the same write, where the document has a place for it.
     pub mark: &'a Fingerprint,
     moves: Vec<Move<'a>>,
+    step: &'a Step,
 }
 
 impl<'a> Order<'a> {
     /// The moves, for `document` and nobody else, as long as the permit runs.
     pub fn moves(&self, document: &Document) -> Result<&[Move<'a>], WriteError> {
-        if self.permit.document != *document {
+        if self.permit.document != *document
+            || self.step.document != *document
+            || self.permit.shown != self.step.shown(self.permit.step, self.permit.back)
+        {
             return Err(WriteProblem::Changed.into());
         }
         self.permit.check()?;
@@ -235,6 +251,7 @@ pub(crate) struct Permit {
     /// To take the step back.
     pub back: bool,
     pub until: u64,
+    pub(crate) shown: Fingerprint,
 }
 
 impl Permit {
@@ -292,6 +309,10 @@ impl Edit {
 }
 
 impl Step {
+    fn shown(&self, at: usize, back: bool) -> Fingerprint {
+        Fingerprint::of_bytes(&serde_json::to_vec(&(at, back, &self.edits)).unwrap_or_default())
+    }
+
     /// What `permit` allows, of the edits that are at it now.
     fn order<'a>(&'a self, permit: &'a Permit, states: &[State]) -> Order<'a> {
         let edits = self
@@ -304,6 +325,7 @@ impl Step {
             back: permit.back,
         });
         Order {
+            step: self,
             permit,
             mark: &self.mark,
             moves: moves.collect(),
@@ -319,6 +341,7 @@ impl Change {
             proposed_by: None,
             answers: None,
             yes: Self::shown(action, &steps)?,
+            renamed: Vec::new(),
             steps,
         })
     }
@@ -387,6 +410,7 @@ impl Document {
     pub fn file(&self) -> Option<&Path> {
         match self {
             Self::Bib { path } | Self::Text { path } | Self::Output { path } => Some(path),
+            Self::Zotero { .. } => None,
             #[cfg(test)]
             Self::Invented { .. } => None,
         }
@@ -396,6 +420,7 @@ impl Document {
     pub fn place(&self) -> String {
         match self {
             Self::Bib { path } | Self::Text { path } | Self::Output { path } => crate::write::place(path),
+            Self::Zotero { .. } => "Zotero".into(),
             #[cfg(test)]
             Self::Invented { path } => crate::write::place(path),
         }
@@ -405,14 +430,16 @@ impl Document {
     fn asks_folder(&self, edit: &Edit) -> bool {
         match self {
             Self::Bib { .. } => bib::adds_entry(edit),
-            Self::Text { .. } | Self::Output { .. } => false,
+            Self::Text { .. } | Self::Output { .. } | Self::Zotero { .. } => false,
             #[cfg(test)]
             Self::Invented { .. } => false,
         }
     }
 
-    pub fn carrier(&self) -> Box<dyn Carrier + '_> {
-        match self {
+    pub fn carrier(&self) -> Result<Box<dyn Carrier + '_>, WriteError> {
+        Ok(match self {
+            // Only the authorized client can ask Zotero.
+            Self::Zotero { .. } => return Err(WriteProblem::Invalid.into()),
             #[cfg(not(test))]
             Self::Bib { path } => Box::new(bib::Bib(path)),
             #[cfg(test)]
@@ -427,7 +454,7 @@ impl Document {
             Self::Output { path } => laws::watched(path, Box::new(output::Output(path))),
             #[cfg(test)]
             Self::Invented { path } => laws::carrier(path),
-        }
+        })
     }
 }
 
@@ -704,22 +731,35 @@ impl Logbook {
         Ok(())
     }
 
-    /// Write `change` down. When this returns, the disk has all of it, and its
-    /// first step may start.
-    pub fn begin(&self, change: Change) -> Result<Fingerprint, WriteError> {
-        let _turn = self.turn()?;
-        self.known()?;
+    fn available(&self, change: &Change) -> Result<(), WriteError> {
         // One document, one change at a time.
         for (id, _, open) in self.places() {
             let Some(other) = self.record(&id).filter(|other| open && other.under_way()) else {
                 continue;
             };
-            let holds = |step: &Step| other.change.steps.iter().any(|held| held.document == step.document);
+            let holds = |step: &Step| {
+                other.change.steps.iter().any(|held| {
+                    held.document == step.document
+                        || held
+                            .document
+                            .file()
+                            .is_some_and(|path| step.document.file() == Some(path))
+                })
+            };
             if change.steps.iter().any(holds) {
                 ibis_os::sync::log(format_args!("change {} is still under way", id.as_str()));
                 return Err(WriteProblem::Busy.into());
             }
         }
+        Ok(())
+    }
+
+    /// Write `change` down. When this returns, the disk has all of it, and its
+    /// first step may start.
+    pub fn begin(&self, change: Change) -> Result<Fingerprint, WriteError> {
+        let _turn = self.turn()?;
+        self.known()?;
+        self.available(&change)?;
         let id = Fingerprint::of_bytes(format!("change {}", Proposals::new_id()).as_bytes());
         let record = Record {
             logbook: VERSION,
@@ -748,12 +788,15 @@ impl Logbook {
         let planned = states.iter().all(|state| *state == State::Planned);
         let busy = record.states.iter().flatten().any(|state| state.runs(false));
         let edits = &record.change.steps[step].edits;
-        let missing = |(on, edit): &(usize, usize)| record.states[*on][*edit] != State::Done;
+        let missing =
+            |(on, edit): &(usize, usize)| record.states.get(*on).and_then(|row| row.get(*edit)) != Some(&State::Done);
         if !planned || busy || edits.iter().flat_map(|edit| &edit.needs).any(missing) {
             return Err(WriteProblem::Changed.into());
         }
         relied(&record.change.steps, step, &record.states)?;
-        self.add(id, &said(step, vec![State::Started; edits.len()]), false)?;
+        // A remote document cannot show our mark after a lost answer.
+        let remote = matches!(record.change.steps[step].document, Document::Zotero { .. });
+        self.add(id, &said(step, vec![State::Started; edits.len()]), remote)?;
         Ok(permit(id, &record, step, false))
     }
 
@@ -780,9 +823,9 @@ impl Logbook {
         let id = &permit.change;
         let mut record = self.record(id).ok_or(WriteProblem::Changed)?;
         let steps = &record.change.steps;
-        let here = steps
-            .get(permit.step)
-            .is_some_and(|step| step.document == permit.document);
+        let here = steps.get(permit.step).is_some_and(|step| {
+            step.document == permit.document && step.shown(permit.step, permit.back) == permit.shown
+        });
         if !here || !record.states[permit.step].iter().any(|state| state.runs(permit.back)) {
             return Err(WriteProblem::Changed.into());
         }
@@ -797,7 +840,8 @@ impl Logbook {
         }
         let claims = if permit.back { State::TakenBack } else { State::Done };
         if !(late && states.contains(&claims)) {
-            self.add(id, &said(permit.step, states.clone()), false)?;
+            let remote = matches!(permit.document, Document::Zotero { .. });
+            self.add(id, &said(permit.step, states.clone()), remote)?;
             record.states[permit.step] = states;
         }
         let doubt = late || record.states[permit.step].contains(&State::Unknown);
@@ -828,7 +872,24 @@ impl Logbook {
             &self.dir.join(id.as_str()),
         );
         let undoable = self.undoable();
-        for (id, mut record) in undoable.into_iter().rev().skip(MAX_UNDO) {
+        let mut kept = std::collections::BTreeSet::new();
+        for (id, mut record) in undoable.into_iter().rev() {
+            // An import into Zotero has one offer even when it took many requests.
+            let group = match record.change.steps.as_slice() {
+                [
+                    Step {
+                        document: Document::Zotero { .. },
+                        edits,
+                        ..
+                    },
+                ] => edits.first().and_then(|edit| edit.at.as_deref()),
+                _ => None,
+            };
+            let name = group.unwrap_or(id.as_str());
+            if kept.contains(name) || kept.len() < MAX_UNDO {
+                kept.insert(name.to_owned());
+                continue;
+            }
             record.drop_text(|_| false);
             let _ = write(&self.dir.join(id.as_str()), &record);
         }
@@ -868,7 +929,7 @@ impl Logbook {
             relied(&change.steps, at, &[])?;
             if step
                 .document
-                .carrier()
+                .carrier()?
                 .look(step)?
                 .now
                 .iter()
@@ -877,6 +938,7 @@ impl Logbook {
                 return Err(WriteProblem::Changed.into());
             }
         }
+        let renamed = change.renamed.clone();
         let steps = change.steps.clone();
         let id = self.begin(change)?;
         let planned = |step: &Step| vec![State::Planned; step.edits.len()];
@@ -900,7 +962,7 @@ impl Logbook {
                     continue;
                 }
             };
-            let carrier = step.document.carrier();
+            let carrier = step.document.carrier()?;
             let sent = std::cell::Cell::new(false);
             let last = || {
                 permit.check()?;
@@ -911,12 +973,17 @@ impl Logbook {
             };
             let started = vec![State::Started; step.edits.len()];
             // Not written down, the next look finds it.
-            let _ = match carrier.carry_out(&step.order(&permit, &started), &last) {
+            let order = step.order(&permit, &started);
+            let _ = match file::carry(carrier.as_ref(), &order, &renamed, &last) {
                 Ok(()) => {
                     states[at].fill(State::Done);
                     self.ended(&permit, State::Done)
                 }
                 Err(error) => {
+                    if !renamed.is_empty() && error.kind() == WriteProblem::NotPutBack {
+                        // Recovery still has names to put right.
+                        return Err(error);
+                    }
                     let nothing = !sent.get() || error.kind() == WriteProblem::Changed;
                     problem.get_or_insert(error);
                     if nothing {
@@ -986,14 +1053,34 @@ impl Logbook {
                 if !states.iter().any(|state| state.open()) {
                     return Ok(());
                 }
-                let carrier = step.document.carrier();
-                carrier.settle(files)?;
-                let mut is = came(states, &carrier.look(step)?);
+                let mut is = if matches!(step.document, Document::Zotero { .. }) {
+                    states
+                        .iter()
+                        .map(|state| match state {
+                            State::Planned => State::NotDone,
+                            State::Started | State::TakingBack => State::Unknown,
+                            other => other.clone(),
+                        })
+                        .collect()
+                } else {
+                    let carrier = step.document.carrier()?;
+                    carrier.settle(files)?;
+                    if !record.change.renamed.is_empty() {
+                        let path = step.document.file().ok_or(WriteProblem::Invalid)?;
+                        if !file::recover_names(files, path, &record.change.renamed, record.warned)? {
+                            if !record.warned {
+                                self.add(&id, &Line::Warned, true)?;
+                            }
+                            return Err(WriteProblem::Changed.into());
+                        }
+                    }
+                    came(states, &carrier.look(step)?)
+                };
                 if states.contains(&State::TakingBack)
                     && let Some(path) = step.document.file()
                 {
                     let old = record.originals.get(at).and_then(Option::as_ref);
-                    let same = old.is_some() && old == crate::write::change::identity(path).as_ref();
+                    let same = old.is_some() && old == file::identity(path).as_ref();
                     for (was, now) in states.iter().zip(&mut is) {
                         if *was == State::TakingBack
                             && (*now == State::Left(Why::Changed) || *now == State::Done && !same)
@@ -1039,14 +1126,65 @@ impl Logbook {
         self.known()?;
         let undoable = |record: &Record| !record.under_way() && record.undoable();
         let record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        if !record.change.renamed.is_empty() {
+            let [step] = record.change.steps.as_slice() else {
+                return Err(WriteProblem::Invalid.into());
+            };
+            let path = step.document.file().ok_or(WriteProblem::Invalid)?;
+            let seen = step.document.carrier()?.look(step)?;
+            let names = record
+                .change
+                .renamed
+                .iter()
+                .filter(|(file, _)| {
+                    step.edits
+                        .iter()
+                        .zip(&record.states[0])
+                        .zip(&seen.now)
+                        .any(|((edit, state), now)| {
+                            state.stands() && *now == Now::After && (edit.spot.is_empty() || edit.spot == file.key)
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            if names.is_empty() {
+                return Err(WriteError::naming(
+                    WriteProblem::Changed,
+                    record.change.renamed.iter().map(|(file, _)| file.to.as_str()),
+                ));
+            }
+            crate::write::files::check_named(path, &names, cancel)?;
+        }
         // Ask who still cites a carried paper only once its text is back.
         // A stop between the two leaves every cited paper in place.
-        if record.change.action == "carry" && record.change.steps.len() == 2 {
+        if matches!(record.change.action.as_str(), "carry" | "merge")
+            && record.change.steps.len() > 1
+            && matches!(record.change.steps[0].document, Document::Bib { .. })
+        {
             let text = self.take_back(files, id, cancel, record, |doc| matches!(doc, Document::Text { .. }))?;
             let Some(list) = self.record(id).filter(undoable) else {
                 return Ok(text);
             };
-            let mut claims = self.take_back(files, id, cancel, list, |doc| matches!(doc, Document::Bib { .. }))?;
+            let bib = |doc: &Document| matches!(doc, Document::Bib { .. });
+            let remaining = list
+                .change
+                .steps
+                .iter()
+                .zip(&list.states)
+                .filter(|(step, _)| bib(&step.document))
+                .flat_map(|(step, states)| {
+                    step.edits
+                        .iter()
+                        .zip(states)
+                        .filter(|(edit, state)| state.stands() && edit.has_way_back())
+                        .map(|(edit, _)| State::Left(Why::CantTell(None)).claim(&step.document, edit))
+                })
+                .collect::<Vec<_>>();
+            let mut claims = match self.take_back(files, id, cancel, list, bib) {
+                Ok(claims) => claims,
+                Err(_) if !Claim::none_back(&text) => remaining,
+                Err(error) => return Err(error),
+            };
             claims.extend(text);
             return Ok(claims);
         }
@@ -1067,21 +1205,36 @@ impl Logbook {
         let mut marks = vec![None; steps.len()];
         let originals = steps
             .iter()
-            .map(|step| step.document.file().and_then(crate::write::change::identity))
+            .map(|step| step.document.file().and_then(file::identity))
             .collect();
         for (at, step) in steps.iter().enumerate().rev() {
             if !include(&step.document) || !step.edits.iter().zip(&was[at]).any(|(edit, state)| ours(edit, state)) {
                 continue;
             }
-            let carrier = step.document.carrier();
-            let now = carrier.look(step)?.now;
+            let carrier = step.document.carrier()?;
+            let now = match carrier.look(step) {
+                Ok(seen) => seen.now,
+                Err(_) if steps.len() > 1 => {
+                    for (edit, state) in step.edits.iter().zip(&mut record.states[at]) {
+                        if ours(edit, state) {
+                            *state = State::Left(Why::CantTell(Some(step.document.place())));
+                        }
+                    }
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             for (place, now) in now.into_iter().enumerate() {
                 if !ours(&step.edits[place], &was[at][place]) {
                     continue;
                 }
                 let mut later = steps.iter().zip(&record.states).skip(at);
                 let needed = later.find_map(|(step, states)| {
-                    let mut edits = step.edits.iter().zip(states).filter(|(_, state)| state.stands());
+                    let mut edits = step
+                        .edits
+                        .iter()
+                        .zip(states)
+                        .filter(|(_, state)| state.stands() || **state == State::Unknown);
                     let by = edits.find(|(edit, _)| edit.needs.contains(&(at, place)))?;
                     Some(match step.document == steps[at].document {
                         true => by.0.spot.clone(),
@@ -1120,6 +1273,7 @@ impl Logbook {
         }
         {
             let _turn = self.turn()?;
+            self.available(&record.change)?;
             // Someone can have added a line meanwhile.
             if self.record(id).is_none_or(|record| record.states != was) {
                 return Err(WriteProblem::Changed.into());
@@ -1145,24 +1299,39 @@ impl Logbook {
                 continue;
             }
             let step = &record.asked(at);
-            let carrier = step.document.carrier();
+            let carrier = step.document.carrier()?;
             let permit = permit(id, &record, at, true);
             let check = || {
                 let cancelled = |_| WriteProblem::Cancelled.into();
                 permit.check().and_then(|()| cancel.check().map_err(cancelled))
             };
-            let Err(error) = carrier.carry_out(&step.order(&permit, going), &check) else {
+            let order = step.order(&permit, going);
+            let Err(error) = file::carry(carrier.as_ref(), &order, &record.change.renamed, &check) else {
                 // Not written down, the next look finds it. The person is told now.
                 let _ = self.ended(&permit, State::Done);
                 let going = record.states[at].iter_mut().filter(|state| state.runs(true));
                 going.for_each(|state| *state = State::TakenBack);
                 continue;
             };
-            // Without an answer it stays open, for the next look.
-            let Ok(seen) = carrier.look(step) else {
+            if !record.change.renamed.is_empty() && error.kind() == WriteProblem::NotPutBack {
                 return Err(error);
+            }
+            // Without an answer keep a single file open for the next look.
+            // Name any other steps that have already been taken back.
+            let came = match carrier.look(step) {
+                Ok(seen) => came(going, &seen),
+                Err(_) if steps.len() > 1 => going
+                    .iter()
+                    .map(|state| {
+                        if state.runs(true) {
+                            State::Unknown
+                        } else {
+                            state.clone()
+                        }
+                    })
+                    .collect(),
+                Err(_) => return Err(error),
             };
-            let came = came(going, &seen);
             let _ = self.became(&permit, |at| came[at].clone());
             record.states[at] = came;
             // An earlier try can have taken some back.
@@ -1172,9 +1341,11 @@ impl Logbook {
             }
             // Nothing was sent for the steps before it.
             for before in 0..at {
-                let _ = self.ended(&self::permit(id, &record, before, true), State::NotDone);
+                let skipped = self::permit(id, &record, before, true);
+                let left = State::Left(Why::CantTell(Some(step.document.place())));
+                let _ = self.became(&skipped, |_| left.clone());
                 let going = record.states[before].iter_mut().filter(|state| state.runs(true));
-                going.for_each(|state| *state = State::Done);
+                going.for_each(|state| *state = left.clone());
             }
             if !record.states.iter().flatten().zip(was.iter().flatten()).any(news) {
                 return Err(error);
@@ -1207,6 +1378,24 @@ impl Logbook {
 /// an earlier step of the same change put there, by its `states`, is no one
 /// else's.
 fn relied(steps: &[Step], at: usize, states: &[Vec<State>]) -> Result<(), WriteError> {
+    if !states.is_empty() {
+        let mut seen = std::collections::BTreeMap::new();
+        for &(on, spot) in steps[at].edits.iter().flat_map(|edit| &edit.needs) {
+            let step = steps.get(on).ok_or(WriteProblem::Invalid)?;
+            if states.get(on).and_then(|row| row.get(spot)) != Some(&State::Done) {
+                return Err(WriteProblem::Changed.into());
+            }
+            let now = match seen.entry(on) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(step.document.carrier()?.look(step)?.now)
+                }
+            };
+            if now.get(spot) != Some(&Now::After) {
+                return Err(WriteProblem::Changed.into());
+            }
+        }
+    }
     for Relied { document, spot, print } in &steps[at].relies {
         let done = steps[..at]
             .iter()
@@ -1225,7 +1414,7 @@ fn relied(steps: &[Step], at: usize, states: &[Vec<State>]) -> Result<(), WriteE
                 expected = edit.after.as_ref().map(|text| text.print.clone());
             }
         }
-        if document.carrier().print(spot)? != expected {
+        if document.carrier()?.print(spot)? != expected {
             return Err(WriteProblem::Changed.into());
         }
     }
@@ -1237,6 +1426,7 @@ fn permit(id: &Fingerprint, record: &Record, step: usize, back: bool) -> Permit 
         change: id.clone(),
         step,
         document: record.change.steps[step].document.clone(),
+        shown: record.change.steps[step].shown(step, back),
         back,
         until: now() + LIMIT.as_nanos() as u64,
     }

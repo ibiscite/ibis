@@ -1,9 +1,9 @@
-//! Proposals on disk: one private JSON file each, `proposals/ID.json` beside
-//! the app's settings, as recent citations are. Each file is written whole
-//! and atomically with Unix mode 0600 in a folder with mode 0700. The oldest reviewed records are discarded when the journal fills. A file that cannot be read is left alone and listed as nothing.
-use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
+//! The requests behind a change. The request ID binds a decision to the
+//! source, destination and contents shown to the person. Only the logbook
+//! can say what came of it.
 use crate::logbook::Logbook;
 use crate::service::now_ms;
+use crate::write::{self, FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
 use ibis_core::contract::{Fingerprint, Language};
 use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use std::collections::BTreeSet;
@@ -29,8 +29,7 @@ pub struct Proposals {
     dir: PathBuf,
 }
 
-/// The writer lock, and with it the only way to write to a person's files:
-/// [`super::change`] takes nothing else.
+/// A writer holding this lock has settled interrupted changes first.
 pub(crate) struct Locked {
     store: Proposals,
     #[cfg_attr(not(test), expect(dead_code, reason = "held until this is dropped"))]
@@ -39,7 +38,7 @@ pub(crate) struct Locked {
 
 #[cfg(test)]
 impl Locked {
-    pub(super) fn file(&self) -> &fs::File {
+    pub(crate) fn file(&self) -> &fs::File {
         self.lock.file()
     }
 }
@@ -109,7 +108,10 @@ impl Proposals {
             .and_then(|file| file.take(MAX_PROPOSAL_BYTES as u64 + 1).read_to_end(&mut bytes))
             .map_err(|_| WriteProblem::ProposalUnreadable)?;
         Ok(serde_json::from_slice::<Proposal>(&bytes).ok().filter(|proposal| {
-            proposal.ibis_proposal == FORMAT && proposal.id == id && bytes.len() <= MAX_PROPOSAL_BYTES
+            proposal.ibis_proposal == FORMAT
+                && proposal.id == id
+                && bytes.len() <= MAX_PROPOSAL_BYTES
+                && request_id(proposal).is_ok_and(|name| name == id)
         }))
     }
 
@@ -126,8 +128,8 @@ impl Proposals {
             store: self.clone(),
             lock,
         };
-        for id in self.notes(super::change::OPEN) {
-            super::change::settle(&locked, &id);
+        for id in self.notes(write::change::OPEN) {
+            write::change::settle(&locked, &id);
         }
         self.logbook().settle(&locked);
         Ok(locked)
@@ -135,7 +137,7 @@ impl Proposals {
 
     /// Put right what a crash cut short, before a file is only read.
     pub(crate) fn settle(&self) {
-        if !self.notes(super::change::OPEN).is_empty() || self.logbook().is_open() {
+        if !self.notes(write::change::OPEN).is_empty() || self.logbook().is_open() {
             drop(self.lock());
         }
     }
@@ -145,11 +147,11 @@ impl Proposals {
     }
 
     pub(crate) fn new_id() -> String {
-        new_id(&[], 0)
+        new_id()
     }
 
     /// The IDs of the notes of one kind.
-    pub(super) fn notes(&self, prefix: &str) -> Vec<String> {
+    pub(crate) fn notes(&self, prefix: &str) -> Vec<String> {
         let entries = fs::read_dir(&self.dir).into_iter().flatten().flatten();
         let ids = entries.filter_map(|entry| {
             let name = entry.file_name();
@@ -169,7 +171,7 @@ impl Proposals {
     }
 
     /// Whole on the disk before anything that needs it begins.
-    pub(super) fn put_note(&self, prefix: &str, id: &str, note: &impl serde::Serialize) -> Result<(), WriteError> {
+    pub(crate) fn put_note(&self, prefix: &str, id: &str, note: &impl serde::Serialize) -> Result<(), WriteError> {
         let bytes = serde_json::to_vec(note).map_err(|_| WriteProblem::NotSaved)?;
         AtomicFile::new(&self.note(prefix, id), &bytes)
             .and_then(AtomicFile::replace)
@@ -177,13 +179,13 @@ impl Proposals {
         Ok(())
     }
 
-    pub(super) fn drop_note(&self, prefix: &str, id: &str) {
+    pub(crate) fn drop_note(&self, prefix: &str, id: &str) {
         for note in [self.note(prefix, id), self.waiting_note(prefix, id)] {
             let _ = fs::remove_file(note);
         }
     }
 
-    pub(super) fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
+    pub(crate) fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
         let path = [self.note(prefix, id), self.waiting_note(prefix, id)]
             .into_iter()
             .find(|path| path.exists())?;
@@ -197,7 +199,7 @@ impl Proposals {
     /// Keep a record that nobody can read, and tell the person where it is.
     pub(crate) fn damaged(&self, path: &Path) {
         let damaged = path.with_extension("invalid");
-        let file = ("file".to_owned(), super::place(&damaged));
+        let file = ("file".to_owned(), write::place(&damaged));
         if self.report(&[("recovered-damaged".into(), vec![file])]).is_ok() {
             let _ = fs::rename(path, damaged);
         }
@@ -211,7 +213,7 @@ impl Proposals {
 
     /// A note as it is, setting nothing aside. One that can't be read now is an
     /// error: it may hold any file.
-    pub(super) fn look_at<T: serde::de::DeserializeOwned>(
+    pub(crate) fn look_at<T: serde::de::DeserializeOwned>(
         &self,
         prefix: &str,
         id: &str,
@@ -227,16 +229,16 @@ impl Proposals {
     }
 
     /// Whether the note was warned about and waits.
-    pub(super) fn waits(&self, prefix: &str, id: &str) -> bool {
+    pub(crate) fn waits(&self, prefix: &str, id: &str) -> bool {
         self.waiting_note(prefix, id).exists()
     }
 
     /// Keep trying when the drive returns, without repeating the same warning.
-    pub(super) fn first_warning(&self, prefix: &str, id: &str) -> bool {
+    pub(crate) fn first_warning(&self, prefix: &str, id: &str) -> bool {
         fs::rename(self.note(prefix, id), self.waiting_note(prefix, id)).is_ok()
     }
 
-    pub(super) fn keep_newest(&self, prefix: &str, count: usize) {
+    pub(crate) fn keep_newest(&self, prefix: &str, count: usize) {
         let mut notes: Vec<_> = self.notes(prefix).iter().map(|id| self.note(prefix, id)).collect();
         let excess = notes.len().saturating_sub(count);
         if excess > 0 {
@@ -259,7 +261,7 @@ impl Proposals {
         }
         self.logbook().tell_losses(&self.lock().ok()?);
         let _lock = self.lock().ok()?;
-        let known = super::change::known(self);
+        let known = write::change::known(self);
         for mut proposal in self.list().unwrap_or_default() {
             let _ = self.follow_change(&mut proposal, &known);
         }
@@ -277,13 +279,13 @@ impl Proposals {
                 self.drop_note(RECOVERED, &id);
             }
         }
-        messages.extend(super::change::waiting(self, language));
+        messages.extend(write::change::waiting(self, language));
         (!messages.is_empty()).then(|| messages.join("\n"))
     }
 
     /// Keep what the file `target` holds, for its Undo and for the person: in
     /// Ibis's data folder, apart for each file.
-    pub(super) fn back_up(&self, target: &Target, before: &str) -> Result<PathBuf, WriteError> {
+    pub(crate) fn back_up(&self, target: &Target, before: &str) -> Result<PathBuf, WriteError> {
         let failed = |_| WriteProblem::BackupFailed;
         let identity = Fingerprint::of_bytes(target.resolved.as_os_str().as_encoded_bytes());
         let dir = self.dir.with_file_name("library-backups").join(identity.as_str());
@@ -304,7 +306,7 @@ impl Proposals {
     }
 
     /// Insert within the journal's bounds while holding its writer lock.
-    pub(super) fn create(&self, mut proposal: Proposal, kept: Vec<Proposal>) -> Result<Proposal, WriteError> {
+    pub(crate) fn create(&self, mut proposal: Proposal, kept: Vec<Proposal>) -> Result<Proposal, WriteError> {
         if proposal.source.is_some()
             && kept
                 .iter()
@@ -326,10 +328,10 @@ impl Proposals {
         for old in decided.into_iter().take(excess) {
             let _ = fs::remove_file(self.path(&old.id));
         }
-        proposal.created_ms = now_ms();
-        let bytes = text(&proposal)?;
-        for attempt in 0..8u64 {
-            proposal.id = new_id(&bytes, attempt);
+        let now = now_ms();
+        for attempt in 0..8 {
+            proposal.created_ms = now + attempt;
+            proposal.id = request_id(&proposal)?;
             let saved = AtomicFile::new(&self.path(&proposal.id), &text(&proposal)?).and_then(AtomicFile::create);
             match saved {
                 Ok(()) => return Ok(proposal),
@@ -341,7 +343,7 @@ impl Proposals {
     }
 
     /// Save a decision on a proposal.
-    pub(super) fn decide(&self, id: &str, status: Status) -> Result<Proposal, WriteError> {
+    pub(crate) fn decide(&self, id: &str, status: Status) -> Result<Proposal, WriteError> {
         let mut proposal = self.get(id)?;
         proposal.status = status;
         proposal.decided_ms = Some(now_ms());
@@ -349,7 +351,10 @@ impl Proposals {
         Ok(proposal)
     }
 
-    pub(super) fn save(&self, proposal: &Proposal) -> Result<(), WriteError> {
+    pub(crate) fn save(&self, proposal: &Proposal) -> Result<(), WriteError> {
+        if request_id(proposal)? != proposal.id {
+            return Err(WriteProblem::Changed.into());
+        }
         AtomicFile::new(&self.path(&proposal.id), &text(proposal)?)
             .and_then(AtomicFile::replace)
             .map_err(|_| WriteProblem::NotSaved)?;
@@ -366,6 +371,20 @@ impl Proposals {
     }
 }
 
+fn request_id(proposal: &Proposal) -> Result<String, WriteError> {
+    let held = serde_json::to_vec(&(
+        proposal.created_ms,
+        &proposal.source,
+        &proposal.target,
+        &proposal.fields,
+        &proposal.edit,
+        &proposal.preferred_key,
+        &proposal.unverified,
+    ))
+    .map_err(|_| WriteProblem::NotSaved)?;
+    Ok(Fingerprint::of_bytes(&held).as_str()[..ID_DIGITS].into())
+}
+
 fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
     let mut bytes = serde_json::to_vec_pretty(proposal).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
@@ -376,22 +395,20 @@ fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
 }
 
 /// Unique on this computer, and saying nothing about what was proposed.
-fn new_id(content: &[u8], attempt: u64) -> String {
+fn new_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|time| time.as_nanos())
         .unwrap_or_default();
-    let mut seed = Vec::with_capacity(content.len() + 48);
+    let mut seed = Vec::new();
     seed.extend_from_slice(&nanos.to_le_bytes());
     seed.extend_from_slice(&std::process::id().to_le_bytes());
     seed.extend_from_slice(&COUNTER.fetch_add(1, Ordering::Relaxed).to_le_bytes());
-    seed.extend_from_slice(&attempt.to_le_bytes());
-    seed.extend_from_slice(content);
     Fingerprint::of_bytes(&seed).as_str()[..ID_DIGITS].to_owned()
 }
 
-pub(super) fn valid_id(id: &str) -> bool {
+fn valid_id(id: &str) -> bool {
     id.len() == ID_DIGITS && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -399,7 +416,7 @@ pub(super) fn valid_id(id: &str) -> bool {
 pub const MAX_BACKUPS: usize = 20;
 
 /// Returns how many it removed.
-pub(super) fn prune_backups(newest: &Path) -> usize {
+pub(crate) fn prune_backups(newest: &Path) -> usize {
     let Some(Ok(backups)) = newest.parent().map(backups) else {
         ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
         return 0;
