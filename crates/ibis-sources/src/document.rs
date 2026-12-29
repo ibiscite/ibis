@@ -204,6 +204,59 @@ pub struct OfficeAside {
     pub problems: Vec<OfficeProblem>,
 }
 
+/// A citation of an [`OfficeScan`], by its place in the scan's own lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum OfficeCitation {
+    Body(usize),
+    Aside(usize),
+    Live(usize),
+}
+
+/// New pages for a citation's only reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageChange {
+    pub citation: OfficeCitation,
+    pub first: String,
+    /// The last page of a range.
+    pub last: Option<String>,
+}
+
+/// The whole citation as shown before and after, and the pages it then cites.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedPage {
+    pub before: String,
+    pub after: String,
+    pub locator: Locator,
+}
+
+impl OfficeScan {
+    /// This scan with new locators, and without the exact words and columns a
+    /// new page moves: two such scans are equal when nothing else changed.
+    pub fn with_pages(mut self, changes: &[(OfficeCitation, Locator)]) -> Option<Self> {
+        for (citation, locator) in changes {
+            let old = match *citation {
+                OfficeCitation::Body(at) => &mut self.citations.get_mut(at)?.cites.first_mut()?.locator,
+                OfficeCitation::Aside(at) => &mut self.aside.citations.get_mut(at)?.cites.first_mut()?.locator,
+                OfficeCitation::Live(at) => &mut self.live.get_mut(at)?.works.first_mut()?.locator,
+            };
+            *old = Some(locator.clone());
+        }
+        let places = (self.citations.iter_mut().chain(&mut self.aside.citations))
+            .map(|cited| &mut cited.place)
+            .chain(self.live.iter_mut().map(|cited| &mut cited.place))
+            .chain((self.problems.iter_mut().chain(&mut self.aside.problems)).map(|problem| &mut problem.place))
+            .chain(&mut self.left);
+        for place in places {
+            place.column = 0;
+            place.text.clear();
+        }
+        Some(self)
+    }
+}
+
 /// One body paragraph of an office document, as plain text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -303,6 +356,14 @@ pub enum Command {
         entries: Vec<DocumentEntry>,
         hanging_indent: bool,
     },
+    /// Say what each page change would write, or that it cannot be written safely.
+    ReviewPages {
+        changes: Vec<PageChange>,
+    },
+    /// Write the office document again with these page changes and nothing else.
+    WritePages {
+        changes: Vec<PageChange>,
+    },
     /// Read an office document's body as plain text.
     OfficeText,
     /// Read a web page's or e-book's words.
@@ -322,6 +383,8 @@ pub enum Answer {
     Scanned(Manuscript),
     Office(OfficeScan),
     Text(OfficeText),
+    /// One for each change asked for, in order.
+    Pages(Vec<Option<ChangedPage>>),
     /// A web page's or e-book's words, in reading order.
     Sections(Vec<String>),
     /// The new document's length; its bytes follow the answer's line.
@@ -513,6 +576,33 @@ impl DocumentReader {
             hanging_indent,
         };
         match self.ask(&command, document, cancelled)? {
+            (Answer::Written(length), rest) if rest.len() as u64 == length => Ok(rest),
+            _ => Err(Refusal::Damaged),
+        }
+    }
+
+    /// What each page change would write; `None` where it is not certain.
+    pub fn review_pages(
+        &self,
+        document: &[u8],
+        changes: Vec<PageChange>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<Option<ChangedPage>>, Refusal> {
+        let asked = changes.len();
+        match self.ask(&Command::ReviewPages { changes }, document, cancelled)? {
+            (Answer::Pages(pages), rest) if rest.is_empty() && pages.len() == asked => Ok(pages),
+            _ => Err(Refusal::Damaged),
+        }
+    }
+
+    /// The office document again with these page changes and nothing else.
+    pub fn write_pages(
+        &self,
+        document: &[u8],
+        changes: Vec<PageChange>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Refusal> {
+        match self.ask(&Command::WritePages { changes }, document, cancelled)? {
             (Answer::Written(length), rest) if rest.len() as u64 == length => Ok(rest),
             _ => Err(Refusal::Damaged),
         }
@@ -714,6 +804,14 @@ pub mod child {
                 entries,
                 hanging_indent,
             } => match office::write(document, citations, entries, *hanging_indent) {
+                Ok(bytes) => (Answer::Written(bytes.len() as u64), bytes),
+                Err(refusal) => refused(refusal),
+            },
+            Command::ReviewPages { changes } => match office::review_pages(document, changes) {
+                Ok(pages) => (Answer::Pages(pages), Vec::new()),
+                Err(refusal) => refused(refusal),
+            },
+            Command::WritePages { changes } => match office::write_pages(document, changes) {
                 Ok(bytes) => (Answer::Written(bytes.len() as u64), bytes),
                 Err(refusal) => refused(refusal),
             },

@@ -241,6 +241,7 @@ impl Work {
             citations: cited,
             additions_file,
             saved_sets,
+            marks,
         } = self
             .engine
             .check_with_links_against(Path::new(&document.path), set, &self.cancel)
@@ -333,7 +334,8 @@ impl Work {
                     .or_insert(candidate);
             }
         }
-        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes);
+        let marks = self.mark_fixes(&document, &marks);
+        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes, &marks);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -635,6 +637,8 @@ impl Work {
             }));
         }
         report.actions.extend(new_works.map(|target| self.action(target)));
+        let grant = (read.complete && !comments).then(|| self.offers_grant(&document.path));
+        report.actions.extend(grant.flatten().map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
@@ -663,6 +667,8 @@ impl Work {
             .engine
             .manuscript_collection(Path::new(&path), &library, confirm.as_ref(), &self.cancel)
             .map_err(|error| self.words.error(error))?;
+        let undo = result.undo().cloned();
+        let name = result.name.clone();
         let HomeResult::Report { mut report } = report(result.summary(self.words.0), vec![], None) else {
             unreachable!()
         };
@@ -674,6 +680,12 @@ impl Work {
                 confirm: result.confirm,
             }));
         }
+        report.undo = undo.map(|token| {
+            Box::new(UndoOffer {
+                change: token,
+                label: self.words.with("collection-undo", &[("name", &name)]),
+            })
+        });
         report.actions.push(self.action(Target::CheckDocument { path }));
         Ok(HomeResult::Report { report })
     }
@@ -713,6 +725,11 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
+        self.written(document)
+    }
+
+    /// The report after a change to the document, with its one undo.
+    pub(super) fn written(&self, document: HomeDocument) -> Result<HomeResult, String> {
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
@@ -724,7 +741,7 @@ impl Work {
         Ok(result)
     }
 
-    /// The repair of a key in this document that Undo can still take back,
+    /// The repaired or filled citation in this document that Undo can still take back,
     /// whichever window made it.
     fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
         use crate::write::change;
@@ -748,6 +765,10 @@ impl Work {
 
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
         use crate::write::{WriteProblem, change};
+        let collection = self.engine.undo_collection(change);
+        if collection.map_err(|error| self.words.error(error.into()))?.is_some() {
+            return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
+        }
         let undo = |store: crate::write::Proposals| {
             let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
             change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
@@ -840,7 +861,14 @@ impl Work {
                 };
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings, None, None, &Default::default()),
+                    self.findings(
+                        &document,
+                        read.findings,
+                        None,
+                        None,
+                        &Default::default(),
+                        &Default::default(),
+                    ),
                     written.then_some(destination),
                 ))
             }
@@ -971,6 +999,7 @@ impl Work {
         let HomeResult::Report { mut report } = report(review.count(self.words.0), findings, None) else {
             unreachable!()
         };
+        let paragraphs = matches!(review.kind, crate::ManuscriptKind::Docx | crate::ManuscriptKind::Odt);
         report.note = Some(self.words.get("home-pages-limits"));
         if !review.corrections.is_empty() {
             let name = Path::new(&document.path);
@@ -986,7 +1015,7 @@ impl Work {
                     .map(|found| HomeCorrection {
                         id: found.id,
                         text: found.quote,
-                        location: self.place(false, &found.place),
+                        location: self.place(paragraphs, &found.place),
                         line: HomeLineChange {
                             before: found.before,
                             after: found.after,
@@ -1299,6 +1328,7 @@ impl Work {
         additions: Option<&(std::path::PathBuf, Vec<CitedAs>)>,
         snapshot: Option<&Snapshot>,
         quotes: &std::collections::BTreeMap<Place, Option<(String, &str)>>,
+        marks: &std::collections::BTreeMap<Place, Target>,
     ) -> Vec<HomeFinding> {
         let mut previews = std::collections::HashMap::new();
         findings
@@ -1360,6 +1390,10 @@ impl Work {
                         quote: (*quote).to_owned(),
                         confirm: None,
                     })
+                });
+                let fix = fix.or_else(|| {
+                    (finding.problem == DocumentProblem::LeftMark).then_some(())?;
+                    marks.get(&finding.place?).cloned()
                 });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 if let Some(target) = fix {
@@ -1431,7 +1465,7 @@ impl Work {
 
 /// The words around the `length` bytes at `at` in `line`, at most about 50
 /// characters either side, with an ellipsis where it was cut.
-fn excerpt(line: &str, at: usize, length: usize) -> String {
+pub(super) fn excerpt(line: &str, at: usize, length: usize) -> String {
     const SIDE: usize = 50;
     let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
     let end_from = at + length;
@@ -1623,6 +1657,8 @@ impl Words {
             Renamed => "home-check-renamed",
             Changed => "home-check-changed",
             TitleChanged => "home-check-title-changed",
+            LeftMark if current.is_none_or(str::is_empty) => "home-check-mark-empty",
+            LeftMark => "home-check-mark",
             ProjectKeyChanged => "home-check-key-changed",
             NotInSet if key.is_empty() => "home-check-keyless-not-in-set",
             NotInSet => "home-check-not-in-set",

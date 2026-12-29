@@ -3,7 +3,7 @@
 use super::*;
 use crate::error;
 use crate::recents::CitedVersion;
-use crate::write::{CollectionReport, KeyStyle, zotero::Citation};
+use crate::write::{CollectionReport, KeyStyle, WriteProblem, zotero::Citation};
 use ibis_core::contract::LibraryId;
 use ibis_core::contract::Record;
 use ibis_os::atomic_file::AtomicFile;
@@ -27,6 +27,10 @@ pub enum ReferenceSetEdit {
         library: LibraryId,
         confirm: Option<Fingerprint>,
     },
+    /// Move the collection that `operation` made to Zotero's trash. Its items stay.
+    UndoZoteroCollection {
+        operation: Fingerprint,
+    },
     /// Compare with local picker history. A confirmation creates a new one-record set.
     Cited {
         key: String,
@@ -48,6 +52,7 @@ pub enum ReferenceSetResult {
     ZoteroCollection {
         report: Box<CollectionReport>,
     },
+    ZoteroCollectionUndone {},
     Reviewed {
         review: Box<RevisionReview>,
     },
@@ -336,6 +341,10 @@ impl Engine {
         request: &ReferenceSetRequest,
         cancel: &Cancellation,
     ) -> Result<ReferenceSetResult, EngineError> {
+        if let ReferenceSetEdit::UndoZoteroCollection { operation } = &request.edit {
+            self.undo_collection(operation)?.ok_or(WriteProblem::Changed)?;
+            return Ok(ReferenceSetResult::ZoteroCollectionUndone {});
+        }
         if let ReferenceSetEdit::ZoteroCollection { library, confirm } = &request.edit {
             let report = self.manuscript_collection(&request.path, library, confirm.as_ref(), cancel)?;
             return Ok(ReferenceSetResult::ZoteroCollection {
@@ -367,7 +376,7 @@ impl Engine {
         let forgetting = matches!(request.edit, ReferenceSetEdit::Forget { .. });
         let mut reviewed_snapshot = None;
         let answer = match &request.edit {
-            ReferenceSetEdit::ZoteroCollection { .. } => unreachable!(),
+            ReferenceSetEdit::ZoteroCollection { .. } | ReferenceSetEdit::UndoZoteroCollection { .. } => unreachable!(),
             ReferenceSetEdit::Cited { key, confirm } => {
                 let state = self.state()?;
                 let Some((review, record)) = self

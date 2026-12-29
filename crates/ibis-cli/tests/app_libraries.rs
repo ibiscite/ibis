@@ -647,3 +647,21 @@ fn local_search_replaces_an_old_pdf_cache_entry() {
     let entry = std::fs::read_to_string(path).unwrap();
     assert!(entry.starts_with("page-lines-2 ") && entry.contains("cobalt"));
 }
+
+#[test]
+fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
+    let home = Home::new();
+    let library = home.library("refs.bib");
+    let report = home.library("report.md");
+    let ask = |grant: &str, more: &[&str]| {
+        let [report, file] = [&report, &library].map(|path| path.to_str().unwrap());
+        let args = [&["grant-report", report, "--grant", grant, "--file", file], more].concat();
+        home.run(&args)
+    };
+    let (_, _, stderr) = ask("AB-42", &[]);
+    assert!(stderr.starts_with("Crossref gets the award number. "), "{stderr}");
+    let (_, _, stderr) = ask("AB-42 funder:10.13039/999992", &[]);
+    assert!(stderr.contains("and the funder’s DOI"), "{stderr}");
+    let (_, _, stderr) = ask("AB-42", &["--json"]);
+    assert!(!stderr.contains("Crossref gets"), "{stderr}");
+}

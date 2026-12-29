@@ -2,7 +2,9 @@
 //! the formatting or an edit history changes. A replacement splits the run
 //! it starts in and takes that run's properties.
 use super::archive::Archive;
-use super::xml::{Capture, Child, Events, Frames, Plan, Segment, WORD, attribute, escape, ordered, reference};
+use super::xml::{
+    Capture, Child, Events, Frames, Instruction, Plan, Segment, WORD, attribute, escape, ordered, reference,
+};
 use super::{Bibliography, Part, Refusal};
 use ibis_core::contract::{DisplayRun, Script};
 use quick_xml::Writer;
@@ -95,6 +97,7 @@ const PARAGRAPH_ORDER: &[&str] = &[
 /// The body first, then notes, comments, headers and footers.
 pub fn scan(archive: &mut Archive<'_>, frames: &mut Frames) -> Result<(), Refusal> {
     let body = archive.text(BODY)?.ok_or(Refusal::Unsupported)?;
+    frames.files.push(BODY.to_owned());
     walk(&body, Part::Body, frames, None)?;
     let others: Vec<(String, Part)> = archive
         .names()
@@ -102,6 +105,7 @@ pub fn scan(archive: &mut Archive<'_>, frames: &mut Frames) -> Result<(), Refusa
         .collect();
     for (name, part) in others {
         if let Some(xml) = archive.text(&name)? {
+            frames.files.push(name);
             walk(&xml, part, frames, None)?;
         }
     }
@@ -157,7 +161,7 @@ fn walk(
     let mut appended = false;
     let mut inserted = 0;
     // The fields around this place: the code, and the live citation it is.
-    let mut fields: Vec<(String, Option<usize>)> = Vec::new();
+    let mut fields: Vec<(Instruction, Option<usize>)> = Vec::new();
     loop {
         let event = events.next()?;
         if matches!(event, Event::Eof) {
@@ -245,6 +249,7 @@ fn walk(
                         let preserve = attribute(element, b"xml:space")?.as_deref() == Some("preserve");
                         let mut original = vec![event.clone().into_owned()];
                         let mut text = String::new();
+                        let start = events.source().end;
                         loop {
                             let inner = events.next()?;
                             match &inner {
@@ -266,6 +271,7 @@ fn walk(
                         let segments = match (frames.current(), plan) {
                             (Some(paragraph), plan) => {
                                 let at = frames.push(paragraph, &text)?;
+                                frames.written(paragraph, at, text.len(), start..events.source().start);
                                 plan.and_then(|plan| plan.segments(paragraph, at, &text))
                             }
                             (None, _) => None,
@@ -418,7 +424,7 @@ fn follow(
     name: &[u8],
     parent: Option<&[u8]>,
     frames: &mut Frames,
-    fields: &mut Vec<(String, Option<usize>)>,
+    fields: &mut Vec<(Instruction, Option<usize>)>,
 ) -> Result<(), Refusal> {
     let mut end = |frames: &mut Frames| {
         if let Some((_, Some(live))) = fields.pop() {
@@ -428,10 +434,13 @@ fn follow(
     match event {
         Event::Start(element) | Event::Empty(element) => match name {
             b"w:fldChar" => match events.attribute(element, "w:fldCharType")?.as_deref() {
-                Some("begin") => fields.push((String::new(), None)),
+                Some("begin") => fields.push((Instruction::default(), None)),
                 Some("separate") => {
                     if let Some((code, live)) = fields.last_mut() {
-                        *live = frames.show(code)?;
+                        *live = frames.show(&code.text)?;
+                        if let Some(live) = *live {
+                            frames.live[live].instruction = std::mem::take(code);
+                        }
                     }
                 }
                 Some("end") => end(frames),
@@ -440,7 +449,7 @@ fn follow(
             b"w:fldSimple" if matches!(event, Event::Start(_)) => {
                 let code = events.attribute(element, "w:instr")?.unwrap_or_default();
                 let live = frames.show(&code)?;
-                fields.push((code, live));
+                fields.push((Instruction::default(), live));
             }
             b"w:footnoteReference" | b"w:endnoteReference" => {
                 if let Some(id) = events.attribute(element, "w:id")? {
@@ -463,10 +472,15 @@ fn follow(
         Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) if parent == Some(b"w:instrText") => {
             if let Some((code, _)) = fields.last_mut() {
                 match event {
-                    Event::Text(chunk) => code.push_str(&chunk.xml10_content()),
-                    Event::GeneralRef(entity) => code.push(reference(entity)?),
-                    Event::CData(data) => code.push_str(&data[..]),
+                    Event::Text(chunk) => code.text.push_str(&chunk.xml10_content()),
+                    Event::GeneralRef(entity) => code.text.push(reference(entity)?),
+                    Event::CData(data) => code.text.push_str(&data[..]),
                     _ => {}
+                }
+                let source = events.source();
+                match code.source.last_mut() {
+                    Some(last) if last.end == source.start => last.end = source.end,
+                    _ => code.source.push(source),
                 }
             }
         }
