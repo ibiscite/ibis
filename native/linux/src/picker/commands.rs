@@ -128,7 +128,7 @@ impl Picker {
                                 item: item.clone(),
                                 action,
                             };
-                            if Presses::copies(action) {
+                            if action.copies() {
                                 picker.enqueue(Input::Press(picker.begin_press(), intent));
                             } else {
                                 picker.enqueue(Input::Edit(intent));

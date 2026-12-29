@@ -424,15 +424,16 @@ pub struct PreviewHighlights {
 #[schemars(rename = "PreviewWireHighlight")]
 pub struct PreviewHighlight {
     pub id: String,
-    /// The marked words. Empty for a note.
-    pub quote: String,
-    pub note: String,
+    /// The marked words, or the note where no words are marked.
+    pub title: String,
+    /// The page as people read it, and the note on marked words.
+    pub detail: Option<String>,
     /// The color it has in Zotero, as `#rrggbb`.
     pub color: Option<String>,
-    /// The page as people read it, such as "p. 417". None when it isn't known.
-    pub page: Option<String>,
     /// Where to draw it. Empty while Ibis doesn't know the place.
     pub places: Vec<PreviewSelectionPage>,
+    /// Where a press on it in the list goes.
+    pub place: Option<PreviewPlace>,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]

@@ -119,7 +119,7 @@ def engine_call(installed, configuration, *calls):
                 result = response["result"]
                 if method == "library/open" and result["libraries"][0]["condition"] == "loading":
                     change = receive()
-                    assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                    assert change["params"]["opening"]["revision"] == result["revision"]
                     result = change["params"]
                 results.append(result)
             process.stdin.close()

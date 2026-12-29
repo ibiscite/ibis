@@ -2,7 +2,7 @@
 //! instead of telemetry. Every field is a fixed code, a number, a flag or a
 //! [`Token`], so no library text, citation, key, title or path can be carried:
 //! a type with a free string field does not belong here.
-use super::{ErrorCode, ErrorReason, LibraryKind};
+use super::{ErrorCode, ErrorReason, LibraryKind, picker::DeliveryEffect};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -175,27 +175,7 @@ pub struct DeliveryFact {
     pub app: Token,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_version: Option<Token>,
-    pub outcome: DeliveryOutcome,
-}
-
-/// How a delivery ended: pasted, copied for one of these reasons, or failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum DeliveryOutcome {
-    Pasted,
-    Copied,
-    PasteOff,
-    NoTarget,
-    CopyOnly,
-    TargetChanged,
-    SecureField,
-    SecureInput,
-    PasteUnavailable,
-    NoPermission,
-    AccessibilityRequired,
-    SelectionNotShown,
-    ClipboardChanged,
-    Failed,
+    pub effect: DeliveryEffect,
 }
 
 /// What a person sends the project from Help: a problem or an idea.

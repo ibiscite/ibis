@@ -542,7 +542,10 @@ impl Picker {
         let loss = state.screen.left_out.as_deref().unwrap_or_default();
         self.left_out.set_text(loss);
         self.left_out.set_visible(!loss.is_empty());
-        let spoken = joined([preview_text, loss], " ");
+        let old = state.screen.replaces.as_deref().unwrap_or_default();
+        self.replaces.set_text(old);
+        self.replaces.set_visible(!old.is_empty());
+        let spoken = joined([old, preview_text, loss], " ");
         self.details_button.update_property(&[
             gtk::accessible::Property::Label(&spoken),
             gtk::accessible::Property::Description(warnings),

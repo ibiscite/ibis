@@ -17,7 +17,7 @@ final class PickerScreenTests: XCTestCase {
         }, writeCitation: { grant in
             grants.append(grant)
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopyOnly })
+        }, nativePasteDecision: { _, _ in .copied(reason: .copyOnly) })
         defer { store.dismiss() }
 
         func openWriter() async throws {
@@ -138,7 +138,7 @@ final class PickerScreenTests: XCTestCase {
         store.searchInput("citation details")
         try await eventually { store.settled && store.rows.contains { $0.command == .citationDetails } }
         let details = try XCTUnwrap(store.rows.first { $0.command == .citationDetails })
-        XCTAssertEqual(store.key(for: .citationDetails)?.glyph, "⌘I")
+        XCTAssertNil(store.key(for: .citationDetails))
         XCTAssertTrue(store.runPalette(row: details.id))
         try await eventually { store.settled && store.citationDetailsOpen }
         XCTAssertEqual(store.query, "north")
@@ -177,7 +177,7 @@ final class PickerScreenTests: XCTestCase {
         let engine = fixture.client()
         _ = try await engine.setPreference(.previewPanel, .boolean(true))
         let store = PickerStore(engine: engine, file: fixture.library,
-                                nativePasteDecision: { _, _ in IbisNoTarget })
+                                nativePasteDecision: { _, _ in .copied(reason: .noTarget) })
         store.present(app: nil)
         defer { store.dismiss() }
         try await eventually { store.settled && store.libraryReady }
@@ -237,7 +237,7 @@ final class PickerScreenTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library,
-                                nativePasteDecision: { _, _ in IbisPasted })
+                                nativePasteDecision: { _, _ in .pasteSent })
         store.performNoticeOffer = { _ in }
         store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         defer { store.dismiss() }

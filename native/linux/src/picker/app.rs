@@ -542,25 +542,25 @@ impl PickerApplication {
                 let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) else {
                     break;
                 };
-                if !matches!(update, Ok(Event::WaitingForApproval)) {
+                if !matches!(update, Ok(shortcut_portal::Event::WaitingForApproval)) {
                     asking.take();
                     parent.take();
                 }
                 match update {
-                    Ok(Event::WaitingForApproval) => {
+                    Ok(shortcut_portal::Event::WaitingForApproval) => {
                         state.update_shortcut(&app, None, word("shortcuts-awaiting-approval"));
                     }
-                    Ok(Event::Trigger(Some(trigger))) => {
+                    Ok(shortcut_portal::Event::Trigger(Some(trigger))) => {
                         let status = catalogue::text("app-tray-open-shortcut", None, &[("shortcut", &trigger)])
                             .unwrap_or_else(|| trigger.clone());
                         state.update_shortcut(&app, Some(trigger), status);
                     }
-                    Ok(Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
-                    Ok(Event::Activated(token)) if state.demo.summon(token.as_deref()) => {}
-                    Ok(Event::Activated(token)) if state.hold.borrow().is_some() => {
+                    Ok(shortcut_portal::Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Ok(shortcut_portal::Event::Activated(token)) if state.demo.summon(token.as_deref()) => {}
+                    Ok(shortcut_portal::Event::Activated(token)) if state.hold.borrow().is_some() => {
                         state.show(&app, None, token.as_deref(), true);
                     }
-                    Ok(Event::Activated(_)) => {}
+                    Ok(shortcut_portal::Event::Activated(_)) => {}
                     Err(Failure::NeedsLauncher) => {
                         state.shortcut_started.set(false);
                         state.update_shortcut(&app, None, word("shortcuts-open-from-launcher"));
@@ -583,7 +583,13 @@ impl PickerApplication {
     fn follow_tray(self: &Rc<Self>) {
         let owner = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let Ok(Ok((process, mut stream))) = gio::spawn_blocking(Process::start_picker).await else {
+            let Ok(Ok((process, mut stream))) = gio::spawn_blocking(|| {
+                let (process, mut stream) = Process::start_picker()?;
+                stream.subscribe()?;
+                Ok::<_, io::Error>((process, stream))
+            })
+            .await
+            else {
                 return;
             };
             let Some(mut changes) = stream.changes.take() else {
@@ -595,10 +601,12 @@ impl PickerApplication {
             let id = process.id();
             state.tray_session.replace(Some(process));
             drop(state);
-            let mut turn = Turn::ResyncChanges;
-            loop {
+            while let Some(notices) = changes.recv().await {
+                if !notices.iter().any(|event| matches!(event, Event::Settings { .. })) {
+                    continue;
+                }
                 let Ok(Ok((next, reply))) = gio::spawn_blocking(move || {
-                    let reply = stream.turn(turn)?;
+                    let reply = stream.turn(Turn::ReadSettings)?;
                     Ok::<_, io::Error>((stream, reply))
                 })
                 .await
@@ -614,13 +622,6 @@ impl PickerApplication {
                     state.can_suggest_manuscript.set(saved.can_suggest_manuscript);
                     tray::settings(&saved);
                 }
-                drop(state);
-                let Some(notices) = changes.recv().await else { return };
-                turn = if notices.iter().any(|n| matches!(n, engine::Notice::Resync)) {
-                    Turn::ResyncChanges
-                } else {
-                    Turn::ReadSettings
-                };
             }
         });
     }
@@ -637,7 +638,6 @@ impl PickerApplication {
     }
 
     fn desktop_changes(self: &Rc<Self>, app: &adw::Application) {
-        use ibis_core::contract::events::Event;
         let owner = Rc::downgrade(self);
         let app = app.downgrade();
         glib::spawn_future_local(async move {
@@ -657,17 +657,12 @@ impl PickerApplication {
                     };
                     let stream = std::sync::Arc::new(tokio::sync::Mutex::new(stream));
                     let reader = preview_client::Client::desktop(&stream);
-                    'subscription: while let Some(notices) = changes.recv().await {
+                    while let Some(notices) = changes.recv().await {
                         for notice in notices {
-                            let change = match notice {
-                                engine::Notice::Worker(change) => change,
-                                engine::Notice::Resync => break 'subscription,
-                                _ => continue,
-                            };
                             let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) else {
                                 return;
                             };
-                            match change.event {
+                            match notice {
                                 Event::QuoteOffer { offer, label } => owner.quote_changed(&app, &reader, offer, &label),
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
                                 Event::AiAdditions { state } => {

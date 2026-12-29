@@ -134,12 +134,12 @@ function taggedUnion(name, { tag, variants }, decodable) {
   ].join("\n");
 }
 
-export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, passive) {
+export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { passive = [], row_actions: rowActions = [] } = {}) {
   const { methods, types } = contractShapes(schemas);
-  // Replies, errors and values embedded in Codable records need a decoder.
-  const decodable = new Set(schemas.flatMap(({ params, result, error }) => [
+  // Replies, errors, news and values embedded in Codable records need a decoder.
+  const decodable = new Set(schemas.flatMap(({ params, result, error, news }) => [
     ...Object.keys(params.$defs ?? {}),
-    ...[result, error].flatMap(({ title, $defs }) => [title, ...Object.keys($defs ?? {})]),
+    ...[result, error, news].filter(Boolean).flatMap(({ title, $defs }) => [title, ...Object.keys($defs ?? {})]),
   ]));
   // Named for the method, so a request type can be named for what it holds.
   const methodName = (method) => `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
@@ -216,6 +216,11 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, pas
       "]",
     ].join("\n"),
     ...types.map(({ name, shape }) => declaration(name, shape, decodable.has(name))),
+    ...rowActions.map(([fact, actions]) => [
+      "extension PickerRowAction {",
+      `    var ${fieldName(fact)}: Bool { [${actions.map((wire) => "." + fieldName(wire)).join(", ")}].contains(self) }`,
+      "}",
+    ].join("\n")),
     [
       "extension PickerIntent {",
       "    var isPassive: Bool {",

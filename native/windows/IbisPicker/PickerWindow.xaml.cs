@@ -721,7 +721,7 @@ public sealed partial class PickerWindow : Window
         long source = libraryRevision;
         if (clearSearch)
             SetSearchText("");
-        var copy = intent is PickerIntentRowAction row && DeliveryPresses.Copies(row.Action) ? BeginPress() : null;
+        var copy = intent is PickerIntentRowAction row && row.Action.Copies() ? BeginPress() : null;
         Enqueue(engine => Act(engine, intent, source, input, copy: copy), intent);
     }
 

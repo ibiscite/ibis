@@ -33,6 +33,7 @@ pub(crate) use app::{PickerApplication, is_picker_scheme};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
+use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
@@ -40,8 +41,8 @@ use ibis_core::contract::picker::{
     PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
     PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerFilter, PickerForm, PickerFormsRequest,
     PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
-    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowAction,
-    PickerRowMenu, PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu,
+    PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
     PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
@@ -54,7 +55,7 @@ use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::paste::untouched_since_press;
-use ibis_native::shortcut_portal::{Event, Failure};
+use ibis_native::shortcut_portal::{self, Failure};
 use rows::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
@@ -119,25 +120,6 @@ struct Presses {
 }
 
 impl Presses {
-    fn copies(action: PickerRowAction) -> bool {
-        use PickerRowAction::*;
-        matches!(
-            action,
-            CopyCitation
-                | CopyEntry
-                | CopyKey
-                | CopyDoi
-                | CopyBibtex
-                | CopyRis
-                | CopyCslJson
-                | CopyLink
-                | CopyAtTimestamp
-                | CopyAiQuestion
-                | CopySelection
-                | CopyPdfPath
-        )
-    }
-
     fn begin(&self, clipboard: u64, search: u64) -> Press {
         let id = self.serial.get().wrapping_add(1);
         self.serial.set(id);
@@ -182,7 +164,7 @@ enum Input {
     /// Undo switched the library back.
     ReopenLibrary,
     LibraryChanged(Box<PickerOpenResult>),
-    Worker(Box<ibis_core::contract::events::Change>),
+    Worker(Box<Event>),
     CopyRecent(Press, RecentAction),
     RecordUse(Option<PickerActionId>, bool),
     Command(PickerActionId),
@@ -250,6 +232,7 @@ pub(crate) struct Picker {
     results: gtk::ListBox,
     preview: gtk::Label,
     left_out: gtk::Label,
+    replaces: gtk::Label,
     lookup_line: gtk::Label,
     lookup_sends: RefCell<Option<String>>,
     /// "N References" under the citation once it holds more than one.
@@ -472,13 +455,14 @@ impl Picker {
                                 return;
                             }
                             for notice in notices {
-                                match notice {
-                                    engine::Notice::Job(_) => {} // Home has its own session.
-                                    engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
-                                    engine::Notice::Settings => picker.enqueue(Input::Ask(Turn::ReadSettings)),
-                                    engine::Notice::Worker(change) => picker.enqueue(Input::Worker(change)),
-                                    engine::Notice::Resync => picker.enqueue(Input::Ask(Turn::ResyncChanges)),
-                                }
+                                picker.enqueue(match notice {
+                                    Event::Settings { .. } => Input::Ask(Turn::ReadSettings),
+                                    Event::Opened { opening } => match std::sync::Arc::into_inner(opening) {
+                                        Some(opening) => Input::LibraryChanged(Box::new(opening)),
+                                        None => continue,
+                                    },
+                                    change => Input::Worker(Box::new(change)),
+                                });
                             }
                         }
                         let Some(picker) = picker.upgrade() else { return };
@@ -734,6 +718,7 @@ impl Picker {
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+    use ibis_core::contract::picker::PickerRowAction;
 
     #[test]
     fn a_summon_stops_an_answered_press_before_the_send() {
@@ -760,13 +745,13 @@ mod tests {
     #[test]
     fn a_row_copy_keeps_its_own_clipboard_count_and_permission() {
         let presses = Presses::default();
-        assert!(!Presses::copies(PickerRowAction::QuickLookPdf));
+        assert!(!PickerRowAction::QuickLookPdf.copies());
         for action in [
             PickerRowAction::CopyCitation,
             PickerRowAction::CopyEntry,
             PickerRowAction::CopySelection,
         ] {
-            assert!(Presses::copies(action));
+            assert!(action.copies());
             let row = presses.begin(12, 4);
             assert!(presses.current(row, Some(12)));
             assert!(!presses.current(row, Some(13)));

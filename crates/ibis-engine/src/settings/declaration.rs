@@ -25,7 +25,6 @@ pub struct Page {
     pub id: PageId,
     pub title: &'static str,
     pub reset: &'static str,
-    pub changed_marker: &'static str,
     /// An SF Symbol on the Mac, a WinUI `Symbol` on Windows, an icon name on Linux.
     pub symbol: &'static str,
     pub groups: Vec<Group>,
@@ -548,7 +547,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
             id,
             title,
             reset: "settings-reset-page",
-            changed_marker: "settings-changed",
             symbol: match platform {
                 Platform::MacOS => mac,
                 Platform::Windows => windows,
@@ -2347,7 +2345,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
             .collect::<Vec<_>>()
     };
     for page in &pages {
-        for id in [page.title, page.reset, page.changed_marker] {
+        for id in [page.title, page.reset] {
             add(id)?;
         }
         for group in &page.groups {

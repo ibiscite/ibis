@@ -307,7 +307,7 @@ def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="W
             result = reply["result"]
             if method == "library/open" and result["libraries"][0]["condition"] == "loading":
                 change = replies.get(timeout=10)
-                assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                assert change["params"]["opening"]["revision"] == result["revision"]
                 return change["params"]
             return result
 

@@ -1,5 +1,8 @@
 //! Text the shells lend for one call, and text copied back into their buffers.
 
+#[cfg(any(target_os = "macos", windows))]
+use ibis_core::contract::picker::DeliveryEffect;
+
 /// UTF-8 bytes a shell lends for the length of one call.
 #[repr(C)]
 pub struct IbisUtf8 {
@@ -42,6 +45,19 @@ pub(crate) unsafe fn give(text: &str, out: *mut u8, capacity: usize) -> usize {
     // above to hold all of `text`; the two allocations cannot overlap.
     unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
     text.len()
+}
+
+/// Hand the shell what became of a delivery, as the contract's own JSON, so
+/// each reason has one name and reaches the picker's words unchanged.
+///
+/// # Safety
+///
+/// As [`give`].
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) unsafe fn give_effect(effect: DeliveryEffect, out: *mut u8, capacity: usize) -> usize {
+    let json = serde_json::to_string(&effect).unwrap_or_default();
+    // SAFETY: The caller's buffer contract is passed on.
+    unsafe { give(&json, out, capacity) }
 }
 
 /// Suggest a printed page for a transcription, or format only the selected
