@@ -1,0 +1,13 @@
+upload-unknown = アップロードを確認できませんでした。再度アップロードする前に、下書きや Gist を確認してください。Ibis は自動で再試行しません。
+upload-zenodo = Zenodo（本番）
+upload-zenodo-sandbox = Zenodo サンドボックス
+upload-gist = GitHub Gist
+upload-zenodo-help = 権限をdeposit:writeに限定してZenodoトークンを作成
+upload-sandbox-help = 権限が deposit:write のみのサンドボックス用トークンを使用してください。本番用トークンとは別に保存されます。
+upload-gist-help = 権限が gist のみの GitHub トークンを使用してください。シークレット Gist はリンクを知っている人なら誰でも読めます。
+upload-draft = { $account } で下書きを作成
+upload-gist-make = シークレット Gist を作成
+upload-review-gist = { $account } には以下のテキストファイルを送信します。Gist に PDF は含められません。この Gist は一覧に表示されませんが、リンクを知っている人なら誰でも読めます。
+upload-made-draft = ファイル { $files } 件を含むZenodoの下書きを作成しました。自分だけが閲覧できます。開いて著者を追加し、準備ができたらZenodoで「公開」を押してください。
+upload-made-gist = ファイル { $files } 件を含むシークレットGistを作成しました。一覧には表示されませんが、リンクを知っている人は誰でも読めます。
+upload-partial = Zenodo に下書きが作成されましたが、すべてのファイルを確認できませんでした。続行する前に下書きを開いて内容を確認してください。

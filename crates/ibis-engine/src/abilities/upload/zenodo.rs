@@ -3,40 +3,45 @@
 //! the person publishes it, on Zenodo, so nothing goes public from here. The
 //! token needs only Zenodo's `deposit:write` scope, which cannot publish.
 
-use super::http::json;
-use crate::{Cancellation, Engine};
+use crate::abilities::sending::{Sending, Sent};
+use crate::online::http::json;
+use crate::service::share::READING_LIST;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde_json::{Value, json};
 use std::fs::File;
+use std::io::{Read, Seek};
 use url::Url;
 
-const API: &str = "https://zenodo.org/api/deposit/depositions";
-const SANDBOX_API: &str = "https://sandbox.zenodo.org/api/deposit/depositions";
+pub(super) const API: &str = "https://zenodo.org/api/deposit/depositions";
+pub(super) const SANDBOX_API: &str = "https://sandbox.zenodo.org/api/deposit/depositions";
 /// Zenodo takes at most this many files in one record.
-pub(crate) const MAX_FILES: usize = 100;
+pub(super) const MAX_FILES: usize = 100;
 
-/// The draft Zenodo made, to open and publish there.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Draft {
-    pub(crate) complete: bool,
-    pub(crate) link: String,
-}
-
-/// Create a draft titled `title`, with `description` as its HTML summary,
-/// and upload `files` (name, open copy) to it.
-pub(crate) fn draft(
-    engine: &Engine,
-    token: &str,
-    sandbox: bool,
-    title: &str,
-    description: &str,
-    files: Vec<(String, File)>,
-    cancel: &Cancellation,
-) -> Result<Draft, EngineError> {
+/// Create a draft at `api` and upload `files` to it. The reading list is also
+/// the draft's description.
+pub(super) fn draft(sending: &Sending, api: &str, mut files: Vec<(String, File)>) -> Result<Sent, EngineError> {
+    let &Sending {
+        engine,
+        token,
+        title,
+        cancel,
+    } = sending;
     if files.len() > MAX_FILES {
         return Err(EngineError::new(ErrorCode::ResourceLimit));
     }
-    let api = Url::parse(if sandbox { SANDBOX_API } else { API }).map_err(|_| refused())?;
+    let mut description = String::new();
+    if let Some((_, list)) = files.iter_mut().find(|(name, _)| name == READING_LIST) {
+        let mut text = String::new();
+        list.read_to_string(&mut text)
+            .and_then(|_| list.rewind())
+            .map_err(|_| ErrorCode::Internal)?;
+        if let Some((_, body)) = text.split_once("<ol>")
+            && let Some((items, _)) = body.split_once("</ol>")
+        {
+            description = format!("<ol>{items}</ol>");
+        }
+    }
+    let api = Url::parse(api).map_err(|_| refused())?;
     cancel.check()?;
     let metadata = json!({"metadata": {
         "title": title,
@@ -64,7 +69,11 @@ pub(crate) fn draft(
         Ok(())
     })()
     .is_ok();
-    Ok(Draft { complete, link })
+    Ok(Sent {
+        complete,
+        message: if complete { "upload-made-draft" } else { "upload-partial" },
+        link,
+    })
 }
 
 /// A link Zenodo returned, refused unless it is on the API's own host, so
@@ -104,7 +113,7 @@ fn answer(response: ureq::http::Response<ureq::Body>) -> Result<Value, EngineErr
 }
 
 fn sign_in() -> EngineError {
-    EngineError::because(ErrorCode::BadInput, ErrorReason::UploadSignIn)
+    EngineError::because(ErrorCode::BadInput, ErrorReason::TokenRefused)
 }
 
 fn refused() -> EngineError {

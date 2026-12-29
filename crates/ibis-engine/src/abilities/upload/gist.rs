@@ -3,40 +3,43 @@
 //! private: anyone with its link can read it. The token needs only the
 //! `gist` scope (or a fine-grained token's Gists write permission).
 
-use super::http::{Http, json};
-use crate::Cancellation;
+use crate::abilities::sending::{Sending, Sent};
+use crate::online::http::json;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde_json::{Map, Value, json};
+use std::fs::File;
+use std::io::Read;
 use url::Url;
 
 const API: &str = "https://api.github.com/gists";
 /// GitHub truncates a Gist file past this through its API.
-pub(crate) const MAX_FILE_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_FILES: usize = 300;
+pub(super) const MAX_FILE_BYTES: usize = 1024 * 1024;
 
-/// Create a secret Gist described as `description` holding `files`
-/// (name, text), and give its page.
-pub(crate) fn create(
-    http: &Http,
-    token: &str,
-    description: &str,
-    files: &[(String, String)],
-    cancel: &Cancellation,
-) -> Result<String, EngineError> {
-    let token = token.trim();
-    if !crate::service::accounts::valid_token(token) {
-        return Err(sign_in());
-    }
-    if files.is_empty() || files.len() > 300 || files.iter().any(|(_, text)| text.len() > MAX_FILE_BYTES) {
+/// Create a secret Gist of the text `files`, and give its page.
+pub(super) fn create(sending: &Sending, files: Vec<(String, File)>) -> Result<Sent, EngineError> {
+    let &Sending {
+        engine,
+        token,
+        title,
+        cancel,
+    } = sending;
+    if files.is_empty() || files.len() > MAX_FILES {
         return Err(EngineError::new(ErrorCode::ResourceLimit));
     }
     let mut contents = Map::new();
-    for (name, text) in files {
-        contents.insert(name.clone(), json!({ "content": text }));
+    for (name, mut file) in files {
+        let mut text = String::new();
+        file.read_to_string(&mut text).map_err(|_| ErrorCode::BadInput)?;
+        if text.len() > MAX_FILE_BYTES {
+            return Err(EngineError::new(ErrorCode::ResourceLimit));
+        }
+        contents.insert(name, json!({ "content": text }));
     }
-    let body = json!({"description": description, "public": false, "files": contents});
+    let body = json!({"description": title, "public": false, "files": contents});
     cancel.check()?;
     let api = Url::parse(API).map_err(|_| refused())?;
-    let response = http.send("POST", &api, token, "application/json", body.to_string())?;
+    let response = engine.online_http(cancel)?.send("POST", &api, token, "application/json", body.to_string())?;
     let created: Value = match response.status().as_u16() {
         // The Gist exists by now, whatever is wrong with the answer.
         200..=299 => json(response).map_err(|_| refused())?,
@@ -78,11 +81,15 @@ pub(crate) fn create(
                     })
         })
         .ok_or_else(refused)?;
-    Ok(page.into())
+    Ok(Sent {
+        complete: true,
+        message: "upload-made-gist",
+        link: page.into(),
+    })
 }
 
 fn sign_in() -> EngineError {
-    EngineError::because(ErrorCode::BadInput, ErrorReason::UploadSignIn)
+    EngineError::because(ErrorCode::BadInput, ErrorReason::TokenRefused)
 }
 
 fn refused() -> EngineError {

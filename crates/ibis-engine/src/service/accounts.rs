@@ -38,55 +38,12 @@ pub(crate) const COURTS: ServiceAccount = ServiceAccount {
     environment: Some("COURTLISTENER_API_TOKEN"),
 };
 
-pub(crate) const UPLOADS: [ServiceAccount; 3] = [
-    ServiceAccount {
-        name: "zenodo",
-        // Preserve the Mac Keychain identity, including capitalization.
-        store: Account {
-            service: "com.ibiscite.ibis.native",
-            name: "Zenodo",
-        },
-        label: "account-zenodo",
-        help: "home-zenodo-token-help",
-        manage: "https://zenodo.org/account/settings/applications",
-        dashboard: "https://zenodo.org/me/uploads",
-        quiet: false,
-        environment: None,
-    },
-    ServiceAccount {
-        name: "zenodo-sandbox",
-        store: Account {
-            service: "com.ibiscite.ibis.native",
-            name: "Zenodo Sandbox",
-        },
-        label: "account-zenodo-sandbox",
-        help: "account-sandbox-help",
-        manage: "https://sandbox.zenodo.org/account/settings/applications",
-        dashboard: "https://sandbox.zenodo.org/me/uploads",
-        quiet: true,
-        environment: None,
-    },
-    ServiceAccount {
-        name: "gist",
-        store: Account {
-            service: "com.ibiscite.ibis",
-            name: "gist.github.com",
-        },
-        label: "account-gist",
-        help: "account-gist-help",
-        manage: "https://github.com/settings/tokens",
-        dashboard: "https://gist.github.com/",
-        quiet: false,
-        environment: None,
-    },
-];
-
 /// The accounts of the services people are offered.
 pub(crate) fn offered() -> impl Iterator<Item = ServiceAccount> {
     use crate::resting::{Resting, offered};
     let courts = offered(Resting::CaseChecks).then_some(COURTS);
-    let uploads = offered(Resting::Uploads).then_some(UPLOADS);
-    courts.into_iter().chain(uploads.into_iter().flatten())
+    let abilities = crate::abilities::sends().flat_map(|sends| sends.to).map(|service| service.account);
+    courts.into_iter().chain(abilities)
 }
 
 pub(crate) fn store_error(error: SecretError) -> EngineError {
@@ -178,7 +135,7 @@ pub(crate) fn valid_token(token: &str) -> bool {
 pub(crate) fn save(account: &ServiceAccount, token: Option<&str>) -> Result<(), EngineError> {
     let token = token.map(str::trim);
     if token.is_some_and(|token| !valid_token(token)) {
-        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UploadSignIn));
+        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::TokenRefused));
     }
     change(account.store, token)
 }
@@ -233,7 +190,7 @@ mod tests {
         ] {
             assert!(states.insert(status(Err(store_error(error)))));
         }
-        let all: Vec<_> = UPLOADS.iter().chain([&COURTS]).collect();
+        let all: Vec<_> = offered().collect();
         for (i, entry) in all.iter().enumerate() {
             assert_ne!(entry.store, ZOTERO);
             assert!(
