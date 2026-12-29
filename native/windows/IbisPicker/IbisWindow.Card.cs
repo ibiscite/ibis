@@ -300,12 +300,25 @@ public sealed partial class IbisWindow
                 next = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 var key = act is CardActPress ? card.Revision : card.Base;
                 var sent = typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray();
-                var answer = await JobAsync(client, new HomeWorkCard(act, key, sent), preparing: job =>
+                var lost = act is CardActPress press ? Button(press.Button)?.Lost : null;
+                HomeResult? answer;
+                try
                 {
-                    preparing = true;
-                    message.Text = job.Status;
-                    message.Visibility = Visibility.Visible;
-                });
+                    answer = await JobAsync(client, new HomeWorkCard(act, key, sent), preparing: job =>
+                    {
+                        preparing = true;
+                        message.Text = job.Status;
+                        message.Visibility = Visibility.Visible;
+                    });
+                }
+                catch (Exception error) when (lost is not null && error is not PickerRequestException { ClosesConnection: false }
+                    && PickerWindow.IsEngineError(error))
+                {
+                    engine?.Dispose();
+                    engine = null;
+                    if (source == libraryGeneration) ShowProblem(lost);
+                    return;
+                }
                 if (source != libraryGeneration) break;
                 preparing = waiting = false;
                 if (next.Task.IsCompleted)

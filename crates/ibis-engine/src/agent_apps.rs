@@ -1854,34 +1854,18 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
     } else {
         None
     };
-    // Recheck after staging/backup, including link swaps. An external writer
-    // can still race the rename.
     #[cfg(test)]
     tests::before_final_check();
-    let checked = read_file(path).and_then(|latest| {
-        if latest == before {
-            Ok(())
-        } else {
-            Err(CHANGED.to_owned())
-        }
-    });
-    if let Err(reason) = checked {
-        if let Some(backup) = backup {
-            fs::remove_file(backup).map_err(|_| format!("{reason}; its new backup could not be removed"))?;
-        }
-        return Err(reason);
-    }
-    let written = if before.is_some() {
-        staged.replace()
-    } else {
-        staged.create()
-    };
-    // A backup is kept only beside a change that was made.
-    written.map_err(|error| {
+    let seen = before.as_ref().map(|text| Fingerprint::of_bytes(text.as_bytes()));
+    crate::logbook::file::settings(staged, seen.as_ref(), &written).map_err(|error| {
         if let Some(backup) = backup {
             let _ = fs::remove_file(backup);
         }
-        unwritten(error)
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            CHANGED.to_owned()
+        } else {
+            unwritten(error)
+        }
     })
 }
 

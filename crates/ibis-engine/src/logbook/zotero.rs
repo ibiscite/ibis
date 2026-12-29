@@ -9,10 +9,10 @@ use ibis_core::contract::LibraryId;
 pub(crate) struct Added {
     pub id: String,
     pub target: crate::write::Destination,
-    pub receipt: crate::write::Receipt,
+    pub receipt: crate::write::AddedTo,
 }
 
-pub(crate) fn addition(proposal: &crate::write::Proposal) -> Result<String, WriteError> {
+pub(crate) fn addition(proposal: &crate::write::ReferenceRequest) -> Result<String, WriteError> {
     let held = Added {
         id: proposal.id.clone(),
         target: proposal.target.clone(),
@@ -22,16 +22,21 @@ pub(crate) fn addition(proposal: &crate::write::Proposal) -> Result<String, Writ
 }
 
 impl Record {
-    pub(crate) fn added(&self) -> Option<Added> {
-        let [step] = self.change.steps.as_slice() else {
+    pub(crate) fn item(&self) -> Option<(usize, &Step)> {
+        let Undo::Item { step } = self.change.undo else {
             return None;
         };
+        Some((step, self.change.steps.get(step)?))
+    }
+
+    pub(crate) fn added(&self) -> Option<Added> {
+        let (_, step) = self.item()?;
         let Document::Zotero { library } = &step.document else {
             return None;
         };
         let [edit] = step.edits.as_slice() else { return None };
         let held: Added = serde_json::from_str(edit.after.as_ref()?.text.as_deref()?).ok()?;
-        let crate::write::Receipt::Zotero { key, .. } = &held.receipt else {
+        let crate::write::AddedTo::Zotero { key, .. } = &held.receipt else {
             return None;
         };
         (held.target.library() == library
@@ -79,7 +84,7 @@ impl Logbook {
         for (id, ..) in self.places() {
             let record = self.record(&id).ok_or(WriteProblem::StoreUnreadable)?;
             let Some(made) = record.collection else { continue };
-            let [states] = record.states.as_slice() else {
+            let Some(states) = record.states.first() else {
                 return Err(WriteProblem::StoreUnreadable.into());
             };
             if matches(&made)
@@ -101,10 +106,10 @@ impl Logbook {
         let _turn = self.turn()?;
         self.known()?;
         let mut record = self.record(id).ok_or(WriteProblem::Changed)?;
-        let [step] = record.change.steps.as_slice() else {
+        let Some(step) = record.change.steps.first() else {
             return Err(WriteProblem::Invalid.into());
         };
-        if record.change.action != "zotero-collection"
+        if record.change.undo != Undo::Collection
             || step.edits.len() != 1
             || made.as_ref().is_some_and(|made| {
                 step.document
@@ -127,22 +132,38 @@ impl Logbook {
         write(&self.place(id), &record)
     }
 
-    /// The caller holds the writer and has checked every version. A lost
-    /// response leaves the request under its original key.
-    pub(crate) fn send<T>(
+    pub(crate) fn requests<T>(
         &self,
         change: Change,
-        send: impl FnOnce(&Permit) -> Result<T, WriteError>,
+        send: impl FnOnce(&mut Requests<'_>) -> Result<T, WriteError>,
     ) -> Result<T, WriteError> {
-        let [step] = change.steps.as_slice() else {
-            return Err(WriteProblem::Invalid.into());
-        };
-        if !matches!(step.document, Document::Zotero { .. }) {
+        let count = change.steps.len();
+        if count == 0
+            || change
+                .steps
+                .iter()
+                .any(|s| !matches!(s.document, Document::Zotero { .. }) || s.edits.len() != 1)
+        {
             return Err(WriteProblem::Invalid.into());
         }
         let id = self.begin(change)?;
-        let permit = self.start(&id, 0)?;
-        self.sent(&permit, send)
+        let mut requests = Requests {
+            book: self,
+            id,
+            next: 0,
+            stopped: false,
+        };
+        let result = send(&mut requests);
+        // An earlier refusal, or a PDF already present on the server.
+        if requests.next < count {
+            let _turn = self.turn().map_err(|_| WriteProblem::ZoteroWrite)?;
+            for at in requests.next..count {
+                self.add(&requests.id, &said(at, vec![State::NotDone]), false)
+                    .map_err(|_| WriteProblem::ZoteroWrite)?;
+            }
+            self.close(&requests.id);
+        }
+        result
     }
 
     pub(crate) fn send_each(
@@ -150,28 +171,13 @@ impl Logbook {
         change: Change,
         send: impl Fn(&Permit) -> Result<(), WriteError>,
     ) -> Result<(), WriteError> {
-        if change.steps.is_empty()
-            || change
-                .steps
-                .iter()
-                .any(|s| !matches!(s.document, Document::Zotero { .. }))
-        {
-            return Err(WriteProblem::Invalid.into());
-        }
         let count = change.steps.len();
-        let id = self.begin(change)?;
-        for at in 0..count {
-            let permit = self.start(&id, at)?;
-            if let Err(error) = self.sent(&permit, &send) {
-                let _turn = self.turn()?;
-                for other in at + 1..count {
-                    self.add(&id, &said(other, vec![State::NotDone]), false)?;
-                }
-                self.close(&id);
-                return Err(error);
+        self.requests(change, |requests| {
+            for _ in 0..count {
+                requests.next(&send)?;
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     fn sent<T>(&self, permit: &Permit, send: impl FnOnce(&Permit) -> Result<T, WriteError>) -> Result<T, WriteError> {
@@ -200,7 +206,7 @@ impl Logbook {
             Err(_) => State::NotDone,
         };
         // The server may already have it. Never retry on a local disk error.
-        let _ = self.ended(permit, state);
+        self.ended(permit, state).map_err(|_| WriteProblem::ZoteroWrite)?;
         result
     }
 
@@ -215,18 +221,24 @@ impl Logbook {
             self.known()?;
             let record = self.record(id).ok_or(WriteProblem::Changed)?;
             self.available(&record.change)?;
+            let at = match record.change.undo {
+                Undo::Item { step } => step,
+                Undo::Collection => 0,
+                _ => return Err(WriteProblem::Changed.into()),
+            };
             if !matches!(expected.document, Document::Zotero { .. })
-                || record.change.steps.as_slice() != std::slice::from_ref(expected)
+                || record.change.steps.get(at) != Some(expected)
+                || !record.states[at][0].stands()
                 || !record.undoable()
             {
                 return Err(WriteProblem::Changed.into());
             }
             disk::rename(&self.place(id), &self.dir.join(format!("{OPEN}{}", id.as_str())))
                 .map_err(|_| WriteProblem::NotSaved)?;
-            self.add(id, &said(0, vec![State::TakingBack]), true)?;
+            self.add(id, &said(at, vec![State::TakingBack]), true)?;
             let mut record = record;
-            record.states[0].fill(State::TakingBack);
-            permit(id, &record, 0, true)?
+            record.states[at].fill(State::TakingBack);
+            permit(id, &record, at, true)?
         };
         match self.sent(&permit, remove) {
             Err(error) if error.kind() == WriteProblem::UnknownReference => Ok(()),
@@ -236,13 +248,18 @@ impl Logbook {
 
     /// Only a successful response supplies a PDF version. A later read
     /// could include someone else's work.
-    pub(crate) fn confirmed(&self, id: &Fingerprint, proposal: &crate::write::Proposal) -> Result<(), WriteError> {
+    pub(crate) fn confirmed(
+        &self,
+        id: &Fingerprint,
+        proposal: &crate::write::ReferenceRequest,
+    ) -> Result<(), WriteError> {
         let _turn = self.turn()?;
         let mut record = self.record(id).ok_or(WriteProblem::Changed)?;
         if record.added().is_none_or(|one| one.id != proposal.id) || !record.undoable() {
             return Err(WriteProblem::Changed.into());
         }
-        let after = record.change.steps[0].edits[0]
+        let (at, _) = record.item().ok_or(WriteProblem::Changed)?;
+        let after = record.change.steps[at].edits[0]
             .after
             .as_mut()
             .ok_or(WriteProblem::Invalid)?;
@@ -257,22 +274,43 @@ impl Logbook {
             .into_iter()
             .filter_map(|(id, ..)| {
                 let record = self.record(&id)?;
-                let [step] = record.change.steps.as_slice() else {
-                    return None;
-                };
+                let (at, step) = record.item()?;
                 (record.change.answers.as_ref() == Some(request)
                     && step.document
                         == (Document::Zotero {
                             library: library.clone(),
                         })
                     && step.edits.first()?.spot == key
-                    && record.states[0] == [State::Unknown])
-                .then_some((record.at, id))
+                    && record.states[at] == [State::Unknown])
+                .then_some((record.at, id, at))
             })
-            .max_by_key(|(when, _)| *when);
-        if let Some((_, id)) = latest {
-            self.add(&id, &said(0, vec![State::Done]), true)?;
+            .max_by_key(|(when, ..)| *when);
+        if let Some((_, id, at)) = latest {
+            self.add(&id, &said(at, vec![State::Done]), true)?;
         }
         Ok(())
+    }
+}
+
+/// Only the next request can leave, under its own permit. A lost
+/// response never authorizes the next one.
+pub(crate) struct Requests<'a> {
+    book: &'a Logbook,
+    pub id: Fingerprint,
+    next: usize,
+    stopped: bool,
+}
+
+impl Requests<'_> {
+    pub(crate) fn next<T>(&mut self, send: impl FnOnce(&Permit) -> Result<T, WriteError>) -> Result<T, WriteError> {
+        if self.stopped {
+            return Err(WriteProblem::Changed.into());
+        }
+        self.stopped = true;
+        let permit = self.book.start(&self.id, self.next)?;
+        self.next += 1;
+        let result = self.book.sent(&permit, send);
+        self.stopped = result.is_err();
+        result
     }
 }

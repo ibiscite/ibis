@@ -66,6 +66,7 @@ pub enum State {
     /// The copy is this computer's own, or holds these settings already.
     /// `same` says it holds exactly these settings.
     Current {
+        print: Fingerprint,
         origin: Option<Origin>,
         same: bool,
     },
@@ -110,6 +111,7 @@ pub fn state(folder: &Path, current: &Settings) -> State {
             ours.library.clone_from(&backup.settings.library);
         }
         return State::Current {
+            print: backup.fingerprint,
             same: backup.settings == ours,
             origin: backup.origin,
         };
@@ -131,19 +133,21 @@ pub fn keep(settings: &Settings, version: &str, now: u64) -> io::Result<bool> {
     let (Some(folder), Some(computer)) = (folder(settings), settings.device.computer.clone()) else {
         return Ok(false);
     };
-    match state(&folder, settings) {
+    let before = match state(&folder, settings) {
         State::Missing => return Err(io::ErrorKind::NotFound.into()),
-        State::Empty | State::Current { same: false, .. } => {}
+        State::Empty => None,
+        State::Current { print, same: false, .. } => Some(print),
         // A copy that holds these settings already keeps the computer that
         // made it: applying it writes nothing back, so Undo offers it again.
         State::Current { same: true, .. } | State::Offer { .. } | State::Unusable(_) => return Ok(false),
-    }
+    };
     let origin = Origin {
         computer,
         saved_at: now,
     };
     let text = backup::export_from(settings, version, Some(&origin)).map_err(io::Error::other)?;
-    backup::save(&file(&folder), &text, true)?;
+    let staged = ibis_os::atomic_file::AtomicFile::new(&file(&folder), text.as_bytes())?.stored()?;
+    crate::logbook::file::settings(staged, before.as_ref(), &text)?;
     Ok(true)
 }
 
@@ -159,6 +163,25 @@ mod tests {
         settings.device.backup_folder = Some(written(folder));
         settings.device.computer = Some(id.into());
         settings
+    }
+
+    #[test]
+    fn a_copy_that_arrives_during_a_save_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(dir.path());
+        for before in [None, Some("first")] {
+            if let Some(text) = before {
+                std::fs::write(&path, text).unwrap();
+            }
+            let seen = before.map(|s| Fingerprint::of_bytes(s.as_bytes()));
+            let staged = ibis_os::atomic_file::AtomicFile::new(&path, b"ours")
+                .unwrap()
+                .stored()
+                .unwrap();
+            std::fs::write(&path, "theirs").unwrap();
+            assert!(crate::logbook::file::settings(staged, seen.as_ref(), "ours").is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
+        }
     }
 
     #[test]

@@ -616,7 +616,7 @@ probe!(stopped_undo, p, {
 
 probe!(queue, p, {
     let works = p.works(&["cedar", "oak"]);
-    let settle = || project::settle(&p.store, &p.path, None, &works, &|| true, |_| {});
+    let settle = || project::settle(&p.store, &p.path, None, &works, Undo::Here, &|| true, |_| {});
     let first = settle();
     assert!(first.open.is_empty() && first.undo.is_some());
     let written = p.read();

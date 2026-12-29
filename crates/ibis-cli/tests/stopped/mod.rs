@@ -694,7 +694,7 @@ fn an_undo_of_a_new_reference() {
         arrange: added,
         save: undo,
         look: |home| {
-            use ibis_engine::write::{Proposals, Status};
+            use ibis_engine::write::{Proposals, ReviewState};
             let settings = home.config().join(PICKER_PROFILE).join("settings.json");
             let store = Proposals::beside(&settings);
             let mut desktop = PrivateEngine::start(home);
@@ -704,7 +704,14 @@ fn an_undo_of_a_new_reference() {
             assert_eq!(entries.len(), 1);
             let entry = &entries[0];
             let kept = text(home);
-            assert_eq!(entry.status, if kept == BIB { Status::Undone } else { Status::Kept });
+            assert_eq!(
+                entry.status,
+                if kept == BIB {
+                    ReviewState::Undone
+                } else {
+                    ReviewState::Kept
+                }
+            );
             kept
         },
     }

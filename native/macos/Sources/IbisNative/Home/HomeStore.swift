@@ -96,7 +96,7 @@ final class HomeStore: ObservableObject {
     @Published private var notice: LibraryNotice?
     var libraryNotice: LibraryNotice? {
         get { notice }
-        set { if notice?.problem != true || newValue?.problem == true { notice = newValue } }
+        set { if notice?.problem != true || newValue != nil { notice = newValue } }
     }
 
     var filterValue: String { library?.scope ?? "" }
@@ -1080,7 +1080,13 @@ final class HomeStore: ObservableObject {
                 throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                if case .send = work { sendEnded(nil) }
+                if case let .card(.press(button, _), revision, _) = work,
+                   let card, card.revision == revision,
+                   let lost = card.buttons.first(where: { $0.role == button })?.lost {
+                    self.card = nil
+                    messages[destination] = lost
+                    readLibrary()
+                } else if case .send = work { sendEnded(nil) }
                 else if work.isShareWork { shareEnded(.failure(.init(text: problem(error)))) }
                 else { messages[destination] = problem(error) }
                 if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }
