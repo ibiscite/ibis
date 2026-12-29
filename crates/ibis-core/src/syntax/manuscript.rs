@@ -345,6 +345,17 @@ fn left_marks(masked: &str, code: &[Range<usize>], work: &mut Work<'_>, out: &mu
     }
 }
 
+/// The citation of one line that the cursor stands in, and where it is. At its edge
+/// the cursor is beside it.
+pub fn around(kind: TextKind, line: &str, cursor: usize) -> Option<(Range<usize>, Cited)> {
+    let scan = scan(kind, line, &|| false);
+    let mut places = Places::new(line);
+    scan.citations.into_iter().find_map(|cited| {
+        let range = places.offset(cited.place)?..places.offset(cited.end?)?;
+        (range.start < cursor && cursor < range.end).then_some((range, cited))
+    })
+}
+
 /// Byte offsets to lines and characters and back, for places given in order.
 pub struct Places<'a> {
     text: &'a str,

@@ -2316,13 +2316,10 @@ pub(super) mod tests {
             attachment_version: None,
         });
         let proposal = store.create(proposal, vec![]).unwrap();
-        let mut lookup = WriteLookup {
+        let lookup = WriteLookup {
             operation: proposal.id.clone(),
-            session: Some("invented".into()),
         };
-        deliveries
-            .record(proposal.outcome().unwrap(), lookup.session.as_deref(), true)
-            .unwrap();
+        deliveries.record(proposal.outcome().unwrap(), true).unwrap();
         for status in [Status::Writing, Status::Writing, Status::Kept] {
             let recovered = store.recover(store.list().unwrap(), &settings, &client.root).unwrap();
             assert_eq!(recovered[0].status, status);
@@ -2332,8 +2329,6 @@ pub(super) mod tests {
             deliveries.lookup(&lookup).unwrap().unwrap().status,
             WriteStatus::Committed
         );
-        lookup.session = None;
-        assert!(deliveries.lookup(&lookup).unwrap().is_none());
         worker();
     }
 

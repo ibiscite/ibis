@@ -27,7 +27,7 @@ impl Fixture {
         fs::write(&library, LIBRARY).unwrap();
         let (wake, ready) = mpsc::channel();
         let changes = crate::events::Feed::default()
-            .subscribe(None, move || {
+            .subscribe(move || {
                 let _ = wake.send(());
             })
             .unwrap();
@@ -76,7 +76,7 @@ impl Fixture {
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .expect("missing job event");
             for change in self.changes.drain() {
-                if let Event::Job { job } = change.event
+                if let Event::Job { job } = change
                     && job.id == id
                     && until(&job)
                 {
@@ -254,8 +254,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     session.cancel(1).unwrap();
     changes.drain();
     late(&worker);
-    let snapshot = changes.snapshot();
-    let Event::Job { job } = &snapshot.changes[0].event else {
+    let Some(Event::Job { job }) = changes.drain().pop_back() else {
         panic!()
     };
     assert!(!job.running && job.result.is_none());
@@ -271,19 +270,12 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
         session: Arc::downgrade(&session.state),
     };
     let path = fixture.path("second.md");
-    let selected = fixture.run(HomeWork::ChooseDocument { path: path.clone() });
+    let job = fixture.run(HomeWork::ChooseDocument { path: path.clone() });
     assert!(token.is_cancelled());
     assert!(fixture.jobs.cancel(2).is_err());
     late(&worker);
     assert!(changes.drain().is_empty());
-    let snapshot = changes.snapshot();
-    let Event::Job { job } = &snapshot.changes[0].event else {
-        panic!()
-    };
-    assert_eq!(job.id, selected.id);
     assert!(matches!(&job.result, Some(HomeResult::Document { document }) if document.path == path));
-    fixture.jobs.clear();
-    assert!(changes.snapshot().changes.is_empty());
 }
 
 #[test]
@@ -490,8 +482,6 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
             .map(|row| row.section)
             .eq([HomeSection::Library, HomeSection::ThisDocument,])
     );
-    let defaults = model.pack_defaults;
-    assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
     let mut fixture = Fixture::new();
     let path = fixture.path("Field notes.qmd");
     fs::write(&path, "Read [@lantern2026].\n").unwrap();
@@ -554,7 +544,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         );
         pack
     };
-    let light = prepare(&mut fixture, selection.clone(), defaults.clone());
+    let light = prepare(&mut fixture, selection.clone(), HomePackOptions::default());
     assert_eq!(
         light.files,
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
@@ -603,7 +593,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     }
     let failed = fixture.run(HomeWork::Share {
         source: HomePackSource::Selection { items: vec![] },
-        options: defaults,
+        options: HomePackOptions::default(),
     });
     assert!(failed.result.is_none());
     let newer = prepare(&mut fixture, selection, options.clone());
@@ -1596,7 +1586,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         Turned::Reply(reply) => reply.unwrap(),
         _ => panic!("Expected a reply to {method:?}"),
     };
-    let snapshot = turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
+    turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
     let mut run = |work| {
         let started: HomeJobState = serde_json::from_value(turn(
             &mut connection,
@@ -1614,9 +1604,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .expect("Home never signalled progress or completion");
             for change in connection.drain_changes() {
-                if let Event::Job { job } = change.event {
-                    assert_eq!(json!(change.session), snapshot["session"]);
-                    assert_eq!(change.revision, started.id);
+                if let Event::Job { job } = change {
                     assert_eq!(job.id, started.id);
                     let job = Arc::unwrap_or_clone(job);
                     if !job.running {
@@ -1716,13 +1704,11 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         ShellMethod::Open,
         json!({"language":"en-US","file":fixture.library}),
     );
-    let resumed = turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
     assert!(
-        resumed["changes"]
-            .as_array()
-            .unwrap()
+        !connection
+            .drain_changes()
             .iter()
-            .all(|c| c["event"]["kind"] != "job")
+            .any(|change| matches!(change, Event::Job { .. })),
     );
 }
 
@@ -1779,7 +1765,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
         loop {
             ready.recv_timeout(Duration::from_secs(5)).expect("Home never finished");
             for change in window.drain_changes() {
-                if let Event::Job { job } = change.event
+                if let Event::Job { job } = change
                     && !job.running
                 {
                     return job.result.clone().unwrap_or_else(|| panic!("{}", job.status));

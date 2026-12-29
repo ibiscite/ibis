@@ -118,7 +118,7 @@ final class DemoSession: ObservableObject {
         let document = DemoDocument()
         self.document = document
         // The document takes the citation itself, so the system's paste never runs.
-        let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in IbisPasted },
+        let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in .pasteSent },
                                   insertWord: { citation, _ in
             WordPane.insert(citation, binary: binary, configuration: folder,
                             destination: .init(path: wordDocument.path, title: nil),
@@ -127,7 +127,7 @@ final class DemoSession: ObservableObject {
         self.engine = engine
         let receiver = DemoReceiver()
         let store = PickerStore(engine: engine, writeCitation: { grant in receiver.receive(grant) },
-                                nativePasteDecision: { _, _ in IbisPasted })
+                                nativePasteDecision: { _, _ in .pasteSent })
         panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
         store.didReceiveDelivery = { [weak self] text, effect in
@@ -237,7 +237,7 @@ final class DemoSession: ObservableObject {
             if panel.pickerIsOpen { panel.dismiss() }
             deliveringToWord = true
             let name = word.localizedName ?? wordDocument.lastPathComponent
-            store.pinnedDestination = (name: name, decision: IbisPasted)
+            store.pinnedDestination = (name: name, decision: .pasteSent)
             panel.pinned = (app: DemoExternal.word, name: name, screen: PickerPlacement.targetScreen(for: word))
             panel.summon()
             return
@@ -247,7 +247,7 @@ final class DemoSession: ObservableObject {
         deliveringToWord = false
         let name = SettingsDeclaration.text(tab.title)
         document.target = tab.id
-        store.pinnedDestination = (name: name, decision: IbisPasted)
+        store.pinnedDestination = (name: name, decision: .pasteSent)
         panel.pinned = (app: app, name: name, screen: window?.screen)
         panel.summon()
     }

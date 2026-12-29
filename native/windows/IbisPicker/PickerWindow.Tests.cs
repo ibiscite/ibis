@@ -153,7 +153,7 @@ public sealed partial class PickerWindow
             var first = new PickerResultGroup(new(PickerSectionKind.Best, []), first: true);
             var later = new PickerResultGroup(new(PickerSectionKind.CitedHere, [], Heading: true));
             picker.screen = new([], new(DeliveryAction.Copy, "", ""), [], [], "", "", false, [], [], [],
-                true, PickerSize.Standard, default, [], [], [], EmptySearchHint: new(1, "First hint"));
+                true, PickerSize.Standard, default, [], [], EmptySearchHint: new(1, "First hint"));
             picker.CitationPreviewButton.Visibility = Visibility.Visible;
             picker.ShowFooter();
             picker.ShowPreviewStrip();

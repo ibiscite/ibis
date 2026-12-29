@@ -1,6 +1,6 @@
 //! Bounded private write journal. Claim before handing anything to a host.
 //! A missing acknowledgement stays unknown, even across a process restart.
-//! Store no citation, path, app name, or session capability.
+//! Store no citation, path or app name.
 //!
 //! Nothing here is flushed to disk: the person waits for the claim, and on a
 //! busy disk a flush can outlast the whole delivery. The journal outlives the
@@ -27,9 +27,7 @@ const LIST: PrivateList = PrivateList {
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Entry {
-    owner: Option<Fingerprint>,
     at_ms: u64,
     settled: bool,
     /// The collected citation this handed to a document, by its fingerprint. A
@@ -61,18 +59,16 @@ impl Deliveries {
             .is_ok_and(|entries| entries.iter().any(|entry| entry.outcome.operation == operation))
     }
 
-    /// The native connection's random delivery ID is itself a capability.
-    /// A subscriber must additionally present its original session.
+    /// The window's random delivery ID is the capability to ask about it.
     pub(crate) fn lookup(&self, request: &WriteLookup) -> io::Result<Option<WriteOutcome>> {
-        let owner = owner(request.session.as_deref());
         let entries: Vec<Entry> = LIST.read(&self.path)?;
         Ok(entries
             .into_iter()
             .rev()
-            .find(|entry| entry.owner == owner && entry.outcome.operation == request.operation)
+            .find(|entry| entry.outcome.operation == request.operation)
             .map(|entry| {
                 // Readback may have settled a proposal since this session lost
-                // its reply. Consult the local journal only after checking ownership.
+                // its reply.
                 let outcome = entry.outcome;
                 if matches!(
                     outcome.target,
@@ -87,28 +83,22 @@ impl Deliveries {
             }))
     }
 
-    pub(crate) fn record(&self, outcome: WriteOutcome, session: Option<&str>, settled: bool) -> io::Result<bool> {
+    pub(crate) fn record(&self, outcome: WriteOutcome, settled: bool) -> io::Result<bool> {
         self.update(|entries| {
-            let owner = owner(session);
             // A retry that is refused cannot erase an earlier successful
             // write or Undo. A proposal may progress from unknown to known.
             for entry in entries
                 .iter()
                 .filter(|entry| entry.outcome.operation == outcome.operation)
             {
-                if !settled
-                    || (entry.owner == owner && (entry.outcome == outcome || outcome.status == WriteStatus::Refused))
-                {
+                if !settled || entry.outcome == outcome || outcome.status == WriteStatus::Refused {
                     return false;
                 }
             }
             let now = now_ms();
             let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
-            entries.retain(|entry| {
-                entry.at_ms >= oldest && !(entry.owner == owner && entry.outcome.operation == outcome.operation)
-            });
+            entries.retain(|entry| entry.at_ms >= oldest && entry.outcome.operation != outcome.operation);
             entries.push(Entry {
-                owner,
                 at_ms: now,
                 settled,
                 draft: None,
@@ -120,7 +110,7 @@ impl Deliveries {
         })
     }
 
-    pub(crate) fn claim(&self, id: &DeliveryId, target: WriteTarget, session: Option<&str>) -> io::Result<bool> {
+    pub(crate) fn claim(&self, id: &DeliveryId, target: WriteTarget) -> io::Result<bool> {
         self.record(
             WriteOutcome {
                 operation: id.clone().into(),
@@ -129,7 +119,6 @@ impl Deliveries {
                 effect: None,
                 undo: None,
             },
-            session,
             false,
         )
     }
@@ -223,10 +212,6 @@ impl Deliveries {
     fn update(&self, change: impl FnOnce(&mut Vec<Entry>) -> bool) -> io::Result<bool> {
         LIST.update(&self.path, change)
     }
-}
-
-fn owner(session: Option<&str>) -> Option<Fingerprint> {
-    session.map(|id| Fingerprint::of_bytes(id.as_bytes()))
 }
 
 #[cfg(test)]

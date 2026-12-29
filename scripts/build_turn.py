@@ -100,7 +100,7 @@ def turn():
         if free < 2 * GIB:
             sys.exit("Build stopped. Less than 2 GiB of memory is available.")
         env = dict(os.environ, IBIS_BUILD_TURN="1")
-        env.setdefault("CARGO_BUILD_JOBS", str(max(1, min(4, free // (3 * GIB)))))
+        env.setdefault("CARGO_BUILD_JOBS", str(max(1, min(4, free // (2 * GIB)))))
         yield env
 
 

@@ -338,7 +338,7 @@ mod tests {
         assert!(picker.receive::<Value>().unwrap()["result"]["word"].is_object());
         picker.send(&json!("held")).unwrap();
         assert_eq!(daemon.receive::<Value>().unwrap(), "held");
-        let changed = crate::server::library_changed(json!({"revision":1}));
+        let changed = json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"opened"}});
         daemon.send(&changed).unwrap();
         assert_eq!(picker.receive::<Value>().unwrap(), changed);
         assert!(address.lock("delivery").unwrap().is_none());

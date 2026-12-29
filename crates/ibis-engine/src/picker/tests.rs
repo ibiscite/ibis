@@ -7621,6 +7621,331 @@ fn pending_over(
     (picker, state)
 }
 
+fn cited_in_word(items: &serde_json::Value) -> crate::Asked {
+    let code = json!({"citationID":"invented1","properties":{"noteIndex":0},"citationItems":items,"ibisManaged":true});
+    crate::Asked {
+        document: "Invented.docx".into(),
+        id: "b1".into(),
+        code: format!(" ADDIN ZOTERO_ITEM CSL_CITATION {code} "),
+        text: "(see Fen, 1999, p. 17)".into(),
+        style: Some("apa".into()),
+        among: None,
+    }
+}
+
+#[test]
+fn the_citation_at_the_cursor_of_word_is_replaced_by_the_paper_chosen() {
+    let (dir, engine) = two_books();
+    let settings = dir.path().join("settings.json");
+    std::fs::write(&settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
+    let lost =
+        json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
+    let items = json!([{"uris":["urn:ibis:gone"],"itemData":lost,"locator":"17","label":"page","prefix":"see ",
+        "suffix":", emphasis added"}]);
+    let asked = cited_in_word(&items);
+    let whole = |state: &PickerState| {
+        state
+            .citation
+            .iter()
+            .map(|entry| entry.row.title.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // The search typed meanwhile stays, and its paper takes the place of the old one.
+    let (mut picker, typed) = pending_over(&engine, "winword.exe", "ieee", None, "lanterns p. 42");
+    let before = whole(&typed);
+    picker.citation_here(&engine, asked.clone());
+    let state = picker.state(&engine);
+    assert_eq!((state.query.as_str(), whole(&state)), ("lanterns p. 42", before));
+    assert_eq!(
+        state.screen.preview.as_ref().unwrap().text,
+        "(see Vale, 2024, p. 42, emphasis added)"
+    );
+    assert_eq!(
+        state.screen.replaces.as_deref(),
+        Some("\u{2068}(see Fen, 1999, p. 17)\u{2069} becomes")
+    );
+    // A press on the screen before it shows this one first.
+    assert!(returns_on(&engine, &mut picker, &typed).deliver.is_none());
+    let state = picker.state(&engine);
+    let entered = returns_on(&engine, &mut picker, &state);
+    let order = entered.deliver.unwrap();
+    let app = AppId {
+        system: System::Windows,
+        id: "winword.exe".into(),
+    };
+    let mut word = None;
+    deliver(
+        &engine,
+        &settings,
+        PickerDeliverRequest {
+            ticket: order.ticket,
+            content_hash: order.content_hash,
+            intent: order.intent,
+            refusal: None,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        Context {
+            system: System::Windows,
+            destination: Some((&app, None)),
+            promised_editable: true,
+            corrected: Some(&|new| picker.corrected(new)),
+            ..Context::default()
+        },
+        |_| true,
+        |grant| {
+            word = grant.word;
+            Ok(DeliveryAck::Written)
+        },
+    )
+    .unwrap();
+    let change: crate::Corrected = serde_json::from_str(&word.unwrap().change.unwrap()).unwrap();
+    assert_eq!(change.asked, asked);
+    assert!(
+        matches!(&change.cites[..], [crate::CorrectedCite::New(new)] if new.prefix == "see " && new.suffix == ", emphasis added")
+    );
+
+    // One being made stays, another app has no such citation, and what can't be read is said.
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", None, "lanterns");
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    picker.citation_here(&engine, asked.clone());
+    assert!(!picker.corrects());
+    let (mut picker, _) = pending_over(&engine, "notepad.exe", "apa", None, "lanterns");
+    picker.citation_here(&engine, asked.clone());
+    assert!(!picker.corrects());
+    let refused = Some(ibis_core::destination::CopyReason::PasteOff);
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", refused, "lanterns");
+    picker.citation_here(&engine, asked.clone());
+    assert!(!picker.corrects());
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", None, "lanterns");
+    picker.citation_here(
+        &engine,
+        crate::Asked {
+            code: " ADDIN ZOTERO_ITEM CSL_CITATION {} ".into(),
+            ..asked
+        },
+    );
+    assert!(!picker.corrects());
+    let said = picker.state(&engine).screen.notice.unwrap().text;
+    assert!(said.starts_with("Ibis can’t change the citation"), "{said}");
+}
+
+/// A library of papers by key, and a picker over a text editor with a search typed.
+fn over_text(keys: &[&str], format: &str, query: &str) -> (tempfile::TempDir, Engine, PickerSession, PickerState) {
+    let entries = keys
+        .iter()
+        .map(|key| json!({"id":key, "citation-key":key, "title":format!("Book {key}"), "type":"book"}));
+    let (dir, engine) = library(entries.collect());
+    let (mut picker, _) = pending_over(&engine, "notepad.exe", format, None, "book");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+    (dir, engine, picker, state)
+}
+
+#[test]
+fn a_citation_written_in_text_is_replaced_in_its_own_form() {
+    for (format, before, after, expected, over) in [
+        ("pandoc", "Tides rise [@ol", "d2020]. More", "[@new2024]", "[@old2020]"),
+        (
+            "pandoc",
+            "Tides 🌊 [see @ol",
+            "d2020, p. 3]",
+            "[see @new2024]",
+            "[see @old2020, p. 3]",
+        ),
+        // The writer's words stay on both sides, and only the page goes.
+        (
+            "pandoc",
+            "Tides [see @ol",
+            "d2020, {p. 3}, emphasis added]",
+            "[see @new2024, {}emphasis added]",
+            "[see @old2020, {p. 3}, emphasis added]",
+        ),
+        ("pandoc", "As @ol", "d2020 says", "@new2024", "@old2020"),
+        ("pandoc-bare", "Tides @ol", "d2020", "@new2024", "@old2020"),
+        (
+            "autocite",
+            "Tides\\autocite[see][3]{ol",
+            "d2020}.",
+            "\\autocite[see][]{new2024}",
+            "\\autocite[see][3]{old2020}",
+        ),
+        // The document's own command stays, whatever the picker writes here.
+        (
+            "autocite",
+            "As \\citet{ol",
+            "d2020} says",
+            "\\citet{new2024}",
+            "\\citet{old2020}",
+        ),
+        (
+            "pandoc",
+            "Tides~\\cite{ol",
+            "d2020}",
+            "\\cite{new2024}",
+            "\\cite{old2020}",
+        ),
+        // A page as the person wrote it, where Ibis would write "p. 12".
+        (
+            "natbib",
+            "Tides \\citep[1",
+            "2]{old2020}",
+            "\\citep{new2024}",
+            "\\citep[12]{old2020}",
+        ),
+        (
+            "cite",
+            "Tides \\cite[p.~1",
+            "2]{old2020}",
+            "\\cite{new2024}",
+            "\\cite[p.~12]{old2020}",
+        ),
+        ("typst", "Tides @ol", "d2020[p. 3].", "@new2024", "@old2020[p. 3]"),
+        (
+            "typst",
+            "As #cite(<ol",
+            "d2020>, form: \"prose\") says",
+            "#cite(<new2024>, form: \"prose\")",
+            "#cite(<old2020>, form: \"prose\")",
+        ),
+    ] {
+        let (_dir, engine, mut picker, typed) = over_text(&["old2020", "new2024"], format, "new2024");
+        picker.text_here(&engine, before, after);
+        let found = picker.over().unwrap_or_else(|| panic!("{before}|{after}"));
+        let units = |text: &str| text.encode_utf16().count();
+        assert_eq!((found.before + found.after, &*found.text), (units(over), over));
+        assert!(units(before) >= found.before && units(after) >= found.after, "{over}");
+        assert!(returns_on(&engine, &mut picker, &typed).deliver.is_none());
+        let state = picker.state(&engine);
+        assert_eq!(state.screen.preview.as_ref().unwrap().text, expected);
+        assert_eq!(state.screen.replaces, Some(format!("\u{2068}{over}\u{2069} becomes")));
+        assert!(returns_on(&engine, &mut picker, &state).deliver.is_some());
+        // Nothing chosen writes the same again.
+        let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], format, "");
+        picker.text_here(&engine, before, after);
+        let screen = picker.state(&engine).screen;
+        assert_eq!((screen.preview.unwrap().text.as_str(), screen.replaces), (over, None));
+    }
+}
+
+#[test]
+fn the_old_paper_stays_when_the_search_names_it() {
+    for (query, expected) in [
+        ("old2020; new2024", "[see @old2020, p. 3; @new2024]"),
+        ("new2024; old2020", "[see @old2020, p. 3; @new2024]"),
+        ("new2024", "[see @new2024]"),
+    ] {
+        let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], "pandoc", query);
+        picker.text_here(&engine, "Tides [see @old", "2020, p. 3] rise");
+        assert_eq!(picker.state(&engine).screen.preview.unwrap().text, expected, "{query}");
+    }
+    // A page typed for it is one more reason to stay.
+    for query in ["new2024; old2020 12", "old2020 12; new2024"] {
+        let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], "pandoc", query);
+        picker.text_here(&engine, "Tides [@old", "2020] rise");
+        let text = picker.state(&engine).screen.preview.unwrap().text;
+        assert_eq!(text, "[@old2020, p. 12; @new2024]", "{query}");
+    }
+}
+
+#[test]
+fn a_latex_page_counts_however_it_is_written() {
+    for (text, now) in [
+        ("\\cite[3]{old2020}", "\\cite[p.~3]{old2020}"),
+        ("\\cite[p. 3]{old2020}", "\\cite[p.~3]{old2020}"),
+        ("\\citep[see][p. 3]{old2020}", "\\citep[see][p.~3]{old2020}"),
+    ] {
+        let (_dir, engine, mut picker, _) = over_text(&["old2020"], "autocite", "");
+        picker.text_here(&engine, "\\", &text[1..]);
+        assert_eq!(picker.over().map(|over| &*over.text), Some(text));
+        assert_eq!(picker.state(&engine).screen.preview.unwrap().text, now);
+    }
+}
+
+#[test]
+fn a_paper_joins_a_written_citation_of_several() {
+    let (_dir, engine, mut picker, _) = over_text(&["one", "two", "new2024"], "pandoc", "new2024");
+    picker.text_here(&engine, "Tides [see @one, p. 3; @t", "wo] rise");
+    let text = picker.state(&engine).screen.preview.unwrap().text;
+    assert_eq!(text, "[see @one, p. 3; @two; @new2024]");
+}
+
+#[test]
+fn text_that_ibis_would_not_write_the_same_is_left_alone() {
+    for (before, after, said) in [
+        ("Tides [@old2020", "] rise", true),
+        ("Tides [@old2020]", " rise", false),
+        ("Tides rise", " here", false),
+        ("Write to fen@ol", "d2020.org", false),
+        ("Tides [@gone", "2020] rise", true),
+        // The key inside is no citation of its own.
+        ("Tides [@old", "2020, p. 3, emphasis added] rise", true),
+        ("Ask @some", "one", false),
+        ("Tides [@old2020 with  its", " own words] rise", true),
+        ("Tides \\cite[a", " {b} c][d]{old2020,gone2020}", true),
+    ] {
+        let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], "pandoc", "new2024");
+        picker.text_here(&engine, before, after);
+        let notice = picker.state(&engine).screen.notice.map(|notice| notice.text);
+        let whole = before.ends_with("[@old2020") && after.starts_with(']');
+        assert_eq!(picker.over().is_some(), whole, "{before}|{after}");
+        let unread = notice.is_some_and(|text| text.starts_with("Ibis can’t change the citation"));
+        assert_eq!(unread, said && !whole, "{before}|{after}");
+    }
+    // Word has fields, and a citation being made stays.
+    let (_dir, engine, _, _) = over_text(&["old2020"], "pandoc", "");
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "pandoc", None, "old2020");
+    picker.text_here(&engine, "[@old", "2020]");
+    assert!(picker.over().is_none());
+    let (mut picker, _) = pending_over(&engine, "notepad.exe", "pandoc", None, "old2020");
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    picker.text_here(&engine, "[@old", "2020]");
+    assert!(picker.over().is_none());
+}
+
+#[test]
+fn only_a_paste_says_what_it_replaces() {
+    let app = AppId {
+        system: System::Windows,
+        id: "notepad.exe".into(),
+    };
+    for copy in [true, false] {
+        let (dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], "pandoc", "new2024");
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, r#"{"paste":true}"#).unwrap();
+        picker.text_here(&engine, "Tides [@old", "2020] rise");
+        let state = picker.state(&engine);
+        let order = returns_on(&engine, &mut picker, &state).deliver.unwrap();
+        let mut granted = None;
+        deliver(
+            &engine,
+            &settings,
+            PickerDeliverRequest {
+                ticket: order.ticket,
+                content_hash: order.content_hash,
+                intent: if copy { DeliveryIntent::Copy {} } else { order.intent },
+                refusal: None,
+                delivery: "a".repeat(32).try_into().unwrap(),
+            },
+            Context {
+                system: System::Windows,
+                destination: Some((&app, None)),
+                over: picker.over(),
+                ..Context::default()
+            },
+            |_| true,
+            |grant| {
+                granted = Some((grant.text, grant.over));
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap();
+        let (text, over) = granted.unwrap();
+        assert_eq!(text, "[@new2024]");
+        let over = over.map(|over| (over.before, over.after, over.text));
+        assert_eq!(over, (!copy).then(|| (5, 5, "[@old2020]".to_owned())));
+    }
+}
+
 fn returns_on(engine: &Engine, picker: &mut PickerSession, state: &PickerState) -> PickerState {
     act(
         picker,

@@ -107,9 +107,9 @@ Mac it can open beside the writing with the sidebar closed.
   or closing its window clears the pairing. Ibis keeps it only for this
   session and does not translate the text.
 - **Highlights are read only.** Preview shows what was marked in Zotero in this PDF, and not in the reference's other PDFs. A highlight whose place on the page isn't known is never drawn on a guess. When Zotero can't answer, the PDF opens without them.
-- **Go to a page** (⌥⌘G, Ctrl+G) reads a printed number. With no such page it says so and offers the PDF page with that number as a named choice. It never jumps silently.
-- **Find** (⌘F, Ctrl+F) shows a count and moves with ⌘G and ⇧⌘G on the Mac, F3 and Shift+F3 elsewhere. To find a quotation in a new edition, open that PDF and put the original words in double quotation marks in Find. Matches shows each occurrence with its page, nearby text and an Exact or Approximate label. Choose one to inspect it. A quotation across a page break shows both PDF page numbers and opens at its first words. A search leaves the original citation alone. A page without text says it is an image, never "no matches". **Page Text** shows a page's words to read and copy, recognised ones too.
-- **Zoom** has Fit Width and Actual Size; ⌘+, ⌘− and ⌘0 (Ctrl elsewhere). The sidebar shows contents and thumbnails with their printed numbers.
+- **Go to a page** (⌥⌘G on the Mac, Ctrl+G on Windows, Ctrl+L on Linux) reads a printed number. With no such page it says so and offers the PDF page with that number as a named choice. It never jumps silently.
+- **Find** (⌘F, Ctrl+F) shows a count and moves with ⌘G and ⇧⌘G on the Mac, F3 and Shift+F3 on Windows, Ctrl+G and Ctrl+Shift+G on Linux. To find a quotation in a new edition, open that PDF and put the original words in double quotation marks in Find. Matches shows each occurrence with its page, nearby text and an Exact or Approximate label. Choose one to inspect it. A quotation across a page break shows both PDF page numbers and opens at its first words. A search leaves the original citation alone. A page without text says it is an image, never "no matches". **Page Text** shows a page's words to read and copy, recognised ones too.
+- **Zoom** has Fit Width and Actual Size; ⌘+, ⌘− and ⌘0 (Ctrl elsewhere). The sidebar shows contents, thumbnails with their printed numbers and, when the reference has any, its highlights.
 - Share, Print and Save As use the system's own dialogs.
 - The paper keeps its own colours in dark mode, and pages never mirror in right-to-left languages.
 
