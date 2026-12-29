@@ -1,7 +1,7 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
-use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
+use super::{Locked, Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::chosen::Chosen;
-use crate::logbook::{self, Change};
+use crate::logbook::{self, Change, Step};
 use crate::{Cancellation, Doubt, KeyCheck, ProjectProblem, ProjectRead};
 use ibis_core::contract::{Fingerprint, Record};
 use ibis_sources::{bibtex_edit::BibFile, project::another_work};
@@ -151,32 +151,46 @@ pub(crate) fn fresh(path: &Path, previous: Option<&ProjectRead>) -> Result<Fresh
     Ok(Fresh { target, read, text })
 }
 
-/// Add the entries `file` lacks, each under exactly the key it was cited by.
-/// A file saved since it was read is refused as changed, and the write is
-/// cancelled when it no longer `stands`.
-pub(crate) fn append(
-    store: &Proposals,
+/// The one step that brings the entries a file lacks, each under exactly the
+/// key it was cited by.
+pub(crate) struct Adding {
+    /// None when it lacks nothing.
+    pub step: Option<Step>,
+    pub keys: Vec<String>,
+    /// Keys whose work is there already.
+    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
+    pub there: Vec<String>,
+}
+
+/// `marked` entries say that an AI app brought them.
+pub(crate) fn adding(
     file: &Fresh,
     records: &[&Record],
-    stands: &dyn Fn() -> bool,
+    marked: bool,
     cancel: &Cancellation,
-) -> Result<Option<Appended>, WriteError> {
+) -> Result<Adding, WriteError> {
     let Fresh { target, read, text } = file;
-    let store = store.lock()?;
     let file = BibFile::read(text).map_err(bib::problem)?;
     if !read.current_complete() {
         return Err(WriteProblem::Damaged.into());
     }
     let mut entries = Vec::new();
+    let mut there = Vec::new();
     let mut taken: BTreeMap<String, &Record> = BTreeMap::new();
     for record in records {
         cancel.check().map_err(|_| WriteProblem::Cancelled)?;
         let key = record.citation_key().ok().flatten().ok_or(WriteProblem::Invalid)?;
         match read.check(key, Some(record)) {
-            KeyCheck::In { .. } => continue,
+            KeyCheck::In { .. } => {
+                there.push(key.to_owned());
+                continue;
+            }
             KeyCheck::MayNameAnother {
                 doubt: Doubt::Fields, ..
-            } if !read.conflicts(key, record) => continue,
+            } if !read.conflicts(key, record) => {
+                there.push(key.to_owned());
+                continue;
+            }
             KeyCheck::Missing if !file.key_taken(key) => {}
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
@@ -186,32 +200,70 @@ pub(crate) fn append(
             }
             continue;
         }
-        entries.push((key.to_owned(), bib::entry(&file, key, &record.csl.to_map())?));
+        let mut fields = record.csl.to_map();
+        if marked {
+            super::mark(&mut fields);
+        }
+        entries.push((key.to_owned(), bib::entry(&file, key, &fields)?));
     }
-    if entries.is_empty() {
-        return Ok(None);
-    }
-    let step = logbook::bib::adding(&target.resolved, &file, &entries)?;
-    let shown: Vec<_> = entries
-        .iter()
-        .flat_map(|(_, entry)| entry.as_bytes())
-        .copied()
-        .collect();
-    let change = Change {
-        proposed_by: None,
-        yes: Fingerprint::of_bytes(&shown),
-        steps: vec![step],
+    let step = match entries.is_empty() {
+        true => None,
+        false => Some(logbook::bib::adding(&target.resolved, &file, &entries)?),
     };
+    let keys = entries.into_iter().map(|(key, _)| key).collect();
+    Ok(Adding { step, keys, there })
+}
+
+/// Add the entries `file` lacks. A file saved since it was read is refused as
+/// changed, and the write is cancelled when it no longer `stands`.
+pub(crate) fn append(
+    store: &Proposals,
+    file: &Fresh,
+    records: &[&Record],
+    stands: &dyn Fn() -> bool,
+    cancel: &Cancellation,
+) -> Result<Option<Appended>, WriteError> {
+    let store = store.lock()?;
+    let Adding {
+        step: Some(step), keys, ..
+    } = adding(file, records, false, cancel)?
+    else {
+        return Ok(None);
+    };
+    let change = Change::by_person(vec![step])?;
     let check = || {
         if !stands() {
             return Err(WriteProblem::Cancelled.into());
         }
-        Ok(bib::check_write(target, text, cancel)?)
+        Ok(bib::check_write(&file.target, &file.text, cancel)?)
     };
-    let undo = store.logbook().make(&store, change, &check)?;
-    let keys: Vec<_> = entries.into_iter().map(|(key, _)| key).collect();
-    change::retire(&store, &target.resolved, &keys);
+    let undo = make(&store, change, &check)?;
     Ok(Some(Appended { keys, undo }))
+}
+
+/// Make a change in files. An older Undo must not take out what it brings.
+pub(crate) fn make(
+    store: &Locked,
+    mut change: Change,
+    check: &dyn Fn() -> Result<(), WriteError>,
+) -> Result<Fingerprint, WriteError> {
+    for step in &mut change.steps {
+        // An app's question can wait for days, and the file goes on meanwhile.
+        let moves: Vec<_> = step
+            .edits
+            .iter()
+            .map(|edit| logbook::Move { edit, back: false })
+            .collect();
+        step.mark = step.document.carrier().mark(&moves)?;
+    }
+    let steps = change.steps.clone();
+    let made = store.logbook().make(store, change, check)?;
+    for step in steps {
+        let new = step.edits.iter().filter(|edit| edit.before.is_none());
+        let Some(file) = step.document.file() else { continue };
+        change::retire(store, file, &new.map(|edit| edit.spot.clone()).collect::<Vec<_>>());
+    }
+    Ok(made)
 }
 
 #[cfg(test)]

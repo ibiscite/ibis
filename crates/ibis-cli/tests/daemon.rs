@@ -4,6 +4,9 @@
 mod agreement;
 mod maintenance_home;
 mod private_home;
+#[path = "private_home/project_ability.rs"]
+mod project_ability;
+use project_ability::changes_a_project;
 mod readiness;
 mod shell_replies;
 #[cfg(target_os = "linux")]
@@ -5376,7 +5379,11 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
 }
 
 #[test]
-fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
+fn an_app_asks_to_change_a_project_and_only_a_person_can_say_yes() {
+    let Some(ability) = crate::changes_a_project() else {
+        return;
+    };
+    let tool = ability.id.replace('-', "_");
     let home = Home::new();
     let library = home.library();
     // The person picked the file through a link where the system has them.
@@ -5430,7 +5437,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         }
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    let propose = || ask("project_append", json!({"ref":"lantern","project":"Invented project"}));
+    let propose = || ask(&tool, json!({"refs":["lantern"],"project":"Invented project"}));
     let checked = ask("bib_check", json!({"path":picked}));
     assert_eq!(
         checked["result"]["structuredContent"]["findings"],
@@ -5509,9 +5516,6 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
     listed("applied");
-    let receipt = shell.call("write/lookup", json!({"operation":id}));
-    assert_eq!(receipt["outcome"]["target"], "project");
-    assert_eq!(receipt["outcome"]["undo"], id);
     let added = std::fs::read_to_string(&destination).unwrap();
     assert!(
         added.contains("@book{lantern,") && added.contains("Added by AI"),
@@ -5519,16 +5523,11 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     );
     let status = shell.call("system/action", read.clone());
     assert_eq!(status["state"]["unreviewed"][0]["id"], id);
-    assert_eq!(status["state"]["receipt"]["id"], id);
     assert_eq!(
         shell.call("system/reference-change", decide("remove"))["completed"],
         true
     );
     assert_eq!(shell.call("system/action", read)["state"]["unreviewed"], json!([]));
-    assert_eq!(
-        shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
-        "undone"
-    );
     listed("undone");
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);

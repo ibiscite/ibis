@@ -19,22 +19,9 @@ pub(super) fn declare_project(subcommand: Command) -> Command {
         .arg(
             Arg::new("keys")
                 .value_name("KEY")
-                .required_unless_present("undo")
+                .required(true)
                 .num_args(1..)
                 .help("Citation keys, exactly as the document uses them"),
-        )
-        .arg(
-            Arg::new("append")
-                .long("append")
-                .action(ArgAction::SetTrue)
-                .help("Append entries for missing keys from the open libraries"),
-        )
-        .arg(
-            Arg::new("undo")
-                .long("undo")
-                .value_name("TOKEN")
-                .conflicts_with_all(["append", "keys"])
-                .help("Undo the most recent append if the bibliography is unchanged"),
         )
 }
 
@@ -55,7 +42,7 @@ pub(super) fn project<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         engine,
         method,
         &json!({
-            "path":path,"keys":keys, "append":args.get_flag("append"), "undo":args.get_one::<String>("undo"),
+            "path":path,"keys":keys,
         }),
         cancel,
     )?;

@@ -9,6 +9,7 @@ pub(super) type Pending = Arc<Mutex<Option<Held>>>;
 pub(super) enum Held {
     Merge(Box<Selection>),
     Intake(Box<Proposal>),
+    Ability(Box<ability::Proposed>),
 }
 
 impl Held {
@@ -16,6 +17,7 @@ impl Held {
         match self {
             Self::Merge(held) => held.revision(),
             Self::Intake(held) => held.revision(),
+            Self::Ability(held) => held.revision,
         }
     }
 }
@@ -80,23 +82,30 @@ impl Work {
                 let file = crate::chosen::file(library?).ok()?;
                 held.tick(self.words, &file, place)?
             }
-            Held::Merge(_) => return None,
+            Held::Merge(_) | Held::Ability(_) => return None,
             Held::Intake(held) => held.turn(self.words, place, matches!(act, CardAct::Open { .. }), typed)?,
         };
         Some(HomeResult::Card { card: Box::new(card) })
     }
 
     pub(super) fn answer_card(&self, revision: u64, act: CardAct, typed: &[CardTyped]) -> Result<HomeResult, String> {
-        let merge = match self.card.recover_lock().as_mut() {
-            Some(held) if held.revision() == revision => match held {
-                Held::Merge(held) => Some(held.clone()),
-                Held::Intake(_) => None,
-            },
-            _ => return Err(self.card_ended()),
-        };
-        match merge {
-            Some(held) => self.answer_merge(*held, act),
-            None => self.answer_intake(revision, &act, typed),
+        let held = self.card.recover_lock();
+        match held.as_ref().filter(|held| held.revision() == revision) {
+            Some(Held::Merge(merge)) => {
+                let merge = merge.clone();
+                drop(held);
+                self.answer_merge(*merge, act)
+            }
+            Some(Held::Ability(proposed)) => {
+                let proposed = proposed.clone();
+                drop(held);
+                self.answer_ability(*proposed, &act)
+            }
+            Some(Held::Intake(_)) => {
+                drop(held);
+                self.answer_intake(revision, &act, typed)
+            }
+            None => Err(self.card_ended()),
         }
     }
 }

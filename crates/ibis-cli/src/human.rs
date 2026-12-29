@@ -3,6 +3,7 @@ mod projection;
 mod record;
 use super::out::{self, Out};
 use crate::{DispatchResult, Response};
+use ibis_core::contract::ability::{AbilityAnswer, ShownChange};
 pub(super) use ibis_core::model::is_hidden;
 use ibis_core::{
     contract::*,
@@ -217,7 +218,10 @@ fn summary_reply(
         Reply::FindIn(data) => Some(find_in_summary(&data.value)),
         Reply::Highlights(data) => Some(highlights_summary(&data.value)),
         Reply::Ability(data) => {
-            let shown = &data.value;
+            let shown = match &data.value {
+                AbilityAnswer::Rows(shown) => shown,
+                AbilityAnswer::Change(shown) => return Some(format!("{}\n{}", change(shown, out), change_end(shown))),
+            };
             let row = |row: &ibis_core::contract::ability::ShownRow| {
                 let optional = |text: &Option<String>| field(text.as_deref().unwrap_or_default());
                 [
@@ -530,6 +534,32 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
 }
 
 /// A `.bib` change as `git diff` shows it, coloured at a terminal, then its summary.
+/// A change, every part before and after. It says the same whichever ability planned it.
+pub(super) fn change(change: &ShownChange, out: Out) -> String {
+    let mut lines = vec![out.bold(&field(&change.title))];
+    for document in &change.documents {
+        lines.push(field(&document.name));
+        for edit in &document.edits {
+            let side = |text: &Option<String>, sign: &str| -> Vec<String> {
+                let text = text.as_deref().unwrap_or_default().lines();
+                text.map(|line| format!("{sign}{}", field(line))).collect()
+            };
+            lines.extend(side(&edit.before, "-").iter().map(|line| out.red(line)));
+            lines.extend(side(&edit.after, "+").iter().map(|line| out.green(line)));
+        }
+    }
+    lines.extend(change.notices.iter().map(|notice| field(notice)));
+    lines.join("\n")
+}
+
+fn change_end(change: &ShownChange) -> String {
+    match &change.made {
+        Some(made) => cli("cli-change-made", &[("undo", made.as_str())]),
+        None if change.yes.is_none() => cli("cli-change-nothing", &[]),
+        None => cli("cli-change-say-yes", &[]),
+    }
+}
+
 pub(super) fn bib_preview(change: &BibChange, out: Out) -> String {
     let paint = |line: &str| match line.as_bytes().first() {
         _ if line.starts_with("---") || line.starts_with("+++") => out.bold(line),

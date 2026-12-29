@@ -1,6 +1,7 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod ability;
 mod card;
 mod checked_documents;
 mod cloud;
@@ -31,9 +32,11 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
+use crate::request::{AbilityRequest, ItemSelector};
 use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
+use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::home::*;
 use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
@@ -846,7 +849,7 @@ impl Work {
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         // A library switch must never turn a request for the local Zotero into an online read.
-        if let Ability { id } = &work
+        if let Ability { id, .. } = &work
             && !crate::abilities::find(id).is_some_and(|ability| {
                 ability
                     .reads
@@ -935,11 +938,7 @@ impl Work {
             *items = self.listed()?;
         }
         match work {
-            Ability { id } => {
-                let shown = self.engine.ability(&id, self.words.0, &self.cancel);
-                let rows = shown.map_err(|error| self.words.error(error))?.value;
-                Ok(HomeResult::Rows { rows })
-            }
+            Ability { id, items } => self.run_ability(id, items),
             LibraryChange { change } => self.change_library(change),
             Card { revision, act, typed } => self.answer_card(revision, act, &typed),
             ChooseDocument { path } => Ok(HomeResult::Document {

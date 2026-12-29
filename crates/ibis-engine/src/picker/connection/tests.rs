@@ -442,7 +442,7 @@ fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
             &rig.settings,
             Some("codex"),
             "Codex",
-            crate::write::AddReference::Library {
+            crate::write::AddReference {
                 library: None,
                 identifier: None,
                 fields: fields.as_object().unwrap().clone(),

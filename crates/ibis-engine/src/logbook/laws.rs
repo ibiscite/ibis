@@ -288,6 +288,7 @@ impl Trial {
     fn change(&self) -> Change {
         Change {
             proposed_by: None,
+            answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
             steps: self.sites.iter().map(|s| s.step.clone()).collect(),
         }
