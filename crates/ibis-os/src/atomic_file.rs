@@ -446,12 +446,13 @@ fn end_trade(
     let installed = ours(path);
     let old = seen(out);
     let named = |name: &Path| stage.is_none_or(|stage| stage.named(name));
-    let replaced = if old && installed && named(path) {
+    // After a stop, another text at `path` is a save made since, and stays.
+    let replaced = if old && (stage.is_none() || installed && named(path)) {
         fs::remove_file(out)?;
         Replaced::Yes
     } else {
         // Even the staged name can have changed just before the trade.
-        let back = stage.is_some() || old || installed;
+        let back = stage.is_some() || installed;
         if back {
             trade(out, path)?;
         }
