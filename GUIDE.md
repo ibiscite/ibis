@@ -114,8 +114,8 @@ GitHub is often out of Macs. On our own Mac, `scripts/dev.sh check pull NUMBER` 
 and tests a pull request from this repository, joined with main, and marks its commit. It
 lets other builds in between its steps, and leaves out the core tests when GitHub's "Test
 Mac core" has passed them. `Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
-a warning, unless the change can stop the Mac app from compiling
-(`scripts/verify.py --needs-swift`): then `Checks` stays red. A cancelled Mac always fails
+a warning, unless the change can stop the Mac app from compiling, as
+one in a Rust file with Mac-only code can (`scripts/verify.py --needs-swift`): then `Checks` stays red. A cancelled Mac always fails
 it. The "Mac" status on main's last commit stays yellow until one has passed it; every
 merge asks again, or run `scripts/dev.sh check main` on a Mac. Main checks one merge at a
 time and then the newest, so a merge in between is cancelled: not tested, not passed. Fix a red main before anything else.
