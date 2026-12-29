@@ -48,7 +48,12 @@ fn week(known: &Known, now: i64) -> Result<Checked<ShownRows>, EngineError> {
                 item: Some(item),
                 facts: facts
                     .into_iter()
-                    .filter_map(|(name, value)| Some(ShownFact { name: name.to_owned(), value: value? }))
+                    .filter_map(|(name, value)| {
+                        Some(ShownFact {
+                            name: name.to_owned(),
+                            value: value?,
+                        })
+                    })
                     .collect(),
             }
         })
@@ -103,11 +108,16 @@ impl Newest {
             return;
         }
         let text = PageWords::new(&mark.text).text;
-        let note = Some(mark.comment.trim()).filter(|note| !note.is_empty()).map(str::to_owned);
+        let note = Some(mark.comment.trim())
+            .filter(|note| !note.is_empty())
+            .map(str::to_owned);
         if text.is_empty() && note.is_none() {
             return;
         }
-        let title = marked.title.as_deref().map(|title| ibis_core::summary::capped(title, 300));
+        let title = marked
+            .title
+            .as_deref()
+            .map(|title| ibis_core::summary::capped(title, 300));
         let page = mark
             .page_label
             .clone()
