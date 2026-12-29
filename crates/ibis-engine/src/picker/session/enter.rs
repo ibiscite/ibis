@@ -14,6 +14,8 @@ pub(super) struct Shown {
     marked: usize,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
     moved_to: Option<ItemRef>,
+    /// The words an arrow was last pressed over from this screen.
+    arrow_in: Option<String>,
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
     editable: bool,
@@ -274,6 +276,8 @@ pub(super) struct Press {
     id: Option<u64>,
     variant: DeliveryVariant,
     copy: bool,
+    /// The person had typed on since that screen, and pressed no arrow over what it then found.
+    ahead: bool,
     /// The row it was made on.
     seen: Option<ItemRef>,
     /// What it cites. None once the review of an addition settled that.
@@ -359,6 +363,7 @@ impl PickerSession {
             cites,
             marked,
             moved_to: None,
+            arrow_in: None,
             plan: (delivers || matches!(offer, Some(Offer::Confirm(_, Some(_)))))
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
             editable: self.promises_editable,
@@ -541,6 +546,7 @@ impl PickerSession {
     pub(super) fn move_on_screen(&mut self, shown: Option<u64>, step: i32) -> Option<ItemRef> {
         let revision = shown.unwrap_or(self.revision);
         let screen = self.shown.iter_mut().rfind(|screen| screen.revision == revision)?;
+        screen.arrow_in = Some(self.query.clone());
         let from = screen.moved_to.as_ref().or(screen.highlight.as_ref());
         let rows: Vec<_> = screen.rows.iter().map(|(row, _)| row.clone()).collect();
         screen.moved_to = moved(&rows, from, step);
@@ -596,6 +602,7 @@ impl PickerSession {
             id,
             variant,
             copy,
+            ahead: !same_search && screen.arrow_in.as_ref() != Some(&self.query),
             seen: row.cloned(),
             takes: Some(screen.takes(on)),
             plan: screen.plan.filter(|_| button),
@@ -633,7 +640,9 @@ impl PickerSession {
             return Ok(self.state(engine));
         }
         if command || !below {
-            let unseen = clicked.is_none() && press.seen != self.palette_highlight;
+            // In the open commands, words typed ahead of the screen run the first one they find.
+            let first = press.ahead && !below && self.palette_rows.first() == self.palette_highlight.as_ref();
+            let unseen = clicked.is_none() && press.seen != self.palette_highlight && !first;
             if unseen || !below && !run_action {
                 return Ok(self.state(engine));
             }
