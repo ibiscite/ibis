@@ -461,7 +461,8 @@ public sealed partial class PickerWindow
                 return Said(receipt is null ? new DeliveryEffectStopped() : new DeliveryEffectWriteFailed());
             HidePopup(returnFocus: true, forDelivery: true);
             bool same = await SameDocument();
-            outcome = new(await Task.Run(() => NativePaste.Paste(receipt.Value, () => same && Current())));
+            outcome = new(await Task.Run(() => same && Current()
+                ? NativePaste.Paste(receipt.Value, Current) : new DeliveryEffectStopped()));
         }
         if ((delivery.Reopen || outcome.Effect is DeliveryEffectStopped or DeliveryEffectWriteFailed) && Current())
             ReopenPinnedPicker();

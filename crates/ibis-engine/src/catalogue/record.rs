@@ -1,18 +1,61 @@
 //! The English each translation was made from.
 //!
-//! `locales/<tag>.from.json` holds a fingerprint of the English for each
-//! message the translation has. When English changes, the fingerprints no
+//! `from.json` beside the words holds a fingerprint of the English for each
+//! message: one for all languages, or one for each where they differ. When English changes, the fingerprints no
 //! longer match, and `node scripts/translations.mjs stale` lists the message
 //! for redrafting or review. Registered machine previews must be current.
 //! Comments and the attributes only English carries do not count.
 use super::parity::ENGLISH_ONLY;
 use fluent_syntax::ast::{Entry, Resource};
 use fluent_syntax::{parser, serializer};
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The fingerprint of the English each message follows, by id.
+pub type Record = BTreeMap<String, String>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Follows {
+    All(String),
+    Each(BTreeMap<String, String>),
+}
+
+/// The record of the language `tag` in the text of a `from.json`.
+pub fn read(text: &str, tag: &str) -> Record {
+    let kept: BTreeMap<String, Follows> = serde_json::from_str(text).unwrap();
+    kept.into_iter()
+        .filter_map(|(id, follows)| match follows {
+            Follows::All(english) => Some((id, english)),
+            Follows::Each(mut each) => Some((id, each.remove(tag)?)),
+        })
+        .collect()
+}
+
+/// The text of a `from.json` with the record of each language, by tag.
+pub fn write(records: &BTreeMap<String, Record>) -> String {
+    let ids: BTreeSet<&String> = records.values().flat_map(BTreeMap::keys).collect();
+    let kept: BTreeMap<&String, Follows> = ids
+        .into_iter()
+        .map(|id| {
+            let each = records
+                .iter()
+                .filter_map(|(tag, record)| Some((tag.clone(), record.get(id)?.clone())));
+            let each: BTreeMap<_, _> = each.collect();
+            let different: BTreeSet<&String> = each.values().collect();
+            let follows = match different.first() {
+                Some(&english) if different.len() == 1 && each.len() == records.len() => Follows::All(english.clone()),
+                _ => Follows::Each(each),
+            };
+            (id, follows)
+        })
+        .collect();
+    serde_json::to_string_pretty(&kept).unwrap() + "\n"
+}
 
 /// Each message's and term's English as a fingerprint, by id (a term's with
 /// its `-`).
-pub fn fingerprints(source: &str) -> BTreeMap<String, String> {
+pub fn fingerprints(source: &str) -> Record {
     let resource = parser::parse(source).unwrap_or_else(|(resource, _)| resource);
     resource
         .body
@@ -55,7 +98,7 @@ pub fn ids(translation: &str) -> Vec<String> {
 
 /// The translation's messages whose English has changed since it was
 /// recorded, or that it has but the record lacks.
-pub fn stale(english: &str, translation: &str, record: &BTreeMap<String, String>) -> Vec<String> {
+pub fn stale(english: &str, translation: &str, record: &Record) -> Vec<String> {
     let now = fingerprints(english);
     ids(translation)
         .into_iter()
@@ -65,12 +108,7 @@ pub fn stale(english: &str, translation: &str, record: &BTreeMap<String, String>
 
 /// `record` with `ids` set to the English they follow now, and every id the
 /// translation no longer has left out.
-pub fn recorded(
-    english: &str,
-    translation: &str,
-    record: &BTreeMap<String, String>,
-    ids: &[String],
-) -> BTreeMap<String, String> {
+pub fn recorded(english: &str, translation: &str, record: &Record, ids: &[String]) -> Record {
     let now = fingerprints(english);
     self::ids(translation)
         .into_iter()
@@ -120,5 +158,29 @@ farewell = Goodbye.
             stale(&reworded, "farewell = À bientôt.\n", &redrafted),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn recording_one_language_leaves_the_others_stale() {
+        let translation = "greeting = Bonjour, { $name }.\nfarewell = Au revoir.\n";
+        let old = recorded(ENGLISH, translation, &BTreeMap::new(), &ids(translation));
+        let mut records: BTreeMap<_, _> = ["es", "fr"].map(|tag| (tag.to_owned(), old.clone())).into();
+        let together = write(&records);
+        assert!(!together.contains("fr"), "{together}");
+        assert_eq!(
+            [read(&together, "es"), read(&together, "fr")],
+            [old.clone(), old.clone()]
+        );
+
+        let reworded = ENGLISH.replace("Goodbye.", "See you.");
+        let redrafted = recorded(&reworded, translation, &old, &["farewell".to_owned()]);
+        records.insert("fr".to_owned(), redrafted);
+        let apart = write(&records);
+        assert_eq!(stale(&reworded, translation, &read(&apart, "fr")), Vec::<String>::new());
+        assert_eq!(stale(&reworded, translation, &read(&apart, "es")), ["farewell"]);
+
+        // A message only one language has is not counted as recorded in the other.
+        records.get_mut("es").unwrap().remove("greeting");
+        assert_eq!(read(&write(&records), "es").len(), 1);
     }
 }

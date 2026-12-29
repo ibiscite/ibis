@@ -38,7 +38,7 @@ the Rust crates are not published and their APIs may change before 1.0.
 | `crates/ibis-link` | Same-user engine startup, build negotiation, bounded frames, cancellation and session lifetimes. |
 | `crates/ibis-native-ffi` | The pickers’ in-process C ABI: the Mac app’s static library with the macOS clipboard writer, and the WinUI picker’s `ibis_native_ffi.dll` with the Windows capture, clipboard write and checked paste. On the Mac it uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
-| `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`), and loads `ibis_native_ffi.dll` to paste (`IbisPicker/NativePaste.cs`). |
+| `native/windows` | The WinUI 3 picker and Settings. Loads `ibis_native_ffi.dll` for the engine link (`IbisPicker/PickerEngine.cs`) and paste (`IbisPicker/NativePaste.cs`). |
 | `native/linux` | The GTK 4 and libadwaita picker and Settings. Calls `ibis-link` directly with typed requests (`src/engine.rs`). |
 
 Documents are parsed in `ibis __document`. Those readers are behind the
@@ -62,9 +62,8 @@ of `ibis serve --stdio`. It frames requests and reads replies through the CLI pr
 ## Warm local engine
 
 The command line, MCP and every native app share a background `ibis daemon` process. A client starts
-it on demand. The Mac app calls `ibis-link` through the native C ABI. GNOME,
-the command, MCP and Word panes use it directly. Windows still uses the
-`__picker_daemon --app` stdio adapter. Each session owns its own authenticated
+it on demand. The Mac and Windows apps call `ibis-link` through the native C ABI. GNOME,
+the command, MCP and Word panes use it directly. Each session owns its own authenticated
 connection. If the runtime is unavailable, an app can start a private engine
 under the same installation and profile lease. A busy, stalled or untrusted
 engine cannot trigger this fallback. The public socket protocol uses the same JSON-RPC dispatcher
@@ -167,9 +166,9 @@ The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
 The private engine listens on a separate address and shares the same lifetime
-lease. Sessions can join it until the last one closes. The standard-stream
-command `ibis __picker_stdio` still serves isolated test and screenshot fixtures.
-The engine keeps the search and
+lease. Sessions can join it until the last one closes. Isolated test tools can
+run `ibis __picker_stdio` to exchange the same picker turns over standard
+streams. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Citation history on, picker
 connections save added references and their details to `picker-draft.json`

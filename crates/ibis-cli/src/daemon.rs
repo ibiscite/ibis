@@ -13,8 +13,6 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod mcp;
 pub(crate) mod picker;
-mod windows_picker;
-pub use windows_picker::picker_daemon;
 
 const IDLE: Duration = Duration::from_secs(60);
 /// Tests leave daemons behind, and Linux allows 128 file watchers at once.
