@@ -204,8 +204,8 @@ impl Proposals {
     }
 
     /// A stop left it open whether Ibis or someone else wrote the entries `keys`.
-    pub(crate) fn unknown(&self, path: &Path, keys: &[&str]) -> Result<(), WriteError> {
-        let args = vec![("file".into(), super::place(path)), ("keys".into(), keys.join(", "))];
+    pub(crate) fn unknown(&self, place: String, keys: &[&str]) -> Result<(), WriteError> {
+        let args = vec![("file".into(), place), ("keys".into(), keys.join(", "))];
         self.report(&[("recovered-unknown".into(), args)])
     }
 

@@ -187,3 +187,91 @@ fn undo_keeps_what_the_rest_needs() {
     assert_eq!(tried.look(), [Now::After, Now::Before]);
     assert_eq!(other.look(), [Now::Before, Now::Changed]);
 }
+
+/// Each kind of change to a list: by spot where it has one, and Undo gives every
+/// byte back.
+#[test]
+fn a_list_changes_by_entry_string_or_as_a_whole() {
+    let press = "@string{press = {Shore}}";
+    let keyless = "@article{, title={Reeds}}";
+    let [sky, sea] = ["sky", "sea"].map(|key| format!("@book{{{key},title={{{key}}},publisher=press}}"));
+    let old = "@book{old,title={Hill}}";
+    for (before, after, spots) in [
+        (
+            format!("{old}\n"),
+            format!("{old}\n\n{press}\n\n{sky}\n"),
+            vec!["@string{press}", "sky"],
+        ),
+        (
+            old.to_owned(),
+            format!("{old}\n\n{press}\n{sky}\n{sea}\n"),
+            vec!["@string{press}", "sky", "sea"],
+        ),
+        (
+            format!("{keyless}\n{old}\n"),
+            format!("@article{{reeds, title={{Reeds}}}}\n{old}\n"),
+            vec!["reeds"],
+        ),
+        (format!("{old}\n"), "@book{hill,title={Hill}}\n".into(), vec!["hill"]),
+        (
+            format!("{old}\r\n"),
+            format!("{}\r\n", old.replace("Hill", "Dale")),
+            vec!["old"],
+        ),
+        (
+            format!("{press}\n{sky}\n{sea}\n"),
+            format!("{press}\n{sea}\n{sky}\n"),
+            vec![""],
+        ),
+        (format!("% A note\n{old}\n{sea}\n"), format!("{old}\n"), vec![""]),
+    ] {
+        let step = bib::step(Path::new("invented.bib"), &before, &after).unwrap();
+        assert_eq!(
+            step.edits.iter().map(|edit| edit.spot.as_str()).collect::<Vec<_>>(),
+            spots,
+            "{after}"
+        );
+        let go = |text: &str, back| {
+            let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back }).collect();
+            bib::moved(text, &moves).unwrap()
+        };
+        assert_eq!(go(&before, false), after);
+        assert_eq!(go(&after, true), before);
+    }
+}
+
+/// Two entries without a key that read the same can't be told apart, and a key
+/// that someone took meanwhile is theirs.
+#[test]
+fn an_entry_without_a_key_gets_one_only_while_it_is_the_only_one() {
+    let keyless = "@article{, title={Reeds}}\n";
+    let keyed = "@article{reeds, title={Reeds}}\n";
+    let step = bib::step(Path::new("invented.bib"), keyless, keyed).unwrap();
+    let go = |text: &str, back| {
+        let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back }).collect();
+        bib::moved(text, &moves)
+    };
+    for taken in [keyless, "@book{Reeds,title={Another}}\n", "@book{b,ids={reeds}}\n"] {
+        assert!(go(&format!("{keyless}{taken}"), false).is_err(), "{taken}");
+    }
+    assert!(go(&format!("{keyed}@book{{b,crossref={{reeds}}}}\n"), true).is_ok());
+}
+
+#[test]
+fn undo_leaves_a_string_that_something_else_uses() {
+    let mut tried = a_bib();
+    let Document::Bib { path } = tried.step.document.clone() else {
+        panic!()
+    };
+    let before = (tried.all)();
+    let added = "@string{press = {Shore}}\n\n@book{sky,title={Sky},publisher=press}";
+    tried.step = bib::step(&path, &before, &format!("{before}\n\n{added}\n")).unwrap();
+    let id = tried.make().unwrap();
+    let theirs = "@book{sea,title={Sea},publisher = PRESS}\n";
+    std::fs::write(&path, (tried.all)() + theirs).unwrap();
+    assert_eq!(tried.undo(&id).unwrap(), ["@string{press}"]);
+    assert_eq!(
+        (tried.all)(),
+        format!("{before}\n\n@string{{press = {{Shore}}}}\n{theirs}")
+    );
+}

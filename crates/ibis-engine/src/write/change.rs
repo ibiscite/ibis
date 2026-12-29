@@ -1018,7 +1018,7 @@ pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
         (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
     });
     let written = store.logbook().undoable().into_iter().filter_map(|(change, record)| {
-        let path = record.change.steps.first()?.document.path();
+        let path = record.change.steps.first()?.document.file()?;
         let offer = Offer {
             change,
             file: path.to_owned(),

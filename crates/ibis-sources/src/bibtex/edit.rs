@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use super::dates::{DATE_PARTS, simple_date};
-use super::lexer::{Part, field_spans, split_blocks};
+use super::lexer::{Part, field_spans, parse_string, split_blocks};
 use super::project::{KeyScan, LINKS, key_is_delimited, scan};
 
 /// Why a file or an entry cannot be edited.
@@ -34,6 +34,8 @@ pub struct BibFile<'a> {
     /// Where each part that could not be read, or that BibTeX may read an entry
     /// in, starts, and its text.
     unread: Vec<(usize, &'a str)>,
+    /// Those of them that lack only a key, by place.
+    keyless: Vec<usize>,
     /// Text that may hold a key beside those read: BibTeX reads an entry inside
     /// `@string`, `@preamble` and `@comment`, and a macro may give an alias.
     held: Vec<&'a str>,
@@ -51,6 +53,22 @@ pub struct Entry<'a> {
     fields: Vec<Field<'a>>,
 }
 
+/// Something in the file with a name of its own, or an entry that lacks only its
+/// key.
+pub struct Piece<'a> {
+    pub name: Name,
+    pub text: &'a str,
+    pub place: Range<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Name {
+    Key(String),
+    /// Of an `@string`, in lower case: BibTeX reads it in any.
+    Macro(String),
+    None,
+}
+
 struct Field<'a> {
     name: String,
     whole: Range<usize>,
@@ -66,6 +84,13 @@ fn names(text: &str, key: &str) -> bool {
         let after = text[at + key.len()..].chars().next();
         !before.into_iter().chain(after).any(char::is_alphanumeric)
     })
+}
+
+/// Whether the body of an entry can be read once it has a key.
+fn lacks_key(body: &str) -> bool {
+    let after = if body.trim_start().starts_with(',') { "" } else { "," };
+    field_spans(body).is_none()
+        && field_spans(&format!("key{after}{body}")).is_some_and(|(_, fields)| !fields.is_empty())
 }
 
 /// Text between entries that may be one, and the line where it would start.
@@ -143,6 +168,7 @@ impl<'a> BibFile<'a> {
         let mut entries = Vec::new();
         let mut unread = Vec::new();
         let mut held = Vec::new();
+        let mut keyless = Vec::new();
         let (mut end, mut end_line) = (0, 1);
         let file_newline = newline(text);
         for block in &blocks {
@@ -158,6 +184,11 @@ impl<'a> BibFile<'a> {
             let body = block.body.as_ptr() as usize - text.as_ptr() as usize;
             let read = field_spans(block.body).filter(|_| !block.kind.contains('}') && key_is_delimited(block));
             let Some((key, fields)) = read else {
+                // It is read but for its key, so it holds no other one.
+                let plain = !block.text[1..].contains('@') && !names(block.text, "ids");
+                if plain && block.complete && lacks_key(block.body) {
+                    keyless.push(unread.len());
+                }
                 unread.push((block.line, block.text));
                 continue;
             };
@@ -193,6 +224,7 @@ impl<'a> BibFile<'a> {
             scan,
             entries,
             unread,
+            keyless,
             held,
         })
     }
@@ -206,7 +238,10 @@ impl<'a> BibFile<'a> {
     /// commented entry already uses it in some letter case, or it stands in
     /// text that may hold an entry.
     pub fn key_taken(&self, key: &str) -> bool {
-        let unread = self.unread.iter().map(|(_, text)| *text);
+        let unread = self.unread.iter().enumerate();
+        let unread = unread
+            .filter(|(at, _)| !self.keyless.contains(at))
+            .map(|(_, (_, text))| *text);
         self.scan.taken(key) || unread.chain(self.held.iter().copied()).any(|text| names(text, key))
     }
 
@@ -223,6 +258,48 @@ impl<'a> BibFile<'a> {
             let linked = |name: &&str| entry.written(name).is_some_and(|value| names(value, key));
             !but.contains(&entry.key.as_str()) && LINKS.iter().any(linked)
         })
+    }
+
+    /// The entries and `@string`s in their order, also entries without a key.
+    pub fn pieces(&self) -> Vec<Piece<'a>> {
+        let mut entries = self.entries.iter().peekable();
+        let named = split_blocks(self.text).0.into_iter().filter_map(|block| {
+            let start = block.text.as_ptr() as usize - self.text.as_ptr() as usize;
+            let entry = entries.next_if(|entry| entry.block.start == start);
+            let name = match (entry, block.kind.as_str()) {
+                (Some(entry), _) => Name::Key(entry.key.clone()),
+                (None, "string") => Name::Macro(parse_string(&block)?.0.to_lowercase()),
+                (None, "comment" | "preamble") => return None,
+                _ if block.complete && lacks_key(block.body) => Name::None,
+                _ => return None,
+            };
+            Some(Piece {
+                name,
+                text: block.text,
+                place: start..start + block.text.len(),
+            })
+        });
+        named.collect()
+    }
+
+    /// Whether something uses the `@string` `name`, apart from the entries under
+    /// `keys` and the strings `names`. Text that can't be read may.
+    pub fn uses_string(&self, name: &str, keys: &[&str], names_out: &[&str]) -> bool {
+        let is = |part: &Part<'_>| matches!(part, Part::Macro(used) if used.eq_ignore_ascii_case(name));
+        let entries = self.entries.iter().filter(|entry| !keys.contains(&entry.key.as_str()));
+        let mut fields = entries.flat_map(|entry| &entry.fields);
+        let blocks = split_blocks(self.text).0;
+        let mut others = blocks
+            .iter()
+            .filter(|block| matches!(block.kind.as_str(), "string" | "preamble"));
+        fields.any(|field| field.parts.iter().any(is))
+            || self.unread.iter().any(|(_, text)| names(text, name))
+            || others.any(|block| match parse_string(block) {
+                Some((own, parts)) if block.kind == "string" => {
+                    !names_out.iter().any(|out| own.eq_ignore_ascii_case(out)) && parts.iter().any(is)
+                }
+                _ => names(block.body, name),
+            })
     }
 
     /// Whether `after` is this file with entries under `keys` added at its end

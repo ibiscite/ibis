@@ -95,6 +95,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
             }),
+            at: None,
             needs: if i == 1 { vec![(0, 0)] } else { vec![] },
         });
         let step = Step {
