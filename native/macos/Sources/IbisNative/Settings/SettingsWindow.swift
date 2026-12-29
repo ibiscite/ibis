@@ -455,8 +455,8 @@ final class SettingsModel: ObservableObject {
             open.canChooseDirectories = true
             open.canCreateDirectories = true
         }
-        panel.allowedContentTypes = picker.extensions.compactMap { UTType(filenameExtension: $0) }
-        if let name = picker.name { panel.nameFieldStringValue = name }
+        if let name = picker.name { panel.offer(name, ext: picker.extensions.first) }
+        else { panel.allowedContentTypes = picker.extensions.compactMap { UTType(filenameExtension: $0) } }
         choosingFile = true
         panel.beginSheetModal(for: hostWindow) { [weak self] response in
             guard let self else { return }
@@ -510,7 +510,17 @@ final class SettingsModel: ObservableObject {
             pendingEntry = (entry, text)
             return
         }
-        apply(.enter(entry: entry, text: text))
+        // Where a row shows the text, a lost answer is settled by reading it again.
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var saves: (@Sendable (SettingsResult) -> Bool)?
+        if let row = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).first(where: {
+            if case let .text(shown, _, _) = $0.control { shown == entry } else { false }
+        })?.id {
+            saves = { saved in (saved.rowStates?.first { $0.row == row }?.text ?? "") == typed }
+        }
+        send { [engine, saves] in
+            try await engine.changeSettings(.enter(entry: entry, text: text), confirming: saves)
+        }
     }
 
     /// The row whose new key is being recorded.

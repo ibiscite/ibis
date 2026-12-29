@@ -1593,6 +1593,10 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "pause_ai" => SettingsChangeRequest::PauseAi { paused: boolean()? },
             "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
+            // Only null clears it here: a blank is more likely an empty variable in a script.
+            "university_domain" if value.as_str().is_some_and(|text| text.trim().is_empty()) => {
+                return Err(ErrorCode::BadInput.into());
+            }
             "university_domain" => entered(SettingsEntry::UniversityDomain {})?,
             "university_library" => SettingsChangeRequest::SetUniversityLibrary { decision: choice()? },
             "unpaywall_email" => entered(SettingsEntry::UnpaywallEmail {})?,

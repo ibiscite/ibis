@@ -3379,6 +3379,7 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
     set("university_domain", json!("notlantern.example")).unwrap();
     assert!(decision()["suggestion"].is_null());
     set("university_domain", json!("Lab.Lantern.Example")).unwrap();
+    assert!(set("university_domain", json!("   ")).is_err());
     let offer = decision();
     assert_eq!(offer["confirmed"], false);
     assert!(offer["suggestion"].as_str().unwrap().contains("Lantern University"));
