@@ -206,7 +206,7 @@ impl Engine {
         let stored = staged.stored().map_err(|e| share::written(&e))?;
         cancel.check()?;
         share::place_copy(
-            &self.write_settings()?,
+            self.settings_path(),
             "save-attachment",
             stored,
             &destination,

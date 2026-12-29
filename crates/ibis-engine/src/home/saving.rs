@@ -132,7 +132,7 @@ impl Work {
             let stored = AtomicFile::export(&target, &bytes)
                 .and_then(AtomicFile::stored)
                 .map_err(file_error)?;
-            place_copy(&self.settings, "save-as", stored, &target, there, || {
+            place_copy(Some(&self.settings), "save-as", stored, &target, there, || {
                 !self.cancel.is_cancelled()
             })
             .map_err(|error| self.words.error(error))?;
@@ -255,7 +255,10 @@ impl Session {
                     .and_then(AtomicFile::stored)
                     .map_err(file_error)?;
                 in_time()?;
-                place_copy(settings, "save-share", stored, &path, there, || Instant::now() < until).map_err(error)?;
+                place_copy(Some(settings), "save-share", stored, &path, there, || {
+                    Instant::now() < until
+                })
+                .map_err(error)?;
             }
             Ok(())
         };

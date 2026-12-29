@@ -918,15 +918,27 @@ fn an_added_reference_that_a_later_merge_counts_on_is_not_undone_first() {
     ]);
     let added: Value = serde_json::from_slice(&out.stdout).unwrap();
     let added = added["data"]["made"].as_str().unwrap();
-    pair.write("later.md", "See [@old].\n");
-    let merged = pair.json(&["--document", "later.md", "--change-text", "--yes"]);
-    assert_eq!(pair.read("later.md"), "See [@reed].\n");
+    for dir in ["first", "second"] {
+        fs::create_dir(pair.0.path().join(dir)).unwrap();
+        pair.write(&format!("{dir}/later.md"), "See [@old].\n");
+    }
+    let merged = pair.json(&[
+        "--document",
+        "first/later.md",
+        "--document",
+        "second/later.md",
+        "--change-text",
+        "--yes",
+    ]);
+    for dir in ["first", "second"] {
+        assert_eq!(pair.read(&format!("{dir}/later.md")), "See [@reed].\n");
+    }
     let with = pair.read("ours.bib");
     let undo = || pair.start(&["undo", added, "--yes"]).status.success();
     assert!(!undo());
     assert_eq!(pair.read("ours.bib"), with);
     assert!(
-        pair.run(&["undo", "later.md", merged["undo"].as_str().unwrap()])
+        pair.run(&["undo", "first/later.md", merged["undo"].as_str().unwrap()])
             .status
             .success()
     );

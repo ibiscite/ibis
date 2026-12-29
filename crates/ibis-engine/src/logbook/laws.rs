@@ -333,7 +333,7 @@ impl Carrier for Memory<'_> {
             })
         })
     }
-    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: Option<&Path>) -> Result<Review, WriteError> {
+    fn review(&self, _: &Proposals, moves: &[Move<'_>], _: &[&Path]) -> Result<Review, WriteError> {
         page(self.0, |p| {
             if p.words.contains("unreadable") {
                 return Err(WriteProblem::Unreadable.into());
@@ -435,9 +435,9 @@ impl Carrier for Watch<'_> {
     fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
         self.1.print(spot)
     }
-    fn review(&self, files: &Proposals, moves: &[Move<'_>], basis: Option<&Path>) -> Result<Review, WriteError> {
+    fn review(&self, files: &Proposals, moves: &[Move<'_>], skip: &[&Path]) -> Result<Review, WriteError> {
         self.at("used");
-        let review = self.1.review(files, moves, basis);
+        let review = self.1.review(files, moves, skip);
         self.at("asked");
         review
     }
@@ -698,6 +698,79 @@ fn documents() {
     check::<Invented>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
+}
+
+#[test]
+fn private_words_end_with_the_question_or_undo() {
+    let t = trial::<Bib>();
+    let request = t.book.propose("App".into(), t.change()).unwrap();
+    t.book.decide(&request, waiting::Became::Declined).unwrap();
+    let abandoned = t.book.begin(t.change()).unwrap();
+    t.twice();
+    assert!(!fs::read_to_string(t.book.place(&abandoned)).unwrap().contains("Lake"));
+    let saved = t
+        .book
+        .make(&t.files.lock().unwrap(), t.change(), &|| Ok(()))
+        .unwrap()
+        .change;
+    let settings = t.book.dir().with_file_name("settings.json");
+    fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    crate::recents::clear_disabled(&settings).unwrap();
+    assert!(!t.book.record(&saved).unwrap().undoable());
+    for entry in fs::read_dir(t.book.dir()).unwrap() {
+        let path = entry.unwrap().path();
+        assert!(!fs::read_to_string(&path).unwrap().contains("Lake"), "{path:?}");
+    }
+}
+
+#[test]
+fn a_read_only_last_destination_stops_the_first_swap() {
+    let t = trial::<Merge>();
+    let last = &t.sites.last().unwrap().path;
+    let original = fs::metadata(last).unwrap().permissions();
+    let mut permissions = original.clone();
+    permissions.set_readonly(true);
+    fs::set_permissions(last, permissions).unwrap();
+    let result = t.book.make(&t.files.lock().unwrap(), t.change(), &|| Ok(()));
+    fs::set_permissions(last, original).unwrap();
+    assert!(result.is_err());
+    for site in &t.sites {
+        assert_eq!(site.all(), site.old);
+    }
+}
+
+#[test]
+fn a_stopped_merge_names_both_sides_once() {
+    for at in 1..3 {
+        let t = trial::<Merge>();
+        t.hook(at, "carry", stop);
+        stopped(|| t.make());
+        t.twice();
+        let news = t.news();
+        for (i, site) in t.sites.iter().enumerate() {
+            assert!(
+                news.contains(site.path.file_name().unwrap().to_str().unwrap()),
+                "{news}"
+            );
+            assert_eq!(&site.all(), if i < at { &site.written } else { &site.old });
+        }
+        assert!(t.news().is_empty());
+    }
+}
+
+#[test]
+fn a_citation_added_after_staging_stops_removal() {
+    let (t, id) = made::<Bib>();
+    t.hook(0, "check", |path| {
+        fs::write(path.with_file_name("new.md"), "See [@a0].").unwrap()
+    });
+    let claims = t.book.undo(&t.files.lock().unwrap(), &id, &Default::default()).unwrap();
+    assert!(
+        claims
+            .iter()
+            .any(|c| c.spot == "a0" && c.is == Became::Used && c.by.as_ref().unwrap().ends_with("new.md"))
+    );
+    assert_eq!(t.sites[0].all(), t.sites[0].written);
 }
 
 #[test]

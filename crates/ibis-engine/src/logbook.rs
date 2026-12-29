@@ -215,6 +215,8 @@ pub(crate) struct Order<'a> {
     moves: Vec<Move<'a>>,
     step: &'a Step,
     created: Option<&'a Fingerprint>,
+    staged: std::cell::Cell<Option<ibis_os::atomic_file::StoredFile>>,
+    temporary: std::cell::OnceCell<PathBuf>,
     /// The file whose remaining users were checked.
     input: Option<Fingerprint>,
 }
@@ -296,7 +298,7 @@ pub(crate) trait Carrier {
     fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError>;
 
     /// Who would still need what goes, and the mark after these moves.
-    fn review(&self, files: &Proposals, moves: &[Move<'_>], basis: Option<&Path>) -> Result<Review, WriteError>;
+    fn review(&self, files: &Proposals, moves: &[Move<'_>], skip: &[&Path]) -> Result<Review, WriteError>;
 
     /// Carry `order` out only while every spot still says what its move starts
     /// from, or else answer [`WriteProblem::Changed`]: nothing was written. Comparing and writing are
@@ -344,6 +346,8 @@ impl Step {
             permit,
             mark: &self.mark,
             moves: moves.collect(),
+            staged: Default::default(),
+            temporary: Default::default(),
             created: self.created.as_ref(),
             input: None,
         }
@@ -581,6 +585,12 @@ impl Record {
         self.edits().any(|(edit, state)| state.stands() && edit.has_way_back())
     }
 
+    fn forget(&mut self) {
+        self.drop_text(|_| false);
+        self.change.title.clear();
+        self.change.renamed.clear();
+    }
+
     /// Drop the texts, but for the edits in a state to `keep`.
     fn drop_text(&mut self, keep: impl Fn(&State) -> bool) {
         let edits = self.change.steps.iter_mut().flat_map(|step| &mut step.edits);
@@ -793,7 +803,10 @@ impl Logbook {
         let steps = records.map(|record| record.change.steps);
         let steps = steps.filter(|steps| {
             let text = |step: &Step| matches!(step.document, Document::Text { .. });
-            steps.iter().any(|step| step.document == *document) || matches!(steps.as_slice(), [step] if text(step))
+            steps
+                .iter()
+                .any(|step| step.document == *document || step.relies.iter().any(|input| input.document == *document))
+                || matches!(steps.as_slice(), [step] if text(step))
         });
         let named = steps.flatten().flat_map(|step| {
             let relies = step.relies.into_iter().map(|relied| relied.document);
@@ -958,10 +971,31 @@ impl Logbook {
         Ok(())
     }
 
+    fn history_off(&self) -> bool {
+        crate::recents::disabled(&self.dir.with_file_name("settings.json"))
+    }
+
     /// Give a change that ended its name for good, and make room.
     fn close(&self, id: &Fingerprint) {
-        if self.record(id).is_none_or(|record| record.under_way()) {
+        let Some(mut record) = self.record(id).filter(|r| !r.under_way()) else {
             return;
+        };
+        let off = self.history_off();
+        if off || record.states.iter().flatten().any(|s| *s == State::NotDone) {
+            if off || record.states.iter().flatten().all(|s| *s == State::NotDone) {
+                record.forget();
+            } else {
+                record.drop_text(|s| *s != State::NotDone);
+            }
+            if write(&self.place(id), &record).is_err() {
+                return;
+            }
+        }
+        if record.back.is_empty()
+            && let Some(request) = &record.change.answers
+            && record.states.iter().flatten().any(|state| *state != State::NotDone)
+        {
+            let _ = self.answered(request, id);
         }
         let _ = disk::rename(
             &self.dir.join(format!("{OPEN}{}", id.as_str())),
@@ -989,7 +1023,7 @@ impl Logbook {
             if record.collection.as_ref().is_some_and(|made| made.pending) {
                 continue;
             }
-            record.drop_text(|_| false);
+            record.forget();
             let _ = write(&self.dir.join(id.as_str()), &record);
         }
         let mut ended: Vec<_> = self.places().into_iter().filter(|(_, _, open)| !open).collect();
@@ -1047,7 +1081,7 @@ impl Logbook {
         for step in &mut change.steps {
             if step.document.file().is_some() {
                 let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back: false }).collect();
-                let review = step.document.carrier()?.review(files, &moves, None)?;
+                let review = step.document.carrier()?.review(files, &moves, &[])?;
                 if !review.needed.is_empty() {
                     return Err(WriteProblem::Changed.into());
                 }
@@ -1055,6 +1089,12 @@ impl Logbook {
             }
         }
         let steps = change.steps.clone();
+        let mut staged = Vec::new();
+        if steps.len() > 1 {
+            for step in &steps {
+                staged.push(file::prepare(step)?);
+            }
+        }
         let id = self.begin(change)?;
         let planned = |step: &Step| vec![State::Planned; step.edits.len()];
         // What is known here, also where it can't be written down.
@@ -1092,9 +1132,10 @@ impl Logbook {
             };
             let started = vec![State::Started; step.edits.len()];
             let mut order = step.order(&permit, &started);
+            order.staged.set(staged.get_mut(at).and_then(Option::take));
             let mut send = || {
                 if order.moves.iter().any(|m| m.edit.before.is_some()) {
-                    let review = carrier.review(files, &order.moves, None)?;
+                    let review = carrier.review(files, &order.moves, &[])?;
                     if !review.needed.is_empty() {
                         return Err(WriteProblem::Changed.into());
                     }
@@ -1258,8 +1299,46 @@ impl Logbook {
             {
                 let _ = self.add(&id, &Line::Warned, true);
             }
-            // A drive that is away can come back.
+            // A stop between the list and its drafts can leave a citation
+            // pointing to the other work with the same key.
             if ended.is_ok() {
+                if let Some(current) = self.record(&id)
+                    && matches!(current.change.action.as_str(), "merge" | "carry")
+                {
+                    let (done, left): (Vec<_>, Vec<_>) =
+                        current
+                            .change
+                            .steps
+                            .iter()
+                            .zip(&current.states)
+                            .partition(|(_, states)| {
+                                states.iter().all(|s| {
+                                    if current.back.is_empty() {
+                                        *s == State::Done
+                                    } else {
+                                        *s == State::TakenBack
+                                    }
+                                })
+                            });
+                    let names = |steps: Vec<(&Step, &Vec<State>)>| {
+                        steps
+                            .iter()
+                            .map(|(s, _)| s.document.place())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    if !done.is_empty()
+                        && !left.is_empty()
+                        && files
+                            .report(&[(
+                                "recovered-merge".into(),
+                                vec![("done".into(), names(done)), ("left".into(), names(left))],
+                            )])
+                            .is_err()
+                    {
+                        continue;
+                    }
+                }
                 self.close(&id);
             }
         }
@@ -1354,14 +1433,29 @@ impl Logbook {
             .map(|step| step.document.file().and_then(file::identity))
             .collect();
         let mut inputs = vec![None; steps.len()];
-        // The draft already cited the original list before we extracted a copy.
-        // Count it like any other document if either input has changed.
+        // Only an unchanged draft naming the original list alone is independent of the copy.
         let basis = match steps.as_slice() {
             [step] if record.change.action == "extract" && relied(&steps, 0, &[]).is_ok() => {
-                step.relies.iter().find_map(|input| match &input.document {
-                    Document::Text { path } => Some(path.as_path()),
+                match step.relies.as_slice() {
+                    [
+                        Relied {
+                            document: Document::Bib { path: source },
+                            ..
+                        },
+                        Relied {
+                            document: Document::Text { path },
+                            print,
+                            ..
+                        },
+                    ] => {
+                        let named =
+                            crate::service::document::sibling_bibliography(&crate::chosen::Chosen::saved(path), cancel);
+                        named
+                            .filter(|(file, seen)| file == source && Some(seen) == print.as_ref())
+                            .map(|_| path.as_path())
+                    }
                     _ => None,
-                })
+                }
             }
             _ => None,
         };
@@ -1421,7 +1515,7 @@ impl Logbook {
                         back: true,
                     })
                     .collect();
-                let needed = match carrier.review(files, &moves, basis) {
+                let needed = match carrier.review(files, &moves, basis.as_slice()) {
                     Ok(review) if review.needed.is_empty() => {
                         marks[at] = Some(review.mark);
                         inputs[at] = review.input;
@@ -1465,15 +1559,28 @@ impl Logbook {
             let step = &record.asked(at);
             let carrier = step.document.carrier()?;
             let permit = permit(id, &record, at, true);
+            let mut order = step.order(&permit, going);
+            order.input = inputs[at].take();
+            let used = std::cell::RefCell::new(None);
             let check = |_| {
+                if matches!(step.document, Document::Bib { .. }) {
+                    // Our staged list is not another manuscript.
+                    let skip: Vec<_> = basis
+                        .into_iter()
+                        .chain(order.temporary.get().map(PathBuf::as_path))
+                        .collect();
+                    let review = carrier.review(files, &order.moves, &skip)?;
+                    if !review.needed.is_empty() {
+                        used.replace(Some(review.needed));
+                        return Err(WriteProblem::Changed.into());
+                    }
+                }
                 if basis.is_some() {
                     relied(&steps, at, &[])?;
                 }
                 let cancelled = |_| WriteProblem::Cancelled.into();
                 permit.check().and_then(|()| cancel.check().map_err(cancelled))
             };
-            let mut order = step.order(&permit, going);
-            order.input = inputs[at].take();
             let Err(error) = file::carry(carrier.as_ref(), &order, &record.change.renamed, &check) else {
                 // Not written down, the next look finds it. The person is told now.
                 let _ = self.ended(&permit, State::Done);
@@ -1481,6 +1588,17 @@ impl Logbook {
                 going.for_each(|state| *state = State::TakenBack);
                 continue;
             };
+            if let Some(needed) = used.into_inner() {
+                // Nothing in this staged file went in. Name only the actual users.
+                let mut moving = 0;
+                for state in record.states[at].iter_mut().filter(|state| state.runs(true)) {
+                    let why = needed.iter().find(|(i, _)| *i == moving).map(|(_, why)| why.clone());
+                    *state = State::Left(why.unwrap_or(Why::CantTell(None)));
+                    moving += 1;
+                }
+                self.became(&permit, |i| record.states[at][i].clone())?;
+                continue;
+            }
             if !record.change.renamed.is_empty() && error.kind() == WriteProblem::NotPutBack {
                 return Err(error);
             }

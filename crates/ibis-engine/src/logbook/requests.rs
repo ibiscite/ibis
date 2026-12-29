@@ -16,6 +16,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const MAX_HISTORY: usize = 200;
 const ID_DIGITS: usize = 16;
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Stored {
+    #[serde(flatten)]
+    proposal: Proposal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    question: Option<String>,
+}
+
 const RECOVERED: &str = "recovered-";
 /// A message of the catalogue with what it names, said once a desktop listens.
 type Line = (String, Vec<(String, String)>);
@@ -104,12 +112,22 @@ impl Proposals {
         fs::File::open(&path)
             .and_then(|file| file.take(MAX_PROPOSAL_BYTES as u64 + 1).read_to_end(&mut bytes))
             .map_err(|_| WriteProblem::ProposalUnreadable)?;
-        Ok(serde_json::from_slice::<Proposal>(&bytes).ok().filter(|proposal| {
-            proposal.ibis_proposal == FORMAT
-                && proposal.id == id
-                && bytes.len() <= MAX_PROPOSAL_BYTES
-                && request_id(proposal).is_ok_and(|name| name == id)
-        }))
+        Ok(serde_json::from_slice::<Stored>(&bytes)
+            .ok()
+            .map(|mut stored| {
+                stored.proposal.question = stored.question;
+                stored.proposal
+            })
+            .filter(|proposal| {
+                proposal.ibis_proposal == FORMAT
+                    && proposal.id == id
+                    && bytes.len() <= MAX_PROPOSAL_BYTES
+                    && (request_id(proposal).is_ok_and(|name| name == id)
+                        || proposal.status == Status::Rejected
+                            && proposal.fields.is_empty()
+                            && proposal.receipt.is_none()
+                            && proposal.edit.is_none())
+            }))
     }
 
     /// Exclusively hold the journal and library writer across Ibis processes.
@@ -117,10 +135,20 @@ impl Proposals {
     /// change before it lets go, so one still open here was cut short: it is put
     /// right first, and nobody works on top of half a change.
     pub(crate) fn lock(&self) -> Result<Locked, WriteError> {
+        self.try_lock().map_err(|e| {
+            if e.kind() == WriteProblem::Busy {
+                WriteProblem::NotSaved.into()
+            } else {
+                e
+            }
+        })
+    }
+
+    pub(super) fn try_lock(&self) -> Result<Locked, WriteError> {
         self.folder()?;
         let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
         let lock = FileLock::acquire(file, std::time::Duration::from_secs(3))
-            .map_err(|_| WriteError::from(WriteProblem::NotSaved))?;
+            .map_err(|_| WriteError::from(WriteProblem::Busy))?;
         let locked = Locked {
             store: self.clone(),
             lock,
@@ -134,6 +162,30 @@ impl Proposals {
         if self.logbook().is_open() {
             drop(self.lock());
         }
+    }
+
+    pub(crate) fn forget_history(&self) -> Result<(), WriteError> {
+        let book = self.logbook();
+        if !self.dir.exists() && !book.dir().exists() {
+            return Ok(());
+        }
+        let _lock = self.lock()?;
+        let _turn = book.turn()?;
+        if !book.history_off() {
+            return Ok(());
+        }
+        for (id, path, open) in book.places() {
+            if !open && let Some(mut record) = book.record(&id) {
+                record.forget();
+                super::write(&path, &record)?;
+            }
+        }
+        for proposal in self.list()? {
+            if !matches!(proposal.status, Status::Pending | Status::Writing) {
+                fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn logbook(&self) -> Logbook {
@@ -303,6 +355,11 @@ impl Proposals {
         if request_id(proposal)? != proposal.id {
             return Err(WriteProblem::Changed.into());
         }
+        if !matches!(proposal.status, Status::Pending | Status::Writing | Status::Rejected)
+            && self.logbook().history_off()
+        {
+            return fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved.into());
+        }
         AtomicFile::new(&self.path(&proposal.id), &text(proposal)?)
             .and_then(AtomicFile::replace)
             .map_err(|_| WriteProblem::NotSaved)?;
@@ -328,13 +385,25 @@ fn request_id(proposal: &Proposal) -> Result<String, WriteError> {
         &proposal.edit,
         &proposal.preferred_key,
         &proposal.unverified,
+        &proposal.question,
     ))
     .map_err(|_| WriteProblem::NotSaved)?;
     Ok(Fingerprint::of_bytes(&held).as_str()[..ID_DIGITS].into())
 }
 
 fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
-    let mut bytes = serde_json::to_vec_pretty(proposal).map_err(|_| WriteProblem::NotSaved)?;
+    let mut proposal = proposal.clone();
+    if proposal.status == Status::Rejected {
+        proposal.fields.clear();
+        proposal.source = None;
+        proposal.edit = None;
+        proposal.unverified = None;
+        proposal.preferred_key = None;
+        proposal.receipt = None;
+        proposal.question = None;
+    }
+    let question = proposal.question.take();
+    let mut bytes = serde_json::to_vec_pretty(&Stored { proposal, question }).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
     if bytes.len() > MAX_PROPOSAL_BYTES {
         return Err(WriteProblem::TooLarge.into());

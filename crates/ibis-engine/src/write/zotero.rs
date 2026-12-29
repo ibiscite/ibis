@@ -99,6 +99,27 @@ impl Plan {
         item_change_set(name, &self.item, confirm)
     }
 
+    // Draw the key locally. Ask Zotero if it is free only after the yes.
+    pub(super) fn for_question(&mut self, shown: Option<&str>) -> Result<(), WriteError> {
+        let chosen = match shown {
+            Some(text) => {
+                let item: Value = serde_json::from_str(text).map_err(|_| WriteProblem::Changed)?;
+                item["key"]
+                    .as_str()
+                    .filter(|k| valid_key(k))
+                    .ok_or(WriteProblem::Changed)?
+                    .to_owned()
+            }
+            None => key()?,
+        };
+        self.item["key"] = json!(chosen);
+        self.item["version"] = json!(0);
+        self.item["tags"] = json!([{"tag": MARKER}]);
+        // The collection may only get its ID when created.
+        self.item["collections"] = json!([MARKER]);
+        Ok(())
+    }
+
     pub(super) fn contents(&self) -> String {
         serde_json::to_string_pretty(&self.item).unwrap_or_default()
     }
@@ -111,11 +132,20 @@ impl Plan {
             Some(Receipt::Zotero { key, attachment, .. }) => (Some(key), attachment),
             _ => (None, None),
         };
-        let free = |key: Option<String>| key.map_or_else(|| client.free_key(self.library), Ok);
+        let chosen = self.item["key"].as_str();
+        let key = match key {
+            Some(key) if chosen.is_some_and(|shown| shown != key) => return Err(WriteProblem::Changed.into()),
+            Some(key) => key,
+            None => client.free_key(self.library, chosen)?,
+        };
         Ok(Receipt::Zotero {
-            key: free(key)?,
+            key,
             version,
-            attachment: self.pdf.as_ref().map(|_| free(attachment)).transpose()?,
+            attachment: self
+                .pdf
+                .as_ref()
+                .map(|_| attachment.map_or_else(|| client.free_key(self.library, None), Ok))
+                .transpose()?,
             attachment_version: None,
         })
     }
@@ -491,8 +521,8 @@ impl Client {
         })
     }
 
-    fn free_key(&self, library: Library) -> Result<String, WriteError> {
-        let key = key()?;
+    fn free_key(&self, library: Library, chosen: Option<&str>) -> Result<String, WriteError> {
+        let key = chosen.map_or_else(key, |k| Ok(k.to_owned()))?;
         if self.item_version(library, &key)?.is_some() {
             return Err(WriteProblem::KeyTaken.into());
         }
@@ -952,7 +982,10 @@ pub(crate) fn collection_library(library: Library, web: bool, language: ibis_cor
 impl CollectionReport {
     /// What takes the collection back, once it was made.
     pub(crate) fn undo(&self) -> Option<&Fingerprint> {
-        self.receipt.as_ref().map(|receipt| &receipt.operation)
+        self.receipt
+            .as_ref()
+            .filter(|r| r.version.is_some())
+            .map(|receipt| &receipt.operation)
     }
 
     pub(crate) fn has_findings(&self) -> bool {
@@ -1194,7 +1227,6 @@ impl Client {
     fn reconcile(
         &self,
         library: Library,
-        found: &Value,
         receipt: &mut CollectionReceipt,
         cancel: &Cancellation,
     ) -> Result<(), WriteError> {
@@ -1212,7 +1244,7 @@ impl Client {
             })
             .cloned()
             .collect();
-        receipt.version = receipt.version.or_else(|| found["version"].as_u64());
+        // A later version can include somebody else’s move or edit.
         Ok(())
     }
 
@@ -1226,11 +1258,13 @@ impl Client {
         made: &Collected,
     ) -> Result<(), WriteError> {
         let receipt = &made.receipt;
+        let created = receipt.version.ok_or(WriteProblem::Changed)?;
         if let Some(found) = self.standing(library, &made.name, &receipt.key)? {
             let path = format!("{}/collections/{}", self.prefix(library), receipt.key);
             let held: HashMap<String, u64> = read_json(self.get(&format!("{path}/items/top?format=versions"))?)?;
             let version = found["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
-            if receipt.version.is_some_and(|made| made != version)
+            if created != version
+                || found["data"]["parentCollection"] != false
                 || found["meta"]["numCollections"] != 0
                 || !held.keys().all(|key| receipt.expected.contains(key))
             {
@@ -1350,7 +1384,7 @@ impl Client {
         )) = writer.book.collection(|one| one.target == scope && one.name == hash)?
         {
             let standing = self.standing(*zotero, &hash, &receipt.key)?;
-            if let Some(found) = standing {
+            if standing.is_some() {
                 if confirm.is_some_and(|token| token != &receipt.operation) {
                     return Err(WriteProblem::Changed.into());
                 }
@@ -1364,10 +1398,12 @@ impl Client {
                     return Ok(report);
                 }
                 if pending {
-                    self.reconcile(*zotero, &found, &mut receipt, cancel)?;
+                    self.reconcile(*zotero, &mut receipt, cancel)?;
                     save(&id, &receipt, false)?;
                 }
-                writer.book.received(&receipt.operation, library, &receipt.key)?;
+                if receipt.version.is_some() {
+                    writer.book.received(&receipt.operation, library, &receipt.key)?;
+                }
                 report.receipt = Some(receipt);
                 return Ok(report);
             }
@@ -1933,7 +1969,7 @@ pub(super) mod tests {
                         format!("GET {path}/collections/{collection}"),
                         "200 OK",
                         5,
-                        json!({"key":collection,"version":5,"data":{"name":"Bay"}}),
+                        json!({"key":collection,"version":5,"data":{"name":"Bay","parentCollection":if lost {json!("PARENT12")} else {json!(false)}}}),
                     ),
                     _ => {
                         let mut page = previous;
@@ -1985,11 +2021,26 @@ pub(super) mod tests {
             assert_eq!(receipt.added.len(), count);
             let recovered = run(Some(token), &changed).unwrap().receipt.unwrap();
             assert_eq!(recovered.key, receipt.key);
-            assert_eq!(recovered.version, Some(5));
+            assert_eq!(recovered.version, receipt.version);
             assert_eq!(recovered.added, receipt.added);
             let store = crate::write::Proposals::beside(&settings);
-            let offer = crate::write::undo::offer(&store, token).unwrap();
-            assert!(matches!(offer.step, crate::write::undo::Step::Collection { title, .. } if title == "Bay"));
+            let offer = crate::write::undo::offer(&store, token);
+            if lost {
+                assert!(offer.is_none());
+                let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
+                let (id, made) = writer.book.collection(|_| true).unwrap().unwrap();
+                assert_eq!(
+                    client
+                        .uncollect(&writer, Library::Group(42), &id, &made)
+                        .unwrap_err()
+                        .kind(),
+                    WriteProblem::Changed
+                );
+            } else {
+                assert!(
+                    matches!(offer.unwrap().step, crate::write::undo::Step::Collection { title, .. } if title == "Bay")
+                );
+            }
             let other = run(None, &changed[1..]).unwrap();
             assert!(
                 other.receipt.is_none(),

@@ -92,6 +92,7 @@ impl Read {
 }
 
 struct Piece {
+    context: bool,
     old: Range<usize>,
     new: Range<usize>,
     name: String,
@@ -116,6 +117,7 @@ fn pieces(
                         return Err(Changed.into());
                     }
                     pieces.push(Piece {
+                        context: false,
                         old: before,
                         new: after,
                         name: to.into(),
@@ -147,6 +149,7 @@ fn pieces(
                 return Err(Changed.into());
             }
             pieces.push(Piece {
+                context: false,
                 old: before,
                 new: after,
                 name: keys.join(", "),
@@ -163,6 +166,7 @@ fn pieces(
 /// prints say what the reader must find in the piece in either direction.
 #[derive(Serialize, Deserialize)]
 struct At {
+    context: bool,
     original: Fingerprint,
     written: Fingerprint,
     before: usize,
@@ -225,10 +229,18 @@ impl Piece {
         let mut choices: Vec<_> = left
             .iter()
             .enumerate()
-            .flat_map(|(i, &l)| right.iter().enumerate().map(move |(j, &r)| (i + j, l + r, l, r)))
+            .flat_map(|(i, &l)| right.iter().enumerate().map(move |(j, &r)| (i + j, j, l, r)))
             .collect();
         choices.sort_unstable();
         for (_, _, l, r) in choices {
+            if !before[self.old.start - l..self.old.start]
+                .chars()
+                .chain(before[self.old.end..self.old.end + r].chars())
+                .any(char::is_alphanumeric)
+            {
+                continue;
+            }
+            self.context = true;
             let a = &before[self.old.start - l..self.old.end + r];
             let b = &after[self.new.start - l..self.new.end + r];
             if locate(before, a, b).is_some() && locate(after, a, b).is_some() {
@@ -248,6 +260,7 @@ fn join(pieces: Vec<Piece>) -> Vec<Piece> {
     let mut joined: Vec<Piece> = Vec::new();
     for piece in pieces {
         if let Some(last) = joined.last_mut().filter(|last| last.old.end >= piece.old.start) {
+            last.context |= piece.context;
             last.old.end = last.old.end.max(piece.old.end);
             last.new.end = last.new.end.max(piece.new.end);
             if last.name != piece.name {
@@ -314,6 +327,7 @@ pub(crate) fn following(
     let mut names = std::collections::BTreeSet::new();
     for piece in join(pieces) {
         let at = At {
+            context: piece.context,
             original: original.clone(),
             written: written.clone(),
             before: piece.old.start,
@@ -380,6 +394,9 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
     } else if file == &at.written {
         (Now::After, at.after)
     } else {
+        if !at.context {
+            return None;
+        }
         locate(text, before, after)?
     };
     let (own, put, here, there) = match now {
@@ -397,7 +414,7 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
     })
 }
 
-fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Result<String, WriteError> {
+pub(super) fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Result<String, WriteError> {
     let old = Read::of(path, text)?;
     let mut places = Vec::new();
     for m in moves {
@@ -481,7 +498,7 @@ impl Carrier for Paper<'_> {
         Ok(Some(Fingerprint::of_bytes(&bytes)))
     }
 
-    fn review(&self, _: &write::Proposals, moves: &[Move<'_>], _: Option<&Path>) -> Result<super::Review, WriteError> {
+    fn review(&self, _: &write::Proposals, moves: &[Move<'_>], _: &[&Path]) -> Result<super::Review, WriteError> {
         let text = write::bib::read(self.0)?;
         Ok(super::Review {
             input: None,
@@ -506,7 +523,7 @@ impl Carrier for Paper<'_> {
         if moves.iter().any(|m| m.back) && next != *order.mark {
             return Err(Changed.into());
         }
-        let staged = super::file::staged(self.0, after.as_bytes(), &file, &next)?;
+        let staged = order.stage(self.0, after.as_bytes(), &file, &next)?;
         check(None)?;
         write::bib::check_same(&Target::real(self.0), &file, &Default::default())?;
         super::file::replace(self.0, staged, &file, &next)
@@ -616,6 +633,18 @@ mod tests {
         assert!(t.undo(&id).is_err());
         assert_eq!(t.read(), "See [@river].");
         assert_eq!(fs::read_to_string(other).unwrap(), t.read());
+    }
+
+    #[test]
+    fn a_new_citation_is_not_the_one_we_changed() {
+        let t = Trial::new("paper.md", "Beside [@lake].");
+        let id = t.rename(1, "lake", "bay");
+        t.put("Elsewhere [@bay].");
+        assert!(t.undo(&id).is_err());
+        assert_eq!(t.read(), "Elsewhere [@bay].");
+        t.put("Intro.\n\nBeside [@bay].");
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), "Intro.\n\nBeside [@lake].");
     }
 
     #[test]

@@ -535,7 +535,7 @@ impl Carrier for Bib<'_> {
         Ok(stands.map(|(text, _)| print(text)))
     }
 
-    fn review(&self, files: &Proposals, moves: &[Move<'_>], basis: Option<&Path>) -> Result<Review, WriteError> {
+    fn review(&self, files: &Proposals, moves: &[Move<'_>], skip: &[&Path]) -> Result<Review, WriteError> {
         if let [m] = moves
             && !m.back
             && m.edit.spot == WHOLE
@@ -590,7 +590,7 @@ impl Carrier for Bib<'_> {
             Name::Key(key) => Some(key.clone()),
             _ => None,
         });
-        let cited = needed::Cited::around(files, self.0, keys, basis);
+        let cited = needed::Cited::around(files, self.0, keys, skip);
         let relied = aliases.is_none() || remaining.is_none();
         let mut needed = Vec::new();
         for (place, names) in gone.iter().enumerate() {
@@ -625,7 +625,7 @@ impl Carrier for Bib<'_> {
             if !missing(self.0) {
                 return Err(WriteProblem::Changed.into());
             }
-            return file::create(self.0, text, check);
+            return file::create(order, self.0, text, check);
         }
         let before = write::bib::read(self.0)?;
         let input = print(&before);
@@ -643,7 +643,8 @@ impl Carrier for Bib<'_> {
         if moves.iter().any(|m| m.back) && next != *order.mark {
             return Err(WriteProblem::Changed.into());
         }
-        let staged = file::staged(self.0, after.as_bytes(), &input, &next)?;
+        let staged = order.stage(self.0, after.as_bytes(), &input, &next)?;
+        let _ = order.temporary.set(staged.staged_path().to_owned());
         check(None)?;
         write::bib::check_same(&Target::real(self.0), &input, &Default::default())?;
         file::replace(self.0, staged, &input, &next)

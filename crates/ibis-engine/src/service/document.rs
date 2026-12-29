@@ -948,7 +948,7 @@ fn stop(cancel: &Cancellation) -> Arc<dyn Fn() -> bool + Send + Sync> {
 }
 
 fn write_export(
-    settings: &Path,
+    settings: Option<&Path>,
     input: &Path,
     destination: &Path,
     bytes: &[u8],
@@ -1891,7 +1891,7 @@ impl Engine {
                 .any(|item| matches!(item, ItemOutcome::Rendered { .. }))
         {
             write_export(
-                &self.write_settings()?,
+                self.settings_path(),
                 &request.document,
                 destination,
                 records.text.as_bytes(),

@@ -153,6 +153,24 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
 }
 
 #[test]
+fn the_question_shows_the_exact_entry_through_its_last_word() {
+    let mut shown = Vec::new();
+    for end in ["Lantern", "Reed"] {
+        let f = Fixture::new();
+        let title = format!("<i>{}</i> {end}", "River ".repeat(34));
+        let asked = f.add("codex", &title).unwrap();
+        let question = f.state().confirmations.remove(0).explanation;
+        f.decide(AiAdditionDecision::Add { id: asked.id }).unwrap();
+        let text = fs::read_to_string(&f.bib).unwrap();
+        let entry = text.strip_prefix(BIB).unwrap().trim();
+        assert!(entry.contains(end) && question.contains(entry), "{question}");
+        assert!(entry.contains(asked.preferred_key.as_deref().unwrap()));
+        shown.push(question);
+    }
+    assert_ne!(shown[0], shown[1]);
+}
+
+#[test]
 fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
@@ -235,6 +253,8 @@ fn two_ai_requests_can_be_reviewed_together_and_decided_out_of_order() {
     }
 
     fixture.decide(DontAdd { id: second.id.clone() }).unwrap();
+    let saved = fs::read_to_string(store.dir().join(format!("{}.json", second.id))).unwrap();
+    assert!(!saved.contains(second.title()));
     let remaining = fixture.state();
     assert_eq!(remaining.confirmations.len(), 1);
     assert_eq!(remaining.confirmations[0].id, first.id);

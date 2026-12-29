@@ -578,14 +578,16 @@ impl Destination {
         settings: Option<&Path>,
         stands: impl Fn() -> bool,
     ) -> Result<(), EngineError> {
-        use crate::write::{Proposals, WriteProblem};
+        use crate::write::WriteProblem;
+        use ibis_os::atomic_file::AtomicFile;
         let failed = || refused(ErrorReason::DestinationUnwritable);
-        let files = Proposals::beside(settings.ok_or_else(failed)?)
-            .lock()
+        let staged = AtomicFile::export(&self.path, bytes)
+            .and_then(AtomicFile::stored)
             .map_err(|_| failed())?;
-        let step = output::step(&self.path, self.held.as_deref(), bytes, false);
+        let before = self.held.as_deref().map(ibis_core::contract::Fingerprint::of_bytes);
+        let step = output::stored(&self.path, before, staged).map_err(|_| failed())?;
         let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
-        output::save(&files, "export-bibliography", vec![step], &[], &check).map_err(|error| match error.kind() {
+        output::export(settings, "export-bibliography", step, &check).map_err(|error| match error.kind() {
             WriteProblem::Changed => refused(ErrorReason::DestinationChanged),
             WriteProblem::Cancelled => ErrorCode::Cancelled.into(),
             _ => failed(),

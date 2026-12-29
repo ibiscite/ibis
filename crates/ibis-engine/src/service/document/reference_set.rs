@@ -352,6 +352,7 @@ impl Engine {
         let mut pins_changed = false;
         let forgetting = matches!(request.edit, ReferenceSetEdit::Forget { .. });
         let mut reviewed_snapshot = None;
+        let mut project = None;
         let answer = match &request.edit {
             ReferenceSetEdit::ZoteroCollection { .. } | ReferenceSetEdit::UndoZoteroCollection { .. } => unreachable!(),
             ReferenceSetEdit::Cited { key, confirm } => {
@@ -410,13 +411,23 @@ impl Engine {
                     .map(BibFile::read)
                     .transpose()
                     .map_err(|_| unavailable())?;
-                let style = match bibliography {
-                    Some(path) => {
-                        let library = ibis_sources::load_file(path).map_err(|_| unavailable())?;
-                        KeyStyle::infer(library.snapshot.objects())
-                    }
-                    None => KeyStyle::default(),
-                };
+                let library = bibliography
+                    .as_ref()
+                    .zip(bib_text.as_deref())
+                    .map(|(path, text)| {
+                        project = Some(crate::logbook::Relied {
+                            document: crate::logbook::Document::Bib { path: path.clone() },
+                            spot: String::new(),
+                            print: Some(Fingerprint::of_bytes(text.as_bytes())),
+                        });
+                        ibis_sources::load_text(ibis_sources::library_id(path), "library.bib", text)
+                            .map_err(|_| unavailable())
+                    })
+                    .transpose()?;
+                let style = library
+                    .as_ref()
+                    .map(|l| KeyStyle::infer(l.snapshot.objects()))
+                    .unwrap_or_default();
                 let mut library_keys = HashSet::new();
                 for object in snapshot.objects() {
                     if let LibraryObject::Record(record) = &object.object {
@@ -475,6 +486,28 @@ impl Engine {
                             key
                         }
                     };
+                    if let Some(library) = &library {
+                        let mut owners = library
+                            .snapshot
+                            .objects()
+                            .iter()
+                            .filter_map(|o| o.object.as_record())
+                            .filter(|r| {
+                                r.citation_keys.iter().any(|k| k.value.eq_ignore_ascii_case(&key))
+                                    || r.aliases.iter().any(|k| k.eq_ignore_ascii_case(&key))
+                            });
+                        let conflict = match owners.next() {
+                            Some(owner) => {
+                                owners.next().is_some()
+                                    || !owner.answers_to(&key)
+                                    || ibis_sources::project::another_work(record, owner)
+                            }
+                            None => file.as_ref().is_some_and(|file| file.key_taken(&key)),
+                        };
+                        if conflict || library.cut_short {
+                            return Ok(ReferenceSetResult::KeyChanged { key });
+                        }
+                    }
                     if let Some(previous) = records
                         .iter()
                         .find(|record| self::key(record).is_some_and(|old| old.eq_ignore_ascii_case(&key)))
@@ -510,10 +543,11 @@ impl Engine {
         } else {
             None
         };
-        let inputs = [
+        let mut inputs = vec![
             output::input(&pins_path, saved.as_deref()),
             output::input(&path, before.as_deref()),
         ];
+        inputs.extend(project);
         let mut steps = Vec::new();
         if let Some(bytes) = &pins_after
             && Some(bytes) != saved.as_ref()
@@ -796,4 +830,74 @@ fn project_pins_stay_private_on_creation_and_replacement() {
         assert_eq!(std::fs::read(&path).unwrap(), after);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+#[test]
+fn a_native_key_also_has_to_belong_to_the_work_in_the_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(dir.join("settings.json"));
+    let library = dir.join("library.bib");
+    let project = dir.join("project.bib");
+    std::fs::write(&library, "@book{bay,title={Invented Cove},doi={10.5555/cove}}").unwrap();
+    std::fs::write(&project, "@book{bay,title={Other Maps},doi={10.5555/maps}}").unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&library, &cancel).unwrap();
+    let request = ReferenceSetRequest {
+        path: dir.join("set.json"),
+        edit: ReferenceSetEdit::Mint {
+            items: vec![ItemSelector::Key("bay".into())],
+            bibliography: Some(project.clone()),
+        },
+    };
+    assert!(matches!(
+        engine.edit_reference_set(&request, &cancel),
+        Ok(ReferenceSetResult::KeyChanged { .. })
+    ));
+    assert!(!request.path.exists());
+    std::fs::write(&project, "@book{hill,title={Hill}}").unwrap();
+    crate::logbook::laws::when(&request.path, "check", |path| {
+        std::fs::write(path.with_file_name("project.bib"), "@book{bay,title={Other Maps}}").unwrap();
+    });
+    assert!(engine.edit_reference_set(&request, &cancel).is_err());
+    assert!(!request.path.exists());
+    assert!(std::fs::read_to_string(project).unwrap().contains("Other Maps"));
+}
+
+#[test]
+fn a_pinned_key_is_checked_again_in_the_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(dir.join("settings.json"));
+    let library = dir.join("library.json");
+    let project = dir.join("project.bib");
+    std::fs::write(
+        &library,
+        r#"[{"type":"book","id":"one","title":"Invented Cove","DOI":"10.5555/cove"}]"#,
+    )
+    .unwrap();
+    std::fs::write(&project, "@book{hill,title={Hill}}").unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&library, &cancel).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.objects()[0].object.as_record().unwrap();
+    assert!(item.citation_key().unwrap().is_none());
+    let request = ReferenceSetRequest {
+        path: dir.join("set.json"),
+        edit: ReferenceSetEdit::Mint {
+            items: vec![ItemSelector::Id(item.id.clone())],
+            bibliography: Some(project.clone()),
+        },
+    };
+    let ReferenceSetResult::Saved { keys } = engine.edit_reference_set(&request, &cancel).unwrap() else {
+        panic!()
+    };
+    std::fs::write(
+        &project,
+        format!("@book{{{},title={{Other Maps}},doi={{10.5555/maps}}}}", keys[0]),
+    )
+    .unwrap();
+    assert!(
+        matches!(engine.edit_reference_set(&request,&cancel), Ok(ReferenceSetResult::KeyChanged{key}) if key == keys[0])
+    );
 }
