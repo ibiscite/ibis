@@ -353,6 +353,10 @@ def preview_attachment(frame, _citation, _reopen, _app):
     wait(lambda: clipboard() == page.encode(), "the reviewed page was not copied exactly once")
 
 
+def bibtex_key(key):
+    return say("picker-key-origin", key=key, sources=say("key-source-bibtex"))
+
+
 def single_result(frame, citation, _reopen, _app):
     title = "Synthetic signals"
     expected = citation("Example2026")
@@ -370,9 +374,10 @@ def single_result(frame, citation, _reopen, _app):
     key("ctrl+a")
     type_text(title)
     wait(lambda: selected(frame, title) and preview(frame, expected), "the preview did not return")
-    peek(frame, title, "Example2026")
+    detail = bibtex_key("Example2026")
+    peek(frame, title, detail)
     key("Escape")
-    wait(lambda: query(frame) == title and not named(frame, "Example2026"), "closing Peek changed Search")
+    wait(lambda: query(frame) == title and not named(frame, detail), "closing Peek changed Search")
     click(frame, say("picker-native-copy-citation"))
     wait(lambda: clipboard() == expected.encode(), "Copy Citation did not copy the preview")
     wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Copy left the picker open")
@@ -407,9 +412,10 @@ def move_then_copy(frame, citation, _reopen, _app):
            "click", "3")
     wait(lambda: named(frame, rank[1], pyatspi.ROLE_HEADING), "the menu did not name the clicked row")
     click(frame, say("palette-peek"))
-    wait(lambda: named(frame, citekey), "Peek opened the wrong reference")
+    detail = bibtex_key(citekey)
+    wait(lambda: named(frame, detail), "Peek opened the wrong reference")
     key("Escape")
-    wait(lambda: query(frame) == "Vale" and not named(frame, citekey), "closing Peek did not return focus to Search")
+    wait(lambda: query(frame) == "Vale" and not named(frame, detail), "closing Peek did not return focus to Search")
     assert selected(frame, rank[0]), "Peek changed the selection"
 
     key("Down")

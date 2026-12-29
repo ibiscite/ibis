@@ -354,7 +354,7 @@ impl Picker {
             for group in &scene.shortcuts {
                 let section = adw::ShortcutsSection::new(Some(&group.title));
                 for item in &group.items {
-                    let keys: Vec<_> = item.keys.iter().filter_map(keys::accelerator).collect();
+                    let keys: Vec<_> = item.keys.iter().filter_map(keys::shortcut_label).collect();
                     if !keys.is_empty() {
                         section.add(adw::ShortcutsItem::new(&item.label, &keys.join(" ")));
                     }

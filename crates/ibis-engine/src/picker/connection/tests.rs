@@ -913,6 +913,7 @@ fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
     p.press(&edit,json!({"touch":"details","reference":1,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"12"}}}),1);
     let changed = p.scene();
     let refs = &changed.citation.as_ref().unwrap().references;
+    assert_ne!(refs[0].id, refs[1].id);
     assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "7");
     assert_eq!(refs[1].details.locator.as_ref().unwrap().value, "12");
     p.press(&changed, button("escape"), 1);
@@ -943,6 +944,9 @@ fn a_late_selection_cannot_replace_the_persons_search() {
     let Some(ibis_core::contract::picking::PickerPanel::Paper { paper, .. }) = &paper.panel else {
         unreachable!()
     };
+    let source = crate::catalogue::say(None, "key-source-bibtex", &[]);
+    let key = crate::catalogue::say(None, "picker-key-origin", &[("key", "tide"), ("sources", &source)]);
+    assert!(paper.publication.contains(&key));
     assert!(paper.citation.is_some());
     assert!(
         paper
@@ -2350,6 +2354,36 @@ fn undo_library_uses_only_the_live_settings_receipt() {
     let opening = p.open(true);
     p.type_in(opening, 1, "tide");
     assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Tide Tables");
+}
+
+#[test]
+fn details_keep_the_same_reference_from_first_letter_to_shelf() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    p.type_in(opening, 1, "atlas, p. 12");
+    let first = p.scene();
+    p.press(
+        &first,
+        json!({"touch":"button","id":"details","on":{"at":"reference","reference":0}}),
+        1,
+    );
+    let edit = p.scene();
+    let id = &edit.citation.as_ref().unwrap().references[0].id;
+    p.press(
+        &edit,
+        json!({"touch":"details","reference":0,"control":"prefix","locator_kind":"page","details":{"prefix":"s"}}),
+        1,
+    );
+    let typed = p.scene();
+    assert_eq!(&typed.citation.as_ref().unwrap().references[0].id, id);
+    p.press(&typed, button("finish-details"), 1);
+    let shelf = p.scene();
+    let added = &shelf.citation.as_ref().unwrap().references[0];
+    assert!(added.added);
+    assert_eq!(&added.id, id);
+    assert_eq!(added.details.prefix.as_deref(), Some("s"));
+    assert_eq!(added.details.locator.as_ref().unwrap().value, "12");
 }
 
 #[test]

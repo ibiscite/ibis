@@ -150,6 +150,7 @@ class Survey:
         self.concealed = False
         # The marks a tracked insertion or deletion holds whole.
         self.tracked = set()
+        self.deleted = set()
         self.bold = {}
         # The marks and bibliographies with a note, a picture or a field in them,
         # and with those the ones where only a part is a tracked change.
@@ -224,9 +225,9 @@ class Survey:
                     if inside and ("Delete" in changes.values() or portion.CharHidden or hidden_section(section)):
                         self.concealed = True
                     for name, parts in inside.items():
-                        # Writer replays the replacement on Redo without the deletion.
-                        # A hyperlink is also more than the citation code can restore.
-                        if "Delete" in changes.values() or kind == "Text" and portion.HyperLinkURL:
+                        if "Delete" in changes.values():
+                            self.deleted.add(name)
+                        if kind == "Text" and portion.HyperLinkURL:
                             self.held.add(name)
                         elif kind == "Text" and portion.CharWeight and portion.CharWeight > 100:
                             self.bold.setdefault(name, []).append((sizes[name], text, portion.CharWeight))
@@ -683,6 +684,7 @@ class Writer:
         self.lending = ""
         self.left = []  # The codes of those that stay text in that file.
         self.survey = None  # What only `apply` changes.
+        self.from_deleted_note = set()
         self.made_note = False  # Whether the last citation got a new note, which typing leaves.
         self.placeholder_name = None
         self.typed = None
@@ -808,6 +810,12 @@ class Writer:
                 field["fixed"] = True
             if code in self.survey.held:
                 field["held"] = True
+            elif code in self.survey.deleted and code not in self.from_deleted_note:
+                # Redo can lose a deletion on in-place replacement. A note move
+                # carries the whole redline and its comments with the citation.
+                field["held"] = True
+                if not note and not fixed and code in self.survey.tracked:
+                    field["move_only"] = True
             yield field, obj
 
     def texts(self):
@@ -1157,6 +1165,8 @@ class Writer:
     def to_note(self, field, obj, remove, comments):
         anchor = self.span(field, obj.getAnchor())
         change = self.tracked(self.changes(), anchor)
+        if field.get("move_only") and (not change or change[0] != "Delete"):
+            raise WriterError("field-changed")
         held = comments.lift(anchor)
         text = anchor.getText()
         gap = text.createTextCursorByRange(anchor.getStart())
@@ -1195,6 +1205,8 @@ class Writer:
         cursor.gotoRange(first, True)
         if change:
             cursor.makeRedline(*change)
+            if change[0] == "Delete":
+                self.from_deleted_note.update(code for _, code in written)
         for comment in held:
             comments.put(comment, cursor)
         for cursor, code in written:
@@ -1246,6 +1258,8 @@ class Writer:
             else:
                 for edit in edits:
                     field, obj = fields[edit["id"]]
+                    if field.get("move_only") and not edit.get("code_only"):
+                        raise WriterError("kept-held")
                     fields[edit["id"]] = field, self.trim(field, obj)
                 self.keep_codes(self.survey.word)
                 commented = any(edit["expect"] in self.survey.commented for edit in edits)

@@ -76,8 +76,12 @@ impl Draft {
         self.items.is_empty()
     }
 
+    pub fn upcoming(&self) -> u64 {
+        self.last_occurrence + 1
+    }
+
     pub fn next_occurrence(&mut self) -> u64 {
-        self.last_occurrence += 1;
+        self.last_occurrence = self.upcoming();
         self.last_occurrence
     }
 
