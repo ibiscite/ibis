@@ -151,6 +151,7 @@ impl Work {
         let place = |row: String| row.parse().map_err(|_| self.card_ended());
         match act {
             CardAct::Set { row, on } => self.set_merge(held, place(row)?, on),
+            CardAct::Choose { .. } | CardAct::Refresh {} => Err(self.card_ended()),
             CardAct::Open { row } => self.merge_details(held, place(row)?),
             CardAct::Press { button, file } => match (button, file) {
                 (CardRole::Main, None) => self.apply_merge(held),

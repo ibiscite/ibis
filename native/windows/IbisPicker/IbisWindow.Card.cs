@@ -68,25 +68,63 @@ public sealed partial class IbisWindow
     private StackPanel InlineCard(HomeCard card)
     {
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
+        void Answer(CardAct act)
+        {
+            var revision = card.Revision;
+            _ = WhenFreeAsync(() => RunAsync(async client =>
+            {
+                var answer = await JobAsync(client, new HomeWorkCard(act, revision, []));
+                if (answer is HomeResultCard next && shownReport?.Card?.Revision == revision)
+                {
+                    card = next.Card;
+                    shownReport = shownReport with { Card = card };
+                }
+                else if (answer is HomeResultPage page && libraryPane == LibraryPaneKind.Card && ReferenceEquals(LibraryCard.Content, panel))
+                    card = page.Card;
+                else return;
+                Draw();
+            }));
+        }
         void Draw()
         {
             panel.Children.Clear();
             var heading = ReviewText(card.Heading);
             AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
             panel.Children.Add(heading);
+            if (card.Message is { } message) panel.Children.Add(ReviewText(message));
             foreach (var row in card.Rows)
             {
-                if (row.Tick is not { } tick) continue;
-                var check = CardCheck(row, tick, async act => await WhenFreeAsync(() => RunAsync(async client =>
+                if (row.Choice is { } choice)
                 {
-                    if (await JobAsync(client, new HomeWorkCard(act, card.Revision, [])) is HomeResultCard next
-                        && shownReport?.Card?.Revision == card.Revision)
+                    var menu = new ComboBox { ItemsSource = choice.Options, SelectedIndex = (int)choice.Selected };
+                    AutomationProperties.SetName(menu, card.Heading);
+                    menu.SelectionChanged += (_, _) =>
                     {
-                        card = next.Card;
-                        shownReport = shownReport with { Card = card };
-                        Draw();
-                    }
-                })));
+                        if (menu.SelectedIndex >= 0 && (ulong)menu.SelectedIndex != choice.Selected)
+                            Answer(new CardActChoose((ulong)menu.SelectedIndex, row.Id));
+                    };
+                    if (card.Focus == row.Id) menu.Loaded += (_, _) => menu.Focus(FocusState.Keyboard);
+                    panel.Children.Add(menu);
+                }
+                if (row.Heading is { } title) panel.Children.Add(ReviewText(title));
+                if (row.Action is { Target: HomeTargetOpenLink link } action)
+                {
+                    var open = new HyperlinkButton
+                    {
+                        Content = new TextBlock { Text = action.Label, TextWrapping = TextWrapping.Wrap },
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                    };
+                    AutomationProperties.SetName(open, action.Label);
+                    open.Click += async (_, _) => await OpenLinkAsync(link.Url);
+                    panel.Children.Add(open);
+                }
+                if (row.Tick is not { } tick)
+                {
+                    if (row.Title is { } text) panel.Children.Add(ReviewText(text));
+                    foreach (var detail in row.Details ?? []) panel.Children.Add(ReviewText(detail));
+                    continue;
+                }
+                var check = CardCheck(row, tick, Answer);
                 if (card.Focus == row.Id) check.Loaded += (_, _) => check.Focus(FocusState.Keyboard);
                 panel.Children.Add(check);
             }
@@ -103,6 +141,14 @@ public sealed partial class IbisWindow
                 panel.Children.Add(save);
             }
         }
+        void OnActivated(object sender, WindowActivatedEventArgs args)
+        {
+            if (!busy && args.WindowActivationState != WindowActivationState.Deactivated
+                && libraryPane == LibraryPaneKind.Card && ReferenceEquals(LibraryCard.Content, panel))
+                Answer(new CardActRefresh());
+        }
+        panel.Loaded += (_, _) => Activated += OnActivated;
+        panel.Unloaded += (_, _) => Activated -= OnActivated;
         Draw();
         return panel;
     }

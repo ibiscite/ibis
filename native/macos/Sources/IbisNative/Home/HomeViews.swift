@@ -139,7 +139,7 @@ struct HomeContent: View {
             store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
         .sheet(isPresented: $store.showingSheet, onDismiss: store.resumeFiles) {
-            if let card = store.card { HomeCardSheet(store: store, card: card) }
+            if let card = store.card { HomeCardView(store: store, card: card) }
             else if store.addingReference, let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
             else { ProgressView().padding() }
         }
@@ -270,7 +270,7 @@ private struct HomeDocumentView: View {
                     }
                     if let form = report.form { HomeReportForm(store: store, form: form).id(form) }
                     if let card = report.card {
-                        HomeCardSheet(store: store, card: store.reportCard ?? card, inline: true)
+                        HomeCardView(store: store, card: store.reportCard ?? card, inline: true)
                     }
                     if !report.findings.isEmpty {
                         Section {

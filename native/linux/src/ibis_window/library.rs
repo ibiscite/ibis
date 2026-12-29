@@ -2,8 +2,7 @@
 //! Check Library found, stand beside it while they are wanted.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, UndoOffer,
-    HomeLibraryView,
+    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibraryView, UndoOffer,
 };
 use ibis_core::contract::system_actions::AiAdditionConfirmation;
 
@@ -11,6 +10,7 @@ use ibis_core::contract::system_actions::AiAdditionConfirmation;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Details,
+    Card,
     Check,
     /// A change to the library's file, shown before it is made.
     Review,
@@ -29,6 +29,7 @@ pub(super) struct Browser {
     page_after_read: RefCell<Option<gtk::Adjustment>>,
     updating: Cell<bool>,
     pub pane: Cell<Option<Pane>>,
+    pub page: RefCell<Option<Box<ibis_core::contract::home::HomeCard>>>,
     pub stale: Cell<bool>,
     /// What a change did, until the list that offers its Undo is read.
     pub done: RefCell<Option<(String, Option<Fingerprint>, bool)>>,
@@ -216,16 +217,19 @@ impl Home {
         self.reports.borrow_mut()[index] = None;
         self.messages.borrow_mut()[index] = None;
         self.library.pane.set(None);
+        self.library.page.take();
         self.library.chosen.borrow_mut().clear();
         self.library.clear_requests();
         self.library.view.take();
         self.library.done.take();
         self.toast.dismiss_all();
         let mut query = self.library.query.borrow_mut();
-        let list = query
-            .list
-            .take()
-            .filter(|list| !matches!(list, HomeLibraryListId::CitedIn { .. } | HomeLibraryListId::Collection { .. }));
+        let list = query.list.take().filter(|list| {
+            !matches!(
+                list,
+                HomeLibraryListId::CitedIn { .. } | HomeLibraryListId::Collection { .. }
+            )
+        });
         *query = HomeLibraryQuery {
             list,
             sort: query.sort,
@@ -709,6 +713,24 @@ impl Home {
             glib::Propagation::Proceed
         });
         pane.add_controller(keys);
+        let weak = Rc::downgrade(self);
+        self.window.connect_is_active_notify(move |window| {
+            if window.is_active()
+                && let Some(home) = weak.upgrade()
+                && home.library.pane.get() == Some(Pane::Card)
+                && home.section.get() == HomeSection::Library
+                && !home.busy.get()
+            {
+                let revision = home.library.page.borrow().as_ref().map(|card| card.revision);
+                if let Some(revision) = revision {
+                    home.run(HomeWork::Card {
+                        revision,
+                        act: ibis_core::contract::home::CardAct::Refresh {},
+                        typed: vec![],
+                    });
+                }
+            }
+        });
 
         let root = adw::OverlaySplitView::builder()
             .content(&content)
@@ -1526,6 +1548,7 @@ impl Home {
         let selected = self.library.query.borrow().selected.clone();
         let gone = match self.library.pane.get() {
             Some(Pane::Details) => selected.is_none(),
+            Some(Pane::Card) => self.library.page.borrow().is_none(),
             Some(Pane::Check) => self.reports.borrow()[index].is_none(),
             Some(Pane::Review) => self.reviewing.borrow().is_none(),
             None => false,
@@ -1551,6 +1574,7 @@ impl Home {
         let check = word("home-check-library");
         w.pane_title.set_title(match pane {
             Pane::Details => &view.words.details,
+            Pane::Card => "",
             Pane::Check => &check,
             Pane::Review => &model.words.review_changes,
         });
@@ -1559,6 +1583,12 @@ impl Home {
             .as_ref()
             .filter(|row| Some(&row.item) == selected.as_ref());
         let drawn = match (pane, row) {
+            (Pane::Card, _) => self
+                .library
+                .page
+                .borrow()
+                .as_ref()
+                .map(|card| card.revision.to_string()),
             (Pane::Details, Some(row)) => serde_json::to_string(row).ok(),
             // The last reference's details stay until the next one's are here.
             (Pane::Details, None) if self.busy.get() && w.drawn.borrow().is_some() => {
@@ -1579,6 +1609,11 @@ impl Home {
             Pane::Details => {
                 if let Some(row) = row {
                     self.draw_details(w, view, row, &model.words);
+                }
+            }
+            Pane::Card => {
+                if let Some(card) = self.library.page.borrow().as_deref() {
+                    w.pane_page.append(&self.inline_card(card));
                 }
             }
             Pane::Check => {
@@ -1683,76 +1718,6 @@ impl Home {
         w.pane_page.append(&details);
     }
 
-    /// What an ability shows, whichever it is.
-    pub(super) fn show_rows(self: &Rc<Self>, shown: ibis_core::contract::ability::ShownRows) {
-        let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
-        let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
-        body.set_margin_start(design::GAP_GROUP);
-        body.set_margin_end(design::GAP_GROUP);
-        body.set_margin_bottom(design::GAP_GROUP);
-        let only_notes = gtk::CheckButton::with_label(shown.only_notes.as_deref().unwrap_or_default());
-        only_notes.set_visible(shown.only_notes.is_some());
-        body.append(&only_notes);
-        if let Some(notice) = shown.notice {
-            body.append(&label(&notice));
-        }
-        let empty = label(&shown.empty);
-        empty.set_visible(shown.rows.is_empty());
-        body.append(&empty);
-        let mut rows = Vec::new();
-        for shown in shown.rows {
-            let row = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
-            let heading = label(&shown.heading);
-            if let Some(uri) = shown.opens {
-                heading.set_selectable(false);
-                let open = gtk::Button::builder().child(&heading).css_classes(["flat"]).build();
-                let home = self.clone();
-                open.connect_clicked(move |_| {
-                    gtk::UriLauncher::new(&uri).launch(
-                        Some(&home.window),
-                        gio::Cancellable::NONE,
-                        home.launch_result(),
-                    );
-                });
-                row.append(&open);
-            } else {
-                row.append(&heading);
-            }
-            if !shown.text.is_empty() {
-                row.append(&label(&shown.text));
-            }
-            if let Some(note) = &shown.note {
-                let note = label(note);
-                note.add_css_class("dim-label");
-                row.append(&note);
-            }
-            body.append(&row);
-            rows.push((row, shown.note.is_some()));
-        }
-        only_notes.connect_toggled(move |toggle| {
-            let mut any = false;
-            for (row, noted) in &rows {
-                let show = !toggle.is_active() || *noted;
-                row.set_visible(show);
-                any |= show;
-            }
-            empty.set_visible(!any);
-        });
-        let scroll = gtk::ScrolledWindow::builder()
-            .child(&body)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .build();
-        view.set_content(Some(&scroll));
-        let dialog = adw::Dialog::builder()
-            .title(&shown.title)
-            .content_width(560)
-            .content_height(520)
-            .child(&view)
-            .build();
-        dialog.present(Some(&self.window));
-    }
-
     /// The window's menu while the Library shows: what can be done with all of it, then Ibis's own.
     pub(super) fn library_menu(self: &Rc<Self>, menu: &gio::Menu) {
         let state = self.library.view.borrow();
@@ -1801,7 +1766,13 @@ impl Home {
                     items: Vec::new(),
                 })
             };
-            command(menu, &format!("ability-{}", ability.id), &ability.title, true, Box::new(run));
+            command(
+                menu,
+                &format!("ability-{}", ability.id),
+                &ability.title,
+                true,
+                Box::new(run),
+            );
         }
         command(menu, "refresh", &word("home-refresh"), true, Box::new(Self::refresh));
         self.menu.insert_action_group("library", Some(&actions));

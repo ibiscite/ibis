@@ -220,6 +220,7 @@ pub(crate) struct Session {
     /// Where a citation copied here is noted as cited.
     pub(crate) cited: Option<SessionReferences>,
     card: card::Pending,
+    page: ability::Page,
     next: u64,
     state: Arc<Mutex<State>>,
     watch: live::Watch,
@@ -532,6 +533,7 @@ impl Session {
             fingerprint: Default::default(),
             works: Default::default(),
             card: self.card.clone(),
+            page: self.page.clone(),
             pages_card: state
                 .memory
                 .document
@@ -696,6 +698,7 @@ impl Session {
         }
         state.memory = Memory::default();
         self.card = Default::default();
+        self.page = Default::default();
     }
 }
 
@@ -716,6 +719,7 @@ pub(crate) struct Work {
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     card: card::Pending,
+    page: ability::Page,
     pages_card: card::Pages,
     /// Documents checked lately, the newest first.
     recent: Vec<String>,
@@ -746,6 +750,7 @@ impl Work {
             fingerprint: Default::default(),
             works: Default::default(),
             card: Default::default(),
+            page: Default::default(),
             pages_card: Default::default(),
             recent: Vec::new(),
             revision: 0,

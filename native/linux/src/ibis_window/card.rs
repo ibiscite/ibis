@@ -62,7 +62,58 @@ impl Home {
         heading.add_css_class("heading");
         part.append(&heading);
         let revision = card.revision;
+        if let Some(message) = &card.message {
+            part.append(&dim(message));
+        }
         for row in &card.rows {
+            if let Some(choice) = &row.choice {
+                let options: Vec<_> = choice.options.iter().map(String::as_str).collect();
+                let menu = gtk::DropDown::from_strings(&options);
+                menu.set_selected(choice.selected as u32);
+                menu.update_property(&[gtk::accessible::Property::Label(&card.heading)]);
+                let weak = Rc::downgrade(self);
+                let id = row.id.clone();
+                menu.connect_selected_notify(move |menu| {
+                    if let Some(home) = weak.upgrade()
+                        && !home.busy.get()
+                    {
+                        let act = CardAct::Choose {
+                            row: id.clone(),
+                            option: menu.selected() as usize,
+                        };
+                        home.run(HomeWork::Card {
+                            revision,
+                            act,
+                            typed: vec![],
+                        });
+                    }
+                });
+                if card.focus.as_ref() == Some(&row.id) {
+                    menu.connect_map(|menu| {
+                        menu.grab_focus();
+                    });
+                }
+                part.append(&menu);
+            }
+            if let Some(heading) = &row.heading {
+                part.append(&label(heading));
+            }
+            if let Some(action) = &row.action {
+                let title = label(&action.label);
+                title.set_selectable(false);
+                let open = gtk::Button::builder().child(&title).css_classes(["flat"]).build();
+                let action = action.clone();
+                self.on_click(&open, move |home| home.activate_home_action(action.clone(), None));
+                part.append(&open);
+            }
+            if row.tick.is_none() {
+                if let Some(title) = &row.title {
+                    part.append(&label(title));
+                }
+                for detail in &row.details {
+                    part.append(&dim(detail));
+                }
+            }
             if let Some(tick) = row.tick {
                 let home = Rc::downgrade(self);
                 let control = check(row, tick, move |act| {
@@ -589,6 +640,18 @@ mod tests {
         let save = inline.last_child().unwrap();
         assert!(!save.is_sensitive());
         assert_eq!(save.tooltip_text().as_deref(), Some("Write a copy"));
+        review.buttons.clear();
+        review.rows = vec![CardRow {
+            id: "filter".into(),
+            choice: Some(ibis_core::contract::home::CardChoice {
+                options: vec!["All".into(), "Only comments".into()],
+                selected: 1,
+            }),
+            ..Default::default()
+        }];
+        let page = home.inline_card(&review);
+        let menu = page.last_child().and_downcast::<gtk::DropDown>().unwrap();
+        assert_eq!(menu.selected(), 1);
         home.show_card(card.clone());
         let sheet = home.library.card.borrow().clone().unwrap();
         let mut unchanged = card.clone();

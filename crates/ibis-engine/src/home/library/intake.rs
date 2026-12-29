@@ -184,6 +184,7 @@ impl Row {
             }),
             title: Some(self.title.clone()),
             details: said(&self.reason).into_iter().collect(),
+            choice: None,
             line: None,
             input: self.needs_title.then(|| CardInput {
                 label: words.get("home-local-title"),

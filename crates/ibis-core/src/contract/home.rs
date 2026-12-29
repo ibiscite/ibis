@@ -1,7 +1,7 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
 //! that starts it. Scoped job events carry progress and the final result.
 
-use super::ability::{AbilityOffer, ShownRows};
+use super::ability::AbilityOffer;
 use super::change::ChangeSet;
 use super::{Fingerprint, ItemRef, Language, LibraryId, Place};
 use schemars::JsonSchema;
@@ -470,8 +470,9 @@ pub struct HomeJobState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
-    Rows {
-        rows: ShownRows,
+    /// A card beside the Library list.
+    Page {
+        card: Box<HomeCard>,
     },
     Share {
         share: HomeShare,
@@ -859,6 +860,8 @@ pub struct CardRow {
     pub heading: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick: Option<CardTick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<CardChoice>,
     /// The name of the tick, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -878,6 +881,12 @@ pub struct CardRow {
 pub struct CardTick {
     pub on: bool,
     pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardChoice {
+    pub options: Vec<String>,
+    pub selected: usize,
 }
 
 /// One line to type. Its text goes along with the next answer, as [`CardTyped`].
@@ -927,9 +936,23 @@ pub enum CardAsk {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CardAct {
-    Set { row: String, on: bool },
-    Open { row: String },
-    Press { button: CardRole, file: Option<String> },
+    Choose {
+        row: String,
+        option: usize,
+    },
+    /// Returning from a link can mean new rows.
+    Refresh {},
+    Set {
+        row: String,
+        on: bool,
+    },
+    Open {
+        row: String,
+    },
+    Press {
+        button: CardRole,
+        file: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

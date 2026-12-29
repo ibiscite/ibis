@@ -200,10 +200,10 @@ fn the_window_runs_every_ability_and_never_on_another_library() {
             .start(request, engine, settings, fixture.changes.clone())
             .unwrap();
         let done = fixture.wait_for(job.id, |state| !state.running);
-        let Some(HomeResult::Rows { rows }) = done.result else {
+        let Some(HomeResult::Page { card }) = done.result else {
             panic!("{}: {}", ability.id, done.status);
         };
-        assert_eq!(rows.title, ability.offer(Words(Language::English)).title);
+        assert_eq!(card.heading, ability.offer(Words(Language::English)).title);
     }
     let unknown = HomeWork::Ability {
         id: "gone".into(),

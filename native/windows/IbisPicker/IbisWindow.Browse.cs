@@ -26,7 +26,7 @@ public sealed partial class IbisWindow
     private string? pendingSearch;
     private string fieldSearch = "";
     private HomeLibraryQuery? pendingQuery;
-    private enum LibraryPaneKind { None, Reference, Check }
+    private enum LibraryPaneKind { None, Reference, Check, Card }
     private LibraryPaneKind libraryPane;
     private string? libraryStyle;
     private bool drawingLibrary, loadingPage, libraryReported;
@@ -293,8 +293,9 @@ public sealed partial class IbisWindow
         LibraryBack.Visibility = alone ? Visibility.Visible : Visibility.Collapsed;
         LibraryPaneClose.Visibility = alone ? Visibility.Collapsed : Visibility.Visible;
         libraryDetails.Visibility = libraryPane == LibraryPaneKind.Reference ? Visibility.Visible : Visibility.Collapsed;
+        LibraryCard.Visibility = libraryPane == LibraryPaneKind.Card ? Visibility.Visible : Visibility.Collapsed;
         LibraryReport.Visibility = libraryPane == LibraryPaneKind.Check ? Visibility.Visible : Visibility.Collapsed;
-        LibraryPaneTitle.Text = libraryPane == LibraryPaneKind.Check ? libraryReportTitle : libraryView?.Words.Details ?? "";
+        LibraryPaneTitle.Text = libraryPane == LibraryPaneKind.Card ? "" : libraryPane == LibraryPaneKind.Check ? libraryReportTitle : libraryView?.Words.Details ?? "";
 
     }
 
@@ -304,55 +305,12 @@ public sealed partial class IbisWindow
         var source = libraryGeneration;
         var answer = await JobAsync(client, new HomeWorkAbility(id, items));
         if (source != libraryGeneration) return;
-        if (answer is not HomeResultRows result)
+        if (answer is HomeResultPage page)
         {
-            await AnsweredAsync(client, answer);
-            return;
+            LibraryCard.Content = InlineCard(page.Card);
+            ShowLibraryPane(LibraryPaneKind.Card);
         }
-        var shown = result.Rows;
-        var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
-        var onlyNotes = new CheckBox { Content = shown.OnlyNotes };
-        if (shown.OnlyNotes is not null) panel.Children.Add(onlyNotes);
-        if (shown.Notice is { } notice) panel.Children.Add(ReviewText(notice));
-        var empty = ReviewText(shown.Empty);
-        panel.Children.Add(empty);
-        var rows = new List<(StackPanel Row, bool Noted)>();
-        foreach (var item in shown.Rows)
-        {
-            var row = new StackPanel { Spacing = DesignTokens.GapRelated };
-            if (item.Opens is { } link)
-            {
-                var open = new HyperlinkButton
-                {
-                    Content = new TextBlock { Text = item.Heading, TextWrapping = TextWrapping.Wrap },
-                    HorizontalContentAlignment = HorizontalAlignment.Left,
-                };
-                AutomationProperties.SetName(open, item.Heading);
-                open.Click += async (_, _) => await OpenLinkAsync(link);
-                row.Children.Add(open);
-            }
-            else row.Children.Add(ReviewText(item.Heading));
-            if (item.Text.Length > 0) row.Children.Add(ReviewText(item.Text));
-            if (item.Note is { } note) row.Children.Add(ReviewText(note));
-            panel.Children.Add(row);
-            rows.Add((row, item.Note is not null));
-        }
-        void Filter()
-        {
-            var any = false;
-            foreach (var (row, noted) in rows)
-            {
-                var show = onlyNotes.IsChecked != true || noted;
-                row.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                any |= show;
-            }
-            empty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
-        }
-        onlyNotes.Click += (_, _) => Filter();
-        Filter();
-        var dialog = ReferenceDialog(shown.Title, panel);
-        dialog.CloseButtonText = SettingsDeclaration.Text("onboarding-card-close");
-        await dialog.ShowAsync();
+        else await AnsweredAsync(client, answer);
     });
 
     private void DrawLibraryMenus(HomeLibraryView view)

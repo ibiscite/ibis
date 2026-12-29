@@ -2,7 +2,7 @@
 use super::*;
 use crate::abilities::{self, Ability, Answer, Form, Online, Origin, Report, Takes};
 use crate::home::card::Held;
-use ibis_core::contract::ability::{AbilityOffer, ShownChange, ShownEdit};
+use ibis_core::contract::ability::{AbilityOffer, ShownChange, ShownEdit, ShownRows};
 use ibis_core::contract::write::Claim;
 
 #[derive(Clone)]
@@ -11,6 +11,68 @@ pub(super) struct Proposed {
     request: AbilityRequest,
     /// The projects it could go to. The chosen one is in the request.
     projects: Vec<String>,
+}
+
+/// The Library pane can remain open behind a decision sheet.
+pub(super) type Page = Arc<Mutex<Option<Reading>>>;
+pub(super) struct Reading {
+    request: AbilityRequest,
+    shown: ShownRows,
+    revision: u64,
+    comments: bool,
+}
+
+impl Reading {
+    fn page(&self, words: Words) -> HomeResult {
+        let shown = &self.shown;
+        let mut rows = Vec::new();
+        if let Some(label) = &shown.only_notes {
+            rows.push(CardRow {
+                id: "filter".into(),
+                choice: Some(CardChoice {
+                    options: vec![words.get("home-local-all"), label.clone()],
+                    selected: usize::from(self.comments),
+                }),
+                ..Default::default()
+            });
+        }
+        let focus = rows.first().map(|r| r.id.clone());
+        let start = rows.len();
+        for (index, item) in shown.rows.iter().enumerate() {
+            if self.comments && item.note.is_none() {
+                continue;
+            }
+            let action = item.opens.as_ref().map(|url| HomeAction {
+                label_id: "home-open-reference".into(),
+                label: item.heading.clone(),
+                help: String::new(),
+                target: HomeTarget::OpenLink { url: url.clone() },
+                batch: None,
+                line: None,
+            });
+            rows.push(CardRow {
+                id: index.to_string(),
+                heading: action.is_none().then(|| item.heading.clone()),
+                action,
+                title: (!item.text.is_empty()).then(|| item.text.clone()),
+                details: item.note.clone().into_iter().collect(),
+                ..Default::default()
+            });
+        }
+        if rows.len() == start {
+            rows.push(card::note("empty".into(), shown.empty.clone()));
+        }
+        HomeResult::Page {
+            card: Box::new(HomeCard {
+                revision: self.revision,
+                heading: shown.title.clone(),
+                message: shown.notice.clone(),
+                focus,
+                rows,
+                buttons: vec![],
+            }),
+        }
+    }
 }
 
 /// What a person can do with the chosen references.
@@ -195,6 +257,50 @@ impl Work {
         })
     }
 
+    pub(super) fn filter_page(&self, revision: u64, row: &str, option: usize) -> Option<HomeResult> {
+        let mut page = self.page.recover_lock();
+        let reading = page
+            .as_mut()
+            .filter(|p| p.revision == revision && p.shown.only_notes.is_some())?;
+        if row != "filter" || option > 1 {
+            return None;
+        }
+        reading.revision = offers::revision().ok()?;
+        reading.comments = option == 1;
+        Some(reading.page(self.words))
+    }
+
+    pub(super) fn refresh_page(&self, revision: u64) -> Result<HomeResult, String> {
+        let (request, comments) = self
+            .page
+            .recover_lock()
+            .as_ref()
+            .filter(|p| p.revision == revision)
+            .map(|p| (p.request.clone(), p.comments))
+            .ok_or_else(|| self.card_ended())?;
+        let result = self
+            .engine
+            .ability(&request, self.words.0, &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let AbilityAnswer::Rows(shown) = result.value else {
+            return Err(self.card_ended());
+        };
+        self.show_page(request, shown, comments)
+    }
+
+    fn show_page(&self, request: AbilityRequest, shown: ShownRows, comments: bool) -> Result<HomeResult, String> {
+        let revision = offers::revision().map_err(|error| self.words.error(error))?;
+        let reading = Reading {
+            request,
+            shown,
+            revision,
+            comments,
+        };
+        let result = reading.page(self.words);
+        *self.page.recover_lock() = Some(reading);
+        Ok(result)
+    }
+
     pub(super) fn answer_ability(&self, mut held: Proposed, act: &CardAct) -> Result<HomeResult, String> {
         match act {
             CardAct::Set { row, on: true } => {
@@ -217,7 +323,7 @@ impl Work {
         let agreed = held.request.yes.is_some();
         let ran = self.engine.ability(&held.request, self.words.0, &self.cancel);
         let change = match ran.map_err(|error| self.words.error(error))?.value {
-            AbilityAnswer::Rows(rows) => return Ok(HomeResult::Rows { rows }),
+            AbilityAnswer::Rows(rows) => return self.show_page(held.request, rows, false),
             AbilityAnswer::Change(change) => change,
             // The Share sheet offers those, with a pack.
             AbilityAnswer::Send(_) => return Err(self.card_ended()),
@@ -302,4 +408,66 @@ fn lines(edit: &ShownEdit) -> Vec<String> {
         None => signed("", &edit.after),
         Some(_) => [signed("- ", &edit.before), signed("+ ", &edit.after)].concat(),
     }
+}
+
+#[test]
+fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
+    use ibis_core::contract::ability::ShownRow;
+    let dir = tempfile::tempdir().unwrap();
+    let work = Work::local(
+        &dir.path().join("settings.json"),
+        Words(Language::English),
+        Engine::new().unwrap(),
+    );
+    let mark = |note| ShownRow {
+        heading: "The Atlas".into(),
+        text: "Blue lakes".into(),
+        note,
+        opens: Some("zotero://open-pdf/library/items/FAKEITEM?page=4".into()),
+        item: None,
+        facts: vec![],
+    };
+    let mut shown = ShownRows {
+        title: "Reading Week".into(),
+        empty: "Nothing here".into(),
+        only_notes: Some("Only marks with comments".into()),
+        notice: Some("This week".into()),
+        rows: vec![mark(None), mark(Some("Compare maps".into()))],
+    };
+    let page = |result| match result {
+        HomeResult::Page { card } => card,
+        _ => panic!("expected a page"),
+    };
+    let all = page(
+        work.show_page(AbilityRequest::of("reading-week"), shown.clone(), false)
+            .unwrap(),
+    );
+    assert_eq!(all.rows.len(), 3);
+    let filter = |revision, option| {
+        page(
+            work.answer_held(
+                None,
+                revision,
+                &CardAct::Choose {
+                    row: "filter".into(),
+                    option,
+                },
+                &[],
+            )
+            .unwrap(),
+        )
+    };
+    let noted = filter(all.revision, 1);
+    assert_eq!(noted.rows.len(), 2);
+    assert_eq!(noted.rows[0].choice.as_ref().unwrap().selected, 1);
+    assert_eq!(noted.rows[1].details, ["Compare maps"]);
+    assert_eq!(noted.rows[1].title.as_deref(), Some("Blue lakes"));
+    assert!(
+        matches!(&noted.rows[1].action.as_ref().unwrap().target, HomeTarget::OpenLink {url} if url.ends_with("?page=4"))
+    );
+    assert_eq!(filter(noted.revision, 0).rows.len(), 3);
+    shown.rows.pop();
+    let none = page(work.show_page(AbilityRequest::of("reading-week"), shown, true).unwrap());
+    assert_eq!(none.message.as_deref(), Some("This week"));
+    assert_eq!(none.rows[1].details, ["Nothing here"]);
 }

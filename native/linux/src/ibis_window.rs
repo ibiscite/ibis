@@ -1539,7 +1539,12 @@ impl Home {
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
-            HomeResult::Rows { rows } => self.show_rows(rows),
+            HomeResult::Page { card } => {
+                if matches!(work, HomeWork::Ability { .. }) || self.library.pane.get() == Some(library::Pane::Card) {
+                    self.library.page.replace(Some(card));
+                    self.library.pane.set(Some(library::Pane::Card));
+                }
+            }
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }

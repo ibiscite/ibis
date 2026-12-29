@@ -24,12 +24,9 @@ final class HomeStore: ObservableObject {
     var librarySelection: ItemRef? { chosen.count == 1 ? chosen.first : nil }
     @Published private(set) var libraryLoading = false
     /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
-    enum LibraryPane { case reference, check }
+    enum LibraryPane { case reference, check, card }
     @Published var libraryPane: LibraryPane?
-    @Published var ability: AbilityOffer?
-    @Published private(set) var shownRows: ShownRows?
-    private var abilityRunning = false
-    private var asked: AbilityOffer?
+    @Published private(set) var libraryCard: HomeCard?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [HomeLibraryChange] = []
@@ -568,6 +565,7 @@ final class HomeStore: ObservableObject {
     private func resetSelection() {
         chosen = []
         libraryPane = nil
+        libraryCard = nil
     }
 
     func clearFilters() {
@@ -621,11 +619,9 @@ final class HomeStore: ObservableObject {
 
     func show(_ offer: AbilityOffer) {
         guard !busy else { return }
-        shownRows = nil
+        libraryCard = nil
         messages[.library] = nil
-        ability = offer
-        asked = nil
-        abilityRunning = true
+        libraryPane = .card
         run(.ability(id: offer.id, items: []), in: .library)
     }
 
@@ -633,13 +629,7 @@ final class HomeStore: ObservableObject {
     func start(_ offer: AbilityOffer, on items: [ItemRef]) {
         guard !busy else { return }
         messages[.library] = nil
-        asked = offer
         run(.ability(id: offer.id, items: items), in: .library)
-    }
-
-    func closeAbility() {
-        if abilityRunning { cancel() }
-        shownRows = nil
     }
 
     func selectAllLibraryItems() { readLibrary(all: true) }
@@ -1159,9 +1149,9 @@ final class HomeStore: ObservableObject {
                 addingReference = false
                 card = next
             }
-        case let .rows(rows):
-            if ability == nil { ability = asked }
-            if ability != nil { shownRows = rows }
+        case let .page(next):
+            if case let .ability(_, items) = work, !items.isEmpty { libraryPane = .card }
+            if libraryPane == .card { libraryCard = next }
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
@@ -1207,7 +1197,6 @@ final class HomeStore: ObservableObject {
     }
 
     private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
-        abilityRunning = false
         recordReply = nil
         guard !retired else { return close() }
         busy = false

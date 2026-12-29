@@ -75,6 +75,9 @@ impl Work {
         act: &CardAct,
         typed: &[CardTyped],
     ) -> Option<HomeResult> {
+        if let CardAct::Choose { row, option } = act {
+            return self.filter_page(revision, row, *option);
+        }
         let (row, on) = match act {
             CardAct::Set { row, on } => (row, Some(*on)),
             CardAct::Open { row } => (row, None),
@@ -145,6 +148,9 @@ impl Work {
     }
 
     pub(super) fn answer_card(&self, revision: u64, act: CardAct, typed: &[CardTyped]) -> Result<HomeResult, String> {
+        if matches!(act, CardAct::Refresh {}) {
+            return self.refresh_page(revision);
+        }
         if let CardAct::Press {
             button: CardRole::Main,
             file: Some(destination),
