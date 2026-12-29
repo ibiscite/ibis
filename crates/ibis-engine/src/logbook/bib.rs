@@ -258,7 +258,7 @@ pub(super) fn moved(list: &str, moves: &[Move<'_>]) -> Result<String, WriteError
 
 impl Carrier for Bib<'_> {
     fn settle(&self, files: &Locked) -> Result<(), WriteError> {
-        write::change::settle_beside(files, self.0)
+        super::file::settle_beside(files, self.0)
     }
 
     fn look(&self, step: &Step) -> Result<Seen, WriteError> {
@@ -331,9 +331,9 @@ impl Carrier for Bib<'_> {
         if moves.iter().any(|edit| edit.back) && next != *order.mark {
             return Err(WriteProblem::Changed.into());
         }
-        let staged = write::change::staged(self.0, after.as_bytes(), &print, &next)?;
+        let staged = super::file::staged(self.0, after.as_bytes(), &print, &next)?;
         check()?;
         write::bib::check_same(&Target::real(self.0), &print, &Default::default())?;
-        write::change::replace(self.0, staged, &print, &next)
+        super::file::replace(self.0, staged, &print, &next)
     }
 }

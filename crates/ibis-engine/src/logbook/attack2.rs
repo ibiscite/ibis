@@ -200,11 +200,11 @@ probe!(recovery_rewinds_a_save_made_after_a_good_swap, p, {
     let after = Fingerprint::of_bytes(TREE.as_bytes());
     // The file that came out was exactly the expected one. The editor saw
     // the new entry and saved a further change before recovery.
-    let aside = change::aside(&p.path, &before, &after).unwrap();
+    let aside = file::aside(&p.path, &before, &after).unwrap();
     fs::write(aside, "").unwrap();
     let latest = format!("{TREE}% Correction after the swap\n");
     p.save(&latest);
-    change::settle_beside(&p.store.lock().unwrap(), &p.path).unwrap();
+    file::settle_beside(&p.store.lock().unwrap(), &p.path).unwrap();
     assert_eq!(p.read(), latest, "report: {:?}", p.news());
 });
 
