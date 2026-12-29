@@ -71,11 +71,11 @@ final class EngineClientTests: XCTestCase {
           # Swift writes the fields in any order.
           case "$request" in
             *'"changes/subscribe"'*)
-              result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}'
+              result='{}'
               case "$request" in
                 *'"desktop":true'*)
                   desktop=$channel
-                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":0,"event":{"kind":"quote-offer","label":"Read the passage","offer":"invented"}}}' ;;
+                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"quote-offer","label":"Read the passage","offer":"invented"}}' ;;
                 *) subscribed=$channel ;;
               esac ;;
             *'"kind":"quote"'*)
@@ -86,13 +86,13 @@ final class EngineClientTests: XCTestCase {
                 *) exit 10 ;;
               esac
               result='{"kind":"started","job":14}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":14,"event":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","cite_enabled":false,"pages":9,"title":"Tides","zotero":false,"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","cite_enabled":false,"pages":9,"title":"Tides","zotero":false,"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}' ;;
             *'"preview/cancel"'*)
               case "$request" in
                 *'"job":7'*) touch cancelled ;;
                 *'"job":12'*) ;;
                 *'"job":13'*)
-                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":13,"event":{"kind":"preview","job":13,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"added","next":"deliver"}}}}}' ;;
+                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":13,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"added","next":"deliver"}}}}' ;;
                 *) exit 2 ;;
               esac
               result='{"kind":"empty"}' ;;
@@ -128,7 +128,7 @@ final class EngineClientTests: XCTestCase {
                 *)
                   result='{"kind":"selection","value":{"id":41,"pages":"xiv","rects_by_page":[],"text":"Next tide"}}'
                   if [ -e pending ]; then
-                    send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":12,"event":{"kind":"preview","job":12,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"file","name":"First.txt","path":"/invented/First.txt"}}}}}'
+                    send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":12,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"file","name":"First.txt","path":"/invented/First.txt"}}}}'
                   fi ;;
               esac ;;
             *loose.pdf*)
@@ -168,11 +168,11 @@ final class EngineClientTests: XCTestCase {
             *next.pdf*)
               [ -e cancelled ] || exit 3
               result='{"kind":"started","job":8}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":7,"event":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":2,"session":"preview","revision":8,"event":{"kind":"preview","job":8,"reply":{"kind":"failure","message":"This PDF took too long to open","no_pdf":false,"title":"Invented Preview","retry":true}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":8,"reply":{"kind":"failure","message":"This PDF took too long to open","no_pdf":false,"title":"Invented Preview","retry":true}}}' ;;
             *malformed.pdf*)
               result='{"kind":"started","job":9}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":3,"session":"preview","revision":9,"event":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}' ;;
             *) exit 1 ;;
           esac
           send '{"jsonrpc":"2.0","id":'"$id"',"result":'"$result"'}'
@@ -789,13 +789,13 @@ final class EngineClientTests: XCTestCase {
         var calls: [(receipt: UInt32, withoutPeer: Bool)] = []
         let result = EngineClient.paste(42, on: ClosedLink()) { receipt, peer, peerOpen in
             calls.append((receipt, peer == nil && peerOpen == nil))
-            return IbisCopied
+            return .copied(reason: nil)
         }
-        XCTAssertEqual(result, IbisCopied)
+        XCTAssertEqual(result, .copied(reason: nil))
         XCTAssertEqual(calls.map(\.receipt), [42], "Native must hear of the receipt to drop the transient marker.")
         XCTAssertEqual(calls.map(\.withoutPeer), [true], "No key is posted without a live engine.")
         // Native refuses a paste with no engine and keeps the citation copied.
-        XCTAssertEqual(EngineClient.paste(42, on: ClosedLink()), IbisCopied)
+        XCTAssertEqual(EngineClient.paste(42, on: ClosedLink()), .copied(reason: .pasteUnavailable))
     }
 
     @MainActor
@@ -1441,7 +1441,7 @@ read_request() {
     [ -n "$id" ] || continue
     case "$request" in
       *'changes'*'subscribe"'*)
-        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"epoch":1,"sequence":0,"changes":[]}}'
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{}}'
         send_reply ;;
       *) return 0 ;;
     esac

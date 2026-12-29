@@ -11,8 +11,6 @@ public sealed partial class PickerWindow
     private readonly WelcomeSession welcomeSession = new();
     private bool offeredWelcome;
     private SettingsWindow? settingsWindow;
-    private CancellationTokenSource? libraryWatch;
-    private string? changeSession;
     private SettingsResult? savedSettings;
     private SettingsResult? libraryDiscovery;
     private string? toldNewerSettings;
@@ -157,6 +155,8 @@ public sealed partial class PickerWindow
         {
             if (change.WindowActivationState != WindowActivationState.Deactivated && practiceOwner == window)
                 HidePopup();
+            if (change.WindowActivationState != WindowActivationState.Deactivated)
+                DiscoverLibraries();
         };
         ApplyAppearance(window);
         window.Closed += (_, _) =>
@@ -164,13 +164,11 @@ public sealed partial class PickerWindow
             if (practiceOwner == window)
                 HidePopup();
             welcomeWindow = null;
-            UpdateLibraryWatch();
             // Skipping the practice page must not leave the shortcut off.
             if (!closing.IsCancellationRequested)
                 EnableWelcomeShortcut();
         };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
-        UpdateLibraryWatch();
         BringForward(window, fromShortcut);
     }
 
@@ -203,12 +201,13 @@ public sealed partial class PickerWindow
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
                 dispatcher.TryEnqueue(HideIfInactive);
+            else
+                DiscoverLibraries();
         };
-        window.DiscoveryPageChanged += UpdateLibraryWatch;
+        window.DiscoveryPageChanged += DiscoverLibraries;
         window.Closed += (_, _) =>
         {
             settingsWindow = null;
-            UpdateLibraryWatch();
             if (closing.IsCancellationRequested)
                 return;
 
@@ -232,7 +231,6 @@ public sealed partial class PickerWindow
         };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
         window.Activate();
-        UpdateLibraryWatch();
     }
 
     private void StartSettingsWatch()
@@ -240,21 +238,15 @@ public sealed partial class PickerWindow
         _ = FollowSettings();
     }
 
-    private void UpdateLibraryWatch()
+    // Discovery also finds paths outside the selected library. Read them each time
+    // Welcome or the Libraries page comes to the front.
+    private void DiscoverLibraries()
     {
-        bool discover = !closing.IsCancellationRequested &&
-            (welcomeWindow is not null || settingsWindow?.ShowsLibrarySetup == true);
-        if (discover && libraryWatch is null)
-        {
-            var watch = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-            libraryWatch = watch;
-            _ = WatchLibrarySetup(watch);
-        }
-        else if (!discover && libraryWatch is { } watch)
-        {
-            libraryWatch = null;
-            watch.Cancel();
-        }
+        if (closing.IsCancellationRequested || welcomeWindow is null && settingsWindow?.ShowsLibrarySetup != true ||
+            !EnsureEngine())
+            return;
+        Enqueue(async client =>
+            ApplyLibraryDiscovery(await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token)));
     }
 
     private async Task FollowSettings()
@@ -289,52 +281,7 @@ public sealed partial class PickerWindow
                 });
             });
         };
-        client.Resync += () => dispatcher.TryEnqueue(() =>
-        {
-            if (client == engine) Enqueue(Snapshot);
-        });
-        Enqueue(Snapshot);
-
-        async Task Snapshot(PickerEngine current)
-        {
-            try
-            {
-                changeSession = (await current.SubscribeAsync(changeSession, closing.Token)).Session;
-            }
-            catch (PickerRequestException)
-            {
-                current.Dispose();
-                throw;
-            }
-        }
-    }
-
-    // Discovery also observes paths outside the selected library. Keep that
-    // watch only while Welcome or the Libraries page is actually visible.
-    private async Task WatchLibrarySetup(CancellationTokenSource watch)
-    {
-        using (watch)
-        {
-            while (!watch.IsCancellationRequested)
-            {
-                try
-                {
-                    using var watcher = SettingsDeclaration.OpenEngine();
-                    ulong generation = 0;
-                    while (!watch.IsCancellationRequested)
-                    {
-                        var update = await watcher.LibraryWatchAsync(new(generation), watch.Token);
-                        generation = update.Generation;
-                        if (!watch.IsCancellationRequested && update.Snapshot is { } snapshot)
-                            ApplyLibraryDiscovery(snapshot);
-                    }
-                }
-                catch (Exception error) when (IsEngineError(error))
-                {
-                    if (!await RetryWatch(watch.Token)) return;
-                }
-            }
-        }
+        Enqueue(current => current.EnsureSubscribedAsync(closing.Token));
     }
 
     private static async Task<bool> RetryWatch(CancellationToken cancellation)
@@ -352,7 +299,6 @@ public sealed partial class PickerWindow
 
     private void CloseSetupWindows()
     {
-        UpdateLibraryWatch();
         welcomeWindow?.Close();
         settingsWindow?.Close();
         ibisWindow?.Close();
