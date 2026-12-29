@@ -650,9 +650,7 @@ impl Runner {
                     direct = Some(sent);
                     return Ok(delivery::Dispatch::Declined);
                 }
-                if action != order.action
-                    || grant.word.is_some() != order.live
-                {
+                if action != order.action || grant.word.is_some() != order.live {
                     return Ok(delivery::Dispatch::Stopped);
                 }
                 if let Some(editor) = &cx.editor {
