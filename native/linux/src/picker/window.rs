@@ -158,6 +158,8 @@ impl Picker {
             active_drag: glib::WeakRef::new(),
             quick_look: glib::WeakRef::new(),
             screen_on_open: Cell::default(),
+            clue: RefCell::default(),
+            reading_clue: RefCell::default(),
             reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
