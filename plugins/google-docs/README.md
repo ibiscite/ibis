@@ -45,7 +45,8 @@ There is no Google Workspace Marketplace listing yet. See [Publish](#publish).
 - Google Docs drops named ranges from text that is cut and pasted. The sidebar
   remembers what the last eight documents cited, in this browser only, and
   lists text that matches a lost citation. It becomes a citation again only
-  when you choose **Repair**. **Disconnect** forgets the list.
+  when you choose **Repair**. **Disconnect** forgets the list. After Disconnect
+  in Ibis's Settings, the sidebar forgets it the next time it is opened.
 - A citation you edited by hand is kept and named. **Restore** takes the edit
   back. One with a suggestion or a line break in it is left as it is and still
   counted.

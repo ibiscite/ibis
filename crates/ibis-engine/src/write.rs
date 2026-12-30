@@ -203,6 +203,7 @@ pub enum Unverified {
     NoMatch,
     LookupUnavailable,
     ConflictingTitle,
+    AuthorsDiffer,
 }
 
 impl Unverified {
@@ -916,7 +917,7 @@ fn article_doi(id: &identifier::Identifier) -> bool {
     id.kind == "doi" && identifier::arxiv_from_doi(&id.value).is_none()
 }
 
-fn resolve(
+pub(crate) fn resolve(
     engine: &Engine,
     fields: Map<String, Value>,
     explicit: Option<&str>,
@@ -954,6 +955,7 @@ fn resolve(
         Some(_) if !engine.online_actions_enabled() => Unverified::OnlineOff,
         Some(id) => match crate::online::lookup_record(engine, &id, cancel) {
             Ok(Value::Object(record)) => {
+                let differ = (record.get(crate::online::AUTHORS_DIFFER)).map(|_| Unverified::AuthorsDiffer);
                 let canonical = CitableFields::new(record).plain().clone();
                 let looked_up = Identity::new(&canonical);
                 if !looked_up.ids.contains(&id.of_work()) {
@@ -969,7 +971,7 @@ fn resolve(
                     // Keep the supplied fields together for review.
                     Unverified::NoMatch
                 } else if !looked_up.title.is_empty() {
-                    return Ok((canonical, None));
+                    return Ok((canonical, differ));
                 } else {
                     Unverified::NoMatch
                 }

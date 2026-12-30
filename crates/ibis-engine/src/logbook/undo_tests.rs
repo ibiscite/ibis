@@ -350,6 +350,25 @@ fn unmarked_utf16_is_no_proof_that_a_draft_cites_nothing() {
     }
 }
 
+/// A list, a table or what a program printed names a key without citing it.
+#[test]
+fn a_key_in_plain_text_that_cites_nothing_does_not_stop_undo() {
+    for (name, text, left) in [
+        ("run.txt", "added oak to refs.bib", false),
+        ("table.csv", "oak,2020", false),
+        ("export.ris", "ID  - oak", false),
+        ("draft.txt", "As shown [@oak].", true),
+        ("draft.txt", r"As shown \cite{elm,\n oak}.", true),
+        ("paper.org", "added oak", true),
+    ] {
+        let p = Project::new();
+        let id = p.add();
+        fs::write(p.path.with_file_name(name), text).unwrap();
+        let expected = if left { Became::CantTell } else { Became::TakenBack };
+        assert_eq!(p.undo(&id).unwrap(), expected, "{name}: {text}");
+    }
+}
+
 #[test]
 fn a_failed_directory_entry_cannot_disappear_from_the_scan() {
     let entries = [

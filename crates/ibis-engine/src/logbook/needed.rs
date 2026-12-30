@@ -95,6 +95,9 @@ enum Kind {
 /// texts, an editor's older copy, pictures and packed files.
 const NO_TEXT: &[&str] = &[
     "bib",
+    "ris",
+    "enw",
+    "nbib",
     "aux",
     "bbl",
     "bcf",
@@ -250,11 +253,13 @@ impl Cited {
                 Some(Kind::Text(kind)) => {
                     let earlier = pending.len();
                     let read = text(kind, &bytes, &path, &root, &mut pending, &stop);
-                    own = elsewhere(pending[earlier..].iter().map(|(file, _)| file), list, &keys);
+                    let whole = read.as_ref().is_some_and(|(.., whole)| *whole);
+                    let alone = whole && kind != TextKind::Latex && !in_a_book(&path);
+                    own = elsewhere(pending[earlier..].iter().map(|(file, _)| file), list, &keys, alone);
                     read
                 }
                 Some(Kind::Office) => office(&bytes, &stop),
-                Some(Kind::Other) => other(&bytes),
+                Some(Kind::Other) => other(&bytes, plain(&path)),
                 None => None,
             };
             let Some((cites, rest, whole)) = read else {
@@ -294,9 +299,22 @@ fn bib(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }
 
+/// Whether a project beside the text can give it more lists than it names.
+fn in_a_book(text: &Path) -> bool {
+    const PROJECTS: [&str; 4] = ["_quarto.yml", "_quarto.yaml", "_metadata.yml", "_bookdown.yml"];
+    let mut folders = text.ancestors().skip(1);
+    folders.any(|folder| PROJECTS.iter().any(|name| folder.join(name).exists()))
+}
+
 /// The keys a text finds in the lists it names itself, when `list` is not one
-/// of them: what it cites by them is not the entry in `list`.
-fn elsewhere<'a>(named: impl Iterator<Item = &'a PathBuf>, list: &Path, keys: &BTreeSet<String>) -> BTreeSet<String> {
+/// of them: what it cites by them is not the entry in `list`. A text that
+/// stands `alone` has no other lists, so a key missing there is missing.
+fn elsewhere<'a>(
+    named: impl Iterator<Item = &'a PathBuf>,
+    list: &Path,
+    keys: &BTreeSet<String>,
+    alone: bool,
+) -> BTreeSet<String> {
     let lists: Vec<_> = named.filter(|file| bib(file)).collect();
     if lists
         .iter()
@@ -306,6 +324,9 @@ fn elsewhere<'a>(named: impl Iterator<Item = &'a PathBuf>, list: &Path, keys: &B
     }
     let texts: Vec<_> = lists.iter().filter_map(|file| write::bib::read(file).ok()).collect();
     let files: Vec<_> = texts.iter().filter_map(|text| BibFile::read(text).ok()).collect();
+    if alone && !lists.is_empty() && files.len() == lists.len() {
+        return keys.clone();
+    }
     let found = |key: &&String| files.iter().any(|file| file.defines(key));
     keys.iter().filter(found).cloned().collect()
 }
@@ -468,8 +489,16 @@ fn read(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static))
     .ok()??
 }
 
-/// A text of a kind Ibis can't scan: a key in it can be a citation or not.
-fn other(bytes: &[u8]) -> Option<Said> {
+/// Notes, tables and what a program printed, which have no citations of their
+/// own. Someone can still write Markdown or LaTeX in one.
+fn plain(path: &Path) -> bool {
+    let kind = path.extension().map(|kind| kind.to_string_lossy().to_lowercase());
+    kind.is_some_and(|kind| ["txt", "text", "csv", "tsv", "out", "err"].contains(&&*kind))
+}
+
+/// A text of a kind Ibis can't scan: a key in it can be a citation or not. In
+/// a `plain` one it is none unless something in the text looks like one.
+fn other(bytes: &[u8], plain: bool) -> Option<Said> {
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
     let said = if !marked && bytes.contains(&0) {
         // Alternating zeros alone are common in binary data. A letter
@@ -483,6 +512,11 @@ fn other(bytes: &[u8]) -> Option<Said> {
         String::new()
     } else {
         words(bytes)?.to_lowercase()
+    };
+    let said = if plain && !said.contains('@') && !said.contains("cite") {
+        String::new()
+    } else {
+        said
     };
     Some((HashSet::new(), said, true))
 }

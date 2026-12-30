@@ -152,7 +152,8 @@ const hash = async text => [...new Uint8Array(await crypto.subtle.digest("SHA-25
 async function greet(signal) {
   const grant = key, nonce = await hash(crypto.randomUUID() + crypto.randomUUID());
   const forgotten = () => {
-    if (remembered.key === grant) remembered.key = null;
+    // Disconnected in Ibis: what this browser kept goes too.
+    if (remembered.key === grant) { remembered.key = null; stored.set("ibis-cited", null); }
     return Error("connect");
   };
   const response = await send("/hello", { nonce }, {}, signal);

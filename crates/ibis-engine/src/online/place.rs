@@ -35,8 +35,23 @@ fn within(text: &str) -> bool {
             || word.starts_with('~') && word.contains('/')
             || !address(word) && names_a_file(word)
     }) || backslashes(text)
+        || alone(text)
         // A folder or a file can have spaces in its name.
         || !text.contains("://") && !address(unquoted(text)) && names_a_file(text)
+}
+
+/// The bare name of a file, as someone types it in the file's own folder.
+fn alone(text: &str) -> bool {
+    let end = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '”' | '’' | '>');
+    let text = unquoted(text.trim()).trim_end_matches(end);
+    // An identifier at the end of a reference can end as a file does.
+    let last = text.split_whitespace().next_back().unwrap_or_default();
+    // `Open.ai` is a name.
+    !last.contains(['/', ':'])
+        && text.rsplit_once('.').is_some_and(|(name, kind)| {
+            let kind = kind.to_ascii_lowercase();
+            kind != "ai" && name.ends_with(char::is_alphanumeric) && FILES.contains(&kind.as_str())
+        })
 }
 
 fn unquoted(text: &str) -> &str {

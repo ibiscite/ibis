@@ -316,6 +316,11 @@ impl Logbook {
         }
     }
 
+    #[cfg(test)]
+    pub fn all(&self) -> Vec<Record> {
+        self.places().iter().filter_map(|(id, ..)| self.record(id)).collect()
+    }
+
     /// The changes that Undo can take back, the oldest first.
     pub fn undoable(&self) -> Vec<(Fingerprint, Record)> {
         self.closed(Record::undoable)

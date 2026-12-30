@@ -87,6 +87,14 @@ impl Snapshot {
         self.asked(FieldsApp::Word, self.fields.iter().find(here)?)
     }
 
+    /// What the picker opens on: the citation that starts here, if one does, and
+    /// the document's style. A citation in any other style is refused on Return.
+    pub fn offer(&self, start: Option<i64>) -> (Option<crate::Asked>, Option<String>) {
+        let here = start.and_then(|start| self.citation_at(start));
+        let style = here.as_ref().and_then(|asked| asked.style.clone());
+        (here, style.or_else(|| self.style(FieldsApp::Word)))
+    }
+
     /// This citation, as [`Snapshot::find_asked`] finds it again.
     pub fn asked(&self, app: FieldsApp, field: &DocField) -> Option<crate::Asked> {
         if !self.fields.contains(field) {

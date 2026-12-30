@@ -221,8 +221,26 @@ public sealed partial class SettingsWindow : Window
             target!.Loaded -= Reach;
             if (Rows.IsClosed || next != screen) return;
             revealing = null;
-            target.StartBringIntoView();
-            target.Focus(FocusState.Keyboard);
+            Show();
+            if (!target.Focus(FocusState.Keyboard)) return;
+            // A group that is still unfolding moves the setting out of sight, so follow it.
+            content.SizeChanged += Follow;
+            target.LostFocus += Left;
+        }
+
+        // Asked for during the layout itself, the page would stay where it is.
+        void Follow(object sender, SizeChangedEventArgs args) => DispatcherQueue.TryEnqueue(Show);
+
+        void Show()
+        {
+            if (!Rows.IsClosed && next == screen)
+                target!.StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = .5 });
+        }
+
+        void Left(object sender, RoutedEventArgs args)
+        {
+            content.SizeChanged -= Follow;
+            target!.LostFocus -= Left;
         }
     }
 
@@ -342,7 +360,8 @@ public sealed partial class SettingsWindow : Window
                         }
                         Edited();
                         box.TextChanged += (_, _) => Edited();
-                        save = () => { if (send != null || drafts.ContainsKey(field.Id)) Turn(new SettingsActEnter(field.Id, send == null ? box.Text : box.Text.Trim())); };
+                        // TextChanged comes late: Enter right after the last letter would find nothing to save.
+                        save = () => { Edited(); if (send != null || drafts.ContainsKey(field.Id)) Turn(new SettingsActEnter(field.Id, send == null ? box.Text : box.Text.Trim())); };
                         if (send == null) box.LostFocus += (_, _) => { if (!drawing) save(); };
                         input = box;
                     }

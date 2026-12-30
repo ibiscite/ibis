@@ -54,10 +54,50 @@ pub(crate) fn search_works(
     }
 }
 
+/// Words that stand before a family name and belong to it.
+const PARTICLES: [&str; 22] = [
+    "af", "al", "d'", "da", "de", "del", "della", "den", "der", "di", "do", "dos", "du", "el", "la", "le", "ten",
+    "ter", "van", "vom", "von", "zu",
+];
+
+/// `Vale Jr.` and `Vale, Jr.` without what follows the family name, and that.
+fn suffixed(name: &str) -> Option<(&str, &str)> {
+    let (rest, last) = name.rsplit_once([' ', ','])?;
+    let rest = rest.trim_end_matches([' ', ',']);
+    is_suffix(last).then_some((rest, last))
+}
+
+fn is_suffix(word: &str) -> bool {
+    let word = word.strip_suffix('.').unwrap_or(word);
+    matches!(word, "Jr" | "Sr" | "II" | "III" | "IV" | "2nd" | "3rd" | "4th")
+}
+
 pub(crate) fn person(name: &str) -> Value {
     let name = name.trim();
     if ibis_core::model::names_a_group(name) {
         return json!({"literal":name});
+    }
+    let with = |mut person: Value, suffix: &str| {
+        person["suffix"] = json!(suffix);
+        person
+    };
+    // `Pius II` has no family name.
+    if let Some((rest, suffix)) = suffixed(name) {
+        return if rest.contains(' ') {
+            with(person(rest), suffix)
+        } else {
+            json!({"literal":name})
+        };
+    }
+    if let Some((family, given)) = name.split_once(',') {
+        let given = given.trim();
+        // `Vale, Jr., Ada`
+        if let Some((suffix, given)) = given.split_once(',').filter(|(first, _)| is_suffix(first.trim())) {
+            return with(json!({"family":family.trim(), "given":given.trim()}), suffix.trim());
+        }
+        if let Some((family, suffix)) = suffixed(family.trim()) {
+            return with(json!({"family":family, "given":given}), suffix);
+        }
     }
 
     if let Some((family, given)) = name.split_once(',') {
@@ -71,6 +111,14 @@ pub(crate) fn person(name: &str) -> Value {
             && rest.chars().next().is_some_and(char::is_uppercase)
         {
             return json!({"family":rest, "given":format!("{given} {initial}.")});
+        }
+        // `José Ortega y Gasset` has both names.
+        let mut before = given.rsplitn(3, ' ');
+        if let (Some("y"), Some(first), Some(given)) = (before.next(), before.next(), before.next()) {
+            return json!({"family":format!("{first} y {family}"), "given":given});
+        }
+        if given.split(' ').all(|word| PARTICLES.contains(&word)) {
+            return json!({"family":family, "non-dropping-particle":given});
         }
         // `Jan van der Quill` is van der Quill, as Zotero writes it.
         let start = (given.char_indices().rev())
@@ -101,6 +149,33 @@ mod tests {
         assert_eq!(parts("ada de Vale"), ["ada de", "", "Vale"]);
         assert_eq!(parts("Ada St.John"), ["Ada", "", "St.John"]);
         assert_eq!(parts("Ada N.Vale"), ["Ada N.", "", "Vale"]);
+    }
+
+    #[test]
+    fn what_follows_a_family_name_is_not_one() {
+        let parts = |name: &str| {
+            let person = super::person(name);
+            let part = |part: &str| person[part].as_str().unwrap_or("").to_owned();
+            ["given", "non-dropping-particle", "family", "suffix"].map(part)
+        };
+        let jr = ["Ada C.", "", "Vale", "Jr."];
+        for name in [
+            "Ada C. Vale Jr.",
+            "Ada C. Vale, Jr.",
+            "Vale, Ada C., Jr.",
+            "Vale, Jr., Ada C.",
+            "Vale Jr., Ada C.",
+        ] {
+            assert_eq!(parts(name), jr, "{name}");
+        }
+        assert_eq!(parts("Ada Vale III"), ["Ada", "", "Vale", "III"]);
+        assert_eq!(parts("Jan van der Quill Sr"), ["Jan", "van der", "Quill", "Sr"]);
+        assert_eq!(parts("Ada B. V."), ["Ada B.", "", "V.", ""]);
+        assert_eq!(parts("van Quill"), ["", "van", "Quill", ""]);
+        assert_eq!(parts("Ada Vale y Fen"), ["Ada", "", "Vale y Fen", ""]);
+        for name in ["Vale", "Vale II"] {
+            assert_eq!(super::person(name), serde_json::json!({"literal":name}));
+        }
     }
 
     #[test]

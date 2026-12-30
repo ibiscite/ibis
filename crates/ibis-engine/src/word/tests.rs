@@ -557,6 +557,10 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
     let start = snapshot.fields[0].at;
     let asked = snapshot.citation_at(start).unwrap();
     assert_eq!((asked.id.as_str(), asked.style.as_deref()), ("b1", Some("apa")));
+    // Between citations the picker still learns the document's style.
+    assert_eq!(snapshot.offer(Some(start)), (Some(asked.clone()), Some("apa".into())));
+    assert_eq!(snapshot.offer(None), (None, Some("apa".into())));
+    assert_eq!(Paper::new().read().unwrap().offer(None), (None, None));
     let item = serde_json::json!({
         "id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
         "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}

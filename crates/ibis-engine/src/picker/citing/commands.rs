@@ -169,6 +169,10 @@ impl Context<'_> {
         ))
     }
     fn word(&self) -> Option<Press> {
+        // The document's own style is the one in force, so a restyle first asks for another.
+        if self.id == WordRestyle && self.s.restyles() {
+            return Some(Press::Formats(String::new()));
+        }
         Some(Press::Word(
             self.id,
             self.s.word_format(self.id)?,

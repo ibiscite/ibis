@@ -408,6 +408,7 @@ pub(super) fn export_bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         ));
     }
     let text = match &destination {
+        Some(_) if export.value.keys.is_empty() && !labels.is_empty() => cli("cli-bib-not-written", &[]),
         Some(path) => {
             let shown = human::quoted(&path.display().to_string());
             if export.value.written {

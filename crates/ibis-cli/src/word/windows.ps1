@@ -377,8 +377,11 @@ function Add-Citation($doc, $range, $request, $edit) {
       $range = $note.Range
       $range.Collapse(0)
     }
-    # Start with an empty QUOTE. No part of the citation is an instruction.
-    $quoted = '""'
+    # A new ADDIN lacks a writable result range on Windows. Start with a
+    # QUOTE, then set the ADDIN code, as Zotero does. An empty quotation has
+    # no result at all, and the text would land beside the field. The result
+    # is literal document text, never part of an instruction.
+    $quoted = '"x"'
     $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
     $field.Code.Text = $edit.code
     $field.Result.Text = $edit.text
@@ -388,8 +391,8 @@ function Add-Citation($doc, $range, $request, $edit) {
   } catch {
     if ($field) {
       $instruction = ([string]$field.Code.Text).Trim()
-      if (($instruction -cne $edit.code.Trim() -and $instruction -notmatch '^QUOTE\s+""$') -or
-          ($field.Result.Text -and !$edit.text.Equals([string]$field.Result.Text))) { throw }
+      if (($instruction -cne $edit.code.Trim() -and $instruction -notmatch '^QUOTE\s+"x"$') -or
+          ([string]$field.Result.Text -cnotin @('', 'x', $edit.text))) { throw }
     }
     if ($note -and $note.Reference.Start -eq $point -and (Test-FreeMark $note.Reference @())) {
       $body = $note.Range
@@ -897,10 +900,17 @@ function Test-InsertTarget($word, $doc, $request, $range = $null) {
   return $front.Hwnd -eq $request.window -and $name.Equals($front.Document.FullName)
 }
 
+# The citation belongs where the cursor was when the picker opened. Someone
+# who types on after Return moves it, and the citation must not follow.
+function Selection-Mark($doc, $points) {
+  ConvertTo-Json -InputObject @($doc.Content.End, $points.start, $points.end, $points.enclosing, $points.notesBefore) -Compress
+}
+
 # One request per line on standard input, one JSON answer per line on
 # standard output, so a citation costs one PowerShell start.
 $identity = $null
 $placement = $null
+$opened = $null
 $undo = $null
 :requests while ($null -ne ($line = [Console]::In.ReadLine())) {
   $trackingOff = $writing = $keepIndex = $false
@@ -974,11 +984,18 @@ $undo = $null
         }
         $placement = @($window.Hwnd, $range.StoryType, $range.Start, $range.End)
         $data = Selection-Snapshot $doc $range $request.outline
+        if ($opened -and $opened -cne (Selection-Mark $doc $data[0])) {
+          [Console]::Out.WriteLine('{"changed":true}')
+          [Console]::Out.Flush()
+          continue requests
+        }
       }
       # The picker is in front by now, so this asks Word only where its cursor is.
+      # The placement after Return must be the same.
       'cursor' {
         $changes = Read-Revisions $doc 1 1
         $data = @(Selection-Snapshot $doc $window.Selection.Range $false)[0]
+        $opened = Selection-Mark $doc $data
       }
       'places' {
         # Use the engine's original read. Convert checks it and these places

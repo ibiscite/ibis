@@ -3,6 +3,7 @@
 //! system names. Certificates are checked against the system's own, so a
 //! company proxy that inspects TLS works as it does for the browser.
 use super::{catalogue_search::Search, input, offline, service};
+use crate::settings::agent_access;
 use ibis_core::citable::{PublicUrl, is_global_address};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
@@ -91,6 +92,13 @@ fn spacing(url: &Url) -> Duration {
     }
 }
 
+/// The AI app a request is made for, and whether it could search then.
+#[derive(Clone)]
+struct AiApp {
+    name: Option<String>,
+    searched: bool,
+}
+
 #[derive(Clone)]
 pub(crate) struct Http {
     agent: Agent,
@@ -101,6 +109,7 @@ pub(crate) struct Http {
     services: BTreeSet<OnlineService>,
     /// A batch cannot keep a permission after the person withdraws it.
     settings: Option<std::path::PathBuf>,
+    ai_app: Option<AiApp>,
     /// For a one-off PDF check, never substitute a new address after consent.
     shown_email: Option<String>,
     #[cfg(test)]
@@ -136,6 +145,7 @@ impl Http {
             deadline: None,
             services: BTreeSet::new(),
             settings: None,
+            ai_app: None,
             shown_email: None,
             #[cfg(test)]
             local,
@@ -170,6 +180,22 @@ impl Http {
         self
     }
 
+    /// This client, for as long as the person lets the AI app `name` work.
+    pub(crate) fn for_ai_app(mut self, name: Option<&str>) -> Self {
+        let searched = name.is_none_or(|name| {
+            self.settings.as_deref().is_some_and(|path| {
+                crate::settings::load(path)
+                    .cites()
+                    .is_ok_and(|saved| agent_access::search_enabled(saved, name))
+            })
+        });
+        self.ai_app = Some(AiApp {
+            name: name.map(str::to_owned),
+            searched,
+        });
+        self
+    }
+
     /// Refuse when `service` is switched off.
     pub(crate) fn require(&self, service: OnlineService) -> Result<(), EngineError> {
         if self.services.contains(&service) {
@@ -201,9 +227,17 @@ impl Http {
             return Ok(None);
         };
         let saved = crate::settings::load(path);
-        let settings = &saved.cites().map_err(|_| super::off())?.portable;
+        let saved = saved.cites().map_err(|_| super::off())?;
+        let settings = &saved.portable;
         if !settings.online_actions() {
             return Err(super::off());
+        }
+        if let Some(app) = &self.ai_app {
+            let name = app.name.as_deref();
+            let searches = || name.is_none_or(|name| agent_access::search_enabled(saved, name));
+            if agent_access::block(saved, name).is_some() || app.searched && !searches() {
+                return Err(super::off());
+            }
         }
         if let Some(service) = service
             && !settings.online_service(service)

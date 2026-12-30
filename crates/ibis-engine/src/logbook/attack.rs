@@ -267,7 +267,7 @@ probe!(partial, p, {
     let plain = words.replace(['\u{2068}', '\u{2069}'], "");
     assert_eq!(
         plain,
-        "Took back oak. No text in the file’s folder cites it. cedar stays, because chapter still uses it."
+        "Took back oak. No text in the file’s folder needs it. cedar stays, because chapter still uses it."
     );
 });
 

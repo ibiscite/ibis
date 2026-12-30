@@ -1163,6 +1163,11 @@ impl Settings {
         // Wait until the new list has its height. A later turn or Tab wins.
         let number = screen.number;
         let session = self.session.get();
+        // GTK gives the focus of a removed control to some other row before the idle
+        // turn, and that would pass for a choice of the person. Give it back now.
+        if native_focus.as_ref().is_some_and(|w| !w.is_mapped()) {
+            self.focus.restore(position.focused.clone());
+        }
         let fallback = self.window.root().and_then(|root| root.focus());
         glib::idle_add_local_once(glib::clone!(
             #[weak(rename_to = s)]

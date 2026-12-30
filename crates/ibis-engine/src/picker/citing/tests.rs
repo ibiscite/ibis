@@ -736,6 +736,32 @@ fn word_restyle_is_bound_to_the_app_and_a_named_csl_style() {
     assert_eq!(desk.session.word_format(WordRestyle), None);
 }
 
+// The document's style is shown and kept for citations. Only Restyle Document
+// offers another one, and it goes to the document, never to a citation.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_word_document_with_a_style_can_be_restyled_from_the_picker() {
+    use ibis_core::contract::picker::PickerActionId::WordRestyle;
+    use ibis_core::contract::picking::PickerTask;
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.fixed_style = true;
+    over_an_app(&mut desk, |front| {
+        front.app = Some(app("com.microsoft.Word"));
+    });
+    assert!(desk.session.restyles());
+    desk.press(Press::Style(Some("ieee".into())));
+    assert!(
+        matches!(&desk.tasks[..], [PickerTask::Word { command: WordRestyle, format: Some(style) }] if style == "ieee")
+    );
+    assert_eq!(desk.session.current_style(), Some("apa"));
+    // A format that is no CSL style can't be a document's.
+    desk.press(Press::Style(Some("pandoc".into())));
+    assert_eq!(desk.tasks.len(), 1);
+    over_an_app(&mut desk, |front| front.writer = true);
+    desk.press(Press::Style(Some("ieee".into())));
+    assert_eq!(desk.tasks.len(), 1);
+}
+
 #[test]
 fn choosing_one_key_does_not_excuse_a_missing_key_in_an_earlier_part() {
     let mut desk = Desk::new(LIBRARY);
