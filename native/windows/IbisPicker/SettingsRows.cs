@@ -21,6 +21,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private DispatcherQueueTimer? undoTimer;
     private SettingsResult? saved;
     private Button? recording;
+    private SettingsRowId? changing;
     private bool closed, editable, connected, choosing, pending;
     private (SettingsChangeRequest Request, TaskCompletionSource<bool> Completion)? applying;
     internal Task<bool> Apply(SettingsChangeRequest request)
@@ -106,6 +107,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     {
         bool global = row.Binding is SettingsBinding.Native;
         var record = new Button { MinWidth = 120 };
+        record.Tag = $"shortcut-{row.Id}";  // The page is drawn again after a change and finds it by this.
         var reset = Button(Text("shortcuts-use-default"), () => Change(null));
         AutomationProperties.SetName(record, label);
         AutomationProperties.SetName(reset, $"{reset.Content} · {label}");
@@ -119,6 +121,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             AutomationProperties.SetItemStatus(record, (string)record.Content);
             reset.Visibility = (global ? saved?.Shortcut != null : key?.Custom == true) ? Visibility.Visible : Visibility.Collapsed;
             reset.IsEnabled = record.IsEnabled = CanContinue;
+            // Both are off while the change is saved, which gives the keyboard's place away.
+            if (changing == row.Id && CanContinue && record.IsLoaded)
+            {
+                changing = null;
+                record.Focus(FocusState.Programmatic);
+            }
         }
         void Listen(bool active)
         {
@@ -129,6 +137,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         void Change(string? binding)
         {
             pending = true;
+            changing = row.Id;
             if (global) opening.Change(this, binding);
             else submit(this, new SettingsChangeRequestSetKey(row.Id, binding));
         }

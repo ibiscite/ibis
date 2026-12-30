@@ -91,10 +91,10 @@ public sealed partial class PickerWindow
                 {
                     CancelScreenSearch();
                     ShowPopup(forceForeground: true);
-                    // The queued library open restores its draft first. Typing wins.
+                    // The queued library open restores its draft first. The link's words replace it.
                     Enqueue(_ =>
                     {
-                        if (AppWindow.IsVisible && Search.Text.Length == 0)
+                        if (AppWindow.IsVisible)
                             Search.Text = query;
                         return Task.CompletedTask;
                     });
