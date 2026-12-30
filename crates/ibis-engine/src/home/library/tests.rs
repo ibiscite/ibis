@@ -1557,6 +1557,47 @@ fn a_doi_printed_in_a_pdf_shows_in_its_row_before_it_is_sent() {
     assert!(said.contains("10.5555/reeds") && said.contains("belongs to"), "{said}");
 }
 
+/// Two files can be one row, whose lookup sends what both of them name.
+#[test]
+fn a_row_of_two_pdfs_names_every_doi_it_sends() {
+    use ibis_sources::pdf::{Answer as Reply, Said, Stated};
+    let mut page = Page::new("");
+    let (http, requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    read_papers(page.dir.path(), &mut page.work);
+    let paths = ["reeds", "shore"].map(|doi| {
+        let said = Said {
+            pages: 1,
+            info: Stated {
+                title: Some("An invented tide".into()),
+                ..Default::default()
+            },
+            xmp: Stated::default(),
+            text: vec![format!("We follow https://doi.org/10.5555/{doi} in this.")],
+        };
+        let path = page.dir.path().join(doi).with_extension("pdf");
+        let answer = serde_json::to_string(&Reply::Details(Box::new(said))).unwrap();
+        std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+        path
+    });
+    let shown = page.files(&[&paths[0], &paths[1]]);
+    assert_eq!((shown.rows.len(), requests.try_iter().count()), (1, 0));
+    let said = &shown.rows[0].reason;
+    assert!(
+        said.contains("10.5555/reeds") && said.contains("10.5555/shore"),
+        "{said}"
+    );
+    page.look_up(&shown, &[0]);
+    assert_eq!(
+        requests
+            .try_iter()
+            .filter(|line| !line.contains("reeds") && !line.contains("shore"))
+            .count(),
+        0
+    );
+}
+
 /// The rows stay as they were, or the papers would look looked up.
 #[test]
 fn a_lookup_that_reaches_nobody_says_so_and_can_be_pressed_again() {

@@ -223,6 +223,8 @@ struct Pdf {
     size: u64,
     path: PathBuf,
     hash: Fingerprint,
+    /// The identifiers a lookup of this file sends.
+    sends: Vec<String>,
 }
 /// What described a work. The details of a later one win.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -280,6 +282,18 @@ struct Candidate {
 impl Candidate {
     fn unfinished(&self) -> bool {
         self.untitled || online::lookup_input::identifier_title(field(&self.record, "title"))
+    }
+
+    /// What a lookup of its files sends that the row doesn't show as its own.
+    fn sends(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in self.files.iter().flat_map(|file| &file.sends) {
+            let own = ["DOI", "number"].iter().any(|name| field(&self.record, name) == *id);
+            if !own && !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
     }
 
     /// Everything it came from that can be looked up.
@@ -999,12 +1013,13 @@ impl Read<'_> {
                 size,
                 path: path.to_owned(),
                 hash,
+                sends: vec![],
             },
             details,
         ))
     }
     fn document(&mut self, path: &Path) {
-        let Some((file, details)) = self.read_pdf(path) else {
+        let Some((mut file, details)) = self.read_pdf(path) else {
             return;
         };
         let mut fields = crate::write::pdf_fields(&details);
@@ -1040,7 +1055,10 @@ impl Read<'_> {
                     found = Some(record);
                 }
                 Some(Err(reason)) => note = reason,
-                None => self.look_up = true,
+                None => {
+                    self.look_up = true;
+                    file.sends = vec![id];
+                }
             }
         } else {
             // An identifier printed on the page can belong to a work the paper
@@ -1073,7 +1091,8 @@ impl Read<'_> {
             }
             if !waiting.is_empty() {
                 self.look_up = true;
-                note = (self.work.words).with("intake-printed", &[("id", &waiting.join(", "))]);
+                note.clear();
+                file.sends = waiting;
             }
         }
         if let Some(found) = found {
@@ -1310,6 +1329,10 @@ impl Read<'_> {
             }
             if !common {
                 reasons.extend(c.source.clone());
+            }
+            let sends = c.sends();
+            if !sends.is_empty() {
+                reasons.push(words.with("intake-printed", &[("id", &sends.join(", "))]));
             }
             reasons.push(c.note.clone());
             reasons.retain(|reason| !reason.is_empty());
