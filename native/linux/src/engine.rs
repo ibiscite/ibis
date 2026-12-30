@@ -11,9 +11,7 @@ use ibis_core::contract::home::{
     HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, ShellError};
-use ibis_core::contract::settings::{
-    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
-};
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult, ZoteroPresence};
 use ibis_core::contract::system_actions::{
     AiAdditionState, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction, SystemAction,
     SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange, SystemReferenceChanged,
@@ -128,7 +126,6 @@ pub enum Turn {
     ReadSettings,
     CopyRecent(RecentAction, Option<String>),
     ChangeSettings(SettingsChangeRequest),
-    OpenSettingsFile,
     UndoReset(u64),
     PauseAi(bool),
     ChooseLibrary(String),
@@ -143,8 +140,6 @@ pub enum Turn {
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
     Settings(Box<SettingsResult>),
-    /// The settings file is there for its editor, even when it cannot be read.
-    SettingsFile(SettingsFile),
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
     Recent(SystemCitation),
@@ -230,9 +225,6 @@ impl Stream {
                 .request_settings_change(&request)
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::OpenSettingsFile => self
-                .request_settings_file(&SettingsFileRequest {})
-                .map(Reply::SettingsFile),
             Turn::PauseAi(paused) => self
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)

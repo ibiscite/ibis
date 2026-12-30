@@ -541,23 +541,27 @@ def settings_page(desktop, app_id, environment, page):
                     "Settings did not open")
     sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
                    "the Settings sidebar was missing")
-    rows = [index for index in range(sidebar.childCount)
-            if plain(sidebar.getChildAtIndex(index).name) == say(page)]
-    assert rows and sidebar.querySelection().selectChild(rows[0]), f"{say(page)} could not be selected"
+    rows = wait(lambda: [index for index in range(sidebar.childCount)
+                         if plain(sidebar.getChildAtIndex(index).name) == say(page)],
+                f"{say(page)} did not arrive from the engine")
+    assert sidebar.querySelection().selectChild(rows[0]), f"{say(page)} could not be selected"
     return settings
 
 
 def external_paste_setting(desktop, binary, environment):
     settings = citing_settings(desktop, output(binary, "--application-id"), environment)
     label = say("general-paste-label")
-    switch = wait(lambda: next((node for node in walk(settings)
-                               if plain(node.name) == label
-                               and node.getRoleName() in ("switch", "toggle button")), None),
-                  "the Paste switch was missing")
+    def paste_switch(value):
+        # A refresh can replace the AT-SPI object as well as its checked state.
+        return next((node for node in walk(settings) if plain(node.name) == label
+                     and node.getRoleName() in ("switch", "toggle button")
+                     and node.getState().contains(pyatspi.STATE_SHOWING)
+                     and node.getState().contains(pyatspi.STATE_CHECKED) == value), None)
+
+    wait(lambda: paste_switch(False), "the Paste switch was missing")
     for value in (True, False):
         output(binary.with_name("ibis"), "settings", "set", "paste", str(value).lower(), env=environment)
-        wait(lambda: switch.getState().contains(pyatspi.STATE_CHECKED) == value,
-             "an external settings change did not reach the open Paste switch")
+        wait(lambda: paste_switch(value), "an external settings change did not reach the open Paste switch")
     key("Escape")
 
 
@@ -1443,6 +1447,36 @@ def x11_paste(binary, wm):
                 with ATTEMPT.step("settings") as look:
                     settings = enable_paste(desktop, output(binary, "--application-id"), environment)
                     look()
+                    # Find the Projects row, open it with the keyboard and keep an unsent name across a redraw.
+                    key("ctrl+f")
+                    type_text(say("settings-projects"))
+                    wait(lambda: named(settings, say("settings-matching", value=say("settings-projects")),
+                                       pyatspi.ROLE_LIST), "search did not return Settings hits")
+                    key("Return")
+
+                    def project_focused():
+                        for row in walk(settings):
+                            if plain(row.name) == say("settings-projects") and row.getRole() == pyatspi.ROLE_LIST_ITEM:
+                                if any(item.getState().contains(pyatspi.STATE_FOCUSED) for item in walk(row)):
+                                    return True
+                        return False
+
+                    wait(project_focused, "Return did not focus the Projects row")
+                    key("Return")
+                    field = wait(lambda: named(settings, say("settings-project-name"), pyatspi.ROLE_TEXT),
+                                 "the project detail did not open")
+                    tab_until(field, "project name")
+                    draft = "Invented tern"
+                    type_text(draft)
+                    add = say("settings-project-add")
+                    before = wait(lambda: named(settings, add, pyatspi.ROLE_PUSH_BUTTON), "missing project button")
+                    output(binary.with_name("ibis"), "settings", "set", "learn_search", "false", env=environment)
+                    wait(lambda: (button := named(settings, add, pyatspi.ROLE_PUSH_BUTTON)) and button != before,
+                         "the project detail did not refresh")
+                    wait(lambda: (entry := focused_field(settings, "settings-project-name"))
+                         and entry.queryText().getText(0, -1) == draft, "a refresh lost the draft or its focus")
+                    key("Escape")
+                    wait(lambda: not named(settings, add, pyatspi.ROLE_PUSH_BUTTON), "Escape did not go back")
                     key("Escape")
                     wait(lambda: not settings.getState().contains(pyatspi.STATE_SHOWING), "Settings did not close")
                 output("xdotool", "windowminimize", "--sync", window)

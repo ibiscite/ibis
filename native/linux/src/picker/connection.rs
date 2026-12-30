@@ -30,8 +30,6 @@ pub(super) enum Request {
     Practice,
     Library,
     Settings,
-    Enter,
-    History,
     Preference,
     FinishWelcome,
     Recent(u64),
@@ -50,8 +48,6 @@ impl Request {
             | Turn::RestoreNightly
             | Turn::UndoReset(_) => Self::Library,
             Turn::ReadSettings | Turn::Discover => Self::Settings,
-            Turn::ChangeSettings(Change::Enter { .. }) => Self::Enter,
-            Turn::ChangeSettings(Change::ClearHistory {}) => Self::History,
             Turn::ChangeSettings(Change::FinishWelcome { .. }) => Self::FinishWelcome,
             Turn::ChangeSettings(_) => Self::Preference,
             _ => Self::Other,
@@ -189,9 +185,6 @@ impl Picker {
                     let page = picker.reader_page.take().map(|page| *page);
                     picker.scene.take();
                     picker.held.borrow_mut().clear();
-                    if let Some(view) = picker.settings.get() {
-                        view.text_finished(false);
-                    }
                     picker.connect_session(false, page, Some(id));
                 } else {
                     picker.disconnected();
@@ -317,11 +310,6 @@ impl Picker {
             let status = result.as_ref().map(|_| ()).map_err(|e| e.to_string());
             view.finish_reply(status.as_ref().map(|_| ()).map_err(String::as_str));
         }
-        if matches!(kind, Request::Enter)
-            && let Some(view) = self.settings.get()
-        {
-            view.text_finished(result.is_ok());
-        }
         match result {
             Ok(Reply::Opened(opened, _)) if matches!(kind, Request::Practice) => {
                 let Some(view) = self.welcome.get().filter(|v| v.waiting_for_shortcut()) else {
@@ -348,17 +336,7 @@ impl Picker {
                 }
                 self.opened(*opened, false);
             }
-            Ok(Reply::Settings(saved)) => {
-                self.settings_saved(&saved);
-                if matches!(kind, Request::History) {
-                    let _ = self.search.activate_action("app.cited-changed", None);
-                }
-            }
-            Ok(Reply::SettingsFile(file)) => {
-                if let Some(view) = self.settings.get() {
-                    view.open_file(&file);
-                }
-            }
+            Ok(Reply::Settings(saved)) => self.settings_saved(&saved),
             Ok(Reply::Diagnostics(text)) => {
                 let Some(_write) = self.delivery.clipboard.write.try_lock() else {
                     return self.failed();

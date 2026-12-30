@@ -18,30 +18,33 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |key, value| picker.set_preference(key, value)
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
                     move |row, binding| picker.native(Turn::ChangeSettings(Change::SetKey { row, binding }))
                 ),
+                connection::shell_facts(shortcut_registered),
                 glib::clone!(
-                    #[weak(rename_to = picker)]
+                    #[weak(rename_to=picker)]
                     self,
-                    move |act| picker.native(match act {
-                        settings::SettingsAct::ChooseLibrary => return picker.open_chooser(false),
-                        settings::SettingsAct::OpenFile => Turn::OpenSettingsFile,
-                        settings::SettingsAct::Reset => Turn::ChangeSettings(Change::ResetAll {}),
-                        settings::SettingsAct::ClearHistory => Turn::ChangeSettings(Change::ClearHistory {}),
-                        settings::SettingsAct::SetEditorEndpoint(on) =>
-                            Turn::ChangeSettings(Change::SetEditorEndpoint { on }),
-                        settings::SettingsAct::Enter(entry, text) =>
-                            Turn::ChangeSettings(Change::Enter { entry, text }),
-                        settings::SettingsAct::Read => Turn::ReadSettings,
-                        settings::SettingsAct::ReloadLibrary => return picker.open(false, true),
-                        settings::SettingsAct::Diagnostics =>
-                            Turn::Diagnostics(connection::shell_facts(shortcut_registered)),
-                    })
+                    #[upgrade_or]
+                    false,
+                    move |event| {
+                        use settings::Desktop;
+                        match event {
+                            Desktop::ChooseLibrary => picker.open_chooser(false),
+                            Desktop::ReloadLibrary => picker.open(false, true),
+                            Desktop::Paste(on) => picker.prepare_paste(on),
+                            Desktop::Saved(state) => picker.settings_saved(state),
+                            Desktop::Diagnostics(text) => {
+                                let Some(_write) = picker.delivery.clipboard.write.try_lock() else {
+                                    return false;
+                                };
+                                let Some(view) = picker.settings.get().filter(|v| v.is_visible()) else {
+                                    return false;
+                                };
+                                view.copy_diagnostics(text);
+                            }
+                        }
+                        true
+                    }
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
@@ -208,12 +211,16 @@ impl Picker {
 
     pub(super) fn set_preference(self: &Rc<Self>, key: Preference, value: PreferenceValue) {
         if key == Preference::Paste {
-            self.delivery.wanted.set(value == PreferenceValue::Switch(true));
-            if value == PreferenceValue::Switch(false) {
-                self.delivery.stop_paste();
-            }
+            self.prepare_paste(value == PreferenceValue::Switch(true));
         }
         self.native(Turn::ChangeSettings(Change::Set { key, value }));
+    }
+
+    fn prepare_paste(&self, on: bool) {
+        self.delivery.wanted.set(on);
+        if !on {
+            self.delivery.stop_paste();
+        }
     }
 
     pub(super) fn allow_paste(self: &Rc<Self>, window: &gtk::Window) {
