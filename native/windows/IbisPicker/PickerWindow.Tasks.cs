@@ -243,9 +243,9 @@ public sealed partial class PickerWindow
 
     // WinUI asks for the data after the pointer has moved. Bind that
     // request to the drawing at pointer-down, even across a redraw.
-    private void EnableDrag(UIElement source, Func<ulong?>? row = null)
+    private void EnableDrag(UIElement source, Func<(ulong Index, bool File)?>? row = null)
     {
-        (Gesture At, ulong? Row)? down = null;
+        (Gesture At, ulong? Row, bool File)? down = null;
         source.CanDrag = true;
         source.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
         {
@@ -253,7 +253,7 @@ public sealed partial class PickerWindow
             if (Drawn() is not { } at) return;
             var place = row?.Invoke();
             if (row is null || place is not null)
-                down = (at, place);
+                down = (at, place?.Index, place?.File == true);
         }), true);
         source.PointerCanceled += (_, _) => down = null;
         source.DropCompleted += (_, _) => draggingOut = false;
@@ -272,17 +272,32 @@ public sealed partial class PickerWindow
             var deferral = args.GetDeferral();
             try
             {
+                args.AllowedOperations = DataPackageOperation.Copy;
+                string? uri = null;
                 var provider = new PickerDragSource(content =>
                 {
-                    if (!AppWindow.IsVisible || suspended) return false;
+                    if (!AppWindow.IsVisible || suspended || start.File != (content.FileUri is not null)) return false;
+                    if (start.File)
+                    {
+                        uri = content.FileUri;
+                        return true;
+                    }
                     args.Data.RequestedOperation = DataPackageOperation.Copy;
                     Copying.Fill(args.Data, content.Text, content.Html, content.Rtf);
                     return true;
                 });
                 dragSource = provider;
-                Press(start.At, new PickerTouchDrag(provider.Provider, start.Row));
-                draggingOut = await provider.Ready.WaitAsync(TimeSpan.FromSeconds(8), closing.Token);
-                args.Cancel = !draggingOut;
+                Press(start.At, start.File && start.Row is { } index
+                    ? new PickerTouchDragFile(provider.Provider, index)
+                    : new PickerTouchDrag(provider.Provider, start.Row));
+                args.Cancel = !await provider.Ready.WaitAsync(TimeSpan.FromSeconds(8), closing.Token);
+                if (!args.Cancel && uri is not null)
+                {
+                    var pdf = await LocalPdf(uri).WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+                    args.Cancel = pdf is null || !AppWindow.IsVisible || suspended || session != start.At.Opening;
+                    if (!args.Cancel) GiveFile(args.Data, pdf!);
+                }
+                draggingOut = !args.Cancel;
             }
             catch (Exception error) when (error is TimeoutException || IsShellError(error))
             {
