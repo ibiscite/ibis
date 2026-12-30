@@ -157,10 +157,6 @@ pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -
     Ok(result)
 }
 
-pub(crate) fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
-    add_checked(engine, request, None, cancel)
-}
-
 /// A picker draft was read from a particular PDF. Check the bytes that
 /// will actually be stored, including on the first review.
 pub(crate) fn add_checked(

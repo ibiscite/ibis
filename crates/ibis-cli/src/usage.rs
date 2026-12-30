@@ -121,7 +121,7 @@ const EXAMPLES: &[(&str, &[&str])] = &[
 pub(super) fn with_examples(mut root: Command) -> Command {
     fn add(parent: Command, path: &str, lines: &[&str]) -> Command {
         let (name, inner) = path.split_once(' ').unwrap_or((path, ""));
-        parent.mut_subcommand(name.to_owned(), |command| {
+        parent.mut_subcommand(name, |command| {
             if !inner.is_empty() {
                 return add(command, inner, lines);
             }

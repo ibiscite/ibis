@@ -531,85 +531,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `BIB_FILE` | The project's own .bib file |
 | `KEY…` | Citation keys, exactly as the document uses them |
 
-**`ibis bib`**: Check or change a .bib file, with every change shown first and one exact undo
-
-**`ibis bib check`**: Check a .bib file without changing it
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to check |
-
-**`ibis bib fix`**: Tidy a .bib file: capitals, journal spellings, key style and order
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to change |
-| `--key-style PATTERN` | Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper) |
-| `--document MANUSCRIPT` | With --key-style, report which renamed keys this manuscript cites |
-| `--journals` | Give each journal the spelling the file uses most |
-| `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
-| `--sort` | Sort entries by key |
-| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf |
-| `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
-| `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
-| `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
-| `--names` | Write authors' full given names where ORCID has them (online) |
-| `--yes` | Write the change without asking |
-
-**`ibis bib replace`**: Find and replace text in chosen fields
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to change |
-| `--find REGEX` | The regular expression to find |
-| `--replace TEXT` | The replacement; $1 names a group |
-| `--field FIELD` | A field to change, such as journal; repeat for more |
-| `--yes` | Write the change without asking |
-
-**`ibis bib merge`**: Choose which references and fields to take from another .bib file
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | Your .bib file |
-| `OTHER_BIB` | Their .bib file |
-| `--take LINE` | Take KEY or KEY:FIELD from their file. Repeat for more lines |
-| `--leave LINE` | Leave out KEY or KEY:FIELD. Repeat for more lines |
-| `--revision TOKEN` | Stop if any file changed since this preview |
-| `--document TEXT` | Check their text for citations to change. Repeat for more texts |
-| `--change-text` | Also change the citations shown in their text when you say yes |
-| `--yes` | Write the selected changes without asking |
-
-**`ibis bib add`**: Add library references under the keys a manuscript already cites
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to add to |
-| `CITED=SOURCE…` | The key the manuscript cites, = and the library reference's citation key |
-| `--yes` | Write the change without asking |
-
-**`ibis bib export`**: Write a .bib of chosen references, for Overleaf's Git or Dropbox sync
-
-| Option | Does |
-| --- | --- |
-| `KEY…` | Citation keys of the references |
-| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
-| `--all` | Every reference in the open libraries, as Settings › Libraries › Keep a .bib does |
-| `--document MANUSCRIPT` | Use the references this manuscript cites |
-| `--from BIB_FILE` | Take the references from this .bib file instead of the open libraries |
-| `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |
-| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
-| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
-| `--ibis-entries` | Write Ibis's own entries even when Better BibTeX could write them |
-| `--yes` | Write the change without asking |
-
-**`ibis bib undo`**: Undo a write if the file is unchanged since
-
-| Option | Does |
-| --- | --- |
-| `FILE` | The bibliography or text file the write changed |
-| `TOKEN` | The token the write printed |
-| `--keep-files` | End a merge that stopped halfway, and leave every file as it is |
-
 **`ibis authorities`**: A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them
 
 | Option | Does |
@@ -940,7 +861,114 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `--idea` | Suggest an idea instead of reporting a problem |
 
+**`ibis uninstall`**: Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Show the plan and change nothing |
+| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
+
+**`ibis repair`**: Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Show the plan and change nothing |
+| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
+
+**`ibis completions`**: Print shell completions
+
+| Option | Does |
+| --- | --- |
+| `SHELL` | The shell to generate completions for |
+
+**`ibis bib`**: Check or change a .bib file, with every change shown first and one exact undo
+
+**`ibis bib add`**: Add library references under the keys a manuscript already cites
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to add to |
+| `CITED=SOURCE…` | The key the manuscript cites, = and the library reference's citation key |
+| `--yes` | Write the change without asking |
+
+**`ibis bib export`**: Write a .bib of chosen references, for Overleaf's Git or Dropbox sync
+
+| Option | Does |
+| --- | --- |
+| `KEY…` | Citation keys of the references |
+| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--all` | Every reference in the open libraries, as Settings › Libraries › Keep a .bib does |
+| `--document MANUSCRIPT` | Use the references this manuscript cites |
+| `--from BIB_FILE` | Take the references from this .bib file instead of the open libraries |
+| `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
+| `--ibis-entries` | Write Ibis's own entries even when Better BibTeX could write them |
+| `--yes` | Write the change without asking |
+
+**`ibis bib check`**: Check a .bib file without changing it
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to check |
+
+**`ibis bib fix`**: Tidy a .bib file: capitals, journal spellings, key style and order
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to change |
+| `--key-style PATTERN` | Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper) |
+| `--document MANUSCRIPT` | With --key-style, report which renamed keys this manuscript cites |
+| `--journals` | Give each journal the spelling the file uses most |
+| `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
+| `--sort` | Sort entries by key |
+| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf |
+| `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
+| `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
+| `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
+| `--names` | Write authors' full given names where ORCID has them (online) |
+| `--yes` | Write the change without asking |
+
+**`ibis bib replace`**: Find and replace text in chosen fields
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to change |
+| `--find REGEX` | The regular expression to find |
+| `--replace TEXT` | The replacement; $1 names a group |
+| `--field FIELD` | A field to change, such as journal; repeat for more |
+| `--yes` | Write the change without asking |
+
+**`ibis bib merge`**: Choose which references and fields to take from another .bib file
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | Your .bib file |
+| `OTHER_BIB` | Their .bib file |
+| `--take LINE` | Take KEY or KEY:FIELD from their file. Repeat for more lines |
+| `--leave LINE` | Leave out KEY or KEY:FIELD. Repeat for more lines |
+| `--revision TOKEN` | Stop if any file changed since this preview |
+| `--document TEXT` | Check their text for citations to change. Repeat for more texts |
+| `--change-text` | Also change the citations shown in their text when you say yes |
+| `--yes` | Write the selected changes without asking |
+
+**`ibis bib undo`**: Undo a write if the file is unchanged since
+
+| Option | Does |
+| --- | --- |
+| `FILE` | The bibliography or text file the write changed |
+| `TOKEN` | The token the write printed |
+| `--keep-files` | End a merge that stopped halfway, and leave every file as it is |
+
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
+
+**`ibis agents status`**: Show which AI apps have Ibis connected
+
+| Option | Does |
+| --- | --- |
+| `--client APP` | Only this app; repeat for several |
 
 **`ibis agents setup`**: Add Ibis's MCP server to each AI app found here, after showing what it writes where
 
@@ -950,12 +978,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--dry-run` | Show what would change and change nothing |
 | `--yes` | Do it without asking; needed when no one can answer, such as in a script |
 | `--replace` | Replace a different ibis entry without asking |
-
-**`ibis agents status`**: Show which AI apps have Ibis connected
-
-| Option | Does |
-| --- | --- |
-| `--client APP` | Only this app; repeat for several |
 
 **`ibis agents remove`**: Take Ibis's server out of each AI app; other servers are kept
 
@@ -1062,9 +1084,9 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
-**`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
-
 **`ibis word status`**: Show whether the Ibis pane is set up in Word and running
+
+**`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
 
 **`ibis word remove`**: Remove the Ibis pane from Word, with its certificate
 
@@ -1115,28 +1137,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 **`ibis libreoffice status`**: Say whether LibreOffice and the Ibis add-on are installed
 
 **`ibis libreoffice setup`**: Open the Ibis add-on in LibreOffice, which asks before installing it
-
-**`ibis uninstall`**: Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches
-
-| Option | Does |
-| --- | --- |
-| `--dry-run` | Show the plan and change nothing |
-| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
-| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
-
-**`ibis repair`**: Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches
-
-| Option | Does |
-| --- | --- |
-| `--dry-run` | Show the plan and change nothing |
-| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
-| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
-
-**`ibis completions`**: Print shell completions
-
-| Option | Does |
-| --- | --- |
-| `SHELL` | The shell to generate completions for |
 
 #### About `ibis add`
 
