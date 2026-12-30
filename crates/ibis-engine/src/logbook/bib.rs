@@ -60,14 +60,18 @@ pub(super) fn leave_words(edit: &mut Edit) {
 }
 
 /// Read the words that [`leave_words`] dropped back from the file, where they are still the same.
-pub(crate) fn find_words(step: &mut Step) {
+/// Says whether there were any.
+pub(crate) fn find_words(step: &mut Step) -> bool {
+    let mut some = false;
     let left = |edit: &Edit| edit.after.as_ref().is_some_and(|after| after.around.is_some());
-    let Document::Bib { path } = &step.document else { return };
+    let Document::Bib { path } = &step.document else {
+        return some;
+    };
     if !step.edits.iter().any(left) {
-        return;
+        return some;
     }
-    let Ok(text) = write::bib::read(path) else { return };
-    let Ok(list) = List::read(&text) else { return };
+    let Ok(text) = write::bib::read(path) else { return some };
+    let Ok(list) = List::read(&text) else { return some };
     for edit in &mut step.edits {
         let Some(after) = &mut edit.after else { continue };
         let Some((lead, tail)) = &after.around else { continue };
@@ -75,8 +79,10 @@ pub(crate) fn find_words(step: &mut Step) {
             && print(words) == after.print
         {
             after.text = Some(format!("{lead}{words}{tail}"));
+            some = true;
         }
     }
+    some
 }
 
 /// What `text` gives a name to.
@@ -382,8 +388,10 @@ impl<'a> List<'a> {
             return (print(self.text) == from.as_ref()?.print).then_some(0..self.text.len());
         }
         let name = |side: &Text| {
-            if side.around.is_some() && side.text.is_none() {
-                return Some(edit.spot.clone());
+            // Without the words, their print finds them, by any name.
+            if side.text.is_none() {
+                let mut same = self.pieces.iter().filter(|piece| print(piece.text) == side.print);
+                return Some(same.next().map_or_else(|| edit.spot.clone(), spot));
             }
             let file = BibFile::for_adding(side.text.as_deref()?).ok()?;
             Some(spot(file.pieces().first()?))
