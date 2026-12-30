@@ -363,6 +363,13 @@ fn a_replaced_file_waits_until_nobody_can_save_into_it() {
         names.retain(|name| name.starts_with(".ibis-") || name.contains("other save"));
         names
     };
+    let until = |done: &mut dyn FnMut() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !done() {
+            assert!(std::time::Instant::now() < end, "{:?}", beside());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
     let name = p.path.file_stem().unwrap().to_str().unwrap().to_owned();
     for late in [false, true] {
         let out = p.path.with_file_name("out");
@@ -376,22 +383,19 @@ fn a_replaced_file_waits_until_nobody_can_save_into_it() {
             program.write_all(ELM.as_bytes()).unwrap();
             drop(program);
             settle();
+            // The thread that watches the file can be the one that finds it, and tells a moment later.
+            let mut told = None;
+            until(&mut || {
+                told = p.files.interrupted(ibis_core::contract::Language::English);
+                told.is_some()
+            });
+            assert!(told.unwrap().contains("other save 1"));
             assert_eq!(beside(), [format!("{name} (other save 1).bib")]);
             let kept = p.path.with_file_name(&beside()[0]);
             assert_eq!(fs::read_to_string(kept).unwrap(), format!("{OAK}{ELM}"));
-            assert!(
-                p.files
-                    .interrupted(ibis_core::contract::Language::English)
-                    .unwrap()
-                    .contains("other save 1")
-            );
         } else {
             drop(program);
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-            while !beside().is_empty() {
-                assert!(std::time::Instant::now() < until, "{:?}", beside());
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
+            until(&mut || beside().is_empty());
         }
     }
 }
