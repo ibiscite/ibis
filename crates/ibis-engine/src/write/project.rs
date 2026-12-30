@@ -102,7 +102,7 @@ pub(crate) fn settle(
             }
             Err(problem) => problem.kind(),
         };
-        if problem != WriteProblem::Changed || tries >= TRIES {
+        if !problem.is_theirs() || tries >= TRIES {
             let missing = missing.into_iter().map(|place| match problem {
                 WriteProblem::Cancelled => (place, Unsettled::Withdrawn),
                 _ => (place, Unsettled::Problem(problem)),
@@ -286,6 +286,22 @@ pub(crate) fn still_new(change: &Change) -> Result<(), WriteError> {
         let had = fresh(path, None)?.read.has_under_another_key(path, &new.join("\n"));
         if had.map_err(|_| WriteProblem::Damaged)? {
             return Err(WriteProblem::Changed.into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether a change that waited still brings only what is new, each under a key
+/// nobody took meanwhile.
+pub(crate) fn still_fits(change: &Change) -> Result<(), WriteError> {
+    still_new(change)?;
+    for step in &change.steps {
+        let Some(path) = step.document.file() else { continue };
+        let file = fresh(path, None)?;
+        let file = BibFile::read(&file.text).map_err(bib::problem)?;
+        let mut new = step.edits.iter().filter(|edit| edit.before.is_none());
+        if new.any(|edit| !file.key_unused(&edit.spot)) {
+            return Err(WriteProblem::KeyTaken.into());
         }
     }
     Ok(())

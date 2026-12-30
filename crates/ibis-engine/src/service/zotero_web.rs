@@ -1365,7 +1365,7 @@ mod tests {
                     target: SettingsDetailTarget::ZoteroWeb {},
                     query: None,
                 },
-                saved,
+                &saved,
                 &[],
                 &engine,
                 || unreachable!(),

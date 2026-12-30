@@ -1760,14 +1760,22 @@ fn preview(
             .and_then(|index| entries.get(index))
             .and_then(|entry| entry.occurrence());
         let item = problem.info.item.map(|item| *item);
+        let subject = item
+            .as_ref()
+            .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
+            .map(|entry| entry.row.title.clone());
+        let mut message = problem.info.message;
+        // Among several, say which one.
+        if entries.len() > 1
+            && let Some(title) = &subject
+        {
+            message.args.entry("reference".into()).or_insert_with(|| title.clone());
+        }
         PickerStatus {
             kind: PickerStatusKind::Citation,
             cause,
-            subject: item
-                .as_ref()
-                .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
-                .map(|entry| entry.row.title.clone()),
-            text: native_message(language, &problem.info.message)
+            subject,
+            text: native_message(language, &message)
                 .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-citation-unavailable", &[])),
             fix,
             item,

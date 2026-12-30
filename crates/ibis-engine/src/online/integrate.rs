@@ -52,7 +52,7 @@ pub struct AdditionPreview {
     /// The change, in the one change-set shape. Send `changes.confirm` back
     /// as `confirm` to make it.
     pub changes: ChangeSet,
-    /// What is written: the new entry's text, or the item Zotero receives.
+    /// What is written: the new entry's text, or the reference in words for Zotero.
     pub contents: String,
     /// The PDF attached with it.
     pub attachment: Option<String>,
@@ -73,16 +73,16 @@ pub enum Added {
     Bibtex {
         key: String,
         record: Box<Record>,
-        /// The addition in the journal, undone as AI review removes one.
-        undo: String,
+        /// The change that `undo` takes back, while it can.
+        undo: Option<String>,
         /// Whether the PDF was stored, when there was one.
         attachment_saved: Option<bool>,
     },
     Zotero {
         item: ItemRef,
         record: Option<Box<Record>>,
-        /// The addition in the journal, undone as AI review removes one.
-        undo: String,
+        /// The change that `undo` takes back, while it can.
+        undo: Option<String>,
         /// Whether the PDF was stored, when there was one.
         attachment_saved: Option<bool>,
     },
@@ -117,6 +117,16 @@ fn asks_crossref(engine: &Engine, record: &Value) -> Option<String> {
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
     let sends = asks_crossref(engine, &request.record);
     let mut result = add_reference(engine, request, cancel)?;
+    if let Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } = &mut result.data {
+        let book = engine
+            .write_settings()
+            .map(|settings| write::Proposals::beside(&settings).logbook());
+        *undo = undo.take().filter(|id| {
+            let id = serde_json::from_value(json!(id)).ok();
+            id.zip(book.as_ref().ok())
+                .is_some_and(|(id, book)| book.undo_lasts(&id))
+        });
+    }
     if let (Added::Preview { preview }, Some(line)) = (&mut result.data, sends) {
         let text = result.text.get_or_insert_default();
         text.push('\n');
@@ -210,6 +220,7 @@ pub(crate) fn add_checked(
     }
     let title = pdf.as_ref().map(|pdf| pdf.title.clone());
     let with_pdf = pdf.is_some();
+    let zotero = matches!(target, write::Destination::Zotero { .. });
     let outcome = engine
         .add(
             &settings,
@@ -221,9 +232,11 @@ pub(crate) fn add_checked(
         .map_err(EngineError::from)?;
     let (proposal, record, attachment_saved) = match outcome {
         write::AddOutcome::Preview(preview) => {
+            // A .bib file gets this text. What Zotero gets is no text a person reads.
+            let contents = if zotero { in_words(&projected) } else { preview.contents };
             return review(AdditionPreview {
                 changes: preview.changes,
-                contents: preview.contents,
+                contents,
                 attachment: title,
                 sends: None,
             });
@@ -235,7 +248,7 @@ pub(crate) fn add_checked(
             attachment_saved,
         } => (proposal, record, attachment_saved),
     };
-    let undo = proposal.id.clone();
+    let undo = engine.undo_of(&settings, &proposal).map(|id| id.as_str().to_owned());
     let result = match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
         write::AddedTo::Bibtex { key, .. } => Added::Bibtex {
             key,
@@ -259,6 +272,42 @@ pub(crate) fn add_checked(
     };
     let text = crate::catalogue::addition(None, &result).ok_or(write::WriteProblem::NotWritten)?;
     answer(result, text, attachment_saved == Some(false))
+}
+
+/// A found reference for a person to check: its title, who and when, where, and its DOI.
+fn in_words(record: &Value) -> String {
+    let text = |field: &str| record[field].as_str().unwrap_or_default().trim().to_owned();
+    let name = |name: &Value| {
+        let name = ["literal", "family", "given"].map(|part| name[part].as_str().unwrap_or_default());
+        let parts: Vec<_> = name.into_iter().filter(|part| !part.is_empty()).collect();
+        parts.join(", ")
+    };
+    let names: Vec<_> = record["author"].as_array().into_iter().flatten().map(name).collect();
+    let year = &record["issued"]["date-parts"][0][0];
+    let year = year
+        .as_str()
+        .map_or_else(|| year.as_i64().map(|year| year.to_string()), |year| Some(year.into()));
+    let who = [names.join("; "), year.unwrap_or_default()];
+    let who: Vec<_> = who.into_iter().filter(|part| !part.is_empty()).collect();
+    let lines = [text("title"), who.join(" · "), text("container-title"), text("DOI")];
+    lines
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+#[test]
+fn a_reference_to_save_to_zotero_is_shown_in_words() {
+    let record = json!({
+        "title":"An invented tide","type":"article-journal","DOI":"10.5555/tide","container-title":"Invented Letters",
+        "author":[{"family":"Reed","given":"Ana"},{"literal":"Tide Group"}],"issued":{"date-parts":[[2023,4]]},
+    });
+    assert_eq!(
+        in_words(&record),
+        "An invented tide\nReed, Ana; Tide Group · 2023\nInvented Letters\n10.5555/tide"
+    );
 }
 
 fn existing(record: Box<Record>, with_pdf: bool) -> Answer<Added> {
@@ -317,24 +366,14 @@ fn review(preview: AdditionPreview) -> Answer<Added> {
 
 pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation) -> Answer<Undone> {
     let settings = engine.write_settings().map_err(EngineError::from)?;
-    if let Some(undone) = crate::abilities::changes::undo(engine, &settings, &request.undo, cancel) {
-        let claims = undone.map_err(EngineError::from)?;
-        let back = claims.iter().filter(|claim| claim.is == Became::TakenBack);
-        let key = back.map(|claim| claim.spot.as_str()).collect::<Vec<_>>().join(", ");
-        let text = crate::catalogue::left(None, &[], &claims).unwrap_or_default();
-        let findings = Claim::none_back(&claims);
-        let undone = Undone { key, pdf: None, claims };
-        return answer(undone, text, findings);
-    }
-    let (removed, claims) = engine
-        .undo_addition(&settings, &request.undo, cancel)
-        .map_err(EngineError::from)?;
-    let (key, pdf) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
-        write::AddedTo::Bibtex { key, pdf, .. } => (key, pdf.filter(|pdf| removed.target.holds(pdf))),
-        write::AddedTo::Zotero { key, .. } => (key, None),
-    };
-    let text = crate::catalogue::left(None, pdf.as_slice(), &claims).unwrap_or_default();
-    answer(Undone { key, pdf, claims }, text, false)
+    let write::undo::Undone { pdfs, claims } =
+        crate::abilities::changes::undo(engine, &settings, &request.undo, cancel).map_err(EngineError::from)?;
+    let back = claims.iter().filter(|claim| claim.is == Became::TakenBack);
+    let key = back.map(|claim| claim.spot.as_str()).collect::<Vec<_>>().join(", ");
+    let text = crate::catalogue::left(None, &pdfs, &claims).unwrap_or_default();
+    let findings = Claim::none_back(&claims);
+    let pdf = pdfs.into_iter().next();
+    answer(Undone { key, pdf, claims }, text, findings)
 }
 
 fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {

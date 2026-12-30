@@ -386,7 +386,7 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
             name: Some("Writer".into()),
             ..Front::default()
         };
-        let failed = macos::capture_front(Some(external()), 7, false, |_| Err(reason));
+        let failed = macos::capture_front(Some(external()), 7, |_| Err(reason));
         last.begin_presentation(capture::captured(System::Macos, failed, 7));
         let copy = || {
             let token = last
@@ -400,7 +400,7 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
             assert_eq!(desk.change_count.get(), proof.clipboard);
             assert!(desk.posts.borrow().is_empty());
         }
-        let valid = macos::capture_front(Some(external()), 7, false, |_| Ok((100, Selection::Unknown, None)));
+        let valid = macos::capture_front(Some(external()), 7, |_| Ok((100, Selection::Unknown, None)));
         last.begin_presentation(capture::captured(System::Macos, valid, 7));
         let proof = copy();
         desk.presentation.set(proof.target.presentation);

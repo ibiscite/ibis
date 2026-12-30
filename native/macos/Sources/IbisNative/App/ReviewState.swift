@@ -296,7 +296,7 @@ enum ReviewState: String, CaseIterable {
                                    status: PickerWords.text(.settingsObsidianVaultOutdated),
                                    toggle: .removeVault(path: folder + "Lecture Notes"), update: update)
         IntegrationPane.obsidian.showForReview(IntegrationResult(
-            button: nil, copies: nil, docsServer: nil, problem: self == .settingsObsidian ? PickerWords.text(.settingsObsidianFailed) : nil,
+            button: nil, copies: nil, docsServer: nil, problem: self == .settingsObsidian ? PickerWords.text(.requestFailed) : nil,
             status: "", vaults: self == .settingsObsidian ? [on, old, disabled, off] : [on, off, disabled], wordServer: nil))
     }
 

@@ -948,7 +948,7 @@ final class HomeWindowTests: XCTestCase {
     }
 
     private func completed(_ work: HomeWork, on home: EngineClient, fixture: Fixture) async throws -> HomeJobState {
-        try await home.runHome(HomeStartRequest(language: .enUS, libraryFile: fixture.library.path, work: work))
+        try await home.runHome(HomeStartRequest(basis: nil, language: .enUS, libraryFile: fixture.library.path, work: work))
     }
 }
 

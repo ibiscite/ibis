@@ -32,13 +32,14 @@ impl Project {
     }
 
     fn edit(&self, after: &str) -> Fingerprint {
+        self.try_edit(after).unwrap()
+    }
+
+    fn try_edit(&self, after: &str) -> Result<Fingerprint, WriteError> {
         let before = fs::read_to_string(&self.path).unwrap();
         let step = bib::step(&self.path, Some(&before), after).unwrap();
         let change = Change::by_person("edit", "Edit".into(), vec![step]).unwrap();
-        self.book
-            .make(&self.files.lock().unwrap(), change, &|| Ok(()))
-            .unwrap()
-            .change
+        Ok(self.book.make(&self.files.lock().unwrap(), change, &|| Ok(()))?.change)
     }
 
     fn add(&self) -> Fingerprint {
@@ -314,6 +315,31 @@ fn undo_waits_for_a_slow_read_of_the_list() {
     assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
 }
 
+/// A replaced file that a program still writes to is a save nobody finds again.
+#[test]
+fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
+    use std::io::Write;
+    let p = Project::new();
+    let id = p.add();
+    let list = p.list();
+    let mut program = fs::File::options().append(true).open(&p.path).unwrap();
+    let edit = format!("{list}{ELM}");
+    assert_eq!(p.try_edit(&edit).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    assert!(!p.book.is_open() && p.list() == list);
+    program.write_all(OAK.replace("oak", "yew").as_bytes()).unwrap();
+    drop(program);
+    assert!(p.list().contains("yew"));
+    p.edit(&format!("{}{ELM}", p.list()));
+    assert!(p.list().contains("yew") && p.list().contains("elm"));
+    let beside = fs::read_dir(p.path.parent().unwrap()).unwrap();
+    assert!(
+        beside
+            .flatten()
+            .all(|file| !file.file_name().to_string_lossy().starts_with(".ibis-"))
+    );
+}
+
 #[test]
 fn a_citation_saved_without_changing_the_time_or_during_exchange_stops_undo() {
     for event in ["checked", "exchanged"] {
@@ -467,6 +493,26 @@ fn an_unknown_document_holds_all_writes_until_acknowledged() {
     assert!(p.book.begin(other).is_ok());
 }
 
+#[test]
+fn an_unreadable_record_let_go_leaves_with_the_history() {
+    for off_first in [false, true] {
+        let p = Project::new();
+        p.history(true);
+        let id = p.add();
+        fs::write(p.book.place(&id), b"{ Invented").unwrap();
+        if off_first {
+            p.history(false);
+        }
+        let held = p.book.waiting_files();
+        p.book.let_go(&held[0].1, Some(&id)).unwrap();
+        if !off_first {
+            assert!(p.kept());
+            p.history(false);
+        }
+        assert!(!p.kept(), "turned off first: {off_first}");
+    }
+}
+
 impl Project {
     fn history(&self, on: bool) {
         let settings = self.path.with_file_name("settings.json");
@@ -572,12 +618,12 @@ impl held::Keeper for &'static Away {
     fn words(&self, name: &Path) -> std::io::Result<Option<String>> {
         self.ask(|held| held.get(name).cloned())
     }
-    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<()> {
+    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<bool> {
         self.ask(|held| match words {
             Some(words) => held.insert(name.to_owned(), words),
             None => held.remove(name),
         })?;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -589,7 +635,7 @@ fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_th
     p.history(false);
     fs::write(&p.path, format!("{OAK}{ELM}")).unwrap();
     let id = p.edit(ELM);
-    assert!(!p.book.undo_ends_here(&id));
+    assert!(p.book.undo_lasts(&id));
     held::end();
     AWAY.says(Some(TimedOut));
     assert!(!p.offered(&id));
@@ -608,12 +654,12 @@ fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_th
 
     AWAY.says(Some(ConnectionRefused));
     let id = p.edit(&ELM.replace("Grove", "Garden"));
-    assert!(p.offered(&id) && p.book.undo_ends_here(&id));
+    assert!(p.offered(&id) && !p.book.undo_lasts(&id));
     let added = p.edit(&format!(
         "{}@book{{yew,title={{Hedge}}}}\n",
         ELM.replace("Grove", "Garden")
     ));
-    assert!(!p.book.undo_ends_here(&added));
+    assert!(p.book.undo_lasts(&added));
 }
 
 #[test]

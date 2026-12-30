@@ -135,12 +135,6 @@ pub fn opening_focus(expected_pid: i32) -> Option<u32> {
         .map(|(token, _, _)| token)
 }
 
-/// Capture only a globally verified window owned by the active target. Ibis in
-/// front keeps the old capture, so showing another Ibis window cannot replace it.
-pub fn frontmost(host: &impl Host) -> Option<Front> {
-    frontmost_for(host, None)
-}
-
 /// `capture::press_takes_target` for the app in front now.
 pub fn press_takes_target() -> bool {
     let (Ok(own), Some(main)) = (i32::try_from(std::process::id()), MainThreadMarker::new()) else {
@@ -153,27 +147,26 @@ pub fn press_takes_target() -> bool {
     super::capture::press_takes_target(front, own, keyboard)
 }
 
-/// An asynchronous policy read must still belong to the process the shell saw.
-pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<Front> {
+/// Capture only a globally verified window owned by the app the shell opened the
+/// picker for: `expected` is its process and the focus proved at the shortcut.
+/// Accessibility says who has the keyboard, so an Ibis window that still counts
+/// as key behind that app can't pass for it, nor turn its paste into a copy.
+pub fn frontmost_for(host: &impl Host, expected: (i32, u32)) -> Option<Front> {
     let own = i32::try_from(std::process::id()).ok()?;
-    let main = MainThreadMarker::new()?;
-    let own_window_key = NSApplication::sharedApplication(main)
-        .keyWindow()
-        .is_some_and(|window| window.isKeyWindow());
+    MainThreadMarker::new()?;
     // Keep the very instance whose metadata and approval we inspect, before
     // either preference I/O or AX messaging can allow PID reuse.
     let process = active_application();
     let active = process.as_deref().map(app_front);
-    if expected.is_some_and(|(pid, _)| active.as_ref().is_none_or(|front| front.pid != pid)) {
+    if active.as_ref().is_none_or(|front| front.pid != expected.0) {
         return None;
     }
-    let activation_allowed = !own_window_key
-        && active
-            .as_ref()
-            .is_some_and(|front| front.pid != own && manual_accessibility_allowed(host, front));
+    let activation_allowed = active
+        .as_ref()
+        .is_some_and(|front| front.pid != own && manual_accessibility_allowed(host, front));
     // Reading follows paste policy too: copy-only, refused and unapproved apps
     // are never asked for text, and paste off turns the whole feature off.
-    capture_front(active, own, own_window_key, |front| {
+    capture_front(active, own, |front| {
         let trace = diagnostics::Trace::new(None);
         // A grant acquired later cannot authorize this earlier presentation.
         let result = trace.with(|| {
@@ -185,7 +178,7 @@ pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<F
                 front.pid,
                 front.id.as_deref(),
                 process.filter(|_| activation_allowed),
-                expected.map(|(_, token)| token),
+                Some(expected.1),
             )
         });
         trace.remember_capture();
@@ -232,18 +225,8 @@ fn manual_accessibility_policy(
 pub(super) fn capture_front(
     active: Option<Front>,
     own: i32,
-    own_window_key: bool,
     capture_window: impl FnOnce(&Front) -> Result<(u32, Selection, Option<SelectedText>), CopyReason>,
 ) -> Option<Front> {
-    if own_window_key {
-        // Ibis is itself nonactivating: NSWorkspace can still name the prior
-        // external app. Return our PID so capture keeps that earlier target,
-        // without reserving/clearing a new AX identity for our own picker.
-        return Some(Front {
-            pid: own,
-            ..Front::default()
-        });
-    }
     let mut front = active?;
     if front.pid != own {
         match capture_window(&front) {
@@ -598,30 +581,6 @@ impl<H: Host> PostDesk for Ready<'_, H> {
 mod tests {
     use super::*;
     use ibis_core::destination::System;
-    use std::cell::Cell;
-
-    #[test]
-    fn repeated_show_while_the_ibis_panel_is_key_preserves_the_external_capture_and_identity_bank() {
-        let external = Front {
-            id: Some("com.microsoft.word".into()),
-            pid: 42,
-            window: Some(100),
-            name: Some("Writer".into()),
-            ..Front::default()
-        };
-        let bank_kept = Cell::new(true);
-        // NSWorkspace still names Word; the key NSPanel belongs to Ibis.
-        let front = capture_front(Some(external), 7, true, |_| {
-            bank_kept.set(false);
-            Err(CopyReason::PasteUnavailable)
-        });
-        assert_eq!(
-            super::super::capture::captured(System::Macos, front, 7),
-            None,
-            "an own key window must keep LastTarget's prior app/window"
-        );
-        assert!(bank_kept.get(), "a repeated show must not clear the AX identity bank");
-    }
 
     #[test]
     fn a_failed_capture_cannot_claim_an_unproven_target_changed() {
@@ -631,13 +590,13 @@ mod tests {
             name: Some("Writer".into()),
             ..Front::default()
         };
-        let front = capture_front(Some(active()), 7, false, |_| Err(CopyReason::TargetChanged));
+        let front = capture_front(Some(active()), 7, |_| Err(CopyReason::TargetChanged));
         let captured = super::super::capture::captured(System::Macos, front, 7).unwrap_or_else(|| panic!("capture"));
         assert_eq!(captured.window, None);
         assert_eq!(captured.focus_failure, Some(CopyReason::PasteUnavailable));
         // A field that hides typing, or secure typing, keeps its own words.
         for reason in [CopyReason::SecureField, CopyReason::SecureInput] {
-            let front = capture_front(Some(active()), 7, false, |_| Err(reason));
+            let front = capture_front(Some(active()), 7, |_| Err(reason));
             let captured =
                 super::super::capture::captured(System::Macos, front, 7).unwrap_or_else(|| panic!("capture"));
             assert_eq!(captured.focus_failure, Some(reason));

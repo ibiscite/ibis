@@ -302,9 +302,9 @@ impl Home {
         let source = self.library.source_generation.get();
         picker.open(Some(&self.window), gio::Cancellable::NONE, move |result| {
             if let Some(home) = weak.upgrade()
-                && source == home.library.source_generation.get()
                 && let Some(path) = result.ok().and_then(crate::local_path)
                 && home.window.is_visible()
+                && home.still_shows(source)
             {
                 answer(&home, path);
             }
@@ -590,6 +590,9 @@ impl Sheet {
                 let styled = row.preview.iter().flat_map(|preview| &preview.styled);
                 if let Some(runs) = styled.into_iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
                     line.set_markup(&runs_markup(runs.iter()));
+                }
+                if row.preview.as_ref().is_some_and(|preview| preview.monospaced) {
+                    line.add_css_class("monospace");
                 }
                 part.append(&line);
             }

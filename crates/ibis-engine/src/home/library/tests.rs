@@ -2838,6 +2838,10 @@ fn card_intake_edits_overtake_a_lookup_without_selecting_a_different_work() {
             session
                 .start(
                     HomeStartRequest {
+                        basis: Some(HomeBasis {
+                            library: crate::home::basis::chosen(None, &page.work.settings),
+                            check: None,
+                        }),
                         work,
                         language: Language::English,
                         library_file: None,

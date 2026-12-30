@@ -103,6 +103,17 @@ fn listed(words: Words, name: &str, content: &Content) -> String {
     }
 }
 
+/// A temporary file that is gone when it is closed. Where a system can't make
+/// one without a name, tempfile ignores it when the name stays behind.
+fn nameless() -> std::io::Result<std::fs::File> {
+    let file = tempfile::tempfile()?;
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&file.metadata()?) != 0 {
+        return Err(std::io::Error::other("a temporary file kept its name"));
+    }
+    Ok(file)
+}
+
 /// Reads a file once: writes it to `out` and says what it held.
 fn held<W: Write>(content: &Content, out: W, cancel: &Cancellation) -> Result<(Fingerprint, W), EngineError> {
     let mut out = FingerprintWriter::new(out);
@@ -203,7 +214,16 @@ impl SendPlan {
     }
 
     pub(crate) fn files_for(&self, service: &'static Service) -> Vec<PackFile> {
-        sizes(self.selected(service).map(|(at, ..)| &self.files[at]))
+        let files: Vec<_> = self.selected(service).collect();
+        let sizes = sizes(files.iter().map(|(at, ..)| &self.files[*at]));
+        // Under the name the service gets, which has no folder.
+        let named = files.iter().zip(sizes);
+        named
+            .map(|((_, name, _), file)| PackFile {
+                path: (*name).to_owned(),
+                ..file
+            })
+            .collect()
     }
 
     pub(crate) fn review(
@@ -358,7 +378,7 @@ impl SendPlan {
         let mut copies = Vec::new();
         for (at, name, content) in self.selected(service) {
             cancel.check()?;
-            let copy = tempfile::tempfile().map_err(|e| written(&e))?;
+            let copy = nameless().map_err(|e| written(&e))?;
             let (print, mut copy) = held(content, copy, cancel)?;
             if print != self.prints[at] {
                 return Err(changed());

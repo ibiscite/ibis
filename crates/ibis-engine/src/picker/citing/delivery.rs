@@ -118,7 +118,9 @@ impl Front {
             insertion.action = DeliveryAction::SendToEditor;
             return (insertion, self.fields && editable && !shares);
         }
-        if self.writer && self.fields && editable && !shares && delivery::only_keys_refused(self.refusal) {
+        let inserts = self.writer || self.app.as_ref().is_some_and(ibis_core::destination::takes_word_fields);
+        if inserts && self.fields && editable && !shares && delivery::only_keys_refused(self.app.as_ref(), self.refusal)
+        {
             return (plan(None, false), true);
         }
         let plan = plan(self.refusal.filter(|_| !shares), !self.pastes);

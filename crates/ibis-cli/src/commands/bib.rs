@@ -184,6 +184,7 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
     .subcommand(
         Command::new("undo")
             .about("Undo a write if the file is unchanged since")
+            .override_usage("ibis bib undo <FILE> <TOKEN>\n       ibis bib undo <FILE> --keep-files")
             .arg(Arg::new("bib").value_name("FILE").required(true).value_parser(clap::value_parser!(PathBuf)).help(cli("cli-bib-undo-file", &[])))
             .arg(Arg::new("other").value_name("TOKEN").required_unless_present("keep-files").help("The token the write printed"))
             .arg(

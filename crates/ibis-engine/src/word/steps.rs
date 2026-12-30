@@ -56,10 +56,10 @@ pub trait Document {
         use crate::logbook::app::Reversal;
         let (pending, mut back) = match super::record::back(&settings, app, snapshot, None, named, fields)? {
             Reversal::Ready(pending, back) => (pending, back),
-            Reversal::Left(claims) => return Outcome::back(claims),
+            Reversal::Left(claims) => return Outcome::back(claims, false),
         };
         match back.place(self, app, snapshot) {
-            Err(Problem::Changed) => return Outcome::back(pending.left().map_err(|_| Problem::Changed)?),
+            Err(Problem::Changed) => return Outcome::back(pending.left().map_err(|_| Problem::Changed)?, false),
             result => result?,
         }
         let reply = self.write(Some(&pref_pieces(&back.prefs)), &back.edits);
@@ -70,7 +70,7 @@ pub trait Document {
         if now.fields.len() + back.edits.iter().filter(|e| e.code.is_empty()).count() != snapshot.fields.len() {
             return Err(Problem::ChangeUnconfirmed);
         }
-        Outcome::back(claims)
+        Outcome::back(claims, back.takes_list())
     }
 
     fn linking(&self) -> bool {
@@ -267,7 +267,9 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    pub(super) fn back(claims: Vec<ibis_core::contract::write::Claim>) -> Result<Self, Problem> {
+    /// `list` is a new bibliography that is gone again. Its heading may be the
+    /// person's own by now, so Ibis leaves it and says so.
+    pub(super) fn back(claims: Vec<ibis_core::contract::write::Claim>, list: bool) -> Result<Self, Problem> {
         use ibis_core::contract::write::Became;
         let written = claims.iter().filter(|c| c.is == Became::TakenBack).count();
         if claims
@@ -279,7 +281,13 @@ impl Outcome {
         Ok(Self {
             written,
             kept: claims.len() - written,
-            warning: crate::catalogue::left(None, &[], &claims),
+            warning: crate::catalogue::left(None, &[], &claims).map(|said| {
+                if list && written > 0 {
+                    format!("{said} {}", crate::catalogue::say(None, "word-heading-stays", &[]))
+                } else {
+                    said
+                }
+            }),
             claims,
             ..Self::default()
         })

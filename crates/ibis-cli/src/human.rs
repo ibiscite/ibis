@@ -534,10 +534,15 @@ fn change_summary(shown: &ShownChange) -> String {
     };
     let preview = change(shown, plain);
     let end = match &shown.made {
-        Some(made) if Claim::all_done(&shown.claims) => cli("cli-change-made", &[("undo", made.as_str())]),
         Some(made) => {
+            let done = Claim::all_done(&shown.claims);
             let became = catalogue::left(None, &[], &shown.claims).unwrap_or_default();
-            cli("cli-change-partly", &[("became", &became), ("undo", made.as_str())])
+            match (done, shown.can_undo) {
+                (true, true) => cli("cli-change-made", &[("undo", made.as_str())]),
+                (true, false) => cli("cli-change-made-for-good", &[]),
+                (false, true) => cli("cli-change-partly", &[("became", &became), ("undo", made.as_str())]),
+                (false, false) => became,
+            }
         }
         None if shown.yes.is_none() => cli("cli-change-nothing", &[]),
         None => cli("cli-change-say-yes", &[]),
@@ -1737,6 +1742,7 @@ mod terminal_tests {
             }],
             yes: None,
             made: None,
+            can_undo: false,
             claims: vec![],
         };
         let summary = change_summary(&shown);

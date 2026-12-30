@@ -2049,7 +2049,8 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
             "welcome-document-word",
             match platform {
                 Platform::MacOS => "settings-welcome-writing-word-line",
-                Platform::Windows | Platform::Linux => ANYWHERE,
+                Platform::Windows => "settings-word-fields-line",
+                Platform::Linux => ANYWHERE,
             },
             &[WritingApp::Word],
         ),
@@ -2467,7 +2468,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
             "settings-obsidian-vault-on",
             "settings-obsidian-vault-disabled",
             "settings-obsidian-vault-outdated",
-            "settings-obsidian-failed",
             "settings-obsidian-update",
             "settings-obsidian-reopen",
             "settings-word-needed",
@@ -2930,9 +2930,8 @@ mod tests {
             // editable fields directly, while Linux uses finished text.
             match platform {
                 Platform::MacOS => assert_eq!(word.line, "settings-welcome-writing-word-line"),
-                Platform::Windows | Platform::Linux => {
-                    assert_eq!(word.line, "settings-welcome-writing-anywhere-line");
-                }
+                Platform::Windows => assert_eq!(word.line, "settings-word-fields-line"),
+                Platform::Linux => assert_eq!(word.line, "settings-welcome-writing-anywhere-line"),
             }
             let writer = welcome
                 .places

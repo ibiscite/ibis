@@ -71,7 +71,7 @@ struct SettingsRoot: View {
                     .onHover { model.holdUndo($0) }
                 }
             }
-            .navigationTitle(model.screen?.title ?? PickerWords.text(.settings))
+            .navigationTitle(model.screen?.title ?? PickerWords.text(.settings).trimmingCharacters(in: ["…"]))
             .toolbar {
                 if let screen = model.screen, screen.back {
                     ToolbarItem(placement: .navigation) {
@@ -531,15 +531,15 @@ private struct SettingsField: View {
     var body: some View {
         Group {
             if secure {
-                SecureField(placeholder, text: $password)
+                SecureField("", text: $password, prompt: Text(verbatim: placeholder)).labelsHidden()
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification,
                                                                      object: model.hostWindow)) { _ in password = "" }
             } else {
-                TextField(placeholder, text: Binding(get: { text }, set: { next in
+                TextField("", text: Binding(get: { text }, set: { next in
                     edit.text = next
                     edit.dirty = next != value
                     if submit == nil { model.draft = next == value ? nil : (id, next) }
-                }))
+                }), prompt: Text(verbatim: placeholder)).labelsHidden()
             }
         }
         .accessibilityLabel(label).textFieldStyle(.roundedBorder)

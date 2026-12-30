@@ -471,6 +471,12 @@ pub(super) struct Back {
 }
 
 impl Back {
+    /// Whether it takes out a bibliography the change put in.
+    pub fn takes_list(&self) -> bool {
+        let mut edits = self.edits.iter();
+        edits.any(|edit| edit.code.is_empty() && edit.expect.contains("ZOTERO_BIBL "))
+    }
+
     pub fn place(
         &mut self,
         doc: &mut (impl super::Document + ?Sized),

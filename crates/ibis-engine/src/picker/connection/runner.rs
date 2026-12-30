@@ -635,7 +635,7 @@ impl Runner {
                         }
                         Ok(result) => {
                             self.session.entry_undo = match &result {
-                                Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } => Some(undo.clone()),
+                                Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } => undo.clone(),
                                 _ => None,
                             };
                             let mut receipt =

@@ -165,7 +165,9 @@ impl People {
 
     fn change(&mut self, change: Value) {
         let work = json!({"action":"library-change","change":change});
-        let started = self.window.call("home/start", json!({"language":"en-US","work":work}));
+        let page = self.window.call("home/overview", json!({"language":"en-US"}));
+        let request = json!({"language":"en-US","basis":page["basis"],"work":work});
+        let started = self.window.call("home/start", request);
         // A refusal is an answer too: what matters is what everyone shows after it.
         let mut state = started.clone();
         while state["running"] == true {

@@ -5,6 +5,7 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// Each with its size.
@@ -15,8 +16,27 @@ const MOST: usize = 64 * 1024 * 1024;
 static KEEPER: OnceLock<Box<dyn Keeper>> = OnceLock::new();
 /// Changes whose words the background process doesn't have. It never gets them later.
 static GONE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-/// Changes whose words are in this process alone, because the background process didn't take them.
-static ONLY_HERE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+/// Changes whose words end with this command, because no open Ibis app has them.
+static ENDING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+/// The open Ibis apps that the background process serves. Without one it ends
+/// a minute after the last command.
+static APPS: AtomicUsize = AtomicUsize::new(0);
+
+/// An open Ibis app. While it is, the background process stays, and the words in it.
+pub(crate) struct App(());
+
+impl App {
+    pub fn open() -> Self {
+        APPS.fetch_add(1, Ordering::Relaxed);
+        Self(())
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        APPS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 /// The way to the words in Ibis's background process. Without that process
 /// they are in this one alone.
@@ -24,8 +44,8 @@ pub trait Keeper: Send + Sync {
     /// The changes in this folder whose words it has.
     fn names(&self, folder: &Path) -> std::io::Result<Vec<PathBuf>>;
     fn words(&self, name: &Path) -> std::io::Result<Option<String>>;
-    /// None lets them go.
-    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<()>;
+    /// None lets them go. Whether an open Ibis app has them now.
+    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<bool>;
 }
 
 /// For a process that isn't the background process.
@@ -51,10 +71,10 @@ impl Keeper for Here {
         Ok(words.transpose()?)
     }
 
-    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<()> {
+    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<bool> {
         let change = words.as_deref().map(serde_json::from_str).transpose()?;
         put(name.to_owned(), change);
-        Ok(())
+        Ok(APPS.load(Ordering::Relaxed) > 0)
     }
 }
 
@@ -97,13 +117,16 @@ fn put(name: PathBuf, change: Option<Change>) {
     held.insert(name, (change, size));
 }
 
-fn only_here() -> MutexGuard<'static, BTreeSet<PathBuf>> {
-    ONLY_HERE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+fn ending() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    ENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Whether the words of this record end with this process, a command's.
-pub(super) fn ends_here(path: &Path) -> bool {
-    name(path).is_some_and(|name| only_here().contains(&name))
+/// Whether an open Ibis app has the words of this record, for the next command.
+pub(super) fn lasts(path: &Path) -> bool {
+    match KEEPER.get() {
+        Some(_) => name(path).is_some_and(|name| !ending().contains(&name)),
+        None => APPS.load(Ordering::Relaxed) > 0,
+    }
 }
 
 pub(super) fn keep(path: &Path, record: &Record) {
@@ -118,10 +141,10 @@ pub(super) fn keep(path: &Path, record: &Record) {
     });
     if let Some(keeper) = KEEPER.get() {
         let words = change.as_ref().and_then(|change| serde_json::to_string(change).ok());
-        if keeper.keep(&name, words).is_err() && change.is_some() {
-            only_here().insert(name.clone());
+        if !keeper.keep(&name, words).unwrap_or(false) && change.is_some() {
+            ending().insert(name.clone());
         } else {
-            only_here().remove(&name);
+            ending().remove(&name);
         }
     }
     put(name, change);

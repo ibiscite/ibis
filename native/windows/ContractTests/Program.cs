@@ -130,7 +130,7 @@ try
     File.WriteAllText(draft, "Read [@lantern] and [@invented].\n");
     var draftSaved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.DocumentSaved += path => draftSaved.TrySetResult(path);
-    async Task<HomeReport> Check(HomeWork work) => (await engine.RunHomeAsync(work, token)).Result is HomeResultReport found
+    async Task<HomeReport> Check(HomeWork work) => (await engine.RunHomeAsync(work, null, token)).Result is HomeResultReport found
         ? found.Report : throw new Exception("The document was not checked.");
     if (!(await Check(new HomeWorkOpenDocument(draft))).Findings.Any(finding => finding.Text.Contains("invented")))
         throw new Exception("A key without a reference was not named.");
@@ -151,33 +151,35 @@ try
         throw new Exception("The linked reference was not selected in the Library.");
     var selected = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, page.Query with { Selected = row.Item }), token);
     if (selected.Selected?.Item != row.Item) throw new Exception("The opened reference changed.");
+    await CheckQuitWaits(binary, daemon, file, token);
 
-    var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
-    if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-            .OfType<SettingsDetailControlText>().Any(text => text.Typed == SettingsTextKind.Secret))
+    var account = await engine.SettingsReadAsync(new SettingsReadRequestAct(
+        new SettingsActShow(SettingsPageId.Sync, new SettingsDetailTargetZoteroWeb())), token);
+    if (account.Screen is not { } accountPage || !accountPage.Body.SelectMany(section => section.Rows).SelectMany(row => row.Parts)
+            .OfType<SettingsPartField>().Any(field => field.Typed == SettingsTextKind.Secret))
         throw new Exception("Missing secure account control.");
 
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
     var packWork = new HomeWorkPrepareShare(new HomeShareChoice(Way: HomeShareAs.Pack), new HomePackSourceDocument(manuscript));
-    var reviewPack = await engine.RunHomeAsync(packWork, token, file);
+    var reviewPack = await engine.RunHomeAsync(packWork, null, token, libraryFile: file);
     if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
     if (pack.Sends.Any(offer => offer.Confirmation != null || offer.Review.Length == 0))
         throw new Exception("A pack could be sent without an account.");
-    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
+    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), null, token, libraryFile: file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
         || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument },
                                                   { Target: HomeTargetReveal }, { Target: HomeTargetWithFile }])
         throw new Exception("Missing document controls.");
-    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
+    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), tools.Basis, token, libraryFile: file)).Result
         is not HomeResultOpen { Uri: "https://example.net/invented" })
         throw new Exception("Wrong document reference.");
     var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
     string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
-    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, Replace: false, Style: "apa"), token, file)).Result
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, Replace: false, Style: "apa"), tools.Basis, token, libraryFile: file)).Result
         is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
         throw new Exception("Missing reading list.");
 
@@ -187,10 +189,10 @@ try
     const string responseText = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)";
     File.WriteAllText(revisionPath, revisedPaper);
     File.WriteAllText(letterPath, responseText);
-    var openedRevision = await engine.RunHomeAsync(new HomeWorkOpenDocument(revisionPath), token, file);
+    var openedRevision = await engine.RunHomeAsync(new HomeWorkOpenDocument(revisionPath), null, token, libraryFile: file);
     var chooseFile = openedRevision.OpenedDocument?.Actions.Select(row => row.Target).OfType<HomeTargetWithFile>().Single()
         ?? throw new Exception("Missing file comparison.");
-    var comparison = await engine.RunHomeAsync(new HomeWorkAnswered(chooseFile.Offer, [new RecordValue("file", letterPath)]), token, file);
+    var comparison = await engine.RunHomeAsync(new HomeWorkAnswered(chooseFile.Offer, [new RecordValue("file", letterPath)]), null, token, libraryFile: file);
     if (comparison.Result is not HomeResultReport { Report.Findings: [
             { Action.Target: HomeTargetCopyText { Text: "“We counted six lanterns.” (Line 3)" } },
             { Action: null }
@@ -205,7 +207,7 @@ try
     File.WriteAllText(refs, "@book{kept2020, title={Kept}, year={2020}}\n");
     File.WriteAllText(document, @"\cite{vale2026lantern,kept2020}." + "\n" + @"\bibliography{refs}");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
+    var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), null, timeout.Token, libraryFile: library);
     if (job.Result is not HomeResultReport { Report: var report }
         || report.Findings.Select(f => f.Action).SingleOrDefault(a => a?.Target is HomeTargetChange)
             is not { Target: HomeTargetChange { Recheck: var recheck, Offer: var fix } } || recheck != document)
@@ -222,10 +224,11 @@ try
     File.WriteAllText(mergeList, originalList);
     File.WriteAllText(incomingList, "@book{fen,title={Mist},author={Lee, Eva},year=2025}\n@book{extra,title={Reeds}}");
     File.WriteAllText(incomingText, "[@fen]");
+    var mergePage = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage, LibraryFile: mergeList), token);
     async Task<HomeResult?> LibraryJob(HomeLibraryChange change) =>
-        (await engine.RunHomeAsync(new HomeWorkLibraryChange(change), token, mergeList)).Result;
+        (await engine.RunHomeAsync(new HomeWorkLibraryChange(change), mergePage.Basis, token, libraryFile: mergeList)).Result;
     async Task<HomeResult?> CardJob(ulong revision, CardAct act) =>
-        (await engine.RunHomeAsync(new HomeWorkCard(act, revision, []), token, mergeList)).Result;
+        (await engine.RunHomeAsync(new HomeWorkCard(act, revision, []), mergePage.Basis, token, libraryFile: mergeList)).Result;
     if (await LibraryJob(new HomeLibraryChangeDropFiles([incomingList])) is not HomeResultCard { Card: var returned }
         || returned.Buttons.All(button => button.Role != CardRole.More))
         throw new Exception("The dropped list did not show what it holds.");
@@ -247,7 +250,7 @@ try
         || !mergeUndo.Label.Contains("mine.bib")
         || File.ReadAllText(incomingText) != "[@fena]" || File.ReadAllText(mergeList).Contains("Reeds")
         || (await engine.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeUndo(mergeUndo.Change)),
-            token, library)).Result is not null
+            mergePage.Basis, token, libraryFile: library)).Result is not null
         || File.ReadAllText(incomingText) != "[@fena]"
         || await LibraryJob(new HomeLibraryChangeUndo(mergeUndo.Change)) is not HomeResultLibraryChanged
         || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
@@ -893,6 +896,43 @@ static void CheckPreviewReplies()
         throw new Exception("A preview RPC refusal was accepted as an empty success.");
     }
     catch (PickerRequestException refusal) when (refusal.Code == -32602) { }
+}
+
+// Ibis quits only when no save is on its way: also the first request of a
+// window, while the background process has not answered anything yet.
+static async Task CheckQuitWaits(string binary, Process daemon, string file, CancellationToken token)
+{
+    [DllImport("ntdll.dll")] static extern int NtSuspendProcess(nint process);
+    [DllImport("ntdll.dll")] static extern int NtResumeProcess(nint process);
+
+    using var window = new PickerEngine(binary);
+    var read = window.SettingsReadAsync(new SettingsReadRequestRead(), token);
+    if (PickerEngine.Saving) throw new Exception("Quit waits for a read.");
+    await read;
+    var draft = new RecordDraft((await window.HomeRecordAsync(new(window.InterfaceLanguage), token)).ItemType, [], [new RecordValue("title", "Invented Quay")]);
+    var library = await window.HomeOverviewAsync(new(window.InterfaceLanguage), token);
+    bool held = OperatingSystem.IsWindows();
+    if (held) _ = NtSuspendProcess(daemon.Handle);
+    Task<HomeJobState> save;
+    try
+    {
+        save = window.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeSave(draft, library.Destination)), library.Basis, token);
+        await Task.Delay(500, token);
+        if (held && (save.IsCompleted || !PickerEngine.Saving)) throw new Exception("Ibis would quit during a save.");
+    }
+    finally { if (held) _ = NtResumeProcess(daemon.Handle); }
+    var done = await save;
+    if (done.Result is not HomeResultLibraryChanged || !File.ReadAllText(file).Contains("Invented Quay"))
+        throw new Exception($"The held reference was not saved: {done.Result}");
+    if (PickerEngine.Saving) throw new Exception("Quit still waits after the save.");
+
+    // A request that fails counts as not saved, so Ibis stays open.
+    int failed = PickerEngine.FailedSaves;
+    using var gone = new PickerEngine(binary);
+    gone.Dispose();
+    try { await gone.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token); }
+    catch (Exception error) when (error is IOException or ObjectDisposedException) { }
+    if (PickerEngine.FailedSaves != failed + 1 || PickerEngine.Saving) throw new Exception("A failed save was forgotten.");
 }
 
 static async Task CheckEarlyPreviewChange(PickerEngine engine, CancellationToken token)

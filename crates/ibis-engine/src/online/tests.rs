@@ -725,16 +725,11 @@ fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_byte
     assert_eq!(added["key"], "vale2025Invented");
     let saved = std::fs::read_to_string(&path).unwrap();
     assert_eq!(saved, format!("{edited}{expected}"));
-    std::fs::write(&path, saved.replacen("Invented Signals", "Invented Beacons", 1)).unwrap();
-    assert!(
-        engine
-            .dispatch(
-                Method::UndoLookup,
-                &json!({"undo":added["undo"]}),
-                &Cancellation::default()
-            )
-            .is_err()
-    );
+    let edited = saved.replacen("Invented Signals", "Invented Beacons", 1);
+    std::fs::write(&path, &edited).unwrap();
+    let undone = dispatch(&engine, Method::UndoLookup, json!({"undo":added["undo"]}));
+    assert_eq!(undone["claims"][0]["is"], "changed", "{undone}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
 }
 
 #[test]

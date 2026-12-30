@@ -97,7 +97,7 @@ impl Desk {
     fn undo(&self, id: &Fingerprint) -> String {
         let claims = undo(&self.engine, &self.settings, id.as_str(), &Cancellation::default())
             .unwrap()
-            .unwrap();
+            .claims;
         plain(&crate::catalogue::left(Some(Language::English), &[], &claims).unwrap())
     }
 
@@ -235,6 +235,28 @@ fn an_app_only_asks_and_a_person_answers() {
     desk.decide(AiAdditionDecision::DontAdd { id: id(&asked) }).unwrap();
     assert_eq!(desk.text(), PROJECT);
     assert_eq!(asked_by(&desk.settings, "cursor")[0].status, AskedStatus::Rejected);
+    assert!(desk.decide(AiAdditionDecision::Add { id: id(&asked) }).is_err());
+}
+
+#[test]
+fn a_question_names_what_it_leaves_out_and_offers_no_yes_that_would_fail() {
+    let desk = Desk::new();
+    let asked = desk.ask(&["lantern"]).unwrap();
+    desk.decide(AiAdditionDecision::Add { id: id(&asked) }).unwrap();
+    let asked = desk.ask(&["lantern", "bridge"]).unwrap();
+    let left = "lantern is already in Thesis.";
+    assert_eq!(plain(&asked.notices.join(" ")), left);
+    let question = || confirmations(&desk.settings, Language::English).remove(0);
+    assert!(plain(&question().explanation).contains(left));
+    assert_eq!(question().choices.len(), 2);
+    std::fs::write(
+        &desk.project,
+        format!("{}\n@book{{bridge,title={{Other}}}}\n", desk.text()),
+    )
+    .unwrap();
+    let question = question();
+    assert_eq!(question.choices.len(), 1, "only no is left");
+    assert!(plain(&question.explanation).contains("any more"));
     assert!(desk.decide(AiAdditionDecision::Add { id: id(&asked) }).is_err());
 }
 

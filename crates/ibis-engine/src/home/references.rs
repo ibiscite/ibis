@@ -253,7 +253,7 @@ impl Work {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         let stored = staged.stored().map_err(file_error)?;
         crate::service::place_copy(Some(&self.settings), "export-references", stored, &path, there, || {
-            !self.cancel.is_cancelled()
+            !self.cancel.is_cancelled() && self.still_here().is_ok()
         })
         .map_err(|error| self.words.error(error))
     }

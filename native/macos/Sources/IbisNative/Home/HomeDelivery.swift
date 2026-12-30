@@ -96,7 +96,7 @@ extension HomeStore {
         guard !busy, card?.revision == revision, let role = preview.save else { throw LinkError.changed }
         let work = HomeWork.card(act: .press(button: role, file: nil), revision: revision, typed: [])
         let response = try await engine.sendChange(HomeStartMethod.self, .init(
-            language: PickerWords.language, libraryFile: libraryFile?.path, work: work))
+            basis: nil, language: PickerWords.language, libraryFile: libraryFile?.path, work: work))
         guard card?.revision == revision, case let .delivery(action, payload, _) = response.result,
               action == .save || action == .saveFolder, let file = payload.files.first,
               file.filename == preview.filename else { throw LinkError.changed }

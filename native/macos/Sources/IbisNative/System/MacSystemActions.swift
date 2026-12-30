@@ -81,7 +81,7 @@ final class MacSystemActions {
     func shortcutCheckDocument(_ url: URL) async throws -> HomeReport {
         let connection = engine.separateConnection()
         let step = try await connection.runHome(
-            .init(language: PickerWords.language, libraryFile: nil, work: .checkDocumentForShortcut(path: url.path))
+            .init(basis: nil, language: PickerWords.language, libraryFile: nil, work: .checkDocumentForShortcut(path: url.path))
         )
         guard case let .report(report) = step.result else { throw SystemActionError.message(step.status) }
         return report

@@ -167,7 +167,7 @@ struct UnifiedDiffView: View {
 
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            SteadyStack(count: lines.count, spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.isEmpty ? " " : String(line))
                         .macTextStyle(.body, monospaced: true)

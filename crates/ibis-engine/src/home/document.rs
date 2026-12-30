@@ -745,8 +745,10 @@ impl Words {
         if !help.near_keys.is_empty() {
             hints.push(self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
         }
-        for candidate in &help.candidates {
-            hints.push(self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
+        let either = (help.candidates.iter().map(crate::missing_work))
+            .reduce(|first, second| self.with("home-check-or", &[("first", &first), ("second", &second)]));
+        if let Some(work) = either {
+            hints.push(self.with("home-check-candidate", &[("work", &work)]));
         }
         if hints.is_empty() {
             return finding;

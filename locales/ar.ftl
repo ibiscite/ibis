@@ -1092,7 +1092,7 @@ settings-obsidian-vault-on = مثبّت ومفعّل
 settings-obsidian-vault-outdated = مثبّت · يوجد تحديث معلّق
 settings-obsidian-vault-disabled = مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian
 settings-obsidian-reopen = أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.
-settings-obsidian-failed = تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.
+settings-obsidian-failed = تعذّر على Ibis تغيير مكوّنه الإضافي في { $vault }. تأكّد من أنك تستطيع حفظ الملفات في ذلك المجلد، ثم أعد المحاولة.
 settings-obsidian-update = حدّث
 settings-welcome-writing-title = أين تكتب؟
 settings-welcome-writing-word = Word
@@ -1192,7 +1192,7 @@ settings-custom-style-load = حمّل نمطًا…
 settings-custom-style-folder = ملفات الأنماط المثبّتة
 settings-open-folder = افتح المجلد
 settings-recent-citations = سجل الاستشهادات
-settings-recent-citations-line = تذكّر الاستشهادات والصفحات والإصدارات والتواريخ ومعرّفات DOI والمكتبات التي اخترتها لمخطوطاتك على هذا الحاسوب.
+settings-recent-citations-line = تذكّر الاستشهادات واحتفظ بنسخ من ملفات ‎.bib على هذا الحاسوب؛ إيقاف هذا الخيار يحذفها.
 settings-clear-history = امسح سجل الاستشهادات
 settings-clear-history-line = احذف الاستشهادات الأخيرة وانسَ المكتبات التي اخترتها لمخطوطاتك.
 settings-learn-search = تعلّم مما أستشهد به
@@ -2412,6 +2412,38 @@ bib-change-apply = { $count ->
         [many] طبّق { $count } تغييرًا
        *[other] طبّق { $count } تغيير
     }
+bib-change-to-change = { $count ->
+        [zero] لا مدخلات للتغيير
+        [one] مدخل واحد للتغيير
+        [two] مدخلان للتغيير
+        [few] { $count } مدخلات للتغيير
+        [many] { $count } مدخلًا للتغيير
+       *[other] { $count } مدخل للتغيير
+    }
+bib-change-to-add = { $count ->
+        [zero] لا مدخلات للإضافة
+        [one] مدخل واحد للإضافة
+        [two] مدخلان للإضافة
+        [few] { $count } مدخلات للإضافة
+        [many] { $count } مدخلًا للإضافة
+       *[other] { $count } مدخل للإضافة
+    }
+bib-change-to-remove = { $count ->
+        [zero] لا مدخلات للإزالة
+        [one] مدخل واحد للإزالة
+        [two] مدخلان للإزالة
+        [few] { $count } مدخلات للإزالة
+        [many] { $count } مدخلًا للإزالة
+       *[other] { $count } مدخل للإزالة
+    }
+bib-change-to-move = { $count ->
+        [zero] لا مدخلات للنقل
+        [one] مدخل واحد للنقل
+        [two] مدخلان للنقل
+        [few] { $count } مدخلات للنقل
+        [many] { $count } مدخلًا للنقل
+       *[other] { $count } مدخل للنقل
+    }
 bib-change-changed = { $count ->
         [zero] لم يتغيّر أي مدخل
         [one] تغيّر مدخل واحد
@@ -2832,7 +2864,8 @@ choice-previous-zotero-line = مكتبة Zotero التي استخدمتها مع
 choice-zotero-line = تبقى مراجعك في Zotero، مفتوحًا كان أو مغلقًا
 choice-zotero-found-line = عُثر عليه على هذا الحاسوب. تبقى مراجعك في Zotero.
 choice-zotero-web-line = تُقرأ عبر الإنترنت دون تطبيق Zotero
-choice-file-line = ‏BibTeX أو RIS أو EndNote. يبقى الملف في مكانه. وفي مجلد ملفات PDF، يضيف Ibis ملف ‎.bib يسردها.
+choice-file-line = ‏BibTeX أو RIS أو EndNote. يبقى الملف في مكانه.
+choice-folder-line = في مجلد ملفات PDF، يضيف Ibis ملف ‎.bib يسردها.
 choice-new-file-line = ملف ‎.bib جديد في مجلد تختاره. يمكن لأي برنامج لإدارة المراجع فتحه.
 choice-manager-line = أتريد جمع الأوراق وتنظيمها؟ استخدم برنامجًا لإدارة المراجع مثل Zotero، وهو مجاني. يعمل Ibis معه.
 choice-manager-link = الحصول على Zotero
@@ -2937,7 +2970,8 @@ demo-explain-library-local = مكتبتك
 demo-explain-word = طريقتان للاستشهاد في Word
 demo-explain-word-line = يمكنك إدراج استشهادات قابلة للتحرير من المنتقي أو اللوحة الاختيارية.
 demo-explain-word-shortcut = الاختصار
-demo-explain-word-shortcut-line = فعّل اللصق والاستشهادات القابلة للتحرير في Word. على Mac، اسمح لـ Ibis بالتحكم في Word.
+demo-explain-word-shortcut-line = فعّل اللصق والاستشهادات القابلة للتحرير في Word.
+demo-explain-word-shortcut-mac-line = فعّل اللصق والاستشهادات القابلة للتحرير في Word، واسمح لـ Ibis بالتحكم في Word.
 demo-explain-word-pane = جزء Ibis
 demo-explain-word-pane-line = افتح Ibis من علامة التبويب «الصفحة الرئيسية» في Word لتعديل الاستشهادات وإدراج قائمة المراجع.
 demo-explain-fit = ما يفعله Ibis وما لا يفعله
@@ -2946,7 +2980,7 @@ demo-explain-fit-library = مكتبتك تبقى لك
 demo-explain-fit-library-line = يقرأ Ibis بيانات Zotero أو BibTeX أو CSL JSON في مكانها
 demo-explain-fit-offline-line = يعمل البحث والتنسيق دون إنترنت أو حساب أو جمع بيانات الاستخدام
 demo-explain-fit-online = اتصال بالإنترنت عند طلبك فقط
-demo-explain-fit-online-line = لا يرسل البحث أو الفحص أو الأرشفة إلا المعرّف أو الرابط الذي تطلبه
+demo-explain-fit-online-line = لا يرسل البحث أو الفحص أو الأرشفة إلا المعرّف أو الرابط أو كلمات البحث التي تطلبها
 demo-cue-ai = استعرض كيف يجد تطبيق الذكاء الاصطناعي مرجعًا ويستشهد به ويتحقق منه عبر Ibis.
 demo-text-word = لا تعتمد القرارات في ظل المخاطر على القيمة المتوقعة وحدها، فالناس يعطون الخسارة وزنًا أكبر من مكسب مساوٍ لها
 demo-tour-title = جولة

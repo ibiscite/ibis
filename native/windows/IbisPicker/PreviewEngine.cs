@@ -29,8 +29,13 @@ internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOExcept
 
 internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : PreviewRequests
 {
-    protected override async Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T parameters,
-        CancellationToken token)
+    protected override Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T parameters,
+        CancellationToken token) =>
+        // Only these two change something. Their answer can come long after the request.
+        method.Name == EngineMethods.PreviewAct.Name || method.Name == EngineMethods.PreviewLink.Name
+            ? PickerEngine.HoldAsync(() => Ask(method, parameters, token)) : Ask(method, parameters, token);
+
+    private async Task<PreviewWireReply> Ask<T>(EngineMethod<T, PreviewWireReply> method, T parameters, CancellationToken token)
     {
         PreviewWireReply? reply = null;
         PickerEngine? owner = null;

@@ -184,7 +184,8 @@ pub(super) fn addition_schema() -> Value {
         "type":"object",
         "properties": {
             "addition":{"type":"string"}, "status":{"type":"string"}, "title":{"type":"string"},
-            "key":{"type":"string"}, "message":{"type":"string"}, "provenance":{"type":"string"}
+            "key":{"type":"string"}, "message":{"type":"string"}, "provenance":{"type":"string"},
+            "notices":{"type":"array","items":{"type":"string"}}
         },
         "required":["addition","status","title","message","provenance"]
     })

@@ -807,7 +807,7 @@ internal sealed partial class DemoWindow : Window
             try
             {
                 using var engine = SettingsDeclaration.OpenEngine();
-                return (await engine.RunHomeAsync(work, closing.Token)).Result;
+                return (await engine.RunHomeAsync(work, null, closing.Token)).Result;
             }
             finally { home.Release(); }
         }

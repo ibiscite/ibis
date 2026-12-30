@@ -7,7 +7,7 @@ use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
 use ibis_core::contract::home::{
-    HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
+    HomeBasis, HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
     HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, ShellError};
@@ -401,20 +401,21 @@ impl Stream {
         Ok(())
     }
 
-    pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
+    pub fn home_start(&mut self, library_file: Option<String>, basis: Option<HomeBasis>, work: HomeWork) -> io::Result<HomeJobState> {
         self.follow_home()?;
         self.request_home_start(&HomeStartRequest {
             language: catalogue::language(),
             library_file,
+            basis,
             work,
         })
     }
 
-    pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {
+    pub fn home_cancel(&mut self, id: u64, switched: bool) -> io::Result<HomeJobState> {
         if self.changes.is_none() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        self.request_home_cancel(&HomeJobRequest { id })
+        self.request_home_cancel(&HomeJobRequest { id, switched })
     }
 
     pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {

@@ -23,9 +23,8 @@ public sealed partial class IbisWindow
         Describe(button, action);
         if (action.Target is HomeTargetSaveRevision save)
         {
-            var source = libraryGeneration;
             button.Click += async (_, _) => await WhenFreeAsync(() =>
-                SaveAsync(save.File, action.Label, (path, _) => new HomeWorkSaveRevision(path, save.Offer), source));
+                SaveAsync(save.File, action.Label, (path, _) => new HomeWorkSaveRevision(path, save.Offer)));
             return;
         }
         button.Click += async (_, _) => await WhenFreeAsync(() => InvokeAsync(action));
@@ -87,8 +86,7 @@ public sealed partial class IbisWindow
                 await PreviewLibraryAsync(client, action, change.Offer);
                 break;
             case HomeTargetMerge merge:
-                var generation = libraryGeneration;
-                if (PickLocalFile(merge.Extensions, action.Label) is { } file && generation == libraryGeneration)
+                if (PickLocalFile(merge.Extensions, action.Label) is { } file)
                     await AnsweredAsync(client, await JobAsync(client, new HomeWorkLibraryChange(new HomeLibraryChangeReadMerge(file))));
                 break;
             case HomeTargetLibraryReport library:

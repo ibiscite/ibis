@@ -14,6 +14,8 @@ pub struct Refused {
     pub error: io::Error,
     /// The app that has a file in the folder open, when Windows can name it. Never a program run from the folder.
     pub holder: Option<String>,
+    /// A program has a file in the folder open, one run from the folder if `holder` names none.
+    pub held: bool,
 }
 
 /// Move `from` to `to`, waiting out a program that has a file in it open.
@@ -25,13 +27,15 @@ pub fn rename(from: &Path, to: &Path) -> Result<(), Refused> {
             return Ok(());
         };
         if !held(&error) {
-            return Err(Refused { error, holder: None });
-        }
-        if began.elapsed() + pause > PATIENCE {
             return Err(Refused {
                 error,
-                holder: holder(from),
+                holder: None,
+                held: false,
             });
+        }
+        if began.elapsed() + pause > PATIENCE {
+            let (holder, held) = holder(from);
+            return Err(Refused { error, holder, held });
         }
         thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_secs(1));
@@ -44,8 +48,8 @@ const fn held(_: &io::Error) -> bool {
 }
 
 #[cfg(not(windows))]
-const fn holder(_: &Path) -> Option<String> {
-    None
+const fn holder(_: &Path) -> (Option<String>, bool) {
+    (None, false)
 }
 
 #[cfg(windows)]
@@ -67,10 +71,11 @@ fn files(folder: &Path, found: &mut Vec<Vec<u16>>) {
     }
 }
 
+/// The app that has a file in the folder open, and whether any program has.
 /// Ask Windows' Restart Manager, which installers use for the same question.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn holder(folder: &Path) -> Option<String> {
+fn holder(folder: &Path) -> (Option<String>, bool) {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::RestartManager::{
         CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
@@ -82,7 +87,7 @@ fn holder(folder: &Path) -> Option<String> {
     let mut key = [0; CCH_RM_SESSION_KEY as usize + 1];
     // SAFETY: both pointers are to live, writable buffers, and the key has the documented length.
     if unsafe { RmStartSession(&raw mut session, 0, key.as_mut_ptr()) } != ERROR_SUCCESS {
-        return None;
+        return (None, false);
     }
     let mut apps = vec![RM_PROCESS_INFO::default(); 32];
     let mut count = 0;
@@ -117,14 +122,16 @@ fn holder(folder: &Path) -> Option<String> {
     }
     // SAFETY: the session is the one started above, and nothing uses it afterwards.
     unsafe { RmEndSession(session) };
-    apps.iter()
+    let app = apps
+        .iter()
         .take(count)
         .filter(|app| !runs_from(app.Process.dwProcessId, folder))
         .map(|app| {
             let name = app.strAppName.split(|unit| *unit == 0).next().unwrap_or_default();
             String::from_utf16_lossy(name)
         })
-        .find(|name| !name.is_empty())
+        .find(|name| !name.is_empty());
+    (app, count > 0)
 }
 
 /// Whether the process is a program in `folder`: Ibis's own are leaving, and naming them would not help anyone.

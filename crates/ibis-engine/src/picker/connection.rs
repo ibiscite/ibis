@@ -106,6 +106,8 @@ pub struct Connection<'a> {
     access: Access<'a>,
     settings: PathBuf,
     changes: Option<Arc<crate::events::Subscription>>,
+    /// Only the Ibis app's own connection.
+    _app: Option<crate::held::App>,
     engine: Engine,
     selection: Option<Selection>,
     /// When the last look at the open source that succeeded began. None while
@@ -197,6 +199,7 @@ impl<'a> Connection<'a> {
             engine: (services.engine)()?.with_online_settings(settings.clone()),
             services,
             changes: None,
+            _app: None,
             access,
             drafts: Drafts::beside(&settings),
             citing: None,
@@ -301,6 +304,11 @@ impl<'a> Connection<'a> {
         }
         let mut pending = self.changes.as_ref().map(|changes| changes.drain()).unwrap_or_default();
         pending.extend(events);
+        if pending.iter().any(|event| matches!(event, Event::Settings { .. }))
+            && let Some(path) = self.home.settings_saved(&self.settings)
+        {
+            pending.push_back(Event::Document { path });
+        }
         self.drain_picker(&mut pending);
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c, Event::Settings { .. }));
@@ -397,6 +405,7 @@ impl<'a> Connection<'a> {
                 let owner = self.owner();
                 let changes = Arc::new(owner.subscribe(self.services.wake_changes.clone())?);
                 if request.desktop {
+                    self._app = Some(crate::held::App::open());
                     let dirty = self.ai_dirty.clone();
                     let wake = self.services.wake_changes.clone();
                     self.ai_files = Some(watches::Files::additions(move || {
@@ -571,7 +580,7 @@ impl<'a> Connection<'a> {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone();
                 let screen = window.act(input, &saved, |request| {
-                    settings::detail::from_snapshot(request, &saved, &recent, &self.engine, || {
+                    settings::detail::read(request, &saved, &recent, &self.engine, || {
                         let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
                         self.ai_settings(crate::agent_apps::settings(&home))
                     })
@@ -778,23 +787,6 @@ impl<'a> Connection<'a> {
                 self.settings_window.opening(&file);
                 Ok(file)
             }),
-            ShellMethod::SettingsDetail => answer::<shell_methods::SettingsDetail>(params, |request| {
-                let saved = settings::native::read_settings(
-                    ibis_core::contract::settings::SettingsReadRequest::Read {},
-                    &self.owner(),
-                    self.opened().as_ref(),
-                )?;
-                let recent = self
-                    .history()
-                    .formats
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                settings::detail::read(request, saved, &recent, &self.engine, || {
-                    let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-                    self.ai_settings(crate::agent_apps::settings(&home))
-                })
-            }),
             ShellMethod::SettingsCatalogue => {
                 answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
             }
@@ -841,7 +833,7 @@ impl<'a> Connection<'a> {
                     .save_share(request, &self.engine, self.services.engine, &self.settings, until))
             }),
             ShellMethod::HomeCancel => {
-                answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
+                answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id, request.switched))
             }
         };
         if let Err(error) = &result {

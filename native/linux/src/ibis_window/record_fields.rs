@@ -249,6 +249,10 @@ impl Home {
         header.pack_start(&cancel);
         header.pack_end(&save);
         view.add_top_bar(&header);
+        // It is about the whole form, so it stands above it and not at one of its fields.
+        if let Some(problem) = &form.problem {
+            view.add_top_bar(&adw::Banner::builder().title(problem).use_markup(false).revealed(true).build());
+        }
         let page = adw::PreferencesPage::new();
         let types = group(&page, &word("peek-type"));
         let kind = choice(
@@ -258,10 +262,9 @@ impl Home {
         );
         types.add(&kind);
         kind.set_visible(!form.types.is_empty());
-        types.set_visible(!form.types.is_empty() || form.problem.is_some());
+        types.set_visible(!form.types.is_empty());
         let mut focus = None;
         let mut opened: Option<gtk::Widget> = None;
-        issue(&types, &kind, &form.problem, &mut focus);
         let group_people = group(&page, &word("record-people"));
         let people = Rc::new(People {
             form: form.clone(),

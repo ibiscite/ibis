@@ -197,7 +197,7 @@ unsafe extern "C" fn ibis_native_capture(
         ..Host::default()
     };
     let (front, ()) = site::read(own, || {
-        let mut front = macos::frontmost_for(&host, Some((expected_pid, opening)));
+        let mut front = macos::frontmost_for(&host, (expected_pid, opening));
         SELECTED.set(
             front
                 .as_mut()

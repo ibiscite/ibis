@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using System.Collections.ObjectModel;
 
 namespace IbisPicker;
@@ -243,6 +244,7 @@ public sealed partial class IbisWindow
                         PickerWindow.AppendDisplayRuns(text.Inlines, runs ?? [new DisplayRun(details[line])], singleLine: false);
                     }
                 }
+                if (row.Preview is { Monospaced: true }) text.FontFamily = new FontFamily(PickerWindow.Monospace);
                 text.IsTextSelectionEnabled = true;
                 AutomationProperties.SetAutomationId(text, row.Id);
                 AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);

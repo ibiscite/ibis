@@ -1440,7 +1440,7 @@ settings-obsidian-vault-on = Instalado y activado
 settings-obsidian-vault-outdated = Instalado · Hay una actualización pendiente
 settings-obsidian-vault-disabled = Instalado · Desactivado en los complementos de la comunidad de Obsidian
 settings-obsidian-reopen = Vuelve a abrir la bóveda en Obsidian. Si Obsidian lo solicita, activa los complementos de la comunidad.
-settings-obsidian-failed = Ibis no pudo hacer el cambio en su complemento de esta bóveda. Comprueba que pueda guardar archivos en la carpeta de la bóveda y vuelve a intentarlo.
+settings-obsidian-failed = Ibis no pudo hacer el cambio en su complemento de { $vault }. Comprueba que puedas guardar archivos en esa carpeta y vuelve a intentarlo.
 settings-obsidian-update = Actualizar
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Citar…
@@ -2016,7 +2016,7 @@ settings-custom-style-load = Cargar estilo…
 settings-custom-style-folder = Archivos de estilo instalados
 settings-open-folder = Abrir carpeta
 settings-recent-citations = Historial de citas
-settings-recent-citations-line = Recuerda en este equipo las citas, páginas, versiones, fechas, DOI y bibliotecas elegidas para los manuscritos.
+settings-recent-citations-line = Recuerda las citas y guarda copias de los .bib en este equipo; al desactivarlo, se borran.
 settings-clear-history = Borrar historial de citas
 settings-clear-history-line = Elimina las citas recientes y olvida las bibliotecas que elegiste para tus manuscritos.
 settings-learn-search = Aprender de mis citas
@@ -2125,6 +2125,26 @@ settings-library-include = Incluir en la búsqueda del selector
 settings-library-include-line = Busca en esta biblioteca guardada al abrir Ibis.
 
 ## .bib tools: one line summing up a change before it is made.
+bib-change-to-change = { $count ->
+        [one] 1 entrada por cambiar
+        [many] { $count } entradas por cambiar
+       *[other] { $count } entradas por cambiar
+    }
+bib-change-to-add = { $count ->
+        [one] 1 entrada por añadir
+        [many] { $count } entradas por añadir
+       *[other] { $count } entradas por añadir
+    }
+bib-change-to-remove = { $count ->
+        [one] 1 entrada por eliminar
+        [many] { $count } entradas por eliminar
+       *[other] { $count } entradas por eliminar
+    }
+bib-change-to-move = { $count ->
+        [one] 1 entrada por mover
+        [many] { $count } entradas por mover
+       *[other] { $count } entradas por mover
+    }
 bib-change-changed = { $count ->
         [one] 1 entrada cambiada
         [many] { $count } entradas cambiadas
@@ -2801,7 +2821,8 @@ choice-previous-zotero-line = La biblioteca de Zotero que ya usabas con Ibis
 choice-zotero-line = Tus referencias siguen en Zotero, esté abierto o cerrado
 choice-zotero-found-line = Encontrado en este equipo. Tus referencias siguen en Zotero.
 choice-zotero-web-line = Se lee en línea, sin la aplicación Zotero
-choice-file-line = BibTeX, RIS o EndNote. Se queda donde está. En una carpeta de PDF, Ibis añade un archivo .bib que los enumera.
+choice-file-line = BibTeX, RIS o EndNote. Se queda donde está.
+choice-folder-line = En una carpeta de PDF, Ibis añade un archivo .bib que los enumera.
 choice-new-file-line = Un archivo .bib nuevo en la carpeta que elijas. Cualquier gestor de referencias puede abrirlo.
 choice-manager-line = ¿Quieres reunir y organizar artículos? Usa un gestor de referencias como Zotero, que es gratuito. Ibis funciona con él.
 choice-manager-link = Obtener Zotero
@@ -2900,7 +2921,8 @@ demo-explain-library-local = Tu biblioteca
 demo-explain-word = Dos formas de citar en Word
 demo-explain-word-line = El selector y el panel opcional permiten insertar citas editables.
 demo-explain-word-shortcut = El atajo
-demo-explain-word-shortcut-line = Activa el pegado y las citas editables en Word. En el Mac, permite que Ibis controle Word.
+demo-explain-word-shortcut-line = Activa el pegado y las citas editables en Word.
+demo-explain-word-shortcut-mac-line = Activa el pegado y las citas editables en Word, y permite que Ibis controle Word.
 demo-explain-word-pane = El panel de Ibis
 demo-explain-word-pane-line = Abre Ibis en la pestaña Inicio de Word para editar citas e insertar una bibliografía.
 demo-explain-fit = Qué es Ibis y para qué sirve
@@ -2909,7 +2931,7 @@ demo-explain-fit-library = Tu biblioteca sigue siendo tuya
 demo-explain-fit-library-line = Ibis lee Zotero, BibTeX o CSL JSON donde están
 demo-explain-fit-offline-line = Busca y da formato sin conexión, sin cuenta ni telemetría
 demo-explain-fit-online = En línea solo cuando lo pides
-demo-explain-fit-online-line = Al buscar, comprobar o archivar solo se envía el identificador o enlace que indiques
+demo-explain-fit-online-line = Al buscar, comprobar o archivar solo se envía el identificador, el enlace o las palabras de búsqueda que indiques
 demo-cue-ai = Muestra cómo una aplicación de IA busca, cita y verifica una referencia mediante Ibis.
 demo-text-word = Las decisiones bajo riesgo dependen de algo más que el valor esperado. Las pérdidas pesan más que las ganancias de igual magnitud
 demo-tour-title = Recorrido

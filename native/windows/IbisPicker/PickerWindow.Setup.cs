@@ -370,14 +370,15 @@ public sealed partial class PickerWindow
     {
         if (quitting) return;
         quitting = true;
-        bool waited = false;
-        while (ibisWindow is { Saving: true })
+        bool form = false;
+        int failed = PickerEngine.FailedSaves;
+        while (ibisWindow is { Saving: true } || PickerEngine.Saving)
         {
-            waited = true;
+            form |= ibisWindow is { Saving: true };
             await Task.Delay(100);
         }
         quitting = false;
-        if (closing.IsCancellationRequested || waited && ibisWindow is { Unsaved: true } || last?.Invoke() == false) return;
+        if (closing.IsCancellationRequested || form && ibisWindow is { Unsaved: true } || failed != PickerEngine.FailedSaves || last?.Invoke() == false) return;
         Close();
     }
 

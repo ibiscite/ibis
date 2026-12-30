@@ -1114,6 +1114,28 @@ fn a_citation_taken_back_leaves_no_words_in_the_record() {
 }
 
 #[test]
+fn taking_back_a_bibliography_says_that_its_heading_stays() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let mut ask = ask(&engine);
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask,
+    )
+    .unwrap();
+    run(&mut paper, Command::Bibliography, None, false, &mut ask).unwrap();
+    let heading = crate::catalogue::say(None, "word-heading-stays", &[]);
+    let list = run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert!(list.warning.unwrap().ends_with(&heading));
+    let citation = run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert!(!citation.warning.unwrap().contains(&heading));
+}
+
+#[test]
 fn restore_style_reformats_the_live_body_citations_once_more() {
     let engine = engine();
     let mut paper = body_citations(&engine);

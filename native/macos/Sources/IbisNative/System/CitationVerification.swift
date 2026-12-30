@@ -81,7 +81,7 @@ struct CitationVerificationView: View {
             if let review = model.review {
                 if !review.rows.isEmpty {
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
+                        SteadyStack(count: review.rows.count, spacing: 0) {
                             ForEach(Array(review.rows.enumerated()), id: \.offset) { index, row in
                                 if index > 0 { Divider() }
                                 citation(row, index: index)

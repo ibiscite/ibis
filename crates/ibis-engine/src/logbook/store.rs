@@ -76,6 +76,8 @@ pub(crate) struct Link {
 }
 
 const LINKS: &str = "reader-links";
+/// The end of the name of a record that nobody can read and the person let go.
+const LET_GO: &str = "acknowledged";
 const LINK_LIMIT: u64 = 8 * 1024 * 1024;
 
 impl Logbook {
@@ -148,17 +150,29 @@ impl Logbook {
         }
     }
 
-    /// Whether Undo of this change is gone once this command has ended.
-    pub fn undo_ends_here(&self, id: &Fingerprint) -> bool {
+    /// Whether the next command can still undo this change: from the disk, or
+    /// because Ibis is open. An answer names an Undo only then.
+    pub fn undo_lasts(&self, id: &Fingerprint) -> bool {
         let path = self.place(id);
-        let kept = || matches!(std::fs::read(&path).map(|bytes| read(&bytes, false)), Ok(Read::Known(record)) if record.undoable());
-        held::ends_here(&path) && !kept()
+        matches!(std::fs::read(&path).map(|bytes| read(&bytes, false)), Ok(Read::Known(record)) if record.undoable())
+            || held::lasts(&path) && self.record(id).is_some_and(|record| record.undoable())
     }
 
     pub(super) fn places(&self) -> Vec<(Fingerprint, PathBuf, bool)> {
         let mut places = self.entries().unwrap_or_default();
         places.retain(|(_, path, _)| path.extension().is_none());
         places
+    }
+
+    /// Records nobody can read and the person let go. They can hold words of references.
+    pub(super) fn drop_let_go(&self) -> io::Result<()> {
+        for entry in fs::read_dir(&self.dir)?.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|end| end == LET_GO) {
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(())
     }
 
     fn entries(&self) -> io::Result<Vec<(Fingerprint, PathBuf, bool)>> {
@@ -234,8 +248,11 @@ impl Logbook {
         let waiting = inventory.waiting();
         for held in &inventory.blocked {
             if held.place() == path && named.is_none_or(|id| id == &held.id) {
-                let keep = held.path.with_extension("acknowledged");
+                let keep = held.path.with_extension(LET_GO);
                 ibis_os::atomic_file::rename_free(&held.path, &keep).map_err(|_| WriteProblem::NotSaved)?;
+                if self.history_off() {
+                    let _ = fs::remove_file(keep);
+                }
                 left.push(path.to_owned());
             }
         }

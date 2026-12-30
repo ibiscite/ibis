@@ -506,7 +506,7 @@ public sealed partial class IbisWindow
         HomePackSource source = items.Length == 0
             ? new HomePackSourceShown(libraryQuery)
             : new HomePackSourceSelection(items);
-        ShowShare(source, null, libraryStyle, libraryGeneration);
+        ShowShare(source, libraryStyle);
         return Task.CompletedTask;
     }
 
@@ -615,10 +615,9 @@ public sealed partial class IbisWindow
         if (busy) return;
         try
         {
-            var source = libraryGeneration;
-            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: attachPdf.TrimEnd('…')) is { } path
-                && source == libraryGeneration)
-                await ChangeLibraryAsync(Attachment(row, path));
+            var basis = PressBasis;
+            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: attachPdf.TrimEnd('…')) is { } path)
+                await ChangeLibraryAsync(Attachment(row, path), basis);
         }
         catch (Exception error) when (PickerWindow.IsShellError(error)) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
     }
@@ -648,12 +647,13 @@ public sealed partial class IbisWindow
 
     private async Task ImportLibraryAsync(bool folder)
     {
-        var source = libraryGeneration;
-        if (!busy && PickIntakeFiles(folder) is { Length: > 0 } paths && source == libraryGeneration)
-            await RunAsync(client => AddAsync(client, paths, ""));
+        var basis = PressBasis;
+        if (!busy && PickIntakeFiles(folder) is { Length: > 0 } paths)
+            await RunAsync(client => AddAsync(client, paths, ""), basis: basis);
     }
 
-    private Task ChangeLibraryAsync(HomeLibraryChange change) => RunAsync(client => ApplyLibraryChangeAsync(client, change));
+    private Task ChangeLibraryAsync(HomeLibraryChange change, HomeBasis? basis = null) =>
+        RunAsync(client => ApplyLibraryChangeAsync(client, change), basis: basis);
 
     private async Task ApplyLibraryChangeAsync(PickerEngine client, HomeLibraryChange change)
     {

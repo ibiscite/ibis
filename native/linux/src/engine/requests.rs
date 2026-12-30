@@ -76,9 +76,6 @@ impl Stream {
     pub fn request_settings_search(&mut self, params: &<SettingsSearch as ShellRow>::Params) -> io::Result<<SettingsSearch as ShellRow>::Result> {
         self.call::<SettingsSearch>(params)
     }
-    pub fn request_settings_detail(&mut self, params: &<SettingsDetail as ShellRow>::Params) -> io::Result<<SettingsDetail as ShellRow>::Result> {
-        self.call::<SettingsDetail>(params)
-    }
     pub fn request_settings_file(&mut self, params: &<SettingsFile as ShellRow>::Params) -> io::Result<<SettingsFile as ShellRow>::Result> {
         self.call::<SettingsFile>(params)
     }

@@ -58,7 +58,7 @@ impl Keeper for Kept {
         }
     }
 
-    fn keep(&self, name: &Path, words: Option<String>) -> io::Result<()> {
+    fn keep(&self, name: &Path, words: Option<String>) -> io::Result<bool> {
         let mut session = session()?;
         let words = words.unwrap_or_default();
         let mut sent = 0;
@@ -94,8 +94,7 @@ pub(super) fn serve(mut framed: Framed) -> io::Result<()> {
             }
             Ask::Keep(name) => {
                 let words = std::mem::take(&mut parts);
-                Here.keep(&name, (!words.is_empty()).then_some(words))?;
-                framed.send(&())?;
+                framed.send(&Here.keep(&name, (!words.is_empty()).then_some(words))?)?;
             }
         }
     }

@@ -203,6 +203,10 @@ reason-store-denied = Access to the password store was denied. Check the app’s
 reason-store-unavailable = The system password store is unavailable. Check that it is running.
 reason-store-ambiguous = Several keys match this account. Remove them and add one key.
 reason-store-failed = The password store couldn’t complete the request. Check the account before trying again.
+reason-zotero-silent = Zotero is open but didn’t answer. Look for a question in Zotero, or restart it.
+    .cli = Then try again.
+    .agent = Ask the person to look at Zotero, then try again.
+    .app = Then try again.
 reason-zotero-web-unfinished = The zotero.org sync is incomplete. Ibis will resume it on the next sync.
 reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
 reason-settings-unavailable = Ibis couldn’t read or save its settings just now. Nothing was changed. Try again.
@@ -328,6 +332,7 @@ picker-native-settings-paste-access = Paste access
 picker-native-settings-give-back = Restore the clipboard after pasting
 picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied{ $platform ->
         [macos] , when macOS lets Ibis read the clipboard without asking.
+        [linux] . Chrome, VS Code and other apps built on Chromium keep the citation there.
        *[other] .
     } Passwords, copies an app marks as private and text copied in Ibis aren’t put back. An app that is slow to read a paste could get your earlier copy instead.
 picker-native-settings-give-back-words = clipboard restore earlier history manager
@@ -451,6 +456,14 @@ refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it righ
     .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
     .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
 refusal-hard-link = This file has more than one name on disk. Choose a separate copy to edit, or remove the extra hard links first.
+refusal-open-elsewhere = Another program has this file open and can still write to it. If Ibis replaced the file now, that program’s next save could be lost. Nothing was changed.
+    .cli = Close the file in the other program, then try again.
+    .app = Close the file in the other program, then try again.
+    .agent = Ask the user to close the file in the other program, then try again.
+refusal-open-unknown = Ibis asked this computer whether another program has the file open and got no answer in time. To be safe, nothing was changed.
+    .cli = Try again in a minute. A slow network drive can cause this.
+    .app = Try again in a minute. A slow network drive can cause this.
+    .agent = Tell the user that a slow network drive can cause this, and try again in a minute.
 refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
 refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
@@ -611,6 +624,7 @@ app-library-zotero-cancelled = reading Zotero was canceled
 app-library-zotero-work-limit = reading Zotero exceeded its work limit
 app-library-zotero-newer = this Zotero database is newer than Ibis can read
 app-library-zotero-group-not-found = a chosen Zotero group library wasn’t found; check that you are still a member
+app-library-zotero-silent = Zotero is open but didn’t answer; look for a question in Zotero, or restart it
 app-library-zotero-try-again = Zotero couldn’t be read just now; try again
 app-library-zotero-web-key-needed = Add your zotero.org API key in Settings › Libraries
 app-library-zotero-web-key-refused = zotero.org didn’t accept your API key; it may be mistyped, deleted, or no longer allowed to read this library
@@ -803,7 +817,7 @@ settings-updates-automatic-line = Installs a new version while you aren’t usin
 settings-updates-automatic-description = Installs a new version while you aren’t using Ibis. When this is off, a new version waits until you choose Restart to Update.
 settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
-# The Linux installer, started while Ibis is open.
+# The installer on Linux and Windows, started while Ibis is open.
 setup-open-title = Ibis is open
 setup-open-line = To install this version, Ibis has to quit. It opens again when the new version is in.
 setup-open-button = Quit and Install
@@ -814,6 +828,7 @@ setup-failed = Ibis couldn’t be installed
 setup-failed-line = Nothing was changed. If Ibis is open, quit it, then open the installer again. Started in a terminal, the installer says what went wrong.
 # $value is the app, such as Dropbox.
 settings-updates-held = { $value } was using Ibis’s files, so the update couldn’t go in. Try again.
+settings-updates-in-use = Another app still uses Ibis, such as an AI app. Quit that app, then try again.
 settings-updates-io = Couldn’t save the update. Check there is free space, then try again.
 settings-updates-whats-new = What’s New
 # A desktop notification. $value is the new version, such as 0.5.
@@ -1029,12 +1044,12 @@ settings-backup-review-body = Open Settings to review them. Nothing changes unti
 settings-backup-apply = Apply
 settings-backup-keep-mine = Keep Mine
 settings-import = Import settings
-settings-import-line = Apply portable choices from an Ibis settings backup.
+settings-import-line = Use the choices in an Ibis settings backup.
 settings-import-button = Import…
 settings-import-confirm-line = Choose a settings backup. Ibis then uses the choices in it.
 settings-import-done = Settings imported.
 settings-export = Export settings
-settings-export-line = Save a backup of your portable settings.
+settings-export-line = Save a backup of your settings.
 settings-export-button = Export…
 settings-export-done = Settings exported.
 settings-diagnostics = Diagnostics
@@ -1410,7 +1425,7 @@ demo-slide-check-line = Ibis checks every citation in a draft against your libra
 demo-slide-share = Share what you cite
 demo-slide-share-line = A reading list and the library files a collaborator can open in their own tools.
 demo-slide-ai = Your AI app asks your library
-demo-slide-ai-line = Through Ibis’s MCP tools an AI app searches, cites and verifies, so the reference is a real one.
+demo-slide-ai-line = Connected to Ibis, an AI app searches, cites and verifies, so the reference is a real one.
 # Present mode's drawn slides: three boxes joined by arrows.
 demo-explain-how = How Ibis works
 demo-explain-how-line = Ibis reads your library where it already lives and writes each citation the way your editor expects.
@@ -1431,7 +1446,8 @@ demo-explain-library-local-line = Read on your computer; the app gets only the a
 demo-explain-word = Two ways to cite in Word
 demo-explain-word-line = The picker and the optional pane both insert editable citations.
 demo-explain-word-shortcut = The shortcut
-demo-explain-word-shortcut-line = Turn on paste and Editable citations in Word. On Mac, allow Ibis to control Word.
+demo-explain-word-shortcut-line = Turn on paste and Editable citations in Word.
+demo-explain-word-shortcut-mac-line = Turn on paste and Editable citations in Word, and allow Ibis to control Word.
 demo-explain-word-pane = The Ibis pane
 demo-explain-word-pane-line = On Word’s Home tab, open Ibis to edit citations and insert a bibliography.
 demo-explain-writer = Two ways to cite in LibreOffice
@@ -1447,7 +1463,7 @@ demo-explain-fit-library-line = Ibis reads Zotero, BibTeX or CSL JSON where it a
 demo-explain-fit-offline = Offline, on your computer
 demo-explain-fit-offline-line = Search and formatting work offline, with no account or telemetry
 demo-explain-fit-online = Online only when you ask
-demo-explain-fit-online-line = A lookup, check or archive sends only the identifier or link you ask about
+demo-explain-fit-online-line = A lookup, check or archive sends only the identifier, link or search words you ask about
 demo-cue-ai = Walk through how an AI app can find, cite, and verify a reference through Ibis.
 # Each tab's starting text; the citation goes in where the cursor is.
 demo-text-latex =
@@ -2039,6 +2055,7 @@ home-check-missing = { $key } isn’t in your library
 home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
+home-check-or = { $first }, or { $second }
 home-fix-renamed = { $document } now cites { $key }.
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
@@ -2128,7 +2145,7 @@ home-merge-read-only = Ibis can’t write to your list. Check its permissions.
 home-tidy-file = Tidy References File…
 home-rename-files = Rename Attached Files…
 home-free-pdfs = Get Free PDFs…
-home-show-diff = Show Diff
+home-show-diff = Show File Changes
 home-change-added = Added
 home-change-removed = Removed
 home-change-changed = Changed
@@ -2148,7 +2165,7 @@ settings-obsidian-vault-on = Installed and on
 settings-obsidian-vault-outdated = Installed · An update is pending
 settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s community plugins
 settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
-settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
+settings-obsidian-failed = Ibis couldn’t change its plugin in { $vault }. Check that you can save files in that folder, then try again.
 settings-obsidian-update = Update
 settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.
 ## Welcome: the menu bar and the Office step.
@@ -2175,7 +2192,8 @@ choice-previous-zotero-line = The Zotero library you used with Ibis before
 choice-zotero-line = Your references stay in Zotero, open or closed
 choice-zotero-found-line = Found on this computer. Your references stay in Zotero.
 choice-zotero-web-line = Read online, without the Zotero app
-choice-file-line = BibTeX, RIS or EndNote. It stays where it is. In a folder of PDFs, Ibis adds a .bib file that lists them.
+choice-file-line = BibTeX, RIS or EndNote. It stays where it is.
+choice-folder-line = In a folder of PDFs, Ibis adds a .bib file that lists them.
 choice-new-file-line = A new .bib file in a folder you choose. Any reference manager can open it.
 choice-manager-line = Want to collect and organize papers? Use a reference manager such as Zotero, which is free. Ibis works with it.
 choice-manager-link = Get Zotero
@@ -2428,6 +2446,7 @@ claim-whole-file = the whole file
 claim-document-settings = the document’s citation settings
 claim-bibliography = the bibliography
 claim-citation = a citation
+word-heading-stays = Its heading stays. Delete it if you don’t need it.
 claim-done =
     { $count ->
         [one] { $spots } is in the document.
@@ -2737,6 +2756,7 @@ cli-change-ask = Make this change? [y/N]
 cli-change-say-yes = Nothing has changed yet. Add --yes to make this change.
 cli-change-not-made = Nothing was changed.
 cli-change-made = Done. To take it back: ibis undo { $undo }
+cli-change-made-for-good = Done.
 cli-change-partly = { $became } To take back what was done: ibis undo { $undo }
 cli-change-nothing = There is nothing to change.
 cli-undo-ask = Undo the change to “{ $title }” in { $name }? [y/N]
@@ -3151,15 +3171,6 @@ cli-library-stale-note = (last successful read; refresh failed)
 cli-library-watch-note = (changes aren’t picked up automatically)
 cli-greeting = Ibis { $version } finds references and cites them anywhere.
 
-    Try it:
-      ibis search lantern --file refs.bib       find a reference
-      ibis cite vale2024lanterns --file refs.bib --style apa
-                                                make a citation
-      ibis doctor --file refs.bib               check a library
-
-    With the Ibis app installed you can leave out --file.
-    Add --json to any command for scripts and agents. All commands: ibis --help
-
 # Settings and ibis agents share these app connections.
 settings-ai-apps = AI Apps
 ai-apps-group = Apps on this computer
@@ -3371,6 +3382,7 @@ picker-native-select-reference = Select a reference first.
 picker-native-no-citation = Select a reference to cite.
 picker-native-order-unavailable = Keeping your order requires two added references and a citation style.
 picker-native-nothing-to-undo = There’s nothing to undo.
+picker-undo-in-writer = To take back a citation in Writer, choose { picker-undo } in Writer’s Ibis menu.
 picker-native-nothing-to-redo = There’s nothing to redo.
 picker-draft-unsaved = Ibis couldn’t save the latest changes to your citation. Keep the picker open and try again.
 picker-clear-to-cite =
@@ -3544,7 +3556,7 @@ settings-google-docs = Google Docs
 settings-google-docs-line = Insert and update citations from the Ibis sidebar in Google Docs.
 settings-google-docs-add = Add to Google Docs
 settings-google-docs-connected = Connected.
-settings-google-docs-off = Off.
+settings-google-docs-off = Off
 settings-google-docs-ready = On. Add the Ibis sidebar to a document, then choose Connect there.
 settings-google-docs-turn-on = Turn On
 google-docs-pair = Let this Google document work with Ibis?
@@ -3726,7 +3738,7 @@ settings-custom-style-load = Load Style…
 settings-custom-style-folder = Installed style files
 settings-open-folder = Open Folder
 settings-recent-citations = Citation history
-settings-recent-citations-line = Remember citations, pages, versions, dates, DOIs and manuscript library choices locally.
+settings-recent-citations-line = Remember citations and keep .bib copies on this computer; turning it off deletes both.
 settings-clear-history = Clear citation history
 settings-clear-history-line = Remove recent citations and forget which libraries you chose for manuscripts.
 settings-learn-search = Learn from what I cite
@@ -3810,6 +3822,7 @@ ai-change-message = { $title }. Nothing has changed yet.
 ai-change-mcp-nothing = There is nothing to add. Tell the user that the project has it already.
 ai-change-mcp-unknown = Ibis can’t tell whether this change is in the document. Ask the user to look there.
 ai-change-no = Don’t Change
+ai-change-too-late = This can’t be done any more. The document has changed since, or the app’s permission has ended.
 home-change-made = Done: { $change }.
 ai-change-yes = Make This Change
 ai-add-confirm-title = { $app } wants to add a reference
@@ -3868,6 +3881,22 @@ settings-library-include = Include in picker search
 settings-library-include-line = Search this saved library when opening Ibis.
 
 ## .bib tools: one line summing up a change before it is made.
+bib-change-to-change = { $count ->
+        [one] 1 entry to change
+       *[other] { $count } entries to change
+    }
+bib-change-to-add = { $count ->
+        [one] 1 entry to add
+       *[other] { $count } entries to add
+    }
+bib-change-to-remove = { $count ->
+        [one] 1 entry to remove
+       *[other] { $count } entries to remove
+    }
+bib-change-to-move = { $count ->
+        [one] 1 entry to move
+       *[other] { $count } entries to move
+    }
 bib-change-changed = { $count ->
         [one] 1 entry changed
        *[other] { $count } entries changed
@@ -4829,6 +4858,8 @@ home-export-short-dates = { $count ->
    *[other] RIS shortened or omitted { $count } publication dates.
 }
 home-document-changed = The document changed. Check it again.
+home-library-switched = The library was switched, so nothing was done. Try again in the library you use now.
+home-checked-again = The document was checked again in the meantime. Look at the new report, then try again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
 home-share-choose-references = Choose References…
 home-share-as = As
@@ -4943,7 +4974,7 @@ picker-online-other-version = Another version is in your library
 picker-online-save-to-stage = Save this reference to add it to a draft.
 picker-online-cite-existing = Cite Existing
 picker-online-open-pdf = Open Free PDF
-picker-look-for = Look online for “{ $query }”
+picker-look-for = Look Online for “{ $query }”
 picker-look-sends = Sends only “{ $query }” to { $to }.
 picker-no-matches-for = No matches for “{ $query }”
 picker-no-matches-sends = Nothing in “{ $name }” matches. { picker-online-sends }

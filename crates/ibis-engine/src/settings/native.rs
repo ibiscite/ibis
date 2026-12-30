@@ -111,14 +111,20 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
                 id,
                 label: say(label),
                 first: id == Id::Zotero && found && result.libraries.is_empty(),
-                line: say(match id {
-                    Id::PreviousZotero => "choice-previous-zotero-line",
-                    Id::Zotero if found => "choice-zotero-found-line",
-                    Id::Zotero => "choice-zotero-line",
-                    Id::ZoteroWeb => "choice-zotero-web-line",
-                    Id::File => "choice-file-line",
-                    Id::NewFile => "choice-new-file-line",
-                }),
+                line: match id {
+                    // The Mac's and GNOME's one choice takes a folder too. Windows has a second one.
+                    Id::File if crate::SYSTEM != ibis_core::destination::System::Windows => {
+                        format!("{} {}", say("choice-file-line"), say("choice-folder-line"))
+                    }
+                    _ => say(match id {
+                        Id::PreviousZotero => "choice-previous-zotero-line",
+                        Id::Zotero if found => "choice-zotero-found-line",
+                        Id::Zotero => "choice-zotero-line",
+                        Id::ZoteroWeb => "choice-zotero-web-line",
+                        Id::File => "choice-file-line",
+                        Id::NewFile => "choice-new-file-line",
+                    }),
+                },
             })
             .collect(),
         manager: SettingsManagerLine {

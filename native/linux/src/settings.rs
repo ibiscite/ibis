@@ -792,8 +792,8 @@ impl Settings {
                     None => true,
                 };
                 if restart {
-                    let app = updates::relaunch().ok_or_else(failure)?;
-                    after.quit = Some(Box::new(move || app.quit()));
+                    let app = self.window.application().ok_or_else(failure)?;
+                    after.quit = Some(Box::new(move || updates::relaunch(&app)));
                 }
             }
             Effect::Command { row, update: None } => {

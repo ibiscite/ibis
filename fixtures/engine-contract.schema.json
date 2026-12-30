@@ -1610,6 +1610,11 @@
           "const": "zotero-web-unfinished"
         },
         {
+          "description": "Zotero is open but didn't answer in time.",
+          "type": "string",
+          "const": "zotero-silent"
+        },
+        {
           "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
           "type": "string",
           "const": "settings-invalid"
@@ -3048,6 +3053,16 @@
           "description": "Two others saved the file while Ibis wrote. Both versions are there.",
           "type": "string",
           "const": "other-save"
+        },
+        {
+          "description": "Another program has the file open and could still write to it. Replaced, that\nsave would reach nobody.",
+          "type": "string",
+          "const": "open-elsewhere"
+        },
+        {
+          "description": "The system didn't say in time whether another program has the file open.",
+          "type": "string",
+          "const": "open-unknown"
         },
         {
           "description": "Replacing one hard link would leave the other names behind.",

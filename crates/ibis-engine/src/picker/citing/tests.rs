@@ -724,6 +724,35 @@ fn publishing_asks_about_the_exact_url_and_a_stale_yes_never_sends_it() {
 }
 
 #[test]
+fn a_failed_lookup_can_be_tried_again() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.online = true;
+    desk.session.save_entry = true;
+    let press = Press::Lookup("10.1234/imaginary".into(), "token".into());
+    let fail = |desk: &mut Desk| {
+        let mut out = Vec::new();
+        desk.session.enabled(press.clone(), &mut out);
+        let [Out::Start(job, Question::Lookup(..))] = out.as_slice() else {
+            panic!("it did not ask again")
+        };
+        desk.input(Input::Answer {
+            job: *job,
+            answer: Box::new(Answer::Lookup(Err("No answer.".into()))),
+        });
+        let miss = desk.session.scene(None, false, "", &[]).empty.unwrap();
+        assert_eq!(miss.detail.as_deref(), Some("No answer."));
+        assert_eq!(miss.buttons, ["lookup"]);
+    };
+    desk.search("10.1234/imaginary");
+    // Try Again, twice, and then the same words typed anew.
+    fail(&mut desk);
+    fail(&mut desk);
+    desk.search("");
+    desk.search("10.1234/imaginary");
+    fail(&mut desk);
+}
+
+#[test]
 fn a_miss_names_the_library_and_never_offers_to_send_a_file_path() {
     let mut desk = Desk::new(LIBRARY);
     desk.session.online = true;
@@ -776,6 +805,33 @@ fn a_lookup_can_be_cited_without_becoming_a_saved_reference() {
     assert_eq!(desk.session.citation()[0].row.title, "A distant moon");
     desk.press(Press::Cite(Way::Main));
     assert_eq!(desk.orders.len(), 1);
+}
+
+#[test]
+fn word_is_offered_the_citation_when_only_the_paste_keys_are_refused() {
+    use ibis_core::destination::{AppId, CopyReason, System};
+    let word = "WINWORD.EXE";
+    let offered = |app: &str, refusal| {
+        let front = Front {
+            app: Some(AppId {
+                system: System::Windows,
+                id: app.into(),
+            }),
+            refusal: Some(refusal),
+            pastes: false,
+            fields: true,
+            ..Front::default()
+        };
+        let (plan, live) = front.plan(Language::English, true, false);
+        (plan.action != ibis_core::contract::picker::DeliveryAction::Copy, live)
+    };
+    for refusal in [CopyReason::PasteUnavailable, CopyReason::SecureInput] {
+        assert_eq!(offered(word, refusal), (true, true));
+        assert_eq!(offered("editor.exe", refusal), (false, false));
+    }
+    for refusal in [CopyReason::TargetChanged, CopyReason::CopyOnly, CopyReason::NoTarget] {
+        assert_eq!(offered(word, refusal), (false, false));
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]

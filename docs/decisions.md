@@ -44,7 +44,8 @@ translated once, after the design, and hold up nothing before it.
 An idea the maintainer wants to try may start on one system, hidden from everyone else.
 If it stays, it comes to the other two before a release. If not, it is taken out.
 
-An idea may start hidden on one system. If it is kept, it comes to all three before a release.
+New features share one standard look: a card or form declared in the engine, so they appear on
+all three systems at once. The picker, the PDF window and the Library are made by hand.
 
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
@@ -74,6 +75,8 @@ The integrations stay. Where sketches disagree, the latest
 - With Citation history off, an edited or removed reference, and a change in Word, Writer or
   Google Docs, still has Undo until Ibis's background process ends. Once the change has ended,
   its words stay in memory alone, so Ibis no longer offers that Undo afterwards.
+- While Citation history is off, Ibis keeps no safety copies of a `.bib`. Saving stays protected
+  against a crash.
 - Undo never deletes a PDF, and an equal entry that was added later is never taken out.
 - A yes is for what was shown. If the file has changed since, Ibis asks again.
 - Zotero is read only, apart from adding through its own local interface. Ibis works with
@@ -102,6 +105,7 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
   a screen has a reason or goes. No design is frozen.
 - Nothing moves on hover or click. The selection follows the system's accent color; the
   scarlet quotation marks and the bird stay.
+- `ibis` alone lists about ten everyday commands. `ibis help` lists them all.
 - Everyday settings first, rare ones under More Options at the foot of the page, and no
   global "advanced" switch.
 - One tip at a time, only in the empty picker, and it stops after three without an answer.
@@ -109,7 +113,8 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
 
 ## Plugins
 
-Files first, then a person's own commands, both after the maintainer has tried Ibis.
+Files first, then a person's own commands, both after the first release. That comes with the
+integrations for writing apps, Obsidian, Google Docs and AI apps.
 
 - People share formats, searches and recipes as files. A file holds no code.
 - Later, a person's own program can answer in the picker and the command line.
@@ -121,6 +126,12 @@ A browser connector, a hosted service, a merge queue on GitHub, services one has
 as a requirement, code under the AGPL beyond what is in Ibis today without asking first, and
 the source of Zotero's own add-in as a model for ours.
 
-Looked at and dropped: the core inside each app, a database for small files, replacing the
-`.bib` parser, the installer on Windows or the protocol layer for AI apps with a package
-(each did worse in a trial), and rereading a whole document after each write.
+Looked at and dropped: a database for small files, replacing the `.bib` parser, the
+installer on Windows or the protocol layer for AI apps with a package (each did worse in a
+trial), and rereading a whole document after each write.
+
+The engine inside each app was looked at twice and dropped. The panes in Word and Google
+Docs would still need the [background engine](architecture.md#warm-local-engine), so there
+would be two ways instead of one, and each command would read the library afresh. Look
+again only if two faults in a row come from starting the engine, handing over to a new one
+or a lost answer.

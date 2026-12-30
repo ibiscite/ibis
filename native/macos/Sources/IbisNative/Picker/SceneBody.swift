@@ -173,25 +173,29 @@ struct SceneBody: View {
                             if let count = scene.count { Text(verbatim: count).fixedSize() }
                         }.pickerHeading(scale)
                     }
-                    if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene) }
+                    if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene).padding(.horizontal, scale.inset) }
                     if !scene.filters.isEmpty {
                         ScrollView(.horizontal) {
                             HStack(spacing: DesignTokens.gapTight) {
                                 ForEach(scene.filters, id: \.button) { chip in
                                     button(chip.button, in: scene, title: chip.label)
                                 }
-                            }
+                            }.padding(.horizontal, scale.inset)
                         }
                     }
                     if let clue = scene.clue {
-                        Text(verbatim: clue.title).font(.headline)
-                        Text(verbatim: clue.detail).foregroundStyle(.secondary)
-                        buttons(clue.buttons, in: scene)
+                        Group {
+                            Text(verbatim: clue.title).font(.headline)
+                            Text(verbatim: clue.detail).foregroundStyle(.secondary)
+                            buttons(clue.buttons, in: scene)
+                        }.padding(.horizontal, scale.inset)
                     }
                     if let empty = scene.empty {
-                        Text(verbatim: empty.title).font(.headline)
-                        if let detail = empty.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
-                        buttons(empty.buttons, in: scene)
+                        Group {
+                            Text(verbatim: empty.title).font(.headline)
+                            if let detail = empty.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
+                            buttons(empty.buttons, in: scene)
+                        }.padding(.horizontal, scale.inset)
                     }
                     ForEach(scene.sections.indices, id: \.self) { section in
                         let group = scene.sections[section]
@@ -362,11 +366,12 @@ struct SceneBody: View {
             if let refs = scene.citation?.references, reference < UInt64(refs.count) {
                 DetailFields(driver: driver, scene: scene, ref: refs[Int(reference)], index: reference,
                              locators: locators, forms: forms, examples: examples, order: order)
+                    .padding(.horizontal, scale.inset)
             }
             HStack {
                 if close != "escape" { button("escape", in: scene) }
                 button(close, in: scene)
-            }
+            }.padding(.horizontal, scale.inset)
         case let .ask(ids, changes, sends, text, title):
             Text(verbatim: title)
             ScrollView {

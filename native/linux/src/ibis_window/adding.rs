@@ -5,18 +5,24 @@ use ibis_core::contract::home::HomeLibraryChange;
 impl Home {
     pub(super) fn intake_inputs(self: &Rc<Self>) {
         let drop = gtk::DropTarget::new(String::static_type(), gdk::DragAction::COPY);
+        // Files and links also come as text. They belong to the window's file target.
+        drop.connect_accept(|_, offered| {
+            let formats = offered.formats().union_deserialize_types();
+            formats.contains_type(String::static_type()) && !formats.contains_type(gdk::FileList::static_type())
+        });
         let weak = Rc::downgrade(self);
         drop.connect_drop(move |_, value, _, _| {
-            if let (Some(home), Ok(text)) = (weak.upgrade(), value.get::<String>())
-                && !home.busy.get()
-                && home.section.get() == HomeSection::Library
-            {
-                home.queue_files(HomeLibraryChange::ReadIntake { paths: vec![], text });
-                return true;
-            }
-            false
+            (weak.upgrade().zip(value.get::<String>().ok())).is_some_and(|(home, text)| home.drop_text(text))
         });
         self.window.add_controller(drop);
+    }
+
+    pub(super) fn drop_text(self: &Rc<Self>, text: String) -> bool {
+        let takes = !self.busy.get() && self.section.get() == HomeSection::Library;
+        if takes {
+            self.queue_files(HomeLibraryChange::ReadIntake { paths: vec![], text });
+        }
+        takes
     }
 
     pub(super) fn paste_references(self: &Rc<Self>) {

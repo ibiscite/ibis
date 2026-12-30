@@ -73,6 +73,7 @@ impl Work {
             actions: Vec::new(),
             read_again_ms: None,
             rows_changed: true,
+            basis: self.basis(),
         }
     }
 

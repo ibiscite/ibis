@@ -73,6 +73,9 @@ pub(crate) fn worker_error(source: &LibrarySetting, error: Error) -> EngineError
         (LibrarySetting::ZoteroWeb(_), Error::TimedOut) => {
             EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebUnfinished)
         }
+        (LibrarySetting::Zotero(_), Error::TimedOut) => {
+            EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroSilent)
+        }
         _ => ErrorCode::SourceUnavailable.into(),
     }
 }

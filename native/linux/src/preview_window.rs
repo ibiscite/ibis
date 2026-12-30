@@ -1141,7 +1141,10 @@ impl Reader {
         let title = word("preview-go-to-page");
         let detail = self
             .page_meta()
-            .map(|meta| format!("{} {}", meta.indicator, meta.description));
+            .map(|meta| match meta.description.as_str() {
+                "" => meta.indicator,
+                about => format!("{} · {about}", meta.indicator),
+            });
         let dialog = adw::AlertDialog::new(Some(&title), detail.as_deref());
         dialog.add_response("cancel", &word("home-cancel"));
         dialog.add_response("go", &title);

@@ -76,6 +76,7 @@ impl Engine {
         why.map_or(Ok(result), Err)
     }
     /// Undo one addition the person made, by its journal id.
+    #[cfg(test)]
     pub(crate) fn undo_addition(
         &self,
         settings: &Path,
@@ -330,7 +331,7 @@ pub(crate) fn offer(store: &Proposals, named: &Fingerprint) -> Option<Offer> {
     offers(store).into_iter().find(|offer| offer.change == *named)
 }
 
-pub(super) fn of_zotero(store: &Proposals, id: &str) -> Option<Fingerprint> {
+pub(crate) fn of_zotero(store: &Proposals, id: &str) -> Option<Fingerprint> {
     store
         .logbook()
         .undoable()

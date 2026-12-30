@@ -129,6 +129,12 @@ pub(super) fn stamp() -> SafetyStamp {
     let Ok(mut checks) = checks.try_lock() else {
         return invalid;
     };
+    if checks.is_none() {
+        // One failed check must not refuse every paste until Ibis restarts.
+        // What happened unwatched is unknown, so earlier evidence is void.
+        *checks = register_checks();
+        invalidate();
+    }
     let Some(state) = checks.as_mut() else { return invalid };
     for token in &state.tokens {
         match changed(*token) {

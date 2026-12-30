@@ -100,10 +100,14 @@ pub(super) fn asked(asked: &Asked) -> Value {
         AskedStatus::Rejected => "ai-add-mcp-rejected",
         AskedStatus::Undone => "ai-add-mcp-removed",
     };
-    json!({
+    let mut answer = json!({
         "addition":asked.addition, "status":asked.status, "title":asked.title,
         "message":ibis_engine::catalogue::text(message, None, &[]), "provenance":PROVENANCE
-    })
+    });
+    if !asked.notices.is_empty() {
+        answer["notices"] = json!(asked.notices);
+    }
+    answer
 }
 
 #[test]

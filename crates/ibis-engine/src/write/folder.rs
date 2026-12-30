@@ -30,8 +30,8 @@ pub const KEEP_BATCH: usize = 100;
 pub struct Kept {
     /// Entries appended, one per PDF.
     pub kept: usize,
-    /// Of those, PDFs Ibis could not read details from: their entries hold
-    /// only the file.
+    /// Of those, PDFs that gave neither a title nor an author, whether they
+    /// opened or not: the person has to fill these in.
     pub unread: usize,
     /// PDFs to try again at the next keep, folder-relative: they timed out,
     /// were online-only, locked or gone, or the reader could not start.
@@ -133,9 +133,9 @@ impl Engine {
                 taken.contains(&key.to_lowercase()) || !file.key_unused(key)
             });
             taken.insert(key.to_lowercase());
+            report.unread += usize::from(!fields.contains_key("title") && !fields.contains_key("author"));
             entries.push(entry(&file, &key, fields, relative)?);
             papers.push((path, original));
-            report.unread += usize::from(details.is_none());
         }
         report.waiting = waiting.len() - attempted;
         report.kept = entries.len();

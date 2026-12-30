@@ -74,6 +74,7 @@ impl AtomicFile {
     }
 
     fn sibling(path: &Path, ordinary: Option<Permissions>) -> io::Result<Self> {
+        sweep(path, ".ibis-export");
         let (temporary, file) = numbered(path, ".ibis-export", create_private)?;
         Ok(Self {
             ordinary,
@@ -477,9 +478,83 @@ pub fn settle_aside(
     end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
 }
 
+/// Whether another program can still write to a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InUse {
+    No,
+    Yes,
+    /// The system didn't answer in time. That counts as a yes.
+    Unknown,
+}
+
+/// How long to wait for the system's answer.
+#[cfg(any(target_os = "macos", test))]
+const ANSWER: Duration = Duration::from_secs(1);
+
+/// macOS looks through every open file of every program, and one on a network
+/// drive that is slow holds it up for a minute. Nobody waits that long, and
+/// while one question hangs the next gets no thread of its own.
+#[cfg(any(target_os = "macos", test))]
+fn in_time(limit: Duration, ask: impl FnOnce() -> bool + Send + 'static) -> InUse {
+    use std::sync::{Mutex, PoisonError, mpsc};
+    static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    let asked = || ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let until = Instant::now() + limit;
+    loop {
+        let mut running = asked();
+        match *running {
+            None => {
+                *running = Some(Instant::now());
+                break;
+            }
+            Some(since) if since.elapsed() >= limit || Instant::now() >= until => return InUse::Unknown,
+            Some(_) => {}
+        }
+        drop(running);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    struct Answered;
+    impl Drop for Answered {
+        fn drop(&mut self) {
+            *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+    let (tell, answer) = mpsc::sync_channel(1);
+    let done = Answered;
+    let asking = std::thread::Builder::new().name("file-in-use".into()).spawn(move || {
+        let done = done;
+        let idle = ask();
+        drop(done);
+        let _ = tell.send(idle);
+    });
+    if asking.is_err() {
+        return InUse::Unknown;
+    }
+    match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        Ok(true) => InUse::No,
+        Ok(false) => InUse::Yes,
+        Err(_) => InUse::Unknown,
+    }
+}
+
 /// Once the old file has lost its public name, an earlier writer may
 /// still hold it open. Never unlink its last name under that writer.
+pub fn open_elsewhere(path: &Path) -> InUse {
+    #[cfg(target_os = "macos")]
+    {
+        let path = path.to_owned();
+        in_time(ANSWER, move || idle_now(&path))
+    }
+    // Linux and Windows are asked about this one file only.
+    #[cfg(not(target_os = "macos"))]
+    if idle_now(path) { InUse::No } else { InUse::Yes }
+}
+
 pub fn idle(path: &Path) -> bool {
+    open_elsewhere(path) == InUse::No
+}
+
+fn idle_now(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -636,6 +711,7 @@ impl StagedDir {
         builder.recursive(false); // An existing directory must never count as our new stage.
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        sweep(destination, ".ibis-stage");
         let (staged, ()) = numbered(destination, ".ibis-stage", |path| builder.create(path))?;
         Ok(Self {
             ordinary,
@@ -1443,6 +1519,30 @@ pub fn create_numbered(path: &Path, suffix: &str) -> io::Result<(PathBuf, File)>
     numbered(path, name, create_private)
 }
 
+/// No save takes this long. What still waits after it was left by an Ibis that
+/// was stopped, and a cloud folder would go on sharing it.
+const LEFT_OVER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Remove what earlier writes beside `destination` left in the middle.
+fn sweep(destination: &Path, prefix: &str) {
+    for number in 1..=16 {
+        let path = destination.with_file_name(format!("{prefix}-{number}"));
+        let Ok(found) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let old = found
+            .modified()
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT_OVER));
+        if old && path != destination {
+            let _ = if found.is_dir() {
+                fs::remove_dir_all(&path)
+            } else {
+                fs::remove_file(&path)
+            };
+        }
+    }
+}
+
 fn numbered<T>(
     destination: &Path,
     prefix: impl AsRef<std::ffi::OsStr>,
@@ -1560,6 +1660,35 @@ mod tests {
         }
         assert!(!staged.exists());
         Ok(())
+    }
+
+    #[test]
+    fn a_question_that_hangs_holds_nobody_up_and_gets_no_second_thread() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::{Arc, mpsc};
+        let limit = Duration::from_millis(100);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (answer, hangs) = mpsc::channel::<()>();
+        let count = asked.clone();
+        let slow = move || {
+            count.fetch_add(1, SeqCst);
+            hangs.recv().is_ok()
+        };
+        assert_eq!(in_time(limit, slow), InUse::Unknown);
+        for _ in 0..20 {
+            let count = asked.clone();
+            let next = move || count.fetch_add(1, SeqCst) == 0;
+            assert_eq!(in_time(limit, next), InUse::Unknown);
+        }
+        assert_eq!(asked.load(SeqCst), 1);
+        answer.send(()).unwrap();
+        while in_time(limit, || true) != InUse::No {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(in_time(ANSWER, || false), InUse::Yes);
+        // A question that ends badly leaves the way free.
+        assert_eq!(in_time(ANSWER, || panic!("invented")), InUse::Unknown);
+        assert_eq!(in_time(ANSWER, || true), InUse::No);
     }
 
     /// Run by root this proves nothing: root may ask about every file.
@@ -2274,6 +2403,32 @@ mod tests {
         AtomicFile::export(&path, b"second")?.place()?;
         let after = fs::metadata(&path)?;
         assert_eq!((after.gid(), after.mode() & 0o777), (other, 0o640));
+        Ok(())
+    }
+
+    #[test]
+    fn what_a_stopped_share_left_goes_with_the_next_one() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let at = |name: &str| folder.path().join(name);
+        let old = std::time::SystemTime::now() - 2 * LEFT_OVER;
+        for name in [".ibis-export-2", ".ibis-export-3", ".ibis-export-mine"] {
+            fs::write(at(name), b"invented")?;
+        }
+        for name in [".ibis-export-2", ".ibis-export-mine"] {
+            File::options().write(true).open(at(name))?.set_modified(old)?;
+        }
+        AtomicFile::export(&at("shared.bib"), b"shared")?.create()?;
+        assert!(!at(".ibis-export-2").exists());
+        // Another Ibis can still be writing this one, and the last isn't Ibis's name.
+        assert!(at(".ibis-export-3").exists() && at(".ibis-export-mine").exists());
+        #[cfg(unix)]
+        {
+            fs::create_dir(at(".ibis-stage-1"))?;
+            fs::write(at(".ibis-stage-1").join("list.md"), b"invented")?;
+            File::open(at(".ibis-stage-1"))?.set_modified(old)?;
+            StagedDir::new(&at("Pack"))?.create()?;
+            assert!(!at(".ibis-stage-1").exists() && at("Pack").exists());
+        }
         Ok(())
     }
 

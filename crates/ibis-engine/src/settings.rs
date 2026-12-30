@@ -1355,6 +1355,16 @@ fn write_settings_checked(
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
+    let off = |was: bool, is: bool| was && !is;
+    if off(
+        before.settings.portable.recent_citations(),
+        settings.portable.recent_citations(),
+    ) || off(
+        before.settings.portable.learn_search(),
+        settings.portable.learn_search(),
+    ) {
+        crate::recents::owe_clearing(path)?;
+    }
     owner::writing(|| replacement.replace())?;
     if before.settings.portable.library != settings.portable.library {
         crate::service::pdf_search_changed(before.settings.portable.library.is_some());

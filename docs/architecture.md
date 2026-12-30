@@ -607,19 +607,12 @@ History never holds the written citation. The
 
 ### AI additions
 
-The engine's `write` module owns the add boundary for MCP and native review.
-An add resolves an authoritative identifier when Online actions allow it,
-checks the destination for duplicates and either appends a verified record or
-saves a pending confirmation. App settings govern whether the request may
-reach publication. BibTeX additions preserve existing bytes and use the
-backed-up file writer. Zotero additions use the authorized desktop API with
-a version precondition. Receipts pin Undo to the added entry and version.
-
-The `system/action` read returns confirmation, receipt and review rows from the
-local journal. The desktop shell performs `system/reference-change` only for a
-person's decision. MCP has no edit, delete, approve or Undo method. Citation
-verification also uses the system contract: the engine supplies statuses and
-precise correction spans, and the picker copies the corrected text.
+An AI app can ask for an addition, or for one title or year to be corrected. It
+can't confirm, delete or undo. The request is checked against the app's
+permissions and waits whole in the logbook (`logbook/waiting.rs`). A person sees
+before and after in Ibis and says yes or no. The yes covers what was shown: if
+the file has changed since, nothing is written until the person has looked
+again. The change is then made, recorded and undone like any other ([Changes and Undo](#changes-and-undo)).
 
 Shortcuts on the Mac sends its own actions: `for_shortcuts` in
 `system_actions.rs` lists them, and a document check is
@@ -635,36 +628,26 @@ items. The live API would return a personal item just to identify the account. T
 Suggestions and online checks made from it can't draw on the rest. A new
 intent that reads a library belongs there too.
 
-## Engine model
+## Where a change goes
 
-```
-inputs → model → operations → outputs → thin front ends
-```
+One place for each kind of change. If yours needs a second list beside it, move the fact
+into the first one.
 
-- **Inputs:** sources (Zotero, `.bib`, CSL-JSON, RIS, EndNote, adapters, a
-  folder of PDFs) and documents (Markdown, Quarto, LaTeX, Typst, DOCX, ODT).
-  Untrusted parsers run in a child process of `ibis`.
-- **Model:** five nouns. A
-  **Source** is a snapshot with declared capabilities.
-  A **Selection** is ordered references with optional anchors, prefixes,
-  suffixes and forms. An **Anchor** is a place inside content; a locator is a
-  projection of it. A **Context** resolves optional facts (app, site, project,
-  explicit choice) to format, style, locale and bibliography. An **Output** is
-  written to a **Sink**: clipboard and paste, editor reply, file, standard
-  output, drag or open.
-- **Operations:** `find`, `locate`, `render`, `scan` and `propose`. Check,
-  format, export and share are compositions of `scan` and `render`.
-- **Four declared tables:** methods, sources, outputs and
-  targets. Rows say what they offer or `needs`, their `network` use and whether
-  they are a `palette` verb. Consent screens, PRIVACY.md, MCP tools, the ⌘K list
-  and the compatibility guide derive from them.
-- **Front ends** are projections with no handlers of their own. Settings have
-  one schema; everything Ibis says reaches people as a `Problem` in the notice
-  slot.
+| To add or change | Go to |
+| --- | --- |
+| Something a person can ask for: a check, a list, a change, an upload | A folder in `crates/ibis-engine/src/abilities` ([how](patterns.md#adding-an-ability)). The command, the window's entry and the tool for AI apps are made from it |
+| A picker command and its keys | A row in `crates/ibis-core/src/contract/picker_commands.rs` |
+| What a press in the picker does | `crates/ibis-engine/src/picker/citing` |
+| A setting | A row of `preference_table` in `crates/ibis-core/src/contract/settings.rs`. Its page and any special row are in `crates/ibis-engine/src/settings/declaration.rs` |
+| An online catalogue | A row in `crates/ibis-core/src/contract/catalogues.rs`; its reader is in `online/catalogue_search` |
+| A citation format | `crates/ibis-engine/src/outputs.rs` |
+| An app Ibis pastes into | A row in `crates/ibis-core/src/destination/table.rs` |
+| A library Ibis reads | A reader in `crates/ibis-sources`, or a [source adapter](source-adapters.md) |
+| A kind of document Ibis writes | One `Carrier` in `crates/ibis-engine/src/logbook`, tested by the shared laws in `laws.rs` |
+| A request between an app and the engine | A row in `crates/ibis-engine/src/method.rs` |
+| Words | `locales/en-US.ftl`, or the ability's own `words` |
 
-Adding a manager costs one adapter and the conformance suite; a document type,
-one scanner and fixtures; an output, one row and one writer; an app, one target
-row with evidence; a front end, one projection.
+An app changes only to draw a part it can't draw yet, or for what only its system can do.
 
 ## Vocabulary
 

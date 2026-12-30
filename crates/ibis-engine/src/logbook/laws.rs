@@ -855,15 +855,31 @@ fn documents_in_text() {
     let (t, id) = made::<Output>();
     assert!(!t.book.record(&id).unwrap().undoable());
     check::<Bib>();
+}
+
+#[test]
+fn documents_in_latex() {
     check::<Latex>();
+}
+
+#[test]
+fn documents_in_markdown_and_typst() {
     check::<Markdown>();
     check::<Typst>();
 }
 
 #[test]
-fn documents_changed_together() {
+fn documents_merged() {
     check::<Merge>();
+}
+
+#[test]
+fn documents_removed() {
     check::<Removing>();
+}
+
+#[test]
+fn documents_renamed() {
     check::<Renaming>();
 }
 
@@ -886,7 +902,7 @@ fn documents_of_other_kinds() {
 #[test]
 fn private_words_end_with_the_question_or_undo() {
     let t = trial::<Bib>();
-    let request = t.book.propose("App".into(), t.change()).unwrap();
+    let request = t.book.propose("App".into(), t.change(), Vec::new()).unwrap();
     t.book.decide(&request, waiting::Became::Declined).unwrap();
     let abandoned = t.book.begin(t.change()).unwrap();
     t.twice();

@@ -244,15 +244,35 @@ pub(super) fn replace_if(
     #[cfg(target_os = "macos")]
     {
         let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-        while !ibis_os::atomic_file::idle(path) && std::time::Instant::now() < until {
+        while let Some(problem) = open_elsewhere(path) {
+            if problem == WriteProblem::OpenUnknown || std::time::Instant::now() >= until {
+                return Err(problem.into());
+            }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
+    let held = |other| {
+        seen(path)
+            .then(|| open_elsewhere(path))
+            .flatten()
+            .unwrap_or(other)
+            .into()
+    };
     match staged.replace_only(&aside, |file| seen(file) && check(file), ours) {
         Ok(Replaced::Yes) => Ok(()),
-        Ok(Replaced::No) => Err(WriteProblem::Changed.into()),
         Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
-        Err(_) => Err(WriteProblem::NotWritten.into()),
+        Ok(Replaced::No) => Err(held(WriteProblem::Changed)),
+        Err(_) => Err(held(WriteProblem::NotWritten)),
+    }
+}
+
+/// Why a file can't be replaced while another program may still write to it.
+fn open_elsewhere(path: &Path) -> Option<WriteProblem> {
+    use ibis_os::atomic_file::{InUse, open_elsewhere};
+    match open_elsewhere(path) {
+        InUse::No => None,
+        InUse::Yes => Some(WriteProblem::OpenElsewhere),
+        InUse::Unknown => Some(WriteProblem::OpenUnknown),
     }
 }
 
@@ -304,7 +324,7 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
             let kept = folder.join(name);
             if let Err(error) = finish_removal(path, &kept, &id, &text, || true) {
                 match error.kind() {
-                    WriteProblem::Changed => {}
+                    problem if problem.is_theirs() => {}
                     WriteProblem::OtherSave => {
                         store.report(crate::catalogue::Notice::OtherSave {
                             file: write::place(path),
@@ -489,10 +509,17 @@ fn finish_removal(
     after: &Fingerprint,
     safe: impl FnOnce() -> bool,
 ) -> Result<(), WriteError> {
-    if safe() && identity(aside).as_ref() == Some(id) && ibis_os::atomic_file::idle(aside) && holds(aside, after) {
-        std::fs::remove_file(aside).map_err(|_| WriteProblem::NotWritten)?;
-        return Ok(());
+    let mut problem = WriteProblem::Changed;
+    if safe() && identity(aside).as_ref() == Some(id) {
+        match open_elsewhere(aside) {
+            Some(open) => problem = open,
+            None if holds(aside, after) => {
+                std::fs::remove_file(aside).map_err(|_| WriteProblem::NotWritten)?;
+                return Ok(());
+            }
+            None => {}
+        }
     }
     ibis_os::atomic_file::rename_free(aside, path).map_err(|_| WriteProblem::OtherSave)?;
-    Err(WriteProblem::Changed.into())
+    Err(problem.into())
 }

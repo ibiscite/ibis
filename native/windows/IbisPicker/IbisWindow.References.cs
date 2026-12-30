@@ -7,12 +7,13 @@ namespace IbisPicker;
 public sealed partial class IbisWindow
 {
     // A tray or picker command can arrive before Navigation loads or during a Home job.
-    private void RunWhenReady(Func<PickerEngine, Task> command)
+    private void RunWhenReady(Func<PickerEngine, Task> command, HomeBasis? basis = null)
     {
+        basis ??= PressBasis;
         if (busy || model is null)
-            pendingCommand = command;
+            pendingCommand = (command, basis);
         else
-            _ = RunAsync(command);
+            _ = RunAsync(command, basis: basis);
     }
 
     private ContentDialog ReferenceDialog(string title, FrameworkElement content) => new()

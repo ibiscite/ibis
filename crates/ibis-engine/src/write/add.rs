@@ -596,7 +596,7 @@ impl Engine {
     }
 
     /// What the Undo of one addition asks for.
-    fn undo_of(&self, settings: &Path, proposal: &ReferenceRequest) -> Option<Fingerprint> {
+    pub(crate) fn undo_of(&self, settings: &Path, proposal: &ReferenceRequest) -> Option<Fingerprint> {
         let of_zotero = || undo::of_zotero(&Proposals::beside(settings), &proposal.id);
         proposal.change().cloned().or_else(of_zotero)
     }

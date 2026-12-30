@@ -276,6 +276,7 @@ pub fn demo(system: System) -> Demo {
             "demo-explain-editors" => "demo-explain-editors-line",
             "demo-explain-ai-app" => "demo-explain-ai-app-line",
             "demo-explain-ibis-tools" => "demo-explain-ibis-tools-line",
+            "demo-explain-word-shortcut" if matches!(system, System::Macos) => "demo-explain-word-shortcut-mac-line",
             "demo-explain-word-shortcut" => "demo-explain-word-shortcut-line",
             "demo-explain-word-pane" => "demo-explain-word-pane-line",
             "demo-explain-writer-shortcut" => "demo-explain-writer-shortcut-line",

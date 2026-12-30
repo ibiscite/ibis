@@ -10,7 +10,7 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private const string Monospace = "Cascadia Mono, Consolas";
+    internal const string Monospace = "Cascadia Mono, Consolas";
     private const double PeekWidth = 300;
     private const double PeekGap = DesignTokens.GapRelated;
 

@@ -138,8 +138,8 @@ pub struct Release {
     pub notes: String,
 }
 
-/// How the installer has the new GNOME app ask whether to quit an open Ibis,
-/// and the exit code that means no.
+/// How the installer has the new GNOME app ask whether to quit an open Ibis.
+/// The exit code means no, on Windows too, where a script asks.
 pub const SETUP_QUESTION: &str = "--setup-question";
 pub const SETUP_NOT_NOW: u8 = 3;
 /// How it has the new app say that nothing was installed.
@@ -155,6 +155,8 @@ pub enum Problem {
     Mismatch,
     /// This app had a file in the installation open, so the update could not go in.
     Held(String),
+    /// The same by a program of Ibis itself, which another app started.
+    InUse,
     Io(io::Error),
 }
 
@@ -166,7 +168,11 @@ impl From<io::Error> for Problem {
 
 impl From<ibis_os::folder::Refused> for Problem {
     fn from(refused: ibis_os::folder::Refused) -> Self {
-        refused.holder.map_or(Self::Io(refused.error), Self::Held)
+        match refused.holder {
+            Some(app) => Self::Held(app),
+            None if refused.held => Self::InUse,
+            None => Self::Io(refused.error),
+        }
     }
 }
 
@@ -178,6 +184,7 @@ impl Problem {
             Self::Invalid(_) | Self::Mismatch => "settings-updates-damaged",
             Self::Io(error) if error.kind() == io::ErrorKind::PermissionDenied => "settings-updates-folder-locked",
             Self::Held(app) => return say("settings-updates-held", app),
+            Self::InUse => "settings-updates-in-use",
             Self::Io(_) => "settings-updates-io",
         };
         say(id, "")
