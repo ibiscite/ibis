@@ -113,7 +113,7 @@ and says what to do.
 
 Ubuntu and Debian package LibreOffice's Python support separately. Without
 `libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
-the package instead of offering setup. Flatpak and Snap LibreOffice are not covered
+the package instead of offering setup. Ibis's own `.deb` recommends it. Flatpak and Snap LibreOffice are not covered
 yet.
 
 `addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway

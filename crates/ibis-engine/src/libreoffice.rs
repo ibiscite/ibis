@@ -529,7 +529,16 @@ fn program() -> Option<PathBuf> {
         opt.sort();
         places.extend(opt.into_iter().rev());
     }
-    places.into_iter().find(|path| path.is_file())
+    places.into_iter().find(|path| path.is_file() && !lacks_writer(path))
+}
+
+/// Ibis's own .deb brings LibreOffice's Python support, and with it the shared
+/// part of LibreOffice. Without Writer there is nothing to set up.
+fn lacks_writer(program: &Path) -> bool {
+    let program = ibis_sources::real_path(program).unwrap_or_else(|_| program.to_owned());
+    cfg!(target_os = "linux")
+        && program.starts_with("/usr/lib/libreoffice")
+        && !program.with_file_name("libswlo.so").exists()
 }
 
 /// The message shown when LibreOffice has no Python support.
