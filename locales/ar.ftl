@@ -1152,7 +1152,6 @@ settings-google-docs-line = أدرج الاستشهادات وحدّثها من 
 settings-google-docs-add = أضف إلى مستندات Google
 settings-google-docs-connected = متصل.
 google-docs-allow = اسمح
-google-docs-connect = اتصل بـ Ibis
 google-docs-import-word = تحميل بيانات الاستشهادات من Word
 google-docs-return-word = حفظ بيانات الاستشهادات لاستخدامها في Word
 google-docs-caret = ضع المؤشر في فقرة خارج أي استشهاد.

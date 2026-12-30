@@ -2,17 +2,6 @@ import Foundation
 
 typealias SettingsPane = SettingsPageId
 
-extension SettingsPane {
-    /// The panes in the declaration's order; a pane appears once the engine declares it.
-    static var allCases: [Self] { SettingsDeclaration.pages.map(\.id) }
-
-    var page: SettingsPage { SettingsDeclaration.pages.first { $0.id == self }! }
-
-    var title: String { SettingsDeclaration.text(page.title) }
-
-    var symbol: String { page.symbol }
-}
-
 extension SettingsDeclaration {
     /// The words for `id` with the value the shell supplies, such as a version or a time.
     static func text(_ id: String, _ value: String?) -> String {
@@ -38,18 +27,67 @@ struct SettingsCapabilities: Equatable {
     func supports(_ row: SettingsRow) -> Bool { updates || row.capability != .updates }
 }
 
-/// One row a search found, with the pane that holds it.
 struct SettingsMatch: Hashable, Identifiable {
-    let row: SettingsRow
+    let id: SettingsRowId
     let pane: SettingsPane
-
-    var id: SettingsRowId { row.id }
-    var title: String { SettingsDeclaration.text(row.label) }
+    let title: String
 
     init?(_ hit: SettingsHit, capabilities: SettingsCapabilities) {
+        guard SettingsDeclaration.rows[hit.row].map(capabilities.supports) != false else { return nil }
+        id = hit.row
         pane = hit.page
-        guard let row = pane.page.groups.lazy.flatMap(\.rows).first(where: { $0.id == hit.row }),
-              capabilities.supports(row) else { return nil }
-        self.row = row
+        title = hit.title
+    }
+}
+
+/// One jump to a row; asking again for the same row is a new jump.
+struct SettingsReveal: Equatable {
+    let row: SettingsRowId
+    var fromSearch = false
+    let id = UUID()
+}
+
+extension SettingsModel {
+    func search() {
+        searchTask?.cancel()
+        matches = []
+        highlighted = nil
+        searchProblem = nil
+        searching = !query.allSatisfy(\.isWhitespace)
+        guard searching else { return }
+        searchTask = Task { [weak self, engine, query] in
+            do {
+                let hits = try await engine.searchSettings(query)
+                guard let self, !Task.isCancelled else { return }
+                matches = hits.compactMap { SettingsMatch($0, capabilities: self.capabilities) }
+                highlighted = matches.first?.id
+                searching = false
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                searchProblem = pickerError(error)
+                searching = false
+            }
+        }
+    }
+
+    /// Up and down arrows in the search field move through the results.
+    func moveHighlight(_ step: Int) -> Bool {
+        let matches = matches
+        guard !matches.isEmpty else { return false }
+        let index = matches.firstIndex { $0.id == highlighted } ?? -step
+        highlighted = matches[min(max(index + step, 0), matches.count - 1)].id
+        return true
+    }
+
+    @discardableResult
+    func revealHighlighted() -> Bool {
+        guard let match = matches.first(where: { $0.id == highlighted }) ?? matches.first else { return false }
+        reveal(match)
+        return true
+    }
+
+    func reveal(_ match: SettingsMatch) {
+        highlighted = match.id
+        choose(match.pane, reveal: match.id)
     }
 }

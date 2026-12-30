@@ -3,7 +3,6 @@ const language = LANGUAGES[require("obsidian").getLanguage?.()] || "en-US";
 const catalogue = {...(SCENES[language] || SCENES["en-US"]), terms:WORDS_HERE.locatorTerms};
 
 async function noteSession(plugin, choose) {
-  if (libraryFiles(plugin).length || plugin.settings.zotero) await plugin.engine.start();
   const link = await plugin.engine.picker();
   const opening = () => ({
     app: APP_ID, language, choose, summoned:true, presentation:{word_pane:true},

@@ -1,19 +1,109 @@
-//! Citations a Writer document has only as text, made live again as the Word
-//! pane's Find Citations does. The engine says which works they can mean, the
-//! person ticks what to repair, and nothing is written that they have not seen.
-use super::Writer;
-use crate::word::Libraries;
-use ibis_engine::catalogue;
-use ibis_engine::request::ItemSelector;
-use ibis_engine::{
+//! Review plain citations before replacing the selected words.
+use crate::{
     Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, TypedCitation, TypedDoubt,
     TypedReference, TypedRequest, TypedResult,
     word::{self as document, Document, Outcome, PLACEHOLDER, Problem, Snapshot},
 };
+use crate::{catalogue, request::ItemSelector};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, Write};
+use std::collections::BTreeMap;
+
+/// A reviewed replacement in the pane, in projected field order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub id: String,
+    references: Vec<FieldCite>,
+    records: Vec<Value>,
+    says: String,
+    runs: Vec<Vec<ibis_core::contract::DisplayRun>>,
+    others: usize,
+}
+
+pub(super) fn links(
+    snapshot: &Snapshot,
+    rows: &[Link],
+    look: &document::Look,
+    fields: &mut document::Fields<'_>,
+) -> Result<FieldsAnswer, Problem> {
+    let mut all: Vec<_> = snapshot.fields().collect();
+    for field in &mut all {
+        if let Some(row) = rows.iter().find(|r| r.id == field.id) {
+            if field.held
+                || field.code != PLACEHOLDER
+                || field.text.is_empty()
+                || row.references.is_empty()
+                || !field.id.starts_with("clue-")
+            {
+                return Err(Problem::Changed);
+            }
+            field.text.clear();
+            field.set = Some(FieldSet::Citation(row.references.clone()));
+        }
+    }
+    let answer = render(fields, FieldsApp::Word, snapshot, look.style.clone(), all, false)?;
+    if rows.is_empty() || !answer.steps.is_empty() || answer.edits.len() < rows.len() {
+        return Err(Problem::Changed);
+    }
+    for row in rows {
+        let edit = checked(&answer, &row.id, &row.records.iter().collect::<Vec<_>>())?;
+        if edit.paragraphs != row.runs
+            || !same_words(&words(edit), &row.says)
+            || row.others != answer.edits.len() - rows.len()
+        {
+            return Err(Problem::Changed);
+        }
+    }
+    Ok(answer)
+}
+
+fn render(
+    fields: &mut document::Fields<'_>,
+    app: FieldsApp,
+    snapshot: &Snapshot,
+    style: Option<String>,
+    mut all: Vec<Field>,
+    adopt_zotero: bool,
+) -> Result<FieldsAnswer, Problem> {
+    // Without the old text Ibis can't tell if someone changed the list.
+    for field in &mut all {
+        field.held |= field.code.contains("ZOTERO_BIBL ") && !has_digest(&field.code);
+    }
+    document::answered(fields(
+        &FieldsRequest {
+            adopt_zotero,
+            current_library: false,
+            app,
+            prefs: snapshot.prefs.clone(),
+            style,
+            default_style: true,
+            locale: None,
+            places: None,
+            fields: all,
+        },
+        None,
+    )?)
+}
+
+fn checked<'a>(answer: &'a FieldsAnswer, id: &str, records: &[&Value]) -> Result<&'a FieldEdit, Problem> {
+    let edit = answer
+        .edits
+        .iter()
+        .find(|edit| edit.id == id && !edit.code_only && !words(edit).trim().is_empty())
+        .ok_or(Problem::Changed)?;
+    let data = data(&edit.code).ok_or(Problem::Engine)?;
+    let items = data["citationItems"].as_array().ok_or(Problem::Engine)?;
+    if items.len() != records.len()
+        || items
+            .iter()
+            .zip(records)
+            .any(|(item, record)| item["itemData"] != **record)
+    {
+        return Err(refused("typed-work-changed"));
+    }
+    Ok(edit)
+}
 
 /// Where the document has a citation, and whether Ibis can take its place.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -103,30 +193,32 @@ fn refused(reason: &str) -> Problem {
     Problem::Refused(reason.into())
 }
 
-pub(super) fn repair<R: BufRead, W: Write>(
-    libraries: &Libraries<'_>,
-    writer: &mut Writer<'_, R, W>,
+pub trait Dialog: Document {
+    fn ask(&mut self, request: Value) -> Result<Value, Problem>;
+}
+
+pub fn repair(
+    writer: &mut dyn Dialog,
     fields: &mut document::Fields<'_>,
-) -> Result<Outcome, Problem> {
+    style: String,
+    no_library: bool,
+    lookup: impl FnOnce(&TypedRequest) -> Result<TypedResult, Problem>,
+) -> Result<(Outcome, Option<String>), Problem> {
     let original = writer.read()?;
     let (snapshot, converted) = carried(&original);
     // Fields pasted from Word change too, if only into Writer's own.
     let others_of = |shown: &Preview| {
-        let kept = |id: &&String| !shown.answer.edits.iter().any(|edit| edit.id == **id);
+        let kept = |item: &&FieldEdit| !shown.answer.edits.iter().any(|edit| edit.id == item.id);
         shown.others + converted.iter().filter(kept).count()
     };
     let paragraphs: Vec<String> = answer(writer, json!({"action": "texts"}))?;
-    let style = crate::word::document_default();
     let request = TypedRequest {
         paragraphs,
         prefs: snapshot.prefs.clone(),
         style: Some(style.clone()),
         marks: true,
     };
-    let found = libraries
-        .call(&json!({"method": "typed-citations", "params": request}))
-        .map_err(|_| Problem::Engine)?;
-    let found: TypedResult = serde_json::from_value(found).map_err(|_| Problem::Engine)?;
+    let found = lookup(&request)?;
     let cites: Vec<_> = found.citations.iter().map(spot).collect();
     let places: Vec<Place> = answer(writer, json!({"action": "locate", "cites": cites}))?;
     if places.len() != found.citations.len() {
@@ -143,39 +235,23 @@ pub(super) fn repair<R: BufRead, W: Write>(
         return Err(refused("typed-none"));
     }
     let unknown = |reference: &TypedReference| reference.doubt == Some(TypedDoubt::NotInLibrary);
-    if rows.iter().all(|row| row.citation.references.iter().all(unknown)) && libraries.none_open() {
+    if rows.iter().all(|row| row.citation.references.iter().all(unknown)) && no_library {
         return Err(refused("typed-no-library"));
     }
-    let mut ask = |snapshot: &Snapshot, sets: BTreeMap<String, FieldSet>, order: Option<Vec<Field>>, adopt| {
-        let mut all = order.unwrap_or_else(|| snapshot.fields().collect());
-        for field in &mut all {
-            field.set = sets.get(&field.id).cloned();
-            // Nothing tells whether a person edited a list without Ibis's own text in it.
-            field.held |= field.code.contains("ZOTERO_BIBL ") && !has_digest(&field.code);
-        }
-        document::answered(fields(
-            &FieldsRequest {
-                adopt_zotero: adopt,
-                current_library: false,
-                app: FieldsApp::Libreoffice,
-                prefs: snapshot.prefs.clone(),
-                style: Some(style.clone()),
-                default_style: true,
-                locale: None,
-                places: None,
-                fields: all,
-            },
-            None,
-        )?)
+    let mut ask = |rows: &[Row], adopt| {
+        render(
+            fields,
+            FieldsApp::Libreoffice,
+            &snapshot,
+            Some(style.clone()),
+            projected(&snapshot, rows),
+            adopt,
+        )
     };
-    if ask(&snapshot, BTreeMap::new(), None, true)?.notes {
+    if ask(&[], true)?.notes {
         return Err(refused("typed-notes"));
     }
-    let mut preview = |rows: &[Row], adopt| {
-        let (order, sets) = projected(&snapshot, rows);
-        let answer = ask(&snapshot, sets, Some(order), adopt)?;
-        Preview::new(rows, answer, pending)
-    };
+    let mut preview = |rows: &[Row], adopt| Preview::new(rows, ask(rows, adopt)?);
 
     // One that stays text can change what the others say, as `2020a` without its `2020b`.
     let mut others = 0;
@@ -246,43 +322,20 @@ pub(super) fn repair<R: BufRead, W: Write>(
     };
     let picked: Vec<_> = rows.iter().enumerate().filter(|(_, row)| row.ticked).collect();
     let cites: Vec<_> = picked.iter().map(|(_, row)| spot(&row.citation)).collect();
-    let same = |writer: &mut Writer<'_, R, W>| -> Result<(), Problem> {
-        let texts: Vec<String> = answer(writer, json!({"action": "texts"}))?;
-        let places: Vec<Place> = answer(writer, json!({"action": "locate", "cites": cites}))?;
+    let ids: Vec<_> = picked.iter().map(|(index, _)| pending(*index)).collect();
+    let same = |writer: &mut dyn Dialog| -> Result<(), Problem> {
+        let texts: Vec<String> = answer(writer, json!({"action":"texts"}))?;
+        let places: Vec<Place> = answer(writer, json!({"action":"locate","cites":cites,"ids":ids}))?;
         if texts == request.paragraphs && places.iter().eq(picked.iter().map(|(_, row)| &row.place)) {
             Ok(())
         } else {
             Err(refused("typed-changed"))
         }
     };
-    writer.shown = Some(original.clone());
-    writer.read().map_err(changed)?;
+    original.check(&writer.read()?).map_err(changed)?;
     same(writer)?;
-    let before = if original
-        .fields
-        .iter()
-        .any(|field| field.code.trim_start().starts_with("ADDIN "))
-    {
-        document::carry(writer, FieldsApp::Libreoffice)?;
-        let before = writer.read()?;
-        same(writer)?;
-        before
-    } else {
-        original
-    };
-    let names: Vec<String> = answer(
-        writer,
-        json!({"action": "mark", "cites": cites, "name": bare(PLACEHOLDER)}),
-    )?;
-    let marked = writer.read()?;
-    let ids = marks(&before, &marked, &names, &picked).ok_or_else(|| refused("typed-changed"))?;
-    let sets = picked
-        .iter()
-        .map(|(index, row)| (ids[index].clone(), row.cites()))
-        .collect();
-    let written = Preview::new(&rows, ask(&marked, sets, None, adopt)?, |index| {
-        ids.get(&index).cloned().unwrap_or_default()
-    })?;
+    let mut marked = original;
+    let mut written = preview(&rows, adopt)?;
     if written.others != shown.others
         || written
             .edits
@@ -291,38 +344,55 @@ pub(super) fn repair<R: BufRead, W: Write>(
     {
         return Err(refused("typed-changed"));
     }
-    let mut answer = written.answer;
+    // Adopt pasted Word fields in this same write. Expectations still name the original codes.
+    for edit in converted {
+        if let Some(rendered) = written.answer.edits.iter_mut().find(|e| e.id == edit.id) {
+            rendered.expect = edit.expect;
+        } else {
+            written.answer.edits.push(edit);
+        }
+    }
     for (index, row) in &picked {
-        // The same letters in the same italics: only the link is new.
-        if let Some(edit) = answer.edits.iter_mut().find(|edit| edit.id == ids[index])
-            && row.is_written(edit)
-        {
+        let id = pending(*index);
+        let edit = written
+            .answer
+            .edits
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or(Problem::Changed)?;
+        marked.fields.push(document::DocField {
+            id,
+            code: edit.expect.clone(),
+            text: row.citation.cite.clone(),
+            ..Default::default()
+        });
+        if row.is_written(edit) {
             edit.code_only = true;
             edit.paragraphs.clear();
         }
     }
-    let outcome = document::store(writer, &marked, &answer, None)?;
-    // With a list of its own the document has no old one to speak of.
+    let outcome = super::steps::save(
+        writer,
+        &marked,
+        &written.answer,
+        &ids.iter().map(String::as_str).collect::<Vec<_>>(),
+        None,
+    )?;
     let listed = marked.fields.iter().any(|field| field.code.contains("ZOTERO_BIBL "));
     let typed = picked.iter().filter(|(_, row)| !row.citation.mark).count();
-    writer.told = (!listed && typed > 0).then(|| counted("word-pane-typed-repaired", typed));
-    Ok(outcome)
+    Ok((
+        outcome,
+        (!listed && typed > 0).then(|| counted("word-pane-typed-repaired", typed)),
+    ))
 }
 
 /// Asks the add-on for something this side can read.
-fn answer<T: serde::de::DeserializeOwned>(
-    writer: &mut Writer<'_, impl BufRead, impl Write>,
-    request: Value,
-) -> Result<T, Problem> {
+fn answer<T: serde::de::DeserializeOwned>(writer: &mut dyn Dialog, request: Value) -> Result<T, Problem> {
     serde_json::from_value(writer.ask(request)?).map_err(|_| Problem::Word(None))
 }
 
 fn spot(citation: &TypedCitation) -> (usize, &str, usize) {
     (citation.paragraph, &citation.cite, citation.nth)
-}
-
-fn bare(code: &str) -> &str {
-    code.trim().trim_start_matches("ADDIN ")
 }
 
 fn pending(index: usize) -> String {
@@ -331,7 +401,7 @@ fn pending(index: usize) -> String {
 
 /// The document as it is once fields pasted from Word are Writer's own, which waits for the person's yes.
 /// Also which fields that changes.
-fn carried(original: &Snapshot) -> (Snapshot, Vec<String>) {
+fn carried(original: &Snapshot) -> (Snapshot, Vec<FieldEdit>) {
     let mut snapshot = original.clone();
     let fields: Vec<_> = original.fields().collect();
     let (prefs, edits) = Field::carry(FieldsApp::Libreoffice, original.prefs.as_deref(), &fields);
@@ -344,7 +414,7 @@ fn carried(original: &Snapshot) -> (Snapshot, Vec<String>) {
             field.code.clone_from(&edit.code);
         }
     }
-    (snapshot, edits.into_iter().map(|edit| edit.id).collect())
+    (snapshot, edits)
 }
 
 fn has_digest(code: &str) -> bool {
@@ -381,90 +451,37 @@ fn same_words(one: &str, other: &str) -> bool {
 }
 
 /// The document's fields with the ticked rows among them, where each would stand.
-fn projected(snapshot: &Snapshot, rows: &[Row]) -> (Vec<Field>, BTreeMap<String, FieldSet>) {
+fn projected(snapshot: &Snapshot, rows: &[Row]) -> Vec<Field> {
     let mut fields: Vec<_> = snapshot
         .fields()
         .enumerate()
         .map(|(at, field)| (at, 1, field))
         .collect();
-    let mut sets = BTreeMap::new();
     for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.ticked) {
         let field = Field {
             id: pending(index),
-            code: bare(PLACEHOLDER).into(),
+            code: PLACEHOLDER.trim().trim_start_matches("ADDIN ").into(),
             text: String::new(),
             note: 0,
             endnote: false,
             fixed: false,
             held: false,
-            set: None,
+            set: Some(row.cites()),
         };
-        sets.insert(field.id.clone(), row.cites());
         fields.push((row.place.before, 0, field));
     }
     // Rows come in the document's order, which a stable sort keeps.
     fields.sort_by_key(|(at, kind, _)| (*at, *kind));
-    (fields.into_iter().map(|(_, _, field)| field).collect(), sets)
-}
-
-/// The new marks' field ids by row, while everything else is as it was.
-fn marks(
-    before: &Snapshot,
-    now: &Snapshot,
-    names: &[String],
-    picked: &[(usize, &Row)],
-) -> Option<BTreeMap<usize, String>> {
-    let ours: BTreeSet<_> = names.iter().map(String::as_str).collect();
-    let rest: Vec<_> = now
-        .fields
-        .iter()
-        .filter(|field| !ours.contains(field.code.as_str()))
-        .collect();
-    let same = now.name == before.name
-        && now.prefs == before.prefs
-        && names.len() == picked.len()
-        && ours.len() == names.len()
-        && rest.len() == before.fields.len()
-        && now.fields.len() == rest.len() + names.len()
-        && rest
-            .iter()
-            .zip(&before.fields)
-            .all(|(now, before)| now.code == before.code && now.text == before.text && now.held == before.held);
-    if !same {
-        return None;
-    }
-    names
-        .iter()
-        .zip(picked)
-        .map(|(name, (index, row))| {
-            let field = now.fields.iter().find(|field| field.code == *name)?;
-            (field.text == row.citation.cite && !field.held).then(|| (*index, field.id.clone()))
-        })
-        .collect()
+    fields.into_iter().map(|(_, _, field)| field).collect()
 }
 
 impl Preview {
     /// Every ticked row has to be written, and with the very record its work was shown from.
-    fn new(rows: &[Row], answer: FieldsAnswer, id: impl Fn(usize) -> String) -> Result<Self, Problem> {
+    fn new(rows: &[Row], answer: FieldsAnswer) -> Result<Self, Problem> {
         let mut edits = BTreeMap::new();
         for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.ticked) {
-            let id = id(index);
-            let edit = answer
-                .edits
-                .iter()
-                .find(|edit| edit.id == id && !edit.code_only && !words(edit).trim().is_empty())
-                .ok_or(Problem::Engine)?;
-            let data = data(&edit.code).ok_or(Problem::Engine)?;
-            let items = data["citationItems"].as_array().ok_or(Problem::Engine)?;
-            let records = row.records().ok_or(Problem::Engine)?;
-            if items.len() != records.len()
-                || items
-                    .iter()
-                    .zip(records)
-                    .any(|(item, record)| item["itemData"] != *record)
-            {
-                return Err(refused("typed-work-changed"));
-            }
+            let id = pending(index);
+            let edit = checked(&answer, &id, &row.records().ok_or(Problem::Engine)?)?;
             edits.insert(index, edit.clone());
         }
         let others = answer.edits.len() - edits.len();
@@ -666,12 +683,7 @@ impl Row {
 }
 
 /// Shows the rows and takes over what the person ticked and picked.
-fn choose(
-    writer: &mut Writer<'_, impl BufRead, impl Write>,
-    rows: &mut [Row],
-    others: usize,
-    message: Option<String>,
-) -> Result<(), Problem> {
+fn choose(writer: &mut dyn Dialog, rows: &mut [Row], others: usize, message: Option<String>) -> Result<(), Problem> {
     let changes = if others == 0 {
         say("word-pane-typed-no-changes", &[])
     } else {

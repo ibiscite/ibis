@@ -1,14 +1,12 @@
 import AppKit
 import SwiftUI
 
-private extension HomeWords {
-    func label(_ kind: EntryChangeKind) -> String {
-        switch kind {
-        case .added: changeAdded
-        case .removed: changeRemoved
-        case .changed: changeChanged
-        case .moved: changeMoved
-        }
+private func label(_ kind: EntryChangeKind) -> String {
+    switch kind {
+    case .added: SettingsDeclaration.text("home-change-added")
+    case .removed: SettingsDeclaration.text("home-change-removed")
+    case .changed: SettingsDeclaration.text("home-change-changed")
+    case .moved: SettingsDeclaration.text("home-change-moved")
     }
 }
 
@@ -18,7 +16,6 @@ private extension HomeWords {
 struct ReviewChangesView: View {
     @ObservedObject var store: HomeStore
     let review: HomeStore.ChangeReview
-    let words: HomeWords
     @State private var showsDiff = false
 
     @FocusState private var cancelFocused: Bool
@@ -28,7 +25,7 @@ struct ReviewChangesView: View {
         switch changes.presentation {
         case .batch:
             VStack(alignment: .leading, spacing: DesignTokens.gapSection) {
-                Text(words.reviewChanges).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
+                Text(SettingsDeclaration.text("home-review-changes")).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
                 header
                 if showsDiff {
                     UnifiedDiffView(diff: changes.diff)
@@ -77,8 +74,8 @@ struct ReviewChangesView: View {
             Spacer()
             if changes.presentation != .diff && !changes.diff.isEmpty {
                 // A form would spread a labelled switch across the row.
-                Text(words.showDiff).accessibilityHidden(true)
-                BareSwitch(words.showDiff, isOn: $showsDiff).controlSize(.small)
+                Text(SettingsDeclaration.text("home-show-diff")).accessibilityHidden(true)
+                BareSwitch(SettingsDeclaration.text("home-show-diff"), isOn: $showsDiff).controlSize(.small)
             }
         }
     }
@@ -87,7 +84,7 @@ struct ReviewChangesView: View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             ForEach(Array(changes.entries.enumerated()), id: \.offset) { index, entry in
                 if index > 0 { Divider() }
-                EntryChangeRow(entry: entry, words: words)
+                EntryChangeRow(entry: entry)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -97,7 +94,7 @@ struct ReviewChangesView: View {
         HStack(spacing: DesignTokens.gapRelated) {
             Spacer()
             if store.busy { ProgressView().controlSize(.small) }
-            Button(words.cancel) { store.cancelReview(review) }
+            Button(SettingsDeclaration.text("home-cancel")) { store.cancelReview(review) }
                 .keyboardShortcut(.cancelAction)
                 .focused($cancelFocused)
                 .onAppear { cancelFocused = true }
@@ -112,12 +109,11 @@ struct ReviewChangesView: View {
 /// An entry's key, its badge, and each field that changes.
 struct EntryChangeRow: View {
     let entry: EntryChange
-    let words: HomeWords
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(spacing: DesignTokens.gapRelated) {
-                ChangeBadge(kind: entry.change, label: words.label(entry.change))
+                ChangeBadge(kind: entry.change, label: label(entry.change))
                 Text(entry.displayKey).macTextStyle(.body, monospaced: true)
             }
             if let title = entry.title {

@@ -2166,7 +2166,7 @@ mod tests {
                 .clone()
         };
         let cancel = Cancellation::default();
-        let target = url::Url::from_file_path(ibis_sources::real_path(elsewhere.join("outside.pdf")).unwrap())
+        let target = url::Url::from_file_path(ibis_sources::real_path(&elsewhere.join("outside.pdf")).unwrap())
             .unwrap()
             .to_string();
         for key in ["far", "linked"] {

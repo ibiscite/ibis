@@ -774,7 +774,7 @@ private struct WelcomeView: View {
 
     private func settingsRow(_ row: SettingsRow) -> some View {
         SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                        libraries: libraries, reloadLibrary: {}, focus: $focusedRow, welcomeFirstRun: setup.firstTime == true)
+                        libraries: libraries, focus: $focusedRow, welcomeFirstRun: setup.firstTime == true)
     }
 }
 

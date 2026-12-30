@@ -86,6 +86,7 @@ impl Work {
 
 pub(super) fn button(role: CardRole, label: String, enabled: bool) -> CardButton {
     CardButton {
+        explicit: false,
         role,
         lost: None,
         label,

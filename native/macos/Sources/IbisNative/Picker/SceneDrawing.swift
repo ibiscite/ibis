@@ -1,21 +1,64 @@
 import SwiftUI
 
 struct RowButton: View {
-    @Environment(\.pickerLayout) private var scale
     let symbol: String
-    let label: PickerWord
+    let title: String
+    let key: PickerKeyChord?
     let perform: () -> Void
+
+    init(symbol: String, label: PickerWord, perform: @escaping () -> Void) {
+        self.init(symbol: symbol, title: PickerWords.text(label), perform: perform)
+    }
+
+    init(symbol: String, title: String, key: PickerKeyChord? = nil, perform: @escaping () -> Void) {
+        self.symbol = symbol
+        self.title = title
+        self.key = key
+        self.perform = perform
+    }
+
     var body: some View {
         Button(action: perform) {
             Image(systemName: symbol).macTextStyle(.body).fontWeight(.medium)
-                .frame(width: scale.iconWidth, height: scale.iconWidth)
+                .frame(width: DesignTokens.target, height: DesignTokens.target)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(PickerWords.text(label))
-        .accessibilityLabel(PickerWords.text(label))
+        .help([title, PickerActionKey(key)?.glyph].compactMap { $0 }.joined(separator: "  "))
+        .accessibilityLabel([title, key?.words].compactMap { $0 }.joined(separator: ", "))
     }
 }
+
+struct RowActions: View {
+    let scene: PickerScene
+    let place: PickerRowMenuPlace
+    let driver: SceneDriver
+    let index: UInt64
+
+    var body: some View {
+        HStack(spacing: DesignTokens.gapTight) {
+            if let file = place.dragFile {
+                Image(systemName: "paperclip")
+                    .frame(width: DesignTokens.target, height: DesignTokens.target)
+                    .contentShape(Rectangle())
+                    .help(file).accessibilityLabel(file)
+                    .onDrag { driver.citationDrag(scene, row: index, file: true) }
+            }
+            ForEach(place.inline, id: \.self) { id in
+                if let spec = scene.buttons.first(where: { $0.id == id }) {
+                    let toggle = id == place.toggle
+                    let symbol = toggle ? (id.hasPrefix("take-row:") ? "minus" : "plus") : "eye"
+                    let command = toggle ? "add" : "cmd-Peek"
+                    let key = spec.keys.first ?? scene.buttons.first { $0.id == command }?.keys.first
+                    RowButton(symbol: symbol, title: spec.label, key: key) {
+                        driver.click(id, in: scene, on: .row(row: index))
+                    }.disabled(spec.off != nil)
+                }
+            }
+        }.fixedSize()
+    }
+}
+
 enum CitationText {
     static func styled(_ display: DisplayTree, fallback: String, scale: PickerScale,
                        style: Font.TextStyle = .body, singleLine: Bool = true) -> AttributedString {
@@ -60,27 +103,47 @@ struct ResultRow: View {
     var showItemType = true
     /// The first row records where its icon and title sit for the gallery.
     var marksColumns = false
+    var number: String?
+    var actions: RowActions?
+    var tap: ((Bool) -> Void)?
     @State private var hovered = false
+    @FocusState private var focused: Bool
+    @AccessibilityFocusState private var spokenFocus: Bool
 
     var body: some View {
         HStack(spacing: scale.iconGap) {
-            icon
-            lines.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: scale.iconGap) {
+                icon
+                lines.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+            .help(tooltip)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenLabel)
+            .accessibilityFocused($spokenFocus)
+            .accessibilityAddTraits(highlighted ? [.isSelected, .isButton] : .isButton)
+            .onTapGesture(count: 2) { tap?(true) }
+            .onTapGesture { tap?(false) }
+            if let actions {
+                let shown = highlighted || hovered || spokenFocus || focused
+                actions.foregroundStyle(MacLayout.selectionInk(emphasized))
+                    .focused($focused)
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(shown)
+            }
         }
         .padding(.vertical, size == .small ? scale.tightSpacing : scale.spacing)
         .padding(.horizontal, scale.inset)
         .background(fill, in: scale.cardShape)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
-        .help(tooltip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenLabel)
-        .accessibilityAddTraits(highlighted ? [.isSelected, .isButton] : .isButton)
     }
 
     private var icon: some View {
         Group {
-            if added {
+            if let number {
+                PickerKeycap(glyph: number)
+            } else if added {
                 Image(systemName: "checkmark").macTextStyle(.body)
                     .anchor(.addedMark(row.id), if: ReviewState.requested != nil)
             } else if showItemType {
@@ -261,7 +324,6 @@ struct RowByline: View {
     }
 }
 
-/// The one icon-only button in the picker: a row's add and remove, Peek, and every dismiss ×.
 private extension PickerRow {
     var typeSymbol: String {
         switch (kind, itemType) {

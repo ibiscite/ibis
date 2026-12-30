@@ -135,13 +135,13 @@ pub(crate) enum Reversal<T> {
 }
 
 impl Pending {
-    pub fn start(settings: &Path, page: &Page, step: Step) -> Result<Self, WriteError> {
+    pub fn start(settings: &Path, page: &Page, step: Step, action: &str) -> Result<Self, WriteError> {
         let book = Logbook::beside(settings);
         if step.edits.is_empty() || page.look(&step)?.now.iter().any(|n| *n != Now::Before) {
             return Err(WriteProblem::Changed.into());
         }
         book.reconnect(page)?;
-        let change = Change::by_person("fields", step.document.place(), vec![step])?;
+        let change = Change::by_person(action, step.document.place(), vec![step])?;
         let id = book.begin(change)?;
         let permit = book.start(&id, 0)?;
         permit.check()?;
@@ -151,6 +151,7 @@ impl Pending {
     pub fn back<T>(
         settings: &Path,
         page: &Page,
+        named: Option<&Fingerprint>,
         prepare: impl FnOnce(&Step) -> Option<T>,
     ) -> Result<Reversal<T>, WriteError> {
         let book = Logbook::beside(settings);
@@ -160,6 +161,7 @@ impl Pending {
             .into_iter()
             .rev()
             .find(|(_, record)| matches!(record.change.steps.as_slice(), [step] if step.document == page.document))
+            .filter(|(id, _)| named.is_none_or(|name| name == id))
             .ok_or(WriteProblem::Changed)?;
         let was = record.states.clone();
         Logbook::plan_undo(
@@ -199,6 +201,37 @@ impl Pending {
 
     pub fn until(&self) -> u64 {
         self.permit.until / 1_000_000
+    }
+
+    pub fn left(self) -> Result<Vec<Claim>, WriteError> {
+        let record = self.book.record(&self.permit.change).ok_or(WriteProblem::Changed)?;
+        let step = &record.change.steps[0];
+        let left = State::Left(Why::Changed);
+        self.book.became(&self.permit, |_| left.clone())?;
+        Ok(step
+            .edits
+            .iter()
+            .zip(&record.states[0])
+            .filter(|(_, s)| s.open() || s.stands())
+            .map(|(e, s)| {
+                if s.open() {
+                    left.claim(&step.document, e)
+                } else {
+                    s.claim(&step.document, e)
+                }
+            })
+            .collect())
+    }
+
+    pub fn unlinked(self, confirmed: bool) -> Result<(), WriteError> {
+        self.permit.check()?;
+        self.book
+            .became(&self.permit, |_| if confirmed { State::Done } else { State::Unknown })?;
+        if confirmed {
+            Ok(())
+        } else {
+            Err(WriteProblem::NotWritten.into())
+        }
     }
 
     pub fn finish(self, page: &Page) -> Result<Vec<Claim>, WriteError> {

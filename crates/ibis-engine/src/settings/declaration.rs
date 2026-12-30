@@ -2271,10 +2271,11 @@ impl Control {
 }
 
 /// One row a Settings search found, with the pane that holds it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "SettingsHit")]
 pub struct Hit {
+    pub title: String,
     pub page: PageId,
     pub row: RowId,
 }
@@ -2350,6 +2351,7 @@ impl Declaration {
                     hits.push((
                         rank,
                         Hit {
+                            title: text(row.label).to_owned(),
                             page: page.id,
                             row: row.id,
                         },
@@ -2659,11 +2661,8 @@ mod tests {
         }
         let hits = declaration.search("library");
         assert_eq!(
-            hits[0],
-            Hit {
-                page: PageId::Libraries,
-                row: RowId::Library
-            },
+            (hits[0].page, hits[0].row),
+            (PageId::Libraries, RowId::Library),
             "{platform:?}"
         );
         // A setting comes before a picker key with the same words.
@@ -2914,12 +2913,10 @@ mod tests {
                 assert!(matches!(paste.control, Control::Toggle { default: true }));
                 assert_eq!(paste.help_line, "welcome-paste-permission");
             }
+            let hits = declaration.search("Google Docs");
             assert_eq!(
-                declaration.search("Google Docs")[0],
-                Hit {
-                    page: PageId::Editors,
-                    row: RowId::ConnectionGoogleDocs
-                }
+                (hits[0].page, hits[0].row),
+                (PageId::Editors, RowId::ConnectionGoogleDocs)
             );
         }
     }

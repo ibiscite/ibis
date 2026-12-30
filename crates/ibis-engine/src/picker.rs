@@ -1502,24 +1502,35 @@ pub(crate) fn search(
     let mut sample = None;
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
-        let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
-            .into_iter()
-            .partition(|(_, cited)| *cited);
+        let mut cited = Vec::new();
+        let mut added = Vec::new();
+        for (item, was_cited) in recents::resolve_with_added(&snapshot, recent, 12) {
+            if was_cited { cited.push(item) } else { added.push(item) }
+        }
+        let mut title = None;
+        if cited.is_empty()
+            && added.is_empty()
+            && let [library] = libraries.as_slice()
+            && let Some((name, items)) = recents::last_in_file(engine, library, &snapshot)
+        {
+            added = items;
+            title = Some(catalogue::say(language, "picker-last-in-file", &[("name", &name)]));
+        }
         let sections = [
-            (PickerSectionKind::CitedHere, cited),
-            (PickerSectionKind::RecentlyAdded, added),
+            (PickerSectionKind::CitedHere, None, cited),
+            (PickerSectionKind::RecentlyAdded, title, added),
         ]
         .into_iter()
-        .filter(|(_, items)| !items.is_empty())
-        .map(|(kind, items)| PickerSection {
+        .filter(|(_, _, items)| !items.is_empty())
+        .map(|(kind, title, items)| PickerSection {
             word: None,
             more: None,
-            heading: false,
+            heading: title.is_some(),
             kind,
-            title: None,
+            title,
             rows: items
                 .into_iter()
-                .filter_map(|(item, _)| row(item, language, details))
+                .filter_map(|item| row(item, language, details))
                 .collect(),
         })
         .collect();

@@ -90,6 +90,10 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private(set) var target: NSRunningApplication?
     let field = NSSearchField()
     private let menuSearch = NSSearchField()
+    private var menuReturn = MenuReturn()
+    private let search = NSStackView()
+    private let glyph = NSHostingView(rootView: SearchGlyph())
+    private var glyphBaseline: NSLayoutConstraint?
     private let bodyView: NSHostingView<SceneBody>
     override var canBecomeKey: Bool { true }
     private var interpreting: NSEvent?
@@ -104,7 +108,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         self.chooseLibrary = chooseLibrary
         bodyView = NSHostingView(rootView: SceneBody(driver: store))
         super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
-                   styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+                   styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
         store.window = self
         delegate = self
         level = .floating
@@ -112,20 +116,41 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         hidesOnDeactivate = false
         title = PickerWords.text(.panel)
         field.setAccessibilityLabel(PickerWords.text(.search))
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
+        setAccessibilityLabel(title)
+        isFloatingPanel = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        becomesKeyOnlyIfNeeded = false
+        acceptsMouseMovedEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isExcludedFromWindowsMenu = true
         isMovableByWindowBackground = true
         minSize = NSSize(width: 480, height: 320)
-        let stack = NSStackView(views: [field, menuSearch, bodyView])
+        search.addArrangedSubview(field)
+        search.addArrangedSubview(menuSearch)
+        search.alignment = .centerY
+        search.addSubview(glyph)
+        glyph.translatesAutoresizingMaskIntoConstraints = false
+        glyph.leadingAnchor.constraint(equalTo: search.leadingAnchor).isActive = true
+        let stack = NSStackView(views: [search, bodyView])
         stack.orientation = .vertical
         stack.alignment = .width
-        stack.distribution = .fill
+        stack.spacing = DesignTokens.gapGroup
         stack.edgeInsets = NSEdgeInsets(
-            top: DesignTokens.gapPage, left: DesignTokens.gapSection,
-            bottom: DesignTokens.gapSection, right: DesignTokens.gapSection
+            top: DesignTokens.gapSection, left: DesignTokens.gapRelated,
+            bottom: DesignTokens.gapGroup, right: DesignTokens.gapRelated
         )
         for search in [field, menuSearch] {
+            // The whole panel is the search, so the field has no box or ring of its own.
+            search.isBezeled = false
+            search.isBordered = false
+            search.drawsBackground = false
+            search.focusRingType = .none
+            (search.cell as? NSSearchFieldCell)?.searchButtonCell = nil
             search.controlSize = .large
+            search.setContentHuggingPriority(.required, for: .vertical)
+            search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             search.delegate = self
             search.sendsSearchStringImmediately = true
         }
@@ -133,10 +158,10 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         // Results and the citation scroll inside the space left by the search fields.
         // Their changing ideal size must not resize the hosting view.
         bodyView.sizingOptions = []
-        bodyView.widthAnchor.constraint(equalTo: field.widthAnchor).isActive = true
+        bodyView.widthAnchor.constraint(equalTo: search.widthAnchor).isActive = true
         bodyView.setContentHuggingPriority(.defaultLow, for: .vertical)
         bodyView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        contentView = stack
+        contentView = FloatingSurface(content: stack)
         initialFirstResponder = field
         center()
         closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
@@ -268,6 +293,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        menuReturn.cancel()
         quickLookPanel?.orderOut(nil)
         opening = false
         companion = nil
@@ -279,7 +305,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         word?.stopReading()
     }
 
+    func windowDidBecomeKey(_ notification: Notification) { bodyView.rootView.active = true }
+
     func windowDidResignKey(_ notification: Notification) {
+        menuReturn.cancel()
+        bodyView.rootView.active = false
         if let companion {
             // Becoming key and resigning key are two notifications. Let the
             // reader finish taking focus before deciding to close the picker.
@@ -323,7 +353,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             place(reset: false)
         }
         announcer.update(scene.announcement, query: field.stringValue) { [weak store] in $0.post(in: store) }
-        let font = PickerScale(store.textSize).searchFont
+        let scale = PickerScale(store.textSize)
+        let font = scale.searchFont
         field.font = font
         menuSearch.font = font
         field.placeholderString = scene.field.prompt
@@ -336,19 +367,36 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         if case let .menu(_, filter, _, _, _, title) = scene.panel {
             if menuSearch.isHidden || menuSearch.placeholderString != title {
                 menuSearch.stringValue = filter
+                field.isHidden = true
                 menuSearch.isHidden = false
                 focusSearch()
             }
             menuSearch.placeholderString = title
             menuSearch.setAccessibilityLabel(title)
         } else if !menuSearch.isHidden {
+            field.isHidden = false
             menuSearch.isHidden = true
             focusSearch()
+        }
+        let active = menuSearch.isHidden ? field : menuSearch
+        let icon = store.catalog?.searchIcon ?? .bird
+        search.edgeInsets = NSEdgeInsets(top: 0, left: scale.titleInset, bottom: 0, right: scale.inset)
+        glyph.rootView = SearchGlyph(icon: icon, scale: scale)
+        if glyphBaseline?.secondItem !== active {
+            glyphBaseline?.isActive = false
+            glyphBaseline = glyph.centerYAnchor.constraint(equalTo: active.firstBaselineAnchor)
+            glyphBaseline?.isActive = true
+        }
+        glyphBaseline?.constant = -font.capHeight / 2
+        if let press = menuReturn.drawn(scene, generation: store.openingGeneration, text: menuSearch.stringValue,
+                                        composing: composing) {
+            store.send(press)
         }
         if let message = scene.says.first?.outside, !isVisible { NoticeHUD.shared.show(message) }
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        menuReturn.cancel()
         if composing {
             if let scene = store.scene { store.press(.composing, on: scene) }
         } else if notification.object as? NSSearchField === menuSearch {
@@ -357,10 +405,12 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { menuReturn.cancel() }
         if event.type == .flagsChanged {
             store.numbering = !composing && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
         }
         guard event.type == .keyDown, let scene = store.scene else { return super.sendEvent(event) }
+        if composing || !event.isARepeat { menuReturn.cancel() }
         if composing {
             store.press(.composing, on: scene)
             return super.sendEvent(event)
@@ -405,7 +455,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             guard !event.isARepeat else { return true }
             touch = .button(id: "escape", on: nil)
         } else if case let .menu(_, _, groups, marked, _, _) = scene.panel {
-            guard acceptsMenuChoice(scene) else { return [36, 76, 125, 126].contains(event.keyCode) }
+            guard acceptsMenuChoice(scene) else {
+                if flags.isEmpty, [36, 76].contains(event.keyCode), !event.isARepeat, !composing {
+                    menuReturn.remember(scene, generation: store.openingGeneration, text: menuSearch.stringValue,
+                                        clipboardGuard: store.clipboardGuard(button: true))
+                }
+                return [36, 76, 125, 126].contains(event.keyCode)
+            }
             let options = groups.flatMap(\.buttons).filter { id in
                 scene.buttons.contains { $0.id == id && $0.off == nil }
             }
@@ -462,5 +518,59 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
                 if let self, let sheet = attachedSheet { endSheet(sheet) }
             }))
         beginSheet(sheet)
+    }
+}
+
+/// Return belongs to the command the person saw. Only its drawing number
+/// may advance while the engine catches up with the native field.
+struct MenuReturn {
+    private var pending: (opening: UInt64, generation: UInt64, title: String, text: String,
+                          button: PickerButton, clipboardGuard: UInt64?)?
+
+    mutating func cancel() { pending = nil }
+
+    mutating func remember(_ scene: PickerScene, generation: UInt64, text: String, clipboardGuard: @autoclosure () -> UInt64?) {
+        guard case let .menu(_, _, _, marked?, _, title) = scene.panel, marked == scene.main,
+              let button = scene.buttons.first(where: { $0.id == marked && $0.off == nil }) else { return }
+        pending = (scene.opening, generation, title, text, button, clipboardGuard())
+    }
+
+    mutating func drawn(_ scene: PickerScene, generation: UInt64, text: String, composing: Bool) -> PickerPress? {
+        guard let saved = pending else { return nil }
+        pending = nil
+        guard !composing, saved.generation == generation, saved.opening == scene.opening,
+              case let .menu(_, filter, _, marked, _, title) = scene.panel, title == saved.title,
+              text.utf8.elementsEqual(saved.text.utf8) else { return nil }
+        guard filter.utf8.elementsEqual(saved.text.utf8) else {
+            pending = saved
+            return nil
+        }
+        guard marked == saved.button.id, marked == scene.main, scene.buttons.contains(saved.button) else { return nil }
+        return PickerPress(clipboardGuard: saved.clipboardGuard, opening: saved.opening, scene: scene.number,
+                           what: .button(id: saved.button.id, on: nil))
+    }
+}
+
+private struct SearchGlyph: View {
+    @Environment(\.colorScheme) private var scheme
+    var icon = SearchIcon.bird
+    var scale = PickerScale()
+
+    var body: some View {
+        Group {
+            switch icon {
+            case .bird:
+                if let image = PickerArt.image("pickerMark", in: scheme) {
+                    Image(nsImage: image).resizable().scaledToFit()
+                }
+            case .magnifier:
+                Image(systemName: "magnifyingglass").font(Font(scale.searchFont)).foregroundStyle(.secondary)
+            case .none:
+                Color.clear
+            }
+        }
+        .frame(width: scale.iconWidth, height: scale.searchFont.pointSize * 1.4)
+        .padding(.leading, scale.inset)
+        .accessibilityHidden(true)
     }
 }

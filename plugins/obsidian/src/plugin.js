@@ -179,7 +179,7 @@ class IbisPlugin extends Plugin {
 
   /** Asks what is chosen in Ibis now, and draws the notes again when that changes how they read. */
   async followIbis() {
-    if (!this.engine.child) return;
+    if (!this.choices) return;
     const changed = await follow(this, (method, params) => this.engine.call(method, params)).catch(() => false);
     if (!changed) return;
     this.restyle();

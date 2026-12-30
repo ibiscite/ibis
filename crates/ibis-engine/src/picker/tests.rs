@@ -46,6 +46,46 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn empty_search_shows_the_last_five_bib_entries_in_file_order_only_without_recents() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tides.bib");
+    let entries = ["coast", "waves", "shoal", "atoll", "reef", "delta", "bay"]
+        .map(|key| format!("@book{{{key}, title={{{key}}}}}"))
+        .join("\n");
+    std::fs::write(&path, &entries).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let found = find(&engine, "", &[], Language::English);
+    let [section] = found.sections.as_slice() else {
+        panic!("expected one section")
+    };
+    assert!(section.heading);
+    assert_eq!(section.title.as_deref(), Some("Last in \u{2068}tides\u{2069}"));
+    let keys = |section: &PickerSection| {
+        section
+            .rows
+            .iter()
+            .map(|row| row.citation_key.clone().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(section), ["shoal", "atoll", "reef", "delta", "bay"]);
+
+    let cited = find(&engine, "", &[section.rows[1].id.clone()], Language::English);
+    assert_eq!(cited.sections.len(), 1);
+    assert_eq!(keys(&cited.sections[0]), ["atoll"]);
+
+    std::fs::write(
+        &path,
+        format!("{entries}\n@book{{dated, title={{New}}, dateadded={{2026-12-01}}}}"),
+    )
+    .unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let added = find(&engine, "", &[], Language::English);
+    assert_eq!(added.sections.len(), 1);
+    assert_eq!(keys(&added.sections[0]), ["dated"]);
+}
+
+#[test]
 fn sections_count_the_untruncated_search_and_fill_recent_sections() {
     let (_dir, engine) = library(
         (0..53)

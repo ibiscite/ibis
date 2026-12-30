@@ -45,15 +45,10 @@ struct HomeCardView: View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 if let choice = row.choice {
-                    Picker(card.heading, selection: Binding(get: { choice.selected }, set: { option in
+                    CardPicker(title: row.title ?? card.heading, choice: choice, selection: Binding(get: { choice.selected }, set: { option in
                         focused = row.id
                         answer(.choose(option: option, row: row.id))
-                    })) {
-                        ForEach(choice.options.indices, id: \.self) { index in
-                            Text(choice.options[index]).tag(UInt64(index))
-                        }
-                    }
-                    .labelsHidden()
+                    }))
                     .focused($focused, equals: row.id)
                 }
                 if let heading = row.heading {
@@ -79,16 +74,24 @@ struct HomeCardView: View {
                     .toggleStyle(.checkbox)
                     .modifier(TakesFocus(focused: $focused, id: row.input == nil ? row.id : nil))
                     .disabled(!tick.enabled)
-                } else if let title = row.title {
+                } else if row.choice == nil, let title = row.title {
                     Text(title).textSelection(.enabled)
                 }
-                if row.line == nil {
+                if let preview = row.preview {
+                    let lines = SharePreview.lines(row.details ?? [], rtf: preview.rtf)
+                    ForEach(lines.indices, id: \.self) { index in
+                        let line = Text(lines[index]).monospaced(preview.monospaced)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if preview.selectable { line.textSelection(.enabled) } else { line }
+                    }
+                    CardFileActions(store: store, preview: preview, revision: card.revision)
+                } else if row.line == nil {
                     ForEach((row.details ?? []).indices, id: \.self) { index in
                         Text(row.details?[index] ?? "").foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
             }
-            .accessibilityElement(children: row.tick == nil && row.action == nil && row.choice == nil ? .combine : .contain)
+            .accessibilityElement(children: row.tick == nil && row.action == nil && row.choice == nil && row.preview == nil ? .combine : .contain)
             if let input = row.input {
                 TextField(input.label, text: Binding(
                     get: { typed[row.id] ?? input.value },
@@ -154,15 +157,28 @@ struct HomeCardView: View {
             } else if let message = store.messages[.library] ?? card.message {
                 Text(message).textSelection(.enabled)
             }
+            if let report = store.cardReport {
+                Text(report.message).textSelection(.enabled)
+                if let link = report.link, let url = URL(string: link), url.scheme == "https", store.model != nil {
+                    Link(SettingsDeclaration.text("send-open"), destination: url)
+                }
+            }
             ScrollViewReader { place in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                         ForEach(card.rows, id: \.id) { draw($0) }
+                        if let extra = button(.extra) {
+                            Button(extra.label, systemImage: "square.and.arrow.up") { press(extra) }
+                                .disabled(!extra.enabled || store.busy)
+                        }
                     }
                     .padding(DesignTokens.gapRelated)
                 }
                 .defaultFocus($focused, card.focus)
-                .onChange(of: card.revision) {
+                .onChange(of: card.revision, initial: true) {
+                    if let preview = card.rows.first(where: { $0.preview != nil }) {
+                        NoticeHUD.announce(([card.message].compactMap { $0 } + (preview.details ?? [])).joined(separator: "\n"))
+                    }
                     typed = typed.filter { id, text in
                         guard let input = card.rows.first(where: { $0.id == id })?.input else { return false }
                         return input.value != text
@@ -175,10 +191,10 @@ struct HomeCardView: View {
                     pressed = false
                 }
                 .onChange(of: store.busy) { _, busy in
-                    if !busy { focused = left }
+                    if !busy { focused = card.focus ?? left }
                 }
             }
-            .disabled(store.job != nil && !store.preparingCard)
+            .disabled(store.busy && !store.preparingCard)
             .frame(minHeight: 260, idealHeight: 440)
             HStack {
                 ForEach(card.buttons.filter { $0.role == .back || $0.role == .more }, id: \.self) { button in
@@ -192,12 +208,13 @@ struct HomeCardView: View {
                         if store.busy { store.cancel() } else { store.showingSheet = false }
                     }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(store.busy && store.job?.cancellable != true)
+                    .disabled(!cancel.enabled || (store.busy && store.job?.cancellable != true))
                 }
                 if let main = button(.main) {
-                    Button(main.label) { press(main) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(store.busy || !main.enabled)
+                    let primary = Button(main.label) { press(main) }.disabled(store.busy || !main.enabled)
+                    if main.explicit == true {
+                        primary.buttonStyle(.borderedProminent)
+                    } else { primary.keyboardShortcut(.defaultAction) }
                 }
             }
         }
@@ -213,5 +230,37 @@ private struct TakesFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         if let id { content.focused(focused, equals: id) } else { content }
+    }
+}
+
+/// Keep the original indices when filtering, including when two labels are identical.
+private struct CardPicker: View {
+    let title: String
+    let choice: CardChoice
+    @Binding var selection: UInt64
+    @State private var searching = false
+
+    var body: some View {
+        HStack {
+            Picker(title, selection: $selection) {
+                ForEach(choice.options.indices, id: \.self) { index in
+                    Text(choice.options[index]).tag(UInt64(index))
+                }
+            }
+            Button { searching = true } label: {
+                Label(title, systemImage: "magnifyingglass").labelStyle(.iconOnly)
+            }
+            .accessibilityLabel("\(PickerWords.text(.search)) \(title)")
+            .popover(isPresented: $searching) {
+                CitationStyleSearch(prompt: title, defaultLabel: nil, selection: Binding(get: { nil }, set: {
+                    if let id = $0?.id, let index = UInt64(id) { selection = index }
+                }), search: { query in
+                    choice.options.enumerated().compactMap { index, label in
+                        query.isEmpty || label.localizedStandardContains(query)
+                            ? SettingsCatalogueOption(id: String(index), label: label) : nil
+                    }
+                }, choosing: $searching)
+            }
+        }
     }
 }

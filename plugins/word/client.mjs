@@ -78,33 +78,6 @@ export function editText(edit) {
   return edit.paragraphs.map((runs) => runs.map((run) => run.text).join("")).join("\r");
 }
 
-/** The desktop adapters' field order, with notes placed at their references. */
-export function desktopSnapshot(name, properties, fields) {
-  // Fields in one note have the same position and arrive in Word's order.
-  fields.sort((a, b) => a.at - b.at);
-  return { name, prefs: joinPrefs(properties), fields: fields.map(({ at, ...field }) => field) };
-}
-
-function desktopEdit(edit, oldText) {
-  const spans = [];
-  let offset = 0;
-  edit.paragraphs.forEach((runs, index) => {
-    if (index) offset += 1;
-    for (const run of runs) {
-      const flags = [run.italic && "i", run.bold && "b", run.small_caps && "c", run.underline && "u",
-        run.script === "superscript" && "p", run.script === "subscript" && "s"].filter(Boolean).join("");
-      const end = offset + run.text.length;
-      if (flags && end > offset) spans.push([offset, end, flags]);
-      offset = end;
-    }
-  });
-  return {
-    id: edit.id, expect: edit.expect, oldText, code: edit.code,
-    text: edit.code_only ? "" : editText(edit), spans,
-    indent: edit.indent, codeOnly: edit.code_only,
-  };
-}
-
 /** Ask `ibis call fields` with the given library options. */
 export const fields = (command, options, params) => call(command, options, "fields", params);
 
@@ -178,74 +151,37 @@ export async function desktopArgs(extra = {}) {
   return { command, values, options };
 }
 
-/**
- * Real Word checks use the native CLI for insertion and refresh. The adapter
- * still supports reading fields and replacing one existing citation.
- */
-export async function desktop(adapter) {
-  try {
-    const { command, values, options } = await desktopArgs();
-    if (command === "read") {
-      console.log(JSON.stringify(adapter.read(), null, 1));
-      return;
+/** The desktop checks have no Word writer of their own. */
+export async function desktop() {
+  const { command, values, options } = await desktopArgs();
+  const { execFileSync } = await import("node:child_process");
+  const ibis = process.env.IBIS || "ibis";
+  const front = (input = null) => JSON.parse(execFileSync(ibis, ["word", "steps", "--front", ...options],
+    { input: JSON.stringify(input), encoding: "utf8", maxBuffer: 64 << 20 }));
+  if (["insert", "bibliography", "refresh", "undo"].includes(command)) {
+    const args = ["word", command, "--json", ...options];
+    if (values.style) args.push("--style", values.style);
+    if (command === "insert") {
+      if (!values.key) throw new WordActionError("actionNeedKey");
+      if (values.page) args.push("--page", page(values.page));
+      args.push("--", values.key);
     }
-    const ibis = process.env.IBIS || "ibis";
-    if (["insert", "bibliography", "refresh"].includes(command)) {
-      const { spawnSync } = await import("node:child_process");
-      const args = ["word", command, "--json", ...options];
-      if (values.style) args.push("--style", values.style);
-      if (command === "insert") {
-        if (!values.key) throw new WordActionError("actionNeedKey");
-        const locator = page(values.page);
-        if (locator) args.push("--page", locator.value);
-        args.push("--", values.key);
-      }
-      const launched = spawnSync(ibis, args, { stdio: "inherit", windowsHide: true });
-      if (launched.error) throw new WordActionError("actionEngineUnavailable");
-      process.exitCode = launched.status ?? 1;
-      return;
-    }
-    if (command !== "edit" && command !== "return-docs") throw new WordActionError("actionUnknownCommand", { command });
-    let name = null;
-    const doc = {
-      read() {
-        const snapshot = adapter.read();
-        name ??= snapshot.name;
-        if (snapshot.name !== name) throw new WordActionError("actionDocumentSwitched");
-        return snapshot;
-      },
-      apply(snapshot, answer) {
-        if (adapter.apply) return adapter.apply(snapshot, answer);
-        const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
-        const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
-        const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));
-        const changed = prefs || edits.length ? adapter.write(name, prefs, edits) : [];
-        if (changed.length) throw new WordActionError("actionDocumentChanged");
-      },
-    };
-    const call = params => fields(ibis, options, params);
-    if (command === "return-docs") {
-      const { readFileSync } = await import("node:fs");
-      let data;
-      try { data = JSON.parse(readFileSync(0, "utf8")); }
-      catch { throw new WordActionError("actionEngineInvalidReply"); }
-      console.log(JSON.stringify(await returnToWord(doc, data, call)));
-      return;
-    }
-    const { engine, close } = await stepping(ibis, options);
-    try {
-      console.log(JSON.stringify(await run(command, values, doc, engine)));
-    } finally {
-      await close();
-    }
-  } catch (failure) {
-    console.error(failure.message);
-    process.exitCode = 1;
+    execFileSync(ibis, args, { stdio: "inherit", windowsHide: true });
+    return;
   }
+  const original = front();
+  if (command === "read") return console.log(JSON.stringify(original));
+  if (command === "edit") {
+    const field = original.fields.find(f => f.id === values.field);
+    return console.log(JSON.stringify(front([original, { app: "word", ...asked(command, values, field) }])));
+  }
+  if (command !== "return-docs") throw new WordActionError("actionUnknownCommand", { command });
+  const { readFileSync } = await import("node:fs");
+  const transfer = await returning(original, JSON.parse(readFileSync(0, "utf8")));
+  console.log(JSON.stringify(front([original, { app: "word", command: { transfer } }])));
 }
 
-export async function returnToWord(doc, data, ibis) {
-  const original = await doc.read();
+export async function returning(original, data) {
   const reject = () => { throw new WordActionError("actionDocumentChanged"); };
   if (data?.source !== await wordSource(original) || !data.prefs ||
       !original.fields.length || data.fields?.length !== original.fields.length) reject();
@@ -258,15 +194,7 @@ export async function returnToWord(doc, data, ibis) {
     }
     return { ...next, id: field.id };
   });
-  const answer = await ask(ibis, request("word", { fields, prefs: data.prefs }));
-  if (answer.edits.length !== fields.length) reject();
-  for (const edit of answer.edits) {
-    const field = original.fields.find(f => f.id === edit.id);
-    if (!field || (edit.code_only && edit.text !== field.text)) reject();
-    edit.expect = field.code;
-  }
-  checkUnchanged(await doc.read(), original);
-  return doc.apply(original, answer);
+  return { fields, prefs: data.prefs };
 }
 
 // Bind the file exchange to the original Word document and its exact fields.
@@ -411,7 +339,7 @@ export function citedRecords(listed) {
   });
 }
 
-function citationData(field) {
+export function citationData(field) {
   const marker = " CSL_CITATION ";
   try {
     return JSON.parse(field.code.slice(field.code.indexOf(marker) + marker.length));
@@ -493,6 +421,11 @@ function asked(command, values, original) {
   switch (command) {
     case "insert":
       return { command: values.resolvedReferences ? { "insert-resolved": values.resolvedReferences } : { insert: cite(values) }, look };
+    case "transfer":
+      return { command: { transfer: { prefs: values.prefs, fields: values.fields } }, look };
+    case "link":
+      return { command: { link: values.links }, look };
+    case "unlink":
     case "undo":
     case "bibliography":
       return { command, look };
@@ -578,6 +511,10 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
         id, code, text, note, ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
       })) };
     },
+    async unlink({ until }) {
+      if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
+      await doc.unlink(last);
+    },
     project: ({ insert }) => doc.project(insert, last),
     async write({ prefs, edits, until }) {
       const check = () => {
@@ -591,6 +528,7 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
       if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
       await doc.convert(steps, last, until);
     },
+    "locate-import": () => doc.locateImport(),
     "confirm-zotero": async () => Boolean(await values.confirmZotero?.()),
   };
   const failures = [];
@@ -623,8 +561,8 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
 }
 
 /** Turn every citation and bibliography into plain text; returns how many. */
-export async function unlink(doc) {
-  return doc.unlink(await doc.read());
+export async function unlink(doc, engine) {
+  return (await run("unlink", {}, doc, engine)).written;
 }
 
 /** A document's citation language, or null for the style's own. */
@@ -675,7 +613,7 @@ export const scanStale = ({ citations }) => new WordActionError(citations ? "act
 
 /** Format every selected clue before queuing any edits in Word. */
 export const citeClues = (doc, scan, selected, ibis, newStyle) =>
-  formatClues(doc, scan, selected, ibis, newStyle, (notes, format) => doc.replaceClues(scan, selected, notes, format));
+  formatClues(doc, scan, selected, ibis, newStyle, (notes, format) => doc.links(scan, selected, notes, format, newStyle));
 
 // Without the previous text's digest the engine cannot detect a hand-edited list.
 function hasBibliographyDigest(code) {
@@ -758,7 +696,7 @@ export const chosen = ({ index, references, distinct }, picks = typedReview({ re
 /** What the style writes for each of `selected` when these are live, by index. Writes nothing. */
 export async function typedWords(doc, scan, selected, ibis, newStyle) {
   const answer = await formatClues(doc, scan, selected, ibis, newStyle,
-    (notes, format) => doc.tryClues(scan, selected, notes, format));
+    (notes, format) => doc.links(scan, selected, notes, format));
   return typedEdits(selected, answer, scan);
 }
 

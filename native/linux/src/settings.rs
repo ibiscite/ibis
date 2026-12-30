@@ -2125,7 +2125,10 @@ mod tests {
             search: None,
             effect: None,
             working: false,
+            reset: None,
             body: vec![SettingsSection {
+                symbol: None,
+                caption: None,
                 title: None,
                 footer: None,
                 collapsed: false,

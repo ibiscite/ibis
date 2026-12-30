@@ -942,6 +942,7 @@ mod tests {
             ..Default::default()
         };
         let role = |role, label: &str, enabled| CardButton {
+            explicit: false,
             role,
             label: label.into(),
             lost: None,

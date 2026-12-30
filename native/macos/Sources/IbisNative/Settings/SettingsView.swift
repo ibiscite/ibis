@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The sidebar of panes with search, and the chosen pane beside it.
 struct SettingsRoot: View {
@@ -11,14 +10,12 @@ struct SettingsRoot: View {
 
     @ObservedObject var model: SettingsModel
     let shortcuts: OpeningShortcuts
-    let loginItem: LoginItem
+    @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let aiAdditions: AiAdditions?
-    let reloadLibrary: () -> Void
     @FocusState private var searchFocus: Bool
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var narrow = false
-    @State private var detailTitle: String?
 
     var body: some View {
         let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint)
@@ -34,30 +31,32 @@ struct SettingsRoot: View {
                                             max: MacLayout.settingsSidebarMax)
         } detail: {
             VStack(spacing: 0) {
-                if let target = model.details.last {
-                    ScrollViewReader { reader in
-                        Form {
-                            if let notice = model.notice { Text(notice) }
-                            if let problem = model.problem { SettingsWarning(message: problem) }
-                            SettingsDetailContents(
-                                target: target, model: model,
-                                copyDiagnostics: {
-                                    model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
-                                },
-                                title: { if model.details.last == target { detailTitle = $0 } },
-                                reveal: { reader.scrollTo($0) }
-                            )
-                            .disabled(model.busy || libraries.isReplacing)
-                            .id(target)
+                if let screen = model.screen {
+                    SettingsBody(screen: screen, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                 libraries: libraries, aiAdditions: aiAdditions)
+                        .id(screen.detail)
+                        .id(screen.open)
+                } else if let problem = model.problem {
+                    Form {
+                        SettingsWarning(message: model.file?.note ?? problem)
+                        Button(PickerWords.text(.tryAgain)) { model.read() }
+                        ForEach((model.file?.recovery ?? []).compactMap { SettingsDeclaration.rows[$0] }, id: \.id) { row in
+                            if case let .action(button) = row.control {
+                                if row.binding == .action(key: .openSettingsFile) {
+                                    Button(SettingsDeclaration.text(button), action: model.openSettingsFile)
+                                } else if row.binding == .action(key: .openLanguageSettings) {
+                                    Button(SettingsDeclaration.text(button), action: model.openLanguageSettings)
+                                }
+                            } else if row.binding == .native(key: .loginItem) {
+                                Toggle(SettingsDeclaration.text(row.label), isOn: Binding(
+                                    get: { loginItem.status.isOn }, set: loginItem.setEnabled))
+                                    .disabled(!loginItem.status.canToggle)
+                                LoginItemNotice(item: loginItem)
+                            }
                         }
-                        .formStyle(.grouped)
-                        .environment(\.backgroundMaterial, nil)
-                    }
-                } else {
-                    SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                 libraries: libraries, aiAdditions: aiAdditions, reloadLibrary: reloadLibrary)
-                    .id(model.pane)
-                }
+                        if let aiAdditions { AiAdditionsSettings(additions: aiAdditions) }
+                    }.formStyle(.grouped)
+                } else { ProgressView() }
                 if let undo = model.resetUndo {
                     Divider()
                     HStack {
@@ -72,14 +71,12 @@ struct SettingsRoot: View {
                     .onHover { model.holdUndo($0) }
                 }
             }
-            .labeledContentStyle(SettingsFormRow())
-            .navigationTitle(detailTitle ?? model.pane.title)
-            .onChange(of: model.details.last) { _, _ in detailTitle = nil }
+            .navigationTitle(model.screen?.title ?? PickerWords.text(.settings))
             .toolbar {
-                if !model.details.isEmpty {
+                if let screen = model.screen, screen.back {
                     ToolbarItem(placement: .navigation) {
                         let back = SettingsDeclaration.text(SettingsDeclaration.onboarding.back)
-                        Button { _ = model.details.popLast() } label: {
+                        Button { model.turn(.back(screen: screen.number)) } label: {
                             Label(back, systemImage: "chevron.backward")
                         }
                         .labelStyle(.iconOnly)
@@ -117,20 +114,15 @@ struct SettingsRoot: View {
         } set: { value in
             switch value {
             case .pane(let pane):
-                if model.pane != pane || !model.details.isEmpty { model.choose(pane) }
+                if model.pane != pane || model.screen?.back == true { model.choose(pane) }
             case .match(let id): model.highlighted = id
             case nil: break
             }
         }
         return List(selection: selection) {
             if !searchingSettings {
-                Section {
-                    ForEach(SettingsPane.allCases.filter { $0 != .about }, id: \.self) { pane in
-                        sidebarLabel(pane)
-                    }
-                }
-                Section {
-                    sidebarLabel(.about)
+                ForEach(model.screen?.pages ?? [], id: \.id) { tab in
+                    sidebarLabel(tab)
                 }
             } else {
                 Text(SettingsDeclaration.text("settings-matching", model.query))
@@ -151,8 +143,9 @@ struct SettingsRoot: View {
                     Section {
                         ForEach(group.matches) { match in matchRow(match) }
                     } header: {
-                        Label(group.root.title, systemImage: group.root.symbol)
-                            .foregroundStyle(supportingInk)
+                        if let tab = tab(group.root) {
+                            Label(tab.title, systemImage: tab.symbol).foregroundStyle(supportingInk)
+                        }
                     }
                 }
             }
@@ -190,20 +183,22 @@ struct SettingsRoot: View {
         .id(SidebarRow.match(match.id))
         .tag(SidebarRow.match(match.id))
         .accessibilityLabel(Text(match.title))
-        .accessibilityValue(Text(match.pane.title))
+        .accessibilityValue(Text(tab(match.pane)?.title ?? ""))
     }
 
-    private func sidebarLabel(_ pane: SettingsPane) -> some View {
+    private func tab(_ pane: SettingsPane) -> SettingsTab? { model.screen?.pages.first { $0.id == pane } }
+
+    private func sidebarLabel(_ pane: SettingsTab) -> some View {
         Label {
             Text(pane.title)
                 .macTextStyle(.body)
-                .fontWeight(model.pane == pane ? .semibold : .regular)
+                .fontWeight(model.pane == pane.id ? .semibold : .regular)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: pane.symbol)
                 .imageScale(.large)
                 .frame(width: DesignTokens.iconLead)
-                .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
+                .anchor(.sidebarIcon(pane.id.rawValue), if: ReviewState.requested != nil)
         }
         .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
         .contentShape(Rectangle())
@@ -211,115 +206,72 @@ struct SettingsRoot: View {
         .simultaneousGesture(TapGesture().onEnded {
             if narrow { columns = .detailOnly }
         })
-        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane)
-        .tag(SidebarRow.pane(pane))
+        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane.id)
+        .tag(SidebarRow.pane(pane.id))
     }
 
 }
 
-/// One pane: a grouped form with a section per declared group.
-private struct SettingsPaneView: View {
-    let pane: SettingsPane
+private struct SettingsBody: View {
+    let screen: SettingsScreen
     @ObservedObject var model: SettingsModel
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let aiAdditions: AiAdditions?
-    let reloadLibrary: () -> Void
-    @State private var flashed: SettingsReveal?
+    @FocusState private var focused: String?
+    @FocusState private var nativeFocus: SettingsRowId?
+    @State private var expanded: Set<Int> = []
+    @State private var filter = ""
+    @State private var marked: String?
     @State private var confirmingPageReset = false
-    /// Closed groups the person opened, or a search opened, on this page.
-    @State private var openGroups: Set<String> = []
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var pageChanged: Bool {
-        let changed = model.saved?.changedRows ?? []
-        return pane.page.groups.contains { group in
-            group.rows.contains { row in
-                if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
-                return changed.contains(row.id)
-            }
-        }
-    }
-    @FocusState private var focused: SettingsRowId?
-
-    /// Until the engine answers, only rows macOS itself knows can be shown.
-    private func rows(_ group: SettingsGroup) -> [SettingsRow] {
-        group.rows.filter {
-            // The settings file opens for repair, and Language & Region for the language, even when Ibis cannot read it.
-            model.capabilities.supports($0)
-                && (model.saved != nil || $0.id == .aiApps || [.native(key: .loginItem), .action(key: .openSettingsFile), .action(key: .openLanguageSettings)].contains($0.binding))
-        }
-    }
-
-    /// The row a search led to, once this pane shows it.
-    private var revealable: SettingsReveal? {
-        guard let target = model.revealed, pane.page.groups.contains(where: { rows($0).contains { $0.id == target.row } })
-        else { return nil }
-        return target
-    }
 
     var body: some View {
-        Form {
-            let saved = model.saved
-            if let notice = model.notice { Text(notice).foregroundStyle(.secondary) }
-            if let problem = model.problem {
-                Section {
+        ScrollViewReader { reader in
+            Form {
+                if let notice = model.notice { Text(notice).textSelection(.enabled) }
+                if let problem = model.problem {
                     LabeledContent {
-                        if saved == nil { Button(PickerWords.text(.tryAgain)) { model.read() } }
-                    } label: {
-                        SettingsWarning(message: problem)
+                        Button(SettingsDeclaration.text("settings-detail-refresh")) { model.turn(.refresh) }
+                    } label: { SettingsWarning(message: problem) }
+                }
+                if let prompt = screen.search {
+                    NativeTextField(text: filter, placeholder: prompt, command: moveOrChoose) {
+                        filter = $0
+                        marked = nil
+                        model.turn(.filter(query: $0))
                     }
                 }
-            } else if model.busy && saved == nil {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-            }
-            if pane == .ai, let aiAdditions { AiAdditionsSettings(additions: aiAdditions) }
-            ForEach(pane.page.groups, id: \.id) { group in
-                let rows = rows(group)
-                if !rows.isEmpty {
-                    Section {
-                        if group.collapsed {
-                            DisclosureGroup(isExpanded: Binding(
-                                get: { openGroups.contains(group.id) },
-                                set: { open in
-                                    if open { openGroups.insert(group.id) } else { openGroups.remove(group.id) }
-                                })) {
-                                settingsRows(rows)
-                            } label: {
-                                Text(SettingsDeclaration.text(group.title ?? "settings-more"))
-                                    .macTextStyle(.headline)
-                            }
-                        } else {
-                            settingsRows(rows)
-                            if group.id == "appearance", let saved {
-                                AppearancePreview(preferences: saved.preferences, row: saved.appearanceSample)
-                            }
-                        }
-                    } header: {
-                        // A lone row that names its group says the title itself.
-                        if let title = group.title, !group.collapsed,
-                           rows.count > 1 || rows.first.map({ SettingsDeclaration.text($0.label) }) != SettingsDeclaration.text(title) {
-                            groupHeading(group, title: SettingsDeclaration.text(title), rows: rows)
-                        }
-                    } footer: {
-                        if let footer = group.footer {
-                            Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(supportingInk)
-                        }
+                ForEach(screen.body.indices, id: \.self) { index in
+                    section(screen.body[index], index: index)
+                }
+                if let reset = screen.reset {
+                    if reset.changed || (reset.automaticUpdates && model.updates?.automatic == false) {
+                        Button { confirmingPageReset = true } label: {
+                            Label(reset.label, systemImage: "arrow.counterclockwise")
+                        }.disabled(model.busy || shortcuts.saving)
                     }
                 }
             }
-            if pageChanged {
-                Section {
-                    Button { confirmingPageReset = true } label: {
-                        Label(SettingsDeclaration.text(pane.page.reset), systemImage: "arrow.counterclockwise")
-                    }
-                    .disabled(model.busy || shortcuts.saving)
+            .formStyle(.grouped)
+            .environment(\.backgroundMaterial, nil)
+            .onChange(of: marked) { _, id in if let id { reader.scrollTo(id) } }
+            .task(id: model.revealed) {
+                guard let target = model.revealed else { return }
+                for (index, section) in screen.body.enumerated() {
+                    guard let row = section.rows.first(where: { $0.origin == target.row }) else { continue }
+                    expanded.insert(index)
+                    await Task.yield()
+                    reader.scrollTo(row.id, anchor: .center)
+                    await Task.yield()
+                    if let id = row.parts.first?.controlID { focused = id }
+                    else { nativeFocus = target.row }
+                    try? await Task.sleep(for: .seconds(2))
+                    if !Task.isCancelled, model.revealed == target { model.revealed = nil }
+                    break
                 }
             }
         }
-        .formStyle(.grouped)
-        .environment(\.backgroundMaterial, nil)
         .alert(model.maintenance?.title ?? "", isPresented: Binding(
             get: { model.maintenance != nil },
             set: { if !$0 { model.maintenance = nil } }
@@ -339,73 +291,105 @@ private struct SettingsPaneView: View {
         }
         .alert(SettingsDeclaration.text("settings-reset-page-confirm"), isPresented: $confirmingPageReset) {
             Button(SettingsDeclaration.text("settings-cancel"), role: .cancel) {}
-            Button(SettingsDeclaration.text(pane.page.reset), role: .destructive) {
-                model.resetPage(pane)
-            }
-        }
-        .onChange(of: revealable, initial: true) { _, target in
-            guard let target else { return }
-            for group in pane.page.groups where group.collapsed && group.rows.contains(where: { $0.id == target.row }) {
-                openGroups.insert(group.id)
-            }
-        }
-        .task(id: flashed) {
-            guard let target = flashed else { return }
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .default) { flashed = nil }
-            if model.revealed == target { model.revealed = nil }
-        }
-    }
-
-    private func groupHeading(_ group: SettingsGroup, title: String, rows: [SettingsRow]) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-            HStack(spacing: DesignTokens.gapRelated) {
-                if let symbol = group.headingSymbol {
-                    Image(systemName: symbol)
-                        .frame(width: DesignTokens.iconControl)
-                        .accessibilityHidden(true)
-                }
-                Text(title)
-            }
-            .macTextStyle(.headline)
-            .foregroundStyle(.primary)
-            if pane == .shortcuts, group.id == pane.page.groups.first?.id, let first = rows.first {
-                Text(SettingsDeclaration.text(first.helpLine))
-                    .macTextStyle(.subheadline)
-                    .foregroundStyle(supportingInk)
+            if let reset = screen.reset {
+                Button(reset.label, role: .destructive) { press(reset.id) }
             }
         }
     }
 
-    /// A row that only works while the switch right above it is on sits indented under it.
-    private func follows(_ row: SettingsRow, in rows: [SettingsRow]) -> Bool {
-        guard case let .on(key) = row.enabledWhen, let index = rows.firstIndex(where: { $0.id == row.id }), index > 0,
-              case let .preference(above) = rows[index - 1].binding else { return false }
-        return above == key
-    }
-
-    private func settingsRows(_ rows: [SettingsRow]) -> some View {
-        ForEach(rows, id: \.id) { row in
-            let landing = model.revealed.flatMap { $0.row == row.id ? $0 : nil }
-            SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                            libraries: libraries, reloadLibrary: reloadLibrary, focus: $focused)
-                .padding(.leading, follows(row, in: rows) ? DesignTokens.gapSection : 0)
-                .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
-                .anchor(.measure("settings-search-reveal"), if: ReviewState.requested == .settingsSearch && flashed?.row == row.id)
-                .background {
-                    if let landing {
-                        let isCurrent = { model.revealed == landing }
-                        SettingsRevealAnchor(isCurrent: isCurrent) {
-                            guard isCurrent() else { return }
-                            flashed = landing
-                            focused = landing.row
-                        }
-                        .id(landing.id)
-                        .allowsHitTesting(false)
+    @ViewBuilder private func section(_ section: SettingsSection, index: Int) -> some View {
+        let rows = section.rows.filter { line in
+            guard let origin = line.origin, let row = SettingsDeclaration.rows[origin] else { return true }
+            return model.capabilities.supports(row)
+        }
+        if !rows.isEmpty {
+            Section {
+                if section.collapsed {
+                    DisclosureGroup(isExpanded: Binding(get: { expanded.contains(index) }, set: {
+                        if $0 { expanded.insert(index) } else { expanded.remove(index) }
+                    })) { lines(rows) } label: {
+                        Text(section.title ?? SettingsDeclaration.text("settings-more")).macTextStyle(.headline)
                     }
+                } else { lines(rows) }
+            } header: {
+                if !section.collapsed, let title = section.title, rows.count > 1 || rows.first?.label != title {
+                    HStack {
+                        if let symbol = section.symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                        Text(title)
+                    }.macTextStyle(.headline)
+                    if let caption = section.caption { Text(caption).macTextStyle(.subheadline) }
                 }
+            } footer: {
+                if let footer = section.footer { Text(footer).macTextStyle(.caption).foregroundStyle(supportingInk) }
+            }
         }
+    }
+
+    private func lines(_ rows: [SettingsLine]) -> some View {
+        ForEach(rows, id: \.id) { row in
+            let landing = row.origin != nil && model.revealed?.row == row.origin
+            Group {
+                if case let .native(slot) = row.parts.first {
+                    native(slot, line: row)
+                } else {
+                    SettingsControls(line: row, number: screen.number, model: model, focus: $focused)
+                }
+            }
+            .padding(.leading, row.indented ? DesignTokens.gapSection : 0)
+            .disabled(row.disabled || libraries.isReplacing || shortcuts.saving)
+            .help([row.help ?? row.description, row.key].compactMap { $0 }.joined(separator: "\n"))
+            .contextMenu {
+                if let key = row.key {
+                    Button(SettingsDeclaration.text("settings-copy-key")) { _ = Diagnostics.copy(key) }
+                }
+            }
+            .accessibilityIdentifier("ibis.settings.\(row.origin?.rawValue ?? row.id)")
+            .listRowBackground(landing || marked == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
+            .anchor(.measure("settings-search-reveal"), if: ReviewState.requested == .settingsSearch && landing)
+            .id(row.id)
+        }
+    }
+
+    @ViewBuilder private func native(_ slot: SettingsSlot, line: SettingsLine) -> some View {
+        switch slot {
+        case .sample:
+            if let saved = model.saved { AppearancePreview(preferences: saved.preferences, row: saved.appearanceSample) }
+        case .brand:
+            VStack {
+                AboutBird(label: line.label, facts: line.facts)
+                Button(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.title)) {
+                    NSApp.sendAction(Selector(("showDemo")), to: nil, from: nil)
+                }.buttonStyle(.link)
+            }.frame(maxWidth: .infinity)
+        case .additions:
+            if let aiAdditions { AiAdditionsSettings(additions: aiAdditions) }
+        case .palette: EmptyView()
+        case .shortcut, .library, .login, .integration, .system:
+            if let origin = line.origin, let row = SettingsDeclaration.rows[origin] {
+                SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                libraries: libraries, focus: $nativeFocus, line: line)
+            }
+        }
+    }
+
+    private func press(_ id: String) { model.turn(.press(id: id, screen: screen.number)) }
+
+    private func moveOrChoose(_ command: Selector) -> Bool {
+        let rows = screen.body.flatMap(\.rows).filter { $0.selected != nil && !$0.disabled }
+        guard !rows.isEmpty else { return false }
+        let at = rows.firstIndex { $0.id == marked }
+        switch command {
+        case #selector(NSResponder.moveDown(_:)): marked = rows[min((at ?? -1) + 1, rows.count - 1)].id
+        case #selector(NSResponder.moveUp(_:)): marked = rows[max((at ?? 1) - 1, 0)].id
+        case #selector(NSResponder.insertNewline(_:)):
+            guard !model.busy, let row = at.map({ rows[$0] }) ?? (filter.isEmpty ? nil : rows.first),
+                  let id = row.parts.first?.controlID else { return false }
+            press(id)
+            return true
+        default: return false
+        }
+        if let row = rows.first(where: { $0.id == marked }) { NoticeHUD.announce(row.label) }
+        return true
     }
 
     /// After Remove: Ibis stops opening at login, shows itself in Finder for the
@@ -417,50 +401,205 @@ private struct SettingsPaneView: View {
     }
 }
 
-/// A laid-out row in the grouped form can reveal itself in its AppKit scroll view.
-private struct SettingsRevealAnchor: NSViewRepresentable {
-    let isCurrent: () -> Bool
-    let didScroll: () -> Void
+private extension SettingsPart {
+    var controlID: String? {
+        switch self {
+        case let .button(id, _, _), let .switch(_, id, _), let .choice(id, _, _, _), let .field(id, _, _, _, _): id
+        case .native: nil
+        }
+    }
+}
 
-    func makeNSView(context: Context) -> Anchor { Anchor() }
+private struct SettingsControls: View {
+    let line: SettingsLine
+    let number: UInt64
+    @ObservedObject var model: SettingsModel
+    let focus: FocusState<String?>.Binding
 
-    func updateNSView(_ view: Anchor, context: Context) {
-        view.isCurrent = isCurrent
-        view.didScroll = didScroll
+    private func press(_ id: String) { model.turn(.press(id: id, screen: number)) }
+
+    private func revealFocus(_ id: String, activate: (() -> Void)? = nil) -> SettingsControlFocus<String> {
+        SettingsControlFocus(focus: focus, id: id, revealing: line.origin != nil && line.origin == model.revealed?.row,
+                             activate: activate)
     }
 
-    final class Anchor: NSView {
-        var isCurrent: (() -> Bool)?
-        var didScroll: (() -> Void)?
-        private var revealed = false
-
-        override func layout() {
-            super.layout()
-            guard !revealed else { return }
-            DispatchQueue.main.async { [weak self] in self?.reveal() }
-        }
-
-        private func reveal() {
-            guard !revealed, window != nil, !bounds.isEmpty, let scroll = enclosingScrollView,
-                  isCurrent?() == true else { return }
-            let clip = scroll.contentView
-            let row = convert(bounds, to: clip)
-            if row.minY < clip.bounds.minY || row.maxY > clip.bounds.maxY {
-                let origin = NSPoint(x: clip.bounds.minX, y: row.midY - clip.bounds.height / 2)
-                clip.scroll(to: origin)
-                scroll.reflectScrolledClipView(clip)
+    var body: some View {
+        if line.link, case let .button(id, title, _) = line.parts.first {
+            let link = Button { press(id) } label: {
+                HStack {
+                    if let selected = line.selected {
+                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                            .opacity(selected ? 1 : 0).accessibilityHidden(true)
+                    }
+                    label
+                    Spacer()
+                    if !line.trailing.isEmpty { Text(line.trailing).foregroundStyle(supportingInk) }
+                    if line.selected == nil {
+                        Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                }.contentShape(Rectangle())
             }
-            revealed = true
-            didScroll?()
+            .buttonStyle(.plain)
+            .accessibilityLabel(line.selected == nil ? line.label : "\(title) · \(line.label)")
+            .accessibilityValue(line.selected == nil ? line.trailing : line.description)
+            .accessibilityAddTraits(line.selected == true ? .isSelected : [])
+            .modifier(revealFocus(id) { press(id) })
+            .disabled(model.busy)
+            if line.parts.count == 1 { link }
+            else {
+                LabeledContent { controls(Array(line.parts.dropFirst())) } label: { link }
+                    .accessibilityAction(named: Text(line.label)) { press(id) }
+            }
+        } else if line.parts.isEmpty { label }
+        else {
+            LabeledContent { controls(line.parts) } label: { label }
+        }
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            Text(line.label).macTextStyle(.body)
+            if !line.description.isEmpty {
+                Text(verbatim: line.description).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                    .textSelection(.enabled)
+            }
+            if let time = line.timestamp {
+                Text(Date(timeIntervalSince1970: TimeInterval(time)), format: .dateTime.locale(PickerWords.locale))
+                    .macTextStyle(.caption).foregroundStyle(supportingInk)
+            }
+        }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func controls(_ parts: [SettingsPart]) -> some View {
+        HStack(spacing: DesignTokens.gapRelated) {
+            if case let .button(id, title, _) = line.reset {
+                SettingsResetButton(name: title) { press(id) }.disabled(model.busy)
+            }
+            ForEach(parts, id: \.controlID) { part in
+                switch part {
+                case let .button(id, title, main):
+                    let button = Button(title, role: line.destructive ? .destructive : nil) { press(id) }
+                        .modifier(revealFocus(id) { press(id) }).disabled(model.busy)
+                    if main { button.buttonStyle(.borderedProminent) } else { button }
+                case let .switch(enabled, id, on):
+                    Toggle(line.label, isOn: Binding(get: { on }, set: { model.turn(.set(id: id, on: $0)) }))
+                        .toggleStyle(.switch).labelsHidden()
+                        .modifier(revealFocus(id) { model.turn(.set(id: id, on: !on)) })
+                        .disabled(!enabled || model.busy)
+                case let .choice(id, options, segmented, selected):
+                    Picker(line.label, selection: Binding(get: { selected }, set: { model.turn(.choose(id: id, option: $0)) })) {
+                        ForEach(options, id: \.id) { Text($0.label).tag($0.id) }
+                    }
+                    .labelsHidden().settingsChoiceStyle(segmented ? .segmented : .menu)
+                    .modifier(revealFocus(id)).disabled(model.busy)
+                case let .field(id, placeholder, submit, typed, value):
+                    SettingsField(model: model, id: id, label: line.label, placeholder: placeholder,
+                                  submit: submit, secure: typed == .secret, value: value, focus: focus)
+                case .native: EmptyView()
+                }
+            }
+        }
+    }
+}
+
+/// A refresh can change the saved value while AppKit owns the insertion point
+/// or has marked text. Leave that editor alone, even if its string looks clean.
+struct SettingsFieldEdit {
+    var text = ""
+    var dirty = false
+
+    mutating func refresh(_ value: String, focused: Bool) {
+        if !focused && !dirty && text != value { text = value }
+    }
+}
+
+private struct SettingsField: View {
+    @ObservedObject var model: SettingsModel
+    let id: String
+    let label: String
+    let placeholder: String
+    let submit: String?
+    let secure: Bool
+    let value: String
+    let focus: FocusState<String?>.Binding
+    @State private var edit = SettingsFieldEdit()
+    @State private var password = ""
+    private var text: String { secure ? password : edit.text }
+    @State private var submitting = false
+
+    var body: some View {
+        Group {
+            if secure {
+                SecureField(placeholder, text: $password)
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification,
+                                                                     object: model.hostWindow)) { _ in password = "" }
+            } else {
+                TextField(placeholder, text: Binding(get: { text }, set: { next in
+                    edit.text = next
+                    edit.dirty = next != value
+                    if submit == nil { model.draft = next == value ? nil : (id, next) }
+                }))
+            }
+        }
+        .accessibilityLabel(label).textFieldStyle(.roundedBorder)
+        .frame(idealWidth: MacLayout.settingsFieldWidth, maxWidth: MacLayout.settingsFieldWidth)
+        .focused(focus, equals: id)
+        .onAppear { if !secure { edit.refresh(value, focused: false) } }
+        .onChange(of: value) { _, new in
+            if !secure { edit.refresh(new, focused: focus.wrappedValue == id) }
+        }
+        .onSubmit(save)
+        .onChange(of: focus.wrappedValue) { old, next in
+            guard old == id, next != id else { return }
+            if !secure && !edit.dirty { edit.refresh(value, focused: false) }
+            else if submit == nil { save() }
+        }
+        .onDisappear {
+            if secure { password = "" }
+            else if model.draft?.id == id { model.draft = nil }
+        }
+        .disabled(submitting && submit != nil)
+        if let submit {
+            Button(submit, action: save).disabled(submitting || !changed)
+        }
+    }
+
+    private var changed: Bool {
+        if !secure && !edit.dirty { return false }
+        if submit == nil { return text != value }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text != value
+    }
+
+    private func save() {
+        guard changed, !submitting else { return }
+        if !secure, submit == nil {
+            guard model.draft?.id == id else { return }
+            model.draft = nil
+            let sent = text
+            model.turn(.enter(id: id, text: sent), completed: { success in
+                if success, edit.text == sent { edit.dirty = false }
+            })
+            return
+        }
+        submitting = true
+        // Read the password from this field only once the engine asks for Change/Enter.
+        let take: (() -> String?)? = secure ? {
+            defer { password = "" }
+            return text.isEmpty ? nil : text
+        } : nil
+        model.turn(.enter(id: id, text: secure ? "" : text), secret: take) { success in
+            submitting = false
+            if secure { password = "" }
+            else if success { edit = SettingsFieldEdit(text: value.isEmpty ? "" : text) }
         }
     }
 }
 
 /// Makes the revealed control keyboard-reachable with the system's default
 /// keyboard navigation settings. Once focus moves on, the control's usual tab behavior resumes.
-private struct SettingsControlFocus: ViewModifier {
-    let focus: FocusState<SettingsRowId?>.Binding
-    let id: SettingsRowId
+private struct SettingsControlFocus<ID: Hashable>: ViewModifier {
+    let focus: FocusState<ID?>.Binding
+    let id: ID
     let revealing: Bool
     let activate: (() -> Void)?
     @Environment(\.isEnabled) private var enabled
@@ -482,23 +621,20 @@ private struct SettingsControlFocus: ViewModifier {
     }
 }
 
-/// One declared row, drawn by its kind of control. Its values come from the engine,
-/// or for a native row from macOS, so a new row of an existing kind needs no Swift.
-/// A row's longer help and its settings key stay available in its tooltip.
+/// Native slots and the three controls shared with Welcome.
 struct SettingsRowView: View {
     let row: SettingsRow
     @ObservedObject var model: SettingsModel
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     /// Only Welcome supplies this value. Replay shows the saved choices.
     var welcomeFirstRun: Bool?
     private var offersReset: Bool { welcomeFirstRun == nil }
-    @State private var confirmingReset = false
+    var line: SettingsLine?
 
-    private var title: String { SettingsDeclaration.text(row.label) }
+    private var title: String { line?.label ?? SettingsDeclaration.text(row.label) }
     private var helpLine: String {
         if let firstRun = welcomeFirstRun {
             if row.binding == .preference(key: .paste) {
@@ -508,32 +644,21 @@ struct SettingsRowView: View {
             }
             return SettingsDeclaration.text(row.helpLine)
         }
-        return row.inlineHelp.map { SettingsDeclaration.text($0) } ?? ""
-    }
-    private var help: String {
-        [SettingsDeclaration.text(row.help), row.settingsKey].compactMap { $0 }.joined(separator: "\n")
+        return line?.description ?? ""
     }
     private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
-    private func revealFocus(activate: (() -> Void)? = nil) -> SettingsControlFocus {
+    private func revealFocus(activate: (() -> Void)? = nil) -> SettingsControlFocus<SettingsRowId> {
         SettingsControlFocus(focus: focus, id: row.id, revealing: model.revealed?.row == row.id, activate: activate)
     }
 
     var body: some View {
-        content
-            .disabled(locked || !model.dependencyMet(for: row))
-            .help(help)
-            .contextMenu {
-                if let key = row.settingsKey {
-                    Button(SettingsDeclaration.text("settings-copy-key")) { _ = Diagnostics.copy(key) }
-                }
-            }
-            .accessibilityIdentifier("ibis.settings.\(row.id.rawValue)")
+        content.disabled(locked).help(SettingsDeclaration.text(row.help))
     }
 
     @ViewBuilder private var content: some View {
         if let updates = model.updates, case let .native(key) = row.binding,
            key == .updates || key == .automaticUpdates || key == .updateChannel {
-            SettingsUpdatesRow(row: row, updates: updates, title: title, helpLine: helpLine,
+            SettingsUpdatesRow(row: row, updates: updates, refresh: { model.turn(.refresh) }, title: title, helpLine: helpLine,
                                focus: focus, revealing: model.revealed?.row == row.id)
         } else {
             control
@@ -545,109 +670,24 @@ struct SettingsRowView: View {
         case .toggle:
             if let isOn {
                 let canToggle = row.binding != .native(key: .loginItem) || loginItem.status.canToggle
-                resettable(activate: canToggle ? { isOn.wrappedValue.toggle() } : nil) {
-                    BareSwitch(isOn: isOn) { label }
-                        .disabled(!canToggle)
-                }
+                LabeledContent {
+                    if offersReset, loginItem.canResetToDefault { SettingsResetButton { loginItem.resetToDefault() } }
+                    BareSwitch(isOn: isOn) { label }.disabled(!canToggle)
+                        .modifier(revealFocus(activate: canToggle ? { isOn.wrappedValue.toggle() } : nil))
+                } label: { label }
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
-            }
-        case let .choice(_, options, style):
-            if let choice {
-                let picker = Picker(selection: choice) {
-                    ForEach(options, id: \.id) { option in
-                        Text(SettingsDeclaration.text(option.label)).tag(option.id)
-                    }
-                } label: { label }.labelsHidden()
-                resettable {
-                    picker.settingsChoiceStyle(style)
-                }
             }
         case .shortcut:
             if case .command = row.binding { keyRecorder } else { shortcutRecorder }
         case let .library(choose):
             library(choose: choose)
-        case .editorEndpoint:
-            if let endpoint = model.saved?.editorEndpoint {
-                Toggle(isOn: Binding(get: { model.saved?.editorEndpoint.on == true }, set: model.setEditorEndpoint)) {
-                    label
-                }
-                .toggleStyle(.switch)
-                .modifier(revealFocus { model.setEditorEndpoint(!endpoint.on) })
-                EditorEndpointDetail(endpoint: endpoint)
-            }
-        case let .detail(button, direct, target):
-            if direct, let button {
-                let pick = { model.pickFile(of: target) }
-                LabeledContent {
-                    Button(SettingsDeclaration.text(button), action: pick)
-                        .modifier(revealFocus(activate: pick))
-                } label: { label }
-            } else if button != nil || row.binding == .detailLink {
-                let open = { model.details.append(target) }
-                // A row that sums up a page shows the engine's state word, as Windows and GNOME do.
-                let state = model.saved?.rowStates?.first { $0.row == row.id }?.text
-                SettingsDisclosure(action: open, value: state) { label }
-                    .modifier(revealFocus(activate: open))
-            } else {
-                SettingsDetailContents(
-                    target: target, model: model,
-                    copyDiagnostics: {
-                        model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
-                    }
-                )
-                .focused(focus, equals: row.id)
-            }
         case let .integration(app):
             IntegrationRow(row: row, pane: IntegrationPane.forApp(app))
                 .focused(focus, equals: row.id)
         case let .status(states):
             if let state = statusState(states) { status(state) }
-        case let .action(button):
-            if case let .action(key) = row.binding {
-                actionRow(key, button: button)
-                .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
-                    Button(PickerWords.text(.cancel), role: .cancel) {}
-                    Button(PickerWords.text(.resetConfirmButton), role: .destructive) { model.resetAll() }
-                } message: {
-                    Text(PickerWords.text(.resetConfirmLine))
-                }
-            }
-        case let .text(entry, placeholder, _):
-            SettingsTextRow(saved: model.saved?.rowStates?.first { $0.row == row.id }?.text ?? "",
-                            placeholder: placeholder.map { SettingsDeclaration.text($0) } ?? "",
-                            submit: { model.enter(entry, $0) }, focus: focus, id: row.id) { label }
+        default: EmptyView()
         }
-    }
-
-    @ViewBuilder private func actionRow(_ key: SettingsButtonCommand, button: String) -> some View {
-        let activate = { perform(key) }
-        LabeledContent {
-            Button(SettingsDeclaration.text(button), role: key == .removeIbis || key == .resetSettings ? .destructive : nil,
-                   action: activate)
-                .modifier(revealFocus(activate: activate))
-        } label: {
-            label(key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine)
-        }
-    }
-
-    /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
-    private var resetToDefault: (() -> Void)? {
-        guard offersReset else { return nil }
-        if row.binding == .native(key: .loginItem) {
-            return loginItem.canResetToDefault ? { loginItem.resetToDefault() } : nil
-        }
-        guard model.saved?.changedRows.contains(row.id) == true else { return nil }
-        return { model.apply(.resetRow(row: row.id)) }
-    }
-
-    /// The row's control with its reset arrow just before it, so the label keeps its place.
-    private func resettable(activate: (() -> Void)? = nil, @ViewBuilder _ control: () -> some View) -> some View {
-        LabeledContent {
-            HStack(spacing: DesignTokens.gapTight) {
-                if let resetToDefault { SettingsResetButton(action: resetToDefault) }
-                control().modifier(revealFocus(activate: activate))
-            }
-        } label: { label }
     }
 
     private var label: some View { label(helpLine) }
@@ -665,19 +705,13 @@ struct SettingsRowView: View {
     private var isOn: Binding<Bool>? {
         switch row.binding {
         case let .preference(key):
-            Binding(get: { model.preference(key)?.isOn ?? false },
+            Binding(get: { model.saved?.preferences.value(key).isOn ?? false },
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
         case .native, .action, .command, .control, .detailLink:
             nil
         }
-    }
-
-    private var choice: Binding<String>? {
-        guard case let .preference(key) = row.binding else { return nil }
-        return Binding(get: { model.preference(key)?.choice ?? "" },
-                       set: { if $0 != model.preference(key)?.choice { model.change(key, .string($0)) } })
     }
 
     private var shortcutRecorder: some View {
@@ -746,7 +780,7 @@ struct SettingsRowView: View {
         let id = pasteState(enabled: enabled, granted: granted, limited: limited)
         let mayAsk = firstRun && enabled && !granted && !asked
         if mayAsk && !limited { return SettingsDeclaration.text(row.helpLine) }
-        guard case let .status(states) = SettingsDeclaration.pasteAccess.control,
+        guard case let .status(states) = SettingsDeclaration.rows[.pasteAccess]?.control,
               let state = states.first(where: { $0.id == id }) else { return "" }
         let status = SettingsDeclaration.text(state.text)
         return mayAsk ? status + " " + SettingsDeclaration.text(row.helpLine) : status
@@ -783,22 +817,6 @@ struct SettingsRowView: View {
         }
     }
 
-    private func perform(_ action: SettingsButtonCommand) {
-        switch action {
-        case .openSettingsFile: model.openSettingsFile()
-        case .copyDiagnostics:
-            model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
-        case .resetSettings: confirmingReset = true
-        case .repairIbis: model.maintain(.repair)
-        case .removeIbis: model.maintain(.uninstall)
-        case .reloadLibrary: reloadLibrary()
-        case .openLanguageSettings:
-            // Language & Region, where Applications sets Ibis's own language.
-            if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),
-               NSWorkspace.shared.open(url) { break }
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
-        }
-    }
 }
 
 /// A warning beside a setting, shown in the same style across panes.
@@ -819,10 +837,10 @@ struct SettingsWarning: View {
 
 /// The light arrow beside a changed setting that puts it back as it came.
 struct SettingsResetButton: View {
+    var name = SettingsDeclaration.text("settings-reset-row")
     let action: () -> Void
 
     var body: some View {
-        let name = SettingsDeclaration.text("settings-reset-row")
         Button(action: action) {
             Label(name, systemImage: "arrow.uturn.backward")
                 .labelStyle(.iconOnly)
@@ -839,7 +857,7 @@ struct SettingsResetButton: View {
 private struct SettingsStatusLine: View {
     let title: String
     let state: SettingsStatusState
-    let focus: SettingsControlFocus
+    let focus: SettingsControlFocus<SettingsRowId>
     var value: String?
     /// Whether a progress bar shows; a nil fraction is indeterminate.
     var progress = false
@@ -878,6 +896,7 @@ private struct SettingsStatusLine: View {
 private struct SettingsUpdatesRow: View {
     let row: SettingsRow
     @ObservedObject var updates: UpdateStatus
+    let refresh: () -> Void
     let title: String
     let helpLine: String
     let focus: FocusState<SettingsRowId?>.Binding
@@ -891,6 +910,7 @@ private struct SettingsUpdatesRow: View {
                     if !updates.automatic { SettingsResetButton { updates.automatic = true } }
                     BareSwitch(title, isOn: $updates.automatic)
                         .focused(focus, equals: row.id)
+                        .onChange(of: updates.automatic) { _, _ in refresh() }
                 }
                 .disabled(updates.updatingPolicy)
             } label: {
@@ -942,5 +962,69 @@ private struct SettingsUpdatesRow: View {
                            progress: updates.stateID == "downloading", fraction: updates.fraction,
                            canAct: state.action.map { updates.canPerform($0.id) } ?? false,
                            perform: updates.perform)
+    }
+}
+
+extension View {
+    /// A long translation can outgrow even a full row of segments.
+    @ViewBuilder func settingsChoiceStyle(_ style: SettingsChoiceStyle) -> some View {
+        switch style {
+        case .segmented:
+            ViewThatFits(in: .horizontal) {
+                pickerStyle(.segmented).fixedSize()
+                pickerStyle(.menu)
+            }
+        case .menu:
+            pickerStyle(.menu)
+        }
+    }
+}
+
+/// The About bird: a click makes it hop and tells one ibis fact, the next one each time.
+private struct AboutBird: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hops = 0
+    @State private var showing = false
+    let label: String
+    let facts: [String]
+
+    var body: some View {
+        Button {
+            // Each click hops and tells the next fact, even as the last one closes.
+            hops += 1
+            showing = true
+        } label: {
+            MacBrandMark(size: MacLayout.aboutMark)
+                .keyframeAnimator(initialValue: Hop(), trigger: hops) { mark, hop in
+                    mark.rotationEffect(.degrees(hop.tilt), anchor: .bottom).offset(y: hop.lift)
+                } keyframes: { _ in
+                    // With Reduce Motion the bird stays put; the fact still shows.
+                    let motion: CGFloat = reduceMotion ? 0 : 1
+                    KeyframeTrack(\.lift) {
+                        SpringKeyframe(-6 * motion, duration: 0.14)
+                        SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+                    }
+                    KeyframeTrack(\.tilt) {
+                        CubicKeyframe(-8 * motion, duration: 0.12)
+                        CubicKeyframe(4 * motion, duration: 0.14)
+                        SpringKeyframe(0, duration: 0.24)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help(label)
+        .accessibilityLabel(label)
+        .popover(isPresented: $showing, arrowEdge: .trailing) {
+            Text(facts[max(hops - 1, 0) % facts.count])
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: MacLayout.popoverWidth)
+                .padding(DesignTokens.gapGroup)
+        }
+    }
+
+    private struct Hop {
+        var lift: CGFloat = 0
+        var tilt: CGFloat = 0
     }
 }
