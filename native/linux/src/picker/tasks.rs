@@ -402,6 +402,11 @@ impl Picker {
             return DeliveryEffect::Stopped {};
         }
         let content = citation_content(&grant.text, grant.html.as_deref(), grant.rtf.as_deref());
+        let content = if self.delivery.focus.x11_target().is_none() {
+            crate::taken::Watched::new(content).upcast()
+        } else {
+            content
+        };
         let publish = |provider: &gdk::ContentProvider| self.publish_copy(provider, before);
         let Some(content) = (match &saved {
             Some(saved) => saved.publish(&clipboard, content, publish),
@@ -435,16 +440,21 @@ impl Picker {
         // Once dispatch started, Escape cannot change the receipt or restoration.
         let effect = match pasted {
             desktop_focus::Paste::Sent | desktop_focus::Paste::Partial => {
-                let received = crate::give_back::received(&clipboard, target, || {
-                    self.clipboard_changes.get() == published && clipboard.content().as_ref() == Some(&content)
-                })
-                .await;
+                let current =
+                    || self.clipboard_changes.get() == published && clipboard.content().as_ref() == Some(&content);
+                let (taken, received) = match content.downcast_ref::<crate::taken::Watched>() {
+                    Some(watched) => (watched.taken(current).await, None),
+                    None => {
+                        let received = crate::give_back::received(&clipboard, target, current).await;
+                        (received.is_some(), received)
+                    }
+                };
                 if pasted == desktop_focus::Paste::Partial {
                     DeliveryEffect::Unknown {
                         uncertainty: PasteUncertainty::PartialInput,
                     }
-                } else if let Some(received) = received {
-                    if let Some(saved) = saved {
+                } else if taken {
+                    if let (Some(saved), Some(received)) = (saved, received) {
                         let weak = Rc::downgrade(self);
                         saved.sent(received, clipboard, content, move || {
                             weak.upgrade().is_some_and(|picker| {

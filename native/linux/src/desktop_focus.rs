@@ -276,7 +276,14 @@ impl Focus {
         still_hidden: impl Fn() -> bool,
     ) -> Paste {
         let clipboard = display.clipboard();
-        let still_ours = || check_clipboard(written, clipboard.content().as_ref());
+        // The last question before each key goes out.
+        let still_ours = || {
+            check_clipboard(written, clipboard.content().as_ref())?;
+            if let Some(watched) = written.downcast_ref::<crate::taken::Watched>() {
+                watched.sending();
+            }
+            Ok(())
+        };
         match target {
             Target::X11(target) => {
                 let Some(connection) = connect_x11(display) else {

@@ -26,6 +26,7 @@ mod screen_text;
 mod settings;
 mod shortcut;
 mod system_search;
+mod taken;
 mod tray;
 
 use adw::prelude::*;
