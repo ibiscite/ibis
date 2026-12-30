@@ -60,7 +60,7 @@ pub(crate) fn library_display_name(kind: LibraryKind, name: &str) -> String {
     }
 }
 
-pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft};
+pub use draft::{Drafts, KeptItem, PickerDraft};
 pub use format_scope::{change_format, read_format, scope_is_current};
 pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
@@ -332,13 +332,6 @@ fn open_result(
         status: problem.into_iter().collect(),
         format_scope,
         formats: picker_formats(language),
-        details_tab_order: vec![
-            PickerDetailControl::LocatorKind,
-            PickerDetailControl::LocatorValue,
-            PickerDetailControl::Prefix,
-            PickerDetailControl::Suffix,
-            PickerDetailControl::ShowAs,
-        ],
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {
@@ -349,21 +342,8 @@ fn open_result(
                 },
             })
             .collect(),
-        locators: LocatorTerm::ALL
-            .into_iter()
-            .map(|term| PickerLocator {
-                term,
-                name: crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
-                short_name: crate::catalogue::say(language, &catalogue::id("locator-short", term), &[]),
-            })
-            .collect(),
         paste_enabled: matches!(destination, Destination::App { .. })
             && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
-        manuscript_extensions: TextKind::ALL
-            .into_iter()
-            .flat_map(TextKind::extensions)
-            .map(|ext| (*ext).into())
-            .collect(),
         document_extensions: crate::home::document::EXTENSIONS
             .iter()
             .map(|ext| (*ext).into())
@@ -399,7 +379,6 @@ fn picker_formats(language: Language) -> Vec<PickerFormat> {
         .map(|entry| PickerFormat {
             id: entry.id.clone(),
             name: output_name(&entry, language),
-            forms: entry.forms.clone(),
             group: crate::catalogue::say(language, group(&entry).1, &[]),
             once_only: entry.exports_records,
         })
@@ -1805,7 +1784,6 @@ fn preview(
             lookup,
         )
     };
-    let entry = bibliography.as_ref().filter(|entry| entry.content.text != result.text);
     Ok(RenderedPreview {
         shown: PickerPreviewResult {
             ticket: result.ticket,
@@ -1814,15 +1792,6 @@ fn preview(
             html: clipboard.and_then(|content| content.html).map(str::to_owned),
             rtf: clipboard.and_then(|content| content.rtf).map(str::to_owned),
             display: result.display,
-            entry: entry.map(|entry| entry.content.clone()),
-            warnings: result
-                .warnings
-                .into_iter()
-                .map(|warning| PickerWarning {
-                    item: warning.item,
-                    text: catalogue::message_in(language, &warning.message, Audience::App),
-                })
-                .collect(),
         },
         bibliography,
     })
@@ -1895,8 +1864,6 @@ impl Bibliography {
                 label: crate::catalogue::say(language, "picker-peek-entry", &[]),
                 text: content.text.to_owned(),
                 display: result.display.clone(),
-                html: None,
-                rtf: None,
             },
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),

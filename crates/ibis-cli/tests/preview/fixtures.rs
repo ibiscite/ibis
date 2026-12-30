@@ -125,3 +125,34 @@ pub fn locked() -> Vec<u8> {
     doc.encrypt(&state).unwrap();
     save(doc)
 }
+
+/// Four lines on four pages: upright, on their side because the page is turned, on their side on a page that is not,
+/// and drawn on their side on a turned page, so that they stand upright again.
+pub const TURNED: [&str; 4] = ["First tide", "Second tide", "Third tide", "Fourth tide"];
+pub fn turned() -> Vec<u8> {
+    let bytes = invented_pdf(&["one", "two", "three", "four"], None);
+    let mut doc = Document::load_mem(&bytes).unwrap();
+    let pages = doc.get_pages();
+    let font = doc.add_object(dictionary! {"Type"=>"Font", "Subtype"=>"Type1", "BaseFont"=>"Helvetica"});
+    for (page, turn, drawn_on_its_side) in [(1, 0, false), (2, 90, false), (3, 0, true), (4, 90, true)] {
+        let lines: String = TURNED
+            .iter()
+            .zip(0..)
+            .map(|(line, n)| {
+                let away = 100 + 20 * n;
+                let place = if drawn_on_its_side {
+                    format!("0 1 -1 0 {away} 100")
+                } else {
+                    format!("1 0 0 1 100 {}", 792 - away)
+                };
+                format!("BT /F 12 Tf {place} Tm ({line}) Tj ET\n")
+            })
+            .collect();
+        let content = doc.add_object(Stream::new(dictionary! {}, lines.into_bytes()));
+        let page = doc.get_dictionary_mut(pages[&page]).unwrap();
+        page.set("Contents", content);
+        page.set("Resources", dictionary! {"Font"=>dictionary!{"F"=>font}});
+        page.set("Rotate", turn);
+    }
+    save(doc)
+}

@@ -294,7 +294,9 @@ public sealed partial class SettingsWindow : Window
                     }
                     menu.SelectionChanged += (_, _) =>
                     {
-                        if (!drawing && menu.SelectedItem is ContentControl { Tag: string id }) Turn(new SettingsActChoose(choice.Id, id));
+                        // Segmented reports its initial selection after Draw has returned.
+                        if (!drawing && menu.IsLoaded && menu.SelectedItem is ContentControl { Tag: string id } && id != choice.Selected)
+                            Turn(new SettingsActChoose(choice.Id, id));
                     };
                     Add(menu, choice.Id);
                     break;

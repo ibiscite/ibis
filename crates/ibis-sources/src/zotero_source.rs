@@ -208,6 +208,7 @@ impl Default for ZoteroSource {
 }
 impl ZoteroSource {
     fn for_libraries(libraries: &[Library]) -> Self {
+        closed::recover();
         Self {
             readers: Self::readers(libraries),
             profile: Profile::Known(vec![]),

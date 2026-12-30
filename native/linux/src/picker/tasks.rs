@@ -285,9 +285,20 @@ impl Picker {
                     false
                 }
             }
+            PickerTask::CopyFile { uri } => {
+                let file = gio::File::for_uri(uri);
+                let regular = file.is_native()
+                    && file.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+                        == gio::FileType::Regular;
+                let Some(count) = count.filter(|_| regular) else {
+                    return PickerOutcome::Failed {};
+                };
+                let _write = self.delivery.clipboard.write.lock().await;
+                let files = gdk::FileList::from_array(&[file]);
+                self.publish_copy(&gdk::ContentProvider::for_value(&files.to_value()), count)
+            }
             PickerTask::Word { .. }
             | PickerTask::Restart {}
-            | PickerTask::CopyFile { .. }
             | PickerTask::ShareFile { .. }
             | PickerTask::Permission { .. }
             | PickerTask::Capture { .. } => false,

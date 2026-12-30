@@ -255,6 +255,7 @@ impl Picker {
                 paste_ready,
                 crash_report: self.report.as_ref().map(crash::Report::written),
                 update_ready: settings::updates::ready(),
+                copy_file: true,
                 offer_login: crate::demo_window::current().is_none() && settings::login::can_enable(),
                 ..Default::default()
             }),

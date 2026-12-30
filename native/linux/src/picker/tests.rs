@@ -186,6 +186,7 @@ fn scene(number: u64, count: usize) -> PickerScene {
         search_tools: vec![],
         says: vec![],
         panel: None,
+        peek: None,
         buttons: vec![
             button("Send", vec![]),
             button("Keep", vec![Shift]),
@@ -825,7 +826,6 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
             locators: vec![PickerLocator {
                 term: LocatorTerm::Page,
                 name: "Page".into(),
-                short_name: "p.".into(),
             }],
             tab_order: vec![
                 PickerDetailControl::LocatorValue,
@@ -871,7 +871,7 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
         let show = |number| {
             let mut next = scene(number, 2);
             next.searching = number == start;
-            next.panel = Some(if start == 1 {
+            if start == 1 {
                 let mut buttons = Vec::new();
                 for i in 0..24 {
                     let mut button = next.buttons[1].clone();
@@ -883,22 +883,21 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                 if number > start {
                     buttons.remove(1);
                 }
-                PickerPanel::Menu {
+                next.panel = Some(PickerPanel::Menu {
                     filter: String::new(),
                     title: "Lanterns".into(),
                     about: None,
                     groups: vec![PickerButtonGroup { label: None, buttons }],
                     marked: None,
                     preview: None,
-                }
+                });
             } else {
-                PickerPanel::Paper {
+                next.peek = Some(PickerPeekPanel {
                     item: next.sections[0].rows[0].id.clone(),
                     close: "Keep".into(),
                     buttons: vec![],
                     paper: Box::new(PickerPeek {
                         sentence: None,
-                        menu: vec![],
                         publication: vec!["Lanterns".into(); 30],
                         pending: number == start,
                         heading: "Gardens".into(),
@@ -908,8 +907,8 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                         file_uri: None,
                         history: None,
                     }),
-                }
-            });
+                });
+            }
             picker.draw(Arc::new(next));
             settle();
         };

@@ -14,8 +14,8 @@
   See [LICENSE-fluent-tokens.txt](LICENSE-fluent-tokens.txt).
 - [@fluentui/svg-icons 1.1.347](https://registry.npmjs.org/@fluentui/svg-icons/-/svg-icons-1.1.347.tgz), MIT.
   Run `python3 plugins/word/vendor/icons.py /path/to/fluentui-svg-icons-1.1.347.tgz`
-  to verify the package digest and regenerate the regular 16 px symbols in
-  [taskpane.html](../taskpane.html).
+  to verify the package digest and regenerate the regular 16 px icons in
+  [scene.mjs](../scene.mjs).
   The package omits its licence file. [LICENSE-fluent-system-icons.txt](LICENSE-fluent-system-icons.txt)
   is from the [source revision](https://github.com/microsoft/fluentui-system-icons/blob/4e8620a7c6ba5fba3f3f3f6908dd06b3a9332be6/LICENSE).
 

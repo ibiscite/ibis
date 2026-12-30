@@ -752,7 +752,9 @@ fn one_by_one(from: &Path, to: &Path, old: &Path) -> io::Result<()> {
 
 fn or_one_by_one(trade: impl Fn(&Path, &Path) -> io::Result<()>) -> impl Fn(&Path, &Path) -> io::Result<()> {
     move |one, other| match trade(one, other) {
-        Err(error) if unsupported(&error) => trade_with(one, other, one_by_one),
+        // Windows won't put a file in place while a program still writes to it,
+        // but it can be renamed. Without this its later saves miss the name.
+        Err(error) if unsupported(&error) || in_use(&error) => trade_with(one, other, one_by_one),
         done => done,
     }
 }
@@ -801,6 +803,14 @@ fn end_half_trade(aside: &Path, path: &Path) -> io::Result<Option<PathBuf>> {
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+fn in_use(error: &io::Error) -> bool {
+    #[cfg(windows)]
+    let code = Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION.cast_signed());
+    #[cfg(not(windows))]
+    let code = None;
+    code.is_some() && error.raw_os_error() == code
 }
 
 /// The kernel or file system lacks the no-replace flag: Linux gives `EINVAL`

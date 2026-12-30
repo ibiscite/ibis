@@ -1221,7 +1221,6 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
             sentence: None,
-            menu: vec![],
             publication: vec![],
             pending: false,
             heading: String::new(),
@@ -1301,17 +1300,11 @@ fn reviewed_packs_are_kept_for_a_day() {
     };
     let older = pack(&mut fixture);
     let recent = pack(&mut fixture);
-    let stage = older.parent().unwrap();
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.write(true).custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
-    }
-    options
-        .open(stage)
-        .and_then(|dir| dir.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
+    // Its age is that of the record beside it.
+    fs::OpenOptions::new()
+        .write(true)
+        .open(older.parent().unwrap().with_extension("owner"))
+        .and_then(|owner| owner.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
         .unwrap();
     Fixture::engine().unwrap();
     assert!(!older.exists());
@@ -4369,6 +4362,23 @@ mod merge {
         assert!(f.run(change).result.is_none());
         assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
     }
+}
+
+#[test]
+fn save_as_passes_the_destination_to_the_writer_and_preserves_a_later_edit() {
+    let fixture = Fixture::new();
+    let path = fixture.path("references.bib");
+    fs::write(&path, "before").unwrap();
+    let work = Work::local(&fixture.settings, Words(Language::English), Engine::new().unwrap());
+    let result = work.save(path.clone(), true, None, None, |to, there| {
+        assert_eq!(Path::new(&to), ibis_sources::real_path(Path::new(&path)).unwrap());
+        assert!(there.is_some());
+        fs::write(&path, "a later edit").unwrap();
+        work.write_references(&to, there, b"export")?;
+        panic!("replaced a later save")
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"a later edit");
 }
 
 #[test]

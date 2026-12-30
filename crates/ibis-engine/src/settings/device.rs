@@ -32,6 +32,13 @@ impl Setting {
     }
 }
 
+pub(super) fn replace_lab(settings: &mut super::Settings, lab: Option<crate::online::catalogue_search::LabCatalogue>) {
+    if settings.device.lab_catalogue != lab {
+        settings.portable.edit_online_services().remove(&OnlineService::Lab);
+        settings.device.lab_catalogue = lab;
+    }
+}
+
 fn bad() -> EngineError {
     ErrorCode::BadInput.into()
 }
@@ -143,10 +150,7 @@ const FIELDS: &[Setting] = &[
                 catalogue.validate()?;
             }
             native::change_device(owner, |settings| {
-                if settings.device.lab_catalogue != lab {
-                    settings.portable.edit_online_services().remove(&OnlineService::Lab);
-                    settings.device.lab_catalogue = lab;
-                }
+                replace_lab(settings, lab);
             })
         }),
     },

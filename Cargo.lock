@@ -1322,6 +1322,7 @@ version = "0.3.13"
 dependencies = [
  "async-io",
  "futures-lite",
+ "getrandom 0.4.3",
  "keyring",
  "nix 0.32.0",
  "objc2-core-foundation",

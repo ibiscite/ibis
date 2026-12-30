@@ -34,6 +34,7 @@ mod writings;
 mod writings_settings;
 mod zotero_sources;
 mod support {
+    pub mod citation;
     pub mod properties;
     pub mod settings;
     pub mod zotero;

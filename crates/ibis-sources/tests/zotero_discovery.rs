@@ -98,7 +98,7 @@ fn a_recursive_export_keeps_every_file_of_its_kind_in_its_folder() {
             below: false
         }]
     );
-    let sandbox_path = std::fs::canonicalize(&sandbox.0).unwrap();
+    let sandbox_path = ibis_sources::real_path(&sandbox.0).unwrap();
     let thesis = sandbox_path.join("thesis");
     let notes = sandbox_path.join("notes");
     // Better BibTeX names these from Zotero's collections; they need not

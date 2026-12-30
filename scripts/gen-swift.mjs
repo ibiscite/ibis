@@ -134,7 +134,7 @@ function taggedUnion(name, { tag, variants }, decodable) {
   ].join("\n");
 }
 
-export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { passive = [], row_actions: rowActions = [] } = {}) {
+export function swiftBindings(schemas, publicDeadlines, actionIds) {
   const { methods, types } = contractShapes(schemas);
   // Replies, errors, news and values embedded in Codable records need a decoder.
   const decodable = new Set(schemas.flatMap(({ params, result, error, news }) => [

@@ -164,15 +164,26 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
 #[test]
 fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     let root = crate::test_support::scratch().unwrap();
-    let new_cache = || cache::Cache::new_in(16, Some(root.path())).unwrap();
+    let new_cache = || cache::Cache::new_in(16, root.path()).unwrap();
     let abandoned = root.path().join("ibis-tiles-abandoned");
     std::fs::create_dir(&abandoned).unwrap();
     std::fs::write(abandoned.join("owner"), []).unwrap();
     std::fs::write(abandoned.join("stale.bgra"), [1; 8]).unwrap();
     let unrelated = root.path().join("ibis-tiles-other");
     std::fs::create_dir(&unrelated).unwrap();
+    let stale = cache::TILES.create(root.path()).unwrap();
+    let tile = stale.path().join("page.bgra");
+    std::fs::write(&tile, [1; 8]).unwrap();
+    std::fs::write(stale.path().join("unexpected"), []).unwrap();
+    drop(stale);
+    assert!(tile.exists());
+    std::fs::remove_file(tile.with_file_name("unexpected")).unwrap();
     let mut first = new_cache();
-    assert!(!abandoned.exists());
+    assert!(!tile.exists());
+    assert!(
+        abandoned.join("stale.bgra").exists(),
+        "a name and empty marker prove nothing"
+    );
     let clip = PixelRect {
         x: 0,
         y: 0,
@@ -293,4 +304,104 @@ fn inferred_contents_keep_one_running_head_on_each_side_and_every_chapter() {
             "The last marker"
         ]
     );
+}
+
+#[test]
+fn startup_recovers_interrupted_work_but_leaves_another_engine_running() {
+    use std::fs;
+    use std::io::{BufRead, Read, Write};
+    use std::process::Stdio;
+    use std::time::SystemTime;
+
+    const ROLE: &str = "IBIS_TEST_SCRATCH_PROCESS";
+    if let Ok(role) = std::env::var(ROLE) {
+        let _engine = Engine::new().unwrap();
+        if role == "restart" {
+            return;
+        }
+        let demo = crate::demo::profile(None).unwrap();
+        let render = demo.path().join("Preview-invented");
+        fs::create_dir(&render).unwrap();
+        fs::write(render.join("draft.tex"), "invented").unwrap();
+        let _print = stage_print(b"%PDF-Invented", &Cancellation::default()).unwrap();
+        let tiles = cache::TILES.create(&cache::root()).unwrap();
+        fs::write(tiles.path().join("partial.bgra"), [1; 16]).unwrap();
+        let _share = crate::service::reading::stage_export("Selection.txt", |file| file.write_all(b"excerpt")).unwrap();
+        writeln!(std::io::stdout(), "ready").unwrap();
+        std::io::stdin().read_exact(&mut [0]).unwrap();
+        std::process::exit(77);
+    }
+
+    let home = crate::test_support::TestHome::new().unwrap();
+    let root = home.path().join("scratch");
+    fs::create_dir(&root).unwrap();
+    let start = |role: &str| {
+        let mut cmd = home.command(std::env::current_exe().unwrap());
+        cmd.arg("startup_recovers_interrupted_work_but_leaves_another_engine_running")
+            .arg("--nocapture")
+            .env("TMP", &root)
+            .env("TEMP", &root)
+            .env("TMPDIR", &root)
+            .env(ROLE, role);
+        cmd
+    };
+    let restart = || {
+        let output = start("restart").output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    let mut writer = start("writer")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let output = std::io::BufReader::new(writer.stdout.take().unwrap());
+    assert!(output.lines().any(|line| line.unwrap().ends_with("ready")));
+    let find = |root: &std::path::Path, prefix: &str| {
+        fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.is_dir() && p.file_name().unwrap().to_string_lossy().starts_with(prefix))
+            .unwrap()
+    };
+    let demo = find(&home.config_dir(), "IbisDemo-");
+    let tiles = find(&root, "ibis-tiles-");
+    let print = find(&root, "ibis-print-");
+    let shares = home.config_dir().join("cache/com.ibiscite.ibis/preview-shares");
+    let share = find(&shares, "ibis-share-");
+    restart();
+    assert!(demo.join("Preview-invented/draft.tex").exists());
+    assert!(tiles.join("partial.bgra").exists());
+    assert!(print.join(PRINT_FILE).exists());
+    writer.stdin.take().unwrap().write_all(&[1]).unwrap();
+    assert_eq!(writer.wait().unwrap().code(), Some(77));
+
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(tiles.join("partial.bgra"))
+            .unwrap()
+    };
+    restart();
+    assert!(!print.exists() && !demo.exists());
+    assert!(share.join("Selection.txt").exists());
+    #[cfg(windows)]
+    {
+        assert!(tiles.join("partial.bgra").exists());
+        assert!(tiles.with_extension("owner").exists());
+        drop(held);
+    }
+    fs::File::options()
+        .write(true)
+        .open(share.with_extension("owner"))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    restart();
+    for path in [demo, tiles, print, share] {
+        assert!(!path.exists() && !path.with_extension("owner").exists());
+    }
 }

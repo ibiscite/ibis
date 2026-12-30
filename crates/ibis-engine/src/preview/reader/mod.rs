@@ -209,7 +209,6 @@ struct Screen {
     renumbered: bool,
     /// The pages each of the PDF's own labels is on.
     labeled: BTreeMap<String, BTreeSet<u32>>,
-    print: Option<(u64, tempfile::TempPath)>,
     labels: Option<Vec<Option<String>>>,
     /// The number every page shows, once a printed page was asked for.
     shown: Option<Vec<Option<String>>>,
@@ -237,6 +236,8 @@ pub(crate) struct Readers {
     pub(crate) quote_owner: Option<Arc<crate::settings::Owner>>,
     session: Option<PreviewSession>,
     views: HashMap<u64, (PreviewView, Screen)>,
+    // A print dialog can outlive the view. Release belongs to the connection.
+    prints: HashMap<u64, (u64, ibis_os::scratch::Scratch)>,
     pending: BTreeMap<u64, Pending>,
     next: u64,
     ready: Arc<Mutex<Vec<u64>>>,
@@ -396,6 +397,14 @@ impl Readers {
         Ok(reply)
     }
 
+    fn release(&mut self, doc: u64, id: u64) {
+        if self.prints.get(&doc).is_some_and(|(lease, _)| *lease == id) {
+            self.prints.remove(&doc);
+        } else if let Some((_, view)) = self.views.get_mut(&doc) {
+            view.leases.remove(&id);
+        }
+    }
+
     pub(crate) fn call(
         &mut self,
         method: ShellMethod,
@@ -418,6 +427,10 @@ impl Readers {
             _ => {}
         }
         let doc = number(&params, "doc")?;
+        if method == ShellMethod::PreviewRelease {
+            self.release(doc, number(&params, "lease")?);
+            return Ok(Reply::Empty {});
+        }
         if method == ShellMethod::PreviewClose {
             self.close(doc);
             return Ok(Reply::Empty {});
@@ -458,10 +471,6 @@ impl Readers {
                 };
                 let prefetch = r.prefetch.unwrap_or_default();
                 (PreviewWork::Tile { tile, prefetch }, ReplyTo::Tile)
-            }
-            ShellMethod::PreviewRelease => {
-                view.release(number(&params, "lease")?);
-                return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewPlace => {
                 let input = decode::<Place>(params)?.input;
@@ -585,7 +594,7 @@ impl Readers {
                         pages.sort_unstable();
                         pages.dedup();
                     }
-                    if view.print.is_some() {
+                    if self.prints.contains_key(&doc) {
                         return Err(ErrorCode::ResourceLimit.into());
                     }
                     (PreviewWork::Print(pages), ReplyTo::Print)
@@ -733,14 +742,6 @@ impl Screen {
         {
             self.info = Some(now);
         }
-    }
-
-    fn release(&mut self, id: u64) -> bool {
-        if self.print.as_ref().is_some_and(|(lease, _)| *lease == id) {
-            self.print = None;
-            return true;
-        }
-        self.leases.remove(&id).is_some()
     }
 }
 

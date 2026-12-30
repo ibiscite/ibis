@@ -26,9 +26,9 @@ off.
 
 ## Focus during a paste (#3347)
 
-Close Ibis and Notepad. Run the staged Debug picker's clipboard
+Close Ibis. Run the staged Debug picker's clipboard
 handoff check first. It replaces the clipboard during one Return and expects
-exactly one paste on the next Return in Notepad.
+exactly one paste on the next Return in the check's own editor.
 
 ```powershell
 python -B scripts/kept_clipboard.py python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe" --clipboard-handoff

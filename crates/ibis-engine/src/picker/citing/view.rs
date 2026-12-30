@@ -189,6 +189,25 @@ impl Session {
         }
     }
 
+    /// Only this search's local mark can open Peek without a press.
+    pub(super) fn alongside_row(&self) -> Option<&PickerRow> {
+        if !self.alongside
+            || !self.desktop()
+            || !self.unobstructed()
+            || self.enable.is_some()
+            || self.publish.is_some()
+            || self.unsaved_hit.is_some()
+            || self.sent().is_some()
+            || self.known.searching(&self.person, self.language)
+            || self.blocked()
+        {
+            return None;
+        }
+        let rows = self.known.rows_now(&self.person)?;
+        let row = &rows.picks.get(self.marked(rows)?)?.row;
+        super::known::paper(row).then_some(row)
+    }
+
     pub(in crate::picker) fn shelf_row<'a>(&'a self, item: &'a super::Item) -> Option<&'a PickerRow> {
         match self.known.standing_of(item.occurrence) {
             Some(Standing::Same(row) | Standing::DocumentOnly(row)) => Some(row),

@@ -298,7 +298,7 @@ def library_edits(app, step, shelf):
         app.choose(title)
         app.press(attach)
         app.pick(app.folder / "tide.pdf", attach)
-        app.said(say("home-pdf-attached", file="tide.pdf"))
+        app.said(say("attach-pdf-done", file="tide.pdf"))
         app.search("has:pdf")
         app.row(title)
         look(app.picture)

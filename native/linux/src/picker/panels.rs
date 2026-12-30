@@ -1,4 +1,4 @@
-//! Panels replace the list except for Paper, which opens alongside it.
+//! Panels replace the list. Peek stands beside it.
 use super::*;
 use ibis_core::contract::citation::{CitationForm, Locator};
 use ibis_core::contract::picker::{PickerDetailControl, PickerLocator};
@@ -13,9 +13,9 @@ pub(super) fn row_popup(row: &gtk::ListBoxRow, x: f64, y: f64) {
 impl Picker {
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
-        let beside = matches!(panel, Some(PickerPanel::Paper { .. }));
+        let beside = scene.peek.is_some();
         let empty = scene.sections.iter().all(|s| s.rows.is_empty()) && scene.empty.is_some();
-        let replacing = (!beside && panel.is_some()) || empty;
+        let replacing = panel.is_some() || empty;
         self.list.set_visible(!replacing);
         self.panel.set_visible(replacing);
         self.paper.set_visible(beside);
@@ -37,11 +37,11 @@ impl Picker {
             }
             return;
         }
-        if (panel.is_none() || beside)
+        if panel.is_none()
             && let Some(nothing) = &scene.empty
         {
             if let Some(old) = old
-                && matches!(previous, None | Some(PickerPanel::Paper { .. }))
+                && previous.is_none()
                 && old.sections.iter().all(|s| s.rows.is_empty())
                 && old.empty == scene.empty
                 && reply::same_buttons(old, scene, nothing.buttons.iter())
@@ -253,7 +253,7 @@ impl Picker {
                 body.append(&line);
                 body
             }
-            None | Some(PickerPanel::Paper { .. }) => return,
+            None => return,
         };
         self.panel.set_child(Some(&body));
     }

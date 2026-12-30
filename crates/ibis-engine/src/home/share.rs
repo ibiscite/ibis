@@ -377,7 +377,9 @@ impl Work {
             }
         }
         self.cancel.check().map_err(|e| words.error(e))?;
-        let _ = stage.keep();
+        stage
+            .hand_off()
+            .map_err(|_| words.get("picker-native-request-failed"))?;
         Ok(())
     }
 

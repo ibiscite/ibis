@@ -109,8 +109,9 @@ impl Readers {
         {
             self.close(doc);
         } else {
+            self.prints.retain(|_, (lease, _)| *lease != id);
             for (_, view) in self.views.values_mut() {
-                if view.release(id) {
+                if view.leases.remove(&id).is_some() {
                     break;
                 }
             }
@@ -375,11 +376,16 @@ impl Readers {
             }
             (ReplyTo::Print, PreviewResult::Print(file)) => {
                 view.authorize(cx.engine)?;
-                if view.print.is_some() {
+                if self.prints.contains_key(&pending.doc) {
                     return Err(ErrorCode::ResourceLimit.into());
                 }
-                let path = file.to_str().ok_or_else(unavailable)?.into();
-                view.print = Some((id, file));
+                let path = file
+                    .path()
+                    .join(super::super::PRINT_FILE)
+                    .to_str()
+                    .ok_or_else(unavailable)?
+                    .into();
+                self.prints.insert(pending.doc, (id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
             (ReplyTo::Cite, PreviewResult::Cited(reply, made)) => {

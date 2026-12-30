@@ -127,8 +127,18 @@ fn answers(home: &Home, images: bool) -> (BTreeMap<&'static str, Value>, Value) 
         };
         let mut args = vec!["--json", "--file", "refs.bib"];
         args.extend(case.split_whitespace());
-        let (_, stdout, err) = home.run(&args);
-        let reply: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{case}: {stdout} {err}"));
+        let (mut reply, mut err);
+        let start = std::time::Instant::now();
+        loop {
+            let (_, stdout, said) = home.run(&args);
+            reply = serde_json::from_str::<Value>(&stdout).unwrap_or_else(|_| panic!("{case}: {stdout} {said}"));
+            err = said;
+            // Its PDF was written a moment ago. Ibis says so while it still reads the text.
+            if reply["error"]["code"] != "source-unavailable" || start.elapsed().as_secs() > 30 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         assert!(
             reply["ok"] == true && reply.get("data").is_some(),
             "{case}: {reply} {err}"

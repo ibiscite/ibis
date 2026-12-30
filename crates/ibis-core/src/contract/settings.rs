@@ -180,7 +180,7 @@ macro_rules! preference_table {
                 ["general-placement-words"], PickerPlacement; general },
             PreviewPanel preview_panel: bool(false) {
                 "settings-preview-panel", "settings-preview-panel-line",
-                ["settings-preview-panel-words"], PreviewPanel },
+                ["settings-preview-panel-words"], Always },
             SmallSurprises small_surprises: bool(true) {
                 "general-small-surprises-label", "general-small-surprises-description",
                 ["settings-surprises-words"], Always },
@@ -223,6 +223,7 @@ macro_rules! settings_rows {
             ZoteroWeb,
             /// A `.bib` at a web address, read-only.
             SharedBib,
+            LabCatalogue,
             ImportPreflight,
             KeptBib,
             ZoteroProfile,
@@ -1006,6 +1007,8 @@ pub enum SettingsEntry {
     /// The web address of a shared `.bib`: fetched once, then saved in the
     /// settings file as the chosen library.
     SharedBib {},
+    /// A public SRU or CKAN search address on this computer.
+    LabCatalogue {},
     /// A project's name; without an existing one it makes a project.
     ProjectName {
         existing: Option<String>,
@@ -1040,7 +1043,7 @@ impl SettingsEntry {
             // The address of a shared `.bib` can hold a token.
             Self::Account { .. } | Self::SharedBib {} => SettingsTextKind::Secret,
             Self::UnpaywallEmail {} => SettingsTextKind::Email,
-            Self::UniversityDomain {} => SettingsTextKind::Address,
+            Self::UniversityDomain {} | Self::LabCatalogue {} => SettingsTextKind::Address,
             _ => SettingsTextKind::Plain,
         }
     }

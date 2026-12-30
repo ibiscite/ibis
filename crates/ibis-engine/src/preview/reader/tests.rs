@@ -508,3 +508,24 @@ fn an_invisible_word_in_a_drag_is_never_quoted() {
     page.1.as_mut().unwrap().chars[3].rect = None;
     assert!(selected(page).is_err());
 }
+
+#[test]
+fn printing_outlives_the_view_until_the_consumer_releases_its_copy() {
+    use super::super::{PRINT_FILE, stage_print};
+    let mut readers = Readers::default();
+    let PreviewResult::Print(owner) = stage_print(b"%PDF-Invented", &Cancellation::default()).unwrap() else {
+        panic!()
+    };
+    let path = owner.path().join(PRINT_FILE);
+    let pool = PreviewPool::new(PathBuf::new()).unwrap();
+    let mut session = pool.session(&Engine::new().unwrap());
+    readers.views.insert(1, (session.view().unwrap(), Screen::default()));
+    readers.session = Some(session);
+    readers.prints.insert(1, (2, owner));
+    readers.close(1);
+    readers.release(1, 3);
+    Engine::new().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-Invented");
+    readers.release(1, 2);
+    assert!(!path.exists());
+}

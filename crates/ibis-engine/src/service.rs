@@ -249,6 +249,7 @@ pub(crate) fn document_reader() -> Option<ibis_sources::document::DocumentReader
 
 #[derive(Clone)]
 pub struct Engine {
+    demo_profile: Option<Arc<std::fs::File>>,
     pub(crate) shared: Arc<Shared>,
     formatting: Formatting,
     resources: Arc<sources::Owners>,
@@ -318,8 +319,18 @@ impl Engine {
     }
 
     pub fn new() -> Result<Self, EngineError> {
+        let demo_profile = ibis_os::paths::config_dir()
+            .map(|folder| crate::demo::pin(&folder))
+            .transpose()
+            .map_err(|_| error(ErrorCode::SourceUnavailable))?
+            .flatten();
+        crate::preview::recover();
+        crate::demo::recover();
+        reading::recover_shares();
         let _ = crate::home::clear_old_packs();
-        Self::empty()
+        let mut engine = Self::empty()?;
+        engine.demo_profile = demo_profile.map(Arc::new);
+        Ok(engine)
     }
 
     fn empty() -> Result<Self, EngineError> {
@@ -583,6 +594,7 @@ impl Engine {
     pub fn from_snapshot(snapshot: Arc<Snapshot>) -> Self {
         let libraries = snapshot_libraries(&snapshot);
         Self {
+            demo_profile: None,
             formatting: Formatting::default(),
             shared: Arc::new(Shared::new(Arc::new(State {
                 accepted: Arc::new(()),
