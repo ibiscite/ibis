@@ -237,15 +237,24 @@ impl Work {
         })
     }
 
-    pub(crate) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {
+    pub(crate) fn write_references(
+        &self,
+        destination: &str,
+        there: Option<crate::service::SeenFile>,
+        bytes: &[u8],
+    ) -> Result<(), String> {
         self.phase("home-saving")?;
-        let path = crate::service::destination_path(absolute(destination, self.words)?)
-            .map_err(|error| self.words.error(error))?;
+        let path = absolute(destination, self.words)?;
+        let path = if there.is_some() {
+            path.to_owned()
+        } else {
+            crate::service::destination_path(path).map_err(|error| self.words.error(error))?
+        };
         let file_error = |error| self.words.error(crate::write::not_created(error));
         let staged = AtomicFile::export(&path, bytes).map_err(file_error)?;
         self.cancel.check().map_err(|error| self.words.error(error))?;
         let stored = staged.stored().map_err(file_error)?;
-        crate::service::place_copy(Some(&self.settings), "export-references", stored, &path, None, || {
+        crate::service::place_copy(Some(&self.settings), "export-references", stored, &path, there, || {
             !self.cancel.is_cancelled()
         })
         .map_err(|error| self.words.error(error))
