@@ -168,7 +168,7 @@ impl Engine {
         }
         let destination = request.destination.as_deref().map(keep_path).transpose()?;
         let (state, selectors): (_, Cow<[ItemSelector]>) = if let Some(document) = &request.document {
-            let scanned = self.share_manuscript(document, cancel)?;
+            let scanned = self.scan_for_share(document, cancel, None, true)?;
             let selectors = scanned
                 .found()
                 .into_iter()

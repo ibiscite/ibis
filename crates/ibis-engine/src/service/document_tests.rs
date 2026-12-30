@@ -1341,7 +1341,7 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
     assert!(
         fixture
             .engine
-            .share_manuscript(&draft, &Cancellation::default())
+            .scan_for_share(&draft, &Cancellation::default(), None, true)
             .is_ok()
     );
     let checked = read(fixture.check(&draft, None));
@@ -1364,7 +1364,7 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
     assert!(
         fixture
             .engine
-            .share_manuscript(&draft, &Cancellation::default())
+            .scan_for_share(&draft, &Cancellation::default(), None, true)
             .is_ok()
     );
     let checked = read(fixture.check(&draft, None));

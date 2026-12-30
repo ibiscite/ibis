@@ -3,6 +3,7 @@ mod cache;
 pub(crate) use cache::observe_library;
 
 use super::*;
+use ibis_core::search::{MatchField, SearchScope, TextAccess};
 use ibis_core::search::{Passage, SearchContent};
 use ibis_sources::{
     pdf::Refusal,

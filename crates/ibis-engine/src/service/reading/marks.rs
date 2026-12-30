@@ -2,6 +2,7 @@
 //! current reading of them. A mark belongs to its paper within the same publication,
 //! never by title or citation key.
 use super::*;
+use ibis_core::search::TextAccess;
 use ibis_core::zotero::Library;
 use ibis_sources::zotero_local::HighlightText;
 use std::time::{Duration, Instant};

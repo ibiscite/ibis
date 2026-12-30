@@ -386,15 +386,6 @@ impl Engine {
         })
     }
 
-    /// The one reference that `item` names.
-    pub(crate) fn record_of(&self, item: &ItemSelector) -> Result<ibis_core::contract::Record, EngineError> {
-        let state = self.state()?;
-        match &select(state.index.snapshot(), &state.libraries, item)?.object {
-            LibraryObject::Record(record) => Ok(record.clone()),
-            _ => Err(error(ErrorCode::NotFound)),
-        }
-    }
-
     pub(super) fn entry_checked(
         &self,
         request: &EntryRequest,

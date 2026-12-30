@@ -17,6 +17,7 @@ use super::*;
 use crate::logbook::output;
 use crate::request::ShareRequest;
 use crate::write::WriteProblem;
+use ibis_core::citable::CitableFields;
 use ibis_sources::pdf::{LocalPdf, PdfStamp};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -461,7 +462,7 @@ impl Engine {
         }
         let destination = request.destination.as_deref().map(destination_path).transpose()?;
         let (state, selectors, document_keys) = if let Some(document) = &request.document {
-            let scanned = self.pack_manuscript(document, cancel, review.as_mut().map(|r| &mut r.unresolved))?;
+            let scanned = self.scan_for_share(document, cancel, review.as_mut().map(|r| &mut r.unresolved), true)?;
             let found = scanned.found();
             if let Some((hash, items)) = review.as_ref().and_then(|review| review.expected.as_ref())
                 && (scanned.fingerprint.as_ref() != Some(hash) || found.iter().map(|r| &r.item).ne(items))
