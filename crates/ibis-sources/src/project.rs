@@ -322,15 +322,15 @@ impl ProjectRead {
 }
 
 /// Whether two references under one key have different DOIs; None without
-/// both. Only this is sure enough to refuse a citation.
+/// both.
 pub fn other_doi(one: &Record, other: &Record) -> Option<bool> {
     Some(doi(one)? != doi(other)?)
 }
 
-/// The rule for a write and for a warning. Without two DOIs the titles must
-/// have little in common, or both the authors and the year differ: a subtitle,
-/// an article or a correction is not another work. A translated title looks
-/// like one, so this never refuses a citation.
+/// The rule for a write, a warning and a citation that would share a key.
+/// Without two DOIs the titles must have little in common, or both the authors
+/// and the year differ: a subtitle, an article or a correction is not another
+/// work. A translated title looks like one.
 pub fn another_work(one: &Record, other: &Record) -> bool {
     other_doi(one, other).unwrap_or_else(|| {
         let titles = field(one, "title").zip(field(other, "title"));

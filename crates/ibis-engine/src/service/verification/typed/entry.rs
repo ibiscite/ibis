@@ -79,7 +79,8 @@ fn entry(text: &str, number: Option<u32>) -> Option<Listed<'_>> {
         .strip_suffix(" (Eds.)")
         .or_else(|| head.strip_suffix(" (Ed.)"))
         .unwrap_or(head);
-    let authors = if by.ends_with(" et al") {
+    // "Fen, R., … Vale, A." leaves authors out, like "et al.".
+    let authors = if by.ends_with(" et al") || by.contains('…') || by.contains("...") || by.contains(". . .") {
         Part::Unreadable
     } else if !by.contains(',') && names_a_group(by) {
         Part::Read(vec![Person {
@@ -143,6 +144,7 @@ fn description(text: &str) -> Option<(&str, Evidence<'_>, Part<Fields>, bool)> {
     let title = shown;
     let mut title_variants = Vec::new();
     let mut boundary = None;
+    let mut abbreviated = Vec::new();
     for (at, mark) in title.match_indices(['.', '?', '!']) {
         let end = at + 1;
         if end < title.len() && !title[end..].starts_with(char::is_whitespace) {
@@ -155,11 +157,25 @@ fn description(text: &str) -> Option<(&str, Evidence<'_>, Part<Fields>, bool)> {
                 || title[end..].trim_start().starts_with('§'));
         if boundary.is_none() && (!abbreviation || end == title.len()) {
             boundary = Some(end);
-        } else if title_variants.len() < 8 {
-            title_variants.push(title_words(&title[..end]));
+        } else {
+            if boundary.is_none() {
+                abbreviated.push(end);
+            }
+            if title_variants.len() < 8 {
+                title_variants.push(title_words(&title[..end]));
+            }
         }
     }
     let (title, rest) = title.split_at(boundary.unwrap_or(title.len()));
+    // In "Tides in the U.S. Invented Shore, 7, 14." the title may end at the
+    // abbreviation. In "“Tides.” Invented Shore, 7." it ends at the quote.
+    let quotes = |mark: char| title.matches(mark).count();
+    let holds_more = abbreviated
+        .iter()
+        .any(|end| journal(title[*end..].trim_end_matches('.')).is_some())
+        || quotes('“') != quotes('”')
+        || quotes('"') % 2 == 1
+        || ['”', '"'].iter().any(|mark| title.contains(&format!(".{mark} ")));
     let title = title.trim_matches(['"', '“', '”', '*', '.']);
     if title.is_empty()
         || ["http:", "https:", "doi:", "arxiv:"]
@@ -196,7 +212,11 @@ fn description(text: &str) -> Option<(&str, Evidence<'_>, Part<Fields>, bool)> {
             title_variants,
             ..known
         },
-        publication(rest),
+        if holds_more {
+            Part::Unreadable
+        } else {
+            publication(rest)
+        },
         simple_date,
     ))
 }
