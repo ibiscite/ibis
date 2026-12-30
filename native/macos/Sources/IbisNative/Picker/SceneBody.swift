@@ -43,7 +43,10 @@ struct SceneBody: View {
                     }
                     if let panel = scene.panel { panelView(panel, in: scene) }
                     else {
-                        results(scene)
+                        HStack(alignment: .top, spacing: scale.spacing) {
+                            results(scene)
+                            if let peek = scene.peek { peekView(peek, in: scene) }
+                        }
                         if let line = scene.citation { shelf(line, in: scene).padding(.horizontal, scale.inset) }
                         Divider()
                         HStack(spacing: DesignTokens.gapTight) {
@@ -380,7 +383,13 @@ struct SceneBody: View {
                 buttons(Array(ids.dropFirst()), in: scene)
                 if !ids.contains("escape") { button("escape", in: scene) }
             }
-        case let .paper(ids, close, _, paper):
+        }
+    }
+
+    /// The marked paper beside the results. The search keeps the keyboard.
+    private func peekView(_ peek: PickerPeekPanel, in scene: PickerScene) -> some View {
+        let paper = peek.paper
+        return VStack(alignment: .leading, spacing: scale.spacing) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                     Text(verbatim: paper.heading).font(.headline)
@@ -402,9 +411,11 @@ struct SceneBody: View {
                     if let history = paper.history { Text(verbatim: history.joined(separator: "\n")) }
                 }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
-            buttons(ids, in: scene)
-            button(close, in: scene)
+            buttons(peek.buttons, in: scene)
+            button(peek.close, in: scene)
         }
+        .padding(.trailing, scale.inset)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

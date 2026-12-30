@@ -543,39 +543,57 @@ pub fn normalize_journals(file: &BibFile<'_>) -> String {
     })
 }
 
-/// Keys that `crossref` or `xdata` name, lowercased.
-fn parents(file: &BibFile<'_>) -> BTreeSet<String> {
-    file.entries()
-        .iter()
-        .flat_map(|entry| {
-            entry
-                .fields()
-                .filter(|(name, _)| matches!(*name, "crossref" | "xdata"))
-                .filter_map(|(_, written)| inner(written).map(str::to_owned))
-                .collect::<Vec<_>>()
-        })
-        .flat_map(|value| {
-            value
-                .split(',')
-                .map(|key| key.trim().to_lowercase())
-                .collect::<Vec<_>>()
-        })
-        .collect()
+/// For each entry, how long the longest chain of entries is that inherit through it.
+/// `links` names the entries each one inherits from.
+fn ranks(links: &[Vec<usize>]) -> Vec<usize> {
+    let mut waiting = vec![0; links.len()];
+    for &parent in links.iter().flatten() {
+        waiting[parent] += 1;
+    }
+    let mut ready: Vec<usize> = (0..links.len()).filter(|&at| waiting[at] == 0).collect();
+    let mut ranks = vec![0; links.len()];
+    while let Some(at) = ready.pop() {
+        for &parent in &links[at] {
+            ranks[parent] = ranks[parent].max(ranks[at] + 1);
+            waiting[parent] -= 1;
+            if waiting[parent] == 0 {
+                ready.push(parent);
+            }
+        }
+    }
+    // Entries that inherit from each other in a circle have no order of their own.
+    for (rank, _) in ranks.iter_mut().zip(waiting).filter(|(_, waiting)| *waiting > 0) {
+        *rank = links.len();
+    }
+    ranks
 }
 
-/// Entries by key, those another entry inherits from last as BibTeX needs.
-fn order_with_parents<'f>(
-    parents: &BTreeSet<String>,
-    entries: impl Iterator<Item = (usize, &'f Entry<'f>)>,
-) -> Vec<usize> {
+/// [`ranks`] by the keys that `crossref` and `xdata` name.
+fn named_ranks(file: &BibFile<'_>) -> Vec<usize> {
+    let entries = file.entries();
+    let keys: Vec<String> = entries.iter().map(|entry| entry.key.to_lowercase()).collect();
+    let mut first = BTreeMap::new();
+    for (at, key) in keys.iter().enumerate() {
+        first.entry(key.as_str()).or_insert(at);
+    }
+    let mut links = vec![Vec::new(); entries.len()];
+    for (entry, key) in entries.iter().zip(&keys) {
+        let named = entry
+            .fields()
+            .filter(|(name, _)| matches!(*name, "crossref" | "xdata"))
+            .filter_map(|(_, written)| inner(written));
+        for parent in named.flat_map(|value| value.split(',')) {
+            links[first[key.as_str()]].extend(first.get(parent.trim().to_lowercase().as_str()));
+        }
+    }
+    let ranks = ranks(&links);
+    keys.iter().map(|key| ranks[first[key.as_str()]]).collect()
+}
+
+/// Entries by key, each after all that inherit from it, as BibTeX needs.
+fn order_with_parents<'f>(ranks: &[usize], entries: impl Iterator<Item = (usize, &'f Entry<'f>)>) -> Vec<usize> {
     let mut sorted: Vec<_> = entries.collect();
-    sorted.sort_by_key(|(index, entry)| {
-        (
-            parents.contains(&entry.key.to_lowercase()),
-            entry.key.to_lowercase(),
-            *index,
-        )
-    });
+    sorted.sort_by_cached_key(|(index, entry)| (ranks[*index], entry.key.to_lowercase(), *index));
     sorted.into_iter().map(|(index, _)| index).collect()
 }
 
@@ -584,7 +602,7 @@ fn order_with_parents<'f>(
 /// are, so no entry moves above a macro it uses.
 pub fn sorted(file: &BibFile<'_>) -> String {
     let entries = file.entries();
-    let parents = parents(file);
+    let ranks = named_ranks(file);
     let base = file.text().as_ptr() as usize;
     let strings: Vec<usize> = split_blocks(file.text())
         .0
@@ -602,7 +620,7 @@ pub fn sorted(file: &BibFile<'_>) -> String {
             end += 1;
         }
         let ordered = order_with_parents(
-            &parents,
+            &ranks,
             entries[start..end].iter().enumerate().map(|(i, e)| (start + i, e)),
         );
         for (slot, index) in (start..end).zip(ordered) {
@@ -1036,6 +1054,31 @@ mod tests {
             extract(&read(text), &["alpha".into(), "zed".into()]).unwrap().0,
             extracted
         );
+    }
+
+    #[test]
+    fn a_parent_follows_every_entry_that_inherits_through_it() {
+        let text = "@book{a, title = {A}}\n@misc{b, title = {B}}\n@inbook{u, crossref = {z}, title = {U}}\n\
+            @book{z, crossref = {a}, title = {Z}}\n@misc{x, xdata = {y}}\n@misc{y, xdata = {x}}\n";
+        let order = |text: &str| -> String { read(text).entries().iter().map(|entry| entry.key.as_str()).collect() };
+        assert_eq!(order(&sorted(&read(text))), "buzaxy");
+        // Only the entries that go along count.
+        let keys = |keys: &str| keys.chars().map(String::from).collect::<Vec<_>>();
+        assert_eq!(order(&extract(&read(text), &keys("zb")).unwrap().0), "bza");
+        assert_eq!(order(&extract(&read(text), &keys("ub")).unwrap().0), "buza");
+    }
+
+    #[test]
+    fn an_entry_with_very_many_parents_hides_no_offer_of_another() {
+        let mut text = String::from("@misc{alone, title = {A}}\n@misc{last, file = {last.pdf}}\n");
+        let mut keys = vec!["last".to_owned()];
+        for at in 0..2000 {
+            text += &format!("@xdata{{p{at}, note = {{N}}}}\n");
+            keys.push(format!("p{at}"));
+        }
+        text += &format!("@misc{{child, xdata = {{{}}}}}\n", keys.join(", "));
+        let hides = first_file_hides(&read(&text)).unwrap();
+        assert!(!hides.contains(&0) && hides.contains(&2) && hides.contains(&2001));
     }
 
     #[test]

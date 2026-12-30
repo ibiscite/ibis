@@ -103,7 +103,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         search
             .ignored
             .iter()
-            .map(|issue| format!("{} {}", issue.message(), human::quoted(&issue.token))),
+            .map(|issue| ibis_engine::catalogue::query_issue(issue, &issue.token)),
     );
     if !unread.is_empty()
         && search.hits.is_empty()

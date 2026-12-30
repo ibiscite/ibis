@@ -152,8 +152,6 @@ pub(crate) struct Session {
 pub(super) struct Person {
     pub field: Field,
     focus: Option<Token>,
-    /// Explicit edits supersede the details in this very search.
-    edited: Vec<u64>,
     proposal: Option<(Token, PickerDetails)>,
     pub draft: Draft,
     pub sort: PickerSort,
@@ -527,7 +525,6 @@ impl Session {
                     self.menu = None;
                     self.panel = None;
                     self.person.proposal = None;
-                    self.person.edited.clear();
                     self.person.focus = None;
                     self.person.field.retype(&text, number, self.language);
                 }
@@ -1631,9 +1628,7 @@ impl Session {
                 }
                 match token {
                     Token::Added(id) => {
-                        if !self.person.field.is_empty() && !self.person.edited.contains(&id) {
-                            self.person.edited.push(id);
-                        }
+                        self.person.field.edited(id);
                         if self.person.draft.set_details(id, changed) {
                             self.save(out);
                         }
@@ -1823,7 +1818,6 @@ impl Session {
             return;
         }
         self.person.proposal = None;
-        self.person.edited.clear();
         let replaces = self.person.field.number();
         self.person.field.clear();
         out.push(Out::SetField {

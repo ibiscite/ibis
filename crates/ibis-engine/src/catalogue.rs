@@ -98,6 +98,39 @@ pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
     }
 }
 
+static PSEUDO: OnceLock<Option<Pseudo>> = OnceLock::new();
+
+/// Speak `en-XA` in this test's process: nextest gives each test its own.
+#[cfg(test)]
+pub(crate) fn accent() {
+    let chosen = *PSEUDO.get_or_init(|| Some(Pseudo::Accented));
+    assert_eq!(chosen, Some(Pseudo::Accented), "something spoke before the test chose");
+}
+
+/// The texts of a reply that hold a plain English sentence after [`accent`]:
+/// every word from the catalogue comes out accented, so these skipped it.
+/// `own` are the words of the test's own data.
+#[cfg(test)]
+pub(crate) fn unspoken(reply: &serde_json::Value, own: &[&str]) -> Vec<String> {
+    match reply {
+        serde_json::Value::Array(all) => all.iter().flat_map(|one| unspoken(one, own)).collect(),
+        serde_json::Value::Object(all) => all.values().flat_map(|one| unspoken(one, own)).collect(),
+        serde_json::Value::String(text) => {
+            let rest = own.iter().fold(text.clone(), |rest, own| rest.replace(own, ""));
+            let plain = rest
+                .split_whitespace()
+                .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+                .filter(|word| word.len() > 1 && word.bytes().all(|byte| byte.is_ascii_alphabetic()));
+            if plain.count() > 1 {
+                vec![text.clone()]
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Restores the thread's earlier language when it drops.
 pub struct Speaking(Option<Language>);
 
@@ -185,6 +218,13 @@ pub fn unmarked(text: &str) -> String {
         .collect()
 }
 
+/// What a search made of a word it could not use as a filter, for a terminal
+/// or an agent.
+pub fn query_issue(issue: &ibis_core::search::query::QueryIssue, token: &str) -> String {
+    let id = id("picker-query", issue.reason);
+    text(&id, None, &[("token", token)]).unwrap_or(id)
+}
+
 fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
     static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Language::ALL.len()] =
         [const { OnceLock::new() }; Language::ALL.len()];
@@ -231,12 +271,11 @@ pub(crate) fn rules_language(language: Language, id: &str) -> Language {
 /// [`ibis_core::pseudo::VARIABLE`] in a debug build: a review aid that never
 /// ships.
 fn pseudo() -> Option<Pseudo> {
-    static CHOSEN: OnceLock<Option<Pseudo>> = OnceLock::new();
     // Review builds only: a release never reads it.
     if !cfg!(debug_assertions) {
         return None;
     }
-    *CHOSEN.get_or_init(|| {
+    *PSEUDO.get_or_init(|| {
         std::env::var(ibis_core::pseudo::VARIABLE)
             .ok()
             .and_then(|tag| Pseudo::from_tag(&tag))
