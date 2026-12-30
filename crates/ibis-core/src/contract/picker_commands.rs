@@ -16,7 +16,7 @@ macro_rules! picker_commands {
     CitationDetails [KeyCitationDetails, Citing, 7] => { "picker-citation-details", symbol("quote.bubble", "\u{E8A5}", "text-x-generic-symbolic"), "palette-citation", 3, web_icon: Some("document-search"),
         bind: |c| c.screen.shown.target.clone().map(Press::OpenDetails) }
     AddReference [KeyAddReference, Library, 4] => { "picker-add-reference", symbol("plus.rectangle.on.rectangle", "\u{E710}", "list-add-symbolic"), "palette-library", 37, keys: desktop(&["Command+n"], &["Control+n"]),
-        desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "add-reference".into() })) }
+        needs: Some("add-reference"), desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "add-reference".into() })) }
     Peek [KeyPeek, View, 0] => { "palette-peek", symbol("eye", "\u{E7B3}", "view-reveal-symbolic"), "palette-citation", 4, keys: (&["Command+y"], &["Alt+p"], &["F9"]),
         words: "palette-words-peek", desktop: true, row: Some("show-paper"), bind: |c| { let row = c.paper()?; Some(Press::Paper(row.id.clone(), row.cite.clone())) } }
     QuickLookPdf [KeyQuickLookPdf, Library, 5] => { "picker-row-quick-look-pdf", symbol("doc.richtext", "\u{EA90}", "x-office-document-symbolic"), "palette-library", 5,
@@ -116,9 +116,9 @@ macro_rules! picker_commands {
     DeadLinkCheck [KeyDeadLinkCheck, Online, 3] => { "picker-online-dead-link", symbol("link", "\u{E71B}", "insert-link-symbolic"), "settings-online-actions", 64,
         desktop: true, bind: |c| c.online() }
     ArchiveLink [KeyArchiveLink, Online, 4] => { "picker-online-archive", symbol("archivebox", "\u{E7B8}", "document-save-symbolic"), "settings-online-actions", 65,
-        desktop: true, bind: |c| c.online() }
+        needs: Some("archive-link"), desktop: true, bind: |c| c.online() }
     SaveArchiveLink [KeySaveArchiveLink, Online, 5] => { "picker-online-save", symbol("archivebox", "\u{E74E}", "document-save-symbolic"), "settings-online-actions", 66,
-        desktop: true, bind: |c| c.online() }
+        needs: Some("archive-link"), desktop: true, bind: |c| c.online() }
     CopyOnlineResult [KeyCopyOnlineResult, Online, 6] => { "picker-online-copy", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "settings-online-actions", 70, desktop: true, existing: Some("copy-report") }
     WordBibliography [KeyWordBibliography, Word, 0] => { "picker-word-bibliography", symbol("list.bullet.rectangle", "\u{E8FD}", "view-list-bullet-symbolic"), "palette-word", 50,
         desktop: true, bind: |c| c.word() }
@@ -177,7 +177,7 @@ macro_rules! picker_commands {
     LeavePlaceholder => { "picker-leave-placeholder", symbol("text.badge.plus", "\u{E70F}", "insert-text-symbolic"), "palette-citation", 56,
         desktop: true, bind: |c| (!c.screen.searching && c.s.sent().is_none()).then_some(Press::Placeholder(c.s.placeholder()?, Box::new(c.s.known.front.clone()))) }
     CheckLibrary => { "home-check-library", symbol("checklist", "\u{E9D5}", "object-select-symbolic"), "", 73,
-        suggest: true, desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "check-library".into() })) }
+        needs: Some("check-library"), suggest: true, desktop: true, bind: |c| c.library(), run: |_, out| out.push(Out::Task(PickerTask::Home { page: "check-library".into() })) }
     ReviewAiAdditions => { "home-added-by-ai", symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "", 54,
         run: |s, out| if s.proposals > 0 { out.push(Out::Task(PickerTask::Home { page: "added-by-ai".into() })) } }
     AllowPaste => { PickerFix::AllowPaste.label_id(), symbol("checkmark.shield", "\u{EA18}", "security-high-symbolic"), "", 19 }

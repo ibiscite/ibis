@@ -568,7 +568,8 @@ The build finds it, and deleting the folder takes it out again. `docs/cli.md` an
   Give each service its row in [PRIVACY.md](../PRIVACY.md).
 
 The command, the menu entries, the window's view or card and the AI tool are made from the
-declaration on every system. Copy the ability there that is nearest to yours.
+declaration on every system. A picker command that runs one names its folder under
+`needs` in `picker_commands.rs`, and goes when the folder does. Copy the ability there that is nearest to yours.
 
 ### Help and feedback
 

@@ -47,6 +47,8 @@ pub(crate) struct Command {
     pub existing: Option<&'static str>,
     pub row: Option<&'static str>,
     pub off: Option<&'static str>,
+    /// The folder in `abilities` that does the work. Without it the command isn't offered.
+    pub needs: Option<&'static str>,
     pub(super) bind: fn(&Context<'_>) -> Option<Press>,
     pub(super) run: fn(&mut Session, &mut Vec<Out>),
     pub shortcut: Option<(Section, u8, SettingsRowId)>,
@@ -56,6 +58,9 @@ pub(crate) struct Command {
     pub web_icon: Option<&'static str>,
 }
 impl Command {
+    pub(crate) fn installed(&self) -> bool {
+        self.needs.is_none_or(|id| crate::abilities::find(id).is_some())
+    }
     pub(in crate::picker) fn button_id(&self) -> String {
         self.existing
             .map(str::to_owned)
@@ -119,6 +124,7 @@ const fn row(id: PickerActionId, label: &'static str, symbol: &'static str, grou
         existing: None,
         row: None,
         off: None,
+        needs: None,
         bind: |_| None,
         run: |_, _| {},
         short: None,
@@ -304,5 +310,19 @@ impl Session {
             return None;
         }
         url::Url::from_file_path(source.file.as_deref()?).ok().map(Into::into)
+    }
+}
+
+#[test]
+fn a_command_goes_with_the_folder_it_needs() {
+    let folders = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/abilities");
+    for row in ALL.iter().map(|id| command(*id)) {
+        let folder = row.needs.map(|id| folders.join(id.replace('-', "_")));
+        assert_eq!(
+            row.installed(),
+            folder.is_none_or(|folder| folder.is_dir()),
+            "{:?}",
+            row.id
+        );
     }
 }
