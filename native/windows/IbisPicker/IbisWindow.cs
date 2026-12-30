@@ -864,8 +864,8 @@ public sealed partial class IbisWindow : Window
         {
             tools = checkedTools;
             if (work is HomeWorkOpenDocument) LibraryFilePicker.RememberDocument(tools.Path);
-            if (tools.Items.Length > 0)
-                await DocumentBibliographyAsync(client);
+            // Also with nothing to list: the last list must go.
+            await DocumentBibliographyAsync(client);
         }
         return job.Result;
     }
