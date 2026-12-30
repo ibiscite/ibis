@@ -242,7 +242,7 @@ impl Home {
 
     fn accept_files_on(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>, item: Option<&gtk::ListItem>) {
         use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
-        let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
+        let (place, used, linked) = (Rc::downgrade(self), Rc::downgrade(self), Rc::downgrade(self));
         let target = item.map(|item| item.downgrade());
         let hovered = Rc::new(RefCell::new(None));
         let at_drop = hovered.clone();
@@ -308,6 +308,7 @@ impl Home {
                 home.messages.borrow_mut()[super::slot(page)] = Some(refused);
                 home.render();
             },
+            move |text| linked.upgrade().is_some_and(|home| home.drop_text(text)),
         );
         if let Some(item) = item {
             // A refresh can rebind a stationary target before GTK delivers its files.
