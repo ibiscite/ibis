@@ -238,7 +238,7 @@ final class SceneDriver: ObservableObject {
                 appRun: editor == nil ? Self.run : nil, choose: choose, editor: editor,
                 file: practice == nil && editor == nil ? file?.path : nil, historyDocument: document, identity: identity,
                 language: PickerWords.language, practice: practice, presentation: practice == nil && editor == nil ? presentation : nil,
-                reload: reload, resume: editor == nil && practice == nil && choose == nil, site: site, summoned: !reload, writerToken: writer)
+                reload: reload, resume: editor == nil && practice == nil && choose == nil, site: site, summoned: !reload, vault: nil, writerToken: writer)
             request = ask
             window?.present()
             do {

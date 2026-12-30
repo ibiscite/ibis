@@ -65,8 +65,7 @@ impl Session {
                 if !ANNOUNCED.swap(true, Ordering::Relaxed) {
                     gtk::glib::idle_add_once(|| {
                         gtk::AlertDialog::builder()
-                            .message("Ibis is using a private engine.")
-                            .detail("The background engine couldn’t start. You can keep working in this window.")
+                            .message(crate::word("picker-private-engine"))
                             .build()
                             .show(None::<&gtk::Window>);
                     });

@@ -50,6 +50,9 @@ pub(crate) struct Selection {
     pub(super) profile: Option<String>,
     better_bibtex: bool,
     pub(super) explicit: bool,
+    /// Other sources belong to this opening and participate in its cache key.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    additional: Vec<settings::LibrarySetting>,
 }
 
 impl Selection {
@@ -60,6 +63,7 @@ impl Selection {
             profile: local.and_then(|s| s.device.zotero_profile.clone()),
             better_bibtex: local.and_then(|s| s.device.zotero_better_bibtex).unwrap_or(true),
             explicit: false,
+            additional: Vec::new(),
         }
     }
 
@@ -68,6 +72,28 @@ impl Selection {
             explicit: true,
             ..Self::new(settings::LibrarySetting::Bibtex(path), None)
         }
+    }
+
+    pub(super) fn vault(vault: PickerVault) -> Result<Self, EngineError> {
+        use settings::{LibrarySetting, ZoteroLibrary};
+        let mut sources = Vec::new();
+        for file in vault.files {
+            let path = PathBuf::from(file);
+            if !path.is_absolute() || !crate::names_a_library(&path) || !path.is_file() {
+                return Err(ErrorCode::BadInput.into());
+            }
+            sources.push(LibrarySetting::Bibtex(path));
+        }
+        if vault.zotero {
+            sources.push(LibrarySetting::Zotero(ZoteroLibrary::User.into()));
+        }
+        let mut sources = sources.into_iter();
+        let primary = sources.next().ok_or(ErrorCode::BadInput)?;
+        Ok(Self {
+            explicit: true,
+            additional: sources.collect(),
+            ..Self::new(primary, None)
+        })
     }
 
     pub(super) fn configure(&self, engine: Engine) -> Engine {
@@ -146,7 +172,13 @@ impl LibrarySession {
                 Err(failure) if failure.code == ErrorCode::Cancelled && !worker_cancel.is_cancelled() => open(),
                 opened => opened,
             };
-            opened.map(|reused| Loaded {
+            let reused = opened?;
+            // Publish only once the whole selection has opened. Never add
+            // vault files to a shared Zotero snapshot.
+            for source in &library.additional {
+                crate::picker::open_library(&engine, source, reload, None, &worker_cancel)?;
+            }
+            Ok(Loaded {
                 engine,
                 looked: (!reused).then_some(started),
             })

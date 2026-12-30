@@ -180,6 +180,7 @@ impl Stream {
                     self.subscribe()?;
                 }
                 let opened = self.request_library_open(&PickerOpenRequest {
+                    vault: None,
                     language: practice.language,
                     practice: Some(practice),
                     choose: None,
@@ -278,6 +279,7 @@ impl Stream {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
+            vault: None,
             choose: None,
             practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),

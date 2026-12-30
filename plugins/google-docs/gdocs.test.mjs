@@ -515,7 +515,7 @@ test("a lost reply after a Docs commit leaves one citation and never offers it a
 test("a picked citation waits for a better place, and a cancelled one leaves nothing", async () => {
   const doc = new Doc();
   const asked = [];
-  const { elements, words } = await openedSidebar(doc, picks(ask => asked.push(ask.ask)));
+  const { elements, words } = await openedSidebar(doc, picks(() => asked.push("picked")));
   const { offset } = doc;
   doc.offset = null;
   await elements.cite.onclick();
@@ -525,13 +525,9 @@ test("a picked citation waits for a better place, and a cancelled one leaves not
   await elements.again.onclick();
   assert.equal(doc.line.value, "(Vale, 2024)", elements.status.textContent);
   assert.equal(elements.again.hidden, true);
-  assert.deepEqual(asked, ["begin", "wait"], "picked once");
+  assert.deepEqual(asked, ["picked"], "picked once");
 
-  const other = new Doc(), pane = await openedSidebar(other, (method, { ask } = {}, ok) => {
-    if (method !== "pick") return;
-    if (ask.ask === "wait") pane.elements.cancel.onclick();
-    return ok({ state: ask.ask === "cancel" ? "ended" : "waiting" });
-  });
+  const other = new Doc(), pane = await openedSidebar(other, picks(() => pane.elements.cancel.onclick()));
   await pane.elements.cite.onclick();
   assert.equal(other.line.value, "");
   assert.equal(pane.elements.status.textContent, "");
@@ -541,7 +537,7 @@ test("a picked citation waits for a better place, and a cancelled one leaves not
 test("the citation goes where the cursor was at Cite, and waits when that place is gone", async () => {
   const doc = new Doc("First. Second.", 5);
   let meanwhile = () => { doc.offset = 13; };
-  const { elements, words } = await openedSidebar(doc, picks(({ ask }) => { if (ask === "wait") meanwhile(); }));
+  const { elements, words } = await openedSidebar(doc, picks(() => meanwhile()));
   await elements.cite.onclick();
   assert.equal(doc.line.value, "First (Vale, 2024). Second.", elements.status.textContent);
 
@@ -593,7 +589,7 @@ test("a citation never goes into the next paragraph that begins alike", async ()
 
 test("Cancel holds a pick that comes back at the same moment", async () => {
   const doc = new Doc("First.", 5);
-  const { elements } = await openedSidebar(doc, picks(({ ask }) => { if (ask === "wait") elements.cancel.onclick(); }));
+  const { elements } = await openedSidebar(doc, picks(() => elements.cancel.onclick()));
   await elements.cite.onclick();
   assert.equal(doc.line.value, "First.");
   assert.equal(elements.again.hidden, true);
@@ -634,9 +630,8 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
     if (expired) return Response.json({ ok: false, error: "token" }, { status: 401 });
     if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
     if (method === "disconnect") return ok(null);
-    if (method === "pick") return ok({ state: "closed" });
     throw Error(method);
-  });
+  }, new Map(), () => ({error:expired ? "connect" : "closed"}));
   const { connect, cite, disconnect } = elements;
   assert.deepEqual(events, []);
   await connect.onclick();
@@ -672,28 +667,26 @@ function sidebar() {
   return built = { dir, html, words: JSON.parse(/^const catalogue = (.*);$/m.exec(html)[1]).words };
 }
 // Ibis's own picker, where the person takes a moment and then picks one paper.
-const picks = (seen = () => {}) => (method, params, ok) => {
-  if (method !== "pick") return;
-  seen(params.ask);
-  if (params.ask.ask === "begin") return ok({ state: "waiting" });
-  return ok({ state: "picked", citation: { style: "apa", references: [{
+const picks = (seen = () => {}) => ({choose() {
+  seen();
+  return {citation: { style: "apa", references: [{
     identity: "urn:ibis:document:item-vale", item_data: JSON.stringify({ id: "urn:ibis:document:item-vale", type: "book",
       title: "Lanterns of the North", author: [{ family: "Vale", given: "Avery" }], issued: { "date-parts": [[2024]] } }),
-  }] } });
-};
+  }] } };
+}});
 async function openedSidebar(doc, answer = () => undefined, kept = new Map()) {
   const { html, words } = sidebar();
   const known = kept.has("ibis-connection");
   const pane = await mountSidebar(html, doc, [], async (url, options) => {
     const { method, params } = JSON.parse(options.body);
     const ok = data => Response.json({ ok: true, data });
-    const own = answer(method, params, ok);
+    const own = !answer.choose && answer(method, params, ok);
     if (own) return own;
     if (url.endsWith("/pair")) return ok({ token: "invented" });
     if (method === "field-review") return ok({ prefs: params.prefs, fields: params.fields.map(() => ({ issues: [], actions: [] })) });
     if (method === "edit") return ok(await edit(params));
     return ok(await call(binary, ["--file", bib], method, params));
-  }, kept);
+  }, kept, answer.choose);
   // It connects by itself where it did before.
   if (known) for (let i = 0; i < 400 && pane.document.body["aria-busy"]; i++) await pause(25);
   else await pane.elements.connect.onclick();

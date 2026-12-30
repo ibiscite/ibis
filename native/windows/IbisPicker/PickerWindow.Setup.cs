@@ -344,7 +344,7 @@ public sealed partial class PickerWindow
             await current.EnsureSubscribedAsync(closing.Token);
             if (current.IsPrivate && !privateEngineAnnounced)
             {
-                const string notice = "Ibis is using a private engine. You can keep working in this window.";
+                string notice = SettingsDeclaration.Text("picker-private-engine");
                 if (notificationArea?.Notify(notice) != true) SetStatus(notice);
                 privateEngineAnnounced = true;
             }

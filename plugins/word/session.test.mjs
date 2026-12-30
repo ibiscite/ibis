@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { leftToSettle } from "./client.mjs";
-import { numberedRows, sceneKey, watchQuery, paneRequest, pickerSession } from "./session.mjs";
+import { numberedRows, sceneKey, watchQuery, pickerSession } from "./scene.mjs";
+import { paneRequest } from "./session.mjs";
 
 test("a finished write says everything it left, in one order", () => {
   const say = { edited: count => `edited ${count}`, held: count => `held ${count}`, list: () => "list", library: () => "library" };
@@ -108,7 +109,11 @@ function paneSession(write, {refuse = false, failed = assert.fail, draw: redraw 
 
 test("Insert waits through the task and its receipt, even when an earlier drawing is still in flight", async () => {
   const written = Promise.withResolvers();
-  const {pane, press, draw, task, receipts} = paneSession(async (_, begin) => { begin(); await written.promise; });
+  const {pane, press, draw, task, receipts} = paneSession(async (_, begin, pressed) => {
+    assert.equal(pressed.number, 1, "delivery keeps the citation and warnings the person saw");
+    begin();
+    await written.promise;
+  });
   await pane.open();
   let busy = true;
   const done = press().finally(() => { busy = false; });
