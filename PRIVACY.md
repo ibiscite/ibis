@@ -16,7 +16,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Setup can inspect Zotero configuration and its local API greeting. When
   asked to look for libraries, it searches names and modification times of
   `.bib` files under Documents, Desktop and Downloads; it opens a file only
-  after selection. When Zotero 10 is closed, or runs without sharing its
+  after selection. When Zotero is closed, or runs without sharing its
   library with other apps, Ibis copies its database to a private temporary
   folder, reads the copy and removes it after the read. It reads Better
   BibTeX’s `read-only.json` group keys where they are. It never changes or
@@ -86,7 +86,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   including a catalogue match. Ibis labels additions and keeps
   a private journal beside its settings, with bibliographic metadata, the app,
   the destination and an Undo receipt. BibTeX writes retain local backups.
-  Zotero 10 uses its authorized desktop API. The system password store keeps
+  Zotero uses its authorized desktop API. The system password store keeps
   the remembered local Zotero API key outside settings exports.
 - **AI edit requests** are off by default. You can let a connected app
   suggest a change to an existing title or year in one BibTeX library.

@@ -375,6 +375,19 @@ function Selection-Snapshot($doc, $range, $outline) {
   })
 }
 
+# Whether the cursor still waits where the citation goes. Someone who typed
+# on has carried it along, and someone who went elsewhere keeps their place.
+function Test-CursorWaits($doc, $range, $at) {
+  $live = $doc.ActiveWindow.Selection
+  $live.StoryType -eq $range.StoryType -and $live.End -eq $at
+}
+
+function Move-Past($note, $field) {
+  $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
+  if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
+  $after.Select()
+}
+
 function Add-Citation($doc, $range, $request, $edit, $pinned) {
   $inNote = $false
   $range.Collapse(0)
@@ -416,7 +429,11 @@ function Add-Citation($doc, $range, $request, $edit, $pinned) {
     # no result at all, and the text would land beside the field. The result
     # is literal document text, never part of an instruction.
     $quoted = '"x"'
+    $waits = $pinned -and (Test-CursorWaits $doc $(if ($note) { $note.Reference } else { $range }) $request.point)
     $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
+    # Word leaves the cursor before what is put in there. Step past the field
+    # at once, so that the next letter follows the citation.
+    if ($waits) { Move-Past $note $field }
     if ($field.Result.Text -cne 'x') { throw 'The new result changed.' }
     $field.Code.Text = $edit.code
     if (!$edit.code.Equals([string]$field.Code.Text) -or $field.Result.Text -cne 'x') { throw 'The new field changed.' }
@@ -443,12 +460,7 @@ function Add-Citation($doc, $range, $request, $edit, $pinned) {
               (Test-Plain (Field-Range $field.Code $field.Result))) { $field.Delete() }
     throw
   }
-  # Only a command without a picker opening can move the selection.
-  if (!$pinned) {
-    $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
-    if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
-    $after.Select()
-  }
+  if (!$pinned) { Move-Past $note $field }
   return $field
 }
 
@@ -988,10 +1000,11 @@ $undo = $null
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern System.IntPtr GetForegroundWindow();'
       }
-      # Once its place is taken, the person may go to another app.
+      # Once its place is taken, the person may go to another app, or open
+      # the picker again for the next citation.
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         !(Test-InsertTarget $word $doc $request) -or
-        (($request.action -ceq 'placement' -or $request.insert) -and
+        (($request.action -ceq 'placement' -and $null -eq $request.point -or $request.insert -and !$pinned) -and
           [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window)
     }
     if ($switched) {

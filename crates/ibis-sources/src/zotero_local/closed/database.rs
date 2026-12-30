@@ -1063,7 +1063,8 @@ fn date_field(kind: &str, field: &str) -> bool {
     matches!(field, "date" | "filingDate" | "originalDate")
         || matches!(
             (kind, field),
-            ("case", "dateDecided") | ("patent", "issueDate") | ("statute", "dateEnacted")
+            // Zotero 10 kept a priority date as typed, which `multipart` leaves alone.
+            ("case", "dateDecided") | ("patent", "issueDate" | "priorityDate") | ("statute", "dateEnacted")
         )
 }
 /// Zotero Date.multipartToStr: leave SQL timestamps intact; remove exactly one

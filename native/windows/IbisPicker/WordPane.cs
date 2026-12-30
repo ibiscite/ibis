@@ -13,6 +13,7 @@ internal static class WordPane
 {
     private static readonly string Program = Path.Combine(AppContext.BaseDirectory, "ibis.exe");
     private static readonly object Gate = new();
+    private static readonly System.Text.UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static Process? server;
     private static Task started = Task.CompletedTask;
 
@@ -23,6 +24,11 @@ internal static class WordPane
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = readErrors,
+            // The helper speaks UTF-8. Windows would read its answers in the
+            // computer's old code page and return a changed citation.
+            StandardInputEncoding = Utf8,
+            StandardOutputEncoding = Utf8,
+            StandardErrorEncoding = readErrors ? Utf8 : null,
             UseShellExecute = false,
             CreateNoWindow = true,
         };

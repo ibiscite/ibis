@@ -45,7 +45,7 @@ pub enum ClosedError {
     Changing,
     #[error("Zotero's database is damaged; open Zotero to repair it")]
     Damaged,
-    #[error("Ibis requires Zotero 10")]
+    #[error("Ibis requires Zotero 10 or newer")]
     TooOld,
     #[error("this Zotero database is newer than Ibis knows; update Ibis or open Zotero")]
     TooNew { table: ZoteroTable },

@@ -301,6 +301,15 @@ function Test-NewField {
   $result.Selected = $false
   $field = Add-Citation @{} $range @{ point = 4; steps = @() } $edit $true
   if ($result.Selected -or $field.Result.Text -cne $edit.text) { throw 'Moved the live cursor' }
+  # Someone who waits writes on after the citation. Someone who typed on stays where they are.
+  foreach ($end in 4, 9) {
+    $result.Selected = $false
+    $result.Kept = ''
+    $doc = @{ ActiveWindow = @{ Selection = @{ StoryType = 1; End = $end } } }
+    $range | Add-Member NoteProperty StoryType 1 -Force
+    $null = Add-Citation $doc $range @{ point = 4; steps = @() } $edit $true
+    if ($result.Selected -ne ($end -eq 4)) { throw 'The cursor after a citation' }
+  }
 }
 Test-NewField
 

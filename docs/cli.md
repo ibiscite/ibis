@@ -159,7 +159,7 @@ Bash, zsh, fish and PowerShell completions and an fzf recipe are in the
 | Option | Reads |
 | --- | --- |
 | `--file PATH` | A [supported file](compatibility.md#library-files); repeat for several. |
-| `--zotero` | Local Zotero 10 personal library, open or closed. |
+| `--zotero` | Local personal library of Zotero 10 or newer, open or closed. |
 | `--zotero-group ID` | A group library; repeat for several. |
 | `--zotero-profile NAME` | A named closed profile when there are several. |
 | `--source NAME[=LIBRARY]` | A library read by a [source adapter](source-adapters.md), such as `endnote=Invented.enl`; repeat for several. |
@@ -292,7 +292,7 @@ start of the PDF when using `--page`.
 For a reference without a citation key, pass `--id` with its
 `item.object.data.id` from `ibis search --json`.
 
-Local Zotero libraries require Zotero 10. After updating, open your library in
+Local Zotero libraries require Zotero 10 or newer. After updating, open your library in
 Zotero once. To search while Zotero is running, turn on **Allow other
 applications** in Zotero’s Advanced settings. Better BibTeX is optional.
 
@@ -448,7 +448,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--color WHEN` | Colour human output: auto, always or never; auto respects each terminal, NO_COLOR and TERM |
 | `--width N` | Use N columns for human terminal output instead of the detected width |
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
-| `--zotero` | Read the local Zotero 10 personal library, open or closed |
+| `--zotero` | Read the personal library of Zotero 10 or newer on this computer, open or closed |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--shared-bib URL` | Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
@@ -2928,7 +2928,7 @@ recovery action. After approval, **AI Requests** in the Ibis window lets
 you keep an addition or remove it if it’s still unchanged.
 
 BibTeX additions are appended atomically, tagged in `keywords` and backed up.
-Zotero 10 uses the local API after you choose **Ask Zotero** in **Settings › Libraries**.
+Zotero uses the local API after you choose **Ask Zotero** in **Settings › Libraries**.
 Zotero adds both a tag and collection named Added by AI. Authorize that
 connection separately from confirming each addition. The system password
 store keeps reusable credentials on the device. MCP needs only the target

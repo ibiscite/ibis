@@ -61,7 +61,7 @@ pub enum LiveError {
     GroupNotFound,
     #[error("Zotero answered with an unexpected status ({0})")]
     Status(u16),
-    #[error("Ibis requires Zotero 10")]
+    #[error("Ibis requires Zotero 10 or newer")]
     TooOld,
     #[error("this Zotero API version is not supported")]
     UnsupportedVersion,

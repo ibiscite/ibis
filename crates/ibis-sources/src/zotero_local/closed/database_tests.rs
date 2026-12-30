@@ -113,3 +113,16 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
     assert!(snapshot.attachments.is_none());
     assert_eq!(snapshot.libraries[0].items.len(), 1);
 }
+
+#[test]
+fn a_patents_priority_date_reads_as_typed_from_zotero_10_and_11() {
+    assert!(date_field("patent", "priorityDate"));
+    for (stored, typed) in [
+        ("May 3, 2001", "May 3, 2001"),
+        ("2001-05-03", "2001-05-03"),
+        ("2001-05-03 May 3, 2001", "May 3, 2001"),
+        ("0000-00-00 before the war", "before the war"),
+    ] {
+        assert_eq!(multipart(stored), typed);
+    }
+}

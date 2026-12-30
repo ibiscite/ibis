@@ -77,7 +77,7 @@ The integrations stay. Where sketches disagree, the latest
 - Undo never deletes a PDF, and an equal entry that was added later is never taken out.
 - A yes is for what was shown. If the file has changed since, Ibis asks again.
 - Zotero is read only, apart from adding through its own local interface. Ibis works with
-  Zotero 10 and reads a copy of its file, so it never blocks Zotero.
+  Zotero 10 or newer and reads a copy of its file, so it never blocks Zotero.
 - Ibis changes no other app's settings, apart from its own entry when a person connects
   an AI app.
 

@@ -612,7 +612,7 @@ An add resolves an authoritative identifier when Online actions allow it,
 checks the destination for duplicates and either appends a verified record or
 saves a pending confirmation. App settings govern whether the request may
 reach publication. BibTeX additions preserve existing bytes and use the
-backed-up file writer. Zotero 10 additions use the authorized desktop API with
+backed-up file writer. Zotero additions use the authorized desktop API with
 a version precondition. Receipts pin Undo to the added entry and version.
 
 The `system/action` read returns confirmation, receipt and review rows from the
