@@ -1724,9 +1724,9 @@ def x11_paste(binary, wm):
 
 
 class WaylandDriver:
-    def __init__(self, desktop, app_id):
+    def __init__(self, desktop):
         self.hyprland = desktop == "hyprland"
-        self.title = "Ibis Nightly" if app_id.endswith(".nightly") else "Ibis"
+        self.title = say("picker-native-app")
 
     def key(self, chord):
         *modifiers, key_name = chord.lower().split("+")
@@ -1767,7 +1767,7 @@ class WaylandDriver:
 
 def wayland_check(binary, desktop_name, shortcut, paste):
     app_id = output(binary, "--application-id")
-    driver = WaylandDriver(desktop_name, app_id)
+    driver = WaylandDriver(desktop_name)
     owned = output("gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
                    "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", app_id)
     assert owned == "(false,)", "Quit Ibis in this disposable desktop session before running the check."

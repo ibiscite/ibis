@@ -1309,7 +1309,12 @@ fn reviewed_packs_are_kept_for_a_day() {
         .and_then(|owner| owner.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
         .unwrap();
     Fixture::engine().unwrap();
-    assert!(!older.exists());
+    // Another test's engine may be the one that is clearing it.
+    let started = std::time::Instant::now();
+    while older.exists() {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(recent.is_file());
 }
 

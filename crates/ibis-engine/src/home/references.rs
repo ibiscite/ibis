@@ -286,6 +286,11 @@ fn startup_leaves_new_packs_and_reclaims_expired_ones_only_with_proof() {
     expire(&path);
     expire(live.path());
     crate::Engine::new().unwrap();
+    // Another test's engine may be the one that is clearing it.
+    let started = std::time::Instant::now();
+    while path.with_extension("owner").exists() && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(live.path().exists());
     assert!(!path.exists() && !path.with_extension("owner").exists());
     assert!(other.path().join("notes").exists());

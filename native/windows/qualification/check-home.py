@@ -265,7 +265,7 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
                 citations = result.get("citations", [])
                 return (result.get("document") == document.name and result.get("finding")
                         and [a["id"] for a in actions] == ["home-check-document", "home-open-document",
-                                                          "home-reveal-file", "reply-title", "home-fix-rename"]
+                                                          "home-reveal-file", "reply-title", "repair-key-fix-rename"]
                         and all(a["enabled"] and a["name"] and a["help"] for a in actions)
                         and [row.splitlines()[0] for row in citations] == ["atlas2026, 12", "clouds2025, 12", f"clouds2052, {page}"])
 
@@ -298,11 +298,11 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
                  "Review Next")
             press(home, check.ENTER)
             original = document.read_bytes()
-            for control in ("home-fix-rename", "UndoChange"):
+            for control in ("repair-key-fix-rename", "UndoChange"):
                 wait(process, lambda: read(home, action="HomeReport", reviewQuery={"focus": control}).get("focused"),
                      f"keyboard focus on {control}")
                 press(home, check.ENTER)
-                expected = original.replace(b"clouds2052", b"clouds2025") if control == "home-fix-rename" else original
+                expected = original.replace(b"clouds2052", b"clouds2025") if control == "repair-key-fix-rename" else original
                 wait(process, lambda: document.read_bytes() == expected, f"the manuscript after {control}")
             wait(process, lambda: checked(home), "the original finding after Undo")
 

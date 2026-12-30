@@ -328,7 +328,7 @@ function storyBody(story) {
         },
       };
     },
-    getRange: () => ({ insertOoxml: (xml, where) => {
+    getRange: () => ({ get fields() { return storyBody(story).fields; }, insertOoxml: (xml, where) => {
       assert.equal(where, "Start");
       const field = made(story, xml);
       story.push(field);
@@ -421,7 +421,7 @@ class Word {
           ...storyBody(word.main),
           getContentControls: () => ({ load() {}, items: word.controls ?? [] }),
           get text() { return storyBody(word.main).text; },
-          footnotes: { load() {}, get items() { return notes(); } },
+          footnotes: { load() {}, get items() { return notes().map((note) => word.held(note)); } },
           // Body text, then each heading Ibis can place a citation under.
           paragraphs: {
             load() {},
@@ -463,7 +463,7 @@ class Word {
           insertParagraph: (text, where) => this.title(text, where) }) },
           getRange: (where) => ({
             ...selection, where, owner: { caret: caret - 0.5 },
-            insertFootnote: () => this.noteAt(caret),
+            insertFootnote: () => this.held(this.noteAt(caret), true),
             parentBody: { load() {}, type: word.storyType ?? "MainDoc" },
             compareLocationWith(other) { return relation(word.main, this.owner, other.owner); },
           }),
@@ -491,10 +491,31 @@ class Word {
             };
             return inserted(field);
           },
-          insertFootnote: () => this.noteAt(this.caret),
+          insertFootnote: () => this.held(this.noteAt(this.caret), true),
         }; return selection; },
       },
     };
+  }
+  // Word for Windows widens a handle that is kept: a new note's text takes in
+  // the notes put in before it, and deleting an old note takes the citation
+  // put next to its mark since.
+  held(note, made = false) {
+    const { main } = this;
+    const beside = main[main.indexOf(note) - 1];
+    const upToHere = () => main.slice(0, main.indexOf(note) + 1).filter((item) => item.notes);
+    const handle = Object.create(note, { delete: { value: () => {
+      const now = main[main.indexOf(note) - 1];
+      if (now !== beside && now instanceof Field) main.splice(main.indexOf(now), 1);
+      note.delete();
+    } } });
+    if (made) Object.defineProperty(handle, "body", { get: () => Object.create(note.body, {
+      text: { get: () => upToHere().map(({ body }) => body.text).join("\r") },
+      getRange: { value: (where) => {
+        const range = note.body.getRange(where);
+        return Object.defineProperty(range, "fields", { value: { load() {}, get items() { return upToHere().flatMap(({ body }) => body.fields.items); } } });
+      } },
+    }) });
+    return handle;
   }
   noteAt(index) {
     const note = { notes: Object.assign([], { word: this }), inserted: tracks(this.main), delete: () => {
@@ -2082,8 +2103,8 @@ test("restyling a paper takes the same number of Word round trips as one citatio
     return [into, syncs];
   }
   // Read back fields and preferences once, including the new note story.
-  assert.deepEqual(await roundTrip(5), [22, 21]);
-  assert.deepEqual(await roundTrip(1), [22, 21]);
+  assert.deepEqual(await roundTrip(5), [24, 23]);
+  assert.deepEqual(await roundTrip(1), [24, 23]);
 });
 
 test("a failed field insertion withdraws its empty footnote but leaves an annotated note", async () => {

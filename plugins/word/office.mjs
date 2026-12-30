@@ -881,6 +881,10 @@ const upTo = (place, end) => place.paragraphs.getFirst().getRange("Start").expan
 
 const footnotesBefore = ({ notes }, { key: [at] }) => notes.filter(({ kind, location }) => kind === "n" && location < at).length;
 
+// Reading a note's own list again makes Word for Windows drop the fields it
+// gave before. Count them in a range of their own.
+const fieldsIn = (body) => body.getRange().fields;
+
 // A range with a pending change or an anchor must survive. Hidden bookmarks
 // include the targets of Word's NOTEREF fields. WordApi 1.5 exposes
 // formatting revisions only through the range's Open XML.
@@ -916,7 +920,7 @@ function source(item, copied = false) {
   if (holder) {
     const { body, reference } = holder;
     body.load("text");
-    const lists = [body.fields, body.inlinePictures, body.tables];
+    const lists = [fieldsIn(body), body.inlinePictures, body.tables];
     for (const list of lists) list.load("items");
     reference.load("text");
     const mark = ["Current", "Original"].map((version) => reference.getReviewedText(version));
@@ -1023,7 +1027,7 @@ function intactCopy({ field, result, code, note }, text) {
 function aloneInNote({ body, reference }, result) {
   reference.load("text");
   body.load("text");
-  const lists = [body.fields, body.inlinePictures, body.tables];
+  const lists = [fieldsIn(body), body.inlinePictures, body.tables];
   for (const list of lists) list.load("items");
   const mark = protection(reference), plain = protection(body.getRange(), true);
   return () => {
@@ -1103,8 +1107,30 @@ async function convert(context, steps, measured, original) {
       }
     }
   };
+  // Word for Windows widens the handles it gave: a new note's text takes in the
+  // note put in before it, and an old mark the citation put next to it, which
+  // would go with the note. Take every note anew, by its place in the document.
+  let anew = false;
+  const renew = async () => {
+    const body = context.document.body;
+    const lists = { n: body.footnotes, e: body.endnotes };
+    for (const list of Object.values(lists)) list.load("items");
+    await context.sync();
+    const items = plan.map(({ item }) => item);
+    const made = items.filter(({ note }) => note).sort((a, b) => order(a.entries[0], b.entries[0]))
+      .map((item, at) => ({ item, note: lists.n.items[at + item.place.notes_before] }));
+    const places = made.map(({ item, note }) => note?.reference.compareLocationWith(item.note.reference));
+    const old = items.filter(({ holder }) => holder).map((item) => ({ item, note: lists[item.holder.kind].items[item.holder.number - 1] }));
+    await context.sync();
+    if (!places.every((place) => place?.value === "Equal") || !old.every(({ note }) => note)) throw new WordActionError("actionHalfway");
+    for (const { item, note } of made) item.note = item.entries[0].copy.note = note;
+    // source() below reads the mark and the words again before anything goes.
+    for (const { item, note } of old) item.holder = { ...item.holder, note, reference: note.reference, body: note.body };
+    anew = true;
+  };
   try {
     await untracked(context, mode, insert);
+    await renew();
     const checks = items.map((item) => source(item, true));
     for (const copy of copies) {
       copy.written = reviewed(copy.delivered);
@@ -1130,7 +1156,7 @@ async function convert(context, steps, measured, original) {
         item.entries[0].field.select("End");
         const end = context.document.getSelection().getRange("End");
         const location = end.compareLocationWith(item.note.reference.getRange("Start"));
-        const fields = item.note.body.fields;
+        const fields = fieldsIn(item.note.body);
         fields.load("items");
         checks.push(protection(item.note.reference), protection(item.note.body.getRange(), true),
           () => location.value === "Equal" && fields.items.length === 1);
@@ -1143,6 +1169,7 @@ async function convert(context, steps, measured, original) {
       throw new WordActionError("actionHalfway");
     }
   } catch (error) {
+    if (!anew) await renew().catch(() => {});
     if (!await removeCopies(context, copies).catch(() => false)) {
       throw new WordActionError("actionCopiesLeft", {}, { cause: error });
     }

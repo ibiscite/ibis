@@ -73,12 +73,13 @@ final class HomeWindowTests: XCTestCase {
         let library = try XCTUnwrap(store.overview?.name)
         XCTAssertFalse(library.isEmpty)
         XCTAssertEqual(sections.map(\.section), [.library, .thisDocument])
+        let reference = try XCTUnwrap(store.libraryRows.first?.item)
         // What an AI app added is a list of the Library, not a page.
         store.show(.addedByAi)
         try await eventually { store.library?.query.list == .addedByAi && !store.libraryLoading }
         XCTAssertTrue(store.libraryRows.isEmpty)
         // Share opens its sheet with the chosen references, never an empty page.
-        store.share([ItemRef(key: "vale2024lanterns", library: "fixture")])
+        store.share([reference])
         try await eventually { !store.busy && store.card != nil }
         XCTAssertEqual(window.title, library)
     }
@@ -532,7 +533,7 @@ final class HomeWindowTests: XCTestCase {
                               noteRecentDocument: { _ in })
         var rename: (() -> Void)?
         store.didShowAction = { action, perform in
-            if action.labelId == "home-fix-rename", let line = action.line {
+            if action.labelId == "repair-key-fix-rename", let line = action.line {
                 XCTAssertTrue(line.before.contains("clouds2052"))
                 XCTAssertTrue(line.after.contains("clouds2025"))
                 rename = perform

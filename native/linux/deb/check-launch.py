@@ -60,9 +60,7 @@ def shown(root, label, role=None):
 
 
 def frame_for_installed_app(desktop, title):
-    try: window, pid = check.wait(lambda: window_for_installed_app(title), f"the installed app did not show {title!r}")
-    except AssertionError:
-        check.output("import", "-window", "root", "/work/target/shot.png"); print("NAMES", [f.name for a in desktop for f in a], flush=True); raise
+    window, pid = check.wait(lambda: window_for_installed_app(title), f"the installed app did not show {title!r}")
     check.output("xdotool", "windowactivate", "--sync", window)
     frame = check.wait(lambda: shown(desktop, title, pyatspi.ROLE_FRAME), f"{title!r} was absent from AT-SPI")
     return window, pid, frame
@@ -126,7 +124,7 @@ def choose_library(desktop, frame, press, button_id, path):
 
 def shows_text(frame, text):
     return any(node.getState().contains(pyatspi.STATE_SHOWING)
-               and (text in (node.name or "") or text in (node.description or ""))
+               and (text in check.plain(node.name) or text in (node.description or ""))
                for node in check.walk(frame))
 
 
@@ -198,10 +196,10 @@ def recover_missing_library(desktop, title, selection):
     selection.unlink()
     _, pid, frame = launch(desktop, title)
     warning = check.say("picker-native-library-missing", name=selection.stem)
-    check.wait(lambda: shown(frame, warning), "the missing saved library was not reported")
+    check.wait(lambda: shows_text(frame, warning), "the missing saved library was not reported")
     check.command(frame, check.say("picker-choose-library-menu"))
     choose_library(desktop, frame, check.take_way, "choice-library-file", fixture)
-    check.wait(lambda: not shown(frame, warning), "the old library warning stayed visible")
+    check.wait(lambda: not shows_text(frame, warning), "the old library warning stayed visible")
     wait_for_search_focus(frame)
     quit_picker(pid)
     print("The picker recovered from the missing saved library.", flush=True)
@@ -242,7 +240,7 @@ def prove():
     assert shutil.which("ibis") is None, "a CLI is available on PATH"
     launcher = Gio.DesktopAppInfo.new(entry)
     assert launcher and Path(launcher.get_filename()) == prefix / "usr/share/applications" / entry
-    title = launcher.get_name()
+    title = check.say("picker-native-app")  # The Nightly's windows have this name too.
 
     with (tempfile.TemporaryDirectory(prefix="ibis-nightly-library-") as library,
           subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm):

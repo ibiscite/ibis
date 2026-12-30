@@ -735,7 +735,7 @@ static void CheckTaggedReplies()
           "cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
             {"kind":"citation","text":"Rename","action":{
-              "label":"Use new","label_id":"home-fix-rename","help":"Use new",
+              "label":"Use new","label_id":"repair-key-fix-rename","help":"Use new",
               "line":{"before":"old","after":"new"},
               "target":{"clears_report":true,"offer":{"revision":7,"number":2},"command":"{{{fix}}}"}
             }}
