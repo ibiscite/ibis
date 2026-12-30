@@ -146,6 +146,7 @@ impl Picker {
             frame: Cell::default(),
             fitting: Cell::default(),
             list_layout: Cell::default(),
+            filling: Cell::default(),
             search_icon: Cell::new(SearchIcon::Bird),
             picker_size: Cell::default(),
             placement: placement::Placement::default(),
@@ -429,9 +430,12 @@ impl Picker {
         let available = view.height() + view.margin_bottom();
         // A resize or reflow can hide the selection. Ordinary scrolling
         // must still be free to take it off screen.
-        let layout = (available, self.results.height());
+        // Rows added below the selection move nothing.
+        let selected = self.results.selected_row();
+        let place = selected.as_ref().and_then(|row| row.compute_bounds(&self.results));
+        let layout = (available, place.map_or(0, |r| (r.y() + r.height()).ceil() as i32));
         if self.list_layout.replace(layout) != layout
-            && let Some(row) = self.results.selected_row()
+            && let Some(row) = selected
         {
             self.reveal_row(&row);
         }

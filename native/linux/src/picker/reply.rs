@@ -409,16 +409,123 @@ impl Picker {
         }
     }
 
+    /// Add the rows below those `draw_rows` drew, a few at a time, so that a key or a frame can come between.
+    fn queue_rest(self: &Rc<Self>) {
+        if self.filling.replace(true) {
+            return;
+        }
+        glib::idle_add_local(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move || {
+                let scene = picker.scene.borrow().clone();
+                let drawn = (0..).take_while(|&i| picker.results.row_at_index(i).is_some()).count();
+                let mut left = scene
+                    .iter()
+                    .flat_map(|s| s.sections.iter().flat_map(|s| &s.rows).map(move |row| (s, row)))
+                    .enumerate()
+                    .skip(drawn);
+                for (place, (scene, row)) in left.by_ref().take(4) {
+                    picker
+                        .results
+                        .insert(&picker.result_row(scene, place, row), place as i32);
+                }
+                if left.next().is_some() {
+                    return glib::ControlFlow::Continue;
+                }
+                picker.filling.set(false);
+                if picker.numbering.get() {
+                    picker.queue_fit_rows();
+                }
+                glib::ControlFlow::Break
+            }
+        ));
+    }
+
+    fn result_row(self: &Rc<Self>, scene: &PickerScene, place: usize, row: &Row) -> gtk::ListBoxRow {
+        let mark = cited(scene, row);
+        let menu = row_menu(scene, place);
+        let on = PickerSpot::Row { row: place };
+        let icon = self
+            .show_item_type
+            .get()
+            .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
+        let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+        if menu.is_some() {
+            add_keycap(&view);
+        }
+        if mark.is_some() {
+            let check = gtk::Image::from_icon_name("object-select-symbolic");
+            check.add_css_class("accent");
+            check.set_tooltip_text(Some(&word("picker-native-cited")));
+            trailing.append(&check);
+        }
+        if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
+            let actions = bar();
+            actions.add_css_class("ibis-row-actions");
+            if let Some(title) = &menu.drag_file {
+                let handle = gtk::Button::from_icon_name("mail-attachment-symbolic");
+                handle.add_css_class("flat");
+                handle.set_focusable(false);
+                handle.set_tooltip_text(Some(title));
+                handle.update_property(&[gtk::accessible::Property::Label(title)]);
+                self.bind_drag(&handle, Some(place));
+                actions.append(&handle);
+            }
+            for id in &menu.inline {
+                if let Some(button) = self.button(scene, id, Some(on)) {
+                    button.set_focusable(false);
+                    button.add_css_class("flat");
+                    let icon = scene
+                        .buttons
+                        .iter()
+                        .find(|b| &b.id == id)
+                        .and_then(|b| b.symbol.as_deref());
+                    if let Some(icon) = icon {
+                        button.set_icon_name(icon);
+                        button.add_css_class("circular");
+                    }
+                    actions.append(&button);
+                }
+            }
+            trailing.append(&actions);
+        }
+        view.set_focusable(false);
+        view.set_activatable(false);
+        if let Some(menu) = menu.filter(|m| !m.groups.is_empty()) {
+            self.row_menu(scene, &view, &menu.groups, on);
+        }
+        view
+    }
+
     fn draw_rows(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let mut previous = old.into_iter().flat_map(|s| &s.sections).flat_map(|s| &s.rows);
+        // Building 50 rows takes most of a second. Draw what the window can show, and the rest after it.
+        let scrolled = self.results.adjustment().is_some_and(|a| a.value() > 0.);
+        let same_list = old.is_none_or(|old| old.field.typed == scene.field.typed);
+        let enough = if scrolled && same_list {
+            usize::MAX
+        } else {
+            let height = self
+                .results
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .map_or(0, |view| view.height());
+            scene
+                .marked
+                .map_or(0, |i| i + 1)
+                .max(8)
+                .max(height as usize / 40 + 1)
+        };
         let mut index = 0;
         for row in scene.sections.iter().flat_map(|s| &s.rows) {
             let place = index;
-            index += 1;
             let mark = cited(scene, row);
             let menu = row_menu(scene, place);
-            let on = PickerSpot::Row { row: place };
+            let view = self.results.row_at_index(place as i32);
             if previous.next() == Some(row)
+                && view.is_some()
                 && old.is_some_and(|old| {
                     cited(old, row) == mark
                         && row_menu(old, place) == menu
@@ -427,61 +534,19 @@ impl Picker {
                         })
                 })
             {
+                index += 1;
                 continue;
             }
-            if let Some(view) = self.results.row_at_index(place as i32) {
+            if place >= enough {
+                // The rows of the last search go now: a press on one would take another reference.
+                self.queue_rest();
+                break;
+            }
+            if let Some(view) = view {
                 self.results.remove(&view);
             }
-            let icon = self
-                .show_item_type
-                .get()
-                .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
-            let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
-            if menu.is_some() {
-                add_keycap(&view);
-            }
-            if mark.is_some() {
-                let check = gtk::Image::from_icon_name("object-select-symbolic");
-                check.add_css_class("accent");
-                check.set_tooltip_text(Some(&word("picker-native-cited")));
-                trailing.append(&check);
-            }
-            if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
-                let actions = bar();
-                actions.add_css_class("ibis-row-actions");
-                if let Some(title) = &menu.drag_file {
-                    let handle = gtk::Button::from_icon_name("mail-attachment-symbolic");
-                    handle.add_css_class("flat");
-                    handle.set_focusable(false);
-                    handle.set_tooltip_text(Some(title));
-                    handle.update_property(&[gtk::accessible::Property::Label(title)]);
-                    self.bind_drag(&handle, Some(place));
-                    actions.append(&handle);
-                }
-                for id in &menu.inline {
-                    if let Some(button) = self.button(scene, id, Some(on)) {
-                        button.set_focusable(false);
-                        button.add_css_class("flat");
-                        let icon = scene
-                            .buttons
-                            .iter()
-                            .find(|b| &b.id == id)
-                            .and_then(|b| b.symbol.as_deref());
-                        if let Some(icon) = icon {
-                            button.set_icon_name(icon);
-                            button.add_css_class("circular");
-                        }
-                        actions.append(&button);
-                    }
-                }
-                trailing.append(&actions);
-            }
-            view.set_focusable(false);
-            view.set_activatable(false);
-            if let Some(menu) = menu.filter(|m| !m.groups.is_empty()) {
-                self.row_menu(scene, &view, &menu.groups, on);
-            }
-            self.results.insert(&view, place as i32);
+            self.results.insert(&self.result_row(scene, place, row), place as i32);
+            index += 1;
         }
         while let Some(extra) = self.results.row_at_index(index as i32) {
             self.results.remove(&extra);

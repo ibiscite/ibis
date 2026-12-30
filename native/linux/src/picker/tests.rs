@@ -485,6 +485,46 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
 
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
+fn the_first_rows_come_at_once_and_the_rest_after_them() {
+    let PickerWindow { window, picker } = window("PickerRest");
+    window.present();
+    let count = || (0..).take_while(|&i| picker.results.row_at_index(i).is_some()).count();
+    let typed = |number, rows| {
+        let mut scene = scene(number, rows);
+        scene.field.typed = number;
+        scene.marked = Some(0);
+        scene
+    };
+    picker.draw(Arc::new(typed(1, 50)));
+    assert!((8..50).contains(&count()), "{}", count());
+    settle();
+    assert_eq!(count(), 50);
+    // No row of the search before stays under the new ones.
+    let again = |number, marked| {
+        let mut scene = typed(number, 50);
+        for row in scene.sections.iter_mut().flat_map(|s| &mut s.rows) {
+            row.title.push_str(" again");
+        }
+        scene.marked = Some(marked);
+        scene
+    };
+    picker.draw(Arc::new(again(2, 0)));
+    assert!((8..50).contains(&count()), "{}", count());
+    // The marked row is there at once, however far down it is.
+    picker.draw(Arc::new(again(3, 30)));
+    assert_eq!(picker.results.selected_row().map(|row| row.index()), Some(30));
+    settle();
+    assert_eq!(count(), 50);
+    // A shorter list that comes while rows are still being added ends where it should.
+    picker.draw(Arc::new(typed(4, 50)));
+    picker.draw(Arc::new(typed(5, 3)));
+    settle();
+    assert_eq!(count(), 3);
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
 fn large_results_fit_four_whole_rows() {
     let PickerWindow { window, picker } = window("PickerRows");
     let settings = window.settings();
@@ -494,6 +534,7 @@ fn large_results_fit_four_whole_rows() {
     let mut large = scene(1, 10);
     large.marked = Some(0);
     picker.draw(Arc::new(large));
+    settle();
     for i in 0..10 {
         picker.results.row_at_index(i).unwrap().set_height_request(109);
     }
@@ -539,6 +580,7 @@ fn the_list_scrolls_inside_the_same_frame_as_results_change() {
     picker.draw(Arc::new(scene(2, 1)));
     assert_eq!(layout(), empty);
     picker.draw(Arc::new(scene(3, 12)));
+    settle();
     for i in 0..12 {
         picker.results.row_at_index(i).unwrap().set_height_request(109);
     }

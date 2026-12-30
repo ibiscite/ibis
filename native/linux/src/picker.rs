@@ -166,6 +166,8 @@ struct Picker {
     frame: Cell<Option<(i32, i32)>>,
     fitting: Cell<bool>,
     list_layout: Cell<(i32, i32)>,
+    /// The rows below the first ones are still being added.
+    filling: Cell<bool>,
     search_icon: Cell<SearchIcon>,
     picker_size: Cell<PickerSize>,
     placement: placement::Placement,
