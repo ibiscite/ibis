@@ -269,7 +269,9 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func summonFromSystem<Result>(_ prepare: () -> Result) -> Result {
-        if !pickerIsOpen { summon() }
+        // Someone who went back to their text and summons again cites where they are now, as with the shortcut.
+        let moved = isVisible && !opening && !isKeyWindow && attachedSheet == nil && target?.isActive == true
+        if !pickerIsOpen || moved { summon() }
         return prepare()
     }
 

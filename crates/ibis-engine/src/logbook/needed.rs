@@ -244,9 +244,15 @@ impl Cited {
             };
             let print = Fingerprint::of_bytes(&bytes);
             drafts.read.insert(path.clone(), Draft { stamp, print });
+            let mut own = BTreeSet::new();
             let read = match kind {
                 None if bib(&path) => links(&bytes, &keys),
-                Some(Kind::Text(kind)) => text(kind, &bytes, &path, &root, &mut pending, &stop),
+                Some(Kind::Text(kind)) => {
+                    let earlier = pending.len();
+                    let read = text(kind, &bytes, &path, &root, &mut pending, &stop);
+                    own = elsewhere(pending[earlier..].iter().map(|(file, _)| file), list, &keys);
+                    read
+                }
                 Some(Kind::Office) => office(&bytes, &stop),
                 Some(Kind::Other) => other(&bytes),
                 None => None,
@@ -261,7 +267,7 @@ impl Cited {
             if skip.contains(&path.as_path()) {
                 continue;
             }
-            for key in &keys {
+            for key in keys.difference(&own) {
                 if cites.contains(key) {
                     cited.said.insert(key.clone(), Why::Used(place.clone()));
                 } else if stands(&rest, key) {
@@ -286,6 +292,22 @@ type Said = (HashSet<String>, String, bool);
 
 fn bib(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+}
+
+/// The keys a text finds in the lists it names itself, when `list` is not one
+/// of them: what it cites by them is not the entry in `list`.
+fn elsewhere<'a>(named: impl Iterator<Item = &'a PathBuf>, list: &Path, keys: &BTreeSet<String>) -> BTreeSet<String> {
+    let lists: Vec<_> = named.filter(|file| bib(file)).collect();
+    if lists
+        .iter()
+        .any(|file| *file == list || crate::service::same_file(file, list))
+    {
+        return BTreeSet::new();
+    }
+    let texts: Vec<_> = lists.iter().filter_map(|file| write::bib::read(file).ok()).collect();
+    let files: Vec<_> = texts.iter().filter_map(|text| BibFile::read(text).ok()).collect();
+    let found = |key: &&String| files.iter().any(|file| file.defines(key));
+    keys.iter().filter(found).cloned().collect()
 }
 
 fn links(bytes: &[u8], keys: &BTreeSet<String>) -> Option<Said> {

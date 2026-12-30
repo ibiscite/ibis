@@ -106,6 +106,7 @@ public sealed partial class PreviewWindow
             if (!Current()) return;
             if (reply is PreviewWireReplyCitation result)
             {
+                Relabel(result.Relabeled);
                 Citation.Text = result.Text;
                 if (announcedCitation != result.Text)
                 {
@@ -118,8 +119,9 @@ public sealed partial class PreviewWindow
                 _ = Step(new PreviewWireInputShow(), false);
                 CiteButton.IsEnabled = CanCite;
             }
-            else if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectPage problem })
+            else if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectPage problem } unnumbered)
             {
+                Relabel(unnumbered.Relabeled);
                 Citation.Text = problem.Problem;
                 _ = Step(new PreviewWireInputShow(), false);
             }

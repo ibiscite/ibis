@@ -389,6 +389,7 @@ fn proposal(act: &Act, request: &CitationRequest, text: &str, adds: bool) -> Res
             label: cite_label(adds),
             revision,
             text: text.to_owned(),
+            relabeled: vec![],
         }),
     )
 }

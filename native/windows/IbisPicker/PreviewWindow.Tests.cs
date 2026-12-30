@@ -25,7 +25,7 @@ public sealed partial class PreviewWindow
             if (request is not PreviewWireActRequest action)
                 throw new InvalidOperationException("Unexpected Reader request.");
             if (action.Preview == true)
-                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyCitation("Cite", "one", "Vale, 2020"));
+                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyCitation("Cite", [], "one", "Vale, 2020"));
             Sent.Add(action);
             if (action.Action is PreviewWireAction.CopyWithCitation or PreviewWireAction.Cite)
             {

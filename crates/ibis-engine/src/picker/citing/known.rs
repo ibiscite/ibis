@@ -1098,7 +1098,12 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
     };
     preview.sample = Some(ibis_core::contract::picker::PickerFormatSample {
         before: say("picker-sample-sentence"),
-        after: say("picker-sample-sentence-end"),
+        // A numbered style and the reading list write a whole entry, which has its own full stop.
+        after: if !note && result.text.trim_end().ends_with(['.', '。', '!', '?']) {
+            String::new()
+        } else {
+            say("picker-sample-sentence-end")
+        },
         note_mark: note.then(|| "1".into()),
         heading: preview
             .entry

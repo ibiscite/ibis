@@ -102,6 +102,13 @@ impl Work {
         } else {
             self.words.counted("home-library-references", &[("count", references)])
         };
+        let missing: Vec<_> = (read.findings.iter())
+            .filter(|finding| finding.problem == DocumentProblem::Missing)
+            .filter_map(|finding| finding.key.as_deref())
+            .collect();
+        let unnamed = (additions_file.is_none() && read.unread_bibliography.is_empty())
+            .then(|| crate::home::document::unnamed_bibliography(path, &missing))
+            .flatten();
         let additions = bib::missing(additions_file.as_deref(), &document.path, &read.findings);
         let snapshot = links
             .as_ref()
@@ -301,6 +308,9 @@ impl Work {
             );
         } else if read.unread_bibliography.is_empty() {
             notes.push(self.words.get("home-check-open-library"));
+        }
+        if let Some(file) = unnamed {
+            notes.push(self.words.with("home-check-unnamed-bibliography", &[("file", &file)]));
         }
         if !read.unread_files.is_empty() {
             let files = read.unread_files.join(", ");

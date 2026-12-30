@@ -187,8 +187,9 @@ async function plainText(doc) {
 const place = ({ text, around }) => JSON.stringify([text, around]);
 
 /** Offer them. The words alone prove nothing, so each waits for a person. */
-async function listPlain(doc) {
+async function listPlain(doc, late = () => false) {
   const { snapshot, tab, known, left, plain, lost } = await plainText(doc);
+  if (late()) return;
   seen.keep(tab, { citations: known, left });
   const list = get("plain");
   list.replaceChildren(...plain.flatMap(spot => {
@@ -219,15 +220,34 @@ async function repairPlain(chosen, shown) {
   await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps), doc);
 }
 
-async function listDocument(result, doc = googleDocument()) {
+// Google Docs tells a sidebar nothing about what a person types. Look again
+// when they come back to the list, without a word and never during a command.
+let listed, looking = false, pageTyped = false;
+const listing = ({ id, tab, prefs, fields }) => JSON.stringify([id, tab, prefs, fields.map(f => [f.id, f.code, f.text, f.held])]);
+async function lookAgain() {
+  if (busy || looking || main.hidden || pageTyped) return;
+  looking = true;
+  try {
+    const doc = googleDocument(), now = await doc.held();
+    if (busy) return;
+    if (listing(now) === listed) await listPlain(doc, () => busy);
+    else await listDocument(null, doc, () => busy);
+  } catch { /* The next command says what is wrong. */ }
+  finally { looking = false; }
+}
+addEventListener("focus", lookAgain);
+document.documentElement.onmouseenter = lookAgain;
+
+async function listDocument(result, doc = googleDocument(), late = () => false) {
   const snapshot = await doc.read(), shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
   const change = (name, options) => command(name, options, shown);
+  const surveyed = await survey(doc);
+  const { citations, bibliography } = surveyed;
+  const settings = await reviewCitations("google-docs", surveyed, rpc);
+  if (late()) return;
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
-  const surveyed = await survey(doc);
-  const { citations: listed, bibliography } = surveyed;
-  const settings = await reviewCitations("google-docs", surveyed, rpc);
   currentStyle = documentStyle(settings);
   get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
@@ -237,12 +257,15 @@ async function listDocument(result, doc = googleDocument()) {
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
-  get("unlink").hidden = !listed.length && !bibliography;
-  await listPlain(doc).catch(() => { get("plain-area").hidden = true; });
+  get("unlink").hidden = !citations.length && !bibliography;
+  await listPlain(doc, late).catch(() => { get("plain-area").hidden = true; });
+  if (late()) return;
+  listed = listing(shown);
+  pageTyped = false;
   const rows = get("citations");
   rows.replaceChildren();
-  if (!listed.length) rows.append(element("small", words.nothingCited));
-  for (const [at, original] of listed.entries()) {
+  if (!citations.length) rows.append(element("small", words.nothingCited));
+  for (const [at, original] of citations.entries()) {
     // Closed, the list reads like the text. One that needs a look is open.
     const card = element("details", ""), body = element("div", "");
     card.className = "citation";
@@ -264,6 +287,7 @@ async function listDocument(result, doc = googleDocument()) {
       pageInput.placeholder = terms[item.label] || terms.page;
       pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
       pageInput.value = item.locator;
+      pageInput.oninput = () => { pageTyped = true; };
       const save = element("button", words.save);
       save.onclick = () => perform(async () => {
         await change("revise", { original, field: original.id, references: located(original, index,

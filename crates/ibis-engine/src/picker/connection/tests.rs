@@ -2309,6 +2309,24 @@ fn browsing_a_format_shows_a_sample_page_without_replacing_the_citation_ticket()
     assert_eq!(preview["sample"]["heading"], "References", "{preview}");
     assert!(preview["citation"]["text"].as_str().unwrap().contains("7"));
     assert!(preview["entry"]["text"].as_str().unwrap().contains("Island"));
+    // The example is one sentence, also around a whole entry with its own full stop.
+    let ending = |format: &str, words: &str| {
+        let mut p = books(&rig);
+        let atlas = p.start("atlas, p. 7");
+        let menu = p.touch(&atlas, button(atlas.format_button.as_deref().unwrap()), 0);
+        let formats = p.touch(&menu, json!({"touch":"filter","text":words}), 0);
+        let page = p.touch(&formats, json!({"touch":"mark","id":format!("style-{format}")}), 0);
+        let preview = json!(page.panel)["preview"].clone();
+        format!(
+            "{}{}",
+            preview["citation"]["text"].as_str().unwrap(),
+            preview["sample"]["after"].as_str().unwrap()
+        )
+    };
+    for (format, words) in [("apa", "APA"), ("ieee", "IEEE"), ("nature", "Nature")] {
+        let shown = ending(format, words);
+        assert!(shown.ends_with('.') && !shown.ends_with(".."), "{format}: {shown}");
+    }
     let back = p.touch(&page, button("escape"), 0);
     let (_, task) = p.task(&back, button("cite"), 1);
     let delivery = handover(&task);

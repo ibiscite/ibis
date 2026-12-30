@@ -43,8 +43,12 @@ impl DocField {
 }
 
 pub(crate) fn spot_name(edit: &Edit) -> String {
-    if !edit.spot.starts_with("citation ") {
-        return edit.spot.clone();
+    let say = |key| crate::catalogue::say(crate::catalogue::language(), key, &[]);
+    match edit.spot.as_str() {
+        PREFS => return say("claim-document-settings"),
+        "bibliography" => return say("claim-bibliography"),
+        spot if !spot.starts_with("citation ") => return spot.into(),
+        _ => {}
     }
     [&edit.after, &edit.before]
         .into_iter()
@@ -52,7 +56,7 @@ pub(crate) fn spot_name(edit: &Edit) -> String {
         .filter_map(|side| serde_json::from_str::<(String, String, bool)>(side.text.as_ref()?).ok())
         .find(|(_, words, _)| !words.trim().is_empty())
         .map_or_else(
-            || "citation".into(),
+            || say("claim-citation"),
             |(_, words, _)| super::steps::clipped(words.trim_end().trim_end_matches('.')),
         )
 }

@@ -498,6 +498,8 @@ private struct SettingsControls: View {
                 }
             }
         }
+        // With the reset arrow beside it, the row would read a control as plain text.
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -670,9 +672,12 @@ struct SettingsRowView: View {
             if let isOn {
                 let canToggle = row.binding != .native(key: .loginItem) || loginItem.status.canToggle
                 LabeledContent {
-                    if offersReset, loginItem.canResetToDefault { SettingsResetButton { loginItem.resetToDefault() } }
-                    BareSwitch(isOn: isOn) { label }.disabled(!canToggle)
-                        .modifier(revealFocus(activate: canToggle ? { isOn.wrappedValue.toggle() } : nil))
+                    HStack(spacing: DesignTokens.gapRelated) {
+                        if offersReset, loginItem.canResetToDefault { SettingsResetButton { loginItem.resetToDefault() } }
+                        BareSwitch(isOn: isOn) { label }.disabled(!canToggle)
+                            .modifier(revealFocus(activate: canToggle ? { isOn.wrappedValue.toggle() } : nil))
+                    }
+                    .accessibilityElement(children: .contain)
                 } label: { label }
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
             }
@@ -742,6 +747,7 @@ struct SettingsRowView: View {
                 if offersReset, let restore { SettingsResetButton(action: restore) }
                 recorder().focused(focus, equals: row.id)
             }
+            .accessibilityElement(children: .contain)
         } label: {
             label(note == nil ? helpLine : "")
             if let note {
@@ -911,6 +917,7 @@ private struct SettingsUpdatesRow: View {
                         .focused(focus, equals: row.id)
                         .onChange(of: updates.automatic) { _, _ in refresh() }
                 }
+                .accessibilityElement(children: .contain)
                 .disabled(updates.updatingPolicy)
             } label: {
                 label
