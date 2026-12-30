@@ -834,7 +834,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `ADDITION` | The change to undo, as Ibis printed it |
+| `ADDITION` | The change to undo, as Ibis printed it. Without it, Ibis shows the last change and asks |
 | `--yes` | Undo the change without asking |
 
 **`ibis verify`**: Verify citations or a reference list, against the library and, when asked, online services
@@ -1784,8 +1784,9 @@ If the destination already contains the reference, Ibis returns the
 existing record. Use `--to-zotero --pdf FILE` to include a dropped PDF, and
 `--library ID` to choose a Zotero group: without it, only My Library is used. Open Zotero and use
 **Ask Zotero** in **Settings › Libraries** to allow writes. `add` prints
-the command that undoes it while the addition is unchanged. `undo` says what it
-removes and asks first, unless you add `--yes`. It moves a Zotero item and its
+the command that undoes it while the addition is unchanged. `undo` alone takes
+the last change. It says what it removes and asks first; a script names the
+change and adds `--yes`. It moves a Zotero item and its
 PDF to Trash.
 
 No `.bib` file yet? Name the one you want: `add` creates it, and says so before

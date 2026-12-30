@@ -235,8 +235,7 @@ pub(super) fn declare_undo_lookup(_: Method, subcommand: Command) -> Command {
         .arg(
             Arg::new("addition")
                 .value_name("ADDITION")
-                .required(true)
-                .help("The change to undo, as Ibis printed it"),
+                .help("The change to undo, as Ibis printed it. Without it, Ibis shows the last change and asks"),
         )
         .arg(
             Arg::new("yes")
@@ -262,17 +261,31 @@ pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> 
         matches,
         ..
     } = run;
-    let addition = args.get_one::<String>("addition").map_or("", String::as_str);
-    if !args.get_flag("yes") {
-        let (_, settings) = crate::settings_backup::settings_file()?;
-        let (title, name) = ibis_engine::abilities::changes::undoes(&settings, addition)
+    let named = args.get_one::<String>("addition").cloned();
+    // Only a change that was named, or shown and agreed to, is taken back.
+    let last = named.is_none();
+    let (_, settings) = crate::settings_backup::settings_file()?;
+    let addition = named
+        .or_else(|| ibis_engine::abilities::changes::newest(&settings))
+        .unwrap_or_default();
+    if last || !args.get_flag("yes") {
+        let (title, name) = ibis_engine::abilities::changes::undoes(&settings, &addition)
             .map(|(spots, documents)| (human::field(&spots), human::field(&documents)))
-            .ok_or(ibis_engine::write::WriteError::from(
-                ibis_engine::write::WriteProblem::NothingToUndo,
-            ))?;
-        let what = [("title", title.as_str()), ("name", name.as_str())];
-        if matches.get_flag("json") || !mode.stdin_terminal() || !mode.stderr_terminal() {
-            return Err(Failure::new(ErrorCode::Usage, cli("cli-undo-say-yes", &what)));
+            .ok_or_else(|| {
+                let gone = ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::NothingToUndo);
+                match last {
+                    true => Failure::explained(gone.into(), cli("picker-native-nothing-to-undo", &[])),
+                    false => gone.into(),
+                }
+            })?;
+        let what = [
+            ("title", title.as_str()),
+            ("name", name.as_str()),
+            ("addition", addition.as_str()),
+        ];
+        if args.get_flag("yes") || matches.get_flag("json") || !mode.stdin_terminal() || !mode.stderr_terminal() {
+            let message = if last { "cli-undo-last" } else { "cli-undo-say-yes" };
+            return Err(Failure::new(ErrorCode::Usage, cli(message, &what)));
         }
         if !agreed(input, &cli("cli-undo-ask", &what)) {
             eprintln!("{}", cli("cli-undo-kept", &[]));

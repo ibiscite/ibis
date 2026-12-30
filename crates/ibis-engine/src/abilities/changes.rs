@@ -382,6 +382,15 @@ fn status(waiting: &Waiting, states: Option<Vec<Vec<State>>>) -> AskedStatus {
     }
 }
 
+/// The newest change that can still be taken back, as `undo` names it.
+pub fn newest(settings: &Path) -> Option<String> {
+    let store = Proposals::beside(settings);
+    // A crash can have stopped an earlier try.
+    store.settle();
+    let (id, _) = store.logbook().undoable().pop()?;
+    Some(id.as_str().to_owned())
+}
+
 /// What `undo` of this change takes back, and from which documents.
 pub fn undoes(settings: &Path, id: &str) -> Option<(String, String)> {
     let id = serde_json::from_value(id.into()).ok()?;

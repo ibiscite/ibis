@@ -19,7 +19,7 @@ const EXAMPLES: &[(&str, &[&str])] = &[
         "lookup",
         &["ibis lookup 10.1234/lanterns", "ibis lookup --pdf paper.pdf"],
     ),
-    ("undo", &["ibis undo ADDITION"]),
+    ("undo", &["ibis undo", "ibis undo ADDITION"]),
     (
         "verify",
         &[

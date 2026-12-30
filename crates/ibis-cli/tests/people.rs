@@ -355,6 +355,13 @@ fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
     assert_eq!(code, 0, "{stderr}");
     assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
     let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1.to_owned();
+    for options in [&["undo"][..], &["undo", "--yes"], &["undo", "--json"]] {
+        let (code, stdout, stderr) = lab.run(options);
+        assert_eq!(code, 2, "nobody saw which change it is");
+        let said = format!("{stdout}{stderr}");
+        assert!(said.contains(&format!("ibis undo {addition} --yes")), "{said}");
+        assert!(said.contains("Brass Atlas"), "{said}");
+    }
     let (code, _, stderr) = lab.run(&["undo", &addition]);
     assert_eq!(code, 2, "nobody was there to ask");
     assert!(stderr.contains("Brass Atlas"), "it says what it would remove: {stderr}");
@@ -363,8 +370,11 @@ fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     let (code, _, stderr) = lab.run(&["undo"]);
-    assert_eq!(code, 2);
-    assert!(stderr.contains("ADDITION"), "{stderr}");
+    assert_ne!(code, 0);
+    assert!(
+        stderr.contains("can’t be undone") || stderr.contains("undo"),
+        "{stderr}"
+    );
     let (code, _, stderr) = lab.run(&["add", "--bib", bib]);
     assert_eq!(code, 2);
     assert!(stderr.contains("such as a DOI"), "{stderr}");

@@ -1,4 +1,4 @@
-//! Saving a token at a terminal: hidden while typed, and the terminal is given back on every way out.
+//! At a real terminal: a token stays hidden while typed and the terminal is given back, and `undo` asks.
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
@@ -64,5 +64,57 @@ fn a_typed_token_stays_hidden_and_the_terminal_comes_back() {
         let screen = screen.join().unwrap();
         let screen = String::from_utf8_lossy(&screen);
         assert!(screen.contains("token") && !screen.contains("invented"), "{screen}");
+    }
+}
+
+#[test]
+fn undo_alone_shows_the_last_change_and_asks() {
+    let home = TestHome::new().unwrap();
+    let bib = home.path().join("new.bib");
+    let add = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .args([
+            "add",
+            "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}",
+            "--yes",
+            "--bib",
+        ])
+        .arg(&bib)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(add.status.success(), "{add:?}");
+    for (typed, there) in [("n\r", true), ("y\r", false)] {
+        let terminal = openpty(None, None).unwrap();
+        let side = |fd: &OwnedFd| Stdio::from(fd.try_clone().unwrap());
+        let mut ibis = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .arg("undo")
+            .stdin(side(&terminal.slave))
+            .stdout(side(&terminal.slave))
+            .stderr(side(&terminal.slave))
+            .spawn()
+            .unwrap();
+        let mut keys = File::from(terminal.master.try_clone().unwrap());
+        let mut shown = keys.try_clone().unwrap();
+        let screen = std::thread::spawn(move || {
+            let mut screen = Vec::new();
+            let _ = shown.read_to_end(&mut screen);
+            screen
+        });
+        keys.write_all(typed.as_bytes()).unwrap();
+        let status = wait_for("Ibis to end", Duration::from_secs(20), || {
+            ibis.try_wait().unwrap().ok_or("Ibis is still running")
+        });
+        if status.is_err() {
+            let _ = ibis.kill();
+            let _ = ibis.wait();
+        }
+        drop(terminal.slave);
+        let screen = screen.join().unwrap();
+        let screen = String::from_utf8_lossy(&screen);
+        assert!(status.unwrap().success(), "{screen}");
+        assert!(screen.contains("Brass Atlas"), "{screen}");
+        assert_eq!(std::fs::read_to_string(&bib).unwrap().contains("Brass Atlas"), there);
     }
 }

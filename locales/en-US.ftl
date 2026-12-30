@@ -2784,6 +2784,7 @@ cli-change-partly = { $became } To take back what was done: ibis undo { $undo }
 cli-change-nothing = There is nothing to change.
 cli-undo-ask = Undo the change to “{ $title }” in { $name }? [y/N]
 cli-undo-say-yes = this would undo the change to “{ $title }” in { $name }. Add --yes to undo it.
+cli-undo-last = the last change is to “{ $title }” in { $name }. To undo it: ibis undo { $addition } --yes
 cli-undo-kept = Nothing was undone.
 cli-no-attachment = '{ $key }' has no attachments.
 cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }

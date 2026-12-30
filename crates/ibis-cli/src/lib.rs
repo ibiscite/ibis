@@ -2439,8 +2439,6 @@ mod tests {
         // Every everyday command explains itself when it is typed alone.
         let listed = command();
         for name in EVERYDAY {
-            let text = said(&[name]);
-            assert!(text.contains(&format!("ibis help {name}")), "{text}");
             let help = listed
                 .find_subcommand(name)
                 .unwrap()
@@ -2453,7 +2451,12 @@ mod tests {
                 "{short}"
             );
             assert_eq!(short.contains("Examples:"), example, "{short}");
-            assert_eq!(text.contains("For example:  ibis "), example, "{text}");
+            // `undo` alone does something: it shows the last change.
+            if name != "undo" {
+                let text = said(&[name]);
+                assert!(text.contains(&format!("ibis help {name}")), "{text}");
+                assert_eq!(text.contains("For example:  ibis "), example, "{text}");
+            }
         }
     }
 
