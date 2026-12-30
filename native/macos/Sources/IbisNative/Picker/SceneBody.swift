@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SceneBody: View {
     @ObservedObject var driver: SceneDriver
+    var active = false
+    @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var focusedNotice: String?
     @State private var hoveredNotice: UInt64?
     @FocusState private var focusedReference: String?
@@ -15,12 +17,22 @@ struct SceneBody: View {
                 VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                     if let hint = scene.hint { Text(verbatim: hint).foregroundStyle(.secondary).lineLimit(3) }
                     ForEach(scene.says.prefix(1), id: \.id) { notice in
-                        HStack {
-                            Text(verbatim: notice.text)
-                            ForEach(notice.buttons + [notice.close].compactMap { $0 }, id: \.self) { id in
+                        HStack(spacing: scale.tightSpacing) {
+                            Text(verbatim: notice.text).font(scale.labelFont).foregroundStyle(.secondary)
+                            ForEach(notice.buttons, id: \.self) { id in
                                 button(id, in: scene).focused($focusedNotice, equals: id)
                             }
+                            if let close = notice.close, let spec = scene.buttons.first(where: { $0.id == close }) {
+                                RowButton(symbol: "xmark", label: .dismissSuggestion) {
+                                    driver.click(close, in: scene)
+                                }
+                                .disabled(spec.off != nil)
+                                .focused($focusedNotice, equals: close)
+                                .foregroundStyle(.secondary)
+                            }
                         }
+                        .padding(.leading, scale.titleInset)
+                        .padding(.trailing, scale.inset)
                         .onHover { inside in
                             hoveredNotice = inside ? notice.id : nil
                             pause(notice, in: scene, hovered: inside)
@@ -32,17 +44,28 @@ struct SceneBody: View {
                     if let panel = scene.panel { panelView(panel, in: scene) }
                     else {
                         results(scene)
-                        if let line = scene.citation { shelf(line, in: scene) }
+                        if let line = scene.citation { shelf(line, in: scene).padding(.horizontal, scale.inset) }
                         Divider()
-                        HStack {
+                        HStack(spacing: DesignTokens.gapTight) {
                             if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
                             else { Text(verbatim: scene.format) }
                             ForEach(scene.footer, id: \.self) { id in
                                 button(id, in: scene).focused($footer, equals: id)
                             }
-                            Spacer()
-                            if let main = scene.main { button(main, in: scene).buttonStyle(.borderedProminent).focused($footer, equals: main) }
-                        }.onChange(of: driver.focusFooter) {
+                            Spacer(minLength: 0)
+                            if let main = scene.main {
+                                button(main, in: scene)
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(driver.catalog?.accent.pickerColor(contrast) ?? .accentColor)
+                                    .focused($footer, equals: main)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .lineLimit(1)
+                        .padding(.horizontal, scale.spacing)
+                        .onChange(of: driver.focusFooter) {
                             footer = scene.main ?? scene.footer.last
                         }
                     }
@@ -62,6 +85,7 @@ struct SceneBody: View {
             return true
         }
         .font(scale.font(.body))
+        .environment(\.appearsActive, active)
         .environment(\.pickerScale, scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -72,32 +96,58 @@ struct SceneBody: View {
         driver.press(.pauseNotice(paused: hovered || focused, say: notice.id), on: scene)
     }
 
-    @ViewBuilder private func button(_ id: String, in scene: PickerScene, on: PickerSpot? = nil, title: String? = nil) -> some View {
+    @ViewBuilder private func button(_ id: String, in scene: PickerScene, on: PickerSpot? = nil,
+                                     title: String? = nil, marked: Bool? = nil) -> some View {
         if let spec = scene.buttons.first(where: { $0.id == id }) {
             Button {
-                driver.press(.button(id: id, on: on), on: scene)
-                driver.press(.used(button: id, mouse: true), on: scene)
+                driver.click(id, in: scene, on: on)
             } label: {
-                HStack {
-                    if spec.checked == true { Image(systemName: "checkmark") }
-                    else if let symbol = spec.symbol { Image(systemName: symbol) }
-                    if case .menu = scene.panel {
-                        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                            Text(verbatim: spec.label)
-                            if let detail = spec.off ?? spec.description {
-                                Text(verbatim: detail).foregroundStyle(.secondary)
-                            }
-                        }
-                    } else {
+                if let marked {
+                    command(spec, marked: marked)
+                } else {
+                    let footer = id == scene.formatButton || scene.footer.contains(id) || id == scene.main
+                    HStack(spacing: DesignTokens.gapTight) {
+                        if spec.checked == true { Image(systemName: "checkmark") }
+                        else if !footer, let symbol = spec.symbol { Image(systemName: symbol) }
                         Text(verbatim: title ?? spec.short ?? spec.label)
+                        if id == scene.formatButton {
+                            Image(systemName: "chevron.up.chevron.down").font(scale.labelFont)
+                        } else if !footer || id == "cmd-Actions", let key = PickerActionKey(spec.keys.first) {
+                            PickerKeycap(glyph: key.glyph)
+                        }
                     }
-                    if let key = PickerActionKey(spec.keys.first) { PickerKeycap(glyph: key.glyph) }
                 }
             }.disabled(spec.off != nil)
                 .help(spec.off ?? spec.description ?? spec.label)
                 .accessibilityLabel(spec.label)
                 .accessibilityHint(spec.off ?? spec.description ?? spec.keys.first?.words ?? "")
         }
+    }
+
+    private func command(_ spec: PickerButton, marked: Bool) -> some View {
+        let emphasized = marked && active
+        return HStack(spacing: scale.iconGap) {
+            ZStack {
+                if spec.checked == true { Image(systemName: "checkmark") }
+                else if let symbol = spec.symbol { Image(systemName: symbol) }
+            }
+            .frame(width: scale.iconWidth)
+            .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                Text(verbatim: spec.label)
+                if let detail = spec.off ?? spec.description {
+                    Text(verbatim: detail).font(scale.font(.subheadline))
+                        .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let key = PickerActionKey(spec.keys.first) { PickerKeycap(glyph: key.glyph) }
+        }
+        .foregroundStyle(MacLayout.selectionInk(emphasized))
+        .padding(.horizontal, scale.inset)
+        .padding(.vertical, scale.tightSpacing)
+        .background(marked ? MacLayout.selection(active) : .clear, in: scale.cardShape)
+        .contentShape(Rectangle())
     }
 
     private func buttons(_ ids: [String], in scene: PickerScene, on: PickerSpot? = nil) -> some View {
@@ -117,7 +167,7 @@ struct SceneBody: View {
                             if let name = scene.library { Text(verbatim: name).lineLimit(1) }
                             Spacer()
                             if let count = scene.count { Text(verbatim: count).fixedSize() }
-                        }.foregroundStyle(.secondary)
+                        }.pickerHeading(scale)
                     }
                     if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene) }
                     if !scene.filters.isEmpty {
@@ -153,7 +203,7 @@ struct SceneBody: View {
                                 }
                                 Spacer()
                                 if let more = group.more { Text(verbatim: more) }
-                            }.foregroundStyle(.secondary)
+                            }.pickerHeading(scale)
                         }
                         ForEach(group.rows.indices, id: \.self) { offset in
                             let index = UInt64(offsets[section] + offset)
@@ -174,49 +224,45 @@ struct SceneBody: View {
     private func row(_ row: PickerRow, at index: UInt64, in scene: PickerScene) -> some View {
         let place = scene.rowMenus.first { $0.rows.contains(index) }
         let ref = scene.citation?.references.first { $0.item == row.id && $0.added }
-        return HStack {
-            if driver.numbering, driver.settled, let number = rows.firstIndex(of: index),
-               let command = scene.buttons.first(where: { $0.id == "cite-row" && $0.off == nil }),
-               command.keys.indices.contains(number) {
-                PickerKeycap(glyph: command.keys[number].key)
+        let marked = scene.marked == index
+        let number = driver.numbering && driver.settled ? rows.firstIndex(of: index) : nil
+        let shortcut = number.flatMap { offset -> String? in
+            guard let command = scene.buttons.first(where: { $0.id == "cite-row" && $0.off == nil }),
+                  command.keys.indices.contains(offset) else { return nil }
+            return command.keys[offset].key
+        }
+        return ResultRow(row: row, highlighted: marked, emphasized: marked && active,
+                         added: ref != nil, note: ref?.note, size: driver.catalog?.density ?? .medium,
+                         showItemType: driver.catalog?.showItemType ?? true,
+                         number: shortcut,
+                         actions: place.map { RowActions(scene: scene, place: $0, driver: driver, index: index) }) { twice in
+            let command = NSEvent.modifierFlags.contains(.command)
+            if twice, !command, let id = place?.activate {
+                driver.press(.button(id: id, on: .row(row: index)), on: scene)
+            } else if !twice, command, let id = place?.toggle {
+                driver.press(.button(id: id, on: .row(row: index)), on: scene)
+            } else { driver.press(.row(row: index), on: scene) }
+        }
+        .background {
+            GeometryReader { proxy in
+                let bounds = proxy.bounds(of: .scrollView)
+                let visible = bounds.map { $0.minY <= 0 && $0.maxY >= proxy.size.height } ?? false
+                Color.clear.preference(key: VisibleRows.self, value: visible && place != nil ? [index] : [])
             }
-            ResultRow(row: row, highlighted: scene.marked == index, emphasized: false,
-                      added: ref != nil, note: ref?.note, size: driver.catalog?.density ?? .medium,
-                      showItemType: driver.catalog?.showItemType ?? true)
-                .onTapGesture(count: 2) {
-                    if !NSEvent.modifierFlags.contains(.command), let id = place?.activate {
-                        driver.press(.button(id: id, on: .row(row: index)), on: scene)
-                    } else { driver.press(.row(row: index), on: scene) }
-                }.onTapGesture {
-                    if NSEvent.modifierFlags.contains(.command), let id = place?.toggle {
-                        driver.press(.button(id: id, on: .row(row: index)), on: scene)
-                    } else { driver.press(.row(row: index), on: scene) }
-                }
-            buttons(place?.inline ?? [], in: scene, on: .row(row: index))
-        }.padding(DesignTokens.gapRelated).background(
-            scene.marked == index ? Color.accentColor.opacity(0.16) : .clear,
-            in: RoundedRectangle(cornerRadius: DesignTokens.radiusControl)
-        )
-            .background {
-                GeometryReader { proxy in
-                    let bounds = proxy.bounds(of: .scrollView)
-                    let visible = bounds.map { $0.minY <= 0 && $0.maxY >= proxy.size.height } ?? false
-                    Color.clear.preference(key: VisibleRows.self, value: visible && place != nil ? [index] : [])
-                }
-            }
-            .onDrag { driver.citationDrag(scene, row: index) }
-            .contextMenu {
-                if let place {
-                    ForEach(place.groups.indices, id: \.self) { at in
-                        let group = place.groups[at]
-                        Section {
-                            buttons(group.buttons, in: scene, on: .row(row: index))
-                        } header: {
-                            if let label = group.label { Text(verbatim: label) }
-                        }
+        }
+        .onDrag { driver.citationDrag(scene, row: index) }
+        .contextMenu {
+            if let place {
+                ForEach(place.groups.indices, id: \.self) { at in
+                    let group = place.groups[at]
+                    Section {
+                        buttons(group.buttons, in: scene, on: .row(row: index))
+                    } header: {
+                        if let label = group.label { Text(verbatim: label) }
                     }
                 }
             }
+        }
     }
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
@@ -293,12 +339,11 @@ struct SceneBody: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading) {
+                    LazyVStack(alignment: .leading, spacing: scale.tightSpacing) {
                         ForEach(groups.indices, id: \.self) { at in
-                            if let label = groups[at].label { Text(verbatim: label).foregroundStyle(.secondary) }
+                            if let label = groups[at].label { Text(verbatim: label).pickerHeading(scale) }
                             ForEach(groups[at].buttons, id: \.self) { id in
-                                button(id, in: scene).buttonStyle(.plain).padding(DesignTokens.gapTight)
-                                    .background(id == marked ? Color.accentColor.opacity(0.2) : .clear).id(id)
+                                button(id, in: scene, marked: id == marked).buttonStyle(.plain).id(id)
                             }
                         }
                     }
@@ -447,5 +492,12 @@ struct PickerHelp: View {
             }
             Button(PickerWords.text(.done)) { close() }.keyboardShortcut(.cancelAction)
         }.padding(DesignTokens.gapPage).frame(width: 480, height: 420)
+    }
+}
+
+private extension View {
+    func pickerHeading(_ scale: PickerScale) -> some View {
+        font(scale.labelFont).foregroundStyle(.secondary)
+            .padding(.leading, scale.titleInset).padding(.trailing, scale.inset)
     }
 }

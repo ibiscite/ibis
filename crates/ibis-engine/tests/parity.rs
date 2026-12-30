@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use ibis_core::contract::Language;
-use ibis_core::contract::settings::{SettingsDetailAction, SettingsDetailControl};
+use ibis_core::contract::settings::{SettingsDetailAction, SettingsPart};
 use ibis_core::destination::System;
 use ibis_engine::settings::declaration::Platform;
 use std::collections::{BTreeMap, BTreeSet};
@@ -567,8 +567,8 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
 /// for. C# does, and shows an empty row instead.
 #[test]
 fn windows_draws_every_settings_control_and_runs_every_action() {
-    let page = include_str!("../../../native/windows/IbisPicker/SettingsDetails.cs");
-    let handled = |name: &str| regex::Regex::new(&format!(r"case {name}\b")).unwrap().is_match(page);
+    let page = include_str!("../../../native/windows/IbisPicker/SettingsWindow.xaml.cs");
+    let handled = |name: &str| regex::Regex::new(&format!(r"\b{name}\b")).unwrap().is_match(page);
     let kinds = |name: &str, schema: schemars::Schema| -> Vec<String> {
         let kinds = schema.as_value()["oneOf"].as_array().unwrap().iter();
         kinds
@@ -579,7 +579,7 @@ fn windows_draws_every_settings_control_and_runs_every_action() {
             })
             .collect()
     };
-    let mut sent = kinds("SettingsDetailControl", schemars::schema_for!(SettingsDetailControl));
+    let mut sent = kinds("SettingsPart", schemars::schema_for!(SettingsPart));
     sent.extend(kinds(
         "SettingsDetailAction",
         schemars::schema_for!(SettingsDetailAction),

@@ -1342,7 +1342,7 @@ mod tests {
     impl Library {
         fn new(contents: &str) -> Self {
             let root = tempfile::tempdir().unwrap();
-            let directory = root.path().canonicalize().unwrap();
+            let directory = ibis_sources::real_path(root.path()).unwrap();
             let library = directory.join("invented.bib");
             fs::write(&library, contents).unwrap();
             let settings = settings::Owner::open(directory.join("settings.json"));

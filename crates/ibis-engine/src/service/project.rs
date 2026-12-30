@@ -386,15 +386,6 @@ impl Engine {
         })
     }
 
-    /// The one reference that `item` names.
-    pub(crate) fn record_of(&self, item: &ItemSelector) -> Result<ibis_core::contract::Record, EngineError> {
-        let state = self.state()?;
-        match &select(state.index.snapshot(), &state.libraries, item)?.object {
-            LibraryObject::Record(record) => Ok(record.clone()),
-            _ => Err(error(ErrorCode::NotFound)),
-        }
-    }
-
     pub(super) fn entry_checked(
         &self,
         request: &EntryRequest,
@@ -446,9 +437,7 @@ impl Engine {
             .into_iter()
             .filter_map(|(path, library)| {
                 let real = Chosen::file(&path).ok()?;
-                let same = real
-                    .canonicalize()
-                    .is_ok_and(|seen| ibis_sources::library_id(&seen) == library);
+                let same = ibis_sources::real_path(&real).is_ok_and(|seen| ibis_sources::library_id(&seen) == library);
                 same.then_some(real)
             })
             .collect();
@@ -499,6 +488,5 @@ impl Engine {
 
 /// Whether both names lead to one file.
 pub(crate) fn same_file(one: &Path, other: &Path) -> bool {
-    one.canonicalize()
-        .is_ok_and(|one| other.canonicalize().is_ok_and(|other| one == other))
+    ibis_sources::real_path(one).is_ok_and(|one| ibis_sources::real_path(other).is_ok_and(|other| one == other))
 }

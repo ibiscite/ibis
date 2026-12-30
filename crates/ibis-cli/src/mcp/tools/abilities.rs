@@ -3,7 +3,7 @@
 use super::*;
 use crate::mcp::Session;
 use ibis_engine::abilities::changes::{Asked, AskedStatus};
-use ibis_engine::abilities::{Ability, Takes};
+use ibis_engine::abilities::{Ability, AppTool};
 use ibis_engine::request::{AbilityRequest, ItemSelector};
 use std::sync::LazyLock;
 
@@ -11,53 +11,42 @@ pub(super) static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let offered = ibis_engine::abilities::ALL.iter();
     offered
         .filter_map(|ability| {
-            if let Some(lookup) = &ability.lookup {
-                return Some(Tool {
-                    name: ability.id.replace('-', "_").leak(),
-                    title: lookup.title,
-                    description: lookup.description,
-                    input: || json!({}),
-                    output: lookup.output,
-                    answer: Answer::Link(ability),
-                });
-            }
-            Some(Tool {
-                name: ability.id.replace('-', "_").leak(),
-                title: ability.docs,
-                description: ability.for_apps?,
-                input: || json!({}),
-                output: writing::addition_schema,
-                answer: Answer::Ability(ability),
+            Some(match ability.for_apps? {
+                AppTool::Add { name, title, description, input } => Tool {
+                    name, title, description, input,
+                    output: writing::addition_schema,
+                    answer: Answer::Adds(writing::add_reference),
+                },
+                AppTool::Edit { name, title, description, input } => Tool {
+                    name, title, description, input,
+                    output: writing::output_reply,
+                    answer: Answer::ProposesEdit(writing::propose_edit),
+                },
+                AppTool::Lookup { name } => {
+                    let lookup = ability.lookup.as_ref()?;
+                    Tool {
+                        name,
+                        title: lookup.title,
+                        description: lookup.description,
+                        input: || json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"],"additionalProperties":false}),
+                        output: lookup.output,
+                        answer: Answer::Link(ability),
+                    }
+                }
+                AppTool::Propose { name, description } => Tool {
+                    name, description,
+                    title: ability.docs,
+                    input: || json!({"type":"object", "properties":{
+                        "project": {"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."},
+                        "refs": {"type":"array","minItems":1,"maxItems":MAX_LIST,"items":{"type":"string","description":"A ref from search."}}
+                    }, "required":["project","refs"], "additionalProperties":false}),
+                    output: writing::addition_schema,
+                    answer: Answer::Ability(ability),
+                },
             })
         })
         .collect()
 });
-
-pub(super) fn input(ability: &Ability) -> Value {
-    let mut schema = json!({"type":"object", "properties":{}, "required":[], "additionalProperties":false});
-    for takes in ability.takes {
-        let (name, takes) = match takes {
-            // Only a person can send something.
-            Takes::Pack => continue,
-            Takes::Link => ("url", json!({"type": "string"})),
-            // An app never gets a file: no ability that takes one is `for_apps`.
-            Takes::SecondFile | Takes::Document | Takes::Quotation | Takes::Library => continue,
-            Takes::Project => (
-                "project",
-                json!({"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."}),
-            ),
-            Takes::Works => (
-                "refs",
-                json!({"type":"array","minItems":1,"maxItems":MAX_LIST,"items":{"type":"string","description":"A ref from search."}}),
-            ),
-        };
-        schema["properties"][name] = takes;
-        if let Some(required) = schema["required"].as_array_mut() {
-            required.push(json!(name));
-        }
-    }
-    schema
-}
 
 pub(super) fn ask(
     engine: &Engine,
@@ -71,7 +60,7 @@ pub(super) fn ask(
         .ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;
     let wrong = || Refusal::bad(ToolProblem::Arguments, &[]);
     let mut request = AbilityRequest::of(ability.id);
-    if ability.takes.contains(&Takes::Project) {
+    {
         let project = arguments.get("project").and_then(Value::as_str).ok_or_else(wrong)?;
         let projects = writing::projects(session);
         if !projects.iter().any(|name| name == project) {
@@ -83,7 +72,7 @@ pub(super) fn ask(
         }
         request.project = Some(project.to_owned());
     }
-    if ability.takes.contains(&Takes::Works) {
+    {
         let refs = arguments.get("refs").and_then(Value::as_array).ok_or_else(wrong)?;
         if refs.is_empty() || refs.len() > MAX_LIST {
             return Err(wrong());

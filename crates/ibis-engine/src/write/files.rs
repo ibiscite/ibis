@@ -443,7 +443,7 @@ fn keep_both(base: &Path, file: &RenamedFile, content: &Fingerprint) -> std::io:
 }
 
 pub(super) fn folder(bib: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(bib.parent()?).ok()
+    ibis_sources::real_path(bib.parent()?).ok()
 }
 
 /// Each key's value, for keys one entry has.
@@ -479,7 +479,7 @@ pub(super) fn records(bib: &Path, text: &str) -> BTreeMap<String, Record> {
 pub(super) fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
     let full = joined(base, relative)?;
     let metadata = std::fs::symlink_metadata(&full).ok()?;
-    (metadata.is_file() && std::fs::canonicalize(&full).ok()? == full).then_some(full)
+    (metadata.is_file() && ibis_sources::real_path(&full).ok()? == full).then_some(full)
 }
 
 /// The file `path` leads to, itself in full or from `base`.
@@ -500,10 +500,10 @@ pub(super) fn found(base: &Path, path: &str) -> Option<PathBuf> {
         }
     }
     // A stopped rename can leave either last component missing.
-    match std::fs::canonicalize(&full) {
+    match ibis_sources::real_path(&full) {
         Ok(path) => Some(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Some(std::fs::canonicalize(full.parent()?).ok()?.join(full.file_name()?))
+            Some(ibis_sources::real_path(full.parent()?).ok()?.join(full.file_name()?))
         }
         Err(_) => None,
     }
@@ -513,7 +513,7 @@ pub(super) fn found(base: &Path, path: &str) -> Option<PathBuf> {
 fn target(base: &Path, relative: &str) -> Option<PathBuf> {
     let full = joined(base, relative)?;
     let parent = full.parent()?.to_path_buf();
-    (std::fs::canonicalize(&parent).ok()? == parent
+    (ibis_sources::real_path(&parent).ok()? == parent
         && std::fs::symlink_metadata(&full).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound))
     .then_some(full)
 }
@@ -626,7 +626,7 @@ mod tests {
     #[test]
     fn a_stopped_rename_keeps_both_links_when_another_entry_uses_the_full_path() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("maps.bib");
         let scan = base.join("scan.pdf");
         std::fs::write(&scan, "atlas").unwrap();
@@ -660,7 +660,7 @@ mod tests {
     #[test]
     fn a_stopped_rename_reports_both_names_when_either_pdf_changed() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("maps.bib");
         let scan = base.join("scan.pdf");
         let new = base.join("new.pdf");
@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn a_stopped_rename_respects_every_path_to_the_same_file() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(&dir.path()).unwrap();
         let folder = base.join("papers");
         std::fs::create_dir(&folder).unwrap();
         std::os::unix::fs::symlink(&folder, base.join("alias")).unwrap();
@@ -817,7 +817,7 @@ mod tests {
     #[test]
     fn a_rename_waits_quietly_for_its_drive_then_reports_recovery() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let store = Proposals::beside(&base.join("settings.json"));
         let bib = base.join("maps.bib");
         let new = base.join("new.pdf");
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn recovery_does_not_follow_a_replacement_library_link() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(&dir.path()).unwrap();
         let bib = base.join("maps.bib");
         std::fs::write(base.join("other.bib"), LEE).unwrap();
         std::os::unix::fs::symlink("other.bib", &bib).unwrap();
@@ -865,7 +865,7 @@ mod tests {
     #[test]
     fn a_swap_with_the_same_time_and_length_stops_a_rename() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(&dir.path()).unwrap();
         let bib = base.join("maps.bib");
         std::fs::write(&bib, LEE).unwrap();
         let scan = base.join("scan.pdf");
@@ -891,7 +891,7 @@ mod tests {
     #[test]
     fn a_stopped_rename_never_moves_the_only_copy_away_from_an_alias() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("maps.bib");
         let new = base.join("Élan.pdf");
         std::fs::write(&new, "atlas").unwrap();
@@ -910,7 +910,7 @@ mod tests {
     #[cfg(unix)]
     fn undo_keeps_the_name_another_entry_uses_through_a_link() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(&dir.path()).unwrap();
         let bib = base.join("library.bib");
         std::fs::write(&bib, LEE).unwrap();
         std::fs::write(base.join("scan.pdf"), "atlas").unwrap();
@@ -933,7 +933,7 @@ mod tests {
     #[test]
     fn a_different_pdf_at_the_expected_name_is_reported() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("maps.bib");
         let scan = base.join("scan.pdf");
         std::fs::write(&bib, LEE).unwrap();

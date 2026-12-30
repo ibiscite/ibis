@@ -361,7 +361,7 @@ pub(super) fn undo_locked(
 ) -> Result<Undone, WriteError> {
     let logbook = store.logbook();
     if let Some(record) = logbook.record(named) {
-        let real = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
+        let real = ibis_sources::real_path(path).map_err(|_| WriteProblem::Unreadable)?;
         if !belongs(&record.change, &real) {
             return Err(WriteProblem::Changed.into());
         }
@@ -449,5 +449,5 @@ pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) 
     store
         .logbook()
         .record(named)
-        .is_some_and(|record| record.undoable() && belongs(&record.change, path))
+        .is_some_and(|record| record.undoable() && belongs(&record.change, &ibis_sources::disk_path(path)))
 }

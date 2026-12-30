@@ -26,7 +26,7 @@ impl Page {
     }
     fn named(name: &str, text: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().canonicalize().unwrap().join(name);
+        let file = ibis_sources::real_path(dir.path()).unwrap().join(name);
         std::fs::write(&file, text).unwrap();
         let settings = dir.path().join("settings.json");
         std::fs::write(&settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
@@ -67,7 +67,7 @@ impl Page {
         std::fs::write(&self.work.settings, settings.to_string()).unwrap();
     }
     fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().canonicalize().unwrap().join(name)
+        ibis_sources::real_path(self.dir.path()).unwrap().join(name)
     }
     fn text(&self) -> String {
         std::fs::read_to_string(self.path("library.bib")).unwrap()
@@ -773,7 +773,8 @@ fn a_refused_undo_works_once_the_text_is_back() {
     let change = page.all().undo.unwrap().change;
     std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
     assert_eq!(page.all().undo.unwrap().change, change);
-    assert!(page.try_change(Undo { change }).is_err());
+    assert!(page.try_change(Undo { change: change.clone() }).is_err());
+    assert_eq!(page.all().undo.unwrap().change, change);
     std::fs::write(page.path("library.bib"), saved).unwrap();
     page.take_back();
     assert_eq!(page.text(), "");
@@ -1843,7 +1844,7 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         "% kept\n@book{moon,\n  title = {Invented moon},\n}\n\n@book{reed,\n  title = {Invented reed},\n}\n";
     let mut page = Page::new(BIB);
     let elsewhere = tempfile::tempdir().unwrap();
-    let elsewhere = elsewhere.path().canonicalize().unwrap();
+    let elsewhere = ibis_sources::real_path(elsewhere.path()).unwrap();
     for (path, written) in [
         (
             page.path("papers/Moon; one: two.pdf"),
@@ -1913,7 +1914,10 @@ fn a_pdf_dropped_on_a_reference_reopens_on_that_reference_after_relaunch() {
         let work = &reopened.work;
         let uri = work.engine.reference_pdf(&item, &work.cancel).unwrap().unwrap();
         let opened = url::Url::parse(&uri).unwrap().to_file_path().unwrap();
-        assert_eq!(opened.canonicalize().unwrap(), Path::new(&path).canonicalize().unwrap());
+        assert_eq!(
+            ibis_sources::real_path(&opened).unwrap(),
+            ibis_sources::real_path(Path::new(&path)).unwrap()
+        );
     }
 }
 

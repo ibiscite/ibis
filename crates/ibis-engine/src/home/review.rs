@@ -2,7 +2,7 @@
 use super::*;
 
 impl Words {
-    pub(super) fn review(self, findings: &[HomeFinding], faults: usize, can_copy: bool) -> HomeReview {
+    pub(crate) fn review(self, findings: &[HomeFinding], faults: usize, can_copy: bool) -> HomeReview {
         let action = |kind, key| ReviewAction {
             kind,
             label: self.get(key),

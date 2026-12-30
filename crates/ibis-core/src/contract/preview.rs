@@ -182,48 +182,11 @@ pub struct PreviewRecovery {
     pub uri: String,
 }
 
-/// One row of the Reader's command menu, in the order every system shows it.
-/// The engine lists only what this PDF offers now, and the newest list counts.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWireCommand")]
-pub struct PreviewCommand {
-    pub action: PreviewAction,
-    pub title: String,
-    /// It can be pressed while one of these is selected. A row that never works
-    /// without a passage stands apart from those for the whole PDF.
-    pub with: Vec<PreviewPassage>,
-}
-
-impl PreviewCommand {
-    pub fn allows(&self, passage: PreviewPassage) -> bool {
-        self.with.contains(&passage)
-    }
-
-    /// Whether it acts on the passage, not on the page or the PDF.
-    pub fn for_passage(&self) -> bool {
-        !self.allows(PreviewPassage::None)
-    }
-}
-
-/// What is selected in the page. A selection still being made or read counts as made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWirePassage")]
-pub enum PreviewPassage {
-    None,
-    /// Part of a page without words.
-    Area,
-    Text,
-    /// Marked, but Ibis could not read it.
-    Refused,
-}
-
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWirePageReply")]
 pub struct PreviewPageReply {
     /// The main action for this document and the current picker session.
     pub cite_label: String,
-    pub menu: Vec<PreviewCommand>,
     /// Only attached PDFs can be resolved again in the picker's library.
     pub reader: Option<Box<super::picker::PickerReaderPage>>,
     pub page: u32,
@@ -295,7 +258,6 @@ pub struct PreviewDocument {
     pub passage: Option<String>,
     pub anchor: PreviewAnchor,
     pub peek_open_label: Option<String>,
-    pub menu: Vec<PreviewCommand>,
 }
 
 /// Where the number printed on a page leads.
@@ -488,6 +450,9 @@ pub struct PreviewLinkDialog {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "PreviewWireReply")]
 pub enum PreviewReply {
+    Screen {
+        value: Box<PreviewScreen>,
+    },
     Started {
         job: u64,
         /// Extra time for a slow action, including delivery of the final reply.
@@ -514,7 +479,6 @@ pub enum PreviewReply {
         title: String,
         authors: Option<String>,
         year: Option<String>,
-        menu: Vec<PreviewCommand>,
         /// A citation waited for this link. `resume` goes on with it.
         resume: bool,
     },
@@ -542,9 +506,6 @@ pub enum PreviewReply {
     Highlights {
         value: PreviewHighlights,
     },
-    Selection {
-        value: PreviewSelection,
-    },
     Parallel {
         value: PreviewParallelPassage,
     },
@@ -558,10 +519,6 @@ pub enum PreviewReply {
         value: PreviewEffect,
         /// Every page already sent whose printed number an answer changed.
         relabeled: Vec<PreviewPageReply>,
-        /// The printed pages of the selection, when they changed.
-        selected: Option<String>,
-        /// The menu, when the answer changed it.
-        menu: Option<Vec<PreviewCommand>>,
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,
@@ -569,4 +526,63 @@ pub enum PreviewReply {
     Words {
         words: Vec<PreviewCatalogueWord>,
     },
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireInput")]
+pub enum PreviewInput {
+    Show {},
+    Scroll { place: PreviewPlace },
+    Jump { screen: u64, place: PreviewPlace },
+    Back { screen: u64 },
+    Forward { screen: u64 },
+    Find { query: String, anchored: bool },
+    Match { screen: u64, index: u32 },
+    Next { screen: u64 },
+    Previous { screen: u64 },
+    Scans { screen: u64 },
+    Zoom { factor: Option<u32> },
+    Larger { screen: u64, factor: u32 },
+    Smaller { screen: u64, factor: u32 },
+    Field { screen: u64, text: String },
+    Dismiss { screen: u64 },
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireButton")]
+pub struct PreviewButton {
+    pub action: PreviewAction,
+    pub title: String,
+    pub enabled: bool,
+    pub separator: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireScreen")]
+pub struct PreviewScreen {
+    pub doc: u64,
+    pub number: u64,
+    pub place: PreviewPlace,
+    pub back: bool,
+    pub forward: bool,
+    pub zoom: Option<u32>,
+    pub search: u64,
+    pub more: Option<u64>,
+    pub active: Option<u32>,
+    pub matches: String,
+    pub has_hits: bool,
+    pub scans: Option<String>,
+    pub show_matches: bool,
+    pub review: bool,
+    pub selection: Option<PreviewSelection>,
+    pub buttons: Vec<PreviewButton>,
+    pub can_cite: bool,
+    pub quote: bool,
+    pub through: Option<String>,
+    pub field: String,
+    pub submit: PreviewAction,
+    pub reader: Option<Box<super::picker::PickerReaderPage>>,
 }

@@ -3,6 +3,7 @@
 //! `.bib`, the fixes come back ready for Review Changes; for other libraries
 //! they are only reported.
 
+use super::bib::{self, Offer};
 use super::{Ability, Online, Reads, Run, Takes};
 use crate::home::{Displayed, Target, Work, document::plain_report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
@@ -119,7 +120,7 @@ impl Work {
                     let text = self.words.with(id, &[("line", &line.to_string())]);
                     let mut finding = self.library_finding(HomeFindingKind::Document, text, None);
                     finding.action = match keyless {
-                        Some(path) => Some(self.action(Target::GiveKeys { path: path.into() })),
+                        Some(path) => bib::offer(Offer::MissingKey, path, vec![]).map(|target| self.action(target)),
                         None => open.clone(),
                     };
                     findings.push(finding);
@@ -304,10 +305,7 @@ impl Work {
         let mut report = plain_report(message, findings);
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
         if let Some(bib) = bib.filter(|_| !fixes.is_empty()) {
-            report.fixes = Some(self.offer(Target::Correct {
-                path: bib.into(),
-                set: fixes,
-            }));
+            report.fixes = bib::offer(Offer::Fields, bib, fixes).map(|target| self.offer(target));
         }
         let result = HomeResult::Report { report };
         self.checked_now(Some(source), &result);

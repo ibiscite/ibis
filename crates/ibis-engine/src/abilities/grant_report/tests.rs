@@ -52,7 +52,9 @@ fn a_paper_left_out_of_a_grant_report_is_named() {
     let quay = "@article{quay, author={Fen, Rui}, title={The invented quay}, year={2024}, doi={10.5555/QUAY}}\n";
     std::fs::write(&library, quay).unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
-    let document = folder.path().canonicalize().unwrap().join("private-report.md");
+    let document = ibis_sources::real_path(folder.path())
+        .unwrap()
+        .join("private-report.md");
     // A yes from a change is never an instruction to contact Crossref.
     std::fs::write(&document, "Private results").unwrap();
     let mut invalid = AbilityRequest::of(ABILITY.id);
@@ -106,7 +108,7 @@ fn a_grant_report_never_takes_a_failed_answer_for_no_paper() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let document = folder.path().canonicalize().unwrap().join("report.md");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("report.md");
     std::fs::write(&document, "Nothing yet.\n").unwrap();
     // A 404, an empty body, and an answer that doesn't say how many there are.
     for grant in ["LOST-1", "BLANK-1", "UNCOUNTED-1"] {
@@ -120,7 +122,7 @@ fn a_grant_report_says_what_it_could_not_compare() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let document = folder.path().canonicalize().unwrap().join("report.tex");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("report.tex");
     let ask = |text: &str| {
         std::fs::write(&document, text).unwrap();
         ran(&engine, &document, "AB-42").unwrap()
@@ -145,7 +147,7 @@ fn a_paper_named_only_in_a_footnote_or_a_text_box_is_in_the_report() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true).with_documents_in_process();
-    let document = folder.path().canonicalize().unwrap().join("report.docx");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("report.docx");
     let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
     let body = format!(
         "<w:document {WORD}><w:body><w:p><w:r><w:t>Our work.</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r>\

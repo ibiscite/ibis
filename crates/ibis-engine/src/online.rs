@@ -65,7 +65,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
+pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
 
 /// Today where the person is.
@@ -83,9 +83,11 @@ struct Catalogue {
     access: Access,
 }
 
+type SearchWorks = fn(&Http, &str) -> Result<Vec<Value>, EngineError>;
+
 enum Access {
     Service(OnlineService),
-    Search(OnlineService, fn(&Http, &str) -> Result<Vec<Value>, EngineError>),
+    Search(OnlineService, SearchWorks),
     Software {
         parse: fn(&str) -> Option<String>,
         read: fn(&Http, &str) -> Result<Value, EngineError>,
@@ -109,10 +111,13 @@ impl Catalogue {
     }
 }
 
+fn catalogues() -> impl Iterator<Item = &'static Catalogue> {
+    CATALOGUES.iter().copied().chain(catalogue_search::OWNERS)
+}
+
 /// Present switches in the contract's order, independent of file order.
 pub(crate) fn services() -> impl Iterator<Item = (OnlineService, &'static str)> {
-    let mut services: Vec<_> = CATALOGUES
-        .iter()
+    let mut services: Vec<_> = catalogues()
         .filter_map(|source| Some((source.switch()?, source.id)))
         .filter(|&(service, _)| crate::resting::service_offered(service))
         .collect();
@@ -560,7 +565,7 @@ pub(crate) fn lookup_record(
     identifier: &ibis_core::identifier::Identifier,
     cancel: &Cancellation,
 ) -> Result<Value, EngineError> {
-    let record = lookup_input::identified(engine, identifier.clone(), cancel)?;
+    let record = engine.online_http(cancel)?.identified(identifier.clone(), cancel)?;
     cancel.check()?;
     Ok(record)
 }

@@ -414,7 +414,7 @@ fn style_id(style: &str) -> &str {
 }
 pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     fn normalized(path: &Path) -> PathBuf {
-        if let Ok(path) = std::fs::canonicalize(path) {
+        if let Ok(path) = ibis_sources::real_path(path) {
             return path;
         }
         let mut result = PathBuf::new();

@@ -416,7 +416,12 @@ get("edit-bibliography").onclick = () => perform(async () => {
     editor.replaceChildren();
   }));
 });
-get("refresh-library").onclick = () => perform(() => command("refresh", { currentLibrary: true }));
+get("refresh-library").onclick = () => perform(async () => {
+  // Ibis asks there before a document gets more of the library, and waits for the answer.
+  tell(words.answer);
+  try { await command("refresh", { currentLibrary: true }); }
+  finally { if (get("status").textContent === words.answer) tell(""); }
+});
 get("delay-updates").onchange = event => perform(async () => {
   try { await command("document-options", { delayUpdates: event.target.checked }); }
   catch (error) { event.target.checked = !event.target.checked; throw error; }
