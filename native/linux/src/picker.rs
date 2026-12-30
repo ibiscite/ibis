@@ -2,6 +2,7 @@
 mod app;
 mod citation;
 mod connection;
+mod crash;
 mod drag;
 mod key_presses;
 mod library;
@@ -171,6 +172,7 @@ struct Picker {
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
     tasks: RefCell<HashSet<DeliveryId>>,
+    report: Option<crash::Report>,
     share: OnceCell<Box<dyn Fn(Vec<ItemRef>)>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
     active_drag: glib::WeakRef<gdk::Drag>,

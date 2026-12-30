@@ -269,8 +269,20 @@ impl Picker {
                     false
                 }
             }
-            PickerTask::CopyCrashReport { .. }
-            | PickerTask::Word { .. }
+            PickerTask::CopyCrashReport { written } => {
+                let opening = self.opening.get();
+                let active = || self.opening.get() == opening && window.is_active() && window.is_visible();
+                if active()
+                    && count == Some(self.clipboard_changes.get())
+                    && let Some(text) = self.report.as_ref().and_then(|r| r.read(*written))
+                    && let Some(count) = count
+                {
+                    self.copy_if(&text, None, None, count, active).await
+                } else {
+                    false
+                }
+            }
+            PickerTask::Word { .. }
             | PickerTask::Restart {}
             | PickerTask::CopyFile { .. }
             | PickerTask::ShareFile { .. }
@@ -293,12 +305,23 @@ impl Picker {
     }
 
     pub(super) async fn copy(&self, text: &str, html: Option<&str>, rtf: Option<&str>, count: u64) -> bool {
+        self.copy_if(text, html, rtf, count, || true).await
+    }
+
+    async fn copy_if(
+        &self,
+        text: &str,
+        html: Option<&str>,
+        rtf: Option<&str>,
+        count: u64,
+        active: impl FnOnce() -> bool,
+    ) -> bool {
         if text.contains('\0') {
             return false;
         }
         let _write = self.delivery.clipboard.write.lock().await;
         let content = citation_content(text, html, rtf);
-        if !self.publish_copy(&content, count) {
+        if !active() || !self.publish_copy(&content, count) {
             return false;
         }
         let published = self.clipboard_changes.get();

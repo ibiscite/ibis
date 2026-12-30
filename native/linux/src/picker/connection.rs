@@ -253,6 +253,7 @@ impl Picker {
                 foreground_document: self.delivery.focus.take_document(),
                 copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
                 paste_ready,
+                crash_report: self.report.as_ref().map(crash::Report::written),
                 update_ready: settings::updates::ready(),
                 offer_login: crate::demo_window::current().is_none() && settings::login::can_enable(),
                 ..Default::default()

@@ -118,6 +118,7 @@ impl Picker {
         );
         window.add_breakpoint(compact);
         let picker = Rc::new(Picker {
+            report: crash::Report::latest(),
             search,
             fields,
             filter,
