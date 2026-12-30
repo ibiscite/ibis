@@ -263,20 +263,6 @@ pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
         "defaultStyle".into(),
         PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
     );
-    for (name, id) in [
-        ("moveEarlier", "picker-native-move-earlier"),
-        ("moveLater", "picker-native-move-later"),
-    ] {
-        words.insert(name.into(), PluginWord::Text(crate::catalogue::say(language, id, &[])));
-    }
-    words.insert(
-        "removeWork".into(),
-        PluginWord::Text(crate::catalogue::say(
-            language,
-            "word-pane-remove",
-            &[("title", "{title}")],
-        )),
-    );
     words.insert("locatorTerms".into(), PluginWord::Choices(locator_terms(language)));
     words
 }

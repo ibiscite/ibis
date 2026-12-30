@@ -475,9 +475,6 @@ final class EngineClient: @unchecked Sendable {
     func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
         try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
     }
-    func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
-        try await changeSettings(.undoReset(token: token))
-    }
 
     func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil

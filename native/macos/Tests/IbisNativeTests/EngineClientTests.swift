@@ -249,7 +249,7 @@ final class EngineClientTests: XCTestCase {
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
             connectedPicker: connected, citeAdded: { _ in added() })
         reader.open()
-        try await eventually { reader.screen != nil && reader.openKey != nil }
+        try await eventually { reader.screen != nil && !reader.menuCommands.isEmpty }
         return reader
     }
 
