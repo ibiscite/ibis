@@ -93,7 +93,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         Task { await store.load() }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { !store.saving }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !store.saving && !FormHold.shared.hold(on: sender) }
 
     func windowWillClose(_ notification: Notification) {
         store.close()
@@ -147,7 +147,7 @@ private struct HomeRoot: View {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
         }
         .sheet(isPresented: $addingRecord) {
-            if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")) }
+            if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")).saysWhenHeld() }
         }
     }
 

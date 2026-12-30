@@ -631,7 +631,7 @@ impl Home {
         let home = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
             if let Some(home) = home.upgrade() {
-                if home.saving() {
+                if home.saving() || crate::forms::hold_in(home.window.upcast_ref()) {
                     return glib::Propagation::Stop;
                 }
                 home.dismiss_card();
@@ -1809,7 +1809,7 @@ impl Home {
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
         if let Some((dialog, error)) = self.library.saving.take() {
-            dialog.set_can_close(true);
+            crate::forms::set_working(&dialog, false);
             dialog.set_sensitive(true);
             if !self.sharing()
                 && let Some(message) = self.messages.borrow_mut()[slot(destination)].take()
@@ -2323,6 +2323,49 @@ mod tests {
         )));
         home.window.present();
         (app, home)
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn typed_words_in_a_form_hold_quit_until_it_is_cancelled() {
+        let (_app, home) = test_home("org.ibiscite.Test.FormHoldsQuit");
+        let until = |done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "the window did not follow");
+                glib::MainContext::default().iteration(false);
+            }
+        };
+        let words = || home.window.visible_dialog().unwrap();
+        home.new_reference();
+        until(&|| home.window.visible_dialog().is_some());
+        assert!(!crate::forms::hold(), "an untouched form holds nothing back");
+        let entry = |from: &adw::Dialog| {
+            fn find(widget: gtk::Widget) -> Option<adw::EntryRow> {
+                if let Ok(row) = widget.clone().downcast::<adw::EntryRow>() {
+                    return Some(row);
+                }
+                let children = std::iter::successors(widget.first_child(), gtk::Widget::next_sibling);
+                children.into_iter().find_map(find)
+            }
+            find(from.clone().upcast()).unwrap()
+        };
+        entry(&words()).set_text("Invented Tides");
+        assert!(crate::forms::hold());
+        home.window.close();
+        assert!(home.window.is_visible(), "closing the window keeps the words too");
+        assert_eq!(entry(&words()).text(), "Invented Tides");
+        words().force_close();
+        until(&|| home.window.visible_dialog().is_none());
+        assert!(!crate::forms::hold());
+        home.intake_dialog();
+        let input = || GtkWindowExt::focus(&home.window).and_downcast::<gtk::TextView>();
+        until(&|| input().is_some());
+        assert!(!crate::forms::hold());
+        let input = input().unwrap();
+        input.buffer().set_text("10.5555/tides");
+        assert!(crate::forms::hold());
+        words().force_close();
     }
 
     #[gtk::test]

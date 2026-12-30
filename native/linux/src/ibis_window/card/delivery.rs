@@ -41,7 +41,7 @@ impl Home {
             Err(message) => sheet_problem(&sheet.error, &message),
         }
         sheet.list.set_sensitive(true);
-        sheet.dialog.set_can_close(true);
+        crate::forms::set_working(&sheet.dialog, false);
         if let Some(focus) = sheet.return_focus.take() {
             focus.grab_focus();
         }

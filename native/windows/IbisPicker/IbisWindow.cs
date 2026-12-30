@@ -74,7 +74,7 @@ public sealed partial class IbisWindow : Window
             DrawSelection();
             RefreshControls();
         };
-        AppWindow.Closing += (_, args) => args.Cancel = Saving;
+        AppWindow.Closing += (_, args) => args.Cancel = Saving || OpenForms.Hold(this);
         Closed += (_, _) =>
         {
             closing.Cancel();

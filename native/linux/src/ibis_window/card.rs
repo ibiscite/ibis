@@ -124,7 +124,7 @@ impl Home {
     pub(super) fn share_report(&self, message: &str, link: Option<&str>) {
         if let Some(sheet) = self.library.card.borrow().as_ref() {
             sheet.hide_actions();
-            sheet.dialog.set_can_close(true);
+            crate::forms::set_working(&sheet.dialog, false);
             sheet.rows.remove_all();
             sheet.return_focus.take();
             sheet.message.set_visible(true);
@@ -448,12 +448,14 @@ impl Sheet {
         let weak = sheet.dialog.downgrade();
         sheet.cancel.connect_clicked(move |_| {
             if let Some(dialog) = weak.upgrade() {
-                dialog.close();
+                crate::forms::cancel(&dialog);
             }
         });
         let owner = Rc::downgrade(home);
         sheet.dialog.connect_close_attempt(move |dialog| {
-            let Some(home) = owner.upgrade() else { return };
+            let Some(home) = owner.upgrade().filter(|_| crate::forms::working(dialog)) else {
+                return;
+            };
             if sharing && home.library.card.borrow().as_ref().is_some_and(|s| !s.pressed.get()) {
                 home.library.saves.borrow_mut().retain(|(d, _, _)| d != dialog);
                 home.library.saving.take();
@@ -487,14 +489,14 @@ impl Sheet {
     }
 
     fn press(&self, home: &Rc<Home>, revision: u64, button: CardRole, file: Option<String>) {
-        if self.revision.get() == revision && self.dialog.can_close() && self.dialog.is_mapped() {
+        if self.revision.get() == revision && !crate::forms::working(&self.dialog) && self.dialog.is_mapped() {
             self.answer(home, CardAct::Press { button, file });
         }
     }
 
     fn answer(&self, home: &Rc<Home>, act: CardAct) {
         let pressing = matches!(act, CardAct::Press { .. });
-        if !self.dialog.can_close() {
+        if crate::forms::working(&self.dialog) {
             let editing = if self.sharing {
                 !self.pressed.get()
             } else {
@@ -642,6 +644,7 @@ impl Sheet {
                 .build();
             entry.update_property(&[gtk::accessible::Property::Label(&input.label)]);
             self.focus_row(&row.id, &entry);
+            crate::forms::watch(&entry);
             let (weak, owner, id, tick) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone(), row.tick);
             entry.connect_changed(move |entry| {
                 if let Some(sheet) = weak.upgrade() {
@@ -1238,7 +1241,7 @@ mod tests {
         let entry = input.and_downcast::<gtk::Entry>().unwrap();
         entry.set_text("Typed here");
         assert_eq!(sheet.typed.borrow()["1"], "Typed here");
-        sheet.dialog.set_can_close(false);
+        crate::forms::set_working(&sheet.dialog, true);
         home.card_progress(&HomeJobState {
             id: 42,
             running: true,
@@ -1250,7 +1253,7 @@ mod tests {
         assert!(sheet.list.is_sensitive() && !sheet.actions.is_sensitive());
         assert_eq!(entry.text(), "Typed here");
         assert_eq!(sheet.error.text(), "Looking up");
-        sheet.dialog.set_can_close(true);
+        crate::forms::set_working(&sheet.dialog, false);
         let source = home.library.source_generation.get();
         home.forget_library();
         assert_ne!(source, home.library.source_generation.get());

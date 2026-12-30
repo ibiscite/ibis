@@ -254,8 +254,8 @@ impl PickerApplication {
                 state.hold.take();
                 app.quit();
             };
-            // An update downloads first, and a save can be refused meanwhile. The words
-            // in an open form are nowhere else, so the update waits for another press.
+            // What was typed in a form is nowhere else, so it is saved or cancelled first. An
+            // update downloads first, and a save can be refused meanwhile: it waits for any form.
             let form = |state: &Self| {
                 state
                     .ibis_window
@@ -265,7 +265,7 @@ impl PickerApplication {
             };
             let replaced = state.making_way.take() || settings::updates::asked();
             if !waiting(state) {
-                if replaced && form(state) {
+                if crate::forms::hold() || replaced && form(state) {
                     return settings::updates::stay();
                 }
                 return quit(state, app);
@@ -283,7 +283,7 @@ impl PickerApplication {
                     glib::timeout_future(Duration::from_millis(100)).await;
                 }
                 state.quitting.set(false);
-                let kept = (saved_form || replaced) && form(&state);
+                let kept = crate::forms::hold() || (saved_form || replaced) && form(&state);
                 if kept || failed != crate::saves::failed() {
                     settings::updates::stay();
                 } else {

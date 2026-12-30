@@ -275,7 +275,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }, isIdle: { [weak self] in
         guard let self else { return false }
         return !shortcuts.recording && !PermissionHelper.shared.isShowing && !ibisWindowOpen
-    }, showForm: { [weak self] in self?.homeWindow?.showForm() == true })
+    }, showForm: { [weak self] in
+        FormHold.shared.hold() || self?.homeWindow?.showForm() == true
+    })
 
     private var homeWindow: HomeWindow?
     /// Quit was asked for and waits for a save.
@@ -333,6 +335,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         ibis_native_watch_own_copies()
         AccessibilityWindow.warmUp()
+        FormHold.shared.start()
         // Every way to choose a library ends in `libraries`, so an open window never keeps an earlier one.
         usedLibrary = libraries.changes.sink { [weak self] in
             guard let self else { return }
@@ -630,6 +633,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
+        // Once an update restarts Ibis, it has already looked at the forms.
+        if !updates.restarting, FormHold.shared.hold() { return .terminateCancel }
         guard homeWindow?.store.saving == true || Save.underWay else {
             return updates.canTerminate ? .terminateNow : .terminateCancel
         }
@@ -644,7 +649,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
             quitting = false
             let kept = form && homeWindow?.store.unsaved == true || failed != Save.failed
-            sender.reply(toApplicationShouldTerminate: !kept && updates.canTerminate)
+            sender.reply(toApplicationShouldTerminate: !kept && !FormHold.shared.hold() && updates.canTerminate)
         }
         return .terminateLater
     }
@@ -1295,5 +1300,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        // AppKit can refuse to quit over a sheet before it asks the delegate, and says nothing.
+        if !FormHold.shared.hold() { NSApp.terminate(nil) }
+    }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import CIbisNative
+import Combine
 
 private final class PagePhotoView: NSScrollView {
     @objc func zoom(_ button: NSButton) {
@@ -81,6 +82,11 @@ enum PagePhoto {
         alert.addButton(withTitle: PickerWords.text(.photoCopy))
         alert.addButton(withTitle: PickerWords.text(.cancel)).keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = page
+        let held = FormHold.shared.$holding.filter { $0 }.sink { _ in
+            alert.informativeText = SettingsDeclaration.text("home-form-open")
+            alert.layout()
+        }
+        defer { held.cancel() }
         while !Task.isCancelled, panel.isVisible {
             let sheet = alert.window
             let response = await withTaskCancellationHandler {

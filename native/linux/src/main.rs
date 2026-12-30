@@ -7,6 +7,7 @@ mod demo_window;
 mod desktop_focus;
 mod drops;
 mod engine;
+mod forms;
 mod give_back;
 mod google_docs;
 mod hyprland;

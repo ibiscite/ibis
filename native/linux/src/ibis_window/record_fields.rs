@@ -20,7 +20,9 @@ fn choice(title: &str, labels: &[&str], index: usize) -> adw::ComboRow {
 }
 
 pub(super) fn entry(title: &str, value: &str) -> adw::EntryRow {
-    adw::EntryRow::builder().title(title).text(value).build()
+    let entry = adw::EntryRow::builder().title(title).text(value).build();
+    crate::forms::watch(&entry);
+    entry
 }
 
 pub(super) fn issue(
@@ -242,7 +244,7 @@ impl Home {
             #[weak]
             dialog,
             move |_| {
-                dialog.close();
+                crate::forms::cancel(&dialog);
             }
         ));
         let save = button(&word("picker-online-confirm-save"), true);
@@ -302,6 +304,7 @@ impl Home {
                         .input_hints(gtk::InputHints::SPELLCHECK)
                         .build();
                     text.buffer().set_text(&field.value);
+                    crate::forms::watch_text(&text);
                     text.update_property(&[gtk::accessible::Property::Label(&field.label)]);
                     let block = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
                     let title = label(&field.label);

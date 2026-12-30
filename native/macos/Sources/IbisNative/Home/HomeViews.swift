@@ -139,8 +139,8 @@ struct HomeContent: View {
             store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
         .sheet(isPresented: $store.showingSheet, onDismiss: store.resumeFiles) {
-            if let card = store.card { HomeCardView(store: store, card: card) }
-            else if store.addingReference, store.model != nil { AddReferenceSheet(store: store) }
+            if let card = store.card { HomeCardView(store: store, card: card).saysWhenHeld() }
+            else if store.addingReference, store.model != nil { AddReferenceSheet(store: store).saysWhenHeld() }
             else { ProgressView().padding() }
         }
         .sheet(item: $store.batchReview) { review in

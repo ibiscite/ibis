@@ -528,6 +528,13 @@ public sealed partial class PickerWindow
             Deactivated(ownWindow: false);
             dispatcher.TryEnqueue(HideIfInactive);
         }
+        // WM_QUERYENDSESSION: Windows asks before it signs out, and shows this reason.
+        if (message == 0x0011 && OpenForms.Hold())
+        {
+            ShutdownBlockReasonCreate(Handle, SettingsDeclaration.Text("home-form-open"));
+            return 0;
+        }
+        if (message == 0x0016 && key == 0) ShutdownBlockReasonDestroy(Handle);
         if (message == 0x0016 && key != 0) // WM_ENDSESSION, confirmed sign-out or shutdown
         {
             Close();
@@ -771,6 +778,14 @@ public sealed partial class PickerWindow
     [DllImport("comctl32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool RemoveWindowSubclass(nint hwnd, WindowSubclass callback, nuint id);
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShutdownBlockReasonCreate(nint hwnd, string reason);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShutdownBlockReasonDestroy(nint hwnd);
 
     [DllImport("comctl32.dll", ExactSpelling = true)]
     private static extern nint DefSubclassProc(nint hwnd, uint message, nuint key, nint data);

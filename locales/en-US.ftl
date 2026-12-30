@@ -2005,6 +2005,7 @@ home-reference-input = Enter an identifier, reference, or title.
 home-add-reference = Add Reference
 home-references-filename = References
 home-finished-suffix = finished
+home-form-open = Save or cancel this first. Ibis stays open until then.
 home-cancel = Cancel
 home-opening = Opening…
 home-loading-library = Reading the library…

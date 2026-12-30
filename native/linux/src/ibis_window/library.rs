@@ -398,7 +398,7 @@ impl Home {
 
     /// Saves what a form or review holds, right away or after the work under way. The dialog stays until it is saved.
     pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, work: HomeWork) {
-        dialog.set_can_close(false);
+        crate::forms::set_working(&dialog, true);
         if self.busy.get() {
             self.library.saves.borrow_mut().push_back((dialog, error, work));
             return;

@@ -140,6 +140,7 @@ fn review(picker: &Rc<Picker>, image: &gdk::Texture, text: &str) -> adw::Dialog 
     body.append(&hint);
     let page = adw::EntryRow::builder().title(word("picker-native-photo-page")).build();
     page.set_text(printed_page::suggestion(text).unwrap_or_default());
+    crate::forms::watch(&page);
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
     list.append(&page);
@@ -167,6 +168,7 @@ fn review(picker: &Rc<Picker>, image: &gdk::Texture, text: &str) -> adw::Dialog 
     editor.connect_unrealize(|view| view.buffer().add_selection_clipboard(&view.primary_clipboard()));
     let buffer = editor.buffer();
     buffer.set_text(text);
+    crate::forms::watch_text(&editor);
     buffer.place_cursor(&buffer.start_iter());
     columns.append(&gtk::ScrolledWindow::builder().child(&editor).build());
     body.append(&columns);
@@ -174,7 +176,13 @@ fn review(picker: &Rc<Picker>, image: &gdk::Texture, text: &str) -> adw::Dialog 
     copy.add_css_class("suggested-action");
     body.append(&copy);
     let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
+    let header = adw::HeaderBar::builder()
+        .show_start_title_buttons(false)
+        .show_end_title_buttons(false)
+        .build();
+    let cancel = gtk::Button::with_label(&word("home-cancel"));
+    header.pack_start(&cancel);
+    view.add_top_bar(&header);
     view.set_content(Some(&body));
     let dialog = adw::Dialog::builder()
         .title(word("picker-native-read-page-photo"))
@@ -182,6 +190,11 @@ fn review(picker: &Rc<Picker>, image: &gdk::Texture, text: &str) -> adw::Dialog 
         .content_height(layout_tokens::SETTINGS_HEIGHT as i32)
         .child(&view)
         .build();
+    cancel.connect_clicked(glib::clone!(
+        #[weak]
+        dialog,
+        move |_| crate::forms::cancel(&dialog)
+    ));
     copy.connect_clicked(glib::clone!(
         #[weak]
         dialog,
@@ -203,7 +216,7 @@ fn review(picker: &Rc<Picker>, image: &gdk::Texture, text: &str) -> adw::Dialog 
             if let Some(_write) = picker.delivery.clipboard.write.try_lock()
                 && picker.publish_copy(&provider, picker.clipboard_changes.get())
             {
-                dialog.close();
+                dialog.force_close();
             } else {
                 hint.set_text(&word("picker-native-request-failed"));
             }
