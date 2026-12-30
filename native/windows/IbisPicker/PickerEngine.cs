@@ -250,9 +250,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
         string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null,
         string? editor = null, PickerPresentation? presentation = null, PickerHistoryDocument? historyDocument = null,
-        string? writerToken = null)
+        string? writerToken = null, PickerChoose? choose = null)
     {
-        return this.LibraryOpenAsync(new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
+        return this.LibraryOpenAsync(new PickerOpenRequest(Choose: choose, Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
             HistoryDocument: editor is null ? historyDocument : null, WriterToken: editor is null ? writerToken : null, Presentation: presentation,
             Reload: reload, Resume: editor is null && resume, Site: site, Summoned: summoned), cancellation);
     }

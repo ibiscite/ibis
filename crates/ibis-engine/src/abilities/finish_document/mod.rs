@@ -32,8 +32,8 @@ pub(super) static ABILITY: Ability = Ability {
                 destination,
                 style,
                 replace,
-            } => work.save(destination, replace, source, Some(Path::new(&path)), |to| {
-                work.finish(path.clone(), to, style, saved)
+            } => work.save(destination, replace, source, Some(Path::new(&path)), |to, there| {
+                work.finish(path.clone(), to, there, style, saved)
             }),
             _ => Err(work.words.get("home-report-changed")),
         },
@@ -45,6 +45,7 @@ impl Work {
         &self,
         path: String,
         destination: String,
+        there: Option<crate::service::SeenFile>,
         selected_style: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
@@ -52,14 +53,19 @@ impl Work {
         self.phase("finish-document-running")?;
         let result = self
             .engine
-            .format_document(
+            .format_document_to(
                 &FormatRequest {
                     document: document.path.clone().into(),
-                    output: self.destination(&destination)?,
+                    output: if there.is_some() {
+                        destination.clone().into()
+                    } else {
+                        self.destination(&destination)?
+                    },
                     style: selected_style.unwrap_or_else(|| style(saved)),
                     output_locale: saved.portable.citation_locale.clone(),
                 },
                 &self.cancel,
+                there,
             )
             .map_err(|error| self.words.error(error))?;
         match result {

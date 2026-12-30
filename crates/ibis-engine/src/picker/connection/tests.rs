@@ -301,6 +301,60 @@ fn button(id: &str) -> Value {
 }
 
 #[test]
+fn copied_text_is_only_in_the_requested_live_receipt() {
+    for (receipt, text) in [(true, true), (true, false), (false, true)] {
+        for paste in [false, true] {
+            let rig = Switching::new();
+            std::fs::write(
+                &rig.settings,
+                json!({"show_copy_receipt":receipt, "show_copied_text":text, "paste":true}).to_string(),
+            )
+            .unwrap();
+            let mut p = books(&rig);
+            p.picker.access = Access::Private { paste: true };
+            let opening = p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit",
+                "presentation":{"paste_ready":true}}));
+            let shown = p.search(opening, 1, "atlas, p. 41");
+            let expected = citation_text(&shown).unwrap();
+            let (_, task) = p.task(&shown, button(if paste { "cite" } else { "copy" }), 37);
+            let grant = handover(&task);
+            assert_eq!(grant.text, expected);
+            assert_eq!(
+                grant.action,
+                if paste {
+                    DeliveryAction::Paste
+                } else {
+                    DeliveryAction::Copy
+                }
+            );
+            assert_eq!(task.clipboard_guard, Some(37));
+            let effect = if paste {
+                DeliveryEffect::PasteSent {}
+            } else {
+                DeliveryEffect::Copied { reason: None }
+            };
+            p.done(&task, json!({"outcome":"delivered","effect":effect}));
+            let after = p.scene();
+            let done = after
+                .says
+                .iter()
+                .find(|s| s.kind == ibis_core::contract::picking::PickerSayKind::Done);
+            assert_eq!(done.is_some(), paste || receipt);
+            assert_eq!(
+                done.is_some_and(|s| s.text.ends_with(expected)),
+                !paste && receipt && text
+            );
+            assert!(
+                after
+                    .says
+                    .iter()
+                    .all(|s| s.outside.as_ref().is_none_or(|s| !s.contains(expected)))
+            );
+        }
+    }
+}
+
+#[test]
 fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_count() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -409,6 +463,29 @@ fn escape_before_dispatch_cancels_and_a_missing_receipt_does_not_repeat_the_writ
     );
     p.press(&unknown, button("arrived"), 4);
     assert!(p.scene().citation.is_none());
+}
+
+#[test]
+fn a_second_return_cannot_replace_a_handover_and_a_restart_warns_without_repeating_it() {
+    let rig = Switching::new();
+    rig.file("settings.json", r#"{"paste":true}"#);
+    let mut p = books(&rig);
+    p.picker.access = Access::Private { paste: true };
+    let opening =
+        p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true}}));
+    let atlas = p.search(opening, 1, "atlas");
+    let kept = p.touch(&atlas, button("add"), 1);
+    let (waiting, first) = p.task(&kept, button("cite"), 37);
+    assert_eq!(handover(&first).action, DeliveryAction::Paste);
+    assert_eq!(first.clipboard_guard, Some(37));
+    p.press(&waiting, button("cite"), 38);
+    assert!(p.settle().1.is_empty());
+    drop(p);
+    let mut p = rig.picker();
+    p.open_with(json!({"language":"en-US","resume":true}));
+    let back = p.scene();
+    assert!(back.citation.is_none());
+    assert!(back.says.iter().any(|s| s.text.contains("Check the document")));
 }
 
 #[test]
@@ -855,6 +932,62 @@ fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
 }
 
 #[test]
+fn alongside_peek_follows_the_mark_without_changing_the_hand_over() {
+    for paste in [false, true] {
+        let mut baseline = None;
+        for enabled in [false, true] {
+            let rig = Switching::new();
+            std::fs::write(
+                &rig.settings,
+                json!({"preview_panel":enabled,"paste":true,"output":"apa"}).to_string(),
+            )
+            .unwrap();
+            let mut p = books(&rig);
+            p.picker.access = Access::Private { paste: true };
+            let opening =
+                p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true}}));
+            assert!(p.scene().peek.is_none());
+            let first = p.search(opening, 1, "vale");
+            assert_eq!(first.peek.is_some(), enabled);
+            let moved = p.touch(&first, json!({"touch":"move","steps":1}), 8);
+            if enabled {
+                let paper = &moved.peek.as_ref().unwrap().paper;
+                assert_ne!(paper.heading, first.peek.as_ref().unwrap().paper.heading);
+                assert_eq!(paper.heading, cited(&moved)[0].label);
+                assert!(
+                    paper.citation.is_some() && paper.entry.is_some(),
+                    "{} {}",
+                    moved.format,
+                    json!(paper)
+                );
+            }
+            let typed = p.search(opening, 2, "tide, p. 41");
+            assert!(typed.panel.is_none() && typed.field.set.is_none());
+            assert_eq!(typed.main.as_deref(), Some("cite"));
+            let (_, task) = p.task(&typed, button(if paste { "cite" } else { "copy" }), 8);
+            let grant = handover(&task);
+            assert_eq!(Some(grant.text.as_str()), citation_text(&typed));
+            let payload = json!([
+                grant.action,
+                grant.text,
+                grant.html,
+                grant.rtf,
+                grant.give_back,
+                task.clipboard_guard
+            ]);
+            assert_eq!(baseline.get_or_insert_with(|| payload.clone()), &payload);
+            let effect = if paste {
+                DeliveryEffect::PasteSent {}
+            } else {
+                DeliveryEffect::Copied { reason: None }
+            };
+            p.done(&task, json!({"outcome":"delivered","effect":effect}));
+            assert!(p.scene().peek.is_none());
+        }
+    }
+}
+
+#[test]
 fn a_late_selection_cannot_replace_the_persons_search() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -870,15 +1003,8 @@ fn a_late_selection_cannot_replace_the_persons_search() {
         assert!(tide.buttons.iter().any(|b| inline.contains(&b.id) && b.label == name));
     }
     let peek = p.touch(&tide, button("cmd-Peek"), 1);
-    let paper = &peek;
-    assert!(matches!(
-        paper.panel,
-        Some(ibis_core::contract::picking::PickerPanel::Paper { .. })
-    ));
-    assert!(!paper.buttons.iter().any(|b| b.id == "cite"));
-    let Some(ibis_core::contract::picking::PickerPanel::Paper { paper, .. }) = &paper.panel else {
-        unreachable!()
-    };
+    assert!(!peek.buttons.iter().any(|b| b.id == "cite"));
+    let paper = &peek.peek.as_ref().unwrap().paper;
     let source = crate::catalogue::say(None, "key-source-bibtex", &[]);
     let key = crate::catalogue::say(None, "picker-key-origin", &[("key", "tide"), ("sources", &source)]);
     assert!(paper.publication.contains(&key));
@@ -2136,6 +2262,18 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
         .map(|item| item.label.as_str())
         .collect();
     assert_eq!(returns, ["Run Command"]);
+    // The key that opened the commands closes them.
+    let back = p.touch(&menu, button("cmd-Actions"), 0);
+    assert!(
+        back.panel.is_none(),
+        "{:?}",
+        serde_json::json!(back.panel)
+            .to_string()
+            .chars()
+            .take(300)
+            .collect::<String>()
+    );
+    assert!(back.citation.is_some(), "no citation");
 }
 
 #[test]
@@ -2780,7 +2918,8 @@ fn a_failed_project_append_names_the_work_and_retries_only_once() {
     std::fs::write(&project, "% Back\n").unwrap();
     p.press(&problem, button("project-0"), 1);
     let until = Instant::now() + Duration::from_secs(10);
-    while !std::fs::read_to_string(&project).unwrap().contains("@book{atlas,") {
+    // ReplaceFileW can briefly leave the name absent while the worker swaps the file.
+    while !std::fs::read_to_string(&project).is_ok_and(|text| text.contains("@book{atlas,")) {
         assert!(Instant::now() < until, "no retry");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -3036,4 +3175,56 @@ fn locating_a_file_is_offered_only_while_the_last_check_says_it_is_missing() {
         );
         assert_eq!(scene.main.is_some(), number == 2);
     }
+}
+
+/// Text typed into the code instead of the catalogue can never be translated.
+/// In `en-XA` everything the catalogue says is accented, so such text stands out.
+#[test]
+fn the_picker_shows_no_text_that_skipped_the_catalogue() {
+    crate::catalogue::accent();
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let mut shown = Vec::new();
+    let opening = p.open(false);
+    for (number, text) in [
+        "",
+        "tide",
+        "colour:tide",
+        "author:",
+        "sort:sideways",
+        "\"tide",
+        "nothing here",
+        // The marker itself, as it is copied.
+        "[cite: author:]",
+        "10.1234/tide",
+        ">",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        shown.push(json!(&*p.search(opening, number as u64 + 1, text)));
+    }
+    let tide = p.search(opening, 20, "tide");
+    for menu in ["cmd-Peek", "cmd-Actions"] {
+        if tide.buttons.iter().any(|button| button.id == menu) {
+            shown.push(json!(&*p.touch(&tide, button(menu), 1)));
+        }
+    }
+    let tide = p.search(opening, 21, "tide");
+    let added = p.touch(&tide, button("add"), 1);
+    shown.push(json!(&*p.touch(&added, reference_button("details", 0), 1)));
+    shown.push(json!(&*added));
+    let own = [
+        "Island Atlas",
+        "Tide Tables",
+        "Ann Vale",
+        "Tim Vale",
+        "Vale, Ann",
+        "Vale, Tim",
+        "nothing here",
+        // The marker itself, as it is copied.
+        "[cite: author:]",
+    ];
+    let skipped = crate::catalogue::unspoken(&json!(shown), &own);
+    assert!(skipped.is_empty(), "not in the catalogue: {skipped:#?}");
 }

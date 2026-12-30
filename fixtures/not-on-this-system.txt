@@ -1,0 +1,5 @@
+# Picker tasks a system has no use for, each with its reason. Unlike parity-gaps.txt, this list may stay at a release.
+gnome picker permission-automation: only macOS asks before one app may control another
+gnome picker restart: only macOS makes an app start again after a permission is given
+windows picker permission-automation: only macOS asks before one app may control another
+windows picker restart: only macOS makes an app start again after a permission is given

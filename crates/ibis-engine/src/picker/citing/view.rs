@@ -189,6 +189,25 @@ impl Session {
         }
     }
 
+    /// Only this search's local mark can open Peek without a press.
+    pub(super) fn alongside_row(&self) -> Option<&PickerRow> {
+        if !self.alongside
+            || !self.desktop()
+            || !self.unobstructed()
+            || self.enable.is_some()
+            || self.publish.is_some()
+            || self.unsaved_hit.is_some()
+            || self.sent().is_some()
+            || self.known.searching(&self.person, self.language)
+            || self.blocked()
+        {
+            return None;
+        }
+        let rows = self.known.rows_now(&self.person)?;
+        let row = &rows.picks.get(self.marked(rows)?)?.row;
+        super::known::paper(row).then_some(row)
+    }
+
     pub(in crate::picker) fn shelf_row<'a>(&'a self, item: &'a super::Item) -> Option<&'a PickerRow> {
         match self.known.standing_of(item.occurrence) {
             Some(Standing::Same(row) | Standing::DocumentOnly(row)) => Some(row),
@@ -239,8 +258,23 @@ impl Session {
         for (at, part) in parts.iter().enumerate() {
             let found = rows.part(at).unwrap_or(&nothing);
             if let Some(list) = &found.list {
-                for pick in list.iter().filter(|pick| !part.removed.contains(&pick.row.id)) {
-                    typed(&mut cites, pick, found, true, reading);
+                // The copy a person points at stands in for the one listed first.
+                let copy = part.choice.as_ref().and_then(|choice| {
+                    let item = &choice.pick().row.id;
+                    let first = found.copies.get(item)?;
+                    Some((first, rows.picks.iter().find(|pick| pick.row.id == *item)?))
+                });
+                for listed in list {
+                    let item = &listed.row.id;
+                    let copy = copy.filter(|(first, _)| *first == item).map(|(_, pick)| pick);
+                    let gone = |id: &ItemRef| id == item || found.copies.get(id) == Some(item);
+                    let gone = match copy {
+                        Some(copy) => part.removed.contains(&copy.row.id),
+                        None => part.removed.iter().any(gone),
+                    };
+                    if !gone {
+                        typed(&mut cites, copy.unwrap_or(listed), found, true, reading);
+                    }
                 }
                 continue;
             }
@@ -256,9 +290,9 @@ impl Session {
             };
             if let Some(pick) = pick.filter(|pick| !part.removed.contains(&pick.row.id)) {
                 let own = part.page_for.as_ref().is_none_or(|owner| *owner == pick.row.id)
-                    && !cites.iter().any(|c| {
-                        c.row.id == pick.row.id && c.occurrence().is_some_and(|id| person.edited.contains(&id))
-                    });
+                    && !cites
+                        .iter()
+                        .any(|c| c.row.id == pick.row.id && c.occurrence().is_some_and(|id| part.edited.contains(&id)));
                 typed(&mut cites, pick, found, own, reading);
             }
         }

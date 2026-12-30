@@ -908,7 +908,7 @@ impl Client {
 
     /// `key`'s version, none when Zotero has no such item, and
     /// [`WriteProblem::Changed`] when it is in the bin.
-    fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
+    pub(super) fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
         if !valid_key(key) {
             return Err(WriteProblem::Invalid.into());
         }

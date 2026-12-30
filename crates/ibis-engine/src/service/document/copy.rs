@@ -1,5 +1,5 @@
 use super::{Cancellation, stop};
-use crate::service::error;
+use crate::service::{SeenFile, error};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::document::{self, Refusal};
@@ -29,6 +29,14 @@ impl CopyPaths {
     }
 
     pub(super) fn read(self, cancel: &Cancellation) -> Result<(Vec<u8>, CheckedOutput), CopyError> {
+        self.read_for_save(cancel, None)
+    }
+
+    pub(super) fn read_for_save(
+        self,
+        cancel: &Cancellation,
+        there: Option<SeenFile>,
+    ) -> Result<(Vec<u8>, CheckedOutput), CopyError> {
         let stopped = stop(cancel);
         let bytes =
             document::read(&self.input, document::MAX_OFFICE_BYTES, stopped.clone()).map_err(CopyError::Document)?;
@@ -36,8 +44,8 @@ impl CopyPaths {
         // identities. A hard link or case alias is also the original.
         match same_local_file(&self.input, &self.output, stopped, document::READ_BUDGET) {
             Ok(Some(true)) => Err(CopyError::SameFile),
-            Ok(Some(false)) => Err(CopyError::OutputExists),
-            Ok(None) => Ok((bytes, CheckedOutput(self.output))),
+            Ok(Some(false)) if there.is_none() => Err(CopyError::OutputExists),
+            Ok(_) => Ok((bytes, CheckedOutput(self.output, there))),
             Err(_) => {
                 cancel.check().map_err(CopyError::Engine)?;
                 Err(CopyError::OutputUnwritable)
@@ -46,7 +54,7 @@ impl CopyPaths {
     }
 }
 
-pub(super) struct CheckedOutput(PathBuf);
+pub(super) struct CheckedOutput(PathBuf, Option<SeenFile>);
 
 impl CheckedOutput {
     pub(super) fn create(
@@ -62,7 +70,11 @@ impl CheckedOutput {
             _ if cancel.is_cancelled() => CopyError::Engine(error),
             _ => CopyError::OutputUnwritable,
         };
-        let path = crate::service::destination_path(&self.0).map_err(failed)?;
+        let path = if self.1.is_some() {
+            self.0
+        } else {
+            crate::service::destination_path(&self.0).map_err(failed)?
+        };
         let staged = AtomicFile::export(&path, bytes)
             .and_then(AtomicFile::stored)
             .map_err(|_| CopyError::OutputUnwritable)?;
@@ -72,7 +84,7 @@ impl CheckedOutput {
                 hook(&path);
             }
         });
-        crate::service::place_copy(settings, action, staged, &path, None, || !cancel.is_cancelled()).map_err(failed)
+        crate::service::place_copy(settings, action, staged, &path, self.1, || !cancel.is_cancelled()).map_err(failed)
     }
 }
 
@@ -92,7 +104,7 @@ fn a_copy_needs_only_its_destination() {
     for (name, profile) in [("one", None), ("two", Some(settings.as_path()))] {
         let path = dir.path().join(name);
         assert!(
-            CheckedOutput(path.clone())
+            CheckedOutput(path.clone(), None)
                 .create(profile, "format-document", b"copy", &Cancellation::default())
                 .is_ok()
         );
@@ -109,7 +121,7 @@ fn a_document_copy_never_replaces_a_private_file() {
     let path = folder.path().join("private");
     AtomicFile::new(&path, b"private").unwrap().create().unwrap();
     assert!(matches!(
-        CheckedOutput(path.clone()).create(None, "format-document", b"copy", &Cancellation::default()),
+        CheckedOutput(path.clone(), None).create(None, "format-document", b"copy", &Cancellation::default()),
         Err(CopyError::OutputExists)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), b"private");

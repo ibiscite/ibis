@@ -13,6 +13,8 @@ pub(super) mod search;
 pub(super) mod share;
 pub(super) mod show;
 pub(super) mod styles;
+#[cfg(test)]
+mod windows;
 
 /// The file a person typed for `name`, where it really is.
 pub(super) fn chosen(args: &ArgMatches, name: &str) -> Result<Option<PathBuf>, EngineError> {

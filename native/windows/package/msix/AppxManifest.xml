@@ -46,6 +46,17 @@
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="ibis-manuscript">
+            <uap:SupportedFileTypes>
+              <uap:FileType>.docx</uap:FileType>
+              <uap:FileType>.odt</uap:FileType>
+              <uap:FileType>.md</uap:FileType>
+              <uap:FileType>.tex</uap:FileType>
+              <uap:FileType>.qmd</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="ibis" />
         </uap:Extension>

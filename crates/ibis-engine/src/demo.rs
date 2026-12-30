@@ -250,8 +250,7 @@ pub fn demo(system: System) -> Demo {
         action: match id {
             DemoTabId::Latex => Some("demo-compile-latex"),
             DemoTabId::Markdown => Some("demo-render-markdown"),
-            // Only the Mac's Demo hands its essay to Word itself.
-            DemoTabId::Word if matches!(system, System::Macos) => Some("demo-open-word"),
+            DemoTabId::Word if !writer => Some("demo-open-word"),
             DemoTabId::Check => Some("demo-check-action"),
             DemoTabId::Share => Some("demo-share-action"),
             _ => None,
@@ -583,12 +582,52 @@ pub fn settings(library: PathBuf, system: System) -> Settings {
     seeded
 }
 
+const DEMOS: ibis_os::scratch::Area = ibis_os::scratch::Area::tree("IbisDemo-");
+
+fn root() -> io::Result<PathBuf> {
+    let root = if ibis_os::own::may_touch() {
+        std::env::temp_dir()
+    } else if ibis_os::paths::test_profile() && std::env::var_os("IBIS_CONFIG_DIR").is_some() {
+        // A test Demo borrows the mark of its immediate parent.
+        ibis_os::paths::config_dir().ok_or(io::ErrorKind::PermissionDenied)?
+    } else {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    };
+    // The manuscript reader opens each folder on the way without following links.
+    #[cfg(unix)]
+    let root = std::fs::canonicalize(root)?;
+    Ok(root)
+}
+
+/// Keep a Demo alive if the desktop loses its helper before its engine or renderer.
+pub fn pin(folder: &Path) -> io::Result<Option<std::fs::File>> {
+    DEMOS.pin(folder)
+}
+
+pub(crate) fn recover() {
+    if let Ok(root) = root() {
+        DEMOS.recover(&root);
+    }
+}
+
+/// The helper holds this owner until the desktop closes its input.
+/// A stopped helper leaves the whole profile recoverable, including renders.
+pub fn profile(source: Option<&Path>) -> io::Result<ibis_os::scratch::Scratch> {
+    let base = root()?;
+    DEMOS.recover(&base);
+    let folder = DEMOS.create(&base)?;
+    let own = ibis_os::paths::settings_file().map(|file| settings::load(&file));
+    let own = own.and_then(|own| own.cites().ok().cloned()).unwrap_or_default();
+    prepare(folder.path(), source, &own)?;
+    Ok(folder)
+}
+
 /// Writes a fresh demo profile into `config`, the folder a demo engine runs
 /// with as `IBIS_CONFIG_DIR`: the sample library and the picker's settings.
 /// Refuses a folder that already holds anything, so it can never replace a
 /// person's own settings. From `own`, theirs, it takes only the language and
 /// how Ibis looks.
-pub fn prepare(config: &Path, source: Option<&Path>, own: &Settings) -> io::Result<()> {
+fn prepare(config: &Path, source: Option<&Path>, own: &Settings) -> io::Result<()> {
     if !config.is_absolute() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -600,7 +639,7 @@ pub fn prepare(config: &Path, source: Option<&Path>, own: &Settings) -> io::Resu
         .as_deref()
         .map_or((LIBRARY_FILE, SAMPLES.as_bytes()), |copy| (LIBRARY_COPY, copy));
     let library = config.join(name);
-    std::fs::write(&library, bytes)?;
+    write(&library, bytes)?;
     seed_manuscripts(config, bytes)?;
     let profile = config.join(settings::PROFILE);
     std::fs::create_dir(&profile)?;
@@ -608,7 +647,12 @@ pub fn prepare(config: &Path, source: Option<&Path>, own: &Settings) -> io::Resu
     seeded.portable.interface_language = own.portable.interface_language.clone();
     seeded.portable.appearance = own.portable.appearance;
     let text = serde_json::to_string_pretty(&seeded).map_err(io::Error::other)?;
-    std::fs::write(profile.join("settings.json"), text)
+    write(&profile.join("settings.json"), text.as_bytes())
+}
+
+fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    ibis_os::atomic_file::create_private(path)?.write_all(bytes)
 }
 
 /// The library in a folder [`prepare`] filled.
@@ -659,7 +703,7 @@ fn seed_manuscripts(config: &Path, bytes: &[u8]) -> io::Result<()> {
         &[("known", first), ("missing", &missing)],
     )
     .unwrap_or_default();
-    std::fs::write(config.join(CHECK_DRAFT), draft)?;
+    write(&config.join(CHECK_DRAFT), draft.as_bytes())?;
     let citations = keys
         .iter()
         .take(3)
@@ -667,7 +711,7 @@ fn seed_manuscripts(config: &Path, bytes: &[u8]) -> io::Result<()> {
         .collect::<Vec<_>>()
         .join("; ");
     let list = crate::catalogue::text("demo-share-manuscript", None, &[("citations", &citations)]).unwrap_or_default();
-    std::fs::write(config.join(READING_LIST), list)
+    write(&config.join(READING_LIST), list.as_bytes())
 }
 
 /// Copy only citable fields. The demo never follows an export's attachments or writes to its source.
@@ -764,6 +808,24 @@ mod tests {
         let check = std::fs::read_to_string(folder.path().join(CHECK_DRAFT)).unwrap();
         assert!(check.contains("[@vale2024]") && check.contains("[@demo-missing-0]"));
         assert_eq!(std::fs::read_to_string(source).unwrap(), text);
+    }
+
+    #[test]
+    fn an_active_demo_reader_outlives_the_helper() {
+        let root = crate::test_support::scratch().unwrap();
+        let owner = DEMOS.create(root.path()).unwrap();
+        let path = owner.path().to_owned();
+        prepare(&path, None, &Settings::default()).unwrap();
+        let engine = pin(&path).unwrap().unwrap();
+        let renderer = pin(&path).unwrap().unwrap();
+        drop(owner);
+        drop(engine);
+        DEMOS.recover(root.path());
+        assert!(path.join(LIBRARY_FILE).is_file());
+        assert!(path.join(CHECK_DRAFT).is_file());
+        drop(renderer);
+        DEMOS.recover(root.path());
+        assert!(!path.exists() && !path.with_extension("owner").exists());
     }
 
     #[test]

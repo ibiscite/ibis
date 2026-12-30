@@ -1,7 +1,7 @@
 //! Opening a local file whose bytes are on this computer, without following a link.
 use super::{ClosedError, Control};
 use ibis_os::checked_file::resident;
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, ClosedError> {
@@ -241,24 +241,7 @@ fn regular(file: File) -> Result<File, ClosedError> {
 }
 
 /// Identity and link count from an opened file, without resolving its path again.
-pub(super) fn file_identity(file: &File, metadata: &Metadata) -> Option<([u64; 2], u64)> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let _ = file;
-        Some(([metadata.dev(), metadata.ino()], metadata.nlink()))
-    }
-    #[cfg(windows)]
-    {
-        let _ = metadata;
-        windows::file_identity(file)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (file, metadata);
-        None
-    }
-}
+pub(super) use ibis_os::scratch::file_identity;
 
 /// The drive-letter offset in a plain or verbatim absolute Windows disk path.
 /// Raw UTF-16 keeps this locality gate testable on every host, without letting

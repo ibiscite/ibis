@@ -38,7 +38,7 @@
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      BorderThickness="0" PlaceholderForeground="{ThemeResource TextFillColorSecondaryBrush}"
-                     TextChanging="QueryChanged"
+                     TextChanging="QueryChanged" BeforeTextChanging="HoldForMenu"
                      TextCompositionStarted="CompositionStarted"
                      TextCompositionEnded="CompositionEnded" />
             <TextBox x:Name="MenuFilter" Grid.Column="1" Visibility="Collapsed" FontSize="{StaticResource SearchText}"
@@ -208,6 +208,10 @@
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
                                 <TextBlock x:Name="RowNumber" Visibility="Collapsed" VerticalAlignment="Center"
                                            Style="{StaticResource BodyStrongTextBlockStyle}" Margin="{StaticResource GapTightHorizontalInset}" />
+                                <Border x:Name="RowPdf" Visibility="Collapsed" Padding="{StaticResource GapTightHorizontalInset}"
+                                        Background="Transparent" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xEA90;" FontSize="{StaticResource IconControl}" />
+                                </Border>
                                 <local:PickerFooter x:Name="RowButtons" VerticalAlignment="Center" />
                                 <FontIcon Glyph="&#xE73E;" FontSize="{StaticResource IconControl}" VerticalAlignment="Center"
                                           Margin="{StaticResource GapTightHorizontalInset}"

@@ -82,7 +82,7 @@ impl Session {
     }
 
     pub(super) fn sample_asked(&self) -> Option<known::CitationAsked> {
-        if let Some((row, _)) = &self.paper {
+        if let Some(row) = self.paper.as_ref().map(|(row, _)| row).or_else(|| self.alongside_row()) {
             let mut asked = self.citation_asked(vec![view::Cite {
                 token: Token::Typed(Arc::new(view::Work::of(row))),
                 row: row.clone(),
@@ -660,8 +660,11 @@ impl Session {
                 .find(|id| scene.buttons.iter().any(|b| &b.id == *id && b.off.is_none()))
                 .cloned();
         }
-        // A menu owns Return. No row or citation behind it can be pressed.
-        let visible = |id: &str| id == "escape" || groups.iter().any(|g| g.buttons.iter().any(|b| b == id));
+        // A menu owns Return. No row or citation behind it can be pressed. The key of the commands closes them again.
+        let closes = matches!(menu, Menu::Commands(..)).then(|| command(Actions).button_id());
+        let visible = |id: &str| {
+            id == "escape" || closes.as_deref() == Some(id) || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
+        };
         scene.buttons.retain(|button| visible(&button.id));
         bindings.retain(|binding| binding.1.is_none() && visible(&binding.0));
         scene.row_menus.clear();

@@ -12,9 +12,8 @@ use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend, PasteUncertainty,
-    PickerDeliverRequest, PickerDeliverResult, PickerEditorDelivery, PickerFix, PickerOver, PickerWordReference,
-    WordInsertion, WordRefusal,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DestinationSend, PasteUncertainty,
+    PickerDeliverRequest, PickerDeliverResult, PickerFix, PickerOver, PickerWordReference, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
@@ -54,9 +53,8 @@ pub(super) struct Context<'a> {
     pub over: Option<&'a PickerOver>,
     pub shares_references: bool,
     pub language: Language,
-    pub editor: Option<PickerEditorDelivery>,
-    /// The editor is a Google document: it gets a live citation or nothing.
-    pub for_docs: bool,
+    /// An editor asked for the citation. Whether it is Google Docs.
+    pub editor: Option<bool>,
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a settings::writings::Writing>,
     pub word_pane: bool,
@@ -87,7 +85,6 @@ impl Default for Context<'_> {
             shares_references: false,
             language: Language::English,
             editor: None,
-            for_docs: false,
             bibliography: None,
             project: None,
             word_pane: false,
@@ -296,12 +293,6 @@ pub(crate) fn copy_confirmation(language: Language, enabled: bool) -> Option<Str
     enabled.then(|| delivery_words(language, crate::SYSTEM, None, "picker-delivery-copied", "explicit-copy"))
 }
 
-/// The one rule for what a delivery leaves behind. An unknown outcome counts as
-/// delivered: the person looks in the document, and Return can't cite it twice.
-fn keeps_draft(effect: DeliveryEffect) -> bool {
-    effect == CLIPBOARD_CHANGED || matches!(effect, DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
-}
-
 pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Option<PickerFix> {
     (system == System::Macos
         && matches!(
@@ -310,10 +301,6 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
         ))
     .then_some(PickerFix::AllowPaste)
 }
-
-pub(super) const CLIPBOARD_CHANGED: DeliveryEffect = DeliveryEffect::Copied {
-    reason: Some(CopyReason::ClipboardChanged),
-};
 
 /// What the shell answered to a grant.
 pub(super) struct Delivered {
@@ -328,6 +315,28 @@ pub enum DocumentEnd<R> {
     Arrived,
     Refused(R),
     Unknown,
+}
+
+/// A reason for falling back to copy stays visible even with receipts off.
+/// Only the live picker may display the granted citation.
+pub(super) fn live_receipt(
+    effect: DeliveryEffect,
+    mut message: String,
+    granted: Option<String>,
+    preferences: &settings::Portable,
+) -> Option<String> {
+    if let DeliveryEffect::Copied { reason } = effect {
+        if !preferences.show_copy_receipt() {
+            return reason.map(|_| message);
+        }
+        if preferences.show_copied_text()
+            && let Some(text) = granted
+        {
+            message.push('\n');
+            message.push_str(&text);
+        }
+    }
+    Some(message)
 }
 
 pub(super) fn receipt(
@@ -478,45 +487,12 @@ impl<'a> Context<'a> {
     }
 }
 
-/// Reconstruct only the display of an observed effect. No native request,
-/// draft, history update or login action runs on the lookup path.
-pub(super) fn resolve_write(
-    settings: &Path,
-    request: WriteLookup,
-    language: Language,
-    preferences: &settings::Portable,
-) -> Result<WriteResolution, ibis_core::contract::EngineError> {
+pub(super) fn resolve_write(settings: &Path, request: WriteLookup) -> Result<WriteResolution, EngineError> {
     let outcome = crate::logbook::Logbook::beside(settings)
         .lookup(&request)
         .map_err(|_| ErrorCode::SourceUnavailable)?
         .ok_or(ErrorCode::NotFound)?;
-    let receipt = outcome.effect.map(|effect| {
-        use DeliveryEffect::*;
-        let ordinary = matches!(effect, Copied { reason: None });
-        let (text, fix) = receipt(effect, language, None, !ordinary, None);
-        let (show, needs_attention) = match effect {
-            WordInserted {}
-            | DestinationSent {
-                send: DestinationSend::Confirmed,
-                ..
-            } => (false, false),
-            PasteSent {} => (true, false),
-            Copied { reason: None } => (preferences.show_copy_receipt(), false),
-            _ => (true, true),
-        };
-        DeliveryReceipt {
-            effect,
-            text,
-            fix,
-            show,
-            needs_attention,
-            say_outside: needs_attention && !matches!(effect, Stopped {}),
-            keep_draft: keeps_draft(effect),
-            counts_for_login: false,
-            copied_text: None,
-        }
-    });
-    Ok(WriteResolution { outcome, receipt })
+    Ok(WriteResolution { outcome })
 }
 
 /// Return and drag share the same project grant. Read outside the settings
@@ -682,8 +658,10 @@ pub(super) fn deliver(
                 shares,
             )
         };
-        let mut plan = if context.editor.is_some() && !matches!(request.intent, DeliveryIntent::Copy {}) {
-            editor_plan(context.language, context.for_docs)
+        let mut plan = if let Some(docs) = context.editor
+            && !matches!(request.intent, DeliveryIntent::Copy {})
+        {
+            editor_plan(context.language, docs)
         } else {
             make_plan(reason, copy, context.shares_references)
         };
@@ -732,7 +710,7 @@ pub(super) fn deliver(
         if promised && word.is_none() && route != Write::Writer {
             return Err(SessionError::SnapshotChanged);
         }
-        let live = context.for_docs && !matches!(request.intent, DeliveryIntent::Copy {});
+        let live = context.editor == Some(true) && !matches!(request.intent, DeliveryIntent::Copy {});
         let word = if live {
             Some(citation.and_then(|citation| citation.word_citation()).ok_or_else(|| {
                 ibis_core::contract::EngineError::citation(ibis_core::contract::CitationError::UnsupportedForm)
@@ -773,7 +751,7 @@ pub(super) fn deliver(
             .map(|left| now() + left);
         // From here on the app may have it, whatever becomes of this turn.
         // Recorded first, so a lost answer is never taken for a citation not sent.
-        let cayw = context.editor.is_some() && !context.for_docs && action == DeliveryAction::SendToEditor;
+        let cayw = context.editor == Some(false) && action == DeliveryAction::SendToEditor;
         if send_until.is_some() || cayw {
             claims
                 .sending(&request.delivery, context.draft.clone())
@@ -792,7 +770,6 @@ pub(super) fn deliver(
                     give_back: false,
                     reopen: false,
                     destination_send: None,
-                    editor: None,
                     word: None,
                     over: None,
                 })
@@ -894,7 +871,6 @@ pub(super) fn deliver(
         let leaving = context
             .draft
             .filter(|_| plan.action == DeliveryAction::Paste && destination_send.is_none());
-        let editor_copy = context.editor.as_ref().map(|editor| editor.copy);
         let grant = PickerDeliverResult {
             authorize_send: false,
             text: content.text.to_owned(),
@@ -903,7 +879,6 @@ pub(super) fn deliver(
             plan,
             give_back,
             reopen: context.keep_open && context.editor.is_none(),
-            editor: context.editor,
             destination_send,
             word,
             over,
@@ -965,13 +940,13 @@ pub(super) fn deliver(
             }),
             (Ok(Dispatch::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
             (Ok(Dispatch::Stopped), _) => Some(DeliveryEffect::Stopped {}),
-            (Ok(Dispatch::Written), _) if editor_copy.is_some() => {
+            (Ok(Dispatch::Written), _) if context.editor.is_some() => {
                 Some(if matches!(request.intent, DeliveryIntent::Copy {}) {
                     DeliveryEffect::Copied { reason: None }
                 } else {
                     DeliveryEffect::DestinationSent {
                         send: DestinationSend::Unconfirmed,
-                        copied: editor_copy == Some(true),
+                        copied: false,
                     }
                 })
             }
@@ -1044,12 +1019,15 @@ mod tests {
         let mut request = request(preview, intent, "a".repeat(32).try_into().unwrap());
         request.refusal = refusal;
         let mut received = None;
+        // Only the requested delay counts, even if another test holds the settings writer.
+        let now = Instant::now();
         deliver(
             &engine,
             &settings_path,
             request,
             Context {
-                until: Instant::now() + crate::Deadline::Delivery.duration() - waited,
+                until: now + crate::Deadline::Delivery.duration() - waited,
+                now: &|| now,
                 system,
                 destination: Some((&app, None)),
                 ..Context::default()
@@ -1079,7 +1057,7 @@ mod tests {
         assert_eq!(context.write_plan(Paste, paste, true), Write::Writer);
         assert_eq!(context.write_plan(Paste, paste, false), Write::Clipboard);
         assert_eq!(context.write_plan(Copy, paste, true), Write::Clipboard);
-        context.editor = Some(PickerEditorDelivery { copy: false });
+        context.editor = Some(false);
         assert_eq!(
             context.write_plan(SendToEditor, return_to(SendToEditor), true),
             Write::Editor
@@ -1288,28 +1266,26 @@ mod tests {
         let settings = folder.path().join("settings.json");
         let id: ibis_core::contract::picker::DeliveryId = "a".repeat(32).try_into().unwrap();
         let claims = crate::logbook::Logbook::beside(&settings);
-        let receipt = || {
+        let effect = || {
             let request = WriteLookup {
                 operation: id.clone().into(),
             };
-            resolve_write(&settings, request, Language::English, &settings::Portable::default())
-                .map(|found| found.receipt)
+            resolve_write(&settings, request).map(|found| found.outcome.effect)
         };
         // Never claimed: nothing can have happened.
-        assert!(receipt().is_err());
+        assert!(effect().is_err());
         assert!(claims.claim(&id, WriteTarget::Document).unwrap());
-        assert!(receipt().unwrap().is_none());
+        assert!(effect().unwrap().is_none());
         claims.sending(&id, None).unwrap();
-        let said = receipt().unwrap().unwrap();
         assert_eq!(
-            said.text,
-            "Ibis can’t say whether the citation went in. Check the document."
+            effect().unwrap(),
+            Some(DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::NoAnswer,
+            })
         );
-        assert!(said.show && said.needs_attention && said.say_outside && !said.counts_for_login);
-        assert!(!said.keep_draft && said.copied_text.is_none() && said.fix.is_none());
         // Taken back: trying again is safe.
         claims.not_sent(&id).unwrap();
-        assert!(receipt().unwrap().is_none());
+        assert!(effect().unwrap().is_none());
         // A known outcome replaces the doubt, and stays.
         claims.sending(&id, None).unwrap();
         let sent = DeliveryEffect::DestinationSent {
@@ -1318,7 +1294,7 @@ mod tests {
         };
         claims.finish(&id, sent).unwrap();
         assert!(claims.sending(&id, None).is_err());
-        assert_eq!(receipt().unwrap().unwrap().effect, sent);
+        assert_eq!(effect().unwrap(), Some(sent));
     }
 
     #[test]
@@ -1445,14 +1421,20 @@ mod tests {
         };
         assert!(!paste(&ids[0], true, Ok(Dispatch::Written)));
         assert!(deliveries.contains(&ids[0]));
-        assert!(drafts.unsent(None, &deliveries).is_some());
+        assert!(matches!(
+            drafts.recover(None, &deliveries),
+            Some((_, _, crate::logbook::delivery::Whereabouts::NotSent, _))
+        ));
         // Even if the receipt is lost, a stopped paste and a refused write stay distinct.
         for (id, ack, effect) in [
             (&ids[1], Dispatch::Declined, DeliveryEffect::WriteFailed {}),
             (&ids[2], Dispatch::Stopped, DeliveryEffect::Stopped {}),
         ] {
             assert!(paste(id, false, Ok(ack)));
-            assert!(drafts.unsent(None, &deliveries).is_some());
+            assert!(matches!(
+                drafts.recover(None, &deliveries),
+                Some((_, _, crate::logbook::delivery::Whereabouts::NotSent, _))
+            ));
             let lookup = WriteLookup {
                 operation: id.clone().into(),
             };
@@ -1462,7 +1444,10 @@ mod tests {
         }
         // The engine ends during the handover.
         assert!(paste(&ids[3], false, Err(io::ErrorKind::BrokenPipe.into())));
-        assert!(drafts.unsent(None, &deliveries).is_none());
+        assert!(matches!(
+            drafts.recover(None, &deliveries),
+            Some((_, _, crate::logbook::delivery::Whereabouts::Sent, _))
+        ));
     }
 
     #[test]

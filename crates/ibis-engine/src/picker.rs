@@ -60,7 +60,7 @@ pub(crate) fn library_display_name(kind: LibraryKind, name: &str) -> String {
     }
 }
 
-pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft};
+pub use draft::{Drafts, KeptItem, PickerDraft};
 pub use format_scope::{change_format, read_format, scope_is_current};
 pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
@@ -332,13 +332,6 @@ fn open_result(
         status: problem.into_iter().collect(),
         format_scope,
         formats: picker_formats(language),
-        details_tab_order: vec![
-            PickerDetailControl::LocatorKind,
-            PickerDetailControl::LocatorValue,
-            PickerDetailControl::Prefix,
-            PickerDetailControl::Suffix,
-            PickerDetailControl::ShowAs,
-        ],
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {
@@ -349,21 +342,8 @@ fn open_result(
                 },
             })
             .collect(),
-        locators: LocatorTerm::ALL
-            .into_iter()
-            .map(|term| PickerLocator {
-                term,
-                name: crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
-                short_name: crate::catalogue::say(language, &catalogue::id("locator-short", term), &[]),
-            })
-            .collect(),
         paste_enabled: matches!(destination, Destination::App { .. })
             && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
-        manuscript_extensions: TextKind::ALL
-            .into_iter()
-            .flat_map(TextKind::extensions)
-            .map(|ext| (*ext).into())
-            .collect(),
         document_extensions: crate::home::document::EXTENSIONS
             .iter()
             .map(|ext| (*ext).into())
@@ -399,7 +379,6 @@ fn picker_formats(language: Language) -> Vec<PickerFormat> {
         .map(|entry| PickerFormat {
             id: entry.id.clone(),
             name: output_name(&entry, language),
-            forms: entry.forms.clone(),
             group: crate::catalogue::say(language, group(&entry).1, &[]),
             once_only: entry.exports_records,
         })
@@ -621,6 +600,8 @@ pub(crate) struct PickerSegment {
     pub row: Option<PickerRow>,
     /// A pasted list of keys cites every reference it names, in its order.
     pub list: Option<Vec<PickerRow>>,
+    /// Each further copy of a listed paper, with the listed one it can stand for.
+    pub copies: Vec<(ItemRef, ItemRef)>,
     /// Something typed that names no reference: the citation waits for a choice.
     pub unresolved: bool,
 }
@@ -1315,10 +1296,11 @@ fn search_hint(result: &mut crate::service::SearchResult, language: Language) ->
         {
             return None;
         }
-        Some(format!(
-            "{} “{}”",
-            issue.message(),
-            issue.token.chars().take(80).collect::<String>()
+        let token: String = issue.token.chars().take(80).collect();
+        Some(crate::catalogue::say(
+            language,
+            &crate::catalogue::id("picker-query", issue.reason),
+            &[("token", &token)],
         ))
     });
     match (warning, result.hint.take()) {
@@ -1438,6 +1420,20 @@ pub(crate) fn search(
                 .filter_map(|hit| row(&hit.item, language, details))
                 .collect::<Vec<_>>()
         });
+        let mut copies = Vec::new();
+        let mut papers: Vec<(&ItemRef, Description)> = Vec::new();
+        for hit in result.hits.iter().filter(|_| list.is_some()) {
+            let Some(record) = hit.item.object.as_record() else {
+                continue;
+            };
+            let paper = Description::of(&record.csl);
+            if !repeated(result, hit) {
+                papers.push((&record.id, paper));
+            } else if let Some((first, _)) = papers.iter().rev().find(|(_, before)| before.likely(&paper)) {
+                // The nearest before it is the one the same identifier names.
+                copies.push((record.id.clone(), (*first).clone()));
+            }
+        }
         let row = best.and_then(|hit| row(&hit.item, language, details));
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
@@ -1454,6 +1450,7 @@ pub(crate) fn search(
             unresolved: missing.is_some() || (complete && list.is_none() && row.is_none()),
             row,
             list,
+            copies,
         }
     };
     // What a segment names that the library lacks: the first missing key, or the words.
@@ -1805,7 +1802,6 @@ fn preview(
             lookup,
         )
     };
-    let entry = bibliography.as_ref().filter(|entry| entry.content.text != result.text);
     Ok(RenderedPreview {
         shown: PickerPreviewResult {
             ticket: result.ticket,
@@ -1814,15 +1810,6 @@ fn preview(
             html: clipboard.and_then(|content| content.html).map(str::to_owned),
             rtf: clipboard.and_then(|content| content.rtf).map(str::to_owned),
             display: result.display,
-            entry: entry.map(|entry| entry.content.clone()),
-            warnings: result
-                .warnings
-                .into_iter()
-                .map(|warning| PickerWarning {
-                    item: warning.item,
-                    text: catalogue::message_in(language, &warning.message, Audience::App),
-                })
-                .collect(),
         },
         bibliography,
     })
@@ -1895,8 +1882,6 @@ impl Bibliography {
                 label: crate::catalogue::say(language, "picker-peek-entry", &[]),
                 text: content.text.to_owned(),
                 display: result.display.clone(),
-                html: None,
-                rtf: None,
             },
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),

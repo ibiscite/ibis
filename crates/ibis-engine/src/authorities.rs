@@ -67,6 +67,59 @@ pub struct Authorities {
     pub copy: Option<MarkedCopy>,
 }
 
+impl Authorities {
+    /// The same table in the terminal, the document window and its exported file.
+    pub fn table(&self, language: ibis_core::contract::Language, field: fn(&str) -> String) -> Vec<String> {
+        let word = |id: &str, args: &[(&str, &str)]| {
+            crate::catalogue::text_in(language, id, None, args).unwrap_or_else(|| id.into())
+        };
+        let mut report = Vec::new();
+        let mut kind = None;
+        for authority in &self.authorities {
+            if kind != Some(authority.kind) {
+                kind = Some(authority.kind);
+                report.push(word(
+                    match authority.kind {
+                        AuthorityKind::Cases => "cli-authorities-cases",
+                        AuthorityKind::Statutes => "cli-authorities-statutes",
+                        AuthorityKind::OtherAuthorities => "cli-authorities-other",
+                        AuthorityKind::Rules => "cli-authorities-rules",
+                        AuthorityKind::Treatises => "cli-authorities-treatises",
+                        AuthorityKind::Regulations => "cli-authorities-regulations",
+                        AuthorityKind::ConstitutionalProvisions => "cli-authorities-constitution",
+                    },
+                    &[],
+                ));
+            }
+            let places = if authority.passim {
+                word("cli-authorities-passim", &[])
+            } else {
+                authority
+                    .places
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            report.push(format!("\t{}\t{places}", field(&authority.text)));
+        }
+        if self.authorities.is_empty() {
+            report.push(word("cli-authorities-none", &[]));
+        }
+        for untraced in &self.untraced {
+            report.push(word(
+                if self.paragraphs {
+                    "cli-authorities-untraced-paragraph"
+                } else {
+                    "cli-authorities-untraced"
+                },
+                &[("text", &field(&untraced.text)), ("line", &untraced.place.to_string())],
+            ));
+        }
+        report
+    }
+}
+
 /// A copy of a Word brief with Word's own table of authorities fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]

@@ -19,7 +19,7 @@ function unique(scope, wires) {
   return members;
 }
 
-export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {}, rowActions = []) {
+export function csharpBindings(schemas, actionIds, publicDeadlines = {}) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
@@ -172,6 +172,11 @@ export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {
     method, action, turn, deadlineMs, docs, member: pascal(method), params: root(method, params), result: root(method, result),
   }));
   unique("EngineMethods", ["Names", ...calls.map(({ method }) => method)]);
+  // Windows uses these descriptors directly or has no caller for the method.
+  const direct = new Set([
+    "picker/hello", "picker/typed", "picker/press", "picker/done", "picker/pick", "write/lookup",
+    "settings/ai", "system/shortcuts-change", "settings/catalogue", "settings/licences", "welcome/lookup",
+  ]);
   // Refusals decode with the same context as replies.
   const serializable = [...new Set([
     ...calls.flatMap(({ params, result }) => [params, result]),
@@ -216,16 +221,9 @@ export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {
     ...Object.entries(publicDeadlines).map(([name, ms]) => `    internal const int ${pascal(name)} = ${ms};`),
     "}",
     "",
-    "internal static class PickerRowActions",
-    "{",
-    ...rowActions.map(([fact, actions]) =>
-      `    internal static bool ${pascal(fact)}(this PickerRowAction action) => action is\n` +
-      `        ${actions.map((wire) => `PickerRowAction.${pascal(wire)}`).join(" or ")};`),
-    "}",
-    "",
     "internal static class EngineRequests",
     "{",
-    ...calls.filter(({ method }) => !method.startsWith("preview/")).map(({ member, params, result }) =>
+    ...calls.filter(({ method }) => !method.startsWith("preview/") && !direct.has(method)).map(({ member, params, result }) =>
       `    internal static Task<${result}> ${member}Async(this PickerEngine client, ${params} request, CancellationToken cancellation) =>\n` +
       `        client.CallAsync(EngineMethods.${member}, request, cancellation);`),
     "}",

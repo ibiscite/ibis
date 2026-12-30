@@ -1,4 +1,5 @@
 #![cfg(test)]
+use crate::support::citation;
 use ibis_core::contract::*;
 use ibis_engine::{Cancellation, Engine, Method, request::*};
 use serde_json::json;
@@ -35,23 +36,15 @@ fn file_to_search_to_citation_uses_one_private_source_owner() {
         )
         .unwrap();
     assert_eq!(hits.hits.len(), 1);
-    let result = engine
-        .cite_keys_checked(
-            &KeyCitationRequest {
-                keys: vec!["demo".into()],
-                output: OutputSpec::Key {
-                    syntax: "pandoc".into(),
-                    command: None,
-                },
-                form: CitationForm::Normal,
-                strict: false,
-                output_locale: None,
-                keep_order: false,
-            },
-            &cancel,
-        )
-        .unwrap()
-        .value;
+    let result = citation::cite(
+        &engine,
+        &["demo"],
+        OutputSpec::Key {
+            syntax: "pandoc".into(),
+            command: None,
+        },
+        CitationForm::Normal,
+    );
     assert_eq!(result.copy_content(1).unwrap().text, "[@demo]");
     assert_eq!(engine.libraries().unwrap().libraries.len(), 1);
 }

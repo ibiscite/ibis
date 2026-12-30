@@ -78,7 +78,11 @@ impl<'a> Page<'a> {
     }
 
     /// The `text` of the page, without where its characters are.
-    pub fn words(&self) -> Result<String, RenderError> {
+    pub fn words(&mut self) -> Result<String, RenderError> {
+        self.reading(|page, _| page.words_as_turned())
+    }
+
+    fn words_as_turned(&self) -> Result<String, RenderError> {
         let text = self.page.text().map_err(|_| RenderError::Page)?;
         let chars = text.chars();
         if chars.len() > MAX_CHARS {
@@ -87,7 +91,48 @@ impl<'a> Page<'a> {
         Ok(chars.iter().map(|ch| scalar(&ch)).collect())
     }
 
-    pub fn text(&self) -> Result<PageText, RenderError> {
+    pub fn text(&mut self) -> Result<PageText, RenderError> {
+        self.reading(Self::text_as_turned)
+    }
+
+    // PDFium orders lines by how the page is turned, so words that lie on their side come last line first. They are
+    // read with the page turned to where most of its words stand upright. The turn is kept in the document, not only
+    // in this page, so it is put back.
+    fn reading<T>(&mut self, read: impl FnOnce(&Self, bool) -> Result<T, RenderError>) -> Result<T, RenderError> {
+        let shown = self.info.rotation;
+        let upright = self.upright()?.unwrap_or(shown);
+        let sideways = !(shown + 360 - upright).is_multiple_of(180);
+        if upright == shown {
+            return read(self, sideways);
+        }
+        self.page.set_rotation(turn(upright));
+        let answer = read(self, sideways);
+        self.page.set_rotation(turn(shown));
+        answer
+    }
+
+    /// The turn at which most words of the page stand upright, by a sample of its characters.
+    fn upright(&self) -> Result<Option<u16>, RenderError> {
+        const SAMPLE: usize = 400;
+        let text = self.page.text().map_err(|_| RenderError::Page)?;
+        let chars = text.chars();
+        let mut turns = [0_usize; 4];
+        for index in (0..chars.len()).step_by(chars.len() / SAMPLE + 1) {
+            if let Ok(ch) = chars.get(index)
+                && !scalar(&ch).is_whitespace()
+                && !scalar(&ch).is_control()
+                && let Ok(angle) = ch.angle_degrees()
+            {
+                turns[((360. - angle) / 90.).round() as usize % 4] += 1;
+            }
+        }
+        Ok((0..4)
+            .filter(|&n| turns[n] > 0)
+            .max_by_key(|&n| turns[n])
+            .map(|n| n as u16 * 90))
+    }
+
+    fn text_as_turned(&self, sideways: bool) -> Result<PageText, RenderError> {
         let text = self.page.text().map_err(|_| RenderError::Page)?;
         let chars = text.chars();
         if chars.len() > MAX_CHARS {
@@ -116,7 +161,7 @@ impl<'a> Page<'a> {
                 if let Some(last) = result.runs.last_mut()
                     && last.end == index
                     && result.chars[index as usize - 1].font_size == font_size
-                    && neighbors(last.rect, rect, font_size, self.info.rotation)
+                    && neighbors(last.rect, rect, font_size, sideways)
                 {
                     last.rect = last.rect.union(rect);
                     last.end += 1;
@@ -228,12 +273,22 @@ impl<'a> Page<'a> {
     }
 }
 
-fn neighbors(a: PreviewRect, b: PreviewRect, size: i32, rotation: u16) -> bool {
+fn turn(degrees: u16) -> PdfPageRenderRotation {
+    match degrees {
+        90 => PdfPageRenderRotation::Degrees90,
+        180 => PdfPageRenderRotation::Degrees180,
+        270 => PdfPageRenderRotation::Degrees270,
+        _ => PdfPageRenderRotation::None,
+    }
+}
+
+fn neighbors(a: PreviewRect, b: PreviewRect, size: i32, sideways: bool) -> bool {
     let dx = (a.left - b.right).max(b.left - a.right);
     let dy = (a.top - b.bottom).max(b.top - a.bottom);
-    match rotation {
-        90 | 270 => dx < 0 && dy <= size,
-        _ => dy < 0 && dx <= size,
+    if sideways {
+        dx < 0 && dy <= size
+    } else {
+        dy < 0 && dx <= size
     }
 }
 

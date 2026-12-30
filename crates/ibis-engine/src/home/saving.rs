@@ -12,7 +12,6 @@ use ibis_core::contract::home::{HomeResult, HomeSaveShareRequest, HomeSaveShareR
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::atomic_file::AtomicFile;
 use ibis_os::sync::MutexExt;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -104,39 +103,31 @@ fn replaceable(
 }
 
 impl Work {
-    /// Run a job that writes a new file. Over an existing one the job writes elsewhere first, so
-    /// the old file stays until the new one is whole.
+    /// Bind an agreed replacement to the resolved path before rendering.
+    /// The writer stages once beside that file and compares again at publication.
     pub(crate) fn save(
         &self,
         destination: String,
         replace: bool,
         library: Option<&LibrarySetting>,
         document: Option<&Path>,
-        write: impl FnOnce(String) -> Result<HomeResult, String>,
+        write: impl FnOnce(String, Option<crate::service::SeenFile>) -> Result<HomeResult, String>,
     ) -> Result<HomeResult, String> {
         if !replace {
-            return write(destination);
+            return write(destination, None);
         }
-        let file_error = |error| self.words.error(not_created(error));
-        let chosen = absolute(&destination, self.words)?;
-        let there = agreed(chosen);
-        let target = replaceable(&self.engine, library, document, None, chosen, &self.cancel)
+        let chosen = replaceable_path(absolute(&destination, self.words)?).map_err(|error| self.words.error(error))?;
+        let there = seen(&chosen);
+        let target = replaceable(&self.engine, library, document, None, &chosen, &self.cancel)
             .map_err(|error| self.words.error(error))?;
-        let folder = tempfile::tempdir().map_err(file_error)?;
-        let staged = folder.path().join(target.file_name().unwrap_or_default());
-        let mut result = write(staged.to_string_lossy().into_owned())?;
-        // A job can end well without a file, when there was nothing to write.
-        if staged.is_file() {
-            let bytes = fs::read(&staged).map_err(file_error)?;
-            self.cancel.check().map_err(|error| self.words.error(error))?;
-            let stored = AtomicFile::export(&target, &bytes)
-                .and_then(AtomicFile::stored)
-                .map_err(file_error)?;
-            place_copy(Some(&self.settings), "save-as", stored, &target, there, || {
-                !self.cancel.is_cancelled()
-            })
-            .map_err(|error| self.words.error(error))?;
+        if target != chosen {
+            return Err(self.words.get("home-report-changed"));
         }
+        let target = target
+            .into_os_string()
+            .into_string()
+            .map_err(|_| self.words.get("home-report-changed"))?;
+        let mut result = write(target, there)?;
         if let HomeResult::Report { report } = &mut result
             && report.saved.is_some()
         {

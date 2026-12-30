@@ -162,16 +162,28 @@ public sealed partial class IbisWindow
     }
 
     // Any card of the engine. One dialog and one scroll position stay while it answers.
-    private async Task CardAsync(PickerEngine client, HomeCard card)
+    private async Task CardAsync(PickerEngine client, HomeCard card, string? shareStyle = null)
     {
         if (!sharing) Navigation.SelectedItem = LibraryItem;
         var source = libraryGeneration;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
         var dialog = ReferenceDialog(card.Heading, content);
+        // The default title cuts off the destination when a merge names two long paths.
+        var dialogHeading = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        dialog.Title = dialogHeading;
         var message = ReviewText("");
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         content.Children.Add(message);
-        var next = new TaskCompletionSource<CardAct>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource<CardAct?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        dialog.Closed += (_, _) => lifetime.Cancel();
+        var choose = new Button { Content = SettingsDeclaration.Text("home-share-choose-references") };
+        if (sharing && ChooseReferences is not null)
+        {
+            AutomationProperties.SetAutomationId(choose, "ShareChooseReferences");
+            choose.Click += (_, _) => next.TrySetResult(null);
+            content.Children.Add(choose);
+        }
         bool waiting = false;
         bool preparing = false, dismiss = false;
         void Edit(CardAct act)
@@ -287,7 +299,9 @@ public sealed partial class IbisWindow
         };
         void Draw(string? error)
         {
-            dialog.Title = card.Heading;
+            choose.IsEnabled = true;
+            dialogHeading.Text = card.Heading;
+            AutomationProperties.SetName(dialog, card.Heading);
             var other = Button(CardRole.Extra);
             extra.Content = other?.Label;
             extra.IsEnabled = other?.Enabled == true;
@@ -328,18 +342,35 @@ public sealed partial class IbisWindow
             while (await Task.WhenAny(shown, next.Task) != shown)
             {
                 waiting = true;
-                extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
+                choose.IsEnabled = extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
                 if (source != libraryGeneration) break;
                 next = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                var key = act is CardActPress ? card.Revision : card.Base;
+                // A new scope needs a new preview and fresh confirmation, in this same dialog.
                 var sent = typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray();
+                HomeWork work;
+                if (act is null)
+                {
+                    waiting = false;
+                    list.IsHitTestVisible = false;
+                    var items = await ChooseReferences!(lifetime.Token);
+                    list.IsHitTestVisible = true;
+                    if (shown.IsCompleted || source != libraryGeneration) break;
+                    if (items is not { Length: > 0 } || next.Task.IsCompleted)
+                    {
+                        Draw(null);
+                        continue;
+                    }
+                    waiting = true;
+                    work = new HomeWorkShareCard(new HomePackSourceDraft(items), shareStyle);
+                }
+                else work = new HomeWorkCard(act, act is CardActPress ? card.Revision : card.Base, sent);
                 var lost = act is CardActPress press ? Button(press.Button)?.Lost : null;
                 HomeResult? answer;
                 try
                 {
                     preparing = act is CardActChoose or CardActSet;
-                    answer = await JobAsync(client, new HomeWorkCard(act, key, sent), preparing: job =>
+                    answer = await JobAsync(client, work, preparing: job =>
                     {
                         preparing = true;
                         message.Text = job.Status;
@@ -380,6 +411,7 @@ public sealed partial class IbisWindow
                 if (answer is HomeResultReport { Report: var report } && lost is not null)
                 {
                     dialog.PrimaryButtonText = dialog.SecondaryButtonText = "";
+                    choose.Visibility = Visibility.Collapsed;
                     extra.Visibility = Visibility.Collapsed;
                     message.Text = report.Message;
                     message.Visibility = Visibility.Visible;
@@ -407,7 +439,17 @@ public sealed partial class IbisWindow
                     done = answer;
                     break;
                 }
-                Draw(answer is null ? Problem.Title : null);
+                if (sharing && answer is null)
+                {
+                    // The last preview and its destinations belong to the previous choice.
+                    // Keep the choices available, with delivery disabled until a new card arrives.
+                    int preview = Array.FindIndex(card.Rows, row => row.Id == "SharePreview");
+                    if (preview >= 0)
+                        while (rows.Count > preview) rows.RemoveAt(rows.Count - 1);
+                    message.Text = Problem.Title;
+                    message.Visibility = Visibility.Visible;
+                }
+                else Draw(answer is null ? Problem.Title : null);
                 if (answer is null) Problem.IsOpen = false;
                 if ((act is CardActPress || message.Visibility == Visibility.Visible) && dialog.Content is ScrollViewer scroll)
                     scroll.ChangeView(null, 0, null, true);

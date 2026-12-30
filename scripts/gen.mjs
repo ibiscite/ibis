@@ -155,7 +155,7 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 }
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
-export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch",
+const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch",
   "settingsNoResults", "commandPalette", "commandPaletteHelp", "searchReferences", "openReference", "openLibrary",
   "recentPickerCitations", "noLibrarySelected", "missingShortcut", "tryAgain", "timedOut", "disconnected",
   "invalidFrame", "noEngine", "requestFailed", "startupDisabledByUser", "startupDisabledByPolicy",
@@ -167,7 +167,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "ocrUnavailable", "snipUnavailable", "best", "closest", "chosenReferences", "citedHere", "recentlyAdded",
   "pasted", "cited", "token", "locatorType", "before", "beforeExample", "after", "afterExample", "showAs",
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied", "app", "whatsNew",
-  "search", "openIbisWindow", "nameTaken", "currentFormat", "pickerWindow", "settingsWindow", "searchResults"];
+  "search", "openIbisWindow", "currentFormat", "pickerWindow", "settingsWindow", "searchResults"];
 
 /** Bind and check literal native lookups before generating the shell dictionaries. */
 function bindNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
@@ -210,6 +210,37 @@ function bindNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
   if (missing.length) throw new Error(`Unresolved native catalogue lookups:\n${missing.sort().join("\n")}`);
 }
 
+/** Refuse words typed straight into a label, title, tip or spoken name of a
+ * shell: they can't be translated. A product's name and an example's marks may stay. */
+export function refuseFixedText(read) {
+  const literal = String.raw`\$?"((?:[^"\\\r\n]|\\.)*)"`;
+  const shells = [
+    ["native/macos/Sources", /\.swift$/, String.raw`(?:\b(?:Text|Label|Button|Toggle|Picker|Section|Menu|TextField|accessibility(?:Label|Value|Hint)|help|navigationTitle|setAccessibility(?:Label|Title|Help))\(\s*(?:verbatim:\s*)?|\b(?:title|toolTip|placeholderString|messageText|informativeText|prompt|message)\s*=\s*)`],
+    ["native/windows", /\.cs$/, String.raw`(?:\b(?:Text|Content|Title|Header|PlaceholderText|PrimaryButtonText|SecondaryButtonText|CloseButtonText|Message|Subtitle)\s*=\s*|\b(?:SetName|SetHelpText|SetToolTip)\([^,"]*,\s*)`],
+    ["native/windows", /\.xaml$/, String.raw`\b(?:Text|Content|Title|Header|PlaceholderText|AutomationProperties\.Name|ToolTipService\.ToolTip)=`],
+    ["native/linux/src", /\.rs$/, String.raw`(?:\.(?:set_)?(?:label|title|subtitle|text|tooltip_text|placeholder_text|description|heading|body)|\bwith_label|\bLabel::new|\bToast::new|\bProperty::Label)\(\s*(?:Some\(\s*)?`],
+  ];
+  const names = /\b(?:Ibis|Zotero|Word|LibreOffice|Google|Docs|Obsidian|LaTeX|BibTeX|Markdown|GitHub|PDF|DOI)\b/gi;
+  const fixed = [];
+  for (const [directory, files, call] of shells) {
+    const calls = new RegExp(call + literal, "g");
+    for (const entry of readdirSync(join(root, directory), { recursive: true, withFileTypes: true })) {
+      const path = relative(root, join(entry.parentPath, entry.name));
+      // Generated files, the shells' own tests and the review tour are nobody's screen.
+      if (!entry.isFile() || !files.test(entry.name) || /(?:\.g|[Tt]ests?)\.\w+$|^(?:ReviewState|EngineContract\.swift$)/.test(entry.name)
+        || path.split(/[\\/]/).some((part) => /^(?:obj|bin|\w*[Tt]ests?)$/.test(part))) continue;
+      let source = read(path).replace(/^\s*\/\/.*$/gm, "");
+      if (entry.name.endsWith(".rs")) source = source.split(/^#\[cfg\(test\)\]\r?\nmod /m)[0];
+      for (const match of source.matchAll(calls)) {
+        const words = match[1].replace(/\\\((?:[^()]|\([^()]*\))*\)|\{[^{}]*\}|\\u\{?\w+\}?|\\\(.*$|\\./g, " ").replace(names, " ");
+        const id = /^[a-z]+(?:-[a-z0-9]+)+$/.test(match[1]);
+        if (!id && /\p{L}{3,}/u.test(words)) fixed.push(`${path}: ${match[0].trim()}`);
+      }
+    }
+  }
+  if (fixed.length) throw new Error(`Put these words in locales/en-US.ftl:\n${fixed.sort().join("\n")}`);
+}
+
 /** Advertise every packaged language to macOS, with development English first. */
 function macLocalizations(plist, words) {
   const tags = Object.keys(JSON.parse(words));
@@ -244,12 +275,11 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const settingsSchema = JSON.parse(made("settings-schema.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
   const pickerSchema = JSON.parse(made("picker-schema.json"));
-  const minimum = pickerSchema.flatMap(({ minimum }) => minimum?.map(([, key]) => key) ?? []);
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     Object.assign(words, previewWords(language));
     for (const id of pickerNotices) words[id] = gtkWords[language][id];
-    for (const id of new Set([...WINDOWS_PICKER_WORDS, ...minimum])) {
+    for (const id of WINDOWS_PICKER_WORDS) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {
         throw new Error(`expected one picker word for ${language}: ${id}`);
@@ -259,6 +289,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const languages = JSON.parse(made("languages.json"));
   bindNativeLookups(read, Object.keys(languages), macWords, windowsWords, gtkWords);
+  refuseFixedText(read);
   for (const [language, words] of Object.entries(macWords)) {
     const swiftNames = new Map(Object.entries(pickerWords[language]).map(([id, text]) => [fieldName(id), text]));
     for (const [id, value] of Object.entries(words)) {
@@ -284,12 +315,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [OUTPUTS.wordDeadlines]: "// Generated by node scripts/gen.mjs from the engine method rows.\n" +
       "export const deadlineMs = " + JSON.stringify(budgets, null, 2) + ";\n",
     [OUTPUTS.linuxRequests]: gtkRequests(pickerSchema),
-    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, [], actionIds),
+    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, actionIds),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords, languages, macWords["en-US"]),
     [OUTPUTS.macSystemWords]: macSystemWords,
     [OUTPUTS.macInfo]: macLocalizations(read(OUTPUTS.macInfo), macSystemWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos"), statusMenu("macos")),
-    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, [], actionIds, publicDeadlines),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, actionIds, publicDeadlines),
     [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows"), statusMenu("windows")),
     ...nativeLayout(JSON.parse(made("layout.json")), JSON.parse(made("design.json"))),
   };

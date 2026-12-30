@@ -8,6 +8,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="../IbisPicker/CitationField.cs" Condition="'$(OS)' == 'Windows_NT'" />
     <Compile Include="../IbisPicker/EngineContract.g.cs" />
     <Compile Include="../IbisPicker/PickerEngine.cs" />
     <Compile Include="../IbisPicker/PickerTasks.cs" />

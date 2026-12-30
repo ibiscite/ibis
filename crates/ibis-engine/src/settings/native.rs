@@ -1157,6 +1157,18 @@ fn enter(
                 }
             })?
         }
+        SettingsEntry::LabCatalogue {} => {
+            let lab = typed
+                .map(crate::online::catalogue_search::LabCatalogue::from_address)
+                .transpose()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::LabCatalogueAddress))?;
+            save(owner, |settings| {
+                // Re-entering the same address keeps a name and protocol set on the command line.
+                if settings.device.lab_catalogue.as_ref().map(|lab| lab.address.as_str()) != typed {
+                    super::device::replace_lab(settings, lab);
+                }
+            })?
+        }
         SettingsEntry::UnpaywallEmail {} => {
             let email = typed
                 .map(|email| unpaywall_email(email).ok_or(ErrorCode::BadInput))
@@ -1250,6 +1262,10 @@ fn row_states(settings: &Settings, folder: Option<&SettingsBackupFolder>) -> Vec
                 text: crate::catalogue::say(None, id, &[]),
             }
         })
+        .chain(settings.device.lab_catalogue.as_ref().map(|lab| SettingsRowState {
+            row: SettingsRowId::LabCatalogue,
+            text: lab.address.clone(),
+        }))
         .chain(settings.portable.unpaywall_email.clone().map(|text| SettingsRowState {
             row: SettingsRowId::UnpaywallEmail,
             text,
@@ -2409,6 +2425,40 @@ mod tests {
     }
 
     #[test]
+    fn lab_address_uses_the_device_setting_and_never_grants_searches() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let enter = |address: &str| {
+            change_settings(
+                SettingsChangeRequest::Enter {
+                    entry: SettingsEntry::LabCatalogue {},
+                    text: Some(address.to_owned()),
+                },
+                &owner,
+                None,
+                |_, _| panic!("setting an address must not fetch a library"),
+            )
+        };
+        let address = "https://data.example.org/sru";
+        let lab = serde_json::json!({"name":"Tides","standard":"sru","address":address});
+        set_key(&owner, "lab_catalogue", lab.clone()).unwrap();
+        set_key(&owner, "online_services", serde_json::json!(["lab"])).unwrap();
+        assert_eq!(
+            enter("http://localhost/").err().unwrap().reason,
+            Some(ErrorReason::LabCatalogueAddress)
+        );
+        assert!(enter(address).unwrap().online_services.contains(&OnlineService::Lab));
+        assert_eq!(get_key(&owner, "lab_catalogue").unwrap(), lab);
+        let ckan = "https://data.example.org/api/3/action/package_search";
+        let saved = enter(ckan).unwrap();
+        assert_eq!(saved.row_state(SettingsRowId::LabCatalogue), Some(ckan));
+        assert!(!saved.online_services.contains(&OnlineService::Lab));
+        assert_eq!(get_key(&owner, "lab_catalogue").unwrap()["standard"], "ckan");
+        assert!(enter(" ").unwrap().row_state(SettingsRowId::LabCatalogue).is_none());
+        assert!(get_key(&owner, "lab_catalogue").unwrap().is_null());
+    }
+
+    #[test]
     fn online_services_and_the_unpaywall_email_save_and_stay_out_of_backups() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -2696,7 +2746,7 @@ mod tests {
     }
 
     #[test]
-    fn where_ibis_opens_is_a_mac_choice_and_its_default_stays_unwritten() {
+    fn where_ibis_opens_is_a_choice_on_positionable_desktops_and_its_default_stays_unwritten() {
         use crate::settings::declaration::{Binding, Control, PageId, Platform, compile};
         use ibis_core::contract::Language;
         use ibis_core::contract::settings::OpeningPlacement;
@@ -2735,9 +2785,7 @@ mod tests {
                 "bottom-right"
             ]
         );
-        // Only the Mac picker places itself by this choice so far.
-        assert!(offered(Platform::Windows).is_none());
-        assert!(offered(Platform::Linux).is_none());
+        assert!(offered(Platform::Windows).is_some());
 
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");

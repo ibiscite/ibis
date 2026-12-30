@@ -32,8 +32,8 @@ pub(super) static ABILITY: Ability = Ability {
                 destination,
                 style,
                 replace,
-            } => work.save(destination, replace, source, Some(Path::new(&path)), |to| {
-                work.export_document(path.clone(), format, to, style, saved)
+            } => work.save(destination, replace, source, Some(Path::new(&path)), |to, there| {
+                work.export_document(path.clone(), format, to, there, style, saved)
             }),
             ExportReferences {
                 items,
@@ -42,8 +42,8 @@ pub(super) static ABILITY: Ability = Ability {
                 style,
                 replace,
                 ..
-            } => work.save(destination, replace, source, None, |to| {
-                work.export_references(items, format, to, style, saved)
+            } => work.save(destination, replace, source, None, |to, there| {
+                work.export_references(items, format, to, there, style, saved)
             }),
             _ => Err(work.words.get("home-report-changed")),
         },
@@ -56,6 +56,7 @@ impl Work {
         items: Vec<ItemRef>,
         format: HomeExportFormat,
         destination: String,
+        there: Option<crate::service::SeenFile>,
         selected: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
@@ -71,7 +72,7 @@ impl Work {
         if references.copy_content(count).is_none() {
             return Err(self.refused(&references, "home-export-empty"));
         }
-        self.write_new(&destination, export_text(format, &references).as_bytes())?;
+        self.write_references(&destination, there, export_text(format, &references).as_bytes())?;
         let summary = export_summary(self.words, self.words.get("home-exported"), &references);
         Ok(report(summary, Vec::new(), Some(destination)))
     }
@@ -81,6 +82,7 @@ impl Work {
         path: String,
         format: HomeExportFormat,
         destination: String,
+        there: Option<crate::service::SeenFile>,
         selected: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
@@ -96,7 +98,9 @@ impl Work {
                     output_locale: saved.portable.citation_locale.clone(),
                     document: document.path.clone().into(),
                     output,
-                    destination: (!list).then(|| self.destination(&destination)).transpose()?,
+                    destination: (!list && there.is_none())
+                        .then(|| self.destination(&destination))
+                        .transpose()?,
                 },
                 &self.cancel,
             )
@@ -108,14 +112,14 @@ impl Work {
                 records,
                 mut written,
             } => {
-                if list
+                if (list || there.is_some())
                     && let Some(records) = &records
                     && records
                         .outcomes
                         .iter()
                         .any(|outcome| matches!(outcome, ItemOutcome::Rendered { .. }))
                 {
-                    self.write_new(&destination, export_text(format, records).as_bytes())?;
+                    self.write_references(&destination, there, export_text(format, records).as_bytes())?;
                     written = true;
                 }
                 let full = read.settled()

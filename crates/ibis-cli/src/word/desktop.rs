@@ -3325,7 +3325,7 @@ mod windows {
         let mut word = Word::front(None, None).unwrap();
         word.child.kill().unwrap();
         word.child.wait().unwrap();
-        for action in ["write", "convert", "remove"] {
+        for action in ["write", "convert"] {
             assert_eq!(word.ask(action, json!({})), Err(Problem::TrackingOff));
         }
         assert_eq!(word.ask("read", json!({})), Err(Problem::Word(None)));

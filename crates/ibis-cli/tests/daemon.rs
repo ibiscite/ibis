@@ -518,6 +518,8 @@ fn stalled_turn(quit: bool) {
         }
         assert!(!link.is_open());
     });
+    // Windows lets go of the pipe only here.
+    link.close();
     peer.join().unwrap();
 }
 
@@ -2417,7 +2419,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let export = shell_turn(
         engine,
         "settings/change",
-        json!({"operation":"enter","entry":{"kind":"export-settings"},"text":backup_file}),
+        json!({"operation":"enter","entry":{"kind":"export-settings","replace":false},"text":backup_file}),
     );
     assert!(backup_file.is_file());
     transcripts.push(("settings-change.export", export));

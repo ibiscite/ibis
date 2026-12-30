@@ -39,7 +39,11 @@ fn a_revoked_grant_withholds_the_answer_for_every_tool() {
             "online_actions":has("online")||!services.is_empty(),"online_services":services,"unpaywall_email":"reader@example.org"});
         std::fs::write(&settings, saved.to_string()).unwrap();
     };
-    for (name, expected) in matrix["tools"].as_object().unwrap() {
+    let profiles: Vec<_> = (matrix.as_object().unwrap().iter())
+        .filter_map(|(key, expected)| Some((key.strip_prefix("profile ")?, expected)))
+        .collect();
+    assert!(profiles.len() > 10);
+    for (name, expected) in profiles {
         profile(name);
         let searches = session.search_enabled();
         for tool in tools() {

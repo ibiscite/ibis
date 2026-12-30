@@ -17,6 +17,8 @@ public sealed partial class IbisWindow
 
     internal void ShareDraft(ItemRef[] items) => ShowShare(new HomePackSourceDraft(items), null, libraryStyle);
 
+    internal Func<CancellationToken, Task<ItemRef[]?>>? ChooseReferences { get; init; }
+
     private bool sharing;
     private ContentDialog? libraryShareDialog;
 
@@ -30,7 +32,7 @@ public sealed partial class IbisWindow
             {
                 if (await JobAsync(client, new HomeWorkShareCard(source, style), file) is HomeResultCard result &&
                     (generation is null || generation == libraryGeneration))
-                    await CardAsync(client, result.Card);
+                    await CardAsync(client, result.Card, style);
             }
             finally { sharing = false; libraryShareDialog = null; }
         });

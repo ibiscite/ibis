@@ -163,10 +163,10 @@ pub(in crate::picker) enum Answer {
     Sample(Option<PickerFormatPreviewResult>),
     Examples(Option<FormDetails>),
     Lookup(Results),
-    Rows(Result<Rows, EngineError>),
+    Rows(Box<Result<Rows, EngineError>>),
     Passages(Vec<Pick>),
     Works(HashMap<u64, Standing>),
-    Citation(Result<Citation, PickerStatus>, Vec<crate::write::SuggestedKey>),
+    Citation(Box<Result<Citation, PickerStatus>>, Vec<crate::write::SuggestedKey>),
 }
 
 #[derive(Clone, PartialEq)]
@@ -301,6 +301,8 @@ pub(in crate::picker) struct Found {
     pub prefix: Option<String>,
     /// A pasted list of keys cites every paper it names.
     pub list: Option<Vec<Arc<Pick>>>,
+    /// Further copies of a listed paper, by the one each can stand for.
+    pub copies: HashMap<ItemRef, ItemRef>,
     /// It names something the library doesn't have.
     pub unresolved: bool,
 }
@@ -351,6 +353,7 @@ impl Rows {
                             .list
                             .as_ref()
                             .map(|rows| rows.iter().map(|row| pick(row, None)).collect()),
+                        copies: segment.copies.iter().cloned().collect(),
                         unresolved: segment.unresolved,
                     },
                     None => Found::default(),
@@ -557,10 +560,10 @@ impl Known {
                 rows.count_label = None;
                 true
             }
-            Answer::Rows(rows) => self.rows.take(job, rows),
+            Answer::Rows(rows) => self.rows.take(job, *rows),
             Answer::Works(works) => self.works.take(job, works),
             Answer::Citation(citation, keys) => {
-                if !self.citation.take(job, citation) {
+                if !self.citation.take(job, *citation) {
                     return false;
                 }
                 self.keys = keys;
@@ -733,7 +736,7 @@ pub(in crate::picker) fn answer(
                 ..Default::default()
             };
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);
-            Answer::Rows(found.map(|found| {
+            Answer::Rows(Box::new(found.map(|found| {
                 let mut rows = Rows::new(asked, found);
                 if document.is_some() {
                     rows.source = engine.snapshot().ok();
@@ -807,7 +810,7 @@ pub(in crate::picker) fn answer(
                     }
                 }
                 rows
-            }))
+            })))
         }
         Question::Works(asked) => {
             let read = |kept: &KeptItem| {
@@ -862,7 +865,7 @@ pub(in crate::picker) fn answer(
             } else {
                 engine.suggest_keys(&missing).unwrap_or_default()
             };
-            Answer::Citation(written, keys)
+            Answer::Citation(Box::new(written), keys)
         }
     }
 }
@@ -1079,8 +1082,6 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
             }),
             text: result.text.clone(),
             display: result.display.clone(),
-            html: None,
-            rtf: None,
         }),
         entry: crate::picker::render_bibliography(
             engine,
@@ -1105,8 +1106,6 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
         hanging_indent: preview.entry.is_some() && resolved.is_some_and(|s| s.hangs_entries()),
     });
     for line in [&mut preview.citation, &mut preview.entry].into_iter().flatten() {
-        line.html = None;
-        line.rtf = None;
         bound_format_preview(line);
     }
     Some(preview)

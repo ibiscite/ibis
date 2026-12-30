@@ -311,8 +311,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             new TextBlock
             {
                 Text = manager.Line, TextWrapping = TextWrapping.Wrap,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
             },
             new HyperlinkButton { Content = manager.Link, NavigateUri = new Uri(manager.Url), Padding = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight) },
         },
@@ -381,7 +380,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             change.Completion.TrySetResult(problem == null);
             applying = null;
         }
-        if (request is SettingsChangeRequestFinishWelcome) WelcomeSaved?.Invoke(problem == null);
+        if (request is SettingsChangeRequestFinishWelcome)
+        {
+            // A refused save leaves Done available. Nothing about the library changed.
+            pending = false;
+            WelcomeSaved?.Invoke(problem == null);
+            if (!closed) ShowProblem(problem);
+            return;
+        }
         FinishLibraryChoice(request is SettingsChangeRequestSetKey ? problem ?? saved?.KeyRefusal : problem);
     }
 
