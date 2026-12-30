@@ -36,6 +36,8 @@ static KEYS: Mutex<PasteKeys> = Mutex::new(PasteKeys {
 /// UI Automation waits on the app in front, which may be busy. A field that
 /// does not answer in time has not proved that it is safe to paste.
 const ASK_LIMIT: Duration = Duration::from_millis(250);
+/// Within `ASK_LIMIT`, so the capture still returns the field it has.
+const DESCRIBE_LIMIT: Duration = Duration::from_millis(180);
 
 /// winsafe handles are Send but neither Clone nor Sync. Share an immutable
 /// HWND by borrowing it under a lock; no raw copying or unsafe is needed.
@@ -154,8 +156,8 @@ fn selection_and_focus(pid: i32, focus: &mut Focus) -> Option<SelectedText> {
         if foreground_pid() != Some(pid) {
             return None;
         }
-        let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
-        if field.get_process_id().ok()? != u32::try_from(pid).ok()? {
+        let field = settled_field(pid, &uiautomation::UIAutomation::new().ok()?)?;
+        if foreground_pid() != Some(pid) || field.get_process_id().ok()? != u32::try_from(pid).ok()? {
             return None;
         }
         if let Some(runtime) = runtime_id(&field) {
@@ -175,6 +177,48 @@ fn selection_and_focus(pid: i32, focus: &mut Focus) -> Option<SelectedText> {
     focus.runtime = runtime;
     focus.selection = position.get().copied();
     search
+}
+
+/// The field with the keyboard. Chrome and the apps built on it (VS Code, Obsidian)
+/// name only their page until the first question makes them describe what is in it.
+/// The paste would then find another field than the one captured and only copy, so
+/// the first capture of each such process waits a moment for the real one.
+fn settled_field(pid: i32, automation: &uiautomation::UIAutomation) -> Option<uiautomation::UIElement> {
+    static ASKED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+    let field = automation.get_focused_element().ok()?;
+    if field.get_framework_id().ok().as_deref() != Some("Chrome") || !first_time(&mut *ASKED.lock().ok()?, pid) {
+        return Some(field);
+    }
+    let began = std::time::Instant::now();
+    Some(settled(
+        field,
+        |field| selection(field).is_some(),
+        || {
+            if began.elapsed() >= DESCRIBE_LIMIT {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            automation.get_focused_element().ok()
+        },
+    ))
+}
+
+/// A process number used again only costs its first citation the paste.
+fn first_time(asked: &mut Vec<i32>, pid: i32) -> bool {
+    let first = !asked.contains(&pid);
+    if first {
+        asked.push(pid);
+    }
+    first
+}
+
+/// The first field that names its selection, or the last one there was when `next` gives up.
+fn settled<T>(mut field: T, names_selection: impl Fn(&T) -> bool, mut next: impl FnMut() -> Option<T>) -> T {
+    while !names_selection(&field) {
+        let Some(later) = next() else { break };
+        field = later;
+    }
+    field
 }
 
 fn selection(field: &uiautomation::UIElement) -> Option<uiautomation::patterns::UITextRange> {
@@ -594,6 +638,17 @@ mod tests {
         Session, Stage, activate, legacy_value, qualify_paste, read_document, select_document, wait_for,
     };
     use std::process::Command;
+
+    /// VS Code gave its page at first and its editor 30 ms later, so the first paste only copied.
+    #[test]
+    fn the_first_capture_waits_for_the_field_and_later_ones_do_not() {
+        let mut asked = Vec::new();
+        assert!(first_time(&mut asked, 7) && !first_time(&mut asked, 7) && first_time(&mut asked, 8));
+        let mut answers = ["page", "editor", "other"].into_iter();
+        assert_eq!(settled("page", |field| *field != "page", || answers.next()), "editor");
+        assert_eq!(answers.next(), Some("other"));
+        assert_eq!(settled("page", |field| *field != "page", || None), "page");
+    }
 
     fn uia<T>(result: uiautomation::errors::Result<T>, stage: Stage) -> Result<T, Failure> {
         result.map_err(|error| Failure {

@@ -58,7 +58,7 @@ final class EngineClientTests: XCTestCase {
         send() {
           printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
         }
-        page=7 field=xiv submit=cite share=true selection=null search=0 more=null hits=false active=null
+        page=7 y=0 field=xiv submit=cite share=true selection=null search=0 more=null hits=false active=null
         while IFS= read -r header && IFS= read -r separator; do
           count=$(printf '%s' "$header" | tr -dc '0-9')
           request=$(dd bs=1 count="$count" 2>/dev/null | sed 's#\\/#/#g')
@@ -80,6 +80,7 @@ final class EngineClientTests: XCTestCase {
                 *'"offer":"invented"'*) ;;
                 *) exit 10 ;;
               esac
+              page=8 y=2500
               result='{"kind":"started","job":14}'
               send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","pages":9,"title":"Tides","anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}' ;;
             *'"preview/cancel"'*)
@@ -118,10 +119,10 @@ final class EngineClientTests: XCTestCase {
                   esac ;;
                 *'"kind":"match"'*) active=0 ;;
                 *'"kind":"jump"'*'"page":8'*|*'"page":8'*'"kind":"jump"'*)
-                  page=8
+                  page=8 y=0
                   if [ "$doc" = 1 ]; then field=; else field=xv; fi ;;
               esac
-              result='{"kind":"screen","value":{"doc":'"$doc"',"number":1,"place":{"page":'"$page"',"y":0},"back":false,"forward":false,"search":'"$search"',"more":'"$more"',"active":'"$active"',"matches":"From engine","has_hits":'"$hits"',"show_matches":false,"review":false,"selection":'"$selection"',"buttons":[{"action":"share","title":"Share","enabled":'"$share"',"separator":false}],"can_cite":true,"quote":true,"field":"'"$field"'","submit":"'"$submit"'"}}' ;;
+              result='{"kind":"screen","value":{"doc":'"$doc"',"number":1,"place":{"page":'"$page"',"y":'"$y"'},"back":false,"forward":false,"search":'"$search"',"more":'"$more"',"active":'"$active"',"matches":"From engine","has_hits":'"$hits"',"show_matches":false,"review":false,"selection":'"$selection"',"buttons":[{"action":"share","title":"Share","enabled":'"$share"',"separator":false}],"can_cite":true,"quote":true,"field":"'"$field"'","submit":"'"$submit"'"}}' ;;
             *'"preview/close"'*) result='{"kind":"empty"}' ;;
             *'"preview/page"'*'"page":8'*|*'"page":8'*'"preview/page"'*)
               result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","cite_label":"Cite","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
