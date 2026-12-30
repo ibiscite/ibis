@@ -301,6 +301,22 @@ function Test-NewField {
 }
 Test-NewField
 
+# The mark taken when the picker opened must differ once someone typed on,
+# moved the cursor or chose text, and only then.
+function Test-SelectionMark {
+  $doc = @{ Content = @{ End = 40 } }
+  $points = @{ start = 12; end = 12; enclosing = 0; field = $null; notesBefore = 0 }
+  $mark = Selection-Mark $doc $points
+  if ($mark -cne (Selection-Mark $doc $points.Clone())) { throw 'Same place' }
+  foreach ($change in @{ start = 11 }, @{ end = 13 }, @{ start = 20; end = 20 }, @{ enclosing = 1 }) {
+    $moved = $points.Clone()
+    foreach ($name in $change.Keys) { $moved[$name] = $change[$name] }
+    if ($mark -ceq (Selection-Mark $doc $moved)) { throw 'Moved place' }
+  }
+  if ($mark -ceq (Selection-Mark @{ Content = @{ End = 48 } } $points)) { throw 'Typed text' }
+}
+Test-SelectionMark
+
 function Test-MoveSurvey($toNotes) {
   function Property-Member($target, $name) { $target.$name }
   $reads = @{ story = 0; range = 0; paragraph = 0; deleted = 0 }

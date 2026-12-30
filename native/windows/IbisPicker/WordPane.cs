@@ -132,18 +132,80 @@ internal static class WordPane
         return ["word", "insert", "--with-app", "--window-handle", hwnd, .. document, .. more];
     }
 
-    // The link writes its offer before reading a grant. Closing input without
-    // a grant ends this read-only invocation at the CLI's citation parser.
-    internal static async Task<PickerDocument> OfferAsync(nint window, string? digest, CancellationToken cancellation)
+    /// <summary>
+    /// The helper that cites in Word, started when the picker opens. It keeps the place of the cursor,
+    /// so a citation never follows someone who types on after Return. Without a citation it ends, and
+    /// Word was only read.
+    /// </summary>
+    internal sealed class Reader(Process process) : IDisposable
+    {
+        internal PickerDocument Document { get; private set; } = new PickerDocumentUnavailable();
+        private bool disposed;
+
+        /// <summary>The first line is the offer. The helper then waits for the citation.</summary>
+        internal async Task<bool> ReadAsync(CancellationToken cancellation)
+        {
+            if (await process.StandardOutput.ReadLineAsync(cancellation) is not { } line) return false;
+            Document = ReadOffer(line);
+            return true;
+        }
+
+        /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
+        internal async Task<WordInsertion> InsertAsync(PickerWordCitation citation, CancellationToken cancellation)
+        {
+            try
+            {
+                string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
+                using var abort = cancellation.Register(Dispose);
+                await process.StandardInput.WriteAsync(input.AsMemory(), cancellation);
+                process.StandardInput.Close();
+                string output = await process.StandardOutput.ReadToEndAsync(cancellation);
+                return JsonSerializer.Deserialize(output, EngineContractJson.Default.WordInsertion) ?? new WordInsertionUnconfirmed();
+            }
+            catch (Exception error) when (error is JsonException or IOException or InvalidOperationException)
+            {
+                return new WordInsertionUnconfirmed();
+            }
+            finally { Dispose(); }
+        }
+
+        public void Dispose()
+        {
+            lock (process)
+            {
+                if (disposed) return;
+                disposed = true;
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                process.Dispose();
+            }
+        }
+    }
+
+    internal static async Task<Reader?> ReadAsync(nint window, string? digest, CancellationToken cancellation)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(TimeSpan.FromSeconds(4));
+        Reader? reader = null;
         try
         {
-            var (_, output, _) = await RunAsync("", limit.Token, WordArguments(window, digest, "--offer-citation"));
-            return ReadOffer(output);
+            var start = new ProcessStartInfo(Program)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string argument in WordArguments(window, digest, "--offer-citation"))
+                start.ArgumentList.Add(argument);
+            if (Process.Start(start) is not { } process) return null;
+            reader = new Reader(process);
+            if (await reader.ReadAsync(limit.Token)) return reader;
         }
-        catch (OperationCanceledException) { return new PickerDocumentUnavailable(); }
+        catch (Exception error) when (error is OperationCanceledException or IOException or InvalidOperationException or
+            System.ComponentModel.Win32Exception) { }
+        reader?.Dispose();
+        return null;
     }
 
     internal static PickerDocument ReadOffer(string output)
@@ -158,22 +220,6 @@ internal static class WordPane
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException) { }
         return new PickerDocumentUnavailable();
-    }
-
-    /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
-    internal static async Task<WordInsertion> InsertAsync(PickerWordCitation citation, nint window,
-        string? documentDigest, CancellationToken cancellation)
-    {
-        string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
-        var (_, output, _) = await RunAsync(input, cancellation, WordArguments(window, documentDigest));
-        try
-        {
-            return JsonSerializer.Deserialize(output, EngineContractJson.Default.WordInsertion) ?? new WordInsertionUnconfirmed();
-        }
-        catch (JsonException)
-        {
-            return new WordInsertionUnconfirmed();
-        }
     }
 
     internal static async Task<(bool Ok, string Report)> DocumentAsync(PickerTaskWord request, nint window,

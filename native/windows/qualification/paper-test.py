@@ -409,24 +409,34 @@ class WordApp:
         until(lambda: self.picker() and self.driver.foreground() == self.picker() and self.state().get("focused"), "the picker did not open")
 
     def pick(self, cite, queries, early):
-        """Summon the picker, find each work with its page, and press Return. `early` waits for nothing in between."""
+        """Summon the picker, find each work with its page, and press Return. `early` presses it right after the last letter."""
         self.ask(f"[Windows.Forms.Clipboard]::SetText({quoted(KEPT)})")
         self.summon()
         for number, ref in enumerate(cite.refs, 1):
             self.type(cite.typed(ref, queries))
-            if not early:
+            last = number == len(cite.refs)
+            if not (early and last):  # A work is added only once it is on screen.
                 def found():
                     state = self.state()
                     assert "closed" not in state, f"the picker closed while {TITLES[ref.key]} was looked up: {state['closed']}"
                     return TITLES[ref.key] in (state.get("chosen") or [])
                 until(found, lambda: f"{TITLES[ref.key]} was not found: {self.state()}")
-            if number < len(cite.refs):
+            if not last:
                 self.press(SHIFT, ENTER)
-                if not early:
-                    until(lambda: self.state().get("query") == "", "Shift+Return added nothing")
+                until(lambda: self.state().get("query") == "", "Shift+Return added nothing")
         if not early:
             until(lambda: (self.state().get("offer") or "").startswith("Insert"), lambda: f"the picker did not offer to insert: {self.state()}")
         self.press(ENTER)
+        if early:
+            # Return cites only what was already on screen. Otherwise the picker shows it first, and the next Return cites it.
+            def next_step():
+                if not self.picker():
+                    return "gone"
+                state = self.state()
+                return (state.get("offer") or "").startswith("Insert") and TITLES[cite.refs[-1].key] in (state.get("chosen") or [])
+            time.sleep(1.5)
+            if until(next_step, lambda: f"the picker neither cited nor offered to: {self.state()}") != "gone":
+                self.press(ENTER)
 
     def command(self, words, style=None):
         """A command of the picker, by its name. With a style, the picker shows that one first."""

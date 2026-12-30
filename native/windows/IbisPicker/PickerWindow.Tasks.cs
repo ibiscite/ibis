@@ -498,13 +498,18 @@ public sealed partial class PickerWindow
         }
         else if (delivery.Word is { } citation)
         {
-            if (citation.Change is not null && (offeredWord?.Citation is null ||
-                !WordHistory.CanRead(target, targetWindow, savedSettings?.Preferences.WordFields == true, null) ||
-                await WordPane.OfferAsync(target.Window, document?.Identity, closing.Token) != offeredWord ||
-                !CanWrite() || capture != target || captureSuperseded)) return Said(new DeliveryEffectStopped());
-            if (!Matches(guard)) return Said(new DeliveryEffectStopped());
+            if (citation.Change is not null && (offeredWord?.Citation is null || wordReader is null ||
+                !WordHistory.CanRead(target, targetWindow, savedSettings?.Preferences.WordFields == true, null)))
+                return Said(new DeliveryEffectStopped());
+            // A picker that stayed open has no reader any more. The place is taken before the picker leaves.
+            var reader = wordReader;
+            wordReader = null;
+            reader ??= await WordPane.ReadAsync(target.Window, document?.Identity, closing.Token);
+            using var ends = reader;
+            if (reader is null || !CanWrite() || capture != target || captureSuperseded || !Matches(guard))
+                return Said(new DeliveryEffectStopped());
             HidePopup(returnFocus: true, forDelivery: true);
-            var word = await InsertInWord(citation, target, document?.Identity, Current, () => SameDocument(checkedByHelper: true));
+            var word = await InsertInWord(citation, target, reader, Current, () => SameDocument(checkedByHelper: true));
             outcome = new(word switch
             {
                 null => new DeliveryEffectStopped(),
@@ -532,7 +537,7 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>The live citation goes into Word itself. Nothing was sent when this answers null.</summary>
-    private async Task<WordInsertion?> InsertInWord(PickerWordCitation citation, NativeCapture target, string? document,
+    private async Task<WordInsertion?> InsertInWord(PickerWordCitation citation, NativeCapture target, WordPane.Reader reader,
         Func<bool> current, Func<Task<bool>> sameDocument)
     {
         // Activation crosses the input queue. Wait only while the picker is giving
@@ -546,7 +551,7 @@ public sealed partial class PickerWindow
             {
                 if (!await sameDocument() || !Waiting() || GetForegroundWindow() != target.Window)
                     break;
-                return await WordPane.InsertAsync(citation, target.Window, document, closing.Token);
+                return await reader.InsertAsync(citation, closing.Token);
             }
             if (foreground != 0 && foreground != Handle || Environment.TickCount64 >= deadline)
                 break;
