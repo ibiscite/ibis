@@ -10,7 +10,7 @@
 use crate::service::now_ms as now;
 use crate::{Asked, Corrected};
 use ibis_core::contract::{
-    ErrorCode,
+    ErrorCode, Fingerprint,
     picker::{PickerHistoryDocument, PickerWordCitation},
 };
 use ibis_os::atomic_file::{AtomicFile, create_private};
@@ -643,14 +643,18 @@ impl Opening {
         crate::picker::correction::readable(&field.code)
     }
 
-    /// The style this document is written in, once it has one.
-    pub(crate) fn style(&self) -> Option<String> {
+    /// Read only the add-on's existing snapshot. A first write creates the
+    /// stamp, so asking the write planner for a page here would invent an ID.
+    pub(crate) fn style_and_id(&self) -> (Option<String>, Option<Fingerprint>) {
         let document = crate::word::Snapshot::new(String::new(), self.properties.clone(), vec![]);
-        crate::Field::document_style(
-            crate::FieldsApp::Libreoffice,
-            document.prefs.as_deref(),
-            std::iter::empty(),
-        )
+        let app = crate::FieldsApp::Libreoffice;
+        let id = document.prefs.as_deref().and_then(|xml| {
+            let value = crate::service::document::stamp(app, xml, None)?.1?;
+            let (id, mark) = value.split_once(':')?;
+            let (id, _): (Fingerprint, Fingerprint) = serde_json::from_value(serde_json::json!([id, mark])).ok()?;
+            Some(id)
+        });
+        (document.style(app), id)
     }
 
     /// Writer runs the menu command synchronously. Never wait here for the

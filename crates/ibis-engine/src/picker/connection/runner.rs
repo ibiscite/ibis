@@ -1168,8 +1168,93 @@ impl Runner {
             }
             return Some(());
         }
+        // Writer can finish inside the bridge, without a later shell receipt.
+        // Both routes must capture the same works from the granted drawing.
+        let snapshot = |result: delivery::Delivered| {
+            let draft = self.session.delivery_draft();
+            // A lookup is private to this opening and has no address for Reopen Last.
+            let citation = citation.filter(|_| {
+                !draft
+                    .items
+                    .iter()
+                    .any(|i| i.item.library == crate::online::lookup_library())
+            });
+            let capture = (citation.is_some()
+                && change.is_none()
+                && !self.session.embedded()
+                && cx.history().enabled(&cx.settings))
+            .then(|| {
+                use crate::recents::{Cited, CitedItem, CitedVersion};
+                let at_ms = crate::service::now_ms();
+                let snapshot = cx.engine.snapshot().ok()?;
+                let mut revisions = vec![];
+                let items = draft
+                    .items
+                    .iter()
+                    .map(|entry| {
+                        let record = snapshot.get(&entry.located(&snapshot)?)?.object.as_record()?;
+                        if let Some(version) = CitedVersion::capture(record, at_ms) {
+                            revisions.push(version);
+                        }
+                        Some(CitedItem {
+                            item: entry.item.clone(),
+                            work: crate::picker::details::work(record)?,
+                            details: entry.details.clone(),
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>();
+                Some(CitationCapture {
+                    revisions,
+                    repeat: items.map(|items| Cited {
+                        items,
+                        keep_order: draft.keep_order,
+                        at_ms,
+                    }),
+                })
+            })
+            .flatten();
+            Delivered {
+                items: result.items,
+                epoch,
+                capture,
+                citation: citation
+                    .filter(|_| change.is_none() && !self.session.embedded())
+                    .map(|citation| {
+                        (
+                            draft,
+                            Some(SystemCitation {
+                                text: citation.shown.text.clone(),
+                                html: citation.shown.html.clone(),
+                                rtf: citation.shown.rtf.clone(),
+                            }),
+                            citation.bibliography.as_ref().map(|entry| SystemCitation {
+                                text: entry.content.text.clone(),
+                                html: entry.html.clone(),
+                                rtf: entry.rtf.clone(),
+                            }),
+                        )
+                    }),
+                reference_list: self.list.as_ref().and_then(|list| Some((list.clone(), list.epoch()?))),
+                target: cx.target.clone(),
+                identity: cx.target_identity.clone(),
+                name: front.label.clone(),
+                document: cx.history_document.clone(),
+                owed: result.owed,
+            }
+        };
         if let Some(sent) = direct {
             let (outcome, close) = bridge_receipt(sent, result.is_ok(), self.session.stays && change.is_none());
+            if sent == DestinationSend::Confirmed
+                && cx.writer_id.is_some()
+                && change.is_none()
+                && let Ok(result) = result
+            {
+                let mut delivered = snapshot(result);
+                if delivered.rememberable() && cx.history().record(&cx.settings, &mut delivered) {
+                    self.session.repeats = cx.repeats(&self.session);
+                    self.read_list(cx);
+                }
+            }
             self.receipt(cx, order.id, outcome);
             if let Some(close) = close {
                 self.task(id, close);
@@ -1202,46 +1287,6 @@ impl Runner {
             return None;
         }
         let delivery = Box::new(task?);
-        let draft = self.session.delivery_draft();
-        // A lookup is private to this opening and has no address for Reopen Last.
-        let citation = citation.filter(|_| {
-            !draft
-                .items
-                .iter()
-                .any(|i| i.item.library == crate::online::lookup_library())
-        });
-        let capture =
-            (citation.is_some() && change.is_none() && !self.session.embedded() && cx.history().enabled(&cx.settings))
-                .then(|| {
-                    use crate::recents::{Cited, CitedItem, CitedVersion};
-                    let at_ms = crate::service::now_ms();
-                    let snapshot = cx.engine.snapshot().ok()?;
-                    let mut revisions = vec![];
-                    let items = draft
-                        .items
-                        .iter()
-                        .map(|entry| {
-                            let record = snapshot.get(&entry.located(&snapshot)?)?.object.as_record()?;
-                            if let Some(version) = CitedVersion::capture(record, at_ms) {
-                                revisions.push(version);
-                            }
-                            Some(CitedItem {
-                                item: entry.item.clone(),
-                                work: crate::picker::details::work(record)?,
-                                details: entry.details.clone(),
-                            })
-                        })
-                        .collect::<Option<Vec<_>>>();
-                    Some(CitationCapture {
-                        revisions,
-                        repeat: items.map(|items| Cited {
-                            items,
-                            keep_order: draft.keep_order,
-                            at_ms,
-                        }),
-                    })
-                })
-                .flatten();
         self.sent = Some(Sent {
             fence,
             id: id.clone(),
@@ -1251,34 +1296,7 @@ impl Runner {
             field: delivery.word.is_some(),
             correcting: change.is_some(),
             retired: false,
-            delivered: Delivered {
-                items: result.items,
-                epoch,
-                capture,
-                citation: citation
-                    .filter(|_| change.is_none() && !self.session.embedded())
-                    .map(|citation| {
-                        (
-                            draft,
-                            Some(SystemCitation {
-                                text: citation.shown.text.clone(),
-                                html: citation.shown.html.clone(),
-                                rtf: citation.shown.rtf.clone(),
-                            }),
-                            citation.bibliography.as_ref().map(|entry| SystemCitation {
-                                text: entry.content.text.clone(),
-                                html: entry.html.clone(),
-                                rtf: entry.rtf.clone(),
-                            }),
-                        )
-                    }),
-                reference_list: self.list.as_ref().and_then(|list| Some((list.clone(), list.epoch()?))),
-                target: cx.target.clone(),
-                identity: cx.target_identity.clone(),
-                name: front.label.clone(),
-                document: cx.history_document.clone(),
-                owed: result.owed,
-            },
+            delivered: snapshot(result),
         });
         self.task(id, PickerTask::Deliver { delivery });
         Some(())
@@ -1426,13 +1444,20 @@ impl Connection<'_> {
             .unwrap_or_default();
         let front = Front {
             app: self.target.clone(),
-            label: presentation.target_name.or_else(|| {
-                (crate::SYSTEM == ibis_core::destination::System::Linux
-                    && presentation.paste_ready
-                    && !pane
-                    && self.editor.is_none())
-                .then(|| crate::catalogue::say(self.language, "picker-native-linux-paste-destination", &[]))
-            }),
+            label: presentation
+                .target_name
+                .or_else(|| {
+                    // A verified Writer opening can lack a desktop file and a paste route.
+                    self.writer_id.as_ref()?;
+                    ibis_core::destination::lookup(self.target.as_ref()?).map(|app| app.name.to_owned())
+                })
+                .or_else(|| {
+                    (crate::SYSTEM == ibis_core::destination::System::Linux
+                        && presentation.paste_ready
+                        && !pane
+                        && self.editor.is_none())
+                    .then(|| crate::catalogue::say(self.language, "picker-native-linux-paste-destination", &[]))
+                }),
             refusal: refusal.filter(|_| !pane && self.editor.is_none()),
             pastes: presentation.paste_ready && !pane,
             fields: choices.word_fields || pane && self.target.is_none(),
@@ -1589,11 +1614,11 @@ impl Connection<'_> {
         // Share the ticket lock across openings on this engine.
         let entries = self.runner.take().map(|r| r.entries.clone()).unwrap_or_default();
         let remember = session.desktop() && history.enabled(&self.settings);
-        let list = opening
-            .app_run
-            .as_deref()
-            .filter(|_| remember)
-            .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
+        let list = opening.app_run.as_deref().filter(|_| remember).and_then(|run| {
+            history
+                .app_runs
+                .open(run, self.target.as_ref(), self.writer_id.as_ref())
+        });
         if remember {
             session.last = history.last(&self.settings).map(Arc::new);
         }

@@ -1,7 +1,7 @@
 # What one system still lacks that another has. One line per gap:
 # system, surface, item. Close a gap by building it, then delete its line.
 # crates/ibis-engine/tests/parity.rs keeps this list exact; it is empty before a release.
-GNOME, picker, document bibliography offers and document citation history require an identity that stays with the captured document across reloads
+GNOME, picker, document bibliography offers and citation history outside verified LibreOffice Writer openings
 gnome picker correct-at-caret
 windows picker correct-at-caret
 windows picker correct-in-word

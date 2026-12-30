@@ -124,6 +124,8 @@ pub struct Connection<'a> {
     writer_binding: WriterBinding,
     /// The style of the Writer document the picker was opened from.
     writer_style: Option<String>,
+    /// Stable across writes, shared by copies. Never a delivery authority.
+    writer_id: Option<Fingerprint>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     runner: Option<runner::Runner>,
@@ -208,6 +210,7 @@ impl<'a> Connection<'a> {
             history_document: None,
             writer_binding: WriterBinding::Ordinary,
             writer_style: None,
+            writer_id: None,
             _history_files: None,
             site: None,
             runner: None,
@@ -973,6 +976,7 @@ impl<'a> Connection<'a> {
             self.target = None;
             self.site = None;
             self.writer_style = None;
+            self.writer_id = None;
             self.runner = None;
             let mut result = super::open_result(
                 &self.settings,
@@ -1023,6 +1027,7 @@ impl<'a> Connection<'a> {
         let manuscript = choice.and_then(|saved| self.accepted_manuscript(&request, saved));
         let suggested = choice.and_then(|saved| document::Manuscript::offer(&request, saved));
         let mut writer_style = None;
+        let mut writer_id = None;
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = !request.reload && request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
@@ -1032,7 +1037,7 @@ impl<'a> Connection<'a> {
                 let Some(opening) = crate::libreoffice::opened(&self.settings, &token) else {
                     return WriterBinding::Unverified;
                 };
-                writer_style = opening.style();
+                (writer_style, writer_id) = opening.style_and_id();
                 (opening.document, opening.correction.map(Box::new))
             } else if let WriterBinding::Verified {
                 token: original,
@@ -1041,6 +1046,7 @@ impl<'a> Connection<'a> {
                 && *original == token
             {
                 writer_style = self.writer_style.clone();
+                writer_id = self.writer_id.clone();
                 (self.history_document.clone(), correction.clone())
             } else {
                 return WriterBinding::Unverified;
@@ -1065,8 +1071,19 @@ impl<'a> Connection<'a> {
             {
                 return WriterBinding::Unverified;
             }
-            request.history_document =
-                document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
+            if choice.is_some_and(|saved| saved.portable.recent_citations()) {
+                request.history_document = document.and_then(|mut place| {
+                    if cfg!(target_os = "linux") && fresh {
+                        // The add-on hashes the saved path. Bind it to this ID
+                        // once, never hash the already scoped result on reload.
+                        let pair = format!("writer:{}:{}", writer_id.as_ref()?.as_str(), place.identity);
+                        place.identity = Fingerprint::of_bytes(pair.as_bytes()).as_str().to_owned();
+                    }
+                    Some(place)
+                });
+            } else {
+                writer_id = None;
+            }
             WriterBinding::Verified { token, correction }
         });
         let selection = if vault.is_some() {
@@ -1110,6 +1127,15 @@ impl<'a> Connection<'a> {
             super::open_destination(&request),
             request.identity,
         );
+        self.writer_id = writer_id.filter(|_| cfg!(target_os = "linux") && writer_binding.token().is_some());
+        if cfg!(target_os = "linux")
+            && self.target.as_ref().is_some_and(delivery::is_writer)
+            && self.writer_id.is_none()
+        {
+            // A plain shortcut has no verified preferences. Never substitute
+            // a path supplied by the window or another document in Writer.
+            request.history_document = None;
+        }
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
         // A settings refresh can reopen the same window without reloading the library.
         // A new Writer command always has a different one-use token.
