@@ -751,7 +751,7 @@ fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_th
         "{}@book{{yew,title={{Hedge}}}}\n",
         ELM.replace("Grove", "Garden")
     ));
-    assert!(p.book.undo_lasts(&added));
+    assert!(p.offered(&added) && !p.book.undo_lasts(&added));
 }
 
 #[test]
@@ -811,16 +811,26 @@ fn private_words_go_with_the_offer() {
     assert!(!p.offered(&id) && !p.kept());
 }
 
+/// An addition too, although the file still has its words.
 #[test]
-fn an_addition_taken_back_after_a_restart_ends_its_record() {
-    let p = Project::new();
-    p.history(false);
-    let id = p.add();
-    held::end();
-    assert!(p.offered(&id));
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(p.list(), "");
-    assert!(!p.book.is_open() && !p.kept());
+fn without_history_the_undo_of_an_addition_ends_with_ibis() {
+    for restarted in [false, true] {
+        let p = Project::new();
+        p.history(false);
+        let id = p.add();
+        assert!(p.offered(&id) && !p.kept());
+        let list = p.list();
+        if restarted {
+            held::end();
+            assert!(!p.offered(&id));
+            assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::NothingToUndo);
+            assert_eq!(p.list(), list);
+        } else {
+            assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+            assert_eq!(p.list(), "");
+        }
+        assert!(!p.book.is_open() && !p.kept());
+    }
 }
 
 #[test]

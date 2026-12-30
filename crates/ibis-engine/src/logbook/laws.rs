@@ -279,7 +279,6 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
                 bytes: None,
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
-                around: None,
             }),
             at: None,
             needs: if i == 1 { vec![(0, 0)] } else { vec![] },
@@ -368,7 +367,6 @@ pub(super) fn open_app(document: &Document) -> Option<Box<dyn Carrier + '_>> {
                         Some(Text {
                             bytes: None,
                             text: Some(line.into()),
-                            around: None,
                             print: Fingerprint::of_bytes(line.as_bytes()),
                         }),
                     );

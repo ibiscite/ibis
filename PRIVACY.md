@@ -253,7 +253,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   While Citation history is off, a change to references in a `.bib` never writes
   their text to this folder, and other finished changes keep none. A change in
   Word, Writer or Google Docs has its text there only until it has ended, so
-  that a stopped one can be put right. What Undo of an edited or removed
+  that a stopped one can be put right. What Undo of an added, edited or removed
   reference, or of a change in one of these apps, needs stays in memory alone:
   in Ibis's background process, and in the Ibis helper that made the change
   while that runs. Other people's accounts on this computer can't ask that
@@ -262,9 +262,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   process ends: at most about a minute after the last Ibis window, menu and
   connected app has closed, when Ibis updates or the computer restarts, or
   after a crash. For a command that ran without the background process it is
-  gone when the command ends. Ibis then no longer offers that Undo. It can
-  still take out what was added to a `.bib`, because its key and fingerprint
-  find it in the file.
+  gone when the command ends. Ibis then no longer offers that Undo.
 - **Copies of your `.bib`:** while Citation history is on, Ibis copies a `.bib`
   before it changes it, and keeps the last 20 copies of each file in the
   `library-backups` folder beside `settings.json`. You can delete that folder at

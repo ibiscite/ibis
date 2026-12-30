@@ -16,7 +16,6 @@ fn text(value: String) -> Text {
         bytes: None,
         print: Fingerprint::of_bytes(value.as_bytes()),
         text: Some(value),
-        around: None,
     }
 }
 
@@ -417,7 +416,6 @@ pub(super) fn one_way(
         Ok(Text {
             bytes: None,
             text: None,
-            around: None,
             print: Fingerprint::of_bytes(&bytes),
         })
     };

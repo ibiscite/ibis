@@ -873,14 +873,13 @@ fn an_undo_is_named_only_where_it_works() {
             assert_eq!(run_with(ibis(), command, id), Answer::Saved, "{said}");
             assert_eq!(text(&home), PAIR);
         };
-        // A sort leaves words to put back, and only an open Ibis holds them.
+        // Only an open Ibis holds the words that Undo needs.
         std::fs::write(bib(&home), PAIR).unwrap();
         let said = told(sort(&home, ibis()));
         assert_eq!(said.contains("undo"), open, "{daemon} {said}");
         if open {
             undone(&said, &["bib", "undo", bib(&home).to_str().unwrap()]);
         }
-        // What was only added is found in the file again.
         std::fs::write(bib(&home), PAIR).unwrap();
         let work = home.0.path().join("beacon.json");
         std::fs::write(
@@ -892,7 +891,11 @@ fn an_undo_is_named_only_where_it_works() {
         add.stdin(std::fs::File::open(work).unwrap())
             .args(["add", "--yes", "--bib"])
             .arg(bib(&home));
-        undone(&told(add), &["undo", "--yes"]);
+        let said = told(add);
+        assert_eq!(said.contains("undo"), open, "{daemon} {said}");
+        if open {
+            undone(&said, &["undo", "--yes"]);
+        }
         if let Some(app) = app {
             app.finish();
         }

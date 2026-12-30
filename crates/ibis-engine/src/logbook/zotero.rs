@@ -65,7 +65,6 @@ pub(crate) fn step(
             after: Some(Text {
                 print: mark.clone(),
                 text: request.map(str::to_owned),
-                around: None,
                 bytes: None,
             }),
             at: group.map(str::to_owned),

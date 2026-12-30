@@ -42,47 +42,7 @@ fn kept(text: &str) -> Text {
         bytes: None,
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
-        around: None,
     }
-}
-
-/// Drop the words of an added entry, which the file has, but not the space around them.
-pub(super) fn leave_words(edit: &mut Edit) {
-    let Some(after) = edit.after.as_mut() else { return };
-    if let Some(text) = after.text.take() {
-        let lead = text.len() - text.trim_start().len();
-        let tail = text.trim_end().len().max(lead);
-        after.around = Some(match edit.spot.as_str() {
-            WHOLE => Default::default(),
-            _ => (text[..lead].into(), text[tail..].into()),
-        });
-    }
-}
-
-/// Read the words that [`leave_words`] dropped back from the file, where they are still the same.
-/// Says whether there were any.
-pub(crate) fn find_words(step: &mut Step) -> bool {
-    let mut some = false;
-    let left = |edit: &Edit| edit.after.as_ref().is_some_and(|after| after.around.is_some());
-    let Document::Bib { path } = &step.document else {
-        return some;
-    };
-    if !step.edits.iter().any(left) {
-        return some;
-    }
-    let Ok(text) = write::bib::read(path) else { return some };
-    let Ok(list) = List::read(&text) else { return some };
-    for edit in &mut step.edits {
-        let Some(after) = &mut edit.after else { continue };
-        let Some((lead, tail)) = &after.around else { continue };
-        if let Ok(Some((words, _))) = list.at(&edit.spot)
-            && print(words) == after.print
-        {
-            after.text = Some(format!("{lead}{words}{tail}"));
-            some = true;
-        }
-    }
-    some
 }
 
 /// What `text` gives a name to.
@@ -116,7 +76,6 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         bytes: None,
         print: print(text),
         text: Some(text.into()),
-        around: None,
     };
     let mut step = Step {
         document: Document::Bib { path: path.into() },

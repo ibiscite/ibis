@@ -393,7 +393,6 @@ probe!(a_request_without_an_answer_keeps_its_words_no_longer_than_an_undo, p, {
         bytes: None,
         print: Fingerprint::of_bytes(words.as_bytes()),
         text: Some(words.into()),
-        around: None,
     };
     let step = Step {
         document: Document::Zotero {
