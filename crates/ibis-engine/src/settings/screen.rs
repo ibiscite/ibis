@@ -14,10 +14,24 @@ pub(crate) struct Window {
     path: Vec<SettingsDetailTarget>,
     query: String,
     controls: HashMap<String, Answer>,
-    pending: Option<bool>,
+    pending: Option<Pending>,
+    opened: Option<(SettingsFile, bool)>,
+    pub(crate) key_refusal: Option<(SettingsRowId, String)>,
+    pub(crate) updates: Option<UpdatesResult>,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Stay,
+    Back,
+    Inspect,
+    OpenFile,
+    Update,
+    Key(SettingsRowId),
 }
 
 enum Answer {
+    Record,
     Press(Effect),
     Set(bool, Effect),
     Choose(Vec<SettingsDetailChoice>),
@@ -40,19 +54,48 @@ fn bad() -> EngineError {
 }
 
 impl Window {
+    pub(crate) fn opening(&mut self, file: &SettingsFile) {
+        if matches!(self.pending, Some(Pending::OpenFile)) {
+            self.opened = Some((file.clone(), false));
+        }
+    }
+
     fn step(&mut self, input: SettingsAct) -> Result<Option<Effect>, EngineError> {
         use SettingsAct::*;
-        if let Some(back) = self.pending {
-            let Finished { screen, success } = input else {
+        if let Some(pending) = self.pending {
+            let Finished {
+                screen,
+                success,
+                chosen,
+            } = input
+            else {
                 return Err(bad());
             };
-            if screen != self.number {
+            if screen != self.number || (chosen.is_some() && !(success && matches!(pending, Pending::Inspect))) {
                 return Err(bad());
             }
             self.pending = None;
-            if success && back {
-                self.path.pop();
-                self.query.clear();
+            match pending {
+                Pending::Back if success => {
+                    self.path.pop();
+                    self.query.clear();
+                }
+                Pending::Inspect if chosen.is_some() => {
+                    self.path = vec![SettingsDetailTarget::ImportPreflight { file: chosen }];
+                    self.query.clear();
+                }
+                Pending::OpenFile => {
+                    if let Some((_, failed)) = &mut self.opened {
+                        *failed = !success;
+                    }
+                }
+                Pending::Key(row) if !success => self.key_refusal = Some((row, words("settings-choice-failed"))),
+                Pending::Update if !success => {
+                    if let Some(status) = &mut self.updates {
+                        status.text = words("picker-native-request-failed");
+                    }
+                }
+                _ => {}
             }
             return Ok(None);
         }
@@ -72,6 +115,15 @@ impl Window {
             Filter { query } if query.len() <= 4096 && !self.path.is_empty() => {
                 self.query = query;
                 return Ok(None);
+            }
+            Record { screen, row, binding } if screen == self.number && binding.len() <= 4096 => {
+                if !matches!(self.controls.get(&format!("{row:?}")), Some(Answer::Record)) {
+                    return Err(bad());
+                }
+                change(Change::SetKey {
+                    row,
+                    binding: Some(binding),
+                })
             }
             Press { screen, id } if screen == self.number => {
                 let Some(Answer::Press(effect)) = self.controls.get(&id) else {
@@ -121,13 +173,22 @@ impl Window {
             }
             Effect::Refresh {} => (),
             other => {
-                self.pending = Some(matches!(
-                    other,
+                self.pending = Some(match &other {
                     Effect::Change {
-                        return_to_parent: true,
+                        return_to_parent: true, ..
+                    } => Pending::Back,
+                    Effect::PickFile { picker } if picker.entry.is_none() => Pending::Inspect,
+                    Effect::Command {
+                        row: SettingsRowId::SettingsFile,
                         ..
-                    }
-                ));
+                    } if cfg!(target_os = "linux") => Pending::OpenFile,
+                    Effect::Command { update: Some(_), .. } => Pending::Update,
+                    Effect::Change {
+                        request: Change::SetKey { row, .. },
+                        ..
+                    } => Pending::Key(*row),
+                    _ => Pending::Stay,
+                });
                 return Ok(Some(other));
             }
         }
@@ -164,6 +225,7 @@ impl Window {
         let mut screen = SettingsScreen {
             number: self.number,
             open,
+            detail: self.path.last().cloned(),
             back: !self.path.is_empty(),
             title: words(pane.title),
             pages: pages
@@ -240,7 +302,31 @@ impl Window {
                         }
                         continue;
                     }
-                    rows.push(view.row(row, saved)?);
+                    if row.capability == d::Capability::Updates
+                        && let Some(updates) = &self.updates
+                    {
+                        if let Some(line) = view.update(row, updates)? {
+                            rows.push(line);
+                        }
+                        continue;
+                    }
+                    let mut line = view.row(row, saved)?;
+                    if let Some((id, why)) = &self.key_refusal
+                        && *id == row.id
+                    {
+                        line.description.clone_from(why);
+                    }
+                    if row.id == SettingsRowId::SettingsFile
+                        && let Some((file, failed)) = &self.opened
+                    {
+                        let note = file.note.as_ref().unwrap_or(&line.description);
+                        line.description = format!("{note}\n{}", file.path);
+                        if *failed {
+                            line.description =
+                                format!("{}\n{}", words("settings-file-launch-failed"), line.description);
+                        }
+                    }
+                    rows.push(line);
                     if row.id == SettingsRowId::SearchLibrary && matches!(d::Platform::HERE, d::Platform::Windows) {
                         rows.push(native(SettingsSlot::Palette));
                     }
@@ -361,6 +447,91 @@ impl View {
         groups
     }
 
+    fn update(&mut self, row: &d::Row, saved: &UpdatesResult) -> Result<Option<SettingsLine>, EngineError> {
+        use UpdatesRequest::*;
+        use d::StatusEffect;
+        let command = |request| {
+            let waiting = match request {
+                Some(Install {}) => saved.version.as_ref().map(|version| {
+                    crate::catalogue::say(None, d::update_state("downloading").text, &[("value", version)])
+                }),
+                Some(Check { .. } | SetChannel { .. }) => Some(words(d::update_state("checking").text)),
+                _ => None,
+            };
+            Effect::Command {
+                row: row.id,
+                update: Some(SettingsUpdate { request, waiting }),
+            }
+        };
+        let id = format!("{:?}", row.id);
+        let mut line = SettingsLine {
+            origin: Some(row.id),
+            label: words(row.label),
+            description: words(row.help_line),
+            help: Some(words(row.help)),
+            key: row.settings_key.as_deref().map(str::to_owned),
+            ..Default::default()
+        };
+        match &row.control {
+            d::Control::Status { .. } if saved.available || saved.managed_by.is_some() => {
+                line.description.clone_from(&saved.text);
+                line.timestamp = saved.checked_at;
+                if let Some(url) = &saved.notes {
+                    line.parts.push(self.button(
+                        format!("{id}/notes"),
+                        words("settings-updates-whats-new"),
+                        false,
+                        Effect::OpenLink { url: url.clone() },
+                    ));
+                }
+                if saved.available
+                    && let Some(action) = &d::update_state(saved.state.id()).action
+                {
+                    let request = match action.id {
+                        StatusEffect::InstallUpdate => Some(Install {}),
+                        StatusEffect::RestartToUpdate => None,
+                        StatusEffect::CheckForUpdates => Some(Check { now: true }),
+                        _ => return Err(bad()),
+                    };
+                    line.parts.push(self.button(
+                        id,
+                        words(action.label),
+                        action.id != StatusEffect::CheckForUpdates,
+                        command(request),
+                    ));
+                }
+            }
+            _ if !saved.available => return Ok(None),
+            d::Control::Toggle { .. } => {
+                line.parts
+                    .push(self.toggle(id, saved.checks, Some(command(Some(SetChecks { on: !saved.checks })))))
+            }
+            d::Control::Choice { options, style, .. } => {
+                let mut selected = String::new();
+                let mut choices = Vec::new();
+                for option in *options {
+                    let channel = match option.id {
+                        "stable" => UpdateChannel::Stable,
+                        "nightly" => UpdateChannel::Nightly,
+                        _ => return Err(bad()),
+                    };
+                    if channel == saved.channel {
+                        selected = option.id.into();
+                    }
+                    choices.push(SettingsDetailChoice {
+                        id: option.id.into(),
+                        label: words(option.label),
+                        action: command(Some(SetChannel { channel })),
+                    });
+                }
+                line.parts
+                    .push(self.choice(id, selected, choices, matches!(style, d::ChoiceStyle::Segmented)));
+            }
+            _ => return Err(bad()),
+        }
+        Ok(Some(line))
+    }
+
     fn row(&mut self, row: &d::Row, saved: &SettingsResult) -> Result<SettingsLine, EngineError> {
         use d::{Binding as B, Control as C};
         let id = format!("{:?}", row.id);
@@ -382,6 +553,7 @@ impl View {
         let mut parts = vec![];
         let mut link = false;
         let mut trailing = String::new();
+        let mut shortcut = None;
         let slot = |slot| Part::Native { slot };
         let part = match (&row.control, &row.binding) {
             (C::Toggle { .. }, B::Preference { key }) => {
@@ -474,10 +646,36 @@ impl View {
                     key: d::Action::CopyDiagnostics,
                 },
             ) => self.button(id, words(button), false, Effect::CopyDiagnostics {}),
+            (C::Shortcut { .. }, B::Command) if cfg!(target_os = "linux") => {
+                if let Some(key) = saved.keys.iter().find(|key| key.row == Some(row.id)) {
+                    shortcut = key.keys.first().cloned();
+                    if key.custom {
+                        parts.push(self.button(
+                            format!("{id}/reset"),
+                            words("shortcuts-use-default"),
+                            false,
+                            change(Change::SetKey {
+                                row: row.id,
+                                binding: None,
+                            }),
+                        ));
+                    }
+                }
+                self.controls.insert(id, Answer::Record);
+                slot(SettingsSlot::Shortcut)
+            }
             (C::Shortcut { .. }, _) => slot(SettingsSlot::Shortcut),
             (C::Library { .. }, _) => slot(SettingsSlot::Library),
             (C::Integration { .. }, _) => slot(SettingsSlot::Integration),
-            (C::Action { button }, _) => self.button(id, words(button), false, Effect::Command { row: row.id }),
+            (C::Action { button }, _) => self.button(
+                id,
+                words(button),
+                false,
+                Effect::Command {
+                    row: row.id,
+                    update: None,
+                },
+            ),
             (
                 _,
                 B::Native {
@@ -498,6 +696,7 @@ impl View {
             disabled: !enabled,
             link,
             trailing,
+            shortcut,
             ..Default::default()
         })
     }
@@ -545,6 +744,7 @@ mod tests {
         };
         change(request);
         let after = turn(SettingsAct::Finished {
+            chosen: None,
             screen: next.number,
             success: true,
         })
@@ -564,6 +764,28 @@ mod tests {
         change(Change::ResetPage { page });
         assert_eq!(native::get_key(&owner, key).unwrap(), original);
         assert!(native::set_key(&owner, key, serde_json::json!("invalid")).is_err());
+    }
+
+    #[test]
+    fn a_file_answer_belongs_to_one_preflight_chooser() {
+        let mut window = Window {
+            pending: Some(Pending::Inspect),
+            path: vec![SettingsDetailTarget::ImportPreflight { file: None }],
+            ..Default::default()
+        };
+        let finish = |success, chosen| SettingsAct::Finished {
+            screen: 0,
+            success,
+            chosen,
+        };
+        let file = Some("Invented.bib".to_owned());
+        assert!(window.step(finish(false, file.clone())).is_err());
+        window.step(finish(false, None)).unwrap();
+        assert_eq!(window.path, [SettingsDetailTarget::ImportPreflight { file: None }]);
+        assert!(window.step(finish(true, file.clone())).is_err());
+        window.pending = Some(Pending::Inspect);
+        window.step(finish(true, file.clone())).unwrap();
+        assert_eq!(window.path, [SettingsDetailTarget::ImportPreflight { file }]);
     }
 
     #[test]
@@ -590,6 +812,13 @@ mod tests {
                 ))
             })
         };
+        let target = SettingsDetailTarget::ZoteroWeb {};
+        let detail = turn(SettingsAct::Show {
+            page: SettingsPageId::Libraries,
+            detail: Some(target.clone()),
+        })
+        .unwrap();
+        assert_eq!(detail.detail, Some(target));
         for page in d::platform_pages(d::Platform::HERE) {
             let screen = turn(SettingsAct::Show {
                 page: page.id,
@@ -610,6 +839,38 @@ mod tests {
                 "{:?}",
                 page.id
             );
+            if cfg!(target_os = "linux") && page.id == SettingsPageId::Shortcuts {
+                let row = page
+                    .groups
+                    .iter()
+                    .flat_map(|g| &g.rows)
+                    .find(|r| matches!(r.binding, d::Binding::Command))
+                    .unwrap()
+                    .id;
+                let record = |screen| SettingsAct::Record {
+                    screen,
+                    row,
+                    binding: "Ctrl+F8".into(),
+                };
+                let fresh = turn(SettingsAct::Refresh {}).unwrap();
+                assert!(turn(record(screen.number)).is_err());
+                let working = turn(record(fresh.number)).unwrap();
+                let Some(Effect::Change {
+                    request: Change::SetKey { row: recorded, .. },
+                    ..
+                }) = working.effect
+                else {
+                    panic!("recording must change the displayed shortcut");
+                };
+                assert_eq!(recorded, row);
+                assert!(turn(record(fresh.number)).is_err());
+                turn(SettingsAct::Finished {
+                    chosen: None,
+                    screen: working.number,
+                    success: false,
+                })
+                .unwrap();
+            }
             if let Some(Part::Button { id, .. }) = rows
                 .iter()
                 .flat_map(|r| &r.parts)

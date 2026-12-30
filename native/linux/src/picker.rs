@@ -187,7 +187,7 @@ struct Picker {
     writer_token: RefCell<Option<String>>,
     can_suggest_manuscript: Cell<bool>,
     declaration: OnceCell<Rc<Declaration>>,
-    settings: OnceCell<settings::Settings>,
+    settings: OnceCell<Rc<settings::Settings>>,
     welcome: OnceCell<Rc<settings::Welcome>>,
     first_open: RefCell<Option<FirstOpen>>,
     undo_offered: Cell<u64>,

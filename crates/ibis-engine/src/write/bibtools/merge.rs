@@ -693,6 +693,26 @@ pub(super) fn plan(
         suggest_documents: false,
         text: None,
     };
+    for finding in merged.unreadable_ours {
+        let key = finding.key.as_deref().unwrap_or_default();
+        let place = format!("{}:{}", name(path), finding.line.unwrap_or_default());
+        let paper = words("cli-warning-syntax-entry", &[]);
+        let args = [("key", key), ("paper", &paper), ("where", &place)];
+        review.notes.push(words("home-merge-ours", &args));
+    }
+    for finding in merged.unreadable_theirs {
+        let key = finding.key.as_deref().unwrap_or_default();
+        let line = finding.line.unwrap_or_default().to_string();
+        let skipped = words("cli-bib-skipped", &[("name", &name(&other)), ("line", &line)]);
+        review
+            .notes
+            .push(words("home-merge-key", &[("key", key), ("change", &skipped)]));
+    }
+    for (choice, target) in merged.missing_links {
+        review
+            .notes
+            .push(words("bib-merge-no-link", &[("choice", &choice), ("target", &target)]));
+    }
     plan.separate = merged.separate;
     for keys in &plan.separate {
         review
