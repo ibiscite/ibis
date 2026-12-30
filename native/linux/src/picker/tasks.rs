@@ -193,6 +193,9 @@ impl Picker {
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
             PickerTask::Capture {
+                source: PickerCapture::Screenshot,
+            } => return self.copied_screenshot(&window, count).await,
+            PickerTask::Capture {
                 source: PickerCapture::Photo,
             } => {
                 return self.read_page_photo(&window).await;
