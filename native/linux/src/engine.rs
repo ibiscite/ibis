@@ -8,8 +8,7 @@ use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
-    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest,
-    HomeStartRequest, HomeWork,
+    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, ShellError};
 use ibis_core::contract::settings::{
@@ -410,24 +409,6 @@ impl Stream {
             library_file,
             work,
         })
-    }
-
-    /// Check a staged handoff and, when given a destination, save it there.
-    pub fn home_save_share(
-        &mut self,
-        library_file: Option<String>,
-        path: String,
-        destination: Option<String>,
-        replace: bool,
-    ) -> io::Result<Option<String>> {
-        let saved = self.request_home_save_share(&HomeSaveShareRequest {
-            language: catalogue::language(),
-            library_file,
-            path,
-            destination,
-            replace,
-        })?;
-        Ok(saved.problem)
     }
 
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {

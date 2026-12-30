@@ -1,6 +1,6 @@
 //! Native handoffs from a pressed card. The job keeps its turn until the chooser returns.
 use super::*;
-use ibis_core::contract::home::{CardDelivery, HomeShareFile, HomeShareHandoff};
+use ibis_core::contract::home::{CardDelivery, HomeSaveShareRequest, HomeShareFile, HomeShareHandoff};
 
 fn failed() -> String {
     word("picker-native-request-failed")
@@ -57,22 +57,30 @@ impl Home {
         use CardDelivery::*;
         let parent = Some(&self.window);
         let library = self.library_file.borrow().clone();
-        let check = async |file: &HomeShareFile, destination: Option<String>, replace| {
-            let library = library.clone();
-            let path = file.path.clone();
+        let check = async |file: &HomeShareFile, destination, folder, replace| {
+            let request = HomeSaveShareRequest {
+                language: ibis_engine::catalogue::language(),
+                library_file: library.clone(),
+                path: file.path.clone(),
+                destination,
+                folder,
+                replace,
+            };
             let _turn = self.wait_turn().await.map_err(|_| failed())?;
             if !sheet.connected() || !sheet.dialog.is_mapped() || !self.sharing() {
                 return Err(failed());
             }
-            match self
-                .ask(move |stream| stream.home_save_share(library, path, destination, replace))
+            let answer = self
+                .ask(move |stream| stream.request_home_save_share(&request))
                 .await
-            {
-                Ok(None) if sheet.dialog.is_mapped() && self.sharing() => Ok(()),
-                Ok(None) => Err(failed()),
-                Ok(Some(message)) => Err(message),
-                Err(error) => Err(problem(&error)),
+                .map_err(|e| problem(&e))?;
+            if let Some(message) = answer.problem {
+                return Err(message);
             }
+            if !sheet.dialog.is_mapped() || !self.sharing() {
+                return Err(failed());
+            }
+            Ok(answer.saved)
         };
         match action {
             Copy => {
@@ -102,36 +110,64 @@ impl Home {
                     };
                     &files[i]
                 };
+                let clouds = self
+                    .model
+                    .borrow()
+                    .as_ref()
+                    .map(|m| m.cloud_folders.clone())
+                    .unwrap_or_default();
+                let cloud = if clouds.is_empty() {
+                    None
+                } else {
+                    let ask = adw::AlertDialog::new(Some(&word("preview-save-as")), Some(&file.filename));
+                    ask.add_response("cancel", &word("home-cancel"));
+                    ask.add_response("browse", &word("preview-save-as"));
+                    for (i, cloud) in clouds.iter().enumerate() {
+                        ask.add_response(&i.to_string(), &cloud.name);
+                    }
+                    match ask.choose_future(parent).await.as_str() {
+                        "browse" => None,
+                        response => {
+                            let Ok(i) = response.parse::<usize>() else {
+                                return Ok(false);
+                            };
+                            Some(clouds[i].path.clone())
+                        }
+                    }
+                };
                 let dialog = gtk::FileDialog::builder()
                     .title(word("preview-save-as"))
                     .modal(true)
                     .initial_name(&file.filename)
                     .build();
-                let folder = action == SaveFolder;
-                let target = if folder {
-                    dialog.select_folder_future(parent)
-                } else {
-                    dialog.save_future(parent)
-                };
-                let Some(target) = chosen(target.await)? else {
-                    return Ok(false);
-                };
-                let target = if folder { target.child(&file.filename) } else { target };
-                let path = crate::local_path(target).ok_or_else(failed)?;
-                // GTK returns a path, not whether it asked about replacement. A file
-                // could also have appeared between the chooser and this callback.
-                let replace = !folder && std::path::Path::new(&path).exists();
-                if replace {
-                    let label = word("settings-kept-bib-replace");
-                    let ask = adw::AlertDialog::new(Some(&label), Some(&path));
-                    ask.add_response("cancel", &word("home-cancel"));
-                    ask.add_response("replace", &label);
-                    ask.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
-                    if ask.choose_future(parent).await != "replace" {
-                        return Ok(false);
+                let saved = if action == SaveFolder || cloud.is_some() {
+                    if let Some(path) = cloud {
+                        dialog.set_initial_folder(Some(&gio::File::for_path(path)));
                     }
-                }
-                check(file, Some(path.clone()), replace).await?;
+                    let Some(folder) = chosen(dialog.select_folder_future(parent).await)? else {
+                        return Ok(false);
+                    };
+                    check(file, None, Some(crate::local_path(folder).ok_or_else(failed)?), false).await?
+                } else {
+                    let Some(target) = chosen(dialog.save_future(parent).await)? else {
+                        return Ok(false);
+                    };
+                    let path = crate::local_path(target).ok_or_else(failed)?;
+                    // GTK returns a path, not whether it confirmed a replacement.
+                    let replace = std::path::Path::new(&path).exists();
+                    if replace {
+                        let label = word("settings-kept-bib-replace");
+                        let ask = adw::AlertDialog::new(Some(&label), Some(&path));
+                        ask.add_response("cancel", &word("home-cancel"));
+                        ask.add_response("replace", &label);
+                        ask.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+                        if ask.choose_future(parent).await != "replace" {
+                            return Ok(false);
+                        }
+                    }
+                    check(file, Some(path), None, replace).await?
+                };
+                let path = saved.ok_or_else(failed)?;
                 let name = file_name(&path).to_owned();
                 let reveal: Run = Box::new(move |home| home.reveal(&path));
                 self.say(
@@ -142,7 +178,7 @@ impl Home {
             ShareText | ShareFiles | ShareFolder => {
                 // The desktop OpenURI portal takes a file, including for formatted text.
                 for file in &payload.files {
-                    check(file, None, false).await?;
+                    check(file, None, None, false).await?;
                 }
                 let file = payload.files.first().ok_or_else(failed)?;
                 let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)));
