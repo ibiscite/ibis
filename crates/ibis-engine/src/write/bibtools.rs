@@ -9,7 +9,7 @@
 pub(super) mod merge;
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
-use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved, undo};
+use super::{KeyStyle, Proposals, WriteError, WriteProblem, bib, files, saved, undo};
 use crate::chosen::Chosen;
 use crate::request::{BibRequest, EntryFields, PersonName};
 use crate::{Cancellation, Engine};
@@ -1348,7 +1348,7 @@ impl Engine {
             let written = self.project_store().and_then(|store| {
                 use crate::logbook::{self, Document, Relied};
                 let target = if create {
-                    new_target(path)?
+                    bib::new_target(path)?
                 } else {
                     bib::target(Chosen::saved(path))?
                 };
@@ -1376,7 +1376,7 @@ impl Engine {
                 if create {
                     bib::create_plan(&store, &target.resolved, plan, || {
                         super::cancelled(cancel)?;
-                        if new_target(path)? != target {
+                        if bib::new_target(path)? != target {
                             return Err(WriteProblem::LinkMoved.into());
                         }
                         Ok(())
@@ -1444,20 +1444,6 @@ impl Engine {
 enum Alongside<'a> {
     Renamed(&'a [RenamedFile]),
     Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
-}
-
-fn new_target(path: &Path) -> Result<Target, WriteError> {
-    let parent = path.parent().ok_or(WriteProblem::Invalid)?;
-    let resolved = ibis_sources::real_path(parent)
-        .map_err(|_| WriteProblem::Unreadable)?
-        .join(path.file_name().ok_or(WriteProblem::Invalid)?);
-    // A new file can be one Better BibTeX is yet to write.
-    bib::ours(&resolved)?;
-    Ok(Target {
-        library: ibis_sources::library_id(&resolved),
-        path: path.to_owned(),
-        resolved,
-    })
 }
 
 /// Write `after` in place of `before`, or create the file, with what goes

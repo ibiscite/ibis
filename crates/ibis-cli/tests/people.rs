@@ -274,7 +274,8 @@ fn a_broken_entry_elsewhere_leaves_a_good_answer_good() {
 #[test]
 fn add_explains_why_the_bibliography_cannot_be_opened() {
     let lab = Lab::new();
-    let path = lab.0.path().join("refs.bib");
+    let folder = lab.0.path().join("papers");
+    let path = folder.join("refs.bib");
     let check = |reason: &str| {
         let (code, _, stderr) = lab.run(&[
             "add",
@@ -286,7 +287,7 @@ fn add_explains_why_the_bibliography_cannot_be_opened() {
         assert!(stderr.contains(reason), "{stderr}");
     };
     check("there is no file at that path; check the spelling or give the full path");
-    std::fs::create_dir(&path).unwrap();
+    std::fs::create_dir_all(&path).unwrap();
     check("it is a folder; give the library file inside it");
     #[cfg(unix)]
     {
@@ -298,6 +299,30 @@ fn add_explains_why_the_bibliography_cannot_be_opened() {
             check("check its permissions");
         }
     }
+}
+
+#[test]
+fn add_starts_a_library_that_is_not_there_yet() {
+    let lab = Lab::new();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("new.bib");
+    let bib = path.to_str().unwrap();
+    let atlas = "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}";
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("Ibis will create"), "{stdout}");
+    assert!(!path.exists(), "a preview writes nothing");
+    let (code, _, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
+    let kites = "@book{x, title={Paper Kites}, author={Vale, Mira}, year={2021}}";
+    let (code, stdout, stderr) = lab.run(&["add", kites, "--bib", bib]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stdout.contains("will create"), "{stdout}");
+    let other = folder.path().join("new.txt");
+    let (code, _, _) = lab.run(&["add", atlas, "--bib", other.to_str().unwrap(), "--yes"]);
+    assert_ne!(code, 0);
+    assert!(!other.exists());
 }
 
 #[test]

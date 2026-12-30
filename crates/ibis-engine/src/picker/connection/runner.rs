@@ -614,6 +614,7 @@ impl Runner {
                     let request = AddRequest {
                         record: (*record).clone(),
                         confirm,
+                        create: false,
                         pdf: pdf.as_ref().map(|file| PathBuf::from(&file.path)),
                         destination,
                     };

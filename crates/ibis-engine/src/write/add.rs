@@ -32,6 +32,13 @@ pub(crate) struct Batch {
     pub without_pdf: usize,
 }
 
+/// Whether anything has this name, a link to nothing included.
+fn there(path: &Path) -> bool {
+    !path
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 impl Engine {
     /// The one add path for every front end: the picker, `add-lookup`, an AI
     /// app, a verified citation and an AI project append. One duplicate rule
@@ -112,7 +119,8 @@ impl Engine {
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
         let identity = (!apart).then_some(&identity);
-        let planned = store.asking_zotero(|| self.plan_add(settings_path, &proposal, identity, pdf, cancel))?;
+        let create = matches!(review, Review::Confirm { create: true, .. });
+        let planned = store.asking_zotero(|| self.plan_add(settings_path, &proposal, identity, pdf, create, cancel))?;
         let plan = match planned {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
@@ -130,9 +138,9 @@ impl Engine {
                 store.asking_zotero(|| plan.refuse_again(other.receipt.as_ref()))?;
             }
         }
-        if let Review::Confirm(confirm) = &review {
+        if let Review::Confirm { shown, .. } = &review {
             let preview = plan.preview(&proposal.target);
-            if confirm.as_ref() != Some(&preview.changes.confirm) {
+            if shown.as_ref() != Some(&preview.changes.confirm) {
                 return Ok(AddOutcome::Preview(Box::new(preview)));
             }
         }
@@ -142,6 +150,18 @@ impl Engine {
             receipt => receipt?,
         };
         let record = plan.record(&proposal.target);
+        if create
+            && let Destination::Bibtex { file, .. } = &proposal.target
+            && !there(&file.resolved)
+        {
+            bib::create(
+                &store,
+                &file.resolved,
+                "",
+                ("create-library", "home-local-save"),
+                || Ok(cancelled(cancel)?),
+            )?;
+        }
         let mut proposal = proposal;
         if proposal.source.is_some() {
             proposal.question = Some(plan.preview(&proposal.target).contents);
@@ -180,11 +200,15 @@ impl Engine {
         proposal: &ReferenceRequest,
         identity: Option<&Identity>,
         pdf: Option<Pdf>,
+        create: bool,
         cancel: &Cancellation,
     ) -> Result<Planned, WriteError> {
         match &proposal.target {
             Destination::Bibtex { file, .. } => {
-                let before = bib::read(&file.path)?;
+                let before = match create && !there(&file.resolved) {
+                    true => String::new(),
+                    false => bib::read(&file.path)?,
+                };
                 let current = bib::load(file, &before)?;
                 if let Some(identity) = identity
                     && let Some(record) = existing(current.snapshot.objects(), identity, cancel)?

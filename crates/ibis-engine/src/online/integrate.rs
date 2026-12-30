@@ -44,6 +44,9 @@ pub struct AddRequest {
     pub pdf: Option<PathBuf>,
     /// The token returned by a preview of these exact inputs and destination.
     pub confirm: Option<Fingerprint>,
+    /// Create the `.bib` file named in `destination` when nothing is there yet.
+    #[serde(default)]
+    pub create: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -59,6 +62,9 @@ pub struct AdditionPreview {
     /// What saving also sends, when Crossref is asked about the new DOI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sends: Option<String>,
+    /// The file saving creates first, when it isn't there yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creates: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -189,6 +195,7 @@ pub(crate) fn add_checked(
         return Err(input());
     }
     let settings = engine.write_settings().map_err(EngineError::from)?;
+    let mut creates = None;
     let target = match request.destination {
         Destination::Zotero { library } => {
             let library = library
@@ -199,9 +206,23 @@ pub(crate) fn add_checked(
                 .map_err(EngineError::from)?
         }
         Destination::Bibtex { path } => {
-            let (path, _) = bibliography(&path)?;
-            let file = write::bib::target(Chosen::saved(&path)).map_err(EngineError::from)?;
-            write::Destination::Bibtex { file }
+            let new = std::fs::symlink_metadata(&path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            let file = if request.create && new && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+                creates = path.file_name().map(|name| {
+                    crate::catalogue::say(
+                        crate::catalogue::language(),
+                        "cli-add-creates",
+                        &[("name", &name.to_string_lossy())],
+                    )
+                });
+                write::bib::new_target(&path)
+            } else {
+                let (path, _) = bibliography(&path)?;
+                write::bib::target(Chosen::saved(&path))
+            };
+            write::Destination::Bibtex {
+                file: file.map_err(EngineError::from)?,
+            }
         }
         Destination::Library { library } => engine
             .add_destination(&settings, library.as_ref())
@@ -225,7 +246,10 @@ pub(crate) fn add_checked(
         .add(
             &settings,
             write::ReferenceRequest::by_person(target, fields.plain().clone()),
-            write::Review::Confirm(request.confirm),
+            write::Review::Confirm {
+                shown: request.confirm,
+                create: creates.is_some(),
+            },
             pdf,
             cancel,
         )
@@ -239,6 +263,7 @@ pub(crate) fn add_checked(
                 contents,
                 attachment: title,
                 sends: None,
+                creates,
             });
         }
         write::AddOutcome::Existing(record) => return existing(record, with_pdf),
@@ -354,6 +379,10 @@ fn file_label(path: &Path, fallback: &str) -> String {
 
 fn review(preview: AdditionPreview) -> Answer<Added> {
     let mut text = format!("Save to {}\n{}", preview.changes.file, preview.contents);
+    if let Some(line) = &preview.creates {
+        text.push('\n');
+        text.push_str(line);
+    }
     if let Some(attachment) = &preview.attachment {
         text.push_str(&format!("\nPDF: {attachment}"));
     }

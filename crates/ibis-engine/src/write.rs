@@ -758,8 +758,12 @@ pub(crate) fn not_created(error: std::io::Error) -> EngineError {
 pub(crate) enum Review {
     /// No inline preview. Agent requests use the journal's review instead.
     None,
-    /// Shown first, and made only when this names the preview shown.
-    Confirm(Option<Fingerprint>),
+    /// Made only when `shown` names the preview that was shown. With `create`,
+    /// a library file that isn't there yet is made for it.
+    Confirm {
+        shown: Option<Fingerprint>,
+        create: bool,
+    },
     Import(String),
 }
 

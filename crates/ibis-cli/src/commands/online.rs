@@ -160,13 +160,24 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             ));
         }
     }
-    let bib = chosen(args, "bib")?;
+    // A person without a library starts with this command, so it may make the file.
+    let create = args.get_one::<PathBuf>("bib").is_some_and(|path| {
+        path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+            && path
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && std::path::absolute(path).is_ok_and(|path| path.parent().is_some_and(Path::is_dir))
+    });
+    let bib = match create {
+        true => destination(args, "bib")?,
+        false => chosen(args, "bib")?,
+    };
     let destination = bib.as_ref().map_or_else(
         || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
         |path| json!({"kind":"bibtex", "path":path}),
     );
     let mut params = json!({"record":record, "destination":destination,
-    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm")});
+    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm"), "create":create});
     let add = |params: &Value| {
         dispatch(engine, method, params, cancel).map_err(|error| {
             use ibis_engine::write::WriteProblem;
@@ -192,7 +203,7 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 if let Some(pdf) = &preview.attachment {
                     eprintln!("PDF: {}", human::field(pdf));
                 }
-                if let Some(line) = &preview.sends {
+                for line in [&preview.creates, &preview.sends].into_iter().flatten() {
                     eprintln!("{line}");
                 }
                 let name = human::field(&preview.changes.file);

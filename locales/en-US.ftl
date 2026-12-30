@@ -2770,6 +2770,7 @@ cli-usage-add = To add it:
 cli-usage-near = Did you mean:
 cli-usage-search = To look for it:
 cli-add-what = say what to add, such as a DOI: ibis add 10.1234/lanterns --bib refs.bib
+cli-add-creates = Ibis will create { $name }, which isn’t there yet.
 cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
 cli-add-choose = several works fit these words. Add the one you mean by its identifier:

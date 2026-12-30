@@ -542,7 +542,10 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
             &Cancellation::default(),
         )
     };
-    let Ok(AddOutcome::Preview(preview)) = add(Review::Confirm(None)) else {
+    let Ok(AddOutcome::Preview(preview)) = add(Review::Confirm {
+        shown: None,
+        create: false,
+    }) else {
         panic!("a person's addition is shown first")
     };
     assert_eq!(fs::read_to_string(&bib).unwrap(), original);
@@ -563,8 +566,10 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
         preview.changes.entries[0].change,
         ibis_core::contract::change::EntryChangeKind::Added
     );
-    let Ok(AddOutcome::Added { proposal, record, .. }) = add(Review::Confirm(Some(preview.changes.confirm.clone())))
-    else {
+    let Ok(AddOutcome::Added { proposal, record, .. }) = add(Review::Confirm {
+        shown: Some(preview.changes.confirm.clone()),
+        create: false,
+    }) else {
         panic!("the confirmed addition is made")
     };
     assert_eq!(record.unwrap().citation_key().unwrap(), Some("celik2024Quiet"));
@@ -587,7 +592,13 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
         )
         .unwrap_err();
     assert_eq!(refused.kind(), WriteProblem::AlreadyInLibrary);
-    assert!(matches!(add(Review::Confirm(None)), Ok(AddOutcome::Existing(_))));
+    assert!(matches!(
+        add(Review::Confirm {
+            shown: None,
+            create: false
+        }),
+        Ok(AddOutcome::Existing(_))
+    ));
     // The person's addition is undone through the journal, as AI review removes one.
     engine
         .undo_addition(&settings, &proposal.id, &Cancellation::default())
@@ -1213,7 +1224,10 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
         bytes: original.to_vec(),
     };
     let plan = |proposal: &ReferenceRequest| {
-        let Planned::New(plan) = engine.plan_add(settings, proposal, None, Some(pdf()), cancel).unwrap() else {
+        let Planned::New(plan) = engine
+            .plan_add(settings, proposal, None, Some(pdf()), false, cancel)
+            .unwrap()
+        else {
             panic!("new")
         };
         *plan

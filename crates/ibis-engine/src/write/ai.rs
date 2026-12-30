@@ -561,7 +561,9 @@ impl Engine {
                 let result = (|| {
                     permit_commit(settings, &proposal, |_| Ok(()))?;
                     let identity = Identity::new(&proposal.fields);
-                    match store.asking_zotero(|| self.plan_add(settings, &proposal, Some(&identity), None, cancel))? {
+                    match store
+                        .asking_zotero(|| self.plan_add(settings, &proposal, Some(&identity), None, false, cancel))?
+                    {
                         Planned::New(plan) => {
                             let shown = plan.preview(&proposal.target);
                             if proposal.question.as_deref() != Some(&shown.contents) {

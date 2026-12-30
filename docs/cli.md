@@ -1788,6 +1788,9 @@ the command that undoes it while the addition is unchanged. `undo` says what it
 removes and asks first, unless you add `--yes`. It moves a Zotero item and its
 PDF to Trash.
 
+No `.bib` file yet? Name the one you want: `add` creates it, and says so before
+it asks.
+
 A BibTeX file with damaged entries or repeated keys takes additions too, at its
 end, and every byte before them stays. Ibis refuses, and names the line, when
 something in the file is never closed, or when an entry it can't use looks like

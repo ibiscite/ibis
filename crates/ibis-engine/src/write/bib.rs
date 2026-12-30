@@ -243,6 +243,20 @@ pub(crate) fn target(path: Chosen) -> Result<Target, WriteError> {
     Target::of(path)
 }
 
+pub(crate) fn new_target(path: &Path) -> Result<Target, WriteError> {
+    let parent = path.parent().ok_or(WriteProblem::Invalid)?;
+    let resolved = ibis_sources::real_path(parent)
+        .map_err(|_| WriteProblem::Unreadable)?
+        .join(path.file_name().ok_or(WriteProblem::Invalid)?);
+    // A new file can be one Better BibTeX is yet to write.
+    ours(&resolved)?;
+    Ok(Target {
+        library: ibis_sources::library_id(&resolved),
+        path: path.to_owned(),
+        resolved,
+    })
+}
+
 /// Names one replacement of `before` by `after` in the file at `path`.
 pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
     let before = Fingerprint::of_bytes(before.as_bytes());
