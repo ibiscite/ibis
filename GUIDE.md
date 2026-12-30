@@ -36,6 +36,8 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
 - Real apps: `scripts/dev.sh try` cites and uses the Library as a person would.
+  It ends with what the command line does to files on this computer: held open by another
+  program, killed in the middle, several at once. `scripts/dev.sh try files` runs only those, in a minute.
   `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand. With the
   other machines' `.local/try/` copied here, `compare` also shows what passed on each
   system. Start a script of your own that cites or copies with

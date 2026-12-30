@@ -5,6 +5,7 @@
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
+#   scripts/dev.sh try files [STEP...]    only what the command line does to files here: held open, killed, several at once
 #   scripts/dev.sh try --built    run the same checks on the app already built (Windows only)
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|pull NUMBER|real [--record]|release [zotero|quick-copy|lookups]]
@@ -241,6 +242,11 @@ gnome() {
     -v "${CARGO_HOME:-$HOME/.cargo}:/root/.cargo" -v "${RUSTUP_HOME:-$HOME/.rustup}:/root/.rustup" \
     -v "$PWD:/work" -w /work ibis-gnome50 "$@"
 }
+if [[ $command == try && ${1:-} == files ]]; then
+  shift
+  ibis=$(cargo_executable ibis -p ibis)
+  exec "${PYTHON:-python3}" -B scripts/files_try.py "$ibis" "$@"
+fi
 if [[ $system == linux && $command =~ ^(run|check|build|shots|try)$ ]] &&
     ! pkg-config --exists 'gtk4 >= 4.22' 'libadwaita-1 >= 1.9' 2>/dev/null; then
   if ! command -v docker >/dev/null; then
@@ -253,6 +259,14 @@ if [[ $system == linux && $command =~ ^(run|check|build|shots|try)$ ]] &&
     build|shots|try) gnome bash scripts/dev.sh "$command" "$@"; exit ;;
   esac
 fi
+# The try of the app, and then what its own command line does to files, also after the app failed.
+and_files() {
+  local ibis=$1 failed=0
+  shift
+  "$@" || failed=$?
+  "${PYTHON:-python3}" -B scripts/files_try.py "$ibis" || failed=$?
+  return "$failed"
+}
 bundle=target/winui-picker
 # With ./ in front, or Windows does not find a path with forward slashes.
 windows_app=./$bundle/IbisPicker.exe
@@ -265,7 +279,8 @@ case "$system:$command" in
     only=(); for id in "$@"; do only+=(--only "$id"); done
     exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
   mac:try) bash scripts/native-macos.sh build
-    exec python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/try/mac.json "$@" ;;
+    and_files target/native-macos/Ibis.app/Contents/MacOS/ibis \
+      python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/try/mac.json "$@" ;;
 
   linux:build) build_gtk >/dev/null ;;
   linux:run) gtk=$(build_gtk)
@@ -295,7 +310,8 @@ case "$system:$command" in
     gtk=$(build_gtk)
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
-    off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" ;;
+    app=(off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk")
+    if [[ $command == try ]]; then and_files "$(dirname "$gtk")/ibis" "${app[@]}"; else "${app[@]}"; fi ;;
 
   windows:build)
     ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi -p ibis-gen)
@@ -319,7 +335,8 @@ case "$system:$command" in
     else
       set -- "$(cygpath -w "$BASH")" "$@"
     fi
-    exec "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$@" ;;
+    and_files $bundle/ibis.exe \
+      "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$@" ;;
   windows:check)
     bash scripts/dev.sh build
     serial dotnet run --project native/windows/ContractTests

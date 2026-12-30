@@ -485,3 +485,27 @@ fn show_question_only_prints_the_shareable_work() {
     assert!(data["question"].as_str().unwrap().contains("Marsh"));
     assert!(!data.to_string().contains("private"));
 }
+
+/// Another program can save the file between the look and the save. `--yes`
+/// then looks again: it never leaves without the reference and without a word.
+#[test]
+fn adding_from_several_terminals_at_once_loses_none() {
+    let lab = Lab::new();
+    let bib = lab.file("shared.bib", "@book{kept2001, title={Kept}, year={2001}}\n");
+    std::thread::scope(|scope| {
+        for number in 0..6 {
+            let (lab, bib) = (&lab, &bib);
+            scope.spawn(move || {
+                let work = format!("@book{{x, title={{Lantern {number}}}, author={{Fen, Rui}}, year={{199{number}}}}}");
+                let (code, stdout, stderr) = lab.run(&["add", &work, "--bib", bib, "--yes"]);
+                assert_eq!(code, 0, "{stderr}");
+                assert!(!stdout.contains("--confirm"), "{stdout}");
+            });
+        }
+    });
+    let now = std::fs::read_to_string(&bib).unwrap();
+    assert!(now.contains("kept2001"));
+    for number in 0..6 {
+        assert!(now.contains(&format!("Lantern {number}")), "{now}");
+    }
+}

@@ -194,27 +194,37 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     };
     let mut result = add(&params)?;
     let json = matches.get_flag("json");
-    if let Response::Engine(Reply::Added(ibis_engine::online::Added::Preview { preview })) = &result.data {
-        let asked = !json && !args.get_flag("yes") && mode.stdin_terminal() && mode.stderr_terminal();
-        let yes = args.get_flag("yes")
-            || asked && {
-                // Beside the question, so it is seen when the answer goes to a file.
-                eprintln!("{}", terminal_display(&preview.contents));
-                if let Some(pdf) = &preview.attachment {
-                    eprintln!("PDF: {}", human::field(pdf));
-                }
-                for line in [&preview.creates, &preview.sends].into_iter().flatten() {
-                    eprintln!("{line}");
-                }
-                let name = human::field(&preview.changes.file);
-                agreed(input, &cli("cli-bib-ask", &[("name", &name)]))
-            };
-        if yes {
-            params["confirm"] = json!(preview.changes.confirm);
-            result = add(&params)?;
-        } else if asked {
-            result.text = Some(cli("cli-bib-not-written", &[]));
+    let said_yes = args.get_flag("yes");
+    let asks = !json && !said_yes && mode.stdin_terminal() && mode.stderr_terminal();
+    let mut tries = 0;
+    // Another program can save the file after the preview, and then there is a new one: show that too.
+    while let Response::Engine(Reply::Added(ibis_engine::online::Added::Preview { preview })) = &result.data
+        && (said_yes || asks)
+    {
+        if tries == 20 {
+            return Err(EngineError::from(ibis_engine::write::WriteError::from(
+                ibis_engine::write::WriteProblem::Changed,
+            ))
+            .into());
         }
+        tries += 1;
+        if asks {
+            // Beside the question, so it is seen when the answer goes to a file.
+            eprintln!("{}", terminal_display(&preview.contents));
+            if let Some(pdf) = &preview.attachment {
+                eprintln!("PDF: {}", human::field(pdf));
+            }
+            for line in [&preview.creates, &preview.sends].into_iter().flatten() {
+                eprintln!("{line}");
+            }
+            let name = human::field(&preview.changes.file);
+            if !agreed(input, &cli("cli-bib-ask", &[("name", &name)])) {
+                result.text = Some(cli("cli-bib-not-written", &[]));
+                break;
+            }
+        }
+        params["confirm"] = json!(preview.changes.confirm);
+        result = add(&params)?;
     }
     if let (
         Some(text),
