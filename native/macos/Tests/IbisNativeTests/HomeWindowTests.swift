@@ -859,6 +859,14 @@ final class HomeWindowTests: XCTestCase {
         let commands = CommandMenu(picker: nil).items(for: window)
         XCTAssertEqual(commands.map(\.keyEquivalent), ["f", "n", "i", "r", "1", "2"])
         XCTAssertEqual(commands.filter { $0.title.isEmpty }, [])
+        // Undo is the Edit menu's until the person gives it another key.
+        let standard = store.shortcuts
+        store.shortcuts = standard.map { shortcut in
+            shortcut.command != .undoChange ? shortcut : HomeShortcut(
+                command: .undoChange, keys: [PickerKeyChord(key: "u", modifiers: [.command])], title: shortcut.title)
+        }
+        XCTAssertEqual(CommandMenu(picker: nil).items(for: window).map(\.keyEquivalent).filter { !commands.map(\.keyEquivalent).contains($0) }, ["u"])
+        store.shortcuts = standard
         XCTAssertTrue(window.performKeyEquivalent(
             with: try keyEvent("&", key: UInt16(kVK_ANSI_1), flags: .command, to: window)))
         // From the field up, as the Edit menu does. NSApp finds no field while another app is in front.

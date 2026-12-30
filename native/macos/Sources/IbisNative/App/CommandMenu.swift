@@ -30,11 +30,15 @@ final class CommandMenu: NSObject, NSMenuDelegate {
             }
         }
         if let store = (window as? HomeKeyWindow)?.store {
-            let edits: Set<HomeCommand> = [.selectAll, .undoChange, .pasteReferences]
-            return store.shortcuts.filter { !edits.contains($0.command) }.flatMap { shortcut -> [NSMenuItem] in
+            // The Edit menu has these keys already. A key of the person's own is listed here.
+            let edits: [HomeCommand: String] = [.selectAll: "a", .undoChange: "z", .pasteReferences: "v"]
+            return store.shortcuts.flatMap { shortcut -> [NSMenuItem] in
                 guard shortcut.command == .showPage else {
-                    return [item(shortcut.title, key: shortcut.keys.first, enabled: true) { store.run(shortcut.command) }]
-                        .compactMap(\.self)
+                    let binding = PickerActionKey(shortcut.keys.first)
+                    if let edit = edits[shortcut.command], binding?.key == edit, binding?.modifiers == .command { return [] }
+                    return [item(shortcut.title, key: shortcut.keys.first, enabled: true) { [weak window] in
+                        store.run(shortcut.command, typing: window?.firstResponder is NSTextView)
+                    }].compactMap(\.self)
                 }
                 return zip(store.model?.sections ?? [], shortcut.keys).enumerated().compactMap { index, page in
                     item(page.0.title, key: page.1, enabled: true) { store.run(.showPage, at: index) }

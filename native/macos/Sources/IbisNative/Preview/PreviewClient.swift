@@ -314,7 +314,7 @@ struct PreviewClient: Sendable {
         case .line: .line
         case .region: .region
         }
-        let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from), mode: mode, to: point(drag.to))
+        let params = PreviewWireSelectRequest(doc: doc.id, expected: nil, from: point(drag.from), mode: mode, to: point(drag.to))
         guard case .empty = try await requestPreviewSelect(params, document: doc)
         else { throw PreviewClientError.invalidReply }
     }
