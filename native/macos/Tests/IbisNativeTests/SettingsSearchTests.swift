@@ -1,10 +1,23 @@
 import AppKit
 import Carbon
+import SwiftUI
 @testable import IbisNative
 import XCTest
 
 @MainActor
 final class SettingsSearchTests: XCTestCase {
+    func testOutsideRefreshKeepsTheActiveEditorAndItsDraft() {
+        var edit = SettingsFieldEdit(text: "before")
+        edit.refresh("outside", focused: true)
+        XCTAssertEqual(edit.text, "before")
+        edit.refresh("outside", focused: false)
+        XCTAssertEqual(edit.text, "outside")
+        edit = SettingsFieldEdit(text: "unsent", dirty: true)
+        edit.refresh("another change", focused: true)
+        edit.refresh("another change", focused: false)
+        XCTAssertEqual(edit.text, "unsent")
+    }
+
     func testBackupRetryAndPageChangeClearFeedback() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -133,6 +146,41 @@ final class SettingsSearchTests: XCTestCase {
         model.turn(.back(screen: try XCTUnwrap(model.screen?.number)))
         try await eventually { !model.busy && model.screen?.back == false }
         XCTAssertEqual(model.pane, .about)
+    }
+
+    func testOutsideChangeKeepsTheFieldEditorAndSelection() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.onlineActions, .boolean(true))
+        let libraries = LibrarySources()
+        let model = SettingsModel(engine: engine.separateConnection(), libraries: libraries, pasteAccess: { true }) { _ in }
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        let host = NSHostingController(rootView: SettingsRoot(model: model, shortcuts: shortcuts,
+            loginItem: LoginItem(), libraries: libraries, aiAdditions: nil))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        model.hostWindow = window
+        window.setContentSize(NSSize(width: CGFloat(LayoutTokens.settingsWidth), height: CGFloat(LayoutTokens.settingsHeight)))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        model.choose(.libraries, reveal: .unpaywallEmail)
+        try await eventually { !model.busy && (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let draft = "draft@example.org"
+        editor.insertText(draft, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        let range = NSRange(location: 1, length: 3)
+        editor.setSelectedRange(range)
+        let changed = try await engine.changeSettings(.enter(entry: .unpaywallEmail, text: "outside@example.org"))
+        model.settingsChanged(changed)
+        try await eventually { !model.busy && model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text == "outside@example.org" }
+        await Task.yield()
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertEqual(editor.string, draft)
+        XCTAssertEqual(editor.selectedRange(), range)
+        withExtendedLifetime(fixture) {}
     }
 
     func testReturnInSidebarSearchRevealsTheSelectedSetting() async throws {

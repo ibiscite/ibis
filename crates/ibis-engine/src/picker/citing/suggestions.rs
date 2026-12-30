@@ -126,7 +126,7 @@ impl Session {
 
     pub(super) fn typed_link(&self) -> Option<String> {
         let rows = self.known.rows_now(&self.person)?;
-        if !self.can_use_library
+        if !self.desktop()
             || self.correction.is_some()
             || self.refused.is_some()
             || self.lookup.is_some()
@@ -143,7 +143,7 @@ impl Session {
         if screen.typing != self.person.field.number()
             || screen.added != self.person.draft.order()
             || !matches!(hint, Some(Hint::Selection(now)) if Arc::ptr_eq(now, &rows))
-            || !self.can_use_library
+            || !self.desktop()
             || self.sent().is_some()
             || self.unknown().is_some()
             || self.correction.is_some()

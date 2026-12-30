@@ -38,7 +38,7 @@ pub fn library_file(path: &Path) -> PathBuf {
     reason = "One resolution of the folder a person named to keep."
 )]
 pub fn readable(folder: &Path) -> std::io::Result<PathBuf> {
-    std::fs::canonicalize(folder).map(|resolved| crate::file::plain_disk(&resolved))
+    crate::real_path(folder).map(|resolved| crate::file::plain_disk(&resolved))
 }
 
 /// Whether the library file at `path` is a folder's, by its name alone.

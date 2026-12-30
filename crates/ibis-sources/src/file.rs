@@ -244,13 +244,13 @@ fn canonical_path(path: &Path, scope: &io::Scope<'_>) -> Result<PathBuf, SourceE
 
 // Only call directly from a job already protected by the filesystem deadline.
 fn canonical_path_sync(path: &Path) -> std::io::Result<PathBuf> {
-    std::fs::canonicalize(path)
+    crate::real_path(path)
 }
 
 fn canonical_attachment_path(path: &Path) -> std::io::Result<PathBuf> {
     #[cfg(windows)]
     {
-        use crate::zotero_local::closed::{canonicalize_without_recall, path_attributes};
+        use crate::zotero_local::closed::{canonicalize_without_recall, disk_path, path_attributes};
         use ibis_os::checked_file::windows_needs_download;
         if windows_needs_download(path_attributes(path)?) {
             // Check containment without opening the placeholder, even for metadata.
@@ -258,9 +258,9 @@ fn canonical_attachment_path(path: &Path) -> std::io::Result<PathBuf> {
             let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
                 return Err(std::io::ErrorKind::InvalidInput.into());
             };
-            return Ok(canonicalize_without_recall(parent)?.join(name));
+            return Ok(disk_path(&canonicalize_without_recall(parent)?.join(name)));
         }
-        canonicalize_without_recall(path)
+        canonicalize_without_recall(path).map(|real| disk_path(&real))
     }
     #[cfg(not(windows))]
     canonical_path_sync(path)
@@ -743,9 +743,9 @@ pub fn named_library_id(path: &Path) -> ibis_core::contract::LibraryId {
     // A file that is gone keeps its name: its folder may be a link, as `/tmp` is on a Mac.
     let gone = || {
         let mut folders = path.ancestors().skip(1);
-        folders.find_map(|folder| Some(folder.canonicalize().ok()?.join(path.strip_prefix(folder).ok()?)))
+        folders.find_map(|folder| Some(crate::real_path(folder).ok()?.join(path.strip_prefix(folder).ok()?)))
     };
-    library_id(&path.canonicalize().ok().or_else(gone).unwrap_or(path.clone()))
+    library_id(&crate::real_path(&path).ok().or_else(gone).unwrap_or(path.clone()))
 }
 
 /// The id of the shared bibliography at `address`, before its copy is read.

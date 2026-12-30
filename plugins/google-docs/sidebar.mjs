@@ -11,7 +11,22 @@ const styles = get("style"), main = document.querySelector("main");
 document.documentElement.lang = language;
 document.documentElement.dir = direction;
 for (const el of document.querySelectorAll("[data-word]")) el.textContent = words[el.dataset.word];
-const tell = message => { get("status").textContent = message; };
+const say = (message, tone = "") => {
+  get("status").textContent = message;
+  get("status").setAttribute("data-tone", tone);
+};
+const tell = message => say(message);
+// What stands above the one button while no document is connected.
+function start(title, line, number = "", button = words.connect) {
+  get("start").hidden = false;
+  get("start-title").textContent = title;
+  get("start-line").textContent = line;
+  get("number").textContent = number;
+  get("number").hidden = !number;
+  get("connect").textContent = button;
+  if (number) document.body.setAttribute("data-waiting", "");
+  else document.body.removeAttribute("data-waiting");
+}
 const element = (tag, text) => {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -51,7 +66,7 @@ const seen = {
 const ibis = "http://127.0.0.1:37478";
 let bridge;
 function openBridge() {
-  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=200");
+  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=640");
   return new Promise((resolve, reject) => {
     const end = settle => { removeEventListener("message", ready); clearTimeout(timer); settle(); };
     const ready = ({ source, origin, data }) => {
@@ -98,12 +113,18 @@ function disconnect() {
   get("delay-updates").checked = false;
   main.hidden = true;
   get("connect").hidden = false;
+  start(words.startTitle, words.startLine);
   get("connect").focus();
 }
 
 function failed(error) {
+  const tell = message => say(message, "problem");
   if (error.unconfirmed) return tell(picker.unconfirmed);
-  if (error.message === "unreachable") get("bridge").hidden = false;
+  if (error.message === "unreachable") {
+    // The small window is for a browser that blocks the direct way.
+    get("bridge").hidden = false;
+    if (main.hidden) start(words.closedTitle, "", "", words.tryAgain);
+  }
   const said = error.message?.replace(/^.*Error: /, "");
   const key = said?.endsWith("(unwritten)") ? "unwritten" : said;
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
@@ -195,11 +216,10 @@ async function repairPlain(chosen, shown) {
   // Only what the person saw, and only where it still stands.
   adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
   if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
-  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps));
+  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps), doc);
 }
 
-async function listDocument(result) {
-  const doc = googleDocument();
+async function listDocument(result, doc = googleDocument()) {
   const snapshot = await doc.read(), shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
   const change = (name, options) => command(name, options, shown);
@@ -213,6 +233,7 @@ async function listDocument(result) {
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
   get("edit-bibliography").hidden = !bibliography;
+  get("bibliography").hidden = !!bibliography;
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
@@ -222,15 +243,21 @@ async function listDocument(result) {
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
   for (const [at, original] of listed.entries()) {
-    rows.append(element("strong", original.text));
+    // Closed, the list reads like the text. One that needs a look is open.
+    const card = element("details", ""), body = element("div", "");
+    card.className = "citation";
+    body.className = "body";
+    card.append(element("summary", original.text), body);
+    rows.append(card);
     const { issues, actions } = settings.fields[at];
-    if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
+    card.open = !!(issues.length || actions.length || original.damaged);
+    if (issues.length) body.append(element("small", issues.map(id => words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);
       choice.onclick = () => perform(() => change(action, { field: original.id, original }));
-      rows.append(choice);
+      body.append(choice);
     }
-    if (original.damaged) rows.append(element("small", words.broken));
+    if (original.damaged) body.append(element("small", words.broken));
     if (original.damaged || original.held) continue;
     original.items.forEach((item, index) => {
       const pageInput = element("input", "");
@@ -247,7 +274,7 @@ async function listDocument(result) {
       const choose = element("button", words.chooseAgain);
       choose.onclick = () => perform(() => chooseAgain(original, index, shown));
       line.append(pageInput, save, choose);
-      rows.append(element("small", item.title || words.untitled), line);
+      body.append(element("small", item.title || words.untitled), line);
     });
   }
   if (!result) return;
@@ -269,29 +296,65 @@ const inTab = shown => googleDocument(undefined, rpc, [], shown);
 function write(name, options = {}, doc = inTab(), beginWrite) {
   return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, steps, beginWrite);
 }
-const command = (name, options, shown) => write(name, options, inTab(shown)).then(listDocument);
+async function command(name, options, shown) {
+  const doc = inTab(shown);
+  await listDocument(await write(name, options, doc), doc);
+}
 
-// The person picks in Ibis's own window. This page never sees the library,
-// only what was picked: someone else may have changed the script it is in.
-async function pick() {
-  const session = crypto.randomUUID();
-  // Each turn is short. The first may have to start Ibis's engine.
-  const ask = ask => rpc("pick", { session, ask }, 30_000);
-  let stopped = false;
-  stopPicking = () => { stopped = true; };
+// Only Ibis can see the library. This document's script receives a single
+// choice from its own frame, never search terms, rows, presses or settings.
+function pick() {
+  const host = get("picker");
+  const popup = bridge;
+  const frame = popup ? null : document.createElement("iframe");
+  const id = crypto.randomUUID();
   get("cancel").hidden = false;
-  tell(words.picking);
-  try {
-    let answer = await ask({ ask: "begin", style: currentStyle || styles.value });
-    while (answer.state === "waiting" && !stopped) answer = await ask({ ask: "wait" });
-    // Cancel holds whatever came back meanwhile.
-    if (stopped) {
-      if (answer.state === "waiting") await ask({ ask: "cancel" });
-      return null;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish({error:"unreachable"}), 15000);
+    const watch = popup && setInterval(() => {
+      if (popup.closed) { bridge = null; finish({error:"unreachable"}); }
+    }, 500);
+    let started = false, ended = false;
+    function finish({citation, error}) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (watch) clearInterval(watch);
+      if (popup && !popup.closed) popup.postMessage({cancelPicker:id}, ibis);
+      removeEventListener("message", heard);
+      host.replaceChildren();
+      get("cancel").hidden = true;
+      stopPicking = null;
+      if (error === "connect") {
+        remembered.key = null;
+        disconnect();
+      }
+      if (error) reject(Error(error));
+      else resolve(citation);
     }
-    if (answer.state === "busy" || answer.state === "closed") throw Error(answer.state);
-    return answer.citation;
-  } finally { get("cancel").hidden = true; }
+    function heard({source, origin, data}) {
+      if (origin !== ibis || source !== (popup || frame.contentWindow) || data?.ibis !== "picker") return;
+      if (popup && data.id !== id) return;
+      if (data.ready && !started) {
+        started = true;
+        clearTimeout(timer);
+        if (frame) frame.focus();
+        source.postMessage({id, token, style:currentStyle || styles.value}, ibis);
+      } else if (started && !data.ready) finish(data);
+    }
+    stopPicking = () => finish({});
+    addEventListener("message", heard);
+    if (popup) {
+      popup.focus();
+      popup.postMessage({openPicker:id}, ibis);
+    } else {
+      frame.title = words.cite;
+      frame.src = ibis + "/scene";
+      // Typing goes to the search at once. The page can't reach into the frame.
+      frame.onload = () => frame.focus();
+      host.replaceChildren(frame);
+    }
+  });
 }
 // A citation that didn't go in, for a cursor in the wrong place, needs no second search.
 function keepPicked(citation) {
@@ -321,7 +384,7 @@ async function chooseAgain(original, index, shown) {
   await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>
     at === index ? chosen : [{ kept: { index: at, was: {}, now: {} } }]) }, shown);
 }
-async function insert(citation, doc) {
+async function insert(citation, doc = inTab()) {
   keepPicked(null);
   let begun = false, result;
   try {
@@ -337,11 +400,11 @@ async function insert(citation, doc) {
     throw error;
   }
   // The citation is in, whatever happens here: saying it failed would have it cited twice.
-  await listDocument(result).catch(() => {});
+  await listDocument(result, doc).catch(() => {});
 }
 get("cite").onclick = () => perform(cite);
 get("again").onclick = () => perform(() => insert(picked));
-get("cancel").onclick = () => stopPicking();
+get("cancel").onclick = () => stopPicking?.();
 get("edit-bibliography").onclick = () => perform(async () => {
   const doc = inTab(), shown = await doc.held();
   const review = await write("review-bibliography", {}, doc);
@@ -353,11 +416,17 @@ get("edit-bibliography").onclick = () => perform(async () => {
     editor.replaceChildren();
   }));
 });
-get("refresh-library").onclick = () => perform(() => command("refresh", { currentLibrary: true }));
+get("refresh-library").onclick = () => perform(async () => {
+  // Ibis asks there before a document gets more of the library, and waits for the answer.
+  tell(words.answer);
+  try { await command("refresh", { currentLibrary: true }); }
+  finally { if (get("status").textContent === words.answer) tell(""); }
+});
 get("delay-updates").onchange = event => perform(async () => {
   try { await command("document-options", { delayUpdates: event.target.checked }); }
   catch (error) { event.target.checked = !event.target.checked; throw error; }
 });
+get("undo-change").onclick = () => perform(() => command("undo"));
 get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
 styles.onchange = () => perform(async () => {
@@ -431,7 +500,8 @@ async function openSidebar() {
   if (!token) throw damaged;
 
   main.hidden = false;
-  get("connect").hidden = true;
+  document.body.removeAttribute("data-waiting");
+  get("start").hidden = get("connect").hidden = get("bridge").hidden = true;
   tell("");
   if (damaged) failed(damaged);
   get("cite").focus();
@@ -444,7 +514,8 @@ async function connectToIbis() {
   }
   // Ibis shows the same number, so nobody allows another page by mistake.
   const code = String(crypto.getRandomValues(new Uint16Array(1))[0] % 10_000).padStart(4, "0");
-  tell(words.pairing.replace("{code}", () => code));
+  start(words.pairingTitle, words.pairing, code);
+  tell(`${words.pairing} ${code}`);
   try {
     const answer = await post("/pair", { code }).catch(error => { throw error.message === "connect" ? Error("denied") : error; });
     const reply = await answer.json();
@@ -460,10 +531,10 @@ get("connect").onclick = () => perform(connectToIbis);
 get("bridge").onclick = () => perform(async () => {
   await openBridge();
   await connectToIbis();
-  get("bridge").hidden = true;
 });
 get("disconnect").onclick = () => perform(async () => {
   try { await rpc("disconnect", {}); }
   finally { remembered.key = null; stored.set("ibis-cited", null); disconnect(); }
 });
+start(words.startTitle, words.startLine);
 if (remembered.key) get("connect").onclick();

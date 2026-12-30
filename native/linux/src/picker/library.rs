@@ -8,10 +8,6 @@ impl Picker {
         (self.library_file.borrow().clone()).or_else(|| self.file.borrow().clone())
     }
 
-    pub(super) fn choose_source(self: &Rc<Self>, path: String) {
-        self.choose_library_source(settings::LibraryChoice::File(path));
-    }
-
     pub(super) fn choose_library_source(self: &Rc<Self>, choice: settings::LibraryChoice) {
         if let settings::LibraryChoice::ZoteroWeb = choice {
             // Settings holds the key and the libraries; nothing changes until the person turns one on.

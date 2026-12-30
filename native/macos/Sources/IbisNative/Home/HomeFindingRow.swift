@@ -5,7 +5,6 @@ struct HomeFindingRow: View {
     @ObservedObject var store: HomeStore
     let index: Int
     let finding: HomeFinding
-    let words: HomeWords
     var primary = false
 
     var body: some View {
@@ -37,7 +36,7 @@ struct HomeFindingRow: View {
             }
         }
         if let review = store.inlineReview(at: index) {
-            ReviewChangesView(store: store, review: review, words: words).id(review.id)
+            ReviewChangesView(store: store, review: review).id(review.id)
         }
     }
 }

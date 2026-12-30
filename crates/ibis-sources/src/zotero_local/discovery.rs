@@ -308,7 +308,7 @@ impl BetterBibtex {
             .iter()
             .any(|path| resolved(path).is_some_and(|path| path == file))
             || self.recursive.iter().any(|export| {
-                let folder = (export.path.parent()).and_then(|folder| std::fs::canonicalize(folder).ok());
+                let folder = (export.path.parent()).and_then(|folder| crate::real_path(folder).ok());
                 file.parent()
                     .zip(folder)
                     .is_some_and(|(parent, folder)| parent == folder || export.below && parent.starts_with(folder))
@@ -322,8 +322,8 @@ impl BetterBibtex {
 
 /// `path` with links and `..` resolved; for a file not made yet, its folder's.
 fn resolved(path: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(path).ok().or_else(|| {
-        let folder = std::fs::canonicalize(path.parent()?).ok()?;
+    crate::real_path(path).ok().or_else(|| {
+        let folder = crate::real_path(path.parent()?).ok()?;
         Some(folder.join(path.file_name()?))
     })
 }

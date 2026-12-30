@@ -239,7 +239,7 @@ mod tests {
         use std::time::Instant;
 
         let folder = tempfile::tempdir().unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = ibis_sources::real_path(folder.path()).unwrap();
         let document = root.join("draft.docx");
         let output = root.join("final.docx");
         let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));

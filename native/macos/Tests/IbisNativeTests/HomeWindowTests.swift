@@ -753,7 +753,7 @@ final class HomeWindowTests: XCTestCase {
         let picker = fixture.client()
         let opened = try await picker.openWhenRead(PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, choose: nil,
             editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
-            presentation: nil, reload: nil, resume: false, site: nil, summoned: true, writerToken: nil))
+            presentation: nil, reload: nil, resume: false, site: nil, summoned: true, vault: nil, writerToken: nil))
         let first = try await picker.find("tides", in: opened.revision)
         try await picker.confirmCopy(in: first)
         let updated = Data(original.replacingOccurrences(of: "1.2", with: "2.0").utf8)
@@ -894,7 +894,7 @@ final class HomeWindowTests: XCTestCase {
         let document = PickerHistoryDocument(identity: String(repeating: "a", count: 64), name: "Invented Draft.md")
         let opening = try await picker.openWhenRead(PickerOpenRequest(
             app: "com.apple.TextEdit", appRun: nil, choose: nil, editor: nil, file: fixture.library.path, historyDocument: document,
-            identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil
+            identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, vault: nil, writerToken: nil
         ))
         let reply = try await picker.find("lanterns", in: opening.revision)
         try await picker.confirmCopy(in: reply)

@@ -58,10 +58,7 @@ pub fn cited_in(settings: &Path, app: &AppId, items: &[ItemRef]) -> io::Result<(
 /// A scratch folder under its real path: macOS links /var, and Ibis never
 /// follows a link to a library or an attachment.
 pub fn scratch() -> io::Result<TempDir> {
-    let root = std::env::temp_dir();
-    // Windows would spell the real path in its verbatim form.
-    let root = if cfg!(unix) { root.canonicalize()? } else { root };
-    tempfile::tempdir_in(root)
+    tempfile::tempdir_in(ibis_sources::real_path(&std::env::temp_dir())?)
 }
 
 /// Only for new directories owned by the fixture, never a path from the environment.
@@ -92,7 +89,7 @@ impl TestHome {
         }
         // Resolve the test runner's scratch root before passing it to a
         // child. Attachment readers never follow a symlink in that path.
-        let directory = builder.tempdir_in(std::env::temp_dir().canonicalize()?)?;
+        let directory = builder.tempdir_in(ibis_sources::real_path(&std::env::temp_dir())?)?;
         let home = directory.path().join("home");
         std::fs::create_dir(&home)?;
         mark_test_profile(&home.join("config"))?;

@@ -442,10 +442,15 @@ pub enum SettingsReadRequest {
     Act { input: SettingsAct },
 }
 
-/// Only a press requires the exact screen. An edit names its control and desired value.
+/// Press, Back and Record require the exact screen. A value edit names its control and desired value.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsAct {
+    Record {
+        screen: u64,
+        row: SettingsRowId,
+        binding: String,
+    },
     Show {
         page: SettingsPageId,
         detail: Option<SettingsDetailTarget>,
@@ -476,6 +481,9 @@ pub enum SettingsAct {
     Finished {
         screen: u64,
         success: bool,
+        /// Only a completed preflight chooser can supply a path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen: Option<String>,
     },
 }
 
@@ -485,6 +493,9 @@ pub struct SettingsScreen {
     pub title: String,
     pub pages: Vec<SettingsTab>,
     pub open: SettingsPageId,
+    /// Reopen the visible destination after disconnecting without replaying a press.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<SettingsDetailTarget>,
     pub back: bool,
     pub search: Option<String>,
     pub body: Vec<SettingsSection>,
@@ -526,6 +537,9 @@ pub struct SettingsLine {
     pub destructive: bool,
     pub indented: bool,
     pub facts: Vec<String>,
+    /// A recorded command uses the platform's notation for its current keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<super::picker::PickerKeyChord>,
     pub origin: Option<SettingsRowId>,
     pub label: String,
     pub description: String,
@@ -883,7 +897,7 @@ pub enum SettingsChangeRequest {
 }
 
 /// An engine-declared destination within the Settings window.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsDetailTarget {
     Library {},
@@ -1082,6 +1096,8 @@ pub struct SettingsDetailChoice {
 pub enum SettingsDetailAction {
     Command {
         row: SettingsRowId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        update: Option<SettingsUpdate>,
     },
     Navigate {
         target: SettingsDetailTarget,
@@ -1121,6 +1137,13 @@ pub enum SettingsDetailAction {
 pub enum UpdateChannel {
     Stable,
     Nightly,
+}
+
+/// An update command for a displayed control. A staged build needs only a relaunch.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsUpdate {
+    pub request: Option<UpdatesRequest>,
+    pub waiting: Option<String>,
 }
 
 /// The desktop updater, asked by the app.
@@ -1572,7 +1595,7 @@ pub struct SettingsUndo {
 }
 
 /// The one file every setting lives in.
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFile {
     /// Local controls still available when preferences cannot be read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

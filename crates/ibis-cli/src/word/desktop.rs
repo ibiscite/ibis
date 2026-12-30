@@ -8,7 +8,7 @@ use ibis_engine::word::{DocField, Document, Edit, Problem, Snapshot};
 #[cfg(any(target_os = "macos", windows))]
 use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 struct Selection {
     start: i64,
     end: i64,
@@ -16,7 +16,7 @@ struct Selection {
     field: Option<Citation>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 struct Citation {
     /// Outside the opening mark, at the first visible character and outside the end mark.
     before: i64,
@@ -169,28 +169,47 @@ fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>,
     plan_word_placement(at, insert).ok_or(Problem::NoDocument)
 }
 
-/// The space these steps put before the field.
-#[cfg(windows)]
-fn space(steps: &[WordStep]) -> String {
-    let texts = steps.iter().filter_map(|step| match step {
-        WordStep::InsertText { text } => Some(text.as_str()),
-        _ => None,
-    });
-    texts.collect()
+/// The host supplies a position for this reading only. Pending fields
+/// have no code or words on disk until the final result is ready.
+#[cfg(any(target_os = "macos", windows))]
+fn projected(
+    before: &Snapshot,
+    insert: &WordInsertion,
+    index: usize,
+    prior_notes: u32,
+    in_note: Option<u32>,
+) -> (Snapshot, String) {
+    let mut next = before.clone();
+    let (code, footnote) = match insert {
+        WordInsertion::Citation { code, footnote, .. } => (code, *footnote && in_note.is_none()),
+        WordInsertion::Bibliography { code, .. } => (code, false),
+    };
+    if footnote {
+        next.notes += 1;
+        for field in &mut next.fields[index..] {
+            if field.id.starts_with('n') {
+                field.note += 1;
+            }
+        }
+    }
+    let id = "pending".to_owned();
+    let note = in_note.unwrap_or(if footnote { prior_notes + 1 } else { 0 });
+    next.fields.insert(
+        index,
+        DocField {
+            id: id.clone(),
+            note,
+            code: code.clone(),
+            ..Default::default()
+        },
+    );
+    (next, id)
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) use mac::Word;
 #[cfg(windows)]
 pub(crate) use windows::Word;
-
-/// A new, unguessable text for a placeholder, so it is found again by its text.
-#[cfg(windows)]
-fn unique() -> String {
-    use std::hash::{BuildHasher, RandomState};
-    let state = RandomState::new();
-    format!("{:016x}{:016x}", state.hash_one(1u8), state.hash_one(2u8))
-}
 
 /// What the Mac's scripts are asked and answer when citations change place.
 /// A note is named `n3` or `e1`, as in the ids of its fields.
@@ -479,9 +498,7 @@ mod mac {
         selection: Option<(Selection, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
-        /// The space Ibis put before the new field.
-        space: String,
-        after: String,
+        pending: Option<(Snapshot, WordInsertion)>,
     }
 
     impl Word {
@@ -508,8 +525,7 @@ mod mac {
                 offered: false,
                 selection: None,
                 moving: Vec::new(),
-                space: String::new(),
-                after: String::new(),
+                pending: None,
             })
         }
     }
@@ -528,25 +544,11 @@ mod mac {
             if word { Ok(()) } else { Err(Problem::Switched) }
         }
 
-        // Never hold the writer lock while waiting for a picker or Restore reply.
         pub(crate) fn writing<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T, Problem>) -> Result<T, Problem> {
-            let settings = ibis_os::paths::settings_file().ok_or(Problem::Changed)?;
-            let state = settings.parent().ok_or(Problem::Changed)?;
-            ibis_os::paths::private_folder(state)
-                .and_then(|()| ibis_os::atomic_file::open_private(&state.join("word-writer.lock")))
-                .and_then(|lock| {
-                    ibis_sources::adapter::with_writer_lock(lock, || {
-                        self.stopped = self.interrupted()?;
-                        self.resumed = false;
-                        self.token.clear();
-                        let result = work(self);
-                        if result.is_ok() && !self.token.is_empty() {
-                            let _ = self.mark("finish");
-                        }
-                        result
-                    })
-                })
-                .map_err(|_| Problem::Changed)?
+            self.stopped = self.interrupted()?;
+            self.resumed = false;
+            self.token.clear();
+            work(self)
         }
 
         pub(crate) fn notice(&self) -> Option<String> {
@@ -754,18 +756,17 @@ on run argv
   tell application "Microsoft Word"
     set d to document docName
     if not my isSame(full name of d, fileNameAtOpen) then error number -128
-    if actionName is "resume" or actionName is "finish" then
+    if actionName is "resume" then
       if not my isSame(variable value of variable "IBIS_WRITING" of d, tokenValue) then error number -128
-      if actionName is "finish" then
+      set track revisions of d to true
+      if track revisions of d then
         my finishMark(d, tokenValue)
-      else
-        set track revisions of d to true
-        if track revisions of d then return "1"
+        return "1"
       end if
     else
       if read only of d or protection type of d is not no document protection then error number 9002
-      my startMark(d, tokenValue)
       if actionName is "pause" and (track revisions of d) then
+        my startMark(d, tokenValue)
         if not my isSame(variable value of variable "IBIS_WRITING" of d, tokenValue) then error number -128
         set track revisions of d to false
         if track revisions of d then error number -128
@@ -1069,15 +1070,14 @@ end paragraphData"#;
 
     // The script executes the placement plan after it checks the window and
     // selection again. All strings and built-in style ids arrive as data.
-    const PLACEHOLDER: &str = r#"
-  set {docName, expectedPath, expectedWindow, includeOutline, opening, storyID, pointText, readyText, pieceCount, tokenValue} to items 1 thru 10 of argv
-  set lastPref to 10 + (pieceCount as integer)
+    const INSERT: &str = r#"
+  set {docName, expectedPath, expectedWindow, includeOutline, opening, storyID, pointText, readyText, pieceCount} to items 1 thru 9 of argv
+  set lastPref to 9 + (pieceCount as integer)
   set d to my editableDocument(argv)
   set p to pointText as integer
   set gapText to ""
   if not my isSame(my locationData(items 1 thru 4 of argv), opening) then error number -128
   tell application "Microsoft Word"
-    my startMark(d, tokenValue)
     repeat with i from (lastPref + 1) to (count of argv) by 3
       set op to item i of argv
       set arg1 to item (i + 1) of argv
@@ -1122,10 +1122,7 @@ end paragraphData"#;
           set q to (end of content of result range of f) + 1
           set content of (create range d start q end q) to suffixGap
         end if
-        if readyText is not "" then
-          if lastPref > 10 then my writePreferences(d, items 11 thru lastPref of argv)
-          my finishMark(d, tokenValue)
-        end if
+        if lastPref > 9 then my writePreferences(d, items 10 thru lastPref of argv)
         return placed
       end if
     end repeat
@@ -1502,7 +1499,7 @@ end writeCode"#;
         )
     }
 
-    impl ibis_engine::word::restore::StyleDocument for Word {
+    impl ibis_engine::word::StyleDocument for Word {
         fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem> {
             if !path.is_absolute() || self.bound.as_ref().is_none_or(|bound| bound.window.is_empty()) {
                 return Err(Problem::Switched);
@@ -1739,67 +1736,6 @@ on checkCopies(d, placedFields, boundary)
   return boundary
 end checkCopies"#;
 
-    // Only the placeholder, still empty, goes: a field or note that moved into
-    // its place, or that someone wrote in meanwhile, stays.
-    const REMOVE: &str = r#"
-on run argv
-  set {docName, which, code, expectedPath, gapText, storyID, suffixGap} to argv
-  tell application "Microsoft Word"
-    set d to document docName
-    my checkBoundDocument(d, expectedPath)
-    if which starts with "b" or storyID is not "" then
-      if storyID is "" then
-        set bucket to d
-        set i to (text 2 thru -1 of which) as integer
-      else
-        if which does not start with (storyID & ".") then error number -128
-        set bucket to text object of (my noteOf(d, character 1 of storyID, text 2 thru -1 of storyID))
-        set i to (text ((length of storyID) + 2) thru -1 of which) as integer
-      end if
-      if i > (count of fields of bucket) then return ""
-      set f to field i of bucket
-      set shown to my shownText(content of result range of f)
-      if my isSame(content of field code of f, code) and shown is "" then
-        if storyID is not "" then
-          set p to (start of content of field code of f) - 1
-          delete f
-          if suffixGap is not "" then
-            set k to (my noteOffset(bucket, p)) + 1
-            if k ≤ (count of characters of bucket) and my isSame(content of character k of bucket, suffixGap) then delete character k of bucket
-          end if
-          if gapText is not "" then
-            set k to my noteOffset(bucket, p)
-            if k > 0 and my isSame(content of character k of bucket, gapText) then delete character k of bucket
-          end if
-          return ""
-        end if
-        set p to (start of content of field code of f) - 1
-        set q to (end of content of result range of f) + 1
-        if gapText is not "" and p ≥ (length of gapText) then
-          set lo to p - (length of gapText)
-          if my isSame(content of (create range d start lo end p), gapText) then set p to lo
-        end if
-        if suffixGap is not "" then set q to q + (length of suffixGap)
-        set emptyRange to create range d start p end q
-        if (count of fields of emptyRange) is 1 and my isSame(my shownText(content of emptyRange), gapText & suffixGap) then set content of emptyRange to ""
-      end if
-    else
-      set AppleScript's text item delimiters to "."
-      set j to (text 2 thru -1 of (text item 1 of which)) as integer
-      if j > (count of footnotes of d) then return ""
-      set holder to text object of footnote j of d
-      if (count of fields of holder) is not 1 then return ""
-      if content of field code of field 1 of holder is not code then return ""
-      set noteText to content of holder
-      set shown to content of result range of field 1 of holder
-      if noteText is missing value then set noteText to ""
-      if shown is missing value then set shown to ""
-      if shown is "" and (noteText is "" or noteText is (string id 2)) then delete footnote j of d
-    end if
-  end tell
-  return ""
-end run"#;
-
     fn font_handler() -> Result<String, Problem> {
         use std::fmt::Write as _;
 
@@ -1872,6 +1808,10 @@ on writeField{index}(d, args)
     error number failureNumber
   end try
   tell application "Microsoft Word"
+    if code is "" then
+      delete {field}
+      return
+    end if
     if codeOnly is "1" then
       set content of field code of {field} to code
       return
@@ -2006,14 +1946,6 @@ on run argv
                 *footnote = false;
             }
             let steps = placement(&at, insert)?;
-            self.space = match steps.first() {
-                Some(WordStep::InsertText { text }) => text.clone(),
-                _ => String::new(),
-            };
-            self.after = match steps.last() {
-                Some(WordStep::InsertText { text }) => text.clone(),
-                _ => String::new(),
-            };
             let arguments = steps
                 .into_iter()
                 .flat_map(|step| match step {
@@ -2036,7 +1968,6 @@ on run argv
                 point,
                 ready.into(),
                 (prefs.len() * 2).to_string(),
-                nonce().map_err(|_| Problem::Changed)?,
             ];
             for (key, value) in prefs {
                 args.extend([key.clone(), value.clone()]);
@@ -2046,7 +1977,7 @@ on run argv
             osascript(
                 &format!(
                     "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}\
-                     {MARK}{WRITE_PREFS}{WRITE_INPUT}{PLACEHOLDER}"
+                     {WRITE_PREFS}{WRITE_INPUT}{INSERT}"
                 ),
                 &[input.path().to_str().ok_or(Problem::Engine)?],
                 ScriptKind::Change,
@@ -2145,6 +2076,9 @@ on run argv
     }
 
     impl Document for Word {
+        fn host(&self) -> Option<ibis_engine::FieldsApp> {
+            Some(ibis_engine::FieldsApp::Word)
+        }
         fn read(&mut self) -> Result<Snapshot, Problem> {
             self.snapshot()
         }
@@ -2185,56 +2119,91 @@ on run argv
             Some(selection.end)
         }
 
-        fn insert_prepared(
-            &mut self,
-            snapshot: &Snapshot,
-            edit: &Edit,
-            raised: bool,
-            prefs: Option<&[(String, String)]>,
-        ) -> Result<bool, Problem> {
-            if !edit.spans.is_empty() || edit.text.is_empty() || !self.confirm_insertion(snapshot)? {
-                return Ok(false);
-            }
-            let insert = WordInsertion::Citation {
-                code: edit.code.clone(),
-                footnote: false,
-                raised,
+        fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
+            let (selection, at) = self.selection.as_ref().ok_or(Problem::Selection)?;
+            let point = selection
+                .clone()
+                .point(&mut at.preceding.clone())
+                .ok_or(Problem::Selection)?;
+            let (index, notes, in_note) = if self.story.is_empty() {
+                let at = self.body_point().unwrap_or(point);
+                let index = before.fields.partition_point(|field| field.at <= at);
+                let notes = self.last.as_ref().map_or(0, |s| s.notes_before(point));
+                (index, notes, None)
+            } else {
+                let number = self.story[1..].parse().map_err(|_| Problem::Selection)?;
+                let survey = self.last.as_ref().ok_or(Problem::Selection)?;
+                let anchor = survey.anchor(&self.story).ok_or(Problem::Selection)?;
+                let count = self.preceding_fields.unwrap_or(0);
+                let index = before.fields.partition_point(|field| {
+                    field.at < anchor
+                        || field.at == anchor
+                            && field.id.split_once('.').is_some_and(|(note, k)| {
+                                note == self.story && k.parse::<i64>().is_ok_and(|k| k <= count)
+                            })
+                });
+                (index, 0, Some(number))
             };
-            self.put(insert, &edit.text, prefs.unwrap_or_default())?;
-            Ok(true)
-        }
-
-        fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
-            self.put(insert, "", &[])
-        }
-
-        fn shown(&self) -> Option<&str> {
-            Some("")
-        }
-
-        fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
-            let name = self.bound.as_ref().ok_or(Problem::NoDocument)?.name.clone();
-            self.untracked(|word| {
-                osascript(
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{MOVE_HELPERS}{INSERT_FIELD}{REMOVE}"),
-                    &[
-                        &name,
-                        id,
-                        code,
-                        &word.expected_path,
-                        &word.space,
-                        &word.story,
-                        &word.after,
-                    ],
-                    ScriptKind::Change,
-                )
-                .map(drop)
-            })
+            let next = projected(before, &insert, index, notes, in_note);
+            self.pending = Some((before.clone(), insert));
+            Ok(next)
         }
 
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
             use std::fmt::Write as _;
 
+            if let Some((before, mut insert)) = self.pending.take() {
+                let new = edits
+                    .iter()
+                    .find(|e| e.id == "pending" && !e.code_only && !e.text.is_empty())
+                    .ok_or(Problem::Changed)?;
+                match &mut insert {
+                    WordInsertion::Citation { code, .. } | WordInsertion::Bibliography { code, .. } => {
+                        code.clone_from(&new.code)
+                    }
+                }
+                let one = edits.len() == 1 && new.spans.is_empty() && new.indent.is_none();
+                if !self.confirm_insertion(&before)? {
+                    before.check(&self.read()?)?;
+                }
+                let id = self.put(insert, &new.text, if one { prefs.unwrap_or_default() } else { &[] })?;
+                if one {
+                    return Ok(());
+                }
+                // A note or a field can renumber every following field.
+                let now = self.read()?;
+                let added = now
+                    .fields
+                    .iter()
+                    .position(|f| f.id == id && f.code == new.code && f.text == new.text && !f.held)
+                    .ok_or(Problem::ChangeUnconfirmed)?;
+                let old = now.fields.iter().filter(|f| f.id != id);
+                if now.name != before.name
+                    || now.prefs != before.prefs
+                    || now.fields.len() != before.fields.len() + 1
+                    || old
+                        .zip(&before.fields)
+                        .any(|(a, b)| a.held != b.held || a.text != b.text || a.code != b.code)
+                {
+                    return Err(Problem::ChangeUnconfirmed);
+                }
+                let mut edits = edits.to_vec();
+                for edit in &mut edits {
+                    if edit.id == "pending" {
+                        edit.id.clone_from(&id);
+                        edit.expect.clone_from(&edit.code);
+                        edit.old_text.clone_from(&edit.text);
+                    } else {
+                        let at = before
+                            .fields
+                            .iter()
+                            .position(|f| f.id == edit.id)
+                            .ok_or(Problem::Changed)?;
+                        edit.id.clone_from(&now.fields[at + usize::from(at >= added)].id);
+                    }
+                }
+                return self.write(prefs, &edits);
+            }
             self.check_foreground()?;
             let bound = self.bound.as_ref().ok_or(Problem::NoDocument)?;
             let (name, window) = (bound.name.as_str(), bound.window.as_str());
@@ -2267,7 +2236,6 @@ on run argv
                 let input = write_args(&args)?;
                 let path = input.path().to_str().ok_or(Problem::Engine)?;
                 self.check_foreground()?;
-                self.mark("start")?;
                 return osascript_within(time_for(edits.len()), &restore_script(), &[path], ScriptKind::Change)
                     .map(drop);
             }
@@ -2409,7 +2377,7 @@ end run"#,
     #[cfg(test)]
     mod compiling {
         use super::*;
-        use ibis_engine::word::restore::StyleDocument as _;
+        use ibis_engine::word::StyleDocument as _;
         use ibis_engine::{FieldEdit, FieldIndent};
         use std::cell::RefCell;
         use std::collections::BTreeSet;
@@ -2498,10 +2466,8 @@ end run"#,
                 footnote: false,
                 raised: false,
             };
-            word.placeholder(citation).unwrap();
+            word.put(citation, "Invented", &[]).unwrap();
             sent("a new field");
-            word.remove("b1", "ADDIN").unwrap();
-            sent("taking a field away");
             let prefs = [("ZOTERO_PREF_1".to_owned(), "a".to_owned())];
             // Text, a footnote and an endnote, with every kind of formatting.
             let formats = ["i", "b", "c", "u", "p", "s"];
@@ -2562,7 +2528,7 @@ end run"#,
     #[test]
     fn a_changed_opening_stops_before_word_gets_the_first_write() {
         let (same, _) = BOUND_DOCUMENT.split_once("on checkBoundDocument").unwrap();
-        let (guard, _) = PLACEHOLDER.split_once("  tell application").unwrap();
+        let (guard, _) = INSERT.split_once("  tell application").unwrap();
         let source = format!(
             r#"{same}
 on editableDocument(argv)
@@ -2725,8 +2691,6 @@ end run"#
         assert!(INSERT_FIELD.contains("if initialText is not \"\" then set instruction"));
         assert!(INSERT_FIELD.contains("set content of field code of f to code"));
         assert!(INSERT_FIELD.contains("make new footnote at d with properties {text range:spot}"));
-        assert_eq!(Word::front(None, None).unwrap().shown(), Some(""));
-        assert_eq!(REMOVE.matches("shown is \"\"").count(), 2);
     }
 
     #[cfg(test)]
@@ -2995,7 +2959,7 @@ end run"#
     #[cfg(test)]
     #[test]
     fn styling_never_takes_the_writers_selection() {
-        for script in [CONVERT, PLACEHOLDER, INSERT_FIELD] {
+        for script in [CONVERT, INSERT, INSERT_FIELD] {
             assert!(!script.contains("select "));
             assert!(!script.contains("type text selection"));
         }
@@ -3117,9 +3081,8 @@ mod windows {
         child: Child,
         input: ChildStdin,
         output: BufReader<ChildStdout>,
-        placeholder: String,
-        /// The space Ibis put before the new field.
-        space: String,
+        pending: Option<Value>,
+        notes_before: u32,
         placement: Option<(Selection, WordPlacement)>,
         window: Option<i32>,
         document_digest: Option<String>,
@@ -3157,8 +3120,8 @@ mod windows {
                 child,
                 input,
                 output,
-                placeholder: unique(),
-                space: String::new(),
+                pending: None,
+                notes_before: 0,
                 placement: None,
                 window,
                 document_digest,
@@ -3182,7 +3145,7 @@ mod windows {
 
         fn request(&mut self, action: &str, data: Value, timing: bool) -> Result<Value, Problem> {
             let mut request = json!({
-                "action": action, "pref": PREF, "placeholderText": self.placeholder, "window": self.window,
+                "action": action, "pref": PREF, "window": self.window,
                 "documentDigest": self.document_digest,
             });
             if let (Some(request), Value::Object(data)) = (request.as_object_mut(), data) {
@@ -3191,7 +3154,7 @@ mod windows {
             // EOF, a broken pipe or a malformed reply can mean PowerShell
             // died with tracking suspended, before its finally block ran.
             let lost = || match action {
-                "convert" | "write" | "remove" => Problem::TrackingOff,
+                "convert" | "write" => Problem::TrackingOff,
                 _ => Problem::Word(None),
             };
             writeln!(self.input, "{request}")
@@ -3269,6 +3232,9 @@ mod windows {
     }
 
     impl Document for Word {
+        fn host(&self) -> Option<ibis_engine::FieldsApp> {
+            Some(ibis_engine::FieldsApp::Word)
+        }
         fn read(&mut self) -> Result<Snapshot, Problem> {
             let data = self.ask("read", json!({}))?;
             let pieces = list(&data["pieces"])
@@ -3299,6 +3265,7 @@ mod windows {
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
             let data = self.ask("placement", json!({ "outline": bibliography }))?;
+            self.notes_before = data[0]["notesBefore"].as_u64().unwrap_or_default() as u32;
             self.placement = Some(serde_json::from_value(data).map_err(|_| Problem::Word(None))?);
             Ok(())
         }
@@ -3312,27 +3279,13 @@ mod windows {
             field.map(|f| Some(f.id.clone())).ok_or(Problem::Changed)
         }
 
-        fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
+        fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
             let (selection, mut at) = self.placement.take().ok_or(Problem::NoDocument)?;
             let point = selection.point(&mut at.preceding).ok_or(Problem::Selection)?;
-            let steps = placement(&at, insert)?;
-            self.space = space(&steps);
-            let id = self
-                .ask("placeholder", json!({ "steps": steps, "point": point }))
-                .map_err(|problem| match problem {
-                    Problem::Word(_) => Problem::ChangeUnconfirmed,
-                    problem => problem,
-                })?;
-            id.as_str().map(str::to_owned).ok_or(Problem::ChangeUnconfirmed)
-        }
-
-        fn shown(&self) -> Option<&str> {
-            Some(&self.placeholder)
-        }
-
-        fn remove(&mut self, _id: &str, code: &str) -> Result<(), Problem> {
-            self.ask("remove", json!({ "code": code, "space": self.space }))
-                .map(|_| ())
+            let index = before.fields.partition_point(|field| field.at <= point);
+            let next = projected(before, &insert, index, self.notes_before, None);
+            self.pending = Some(json!({"steps":placement(&at, insert)?, "point":point}));
+            Ok(next)
         }
 
         fn checks_last_read(&self) -> bool {
@@ -3362,7 +3315,8 @@ mod windows {
                     .map(|(name, value)| json!([name, value]))
                     .collect::<Vec<_>>()
             });
-            self.ask("write", json!({ "pieces": pieces, "edits": edits }))
+            let insert = self.pending.take();
+            self.ask("write", json!({ "pieces": pieces, "edits": edits, "insert":insert }))
                 .map_err(|problem| match problem {
                     Problem::Word(_) => Problem::ChangeUnconfirmed,
                     problem => problem,

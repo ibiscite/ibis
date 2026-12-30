@@ -188,7 +188,7 @@ impl SavedHistory {
 fn remove_roaming(local: &Path, roaming: &Path) -> io::Result<()> {
     if local != roaming
         && roaming.symlink_metadata().is_ok_and(|file| file.is_file())
-        && local.canonicalize()? != roaming.canonicalize()?
+        && ibis_sources::real_path(local)? != ibis_sources::real_path(roaming)?
     {
         fs::remove_file(roaming)?;
     }

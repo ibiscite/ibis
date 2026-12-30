@@ -240,6 +240,7 @@ function Read-Document($doc, $pref, $entries, $survey = $null) {
 
 function Test-EditsCurrent($index, $edits) {
   foreach ($edit in $edits) {
+    if ($edit.id -ceq "pending") { continue }
     $item = $index[$edit.id].item
     if (!$item -or !$item.code.Equals($edit.expect) -or !$item.text.Equals($edit.oldText)) { return $false }
     # A move can expose a new partial revision without changing the text.
@@ -299,6 +300,7 @@ function Selection-Snapshot($doc, $range, $outline) {
       }
     }
   }
+  $points.notesBefore = $doc.Range(0, $points.end).Footnotes.Count
   @($points, @{
     selection = $kind
     paragraph = Paragraph-Snapshot $paragraph
@@ -309,107 +311,53 @@ function Selection-Snapshot($doc, $range, $outline) {
   })
 }
 
-function Add-Placeholder($doc, $range, $request) {
+function Add-Citation($doc, $range, $request, $edit) {
   $range.Collapse(0)
   if ($range.Start -ne $request.point) { $range.SetRange($request.point, $request.point) }
-  $made = [Collections.Generic.List[object]]::new()
-  try {
-    foreach ($step in $request.steps) {
-      switch ($step.step) {
-        'paragraph-after' {
-          $paragraph = $range.Paragraphs.Item(1).Range
-          $paragraph.InsertParagraphAfter()
-          $range = $paragraph.Paragraphs.Last.Range
-          $made.Add($range.Duplicate)
-          $range.Collapse(1)
-        }
-        'paragraph-before' {
-          $start = $range.Start
-          $text = [string]$step.text + "`r"
-          $doc.Range($start, $start).InsertBefore($text)
-          $inserted = $doc.Range($start, $start + $text.Length)
-          $inserted.Paragraphs.Item(1).Style = [int]$step.style
-          $made.Add($inserted)
-          $range = $doc.Range($inserted.End, $inserted.End)
-        }
-        'set-style' { $range.Paragraphs.Item(1).Style = [int]$step.id }
-        'insert-text' {
-          $range.InsertAfter([string]$step.text)
-          $made.Add($range.Duplicate)
+  foreach ($step in $request.steps) {
+    switch ($step.step) {
+      'paragraph-after' {
+        $paragraph = $range.Paragraphs.Item(1).Range
+        $paragraph.InsertParagraphAfter()
+        $range = $paragraph.Paragraphs.Last.Range
+        $range.Collapse(1)
+      }
+      'paragraph-before' {
+        $start = $range.Start
+        $text = [string]$step.text + "`r"
+        $doc.Range($start, $start).InsertBefore($text)
+        $inserted = $doc.Range($start, $start + $text.Length)
+        $inserted.Paragraphs.Item(1).Style = [int]$step.style
+        $range = $doc.Range($inserted.End, $inserted.End)
+      }
+      'set-style' { $range.Paragraphs.Item(1).Style = [int]$step.id }
+      'insert-text' {
+        $range.InsertAfter([string]$step.text)
+        $range.Collapse(0)
+      }
+      'insert-field' {
+        if ($step.footnote) {
+          $note = $doc.Footnotes.Add($range)
+          $range = $note.Range
           $range.Collapse(0)
         }
-        'insert-field' {
-          $code = $step.code
-          if ($step.footnote) {
-            $note = $doc.Footnotes.Add($range)
-            $range = $note.Range
-            $range.Collapse(0)
-          }
-        }
       }
     }
-    # A new ADDIN lacks a writable result range on Windows. Start with a
-    # QUOTE result, then set the ADDIN code, as Zotero does.
-    $quoted = '"' + $request.placeholderText + '"'
-    $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
-    $field.Code.Text = $code
-    if ($note) {
-      $after = $note.Reference.Duplicate
-      $after.Collapse(0)
-      $after.Select()
-      return "n$($note.Index).1"
-    }
-    $start = $field.Code.Start
-    $after = $field.Result.Duplicate
-    $after.SetRange($after.End + 1, $after.End + 1)
-    $after.Select()
-    for ($i = 1; $i -le $doc.Fields.Count; $i++) {
-      if ($doc.Fields.Item($i).Code.Start -eq $start) { return "b$i" }
-    }
+  }
+  # A new ADDIN lacks a writable result range on Windows. Start with a
+  # QUOTE result, then set the ADDIN code, as Zotero does.
+  # The result is literal document text, never part of an instruction.
+  $quoted = '""'
+  $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
+  $field.Code.Text = $edit.code
+  $field.Result.Text = $edit.text
+  if (!$edit.code.Equals([string]$field.Code.Text) -or !$edit.text.Equals([string]$field.Result.Text)) {
     throw 'Word did not keep the new field.'
-  } catch {
-    if ($note) { $note.Delete() } elseif ($field) { $field.Delete() }
-    for ($i = $made.Count - 1; $i -ge 0; $i--) { $null = $made[$i].Delete() }
-    throw
   }
-}
-
-function Find-Placeholder($doc, $request) {
-  # Edits since the insert can renumber fields and notes, so match the
-  # placeholder's unique text rather than its position.
-  $stories = @(@{ fields = $doc.Fields })
-  foreach ($notes in $doc.Footnotes, $doc.Endnotes) {
-    for ($j = 1; $j -le $notes.Count; $j++) {
-      $note = $notes.Item($j)
-      $stories += @{ fields = $note.Range.Fields; note = $note }
-    }
-  }
-  foreach ($story in $stories) {
-    for ($i = 1; $i -le $story.fields.Count; $i++) {
-      $field = $story.fields.Item($i)
-      if ($field.Code.Text -ceq $request.code -and $field.Result.Text -ceq $request.placeholderText) {
-        return @{ field = $field; note = $story.note }
-      }
-    }
-  }
-}
-
-function Remove-Placeholder($doc, $request) {
-  $entry = Find-Placeholder $doc $request
-  if (!$entry) { return }
-  $note = $entry.note
-  if ($note -and $note.Range.Fields.Count -eq 1 -and
-      ($note.Range.Text -replace '^[\s\x02]+|[\s\x02]+$') -ceq $request.placeholderText) {
-    $note.Delete()
-  } else {
-    $start = $entry.field.Code.Start - 1
-    $entry.field.Delete()
-    $space = [string]$request.space
-    if (!$note -and $space -and $start -ge $space.Length) {
-      $gap = $doc.Range($start - $space.Length, $start)
-      if ($gap.Text -ceq $space) { $null = $gap.Delete() }
-    }
-  }
+  $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
+  if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
+  $after.Select()
+  return $field
 }
 
 function Write-Preferences($doc, $pref, $pieces) {
@@ -474,6 +422,10 @@ function Write-Edits($index, $edits) {
     if (!$edit.codeOnly) {
       $result = $field.Result
       Assert-EditableResult $code $result $edit.oldText
+    }
+    if ($edit.code -ceq '') {
+      $field.Delete()
+      continue
     }
     if (!$edit.code.Equals($edit.expect)) {
       $code.Text = $edit.code
@@ -870,11 +822,7 @@ $undo = $null
     $window = $word.ActiveWindow
     $doc = $window.Document
     $switched = $identity -and $doc.FullName -cne $identity
-    if ($request.action -ceq 'remove') {
-      # What Ibis began is taken back in its document, whatever is in front now.
-      $doc = @($word.Documents) | Where-Object { $_.FullName -ceq $identity } | Select-Object -First 1
-      $switched = !$doc
-    } elseif ($null -ne $request.window) {
+    if ($null -ne $request.window) {
       if (!('Ibis.WordFocus' -as [type])) {
         Add-Type -Namespace Ibis -Name WordFocus -MemberDefinition '
           [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -883,7 +831,7 @@ $undo = $null
       # Once its place is taken, the person may go to another app.
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         !(Test-InsertTarget $word $doc $request) -or
-        ($request.action -in 'placement', 'placeholder' -and
+        (($request.action -ceq 'placement' -or $request.insert) -and
           [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window)
     }
     if ($switched) {
@@ -891,7 +839,7 @@ $undo = $null
       [Console]::Out.Flush()
       continue
     }
-    if ($request.action -in 'begin', 'placement', 'placeholder', 'places', 'convert', 'write' -and
+    if ($request.action -in 'begin', 'placement', 'places', 'convert', 'write' -and
         ($doc.ReadOnly -or $doc.ProtectionType -ne -1)) {
       [Console]::Out.WriteLine('{"protected":true}')
       [Console]::Out.Flush()
@@ -930,23 +878,6 @@ $undo = $null
       'cursor' {
         $changes = Read-Revisions $doc 1 1
         $data = @(Selection-Snapshot $doc $window.Selection.Range $false)[0]
-      }
-      'placeholder' {
-        $range = $window.Selection.Range
-        if (!$placement -or ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',') -or
-            !(Test-InsertTarget $word $doc $request $range)) {
-          [Console]::Out.WriteLine('{"switched":true}')
-          [Console]::Out.Flush()
-          continue requests # A plain one would only leave the switch.
-        }
-        Assert-Undo $undo
-        $data = Add-Placeholder $doc $range $request
-      }
-      # Only the answer below may reach standard output: a stray value, such as the count
-      # Range.Delete returns, would be read as the answer to this request.
-      'remove' {
-        Assert-Undo $undo
-        $null = Without-Tracking $doc { Remove-Placeholder $doc $request }
       }
       'places' {
         # Use the engine's original read. Convert checks it and these places
@@ -988,6 +919,22 @@ $undo = $null
           [Console]::Out.WriteLine('{"switched":true}')
           [Console]::Out.Flush()
           continue requests
+        }
+        if ($request.insert) {
+          $range = $window.Selection.Range
+          $new = @($request.edits | Where-Object { $_.id -ceq 'pending' })
+          if (!$placement -or $new.Count -ne 1 -or !$new[0].text -or
+              ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',') -or
+              !(Test-InsertTarget $word $doc $request $range)) {
+            [Console]::Out.WriteLine('{"changed":true}')
+            [Console]::Out.Flush()
+            continue requests
+          }
+          $writing = $true
+          $field = Add-Citation $doc $range $request.insert $new[0]
+          $index['pending'] = @{ field = $field }
+          $new[0].expect = $new[0].code
+          $new[0].oldText = $new[0].text
         }
         $writing = $true
         $null = Write-Batch $word $doc { Write-Edits $index $request.edits }

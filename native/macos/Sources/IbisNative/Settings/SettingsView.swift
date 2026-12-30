@@ -34,7 +34,8 @@ struct SettingsRoot: View {
                 if let screen = model.screen {
                     SettingsBody(screen: screen, model: model, shortcuts: shortcuts, loginItem: loginItem,
                                  libraries: libraries, aiAdditions: aiAdditions)
-                        .id(screen.title)
+                        .id(screen.detail)
+                        .id(screen.open)
                 } else if let problem = model.problem {
                     Form {
                         SettingsWarning(message: model.file?.note ?? problem)
@@ -501,6 +502,17 @@ private struct SettingsControls: View {
     }
 }
 
+/// A refresh can change the saved value while AppKit owns the insertion point
+/// or has marked text. Leave that editor alone, even if its string looks clean.
+struct SettingsFieldEdit {
+    var text = ""
+    var dirty = false
+
+    mutating func refresh(_ value: String, focused: Bool) {
+        if !focused && !dirty && text != value { text = value }
+    }
+}
+
 private struct SettingsField: View {
     @ObservedObject var model: SettingsModel
     let id: String
@@ -510,18 +522,21 @@ private struct SettingsField: View {
     let secure: Bool
     let value: String
     let focus: FocusState<String?>.Binding
-    @State private var text = ""
+    @State private var edit = SettingsFieldEdit()
+    @State private var password = ""
+    private var text: String { secure ? password : edit.text }
     @State private var submitting = false
 
     var body: some View {
         Group {
             if secure {
-                SecureField(placeholder, text: $text)
+                SecureField(placeholder, text: $password)
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification,
-                                                                     object: model.hostWindow)) { _ in text = "" }
+                                                                     object: model.hostWindow)) { _ in password = "" }
             } else {
                 TextField(placeholder, text: Binding(get: { text }, set: { next in
-                    text = next
+                    edit.text = next
+                    edit.dirty = next != value
                     if submit == nil { model.draft = next == value ? nil : (id, next) }
                 }))
             }
@@ -529,12 +544,18 @@ private struct SettingsField: View {
         .accessibilityLabel(label).textFieldStyle(.roundedBorder)
         .frame(idealWidth: MacLayout.settingsFieldWidth, maxWidth: MacLayout.settingsFieldWidth)
         .focused(focus, equals: id)
-        .onAppear { if !secure { text = value } }
-        .onChange(of: value) { old, new in if !secure, text == old { text = new } }
+        .onAppear { if !secure { edit.refresh(value, focused: false) } }
+        .onChange(of: value) { _, new in
+            if !secure { edit.refresh(new, focused: focus.wrappedValue == id) }
+        }
         .onSubmit(save)
-        .onChange(of: focus.wrappedValue) { old, next in if old == id, next != id, submit == nil { save() } }
+        .onChange(of: focus.wrappedValue) { old, next in
+            guard old == id, next != id else { return }
+            if !secure && !edit.dirty { edit.refresh(value, focused: false) }
+            else if submit == nil { save() }
+        }
         .onDisappear {
-            if secure { text = "" }
+            if secure { password = "" }
             else if model.draft?.id == id { model.draft = nil }
         }
         .disabled(submitting && submit != nil)
@@ -544,6 +565,7 @@ private struct SettingsField: View {
     }
 
     private var changed: Bool {
+        if !secure && !edit.dirty { return false }
         if submit == nil { return text != value }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text != value
     }
@@ -553,18 +575,22 @@ private struct SettingsField: View {
         if !secure, submit == nil {
             guard model.draft?.id == id else { return }
             model.draft = nil
-            model.turn(.enter(id: id, text: text))
+            let sent = text
+            model.turn(.enter(id: id, text: sent), completed: { success in
+                if success, edit.text == sent { edit.dirty = false }
+            })
             return
         }
         submitting = true
         // Read the password from this field only once the engine asks for Change/Enter.
         let take: (() -> String?)? = secure ? {
-            defer { text = "" }
+            defer { password = "" }
             return text.isEmpty ? nil : text
         } : nil
         model.turn(.enter(id: id, text: secure ? "" : text), secret: take) { success in
             submitting = false
-            if secure || (success && submit != nil && value.isEmpty) { text = "" }
+            if secure { password = "" }
+            else if success { edit = SettingsFieldEdit(text: value.isEmpty ? "" : text) }
         }
     }
 }

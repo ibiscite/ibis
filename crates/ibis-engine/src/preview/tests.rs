@@ -141,7 +141,10 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
     engine
         .preview_snapshot_noting(target(None), None, &tried, &cancel)
         .unwrap_err();
-    assert_eq!(tried.into_inner().unwrap().file, Some(external.canonicalize().unwrap()));
+    assert_eq!(
+        tried.into_inner().unwrap().file,
+        Some(ibis_sources::real_path(&external).unwrap())
+    );
     let link = library.join("link.pdf");
     std::os::unix::fs::symlink(&external, &link).unwrap();
     assert!(engine.preview_snapshot(PreviewTarget::File(link), &cancel).is_err());

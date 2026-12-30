@@ -301,9 +301,8 @@ until a computer reads the note.
   allowed to talk to `org.freedesktop.Flatpak` (in Flatseal or with
   `flatpak override`).
 
-The command path and your most-cited references stay on each computer. With
-citation history off in Ibis, the plugin remembers none and forgets those it
-had. Other settings sync with the vault.
+The command path and your citation history stay on each computer. Ibis
+manages citation history. Other settings sync with the vault.
 
 With an Ibis older than the plugin needs, a feature says to update Ibis.
 
@@ -328,8 +327,8 @@ A reference from `search` can carry a page: `cite({ ...found, locator: { term:
 ## Privacy and what it runs
 
 - **A program outside Obsidian.** The plugin runs the `ibis` command, which
-  comes with the Ibis app. While on, it keeps one `ibis serve --stdio`
-  running so results follow your typing, and stops it when Obsidian closes.
+  comes with the Ibis app. The command connects Obsidian to the Ibis
+  engine on your computer for suggestions and the citation picker.
 - **Files outside the vault.** Through Ibis, it reads the library files you
   name, your local Zotero library, and a reference's PDF when you quote it.
   The plugin itself does not use Node's `fs`. In the vault it writes only
@@ -341,7 +340,5 @@ A reference from `search` can carry a page: `cite({ ...found, locator: { term:
   reads the clipboard.
 - **No account, payment, ads or telemetry.**
 
-The plugin is plain JavaScript with no build step and no dependencies. It
-sends `ibis cite --request --for-app` each chosen item's ID, its
-`expected_cite` fingerprint, and any page and signal, and leaves out `output`
-so Ibis supplies the app's format.
+The plugin is plain JavaScript. Running `node scripts/gen.mjs` in the Ibis
+repository joins its source files and the shared picker into `main.js`.

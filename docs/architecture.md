@@ -63,7 +63,10 @@ of `ibis serve --stdio`. It frames requests and reads replies through the CLI pr
 
 The command line, MCP and every native app share a background `ibis daemon` process. A client starts
 it on demand. The Mac and Windows apps call `ibis-link` through the native C ABI. GNOME,
-the command, MCP and Word panes use it directly. Each session owns its own authenticated
+the command, MCP and the Word and Google Docs panes use it directly. Obsidian
+runs the command as a relay between standard streams and `ibis-link`. Its picker
+can name bibliography files and the personal Zotero library for that opening.
+Browser panes cannot supply those choices. Each session owns its own authenticated
 connection. If the runtime is unavailable, an app can start a private engine
 under the same installation and profile lease. A busy, stalled or untrusted
 engine cannot trigger this fallback. The public socket protocol uses the same JSON-RPC dispatcher
@@ -195,8 +198,8 @@ through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and
 Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
-`DeliveryId`. Before granting a delivery, `ibis_engine::delivered` claims it in
-`deliveries.json` under a lock all processes share. A repeat of a recorded ID
+`DeliveryId`. Before granting a delivery, `ibis_engine::logbook` claims it in
+the logbook under a lock all processes share. A repeat of a recorded ID
 returns `already-delivered`, even after a restart. That a collected citation
 leaves for a document is flushed to disk before it goes. After a power cut Ibis
 then never offers one that went out; with a damaged record it offers it and

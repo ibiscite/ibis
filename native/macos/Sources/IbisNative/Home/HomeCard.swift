@@ -159,8 +159,8 @@ struct HomeCardView: View {
             }
             if let report = store.cardReport {
                 Text(report.message).textSelection(.enabled)
-                if let link = report.link, let url = URL(string: link), url.scheme == "https", let words = store.model?.words {
-                    Link(words.openSent, destination: url)
+                if let link = report.link, let url = URL(string: link), url.scheme == "https", store.model != nil {
+                    Link(SettingsDeclaration.text("send-open"), destination: url)
                 }
             }
             ScrollViewReader { place in

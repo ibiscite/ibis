@@ -3,29 +3,6 @@ use super::*;
 use HomeShareAs::*;
 use ibis_core::contract::{CitationForm, ItemRef, OutputSpec};
 
-pub(super) fn model(words: Words) -> HomeShareModel {
-    let get = |id| words.get(id);
-    HomeShareModel {
-        words: HomeShareWords {
-            title: get("home-share-pack"),
-            as_label: get("home-share-as"),
-            style: get("intent-style"),
-            file_format: get("home-share-format"),
-            copy: get("home-copy-pack"),
-            save_as: get("preview-save-as"),
-            open_with: get("home-open-with"),
-            share: get("home-share-action"),
-            cancel: get("home-cancel"),
-            copied: get("picker-copied"),
-            pdfs: get("home-share-pdfs"),
-            reference_files: get("home-share-files"),
-            numbered: get("home-pack-numbered"),
-            folder: get("home-share-folder"),
-            continue_without: get("home-share-continue"),
-        },
-    }
-}
-
 /// This is only a suggestion. Publication must still refuse a race with a new file.
 pub(super) fn free_path(
     folder: &Path,
@@ -524,7 +501,6 @@ impl Screen {
 
     fn draw(&mut self, words: Words) -> Result<HomeResult, EngineError> {
         let share = self.ready().ok_or(ErrorCode::BadInput)?;
-        let labels = model(words).words;
         let mut rows = vec![];
         let mut choice = |id: &str, label: String, options: Vec<String>, selected: Option<usize>| {
             rows.push(CardRow {
@@ -540,14 +516,14 @@ impl Screen {
         let current = &share.choice;
         choice(
             "ShareAs",
-            labels.as_label,
+            words.get("home-share-as"),
             share.ways.iter().map(|w| w.label.clone()).collect(),
             share.ways.iter().position(|w| Some(w.way) == current.way),
         );
         if share.has_style {
             choice(
                 "ShareStyle",
-                labels.style,
+                words.get("intent-style"),
                 self.styles.iter().map(|s| s.1.clone()).collect(),
                 self.styles.iter().position(|s| Some(&s.0) == current.style.as_ref()),
             );
@@ -555,17 +531,17 @@ impl Screen {
         if !share.formats.is_empty() {
             choice(
                 "ShareFormat",
-                labels.file_format,
+                words.get("home-share-format"),
                 share.formats.iter().map(|f| f.label.clone()).collect(),
                 share.formats.iter().position(|f| Some(f.format) == current.format),
             );
         }
         if current.way == Some(Pack) {
             for (id, label, on) in [
-                ("pdfs", labels.pdfs, current.pdfs),
-                ("references", labels.reference_files, current.reference_files),
-                ("numbered", labels.numbered, current.numbered),
-                ("folder", labels.folder, current.folder),
+                ("pdfs", words.get("home-share-pdfs"), current.pdfs),
+                ("references", words.get("home-share-files"), current.reference_files),
+                ("numbered", words.get("home-pack-numbered"), current.numbered),
+                ("folder", words.get("home-share-folder"), current.folder),
             ] {
                 rows.push(CardRow {
                     id: id.into(),
@@ -612,15 +588,15 @@ impl Screen {
                 .collect(),
             ..Default::default()
         });
-        let mut buttons = vec![card::button(CardRole::Cancel, labels.cancel, true)];
+        let mut buttons = vec![card::button(CardRole::Cancel, words.get("home-cancel"), true)];
         if let Some(payload) = &share.handoff {
             let save = matches!(share.main, HomeShareMain::Save);
             buttons.push(card::button(
                 CardRole::Main,
                 if save {
-                    labels.save_as.clone()
+                    words.get("preview-save-as")
                 } else {
-                    labels.copy.clone()
+                    words.get("home-copy-pack")
                 },
                 if save {
                     !payload.files.is_empty()
@@ -629,13 +605,19 @@ impl Screen {
                 },
             ));
             if !save && !payload.files.is_empty() {
-                buttons.push(card::button(CardRole::More, labels.save_as, true));
+                buttons.push(card::button(CardRole::More, words.get("preview-save-as"), true));
             }
-            if save && share.can_copy && payload.sends.is_empty() {
-                buttons.push(card::button(CardRole::More, labels.copy, true));
+            // The Linux dialog can show both auxiliary buttons alongside the
+            // system chooser. More remains reserved for a reviewed upload.
+            if save && payload.text.is_some() && cfg!(target_os = "linux") {
+                buttons.push(card::button(CardRole::Back, words.get("home-copy-pack"), true));
+            } else if cfg!(target_os = "macos") && save && share.can_copy && payload.sends.is_empty() {
+                buttons.push(card::button(CardRole::More, words.get("home-copy-pack"), true));
             }
-            if !payload.files.is_empty() || payload.text.is_some() {
-                buttons.push(card::button(CardRole::Extra, labels.share, true));
+            if cfg!(target_os = "linux") && !payload.files.is_empty() {
+                buttons.push(card::button(CardRole::Extra, words.get("home-open-with"), true));
+            } else if !payload.files.is_empty() || payload.text.is_some() {
+                buttons.push(card::button(CardRole::Extra, words.get("home-share-action"), true));
             }
             if let Some(offer) = payload.sends.get(self.destination) {
                 rows.push(CardRow {
@@ -658,13 +640,13 @@ impl Screen {
         } else {
             buttons.push(CardButton {
                 explicit: true,
-                ..card::button(CardRole::Main, labels.continue_without, true)
+                ..card::button(CardRole::Main, words.get("home-share-continue"), true)
             });
         }
         let card = HomeCard {
             base: self.base,
             revision: offers::revision()?,
-            heading: labels.title,
+            heading: words.get("home-share-pack"),
             message: Some(share.scope.clone()),
             focus: Some(self.focus.clone()),
             rows,
@@ -764,6 +746,7 @@ pub(super) fn begin(
             let payload = share.handoff.as_ref().ok_or_else(bad)?;
             let action = match button {
                 CardRole::Main if matches!(share.main, HomeShareMain::Copy) => CardDelivery::Copy,
+                CardRole::Back => CardDelivery::Copy,
                 CardRole::More if !payload.sends.is_empty() => {
                     let confirmation = payload
                         .sends
@@ -792,8 +775,11 @@ pub(super) fn begin(
             };
             let mut payload = payload.clone();
             payload.sends.clear();
-            if matches!(action, CardDelivery::Copy | CardDelivery::ShareText) {
-                payload.files.clear()
+            // The OpenURI portal takes one file, even for formatted text.
+            if action == CardDelivery::ShareText && cfg!(target_os = "linux") {
+                payload.files.truncate(1);
+            } else if matches!(action, CardDelivery::Copy | CardDelivery::ShareText) {
+                payload.files.clear();
             }
             job.released = payload.files.iter().map(|f| f.path.clone()).collect();
             let mut reply = (*job.state).clone();
@@ -849,12 +835,13 @@ impl Progress {
                     .collect(),
             );
         }
-        // Hidden controls keep their last choice when switching formats.
+        // Rendering clears choices that do not apply to this way of sharing.
+        // Keep the person's draft for when those controls reappear.
         screen.draft.way = share.choice.way;
         if share.has_style {
             screen.draft.style.clone_from(&share.choice.style);
         }
-        if !share.formats.is_empty() {
+        if share.choice.format.is_some() {
             screen.draft.format = share.choice.format;
         }
         screen.shown = Some(Arc::new(share));

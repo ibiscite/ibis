@@ -850,13 +850,13 @@ mod tests {
     fn a_document_is_read_within_its_bound_and_as_text() {
         let folder = tempfile::tempdir().unwrap();
         // Resolve the test root, including macOS's /var -> /private/var alias.
-        let root = std::fs::canonicalize(folder.path()).unwrap();
+        let root = crate::real_path(folder.path()).unwrap();
         let path = root.join("draft.md");
         std::fs::write(&path, "\u{feff}Lanterns [@vale2024].").unwrap();
         assert_eq!(read_text(&path, 64, never()).unwrap(), "Lanterns [@vale2024].");
         // Windows canonicalization produces a verbatim drive path.
         assert_eq!(
-            read_text(&path.canonicalize().unwrap(), 64, never()).unwrap(),
+            read_text(&crate::real_path(&path).unwrap(), 64, never()).unwrap(),
             "Lanterns [@vale2024]."
         );
         assert_eq!(read(&path, 4, never()), Err(Refusal::TooLarge));
@@ -869,7 +869,7 @@ mod tests {
     #[test]
     fn a_document_with_a_symlinked_parent_is_refused() {
         let folder = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(folder.path()).unwrap();
+        let root = crate::real_path(folder.path()).unwrap();
         let real = root.join("real");
         std::fs::create_dir(&real).unwrap();
         std::fs::write(real.join("draft.md"), "Lanterns [@vale2024].").unwrap();
@@ -886,7 +886,7 @@ mod tests {
     #[test]
     fn a_link_is_not_read() {
         let folder = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(folder.path()).unwrap();
+        let root = crate::real_path(folder.path()).unwrap();
         let path = root.join("draft.md");
         std::fs::write(&path, "text").unwrap();
         let link = root.join("link.md");
@@ -941,7 +941,7 @@ mod tests {
     #[test]
     fn a_missing_child_is_unavailable() {
         let folder = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(folder.path()).unwrap();
+        let root = crate::real_path(folder.path()).unwrap();
         let reader = DocumentReader::new(root.join("no-such-ibis"));
         assert_eq!(
             reader.scan_text(TextKind::Markdown, "[@vale2024]", &|| false),

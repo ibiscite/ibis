@@ -30,9 +30,6 @@ pub(super) enum Request {
     Practice,
     Library,
     Settings,
-    Enter,
-    History,
-    Preference,
     FinishWelcome,
     Recent(u64),
     Other,
@@ -50,10 +47,7 @@ impl Request {
             | Turn::RestoreNightly
             | Turn::UndoReset(_) => Self::Library,
             Turn::ReadSettings | Turn::Discover => Self::Settings,
-            Turn::ChangeSettings(Change::Enter { .. }) => Self::Enter,
-            Turn::ChangeSettings(Change::ClearHistory {}) => Self::History,
             Turn::ChangeSettings(Change::FinishWelcome { .. }) => Self::FinishWelcome,
-            Turn::ChangeSettings(_) => Self::Preference,
             _ => Self::Other,
         }
     }
@@ -111,6 +105,10 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
 
 impl Picker {
     pub(super) fn start(self: &Rc<Self>, summoned: bool, page: Option<PickerReaderPage>) {
+        self.connect_session(summoned, page, None);
+    }
+
+    fn connect_session(self: &Rc<Self>, summoned: bool, page: Option<PickerReaderPage>, mut previous: Option<u64>) {
         let Ok((process, stream)) = Process::start_picker() else {
             return self.disconnected();
         };
@@ -119,6 +117,7 @@ impl Picker {
         let (sender, rx) = mpsc::unbounded_channel();
         self.sender.replace(Some(sender));
         let (tx, mut incoming) = mpsc::unbounded_channel();
+        let recovering = previous.is_some();
         std::thread::spawn(move || {
             if let Ok(runtime) = tokio::runtime::Builder::new_current_thread().build() {
                 runtime.block_on(transport(stream, rx, tx));
@@ -167,15 +166,37 @@ impl Picker {
                         }
                     }
                     Incoming::News(_) => {}
-                    Incoming::Native(result, kind) => picker.reply(result, kind),
+                    Incoming::Native(result, kind) => {
+                        let opened = matches!(result, Ok(Reply::Opened(..)));
+                        picker.reply(result, kind);
+                        if opened && let Some(old) = previous.take() {
+                            preview_window::resume(old, || picker.preview_client());
+                        }
+                    }
                     Incoming::Failed(text) => picker.set_status(&text),
                 }
             }
             if let Some(picker) = weak.upgrade().filter(|p| p.connected(id)) {
-                picker.disconnected();
+                // A replacement gets a fresh queue and a fresh scene. Neither an
+                // old press nor the outcome of an old task can enter that queue.
+                if previous.is_none() && picker.process.borrow().as_ref().is_some_and(Process::lost) {
+                    let page = picker.reader_page.take().map(|page| *page);
+                    picker.scene.take();
+                    picker.held.borrow_mut().clear();
+                    picker.connect_session(false, page, Some(id));
+                } else {
+                    picker.disconnected();
+                }
             }
         });
-        self.open_with_page(summoned, false, page);
+        if recovering && self.welcome.get().is_some_and(|view| view.waiting_for_shortcut()) {
+            self.practice();
+        } else {
+            self.open_with_page(summoned, false, page);
+        }
+        if recovering && !self.search.text().is_empty() && !self.composing.get() {
+            self.send_text();
+        }
         self.native(Turn::ReadSettings);
     }
 
@@ -206,7 +227,9 @@ impl Picker {
     }
 
     pub(super) fn press(&self, at: Drawn, what: PickerTouch) {
-        self.send(Message::Press(at.press(what)));
+        if self.process.borrow().as_ref().map(Process::id) == at.connection {
+            self.send(Message::Press(at.press(what)));
+        }
     }
 
     pub(super) fn summoned(self: &Rc<Self>, page: Option<PickerReaderPage>) {
@@ -259,10 +282,6 @@ impl Picker {
         true
     }
 
-    pub(super) fn copy_recent(&self, action: RecentAction) {
-        self.native(Turn::CopyRecent(action, self.open_library()));
-    }
-
     pub(super) fn native(&self, turn: Turn) {
         let kind = Request::of(&turn, self.clipboard_changes.get());
         self.request(turn, kind);
@@ -288,11 +307,6 @@ impl Picker {
         {
             let status = result.as_ref().map(|_| ()).map_err(|e| e.to_string());
             view.finish_reply(status.as_ref().map(|_| ()).map_err(String::as_str));
-        }
-        if matches!(kind, Request::Enter)
-            && let Some(view) = self.settings.get()
-        {
-            view.text_finished(result.is_ok());
         }
         match result {
             Ok(Reply::Opened(opened, _)) if matches!(kind, Request::Practice) => {
@@ -320,17 +334,7 @@ impl Picker {
                 }
                 self.opened(*opened, false);
             }
-            Ok(Reply::Settings(saved)) => {
-                self.settings_saved(&saved);
-                if matches!(kind, Request::History) {
-                    let _ = self.search.activate_action("app.cited-changed", None);
-                }
-            }
-            Ok(Reply::SettingsFile(file)) => {
-                if let Some(view) = self.settings.get() {
-                    view.open_file(&file);
-                }
-            }
+            Ok(Reply::Settings(saved)) => self.settings_saved(&saved),
             Ok(Reply::Diagnostics(text)) => {
                 let Some(_write) = self.delivery.clipboard.write.try_lock() else {
                     return self.failed();
@@ -377,11 +381,6 @@ impl Picker {
                             view.unavailable();
                         }
                     }
-                    Request::Preference => {
-                        if let Some(view) = self.settings.get() {
-                            view.rejected_preference();
-                        }
-                    }
                     Request::Practice => {
                         if let Some(view) = self.welcome.get() {
                             view.cancel_practice();
@@ -411,6 +410,7 @@ impl Picker {
     }
 
     pub(super) fn begin_opening(&self, opening: u64, request: Request) {
+        self.menu_return.take();
         self.opening.set(Some(opening));
         self.reader_page.replace(match request {
             Request::Open(page) => page,

@@ -319,10 +319,12 @@ class WriterAdapterTest(unittest.TestCase):
 
     def test_cursor_follows_the_attached_mark_even_when_names_repeat(self):
         old, new = Mock(), Mock()
-        self.writer.placeholder_name = "pending"
-        self.checked_fields(({"id": "b1", "code": "pending"}, old))
+        self.writer.pending = ("pending", False, False)
+        self.writer.place.return_value = ({"id": "b1", "code": "pending"}, old)
+        self.checked_fields()
+        self.writer.insertion = Mock()
         self.writer.write = Mock(return_value=new)
-        self.writer.apply(None, [{"id": "b1", "expect": "pending", "code": "repeated"}])
+        self.writer.apply(None, [{"id": "pending", "expect": "pending", "code": "repeated"}])
         self.writer.fields.assert_called_once_with()
         self.view.gotoRange.assert_called_once_with(new.getAnchor().getEnd(), False)
 
@@ -375,14 +377,17 @@ class WriterAdapterTest(unittest.TestCase):
     def test_changed_selection_with_same_end_is_refused(self):
         self.view.getStart.return_value = 3
         with self.assertRaisesRegex(WriterError, "^selection$"):
-            self.writer.placeholder("Invented", False, False)
+            self.writer.project("Invented", False, False)
         self.writer.place.assert_not_called()
         self.assertTrue(self.document.RecordChanges)
 
     def test_denied_placement_restores_record_changes(self):
         self.writer.place.side_effect = RuntimeError("write denied")
+        self.writer.cursor = Mock(return_value=Mock(TextSection=None))
+        projected = self.writer.project("Invented", False, False)
+        self.writer.place.assert_not_called()
         with self.assertRaisesRegex(RuntimeError, "^write denied$"):
-            self.writer.placeholder("Invented", False, False)
+            self.writer.apply(None, [{"id": "pending", "expect": projected[0]["code"], "code": "new"}])
         self.assertTrue(self.document.RecordChanges)
 
     def test_undo_brings_back_preferences_that_writer_took_only_a_part_of(self):
@@ -524,7 +529,7 @@ class HelperTest(unittest.TestCase):
         self.session["frames"] = Mock(side_effect=[iter([]), iter([{"failed": "no-citation"}])])
         self.assertEqual(self.session["run"](self.writer, "insert", "b" * 32), (None, "unfinished"))
         self.assertEqual(fresh.stdin.write.call_args, self.helper.stdin.write.call_args)
-        self.writer.placeholder.assert_not_called()
+        self.writer.project.assert_not_called()
 
     def test_no_retry_when_the_helper_ends_after_one_frame(self):
         self.check_read_once(b"")
@@ -542,10 +547,10 @@ class HelperTest(unittest.TestCase):
         self.assertFalse(self.session["idle"])
 
     def test_no_replay_after_a_writer_action(self):
-        self.session["frames"] = lambda stream: iter([{"action": "placeholder"}])
+        self.session["frames"] = lambda stream: iter([{"action": "write"}])
         self.helper.stdin.write.side_effect = [None, BrokenPipeError()]
         self.assertEqual(self.session["run"](self.writer, "insert", "a" * 32)[1], "failed")
-        self.writer.placeholder.assert_called_once()
+        self.writer.apply.assert_called_once()
         self.start.assert_called_once()
         self.assertFalse(self.session["idle"])
 
@@ -666,7 +671,10 @@ class Paper:
     def apply(self, prefs, edits):
         for edit in edits:
             self.change()
-            self.fields[list(self.ids()).index(edit["id"])][:2] = edit["code"], edit["text"]
+            if edit["id"] == "pending":
+                self.fields.append([edit["code"], edit["text"], False])
+            else:
+                self.fields[list(self.ids()).index(edit["id"])][:2] = edit["code"], edit["text"]
         if prefs is not None:
             self.change()
             self.prefs = prefs
@@ -721,13 +729,10 @@ class StoppedEditTest(unittest.TestCase):
         self.addCleanup(self.addon["borrow"], None)
 
     def insert(self, paper, book, style="ieee", refused=False, corrected=None):
-        def place(name, footnote, **_):
-            paper.change()
-            paper.fields.append([name + f" RNDnew{token}", "", footnote])
-            return list(paper.ids())[-1]
+        def project(name, footnote, **_):
+            return paper.read()["fields"] + [dict(id="pending", code=name, note=int(footnote), text="")]
 
-        writer = Mock(wraps=paper, document=paper, placeholder=place, beside=lambda: [" ", ""],
-                      selected=None, remove=None)
+        writer = Mock(wraps=paper, document=paper, project=project, beside=lambda: [" ", ""], selected=None)
         self.serial += 1
         token = str(self.serial).zfill(32)
         path = self.requests / f"{token}.json"
@@ -790,7 +795,7 @@ class StoppedEditTest(unittest.TestCase):
         busy = self.addon["idle"][0][1]
 
         def writer(paper):
-            return Mock(wraps=paper, document=paper, selected=None, beside=None, placeholder=None, remove=None)
+            return Mock(wraps=paper, document=paper, selected=None, beside=None, project=None)
 
         def dialog(selected, **_):
             self.assertFalse(self.addon["idle"])
@@ -889,7 +894,7 @@ class StoppedEditTest(unittest.TestCase):
             paper = Paper()
             paper.fields = [[island(n), "", False] for n in range(30)]
             self.assertIsNone(self.restyle(paper, style))
-            writer = Mock(wraps=paper, document=paper, selected=None, beside=None, placeholder=None, remove=None)
+            writer = Mock(wraps=paper, document=paper, selected=None, beside=None, project=None)
             code, text, _ = paper.fields[16]
             self.assertTrue(text)
             if style == "island notes":
@@ -926,7 +931,7 @@ class StoppedEditTest(unittest.TestCase):
             return {**selected, "style": chosen}
 
         # What a restyle never asks for.
-        unused = dict.fromkeys(["selected", "beside", "placeholder", "remove"])
+        unused = dict.fromkeys(["selected", "beside", "project"])
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]

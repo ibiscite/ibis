@@ -809,7 +809,7 @@ impl Engine {
 
     /// Whether an open library is this file, by whatever path it was named.
     pub(crate) fn reads_from(&self, file: &Path) -> bool {
-        let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let real = |path: &Path| ibis_sources::real_path(path).unwrap_or_else(|_| path.to_owned());
         let open = self.shared.sources.recover_lock().file_paths();
         let file = real(file);
         open.iter().any(|(path, _)| real(path) == file)

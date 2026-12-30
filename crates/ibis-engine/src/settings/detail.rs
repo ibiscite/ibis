@@ -650,7 +650,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
 /// Whether Better BibTeX rewrites the library file at `file`.
 #[allow(clippy::disallowed_methods)]
 fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
-    std::fs::canonicalize(file).is_ok_and(|file| better_bibtex.keeps(&file))
+    ibis_sources::real_path(file).is_ok_and(|file| better_bibtex.keeps(&file))
 }
 
 /// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic
@@ -1009,7 +1009,7 @@ fn projects(saved: &SettingsResult) -> Page {
         .projects
         .iter()
         .map(|project| {
-            let mut row = Row::new(&project.name, &project.name).button(
+            let mut row = Row::new(&format!("project/{}", project.name), &project.name).button(
                 "settings-connection-open",
                 navigate(Target::Project {
                     name: project.name.clone(),
@@ -1682,39 +1682,41 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
     Ok(page)
 }
 
+pub(super) fn backup_picker(importing: bool) -> SettingsFilePicker {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    if importing {
+        SettingsFilePicker {
+            title: say("settings-import"),
+            ..picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"])
+        }
+    } else {
+        let today = crate::online::today();
+        SettingsFilePicker {
+            kind: SettingsFileKind::Save,
+            title: say("settings-export"),
+            name: Some(format!("ibis-settings-{today}.json")),
+            ..picker(
+                SettingsEntry::ExportSettings {
+                    replace: !cfg!(target_os = "macos"),
+                },
+                "settings-export-button",
+                &["json"],
+            )
+        }
+    }
+}
+
 fn backup(importing: bool) -> Page {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
-    let (title, help, button, picker) = if importing {
-        let picker = picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"]);
+    let picker = backup_picker(importing);
+    let (title, help, button) = if importing {
         (
             "settings-import-confirm",
             "settings-import-confirm-line",
             "settings-import-button",
-            SettingsFilePicker {
-                title: say("settings-import"),
-                ..picker
-            },
         )
     } else {
-        let picker = picker(
-            SettingsEntry::ExportSettings {
-                replace: !cfg!(target_os = "macos"),
-            },
-            "settings-export-button",
-            &["json"],
-        );
-        let today = crate::online::today();
-        (
-            "settings-export",
-            "settings-export-line",
-            "settings-export-button",
-            SettingsFilePicker {
-                kind: SettingsFileKind::Save,
-                title: say("settings-export"),
-                name: Some(format!("ibis-settings-{today}.json")),
-                ..picker
-            },
-        )
+        ("settings-export", "settings-export-line", "settings-export-button")
     };
     Page::new(
         title,

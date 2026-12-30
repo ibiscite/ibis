@@ -1461,21 +1461,6 @@ impl Engine {
         self.checked(scanned, set, request, None, cancel)
     }
 
-    /// Resolve the named citations for a pack, retaining the library snapshot
-    /// they were checked against.
-    pub(super) fn share_manuscript(&self, document: &Path, cancel: &Cancellation) -> Result<Scanned, EngineError> {
-        self.pack_manuscript(document, cancel, None)
-    }
-
-    pub(super) fn pack_manuscript(
-        &self,
-        document: &Path,
-        cancel: &Cancellation,
-        exclusions: Option<&mut Vec<String>>,
-    ) -> Result<Scanned, EngineError> {
-        self.scan_for_share(document, cancel, exclusions, true)
-    }
-
     /// A reference export can include just the explicitly checked citations,
     /// even when a whole-document pack would be incomplete.
     pub(super) fn scan_for_share(
@@ -2252,7 +2237,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::{bibliography_heading, field_record};
+pub(crate) use fields::{bibliography_heading, field_record, spot, stamp};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,

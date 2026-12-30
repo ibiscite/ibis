@@ -23,6 +23,26 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     }
 }
 
+/// The one spelling of a place on a drive, without looking at the disk:
+/// `C:\x`, never the `\\?\C:\x` that Windows gives for a resolved path. A name
+/// that only the long form can say, such as one ending in a dot, keeps it.
+pub fn disk_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<_> = path.as_os_str().encode_wide().collect();
+        if windows_drive_path(&wide).is_some() {
+            return crate::file::plain_disk(path).components().collect();
+        }
+    }
+    path.to_owned()
+}
+
+/// `canonicalize` in the one spelling, so that two paths to one file are equal.
+pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize().map(|real| disk_path(&real))
+}
+
 /// Where a file a person chose really is, with every link in its path followed.
 pub(super) fn chosen(path: &Path, control: &Control) -> Result<PathBuf, ClosedError> {
     use super::links::Last;
@@ -37,7 +57,7 @@ pub(super) fn chosen(path: &Path, control: &Control) -> Result<PathBuf, ClosedEr
             std::fs::symlink_metadata(path)
         })?;
         control.check()?;
-        Ok(crate::file::plain_disk(&real))
+        Ok(disk_path(&real))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
@@ -269,6 +289,20 @@ fn windows_drive_path(path: &[u16]) -> Option<usize> {
 #[cfg(test)]
 mod path_tests {
     use super::windows_drive_path;
+
+    #[cfg(windows)]
+    #[test]
+    fn both_spellings_of_a_chosen_document_reach_the_same_record() {
+        use std::path::Path;
+        let path = Path::new(r"C:\Invented\refs.bib");
+        for given in [
+            r"C:\Invented\refs.bib",
+            "C:/Invented/refs.bib",
+            r"\\?\C:\Invented\refs.bib",
+        ] {
+            assert_eq!(super::disk_path(Path::new(given)), path);
+        }
+    }
 
     #[test]
     fn document_windows_unc_device_and_ambiguous_paths_are_refused() {

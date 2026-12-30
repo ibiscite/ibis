@@ -137,11 +137,10 @@ pub struct Connection<'a> {
     rows_changed: bool,
     /// The last check read something out of date and has to read again.
     retired: bool,
-    preview: crate::preview::shell::Shell,
+    preview: crate::preview::reader::Readers,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
     before_practice: Option<Box<BeforePractice>>,
-    choose: Option<ibis_core::contract::picking::PickerChoose>,
     /// The sample references, kept while the practice sheet changes style.
     samples: Option<Engine>,
     /// The language the shell speaks: the one it named in `picker/hello`, else
@@ -153,8 +152,6 @@ pub struct Connection<'a> {
     drafts: Drafts,
     /// The library the session's citation belongs to: the one last asked for, also when it could not be read.
     citing: Option<settings::LibrarySetting>,
-    /// The Word pane keeps its citation on this connection only.
-    memory_only_draft: bool,
     /// The check an opening started on the open library, still running or done.
     check: Option<(Cancellation, JoinHandle<()>)>,
     /// When a check may next read this whole Zotero selection again.
@@ -200,7 +197,6 @@ impl<'a> Connection<'a> {
             access,
             drafts: Drafts::beside(&settings),
             citing: None,
-            memory_only_draft: false,
             settings,
             selection: None,
             looked: None,
@@ -226,7 +222,6 @@ impl<'a> Connection<'a> {
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
             before_practice: None,
-            choose: None,
             samples: None,
             language: Language::default(),
             greeted: false,
@@ -321,8 +316,8 @@ impl<'a> Connection<'a> {
         &mut self,
         settings: bool,
         run: impl FnOnce(
-            &mut crate::preview::shell::Shell,
-            crate::preview::shell::Context<'_>,
+            &mut crate::preview::reader::Readers,
+            crate::preview::reader::Context<'_>,
         ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError>,
     ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError> {
         use ibis_core::contract::preview::{PreviewEffect, PreviewReply};
@@ -344,7 +339,7 @@ impl<'a> Connection<'a> {
                 .and_then(|s| s.chosen().cloned())
                 .map(|source| Selection::new(source, chosen))
         };
-        let cx = crate::preview::shell::Context {
+        let cx = crate::preview::reader::Context {
             links: self.services.checks.session(link_source),
             settings: &self.settings,
             engine: &self.engine,
@@ -550,6 +545,21 @@ impl<'a> Connection<'a> {
                     return self.read_settings(request);
                 };
                 let mut saved = self.read_settings(SettingsReadRequest::Read {})?;
+                use ibis_core::contract::settings::{SettingsAct, SettingsPageId, UpdatesRequest};
+                // Read the local update cache on entry, including reconnects directly into a detail.
+                if cfg!(target_os = "linux")
+                    && (self.settings_window.updates.is_none()
+                        || matches!(
+                            input,
+                            SettingsAct::Show {
+                                page: SettingsPageId::General,
+                                detail: None
+                            }
+                        ))
+                    && let Ok(status) = crate::updates::answer(UpdatesRequest::Read {}, &self.owner())
+                {
+                    self.settings_window.updates = Some(status);
+                }
                 let mut window = std::mem::take(&mut self.settings_window);
                 let recent = self
                     .history()
@@ -609,6 +619,10 @@ impl<'a> Connection<'a> {
                         _ => return read(),
                     }
                 }
+                let recording = match &request {
+                    SettingsChangeRequest::SetKey { row, .. } => Some(*row),
+                    _ => None,
+                };
                 let clear_history = matches!(request, SettingsChangeRequest::ClearHistory {});
                 let endpoint_change = matches!(
                     request,
@@ -665,6 +679,7 @@ impl<'a> Connection<'a> {
                 } else {
                     (edit()?, self.editors.status())
                 };
+                self.settings_window.key_refusal = recording.zip(saved.key_refusal.clone());
                 saved.editor_endpoint = endpoint;
                 let history = self.history();
                 if clear_history {
@@ -744,12 +759,24 @@ impl<'a> Connection<'a> {
             ShellMethod::ShortcutsChange => answer::<shell_methods::ShortcutsChange>(params, |request| {
                 crate::system_actions::change_shortcuts(request, &self.owner(), self.services.engine)
             }),
-            ShellMethod::Updates => {
-                answer::<shell_methods::Updates>(params, |request| crate::updates::answer(request, &self.owner()))
-            }
-            ShellMethod::SettingsFile => {
-                answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
-            }
+            ShellMethod::Updates => answer::<shell_methods::Updates>(params, |request| {
+                let result = crate::updates::answer(request, &self.owner());
+                if self.settings_window.updates.is_some() {
+                    // Recover the saved switches after a refusal. Never repeat the request.
+                    if let Some(saved) = result.as_ref().ok().cloned().or_else(|| {
+                        crate::updates::answer(ibis_core::contract::settings::UpdatesRequest::Read {}, &self.owner())
+                            .ok()
+                    }) {
+                        self.settings_window.updates = Some(saved);
+                    }
+                }
+                result
+            }),
+            ShellMethod::SettingsFile => answer::<shell_methods::SettingsFile>(params, |_request| {
+                let file = settings::native::settings_file(&self.owner())?;
+                self.settings_window.opening(&file);
+                Ok(file)
+            }),
             ShellMethod::SettingsDetail => answer::<shell_methods::SettingsDetail>(params, |request| {
                 let saved = settings::native::read_settings(
                     ibis_core::contract::settings::SettingsReadRequest::Read {},
@@ -911,6 +938,22 @@ impl<'a> Connection<'a> {
     }
 
     pub(super) fn open(&mut self, mut request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        // Warm connections have passed the same-user handshake, including
+        // when the link selected a private listener. Test pipes have not.
+        let vault = if let Some(vault) = request.vault.take() {
+            if !matches!(self.access, Access::Warm { .. })
+                || request.file.is_some()
+                || request.practice.is_some()
+                || request.editor.is_some()
+                || request.writer_token.is_some()
+                || !request.presentation.as_ref().is_some_and(|p| p.word_pane)
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+            Some(Selection::vault(vault)?)
+        } else {
+            None
+        };
         if let Some(practice) = request.practice.take() {
             let samples = super::practice::samples()?;
             let _speaking = self.speak_as(request.language)?;
@@ -927,7 +970,6 @@ impl<'a> Connection<'a> {
                 }));
             }
             self.engine = samples;
-            self.choose = None;
             self.target = None;
             self.site = None;
             self.writer_style = None;
@@ -1027,7 +1069,9 @@ impl<'a> Connection<'a> {
                 document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
             WriterBinding::Verified { token, correction }
         });
-        let selection = if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
+        let selection = if vault.is_some() {
+            vault
+        } else if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
             Some(Selection::file(file.to_owned()))
         } else {
             super::open_library_setting(&request, choice)?.map(|source| {
@@ -1067,7 +1111,6 @@ impl<'a> Connection<'a> {
             request.identity,
         );
         self.writer_style = writer_style.filter(|_| writer_binding.token().is_some());
-        self.choose = request.choose;
         // A settings refresh can reopen the same window without reloading the library.
         // A new Writer command always has a different one-use token.
         let same_document = match &writer_binding {
@@ -1078,16 +1121,12 @@ impl<'a> Connection<'a> {
         self.writer_binding = writer_binding;
         self.history_document = request.history_document;
 
-        self.memory_only_draft = self.editor.is_some()
-            || request
-                .presentation
-                .as_ref()
-                .is_some_and(|presentation| presentation.word_pane);
         if !join {
             self.stop_loading();
         }
         let library = selection.as_ref().map(|selection| selection.source.clone());
         let continuing = library == self.citing
+            && (join || self.selection.as_ref() == selection.as_ref())
             && (request.resume || request.reload)
             && self
                 .runner
@@ -1101,6 +1140,7 @@ impl<'a> Connection<'a> {
         };
         let mut opening = Opening {
             practice_words: None,
+            choose: request.choose,
             returning,
             suggested,
             manuscript,

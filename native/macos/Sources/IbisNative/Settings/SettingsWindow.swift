@@ -309,20 +309,19 @@ final class SettingsModel: ObservableObject {
             var reply: SettingsResult
             do { reply = try await ask(input) }
             catch {
-                if screen == nil || input == .refresh {
-                    if (try? await engine.readSettings()) == nil {
-                        screen = nil
-                        await readFailed()
-                        return
-                    }
+                // A failed outside refresh must leave the current editor mounted.
+                if screen == nil, (try? await engine.readSettings()) == nil {
+                    await readFailed()
+                    return
                 }
                 throw error
             }
             if let pending = reply.screen, let effect = pending.effect {
-                do { success = try await perform(effect, secret: secret) }
+                var chosen: String?
+                do { success = try await perform(effect, secret: secret, chosen: &chosen) }
                 catch is SettingsSaveFailed { problem = PickerWords.text(.settingsSaveFailed) }
                 catch { problem = pickerError(error) }
-                reply = try await ask(.finished(screen: pending.number, success: success))
+                reply = try await ask(.finished(chosen: chosen, screen: pending.number, success: success))
             } else { success = true }
             screen = reply.screen
             useSaved(reply, notifying: false)
@@ -333,7 +332,7 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    private func perform(_ effect: SettingsDetailAction, secret: (() -> String?)?) async throws -> Bool {
+    private func perform(_ effect: SettingsDetailAction, secret: (() -> String?)?, chosen: inout String?) async throws -> Bool {
         switch effect {
         case let .change(request, _):
             if let secret {
@@ -345,7 +344,7 @@ final class SettingsModel: ObservableObject {
             }
         case let .agent(request):
             notice = try await engine.changeAiSettings(request).outcome
-        case let .command(row):
+        case let .command(row, _):
             guard case let .action(key) = SettingsDeclaration.rows[row]?.binding else { return false }
             switch key {
             case .openSettingsFile: try await openFileForEditing()
@@ -375,7 +374,7 @@ final class SettingsModel: ObservableObject {
         case let .openLink(address):
             guard let url = URL(string: address) else { return false }
             return NSWorkspace.shared.open(url)
-        case let .pickFile(picker): return try await pickFile(picker)
+        case let .pickFile(picker): return try await pickFile(picker, chosen: &chosen)
         case .installUserPath, .navigate, .page, .refresh: return false
         }
         return true
@@ -426,7 +425,7 @@ final class SettingsModel: ObservableObject {
         maintenance = try await engine.requestSystemMaintenance(.init(action: action, apply: plan))
     }
 
-    private func pickFile(_ picker: SettingsFilePicker) async throws -> Bool {
+    private func pickFile(_ picker: SettingsFilePicker, chosen: inout String?) async throws -> Bool {
         guard let hostWindow, hostWindow.attachedSheet == nil else { return false }
         let panel: NSSavePanel = picker.kind == .save ? NSSavePanel() : NSOpenPanel()
         if picker.kind == .folder, let open = panel as? NSOpenPanel {
@@ -444,7 +443,7 @@ final class SettingsModel: ObservableObject {
         if var entry = picker.entry {
             if case .exportSettings = entry { entry = .exportSettings(replace: confirmation.confirmed(file)) }
             try await save(.enter(entry: entry, text: file.path))
-        } else { choose(pane, detail: .importPreflight(file: file.path)) }
+        } else { chosen = file.path }
         return true
     }
 

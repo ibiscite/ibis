@@ -578,6 +578,10 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
       entry.field.delete();
       continue;
     }
+    if (!edit.code) {
+      entry.field.delete();
+      continue;
+    }
     entry.field.code = edit.code;
     entry.field.showCodes = false;
     if (edit.code_only) continue;
@@ -728,7 +732,7 @@ async function captureInsertion(context, bibliography, original, found) {
   paragraphs?.load("items/text,items/styleBuiltIn");
   const stillSelected = selection.compareLocationWith(doc.getSelection());
   const stillEditable = loadEditable(context, window);
-  const caret = found && !bibliography ? locateCaret(found, range) : null;
+  const caret = found ? locateCaret(found, range) : null;
   if (caret) reloadFields(found.fields);
   await context.sync();
   if (!stillEditable()) throw notEditable(window);
@@ -757,7 +761,6 @@ async function readyToInsert(context, placement, target, original, insert) {
 }
 
 function placeSteps(range, paragraph, steps, font) {
-  const titled = [];
   let field, note, space;
   for (const step of steps) {
     switch (step.step) {
@@ -768,7 +771,6 @@ function placeSteps(range, paragraph, steps, font) {
       case "paragraph-before": {
         const made = paragraph.insertParagraph(step.text, "Before");
         made.styleBuiltIn = step.style === -1 ? "Normal" : `Heading${-step.style - 1}`;
-        titled.push({ paragraph: made, text: step.text, style: made.styleBuiltIn });
         break;
       }
       case "set-style":
@@ -785,27 +787,28 @@ function placeSteps(range, paragraph, steps, font) {
         break;
     }
   }
-  return { field, note, space, titled };
+  return { field, note };
 }
 
 // Treat the caret as a zero-width clue. This uses the same document order
 // and footnote numbering as Cite All. Nothing is placed until the citation is
 // written, so Word sees one change with the result and any renumbering.
-async function pendingCitation(context, target, original, insert) {
+async function project(context, target, original, insert) {
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
   const { range } = target;
   const position = locateCaret(found, range);
-  const [font] = await ownFonts(context, [range], true);
+  const [font] = await ownFonts(context, [range], true, found.fields);
   const caret = position();
   const ordered = plan(found, [caret], [{ index: 0 }], insert.footnote);
+  ordered.fields.find(field => field.id === ordered.replacements[0].id).code = insert.code;
   return { ...ordered, insert, target, caret, font, notes: found.notes.length, tracked: original.tracked, before: original };
 }
 
 async function insertCitation(context, placement, pending, answer, beginWrite) {
   const { insert, target, caret, font, before, replacements } = pending;
   const [replacement] = replacements;
-  const edit = answer.edits.find(({ id, expect }) => id === replacement.id && expect === PLACEHOLDER);
+  const edit = answer.edits.find(({ id, expect }) => id === replacement.id && expect === insert.code);
   if (!edit) throw new WordActionError("actionFieldMissing");
   const now = await readyToInsert(context, placement, target, before, { ...insert, code: edit.code });
   if (caret.footnotes !== now.caret.footnotes || caret.key.some((part, at) => part !== now.caret.key[at])) {
@@ -813,40 +816,6 @@ async function insertCitation(context, placement, pending, answer, beginWrite) {
   }
   Object.assign(replacement, { range: now.range, paragraph: now.paragraph, steps: now.steps, font: insert.footnote ? undefined : font });
   await writeAll(context, now.found, before, answer, replacements, beginWrite);
-}
-
-/** Put the bibliography's placeholder at the verified selection. */
-async function placeholder(context, placement, insert, target, original, beginWrite) {
-  const { range, paragraph, steps } = await readyToInsert(context, placement, target, original, insert);
-  beginWrite();
-  const { field, note, space, titled } = placeSteps(range, paragraph, steps);
-  await context.sync();
-  const found = (await locate(context)).fields.filter((entry) => entry.field.code === insert.code);
-  const places = found.map((entry) => entry.result.compareLocationWith(field.result));
-  await context.sync();
-  const at = places.findIndex((place) => place.value === "Equal");
-  if (at < 0) throw new WordActionError("actionFieldMissing");
-  return { id: found[at].id, made: { field, note, space, code: insert.code, titled } };
-}
-
-/** Take away a placeholder Ibis made, and its footnote, if it still holds only the empty field. */
-export async function remove(context, made) {
-  made.field.load("code");
-  made.field.result.load("text");
-  made.note?.body.load("text");
-  context.document.load("changeTrackingMode");
-  for (const { paragraph } of made.titled) paragraph.load("text,styleBuiltIn");
-  await context.sync();
-  if (made.field.code !== made.code || made.field.result.text !== "") return;
-  // A note's text starts with its reference mark.
-  const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
-  await untracked(context, context.document.changeTrackingMode ?? "Off", () => {
-    (alone ? made.note : made.field).delete();
-    made.space?.delete();
-    for (const { paragraph, text, style } of made.titled) {
-      if (paragraph.text.trim() === text.trim() && paragraph.styleBuiltIn === style) paragraph.delete();
-    }
-  });
 }
 
 // The end of what precedes a place is enough for the engine to space it.
@@ -1130,13 +1099,16 @@ async function convert(context, steps, measured, original) {
 
 /** The document side for `client.mjs`, inside one `Word.run`. */
 export function document(context, placement) {
-  const placed = new Map();
-  let measured, target, pending;
+  let measured, target, pending, projected;
   return {
     app: "word",
     halfway: "actionHalfway",
     read: async ({ selection } = {}) => {
-      if (!selection) return pending ?? read(context);
+      if (!selection) {
+        if (!projected) return read(context);
+        projected = false;
+        return pending;
+      }
       // The list and its headings refer to the same fields. Load the paragraph
       // styles with the survey instead of locating all the fields again.
       const paragraphs = context.document.body.paragraphs;
@@ -1145,30 +1117,17 @@ export function document(context, placement) {
       return { ...snapshot(found), caret: found.caret, sections: await sections(context, found, paragraphs) };
     },
     async capture(bibliography) {
+      pending = undefined;
       target = await captureInsertion(context, bibliography);
     },
     async apply(original, answer, beginWrite) {
       if (pending) {
-        await insertCitation(context, placement, pending, answer, beginWrite);
+        const planned = pending;
         pending = undefined;
+        await insertCitation(context, placement, planned, answer, beginWrite);
         return;
       }
-      const made = [...placed].find(([id]) => answer.edits.some((edit) => edit.id === id));
-      if (!made) return apply(context, original, answer, beginWrite);
-      const [id, { field, code }] = made;
-      const found = await locate(context);
-      const entry = found.fields.find((entry) => entry.id === id);
-      const same = entry?.result.compareLocationWith(field.result);
-      reloadFields(found.fields);
-      field.load("code");
-      field.result.load("text");
-      await context.sync();
-      if (same?.value !== "Equal" || field.code !== code || field.result.text !== "") {
-        throw new WordActionError("actionPlaceholderChanged");
-      }
-      checkUnchanged(snapshot(found), original);
-      field.select("End");
-      return writeAll(context, found, original, answer, []);
+      return apply(context, original, answer, beginWrite);
     },
     async clues() {
       const { clues, revision } = await locateClues(context);
@@ -1220,18 +1179,10 @@ export function document(context, placement) {
         return { partial: true };
       }
     },
-    async placeholder(insert, original, beginWrite) {
-      if (insert.kind === "citation") {
-        pending = await pendingCitation(context, target, original, insert);
-        return pending.replacements[0].id;
-      }
-      const { id, made } = await placeholder(context, placement, insert, target, original, beginWrite);
-      placed.set(id, made);
-      return id;
-    },
-    remove(id) {
-      pending = undefined;
-      return placed.has(id) ? remove(context, placed.get(id)) : undefined;
+    async project(insert, original) {
+      pending = await project(context, target, original, insert);
+      projected = true;
+      return pending.replacements[0].id;
     },
     // Citations and bibliographies become their text, and the document
     // forgets its citation preferences, as Zotero's Unlink Citations does.
@@ -1305,9 +1256,13 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
   const settings = office.context.document.settings;
   const stored = () => structuredClone(settings.get(LEDGER) ?? { prefs: null, fields: [] });
   const pending = [];
-  let before = "";
+  let before = "", savedList;
   const read = async () => {
-    const { prefs, fields } = stored();
+    const { prefs, fields, list } = stored();
+    // The list belongs to this export only. It must not become a source
+    // for the next one in another slide or worksheet.
+    if (savedList && list?.id === savedList) fields.push(list);
+    savedList = undefined;
     return { prefs, fields: [...fields, ...pending] };
   };
   const call = (failure, method, ...args) => new Promise((resolve, reject) => method(...args, (result) => {
@@ -1328,20 +1283,18 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
     app: "word",
     type,
     read,
-    async placeholder({ code }) {
+    async project({ code }) {
       const id = `t${stored().fields.length + pending.length + 1}`;
       pending.push({ id, code, text: "", note: 0 });
       return id;
     },
-    async remove(id) {
-      const at = pending.findIndex((field) => field.id === id);
-      if (at >= 0) pending.splice(at, 1);
-    },
     async apply(snapshot, answer, beginWrite) {
       checkUnchanged(await read(), snapshot);
       const edits = new Map(answer.edits.map((edit) => [edit.id, edit]));
+      if (answer.edits.some(edit => !edit.code)) throw new WordActionError("actionDocumentChanged");
       const ledger = stored();
       ledger.prefs = answer.prefs;
+      delete ledger.list;
       ledger.fields = ledger.fields.map((field) => {
         const edit = edits.get(field.id);
         return edit ? { ...field, code: edit.code, text: edit.code_only ? field.text : editText(edit) } : field;
@@ -1351,12 +1304,15 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
         if (!edit) continue;
         const lines = edit.paragraphs.map((runs) => runs.map((run) => run.text).join(""));
         if (isBibliography(edit)) {
+          beginWrite?.();
           if (rows) await put(lines.map((line) => [line]), office.CoercionType.Matrix);
           else {
             const at = await around();
             await put(lines.join("\n"), office.CoercionType.Text);
             await at.settle?.(lines.join("\n"), { space: false });
           }
+          savedList = field.id;
+          ledger.list = { id: savedList, code: edit.code, text: lines.join("\n"), note: 0 };
           continue;
         }
         const text = lines.join("\n");

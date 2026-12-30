@@ -54,6 +54,32 @@ const OURS: &str = "% keep\r\n@article{vale,\r\n  title = {{Café} Tides}, autho
 const THEIRS: &str = "@string{endpage = \"5\"}\n@article{vale, JOURNALTITLE={High  Tide}, pages=\"1-\" # endpage, title={Caf{\\'e} Tides}, author={Vale, Ada}, year={2024}, doi={10.5555/tides}, note={new}, file={private}, timestamp={old}, owner={someone}, groups={many}, date-added={today}}";
 
 #[test]
+fn unreadable_entries_are_named_and_never_merged_in_either_direction() {
+    let good = "@book{shore,title={Invented},author={Fen, Mia},year=2000}";
+    let kept = "@book{kept,title={Keep}}";
+    let added = "@book{new,title={New}}";
+    for field in [r"file={\}", "-meta=0"] {
+        let bad = good.replace("title=", &format!("{field},title="));
+        for (ours, theirs, file) in [(good, bad.as_str(), "theirs.bib"), (bad.as_str(), good, "ours.bib")] {
+            let before = format!("% header\n{ours}\n{kept}\n");
+            let incoming = format!("% header\n{theirs}\n@book{{child,xref={{shore}}}}\n{added}\n");
+            let pair = Pair::new(&before, &incoming);
+            let preview = pair.json(&[]);
+            let notes = preview["review"]["notes"].to_string();
+            for word in [file, "shore", "2", "read", "child"] {
+                assert!(notes.contains(word), "{preview}");
+            }
+            assert_eq!(preview["review"]["lines"].as_array().unwrap().len(), 1);
+            assert_eq!(pair.read("ours.bib"), before);
+            let applied = pair.merge(&["--yes"]);
+            assert!(applied.contains("shore") && applied.contains("read"), "{applied}");
+            assert_eq!(pair.read("ours.bib"), format!("{before}\n{added}\n"));
+            assert_eq!(pair.read("theirs.bib"), incoming);
+        }
+    }
+}
+
+#[test]
 fn corrected_pages_are_a_choice_and_undo_restores_every_byte() {
     let pair = Pair::new(OURS, THEIRS);
     let preview = pair.json(&[]);

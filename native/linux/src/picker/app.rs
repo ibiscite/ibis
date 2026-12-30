@@ -43,6 +43,24 @@ impl PickerApplication {
         }
     }
 
+    fn action(
+        self: &Rc<Self>,
+        app: &adw::Application,
+        name: &str,
+        parameter: Option<&glib::VariantTy>,
+        run: impl Fn(&Rc<Self>, &adw::Application, Option<&glib::Variant>) + 'static,
+    ) {
+        let action = gio::SimpleAction::new(name, parameter);
+        action.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to=state)]
+            self,
+            move |_, value| run(&state, &app, value)
+        ));
+        app.add_action(&action);
+    }
+
     pub(crate) fn start(self: &Rc<Self>, app: &adw::Application) {
         Compositor::current();
         icons::register();
@@ -75,6 +93,7 @@ impl PickerApplication {
                         && window.window.is_visible()
                         && picker.outside.get() == 0
                         && let Some(at) = at
+                        && picker.process.borrow().as_ref().map(Process::id) == at.connection
                     {
                         picker.press(at, PickerTouch::Leave {});
                         if picker.opening.get() == Some(at.opening)
@@ -121,33 +140,22 @@ impl PickerApplication {
                 let (Some(state), Some(app)) = (state.upgrade(), application.upgrade()) else {
                     break;
                 };
-                // The picker runs these, and it does not exist until Ibis was first opened.
-                if matches!(
-                    action,
-                    tray::Action::Library(..)
-                        | tray::Action::AllowPaste
-                        | tray::Action::PausePaste(_)
-                        | tray::Action::PauseAi(_)
-                        | tray::Action::CopyRecent(_)
-                ) {
-                    state.with_picker(&app);
-                }
+                let window = || state.picker_window(&app);
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
                     tray::Action::Settings => app.activate_action("settings", None),
                     tray::Action::Library(command, file) => {
                         use TrayLibraryCommand::*;
+                        let Some(window) = window() else { continue };
                         if matches!(command, Choose | Locate | AllowFileAccess) {
                             state.show(&app, None, None, false);
                         }
-                        if let Some(window) = state.window.borrow().as_ref() {
-                            let picker = &window.picker;
-                            match command {
-                                Choose => picker.open_chooser(false),
-                                Locate | AllowFileAccess => picker.open_file_chooser(file.as_deref()),
-                                Open => picker.open_source(file.as_deref()),
-                                Reload => picker.open(false, true),
-                            }
+                        let picker = &window.picker;
+                        match command {
+                            Choose => picker.open_chooser(false),
+                            Locate | AllowFileAccess => picker.open_file_chooser(file.as_deref()),
+                            Open => picker.open_source(file.as_deref()),
+                            Reload => picker.open(false, true),
                         }
                     }
                     tray::Action::Help(command) => state.run_help(&app, command),
@@ -163,12 +171,12 @@ impl PickerApplication {
                     }
                     tray::Action::Quit => app.activate_action("quit", None),
                     tray::Action::AllowPaste => {
-                        if let Some(window) = state.window.borrow().as_ref() {
+                        if let Some(window) = window() {
                             window.picker.request_paste(None);
                         }
                     }
                     tray::Action::PausePaste(paused) => {
-                        if let Some(window) = state.window.borrow().as_ref() {
+                        if let Some(window) = window() {
                             window
                                 .picker
                                 .set_preference(Preference::Paste, PreferenceValue::Switch(!paused));
@@ -198,17 +206,18 @@ impl PickerApplication {
                         });
                     }
                     tray::Action::PauseAi(paused) => {
-                        if let Some(window) = state.window.borrow().as_ref() {
+                        if let Some(window) = window() {
                             window.picker.native(Turn::PauseAi(paused));
                         }
                     }
                     tray::Action::CopyRecent(copy) => {
                         // Wayland only grants clipboard ownership to a focused client.
-                        if let Some(window) = state.window.borrow().as_ref() {
+                        if let Some(window) = window() {
                             if Compositor::current() != Compositor::X11 {
                                 window.present(None);
                             }
-                            window.picker.copy_recent(copy);
+                            let picker = &window.picker;
+                            picker.native(Turn::CopyRecent(copy, picker.open_library()));
                         }
                     }
                 }
@@ -223,244 +232,138 @@ impl PickerApplication {
             };
             state.show_for(&app, None, token.as_deref(), false, Source::Search(query));
         });
-        let quit = gio::SimpleAction::new("quit", None);
-        quit.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                state.close();
-                state.hold.take();
-                app.quit();
-            }
-        ));
-        app.add_action(&quit);
+        self.action(app, "quit", None, move |state, app, _| {
+            state.close();
+            state.hold.take();
+            app.quit();
+        });
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
 
-        let settings = gio::SimpleAction::new("settings", None);
-        settings.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                state.with_picker(&app);
-                if let Some(window) = state.window.borrow().as_ref() {
-                    window
-                        .picker
-                        .show_settings(&window.window, state.shortcut_status.borrow().as_deref());
-                    if let Some(settings) = window.picker.settings.get() {
-                        settings.set_live_shortcut(state.live_shortcut.borrow().as_deref());
-                        settings.set_ai_additions(state.additions_label.borrow().as_deref());
-                    }
+        self.action(app, "settings", None, move |state, app, _| {
+            if let Some(window) = state.picker_window(app) {
+                window
+                    .picker
+                    .show_settings(&window.window, state.shortcut_status.borrow().as_deref());
+                if let Some(settings) = window.picker.settings.get() {
+                    settings.set_live_shortcut(state.live_shortcut.borrow().as_deref());
+                    settings.set_ai_additions(state.additions_label.borrow().as_deref());
                 }
             }
-        ));
-        app.add_action(&settings);
+        });
 
-        let welcome = gio::SimpleAction::new("welcome", None);
-        welcome.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                state.with_picker(&app);
-                if let Some(window) = state.window.borrow().as_ref() {
-                    window.picker.show_welcome(
-                        &window.window,
-                        state.live_shortcut.borrow().as_deref(),
-                        state.shortcut_status.borrow().as_deref(),
-                    );
-                }
+        self.action(app, "welcome", None, move |state, app, _| {
+            if let Some(window) = state.picker_window(app) {
+                window.picker.show_welcome(
+                    &window.window,
+                    state.live_shortcut.borrow().as_deref(),
+                    state.shortcut_status.borrow().as_deref(),
+                );
             }
-        ));
-        app.add_action(&welcome);
-        let demo = gio::SimpleAction::new("demo", None);
-        demo.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| state.demo.open(&app, state.live_shortcut.borrow().clone())
-        ));
-        app.add_action(&demo);
-        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", None);
-        configure_shortcut.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                if let Some(window) = state.window.borrow().as_ref()
-                    && let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible())
-                {
-                    state.configure_shortcut(&app, welcome.window());
-                }
+        });
+        self.action(app, "demo", None, move |state, app, _| {
+            state.demo.open(app, state.live_shortcut.borrow().clone())
+        });
+        self.action(app, "welcome-shortcut", None, move |state, app, _| {
+            if let Some(window) = state.window.borrow().as_ref()
+                && let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible())
+            {
+                state.configure_shortcut(app, welcome.window());
             }
-        ));
-        app.add_action(&configure_shortcut);
+        });
 
-        let about = gio::SimpleAction::new("about", None);
-        about.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            move |_, _| {
-                about::show(&app, ibis_core::VERSION, ibis_engine::about::BUILD_COMMIT);
+        self.action(app, "about", None, move |_, app, _| {
+            about::show(app, ibis_core::VERSION, ibis_engine::about::BUILD_COMMIT);
+        });
+        self.action(app, "copy-diagnostics", None, move |state, app, _| {
+            state.show(app, None, None, false);
+            let shortcut = state.live_shortcut.borrow().is_some();
+            if let Some(window) = state.window.borrow().as_ref() {
+                window
+                    .picker
+                    .native(Turn::Diagnostics(connection::shell_facts(shortcut)));
             }
-        ));
-        app.add_action(&about);
-        let diagnostics = gio::SimpleAction::new("copy-diagnostics", None);
-        diagnostics.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                state.show(&app, None, None, false);
-                let shortcut = state.live_shortcut.borrow().is_some();
-                if let Some(window) = state.window.borrow().as_ref() {
-                    window
-                        .picker
-                        .native(Turn::Diagnostics(connection::shell_facts(shortcut)));
-                }
-            }
-        ));
-        app.add_action(&diagnostics);
+        });
 
         // Every picker key, grouped as Settings > Shortcuts groups them, on Ctrl+?.
-        let shortcuts = gio::SimpleAction::new("shortcuts", None);
-        shortcuts.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                let over = app.active_window();
-                state.with_picker(&app);
-                if let Some(window) = state.window.borrow().as_ref() {
-                    window
-                        .picker
-                        .show_key_help(over.as_ref().unwrap_or(window.window.upcast_ref()));
-                }
+        self.action(app, "shortcuts", None, move |state, app, _| {
+            let over = app.active_window();
+            if let Some(window) = state.picker_window(app) {
+                window
+                    .picker
+                    .show_key_help(over.as_ref().unwrap_or(window.window.upcast_ref()));
             }
-        ));
-        app.add_action(&shortcuts);
+        });
         // The Ibis window, from Actions, the tray and Ctrl+Shift+L.
-        let window = gio::SimpleAction::new("ibis-window", None);
-        window.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| state.show_ibis_window(&app, Vec::new(), None)
-        ));
-        app.add_action(&window);
-        let check = gio::SimpleAction::new("check-library", None);
-        check.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                let Some(shown) = state.window.borrow().clone() else {
-                    return;
-                };
-                if !shown.window.is_visible() {
-                    return;
-                }
-                // Keep the picker connection, its editor and the captured destination alive.
-                shown.window.set_visible(false);
-                state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
-                if let Some(home) = state.ibis_window.borrow().as_ref() {
-                    home.check_library_from_picker(&shown.window);
-                }
+        self.action(app, "ibis-window", None, move |state, app, _| {
+            state.show_ibis_window(app, Vec::new(), None)
+        });
+        self.action(app, "check-library", None, move |state, app, _| {
+            let Some(shown) = state.window.borrow().clone() else {
+                return;
+            };
+            if !shown.window.is_visible() {
+                return;
             }
-        ));
-        app.add_action(&check);
-        let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
-        document.connect_activate(glib::clone!(
-            #[weak]
+            // Keep the picker connection, its editor and the captured destination alive.
+            shown.window.set_visible(false);
+            state.show_ibis_window(app, Vec::new(), Some(HomeSection::Library));
+            if let Some(home) = state.ibis_window.borrow().as_ref() {
+                home.check_library_from_picker(&shown.window);
+            }
+        });
+        self.action(
             app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, path| {
+            "open-document",
+            Some(glib::VariantTy::STRING),
+            move |state, app, path| {
                 let Some(path) = path.and_then(glib::Variant::get) else {
                     return;
                 };
-                let shown = state.window.borrow().clone();
-                if let Some(shown) = shown
-                    && shown.window.is_visible()
-                {
-                    shown.picker.step_aside(&shown.window);
-                }
-                state.show_ibis_window(&app, Vec::new(), None);
+                state.hide_picker();
+                state.show_ibis_window(app, Vec::new(), None);
                 if let Some(window) = state.ibis_window.borrow().as_ref() {
                     window.open_document(path);
                 }
-            }
-        ));
-        app.add_action(&document);
+            },
+        );
         // The picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, list) in [
             ("review-ai-additions", Some(HomeLibraryListId::AddedByAi {})),
             ("cited-since-opening", Some(HomeLibraryListId::CitedSinceOpening {})),
             ("add-reference", None),
         ] {
-            let action = gio::SimpleAction::new(name, None);
-            action.connect_activate(glib::clone!(
-                #[weak]
-                app,
-                #[weak(rename_to = state)]
-                self,
-                move |_, _| {
-                    // Cloned first: hiding runs GTK handlers that may borrow the picker slot again.
-                    let shown = state.window.borrow().clone();
-                    if let Some(shown) = shown
-                        && shown.window.is_visible()
-                    {
-                        shown.picker.step_aside(&shown.window);
-                    }
-                    if let Some(list) = &list {
-                        return state.show_library_list(&app, list.clone());
-                    }
-                    state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
-                    if let Some(window) = state.ibis_window.borrow().as_ref() {
-                        window.open_add_reference();
-                    }
+            self.action(app, name, None, move |state, app, _| {
+                state.hide_picker();
+                if let Some(list) = &list {
+                    return state.show_library_list(app, list.clone());
                 }
-            ));
-            app.add_action(&action);
+                state.show_ibis_window(app, Vec::new(), Some(HomeSection::Library));
+                if let Some(window) = state.ibis_window.borrow().as_ref() {
+                    window.open_add_reference();
+                }
+            });
         }
         // A delivered citation joins the Library's cited lists.
-        let cited = gio::SimpleAction::new("cited-changed", None);
-        cited.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                if let Some(window) = state.ibis_window.borrow().as_ref() {
-                    window.lists_changed();
-                }
+        self.action(app, "cited-changed", None, move |state, _, _| {
+            if let Some(window) = state.ibis_window.borrow().as_ref() {
+                window.lists_changed();
             }
-        ));
-        app.add_action(&cited);
+        });
         // The Ibis window follows the picker's library: its commands change that file.
         // It hears `true` once a library is chosen, or one that was still being read is there.
-        let library = gio::SimpleAction::new("library-changed", Some(glib::VariantTy::BOOLEAN));
-        library.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            move |_, read| {
+        self.action(
+            app,
+            "library-changed",
+            Some(glib::VariantTy::BOOLEAN),
+            move |state, _, read| {
                 if let (Some(window), Some(picker)) =
                     (state.ibis_window.borrow().as_ref(), state.window.borrow().as_ref())
                 {
                     let read = read.and_then(glib::Variant::get).unwrap_or_default();
                     window.set_library_file(picker.picker.open_library(), read);
                 }
-            }
-        ));
-        app.add_action(&library);
+            },
+        );
         app.set_accels_for_action("app.ibis-window", &["<Control><Shift>l"]);
         app.set_accels_for_action("app.shortcuts", &["<Control>question"]);
         app.set_accels_for_action("app.settings", &["<Control>comma"]);
@@ -593,7 +496,7 @@ impl PickerApplication {
                 })
                 .await
                 else {
-                    return;
+                    break;
                 };
                 stream = next;
                 let Some(state) = owner.upgrade() else { return };
@@ -604,6 +507,12 @@ impl PickerApplication {
                     state.can_suggest_manuscript.set(saved.can_suggest_manuscript);
                     tray::settings(&saved);
                 }
+            }
+            if let Some(state) = owner.upgrade()
+                && state.tray_session.borrow().as_ref().map(Process::id) == Some(id)
+                && state.window.borrow().is_none()
+            {
+                state.follow_tray();
             }
         });
     }
@@ -676,7 +585,7 @@ impl PickerApplication {
                     owner.set_ai_additions(None);
                     owner.editor_changed(&app, None, &mut shown);
                 }
-                glib::timeout_future(Duration::from_secs(2)).await;
+                glib::timeout_future(ibis_link::RECONNECT_DELAY).await;
             }
         });
     }
@@ -868,17 +777,16 @@ impl PickerApplication {
                 if let Some(state) = changed.upgrade()
                     && let Some(window) = state.window.borrow().as_ref()
                 {
-                    window.picker.choose_source(path);
+                    window.picker.choose_library_source(settings::LibraryChoice::File(path));
                 }
             }),
             choose_library: Box::new(move |new_file| {
-                if let (Some(state), Some(app)) = (library.upgrade(), library_app.upgrade()) {
-                    state.with_picker(&app);
-                    if let Some(window) = state.window.borrow().as_ref() {
-                        match new_file {
-                            Some(name) => window.picker.start_library(&name),
-                            None => window.picker.open_chooser(false),
-                        }
+                if let (Some(state), Some(app)) = (library.upgrade(), library_app.upgrade())
+                    && let Some(window) = state.picker_window(&app)
+                {
+                    match new_file {
+                        Some(name) => window.picker.start_library(&name),
+                        None => window.picker.open_chooser(false),
                     }
                 }
             }),
@@ -903,11 +811,19 @@ impl PickerApplication {
         }
     }
 
+    fn hide_picker(&self) {
+        // Hiding runs GTK handlers that can borrow the slot again.
+        let shown = self.window.borrow().clone();
+        if let Some(shown) = shown.filter(|w| w.window.is_visible()) {
+            shown.picker.step_aside(&shown.window);
+        }
+    }
+
     /// Settings, Welcome and the list of keys belong to the picker, which can be closed.
     /// It is then made again without being shown, except that a first run still opens Welcome.
-    fn with_picker(self: &Rc<Self>, app: &adw::Application) {
-        if self.window.borrow().is_some() {
-            return;
+    fn picker_window(self: &Rc<Self>, app: &adw::Application) -> Option<Rc<PickerWindow>> {
+        if let Some(open) = self.window.borrow().clone() {
+            return Some(open);
         }
         self.show(app, None, None, false);
         if let Some(window) = self.window.borrow().as_ref()
@@ -919,6 +835,7 @@ impl PickerApplication {
                 }
             })));
         }
+        self.window.borrow().clone()
     }
 
     pub(crate) fn show(

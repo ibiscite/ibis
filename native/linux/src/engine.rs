@@ -8,13 +8,10 @@ use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
-    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest,
-    HomeStartRequest, HomeWork,
+    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, ShellError};
-use ibis_core::contract::settings::{
-    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
-};
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult, ZoteroPresence};
 use ibis_core::contract::system_actions::{
     AiAdditionState, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction, SystemAction,
     SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange, SystemReferenceChanged,
@@ -129,7 +126,6 @@ pub enum Turn {
     ReadSettings,
     CopyRecent(RecentAction, Option<String>),
     ChangeSettings(SettingsChangeRequest),
-    OpenSettingsFile,
     UndoReset(u64),
     PauseAi(bool),
     ChooseLibrary(String),
@@ -144,8 +140,6 @@ pub enum Turn {
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
     Settings(Box<SettingsResult>),
-    /// The settings file is there for its editor, even when it cannot be read.
-    SettingsFile(SettingsFile),
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
     Recent(SystemCitation),
@@ -194,6 +188,7 @@ impl Stream {
                     self.subscribe()?;
                 }
                 let opened = self.request_library_open(&PickerOpenRequest {
+                    vault: None,
                     language: practice.language,
                     practice: Some(practice),
                     choose: None,
@@ -231,9 +226,6 @@ impl Stream {
                 .request_settings_change(&request)
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::OpenSettingsFile => self
-                .request_settings_file(&SettingsFileRequest {})
-                .map(Reply::SettingsFile),
             Turn::PauseAi(paused) => self
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
@@ -292,6 +284,7 @@ impl Stream {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
+            vault: None,
             choose: None,
             practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
@@ -410,24 +403,6 @@ impl Stream {
             library_file,
             work,
         })
-    }
-
-    /// Check a staged handoff and, when given a destination, save it there.
-    pub fn home_save_share(
-        &mut self,
-        library_file: Option<String>,
-        path: String,
-        destination: Option<String>,
-        replace: bool,
-    ) -> io::Result<Option<String>> {
-        let saved = self.request_home_save_share(&HomeSaveShareRequest {
-            language: catalogue::language(),
-            library_file,
-            path,
-            destination,
-            replace,
-        })?;
-        Ok(saved.problem)
     }
 
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {

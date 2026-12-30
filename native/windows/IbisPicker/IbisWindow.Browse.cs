@@ -8,10 +8,10 @@ using Windows.System;
 
 namespace IbisPicker;
 
-public sealed record LibraryEntry(HomeLibraryRow Row, HomeLibraryView View)
+public sealed record LibraryEntry(HomeLibraryRow Row)
 {
     public int MetadataLines => Row.ShowKey ? 0 : 1;
-    public string Metadata => Row.HasPdf ? string.Join(" · ", new[] { Row.Metadata, View.Words.Pdf }.Where(s => s.Length > 0)) : Row.Metadata;
+    public string Metadata => Row.HasPdf ? string.Join(" · ", new[] { Row.Metadata, SettingsDeclaration.Text("home-local-pdf") }.Where(s => s.Length > 0)) : Row.Metadata;
     public Visibility ReviewVisibility => Row.ToReview is null ? Visibility.Collapsed : Visibility.Visible;
     public string ReviewDetail => Row.ToReview?.Detail ?? "";
     public string KeepLabel => SettingsDeclaration.Text("aiKeep");
@@ -49,7 +49,7 @@ public sealed partial class IbisWindow
         var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all,
             added ?? (retain ? wanted : [])), closing.Token);
         if (sourceGeneration != libraryGeneration) return;
-        var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
+        var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row)));
         while (view.Positions.Length > 0 && (ulong)entries.Count <= view.Positions[^1])
             if (!await AppendPageAsync(client, view, entries)) break;
         if (sourceGeneration != libraryGeneration) return;
@@ -85,7 +85,7 @@ public sealed partial class IbisWindow
             LibrarySearch.Text = fieldSearch = libraryQuery.Query;
         DrawLibraryMenus(view);
         DrawSelection();
-        DrawLibraryDetails(view.Selected, view.Words);
+        DrawLibraryDetails(view.Selected, view.AttachPdf);
     }
 
     private async Task<bool> AppendPageAsync(PickerEngine client, HomeLibraryView view, ObservableCollection<LibraryEntry> entries)
@@ -104,7 +104,7 @@ public sealed partial class IbisWindow
         // A reference added meanwhile moves the last row shown onto this page.
         var known = entries.Select(entry => entry.Row.Item).ToHashSet();
         var added = page.Rows.Where(row => !known.Contains(row.Item)).ToArray();
-        foreach (var row in added) entries.Add(new(row, view));
+        foreach (var row in added) entries.Add(new(row));
         return added.Length > 0;
     }
 
@@ -149,7 +149,7 @@ public sealed partial class IbisWindow
         var query = libraryQuery = libraryQuery with { Selected = selected?.Item };
         if (selected is null || libraryPane == LibraryPaneKind.Check) libraryPane = LibraryPaneKind.None;
         DrawSelection();
-        DrawLibraryDetails(null, view.Words);
+        DrawLibraryDetails(null, view.AttachPdf);
         if (selected is null) return;
         // Let arrows and range selection settle. Only the inspector needs the unabridged record.
         await Task.Delay(100);
@@ -158,7 +158,7 @@ public sealed partial class IbisWindow
             if (!ReferenceEquals(query, libraryQuery) || engine is not { } client) return;
             var result = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
             if (ReferenceEquals(query, libraryQuery) && !closing.IsCancellationRequested)
-                DrawLibraryDetails(result.Selected, view.Words);
+                DrawLibraryDetails(result.Selected, result.AttachPdf);
         });
     }
 
@@ -197,10 +197,10 @@ public sealed partial class IbisWindow
     {
         // The first read of the window then asks for the list at once.
         if (model is null) libraryQuery = new(0, "", list);
-        RunWhenReady((client, _) => ShowLibraryListAsync(client, list));
+        RunWhenReady(client => ShowLibraryListAsync(client, list));
     }
 
-    internal void ShowChosen(ItemRef[] items) => RunWhenReady(async (client, _) =>
+    internal void ShowChosen(ItemRef[] items) => RunWhenReady(async client =>
     {
         pendingSearch = null;
         pendingQuery = null;
@@ -304,7 +304,7 @@ public sealed partial class IbisWindow
         libraryDetails.Visibility = libraryPane == LibraryPaneKind.Reference ? Visibility.Visible : Visibility.Collapsed;
         LibraryCard.Visibility = libraryPane == LibraryPaneKind.Card ? Visibility.Visible : Visibility.Collapsed;
         LibraryReport.Visibility = libraryPane == LibraryPaneKind.Check ? Visibility.Visible : Visibility.Collapsed;
-        LibraryPaneTitle.Text = libraryPane == LibraryPaneKind.Card ? "" : libraryPane == LibraryPaneKind.Check ? libraryReportTitle : libraryView?.Words.Details ?? "";
+        LibraryPaneTitle.Text = libraryPane == LibraryPaneKind.Card ? "" : libraryPane == LibraryPaneKind.Check ? libraryReportTitle : libraryView is null ? "" : SettingsDeclaration.Text("home-local-details");
 
     }
 
@@ -324,22 +324,21 @@ public sealed partial class IbisWindow
 
     private void DrawLibraryMenus(HomeLibraryView view)
     {
-        var w = view.Words;
         var q = view.Query;
-        LibrarySearch.PlaceholderText = w.Search;
-        AutomationProperties.SetName(LibrarySearch, w.Search);
+        LibrarySearch.PlaceholderText = SettingsDeclaration.Text("picker-search-label");
+        AutomationProperties.SetName(LibrarySearch, SettingsDeclaration.Text("picker-search-label"));
         AutomationProperties.SetName(LibraryRows, LibraryTitle.Text);
-        LibraryBack.Content = w.Back;
+        LibraryBack.Content = SettingsDeclaration.Text("home-local-back");
         var close = SettingsDeclaration.Text("onboarding-card-close");
         AutomationProperties.SetName(LibraryPaneClose, close);
         ToolTipService.SetToolTip(LibraryPaneClose, close);
 
         LibraryEmptyMessage.Text = view.Matches;
-        LibraryClearFilters.Content = w.ClearFilters;
+        LibraryClearFilters.Content = SettingsDeclaration.Text("home-local-clear-filters");
         LibraryClearFilters.Visibility = q is { Query: "", List: null, Source: null, Year: null, Pdf: null } ? Visibility.Collapsed : Visibility.Visible;
 
         var filters = new MenuFlyout();
-        LibraryFilter.Label = w.Filter;
+        LibraryFilter.Label = SettingsDeclaration.Text("home-local-filter");
         LibraryFilter.Flyout = filters;
         void Filter<T>(string label, IEnumerable<(T Id, string Title)> choices, T selected,
             Func<T, HomeLibraryQuery> update)
@@ -351,20 +350,20 @@ public sealed partial class IbisWindow
                 entry.Click += async (_, _) => await FilterLibraryAsync(update(id));
                 menu.Items.Add(entry);
             }
-            Choice(default!, w.All);
+            Choice(default!, SettingsDeclaration.Text("home-local-all"));
             foreach (var (id, title) in choices) Choice(id, title);
             if (menu.Items.Count > 1 || selected is not null) filters.Items.Add(menu);
         }
-        Filter<HomeLibraryListId?>(w.Show, view.Lists.Select(list => ((HomeLibraryListId?)list.Id, $"{list.Title} ({list.Count})")),
+        Filter<HomeLibraryListId?>(SettingsDeclaration.Text("home-local-show"), view.Lists.Select(list => ((HomeLibraryListId?)list.Id, $"{list.Title} ({list.Count})")),
             q.List, id => q with { List = id });
         if (view.Sources.Length > 1)
-            Filter<string?>(w.Source, view.Sources.Select(s => ((string?)s.Id, s.Name)), q.Source, id => q with { Source = id });
-        Filter<string?>(w.Year, view.Years.Select(y => ((string?)y, y)), q.Year,
+            Filter<string?>(SettingsDeclaration.Text("local-origin"), view.Sources.Select(s => ((string?)s.Id, s.Name)), q.Source, id => q with { Source = id });
+        Filter<string?>(SettingsDeclaration.Text("home-local-year"), view.Years.Select(y => ((string?)y, y)), q.Year,
             id => q with { Year = id });
         if (view.KnowsPdfs)
-            Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
+            Filter<HomeLibraryPdf?>(SettingsDeclaration.Text("picker-row-files"), [(HomeLibraryPdf.With, SettingsDeclaration.Text("home-local-with-pdf")), (HomeLibraryPdf.Without, SettingsDeclaration.Text("home-local-without-pdf"))],
                 q.Pdf, id => q with { Pdf = id });
-        var sort = new MenuFlyoutSubItem { Text = w.Sort };
+        var sort = new MenuFlyoutSubItem { Text = SettingsDeclaration.Text("home-local-sort") };
         filters.Items.Add(sort);
         foreach (var row in view.Sorts)
         {
@@ -373,18 +372,18 @@ public sealed partial class IbisWindow
             sort.Items.Add(entry);
         }
         filters.Items.Add(new MenuFlyoutSeparator());
-        filters.Items.Add(MenuItem(w.ClearFilters, () => FilterLibraryAsync(new(0, ""))));
+        filters.Items.Add(MenuItem(SettingsDeclaration.Text("home-local-clear-filters"), () => FilterLibraryAsync(new(0, ""))));
         var add = new MenuFlyout();
-        LibraryAdd.Label = w.AddMenu;
+        LibraryAdd.Label = SettingsDeclaration.Text("verify-add");
         LibraryAdd.Flyout = add;
         if (view.CanAdd)
         {
-            add.Items.Add(MenuItem(model!.Words.AddReference, AddRecordAsync));
-            add.Items.Add(MenuItem(model!.Words.PasteToAdd, () => { AddReference(); return Task.CompletedTask; }));
-            add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w, false)));
-            add.Items.Add(MenuItem(model!.Words.ChooseFolder, () => ImportLibraryAsync(w, true)));
+            add.Items.Add(MenuItem(SettingsDeclaration.Text("home-add-reference"), AddRecordAsync));
+            add.Items.Add(MenuItem(SettingsDeclaration.Text("home-paste-to-add"), () => { AddReference(); return Task.CompletedTask; }));
+            add.Items.Add(MenuItem(SettingsDeclaration.Text("home-local-import"), () => ImportLibraryAsync(false)));
+            add.Items.Add(MenuItem(SettingsDeclaration.Text("intake-folder"), () => ImportLibraryAsync(true)));
         }
-        add.Items.Add(MenuItem(model!.Words.StartReferences, () => { StartReferences?.Invoke(); return Task.CompletedTask; }));
+        add.Items.Add(MenuItem(SettingsDeclaration.Text("home-start-references"), () => { StartReferences?.Invoke(); return Task.CompletedTask; }));
     }
 
     private static MenuFlyoutItem MenuItem(string label, Func<Task> action)
@@ -407,7 +406,6 @@ public sealed partial class IbisWindow
     private void DrawSelection()
     {
         if (libraryView is not { } view || model is not { } loaded) return;
-        var w = view.Words;
         var rows = SelectedRows;
         var ids = rows.Select(row => row.Item).ToArray();
         var single = rows is [{ } one] ? one : null;
@@ -415,10 +413,10 @@ public sealed partial class IbisWindow
         LibrarySummary.Text = string.Join(" · ", new[] { count, view.Scope, view.Note }.Where(part => !string.IsNullOrEmpty(part)));
         ToolTipService.SetToolTip(LibrarySummary, LibrarySummary.Text);
 
-        LibraryShare.Label = loaded.Words.Share;
+        LibraryShare.Label = SettingsDeclaration.Text("home-share-action");
         RefreshLibraryShare();
-        LibraryCite.Label = w.Cite;
-        LibraryDetails.Label = w.Details;
+        LibraryCite.Label = SettingsDeclaration.Text("home-local-cite");
+        LibraryDetails.Label = SettingsDeclaration.Text("home-local-details");
         LibraryCite.IsEnabled = ids.Length > 0;
         LibraryDetails.IsChecked = libraryPane == LibraryPaneKind.Reference;
         LibraryDetails.IsEnabled = single is not null;
@@ -438,17 +436,17 @@ public sealed partial class IbisWindow
         }
         if (view.KeepAll is { } keepAll)
             Command("LibraryKeepAll", SettingsDeclaration.Text("aiKeepAll"), Symbol.Accept, () => ReviewAdditionAsync(keepAll));
-        Command("LibraryOpen", loaded.Words.OpenReference, Symbol.OpenFile, () => OpenReferenceAsync(single!.Item)).IsEnabled = single is { CanOpen: true };
-        Command("LibraryAttachPdf", w.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, w)).IsEnabled = single is { CanAttach: true };
-        foreach (var ability in w.OnReferences)
+        Command("LibraryOpen", SettingsDeclaration.Text("home-open-reference"), Symbol.OpenFile, () => OpenReferenceAsync(single!.Item)).IsEnabled = single is { CanOpen: true };
+        Command("LibraryAttachPdf", view.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, view.AttachPdf)).IsEnabled = single is { CanAttach: true };
+        foreach (var ability in view.OnReferences)
             Command("LibraryAbility-" + ability.Id, ability.Title, Symbol.Add, () => ShowAbilityAsync(ability.Id, ids)).IsEnabled = ids.Length > 0;
-        Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync, "Ctrl+A").IsEnabled = view.CanSelectAll;
+        Command("LibrarySelectAll", SettingsDeclaration.Text("home-local-select-all"), Symbol.SelectAll, SelectAllLibraryAsync, "Ctrl+A").IsEnabled = view.CanSelectAll;
         if (view.Undo is { } undo)
             Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), receipt: undo);
         more.Add(new AppBarSeparator());
-        Command("LibraryBibliography", loaded.Words.CopyBibliography, Symbol.List, () => CopyBibliographyAsync(ids), list: true).IsEnabled = view.Total > 0;
-        Menu("LibraryStyle", loaded.Words.CitationStyle, styles);
-        Menu("LibraryExport", loaded.Words.ExportReferences, exports).IsEnabled = view.Total > 0;
+        Command("LibraryBibliography", SettingsDeclaration.Text("session-copy"), Symbol.List, () => CopyBibliographyAsync(ids), list: true).IsEnabled = view.Total > 0;
+        Menu("LibraryStyle", SettingsDeclaration.Text("home-citation-style"), styles);
+        Menu("LibraryExport", SettingsDeclaration.Text("home-export-references"), exports).IsEnabled = view.Total > 0;
         more.Add(new AppBarSeparator());
         if (overview is { Actions.Length: > 0 } source)
         {
@@ -459,16 +457,16 @@ public sealed partial class IbisWindow
                 more.Add(button);
             }
             if (libraryReported)
-                Command("LibraryCheckResults", w.CheckResults, Symbol.Find, () =>
+                Command("LibraryCheckResults", SettingsDeclaration.Text("home-check-results"), Symbol.Find, () =>
                 {
                     ShowLibraryPane(LibraryPaneKind.Check);
                     return Task.CompletedTask;
                 });
             more.Add(new AppBarButton { Label = source.Checked, IsEnabled = false });
         }
-        foreach (var ability in w.Abilities)
+        foreach (var ability in view.Abilities)
             Command("LibraryAbility-" + ability.Id, ability.Title, Symbol.List, () => ShowAbilityAsync(ability.Id));
-        Command("LibraryRefresh", loaded.Words.Refresh, Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
+        Command("LibraryRefresh", SettingsDeclaration.Text("home-refresh"), Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
 
         AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false,
             UndoOffer? receipt = null)
@@ -529,7 +527,7 @@ public sealed partial class IbisWindow
 
     private void LibraryMenuRequested(UIElement sender, ContextRequestedEventArgs args)
     {
-        if (libraryView is not { Words: var w } || model is not { } loaded || busy) return;
+        if (libraryView is not { } view || model is not { } loaded || busy) return;
         // The row under the pointer, or the one with the keyboard.
         if (LibraryHit(args.OriginalSource as DependencyObject) is not { } hit) return;
         var (container, entry) = hit;
@@ -538,17 +536,17 @@ public sealed partial class IbisWindow
         var rows = SelectedRows;
         var ids = rows.Select(row => row.Item).ToArray();
         var menu = new MenuFlyout();
-        menu.Items.Add(MenuItem(w.Cite, CopySelectedAsync));
+        menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-local-cite"), CopySelectedAsync));
         if (rows is [{ } single])
         {
-            if (single.CanOpen) menu.Items.Add(MenuItem(loaded.Words.OpenReference, () => OpenReferenceAsync(single.Item)));
-            menu.Items.Add(MenuItem(w.Details, () => { OpenLibraryDetails(); return Task.CompletedTask; }));
-            if (single.CanAttach) menu.Items.Add(MenuItem(w.AttachPdf, () => AttachPdfAsync(single, w)));
+            if (single.CanOpen) menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-open-reference"), () => OpenReferenceAsync(single.Item)));
+            menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-local-details"), () => { OpenLibraryDetails(); return Task.CompletedTask; }));
+            if (single.CanAttach) menu.Items.Add(MenuItem(view.AttachPdf, () => AttachPdfAsync(single, view.AttachPdf)));
         }
-        foreach (var ability in w.OnReferences) menu.Items.Add(MenuItem(ability.Title, () => ShowAbilityAsync(ability.Id, ids)));
+        foreach (var ability in view.OnReferences) menu.Items.Add(MenuItem(ability.Title, () => ShowAbilityAsync(ability.Id, ids)));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem(loaded.Words.Share, () => ShareLibrary(ids)));
-        var exports = new MenuFlyoutSubItem { Text = loaded.Words.ExportReferences };
+        menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-share-action"), () => ShareLibrary(ids)));
+        var exports = new MenuFlyoutSubItem { Text = SettingsDeclaration.Text("home-export-references") };
         AddExports(exports.Items, loaded.Exports, ids);
         menu.Items.Add(exports);
         if (args.TryGetPosition(container, out var point)) menu.ShowAt(container, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = point });
@@ -578,7 +576,7 @@ public sealed partial class IbisWindow
         await ReadLibraryAsync(client);
     });
 
-    private void DrawLibraryDetails(HomeLibraryRow? row, HomeLibraryWords words)
+    private void DrawLibraryDetails(HomeLibraryRow? row, string attachPdf)
     {
         var detail = libraryDetails;
         detail.Children.Clear();
@@ -603,7 +601,7 @@ public sealed partial class IbisWindow
             }
             var actions = new PickerFooter();
             detail.Children.Add(actions);
-            if (row.CanOpen) AddLibraryButton(actions, model!.Words.OpenReference, () => OpenReferenceAsync(row.Item));
+            if (row.CanOpen) AddLibraryButton(actions, SettingsDeclaration.Text("home-open-reference"), () => OpenReferenceAsync(row.Item));
             // The reference is changed where it is kept.
             if (row.Edit is { } edit)
             {
@@ -612,7 +610,7 @@ public sealed partial class IbisWindow
                 BindAction(button, edit);
                 actions.Children.Add(button);
             }
-            if (row.CanAttach) AddLibraryButton(actions, words.AttachPdf, () => AttachPdfAsync(row, words));
+            if (row.CanAttach) AddLibraryButton(actions, attachPdf, () => AttachPdfAsync(row, attachPdf));
         }
         LayoutLibraryBrowser();
     }
@@ -620,13 +618,13 @@ public sealed partial class IbisWindow
     private static HomeLibraryChangeAttachPdf Attachment(HomeLibraryRow row, string path) =>
         new(row.Author, row.Item, path, row.Title, row.Year);
 
-    private async Task AttachPdfAsync(HomeLibraryRow row, HomeLibraryWords words)
+    private async Task AttachPdfAsync(HomeLibraryRow row, string attachPdf)
     {
         if (busy) return;
         try
         {
             var source = libraryGeneration;
-            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: words.AttachPdf.TrimEnd('…')) is { } path
+            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: attachPdf.TrimEnd('…')) is { } path
                 && source == libraryGeneration)
                 await ChangeLibraryAsync(Attachment(row, path));
         }
@@ -641,13 +639,13 @@ public sealed partial class IbisWindow
         return button;
     }
 
-    private string[] PickIntakeFiles(HomeLibraryWords words, bool folder)
+    private string[] PickIntakeFiles(bool folder)
     {
         try
         {
             if (folder)
-                return LibraryFilePicker.PickFolder(this, model!.Words.ChooseFolder) is { } path ? [path] : [];
-            return LibraryFilePicker.PickMany(this, model!.LibraryImportExtensions, words.ImportFiles);
+                return LibraryFilePicker.PickFolder(this, SettingsDeclaration.Text("intake-folder")) is { } path ? [path] : [];
+            return LibraryFilePicker.PickMany(this, model!.LibraryImportExtensions, SettingsDeclaration.Text("home-local-import"));
         }
         catch (Exception error) when (PickerWindow.IsShellError(error))
         {
@@ -656,10 +654,10 @@ public sealed partial class IbisWindow
         }
     }
 
-    private async Task ImportLibraryAsync(HomeLibraryWords words, bool folder)
+    private async Task ImportLibraryAsync(bool folder)
     {
         var source = libraryGeneration;
-        if (!busy && PickIntakeFiles(words, folder) is { Length: > 0 } paths && source == libraryGeneration)
+        if (!busy && PickIntakeFiles(folder) is { Length: > 0 } paths && source == libraryGeneration)
             await RunAsync(client => AddAsync(client, paths, ""));
     }
 

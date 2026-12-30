@@ -132,6 +132,53 @@ pub fn step(request: WelcomeRequest) -> WelcomeResult {
     WelcomeResult { state, effect }
 }
 
+/// The navigation bar also depends on two live desktop facts.
+pub struct Controls<'a> {
+    pub skip: Option<&'a str>,
+    pub next: &'a str,
+    pub suggested: bool,
+    pub instruction: String,
+}
+
+impl super::declaration::Declaration {
+    pub fn welcome_controls(
+        &self,
+        state: &WelcomeState,
+        library: bool,
+        shortcut: Option<&str>,
+    ) -> Option<Controls<'_>> {
+        let text = |id| self.words[id].as_str();
+        let moment = self.onboarding.moments.iter().find(|m| m.id == state.moment)?;
+        let later = state.moment == OnboardingMomentId::Library && !library;
+        let landed = moment.landed.as_ref().filter(|_| state.landed);
+        let hint = moment
+            .instructions
+            .iter()
+            .find(|hint| Some(hint.event) == state.instruction);
+        let instruction = match hint {
+            Some(hint) => match hint.key.as_deref().or(shortcut) {
+                Some(key) => text(hint.title).replace("{IBIS_VALUE}", key),
+                None => text(hint.without_shortcut.unwrap_or(hint.title)).to_owned(),
+            },
+            None => landed
+                .and_then(|done| done.line)
+                .map(text)
+                .unwrap_or_default()
+                .to_owned(),
+        };
+        Some(Controls {
+            skip: moment.skip.filter(|_| state.instruction.is_some()).map(text),
+            next: text(if later {
+                moment.skip.unwrap_or(moment.next)
+            } else {
+                landed.map_or(moment.next, |done| done.next)
+            }),
+            suggested: !later,
+            instruction,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

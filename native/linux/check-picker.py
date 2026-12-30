@@ -541,23 +541,27 @@ def settings_page(desktop, app_id, environment, page):
                     "Settings did not open")
     sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
                    "the Settings sidebar was missing")
-    rows = [index for index in range(sidebar.childCount)
-            if plain(sidebar.getChildAtIndex(index).name) == say(page)]
-    assert rows and sidebar.querySelection().selectChild(rows[0]), f"{say(page)} could not be selected"
+    rows = wait(lambda: [index for index in range(sidebar.childCount)
+                         if plain(sidebar.getChildAtIndex(index).name) == say(page)],
+                f"{say(page)} did not arrive from the engine")
+    assert sidebar.querySelection().selectChild(rows[0]), f"{say(page)} could not be selected"
     return settings
 
 
 def external_paste_setting(desktop, binary, environment):
     settings = citing_settings(desktop, output(binary, "--application-id"), environment)
     label = say("general-paste-label")
-    switch = wait(lambda: next((node for node in walk(settings)
-                               if plain(node.name) == label
-                               and node.getRoleName() in ("switch", "toggle button")), None),
-                  "the Paste switch was missing")
+    def paste_switch(value):
+        # A refresh can replace the AT-SPI object as well as its checked state.
+        return next((node for node in walk(settings) if plain(node.name) == label
+                     and node.getRoleName() in ("switch", "toggle button")
+                     and node.getState().contains(pyatspi.STATE_SHOWING)
+                     and node.getState().contains(pyatspi.STATE_CHECKED) == value), None)
+
+    wait(lambda: paste_switch(False), "the Paste switch was missing")
     for value in (True, False):
         output(binary.with_name("ibis"), "settings", "set", "paste", str(value).lower(), env=environment)
-        wait(lambda: switch.getState().contains(pyatspi.STATE_CHECKED) == value,
-             "an external settings change did not reach the open Paste switch")
+        wait(lambda: paste_switch(value), "an external settings change did not reach the open Paste switch")
     key("Escape")
 
 
@@ -574,41 +578,21 @@ def bibliography_delivery(frame, citation, reopen, _app):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
-    sentinel = b"before bibliography"
-    for source in ("Commands button", "Commands key"):
-        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=sentinel,
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        type_text("harbour")
-        wait(lambda: selected(frame, title) and preview(frame, "(Müller & Nuñez, 2019)"),
-             "the APA citation did not appear")
-        if source == "Commands button":
-            click(frame, say("picker-commands"))
-        else:
-            key("ctrl+k")
-        filter_menu(frame, "picker-commands", action.lower())
-        wait(lambda: marked(frame, action), "the bibliography command was not selected")
-        ATTEMPT.look()
-        key("Return")
-        try:
-            copied = wait(lambda: (data := clipboard("UTF8_STRING")) != sentinel and data,
-                          f"the {source} did not replace the clipboard")
-            assert copied.rstrip(b"\r\n") == expected.encode(), f"the {source} copied different text"
-        except AssertionError as error:
-            observed = {}
-            for target in ("TARGETS", "UTF8_STRING"):
-                try:
-                    observed[target] = clipboard(target)
-                except subprocess.CalledProcessError:
-                    observed[target] = None
-            raise AssertionError(f"{error}. Expected entry {expected!r}, "
-                                 f"clipboard {observed!r}") from error
-        for target in ("text/html", "text/rtf"):
-            assert title.encode() in clipboard(target), f"the {source} did not copy the entry as {target}"
-        wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying the bibliography left the picker open")
-        frame = reopen()
-        wait(lambda: query(frame) == "",
-             "the next summon did not start with an empty, focused Search")
-        print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
+    type_text("harbour")
+    wait(lambda: selected(frame, title) and preview(frame, "(Müller & Nuñez, 2019)"),
+         "the APA citation did not appear")
+    click(frame, say("picker-commands"))
+    filter_menu(frame, "picker-commands", action.lower())
+    wait(lambda: marked(frame, action), "the bibliography command was not selected")
+    ATTEMPT.look()
+    key("Return")
+    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying the bibliography left the picker open")
+    wait(lambda: clipboard("UTF8_STRING").rstrip(b"\r\n") == expected.encode(),
+         "the bibliography did not reach the clipboard")
+    for target in ("text/html", "text/rtf"):
+        assert title.encode() in clipboard(target), f"the bibliography was missing from {target}"
+    frame = reopen()
+    wait(lambda: query(frame) == "", "the next summon did not start with an empty, focused Search")
 
 
 def enter_keys(frame, _citation, reopen, _app):
@@ -977,32 +961,24 @@ def check_matches(app, look):
         actual = app.cited()
         assert actual == expected, f"Return copied {actual!r} instead of {expected!r}"
 
-    for quick in (False, True):
-        app.picker()
-        type_text("quar")
-        if not quick:
-            pair(atlas, census)
-        type_text("tz")
-        cite(citations[census], quick)
+    # Exercise GTK's queued Return both during typing and after moving by keyboard.
+    # The engine tests cover the different query, locator and separator spellings.
+    app.picker()
+    type_text("quar")
+    pair(atlas, census)
+    type_text("tz")
+    cite(citations[census], quick=True)
 
-    for start, rest, quick in (("quar", ", p. 23", False), ("quart", "z, p. 23", False),
-                               ("quart", "z, p. 23", True), ("quart", "z p. 23", True),
-                               ("mineral, quart", "z, p. 23", True), ("quart", "z, p. 23; okoro", True),
-                               ("quart, p. 23", "5; okoro", True)):
-        app.picker()
-        type_text(start)
-        _, second = pair(atlas, census)
-        key("Down")
-        page = citations[second][:-1] + ", p. 23)"
-        if start.endswith("23"):
-            wait(lambda: preview(app.frame, page), "the selected page was missing")
-            key("BackSpace")
-            page = page.replace("23", "25")
-        elif not quick:
-            wait(lambda: preview(app.frame, citations[second]), "Down did not change the preview")
-            look(app.picture)
-        type_text(rest)
-        cite("(Okoro, 2021; " + page[1:] if rest.endswith("okoro") else page, quick)
+    app.picker()
+    type_text("quart, p. 23")
+    _, second = pair(atlas, census)
+    key("Down")
+    page = citations[second][:-1] + ", p. 23)"
+    wait(lambda: preview(app.frame, page), "Down did not select the second work with its page")
+    look(app.picture)
+    key("BackSpace")
+    type_text("5; okoro")
+    cite("(Okoro, 2021; " + page[1:].replace("23", "25"), quick=True)
 
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):
         app.picker()
@@ -1014,13 +990,12 @@ def check_matches(app, look):
         wait(lambda: query(app.frame) == "mineral" and selected(app.frame, second), "sorting lost the selection")
         cite(citations[second])
 
-    for words in ("@atlas @nobody2020", "@atlas; @nobody2020; okoro"):
-        app.picker()
-        type_text(words)
-        wait(lambda: showing(app.frame, "nobody2020") and named(app.frame, atlas),
-             "the missing key and the matched work were not identified together")
-        key("Return")
-        assert not app.cited(1.5), "Return cited with a key missing"
+    app.picker()
+    type_text("@atlas; @nobody2020; okoro")
+    wait(lambda: showing(app.frame, "nobody2020") and named(app.frame, atlas),
+         "the missing key and the matched work were not identified together")
+    key("Return")
+    assert not app.cited(1.5), "Return cited with a key missing"
 
     app.picker()
     type_text("basalt")
@@ -1472,6 +1447,36 @@ def x11_paste(binary, wm):
                 with ATTEMPT.step("settings") as look:
                     settings = enable_paste(desktop, output(binary, "--application-id"), environment)
                     look()
+                    # Find the Projects row, open it with the keyboard and keep an unsent name across a redraw.
+                    key("ctrl+f")
+                    type_text(say("settings-projects"))
+                    wait(lambda: named(settings, say("settings-matching", value=say("settings-projects")),
+                                       pyatspi.ROLE_LIST), "search did not return Settings hits")
+                    key("Return")
+
+                    def project_focused():
+                        for row in walk(settings):
+                            if plain(row.name) == say("settings-projects") and row.getRole() == pyatspi.ROLE_LIST_ITEM:
+                                if any(item.getState().contains(pyatspi.STATE_FOCUSED) for item in walk(row)):
+                                    return True
+                        return False
+
+                    wait(project_focused, "Return did not focus the Projects row")
+                    key("Return")
+                    field = wait(lambda: named(settings, say("settings-project-name"), pyatspi.ROLE_TEXT),
+                                 "the project detail did not open")
+                    tab_until(field, "project name")
+                    draft = "Invented tern"
+                    type_text(draft)
+                    add = say("settings-project-add")
+                    before = wait(lambda: named(settings, add, pyatspi.ROLE_PUSH_BUTTON), "missing project button")
+                    output(binary.with_name("ibis"), "settings", "set", "learn_search", "false", env=environment)
+                    wait(lambda: (button := named(settings, add, pyatspi.ROLE_PUSH_BUTTON)) and button != before,
+                         "the project detail did not refresh")
+                    wait(lambda: (entry := focused_field(settings, "settings-project-name"))
+                         and entry.queryText().getText(0, -1) == draft, "a refresh lost the draft or its focus")
+                    key("Escape")
+                    wait(lambda: not named(settings, add, pyatspi.ROLE_PUSH_BUTTON), "Escape did not go back")
                     key("Escape")
                     wait(lambda: not settings.getState().contains(pyatspi.STATE_SHOWING), "Settings did not close")
                 output("xdotool", "windowminimize", "--sync", window)
@@ -1666,6 +1671,49 @@ def x11_paste(binary, wm):
                 wait(lambda: clipboard().startswith(b"@book{Example2026,"), "Return did not copy the BibTeX export")
                 assert editor_text() == cited, "the share preset pasted into the editor"
                 print("Return copied BibTeX with automatic paste enabled.")
+
+                # Use the same invented reference and editor for Share from the draft.
+                frame = open_for_paste()
+                key("shift+Return")
+                wait(lambda: query(frame) == "" and preview(frame, expected), "Share had no staged reference")
+                key("ctrl+k")
+                share = say("home-share-references")
+                filter_menu(frame, "picker-commands", share.lower())
+                wait(lambda: marked(frame, share), "the draft did not offer Share")
+                key("Return")
+
+                def focused_as():
+                    return next((node for node in walk(desktop) if plain(node.name) == say("home-share-as")
+                                 and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+                row = wait(focused_as, "Share did not focus As")
+                card = row
+                while card.getRole() not in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_FRAME):
+                    card = card.parent
+                assert named(card, say("intent-style")), "the style choice has no accessible name"
+                key("space")
+                wait(lambda: named(card, say("picker-peek-citation")), "As did not open from the keyboard")
+                key("Down", "Return")
+                wait(lambda: focused_as() and named(card, expected, pyatspi.ROLE_LABEL),
+                     "choosing Citation lost focus or did not update the preview")
+                click(card, say("preview-save-as"))
+                click(desktop, say("home-export-rich-text"))
+                title = say("preview-save-as")
+                dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                              "the file dialog did not open for Rich Text")
+                output("xdotool", "windowactivate", "--sync", dialog)
+                key("Escape")
+                wait(lambda: named(card, expected, pyatspi.ROLE_LABEL)
+                     and (save := named(card, title, pyatspi.ROLE_PUSH_BUTTON))
+                     and save.getState().contains(pyatspi.STATE_SENSITIVE),
+                     "cancelling Save As lost the preview or left the buttons disabled")
+                assert clipboard().startswith(b"@book{Example2026,"), "choosing a format changed the clipboard"
+                tab_until(named(card, say("home-copy-pack"), pyatspi.ROLE_PUSH_BUTTON), "Copy")
+                key("space")
+                wait(lambda: clipboard("UTF8_STRING") == expected.encode(), "Share copied a different citation")
+                for target in ("text/html", "text/rtf"):
+                    assert b"Taylor" in clipboard(target), f"Share omitted the citation from {target}"
+                assert editor_text() == cited, "Share pasted into the editor"
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

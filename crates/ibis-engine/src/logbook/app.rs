@@ -1,0 +1,245 @@
+//! A writing app owns the open document. The only way to it is the
+//! connection that supplied this reading. A file name never opens one.
+use super::*;
+use std::collections::BTreeMap;
+
+/// None at a name means it occurred twice or was unsafe to edit.
+#[derive(Clone)]
+pub(crate) struct Page {
+    pub document: Document,
+    pub marks: Vec<Fingerprint>,
+    pub fields: BTreeMap<String, Option<Text>>,
+}
+
+impl Page {
+    pub fn add(&mut self, name: String, text: Option<Text>) {
+        self.fields.entry(name).and_modify(|held| *held = None).or_insert(text);
+    }
+
+    fn print(&self, name: &str) -> Result<Option<Fingerprint>, WriteError> {
+        match self.fields.get(name) {
+            Some(None) => Err(WriteProblem::Changed.into()),
+            Some(Some(held)) => Ok(Some(held.print.clone())),
+            None => Ok(None),
+        }
+    }
+
+    pub fn look(&self, step: &Step) -> Result<Seen, WriteError> {
+        if self.document != step.document {
+            return Err(WriteProblem::Changed.into());
+        }
+        let now = step
+            .edits
+            .iter()
+            .map(|edit| {
+                let Ok(seen) = self.print(&edit.spot) else {
+                    return Now::Changed;
+                };
+                if seen.as_ref() == edit.before.as_ref().map(|side| &side.print) {
+                    Now::Before
+                } else if seen.as_ref() == edit.after.as_ref().map(|side| &side.print) {
+                    Now::After
+                } else {
+                    Now::Changed
+                }
+            })
+            .collect();
+        Ok(Seen {
+            now,
+            marked: self.marks.contains(&step.mark),
+        })
+    }
+
+    /// A new insertion also has to prove its cursor to the app.
+    pub fn check(&self, order: &Order<'_>) -> Result<(), WriteError> {
+        for m in order.moves(&self.document)? {
+            let side = if m.back { &m.edit.after } else { &m.edit.before };
+            if self.print(&m.edit.spot)?.as_ref() != side.as_ref().map(|text| &text.print) {
+                return Err(WriteProblem::Changed.into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Compare this reading again in the app before changing anything.
+/// Write the mark last and read the result from the same open document.
+pub(crate) type Client<'a> = dyn Fn(Option<(&Page, &Order<'_>)>) -> Result<Page, WriteError> + 'a;
+
+pub(crate) struct Connected<'a> {
+    pub document: &'a Document,
+    pub client: Box<Client<'a>>,
+}
+
+pub(crate) fn mark() -> Fingerprint {
+    Fingerprint::of_bytes(Proposals::new_id().as_bytes())
+}
+
+impl Carrier for Connected<'_> {
+    fn settle(&self, _: &Locked) -> Result<(), WriteError> {
+        Ok(())
+    }
+
+    fn look(&self, step: &Step) -> Result<Seen, WriteError> {
+        (self.client)(None)?.look(step)
+    }
+
+    fn print(&self, spot: &str) -> Result<Option<Fingerprint>, WriteError> {
+        let page = (self.client)(None)?;
+        if &page.document != self.document {
+            return Err(WriteProblem::Changed.into());
+        }
+        page.print(spot)
+    }
+
+    fn review(&self, _: &Proposals, _: &[Move<'_>], _: &[&Path]) -> Result<Review, WriteError> {
+        Ok(Review {
+            input: None,
+            mark: mark(),
+            needed: vec![],
+        })
+    }
+
+    fn carry_out(
+        &self,
+        order: &Order<'_>,
+        check: &dyn Fn(Option<Staged>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
+        let page = (self.client)(None)?;
+        page.check(order)?;
+        check(None)?;
+        let next = (self.client)(Some((&page, order)))?;
+        let moves = order.moves(&next.document)?;
+        let done = moves.iter().all(|m| {
+            let side = if m.back { &m.edit.before } else { &m.edit.after };
+            next.print(&m.edit.spot)
+                .is_ok_and(|seen| seen.as_ref() == side.as_ref().map(|text| &text.print))
+        });
+        if !done || !next.marks.contains(order.mark) {
+            return Err(WriteProblem::NotWritten.into());
+        }
+        Ok(())
+    }
+}
+
+/// Apps which can only ask receive their order and report back on a later
+/// turn. Only the open record, never a second copy, survives a disconnect.
+pub(crate) struct Pending {
+    book: Logbook,
+    permit: Permit,
+}
+
+pub(crate) enum Reversal<T> {
+    Ready(Pending, T),
+    Left(Vec<Claim>),
+}
+
+impl Pending {
+    pub fn start(settings: &Path, page: &Page, step: Step) -> Result<Self, WriteError> {
+        let book = Logbook::beside(settings);
+        if step.edits.is_empty() || page.look(&step)?.now.iter().any(|n| *n != Now::Before) {
+            return Err(WriteProblem::Changed.into());
+        }
+        book.reconnect(page)?;
+        let change = Change::by_person("fields", step.document.place(), vec![step])?;
+        let id = book.begin(change)?;
+        let permit = book.start(&id, 0)?;
+        permit.check()?;
+        Ok(Self { book, permit })
+    }
+
+    pub fn back<T>(
+        settings: &Path,
+        page: &Page,
+        prepare: impl FnOnce(&Step) -> Option<T>,
+    ) -> Result<Reversal<T>, WriteError> {
+        let book = Logbook::beside(settings);
+        book.reconnect(page)?;
+        let (id, mut record) = book
+            .undoable()
+            .into_iter()
+            .rev()
+            .find(|(_, record)| matches!(record.change.steps.as_slice(), [step] if step.document == page.document))
+            .ok_or(WriteProblem::Changed)?;
+        let was = record.states.clone();
+        Logbook::plan_undo(
+            &Proposals::beside(settings),
+            Some(&|_| Ok(page.clone())),
+            &Cancellation::default(),
+            &mut record,
+            |_| true,
+        )?;
+        let mut step = record.asked(0);
+        let mut states = record.states[0].iter();
+        step.edits.retain(|_| states.next() == Some(&State::TakingBack));
+        let Some(inverse) = (!step.edits.is_empty()).then(|| prepare(&step)).flatten() else {
+            for state in &mut record.states[0] {
+                if *state == State::TakingBack {
+                    *state = State::Left(Why::Changed);
+                }
+            }
+            let claims = record.change.steps[0]
+                .edits
+                .iter()
+                .zip(&record.states[0])
+                .zip(&was[0])
+                .filter(|(_, state)| state.stands())
+                .map(|((edit, state), _)| state.claim(&page.document, edit))
+                .collect();
+            book.start_back(&id, &record, &was)?;
+            let _turn = book.turn()?;
+            book.close(&id);
+            return Ok(Reversal::Left(claims));
+        };
+        let permit = permit(&id, &record, 0, true)?;
+        book.start_back(&id, &record, &was)?;
+        permit.check()?;
+        Ok(Reversal::Ready(Self { book, permit }, inverse))
+    }
+
+    pub fn until(&self) -> u64 {
+        self.permit.until / 1_000_000
+    }
+
+    pub fn finish(self, page: &Page) -> Result<Vec<Claim>, WriteError> {
+        let record = self.book.record(&self.permit.change).ok_or(WriteProblem::Changed)?;
+        let step = &record.asked(0);
+        let seen = page.look(step)?;
+        let states = came(step, &record.states[0], &seen);
+        self.book.became(&self.permit, |at| states[at].clone())?;
+        Ok(states
+            .iter()
+            .zip(&step.edits)
+            .zip(&record.states[0])
+            .filter(|(_, was)| was.open() || matches!(was, State::Left(_)))
+            .map(|((state, edit), _)| state.claim(&step.document, edit))
+            .collect())
+    }
+}
+
+impl Logbook {
+    /// An answer can still arrive while a permit runs. A competing pane
+    /// must wait. Once it expires only a new reading can settle the step.
+    pub fn reconnect(&self, page: &Page) -> Result<(), WriteError> {
+        let _turn = self.turn()?;
+        for (id, record) in self.scan()?.open {
+            let [step] = record.change.steps.as_slice() else {
+                continue;
+            };
+            if step.document != page.document {
+                continue;
+            }
+            if now() <= record.at.saturating_add(step.limit().as_nanos() as u64) {
+                return Err(WriteProblem::Changed.into());
+            }
+            let path = self.dir.join(format!("{OPEN}{}", id.as_str()));
+            let bytes = std::fs::read(&path).map_err(|_| WriteProblem::NotSaved)?;
+            making::finish_line(&path, &bytes).map_err(|_| WriteProblem::NotSaved)?;
+            let step = record.asked(0);
+            let states = came(&step, &record.states[0], &page.look(&step)?);
+            self.add(&id, &said(0, states), true)?;
+            self.close(&id);
+        }
+        Ok(())
+    }
+}

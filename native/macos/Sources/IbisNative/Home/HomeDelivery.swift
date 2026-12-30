@@ -28,7 +28,7 @@ extension HomeStore {
         case .copy:
             guard let text = payload.text, write(text, html: payload.html, rtf: payload.rtf, token: ibis_native_begin(false))
             else { throw LinkError.changed }
-            if let words = model?.share.words { NoticeHUD.shared.show(words.copied, kind: .copy) }
+            if model != nil { NoticeHUD.shared.show(SettingsDeclaration.text("picker-copied"), kind: .copy) }
             return true
         case .save, .saveFolder:
             guard let window, let first = payload.files.first else { throw LinkError.changed }
@@ -173,7 +173,7 @@ struct CardFileActions: View {
                     .onDrag { store.shareFileDrag(preview, revision: revision) }
                 let apps = NSWorkspace.shared.urlsForApplications(toOpen: type)
                 if !apps.isEmpty {
-                    Menu(model.share.words.openWith) {
+                    Menu(SettingsDeclaration.text("home-open-with")) {
                         ForEach(apps, id: \.self) { app in
                             Button(app.deletingPathExtension().lastPathComponent) {
                                 Task { await store.openWith(preview, application: app, revision: revision) }
@@ -182,7 +182,7 @@ struct CardFileActions: View {
                     }.fixedSize()
                 }
                 if preview.cloud, !model.cloudFolders.isEmpty {
-                    Menu(model.words.shareLink) {
+                    Menu(SettingsDeclaration.text("home-share-link")) {
                         ForEach(model.cloudFolders, id: \.path) { folder in
                             Button(folder.name) { Task { await store.shareInCloud(preview, in: folder, revision: revision) } }
                         }
@@ -190,7 +190,7 @@ struct CardFileActions: View {
                 }
             }.disabled(store.busy)
             if preview.cloud, !model.cloudFolders.isEmpty {
-                Text(model.words.shareLinkHelp).foregroundStyle(supportingInk)
+                Text(SettingsDeclaration.text("home-share-link-help")).foregroundStyle(supportingInk)
             }
         }
     }

@@ -322,7 +322,11 @@ mod tests {
 
     #[test]
     fn only_one_native_task_can_own_the_delivery_fence() {
-        let root = tempfile::tempdir().unwrap();
+        // Its own folder stays private whatever this computer's umask is.
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let address = Address(root.path().join("run/invented.sock"));
         address.prepare().unwrap();
         let fence = address.lock("delivery").unwrap().unwrap();

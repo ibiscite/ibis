@@ -499,9 +499,9 @@ final class HomeStore: ObservableObject {
     }
 
     func chooseIntakeFiles(_ picked: @escaping ([URL]) -> Void) {
-        guard let window, let words = library?.words, !busy else { return }
+        guard let window, library != nil, !busy else { return }
         let panel = NSOpenPanel()
-        panel.prompt = words.importFiles
+        panel.prompt = SettingsDeclaration.text("home-local-import")
         panel.canChooseDirectories = true
         panel.allowedContentTypes = (model?.libraryImportExtensions ?? [])
             .compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
@@ -644,9 +644,9 @@ final class HomeStore: ObservableObject {
     }
 
     func attachPdf(to row: HomeLibraryRow) {
-        guard let window, let words = library?.words, !busy else { return }
+        guard let window, let library, !busy else { return }
         let panel = NSOpenPanel()
-        panel.message = words.attachPdf
+        panel.message = library.attachPdf
         panel.allowedContentTypes = [.pdf]
         panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
             guard result == .OK, let url = panel.url, let self else { return }
@@ -735,7 +735,7 @@ final class HomeStore: ObservableObject {
     func chooseDocument() {
         guard let window, let model, !busy else { return }
         let panel = NSOpenPanel()
-        panel.prompt = model.words.chooseDocument
+        panel.prompt = SettingsDeclaration.text("home-choose-document")
         panel.allowedContentTypes = model.documentExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
@@ -953,7 +953,7 @@ final class HomeStore: ObservableObject {
                         receipt = undo.map { ChangeReceipt(text: "\(URL(fileURLWithPath: changes.file).lastPathComponent) · \(changes.summary)",
                                                            document: path, undo: .bibliography($0)) }
                     } else {
-                        let result = [model?.words.applied, changes.summary].compactMap { $0 }.joined(separator: " ")
+                        let result = [SettingsDeclaration.text("home-applied"), changes.summary].compactMap { $0 }.joined(separator: " ")
                         var notice = LibraryNotice(text: result, file: changes.file)
                         if case let .undo(_, token) = undo { notice.change = token }
                         libraryNotice = notice
@@ -1015,7 +1015,8 @@ final class HomeStore: ObservableObject {
     func dismissReceipt() { receipt = nil }
 
     func saveBibliography(rich: Bool) {
-        guard let bibliography, let filename = model?.words.referencesFilename else { return }
+        guard let bibliography, model != nil else { return }
+        let filename = SettingsDeclaration.text("home-references-filename")
         let content = rich ? bibliography.rtf : bibliography.text
         guard let content else { return }
         chooseSaveDestination(name: filename, ext: rich ? "rtf" : "txt") { [weak self] url in

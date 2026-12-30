@@ -7,7 +7,6 @@
 //! and gets no right that the sidebar lacks.
 use super::*;
 mod addon;
-use ibis_core::contract::picker::{PickerPickRequest, PickerPickResult};
 use ibis_engine::{FieldsRequest, FieldsResult, google_docs};
 
 const HTTP_PORT: u16 = 37478;
@@ -44,6 +43,15 @@ use google_docs::{Pairing, sidebar};
 
 const BRIDGE: &str = "http://127.0.0.1:37478";
 const BRIDGE_SCRIPT: &str = include_str!("gdocs/bridge.js");
+/// The picker inside Google's sidebar, in the sidebar's own look.
+const FRAME: &str = r#"<!doctype html><meta charset="utf-8"><title>Ibis</title><style>
+:root { color-scheme: light; background: #fff; color: #1f1f1f; font: 14px/20px "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+  --ibis-accent: #0b57d0; --ibis-on-accent: #fff; --ibis-quiet: #444746; --ibis-line: #c4c7c5; --ibis-raised: #f0f4f9;
+  --ibis-chosen: #d3e3fd; --ibis-corner: 8px; --ibis-button-corner: 20px; --ibis-height: 100% }
+html, body { height: 100% } body { margin: 0; padding: 2px; box-sizing: border-box; display: flex; flex-direction: column }
+main { flex: 1; min-height: 0 } main[hidden] { display: none }
+[role=alert]:not(:empty) { margin-block: 8px; padding: 10px 12px; border-radius: 8px; background: #fce8e6 }
+</style><main></main><div role="alert"></div><script src="/scene.js"></script>"#;
 const INSTALL_SCRIPT: &str = include_str!("gdocs/install.js");
 
 pub(crate) fn run(
@@ -88,7 +96,6 @@ pub(crate) fn run(
     }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, HTTP_PORT)).map_err(|_| fail())?;
     let libraries = Libraries::new(engine, matches, defaults);
-    let picks = picker::Picks::new();
     let output = Mutex::new(output);
     std::thread::scope(|scope| {
         // Keep the engine warm only while a sidebar is using it.
@@ -99,13 +106,12 @@ pub(crate) fn run(
                     std::process::exit(0);
                 }
                 libraries.release_idle();
-                picks.release_abandoned();
             }
         });
-        for _ in 0..8 {
+        for _ in 0..(8 + picker::MOST) {
             scope.spawn(|| {
                 loop {
-                    let _ = connection(super::accept(&listener), &pairing, &output, &libraries, &picks);
+                    let _ = connection(super::accept(&listener), &pairing, &output, &libraries);
                 }
             });
         }
@@ -203,6 +209,8 @@ fn edit(
 enum Reply {
     Data(Value),
     Page(&'static str, String),
+    Picker(String),
+    Changes(picker::Changes, String, Vec<u8>),
 }
 
 /// The sidebar that asks: by its own address, or as our bridge names it.
@@ -235,7 +243,7 @@ fn word(id: &str) -> String {
 
 fn bridge() -> String {
     page(&format!(
-        "<p>{}</p><p id=\"alone\" hidden>{}</p><script src=\"/bridge.js\"></script>",
+        "<p>{}</p><p id=\"alone\" hidden>{}</p><main hidden></main><div role=\"alert\"></div><script src=\"/scene.js\"></script><script src=\"/bridge.js\"></script>",
         word("google-docs-bridge-open"),
         word("google-docs-bridge-alone"),
     ))
@@ -278,6 +286,7 @@ fn own_page(path: &str) -> Option<(&'static str, String)> {
     const HTML: &str = "text/html; charset=utf-8";
     const SCRIPT: &str = "text/javascript; charset=utf-8";
     Some(match path {
+        "/scene.js" => (SCRIPT, addon::scene(ibis_engine::catalogue::language())),
         "/bridge" => (HTML, bridge()),
         "/install" => (HTML, install()),
         "/bridge.js" => (SCRIPT, BRIDGE_SCRIPT.to_owned()),
@@ -298,7 +307,6 @@ fn handle(
     pairing: &Pairing,
     output: &Mutex<impl Write>,
     libraries: &Libraries<'_>,
-    picks: &picker::Picks,
 ) -> Result<Reply, Refusal> {
     let head = read_head(reader)?.ok_or_else(|| refuse(BAD, "headers"))?;
     let mut slots = [httparse::EMPTY_HEADER; 64];
@@ -309,6 +317,9 @@ fn handle(
     if only(&request, "host") != Some(format!("127.0.0.1:{HTTP_PORT}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "host"));
     }
+    if request.method == Some("GET") && request.path == Some("/scene") {
+        return Ok(Reply::Picker(FRAME.to_owned()));
+    }
     if request.method == Some("GET") {
         let (kind, text) = request
             .path
@@ -317,6 +328,30 @@ fn handle(
         return Ok(Reply::Page(kind, text));
     }
     let origin = asking(&request).ok_or_else(|| refuse(FORBIDDEN, "origin"))?;
+    // Only our frame can ask for a drawing. Neither CORS nor the bridge
+    // exposes this endpoint to the document's editable Apps Script.
+    if request.path == Some("/scene") {
+        if request.method != Some("POST") || only(&request, "origin") != Some(BRIDGE.as_bytes()) {
+            return Err(refuse(FORBIDDEN, "origin"));
+        }
+        let grant = only(&request, "authorization").ok_or_else(denied)?;
+        let call = json_body(reader, &request, protocol::MAX_REQUEST_BYTES)?;
+        if !pairing.accepts(origin, Some(grant)).map_err(unreadable)? {
+            return Err(refuse("401 Unauthorized", "token"));
+        }
+        let params = &call["params"];
+        return match call["method"].as_str() {
+            Some("changes") => Ok(Reply::Changes(
+                libraries.shells.follow(params)?,
+                origin.to_owned(),
+                grant.to_vec(),
+            )),
+            Some("picker") if params["frame"]["params"]["app"].is_null() => {
+                pane_call(libraries, &call).map(Reply::Data)
+            }
+            _ => Err(refuse(FORBIDDEN, "rpc-method")),
+        };
+    }
     *asked = Some(origin.to_owned());
     let show = |notice: &google_docs::PairingNotice| {
         output
@@ -332,13 +367,14 @@ fn handle(
         (Some("POST"), Some("/pair")) => {
             let body = json_body(reader, &request, protocol::MAX_REQUEST_BYTES)?;
             let code = body["code"].as_str().ok_or_else(denied)?;
-            let token = pairing
-                .pair(origin, code, show, || picks.revoke())
-                .map_err(|error| match error {
-                    google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
-                    google_docs::ConsentError::Denied => denied(),
-                    google_docs::ConsentError::Unsaved => unreadable(()),
-                })?;
+            let token =
+                pairing
+                    .pair(origin, code, show, || libraries.shells.revoke())
+                    .map_err(|error| match error {
+                        google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
+                        google_docs::ConsentError::Denied => denied(),
+                        google_docs::ConsentError::Unsaved => unreadable(()),
+                    })?;
             Ok(Reply::Data(json!({ "token": token })))
         }
         (Some("POST"), Some("/rpc")) => {
@@ -357,19 +393,12 @@ fn handle(
                 Some("disconnect") => {
                     // A newer grant may have replaced this one while the body arrived.
                     if !pairing
-                        .disconnect(origin, authorization, || picks.revoke())
+                        .disconnect(origin, authorization, || libraries.shells.revoke())
                         .map_err(unreadable)?
                     {
                         return Err(refuse("401 Unauthorized", "token"));
                     }
                     return Ok(Reply::Data(Value::Null));
-                }
-                Some("pick") => {
-                    let session = call["params"]["session"].as_str().ok_or_else(|| refuse(BAD, "pick"))?;
-                    let ask: PickerPickRequest =
-                        serde_json::from_value(call["params"]["ask"].clone()).map_err(|_| refuse(BAD, "pick"))?;
-                    let result = picks.turn(session, &ask).unwrap_or(PickerPickResult::Closed {});
-                    return Ok(Reply::Data(json!(result)));
                 }
                 Some("field-review" | "styles" | "placement") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {
@@ -394,7 +423,6 @@ fn connection(
     pairing: &Pairing,
     output: &Mutex<impl Write>,
     libraries: &Libraries<'_>,
-    picks: &picker::Picks,
 ) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     let mut socket = io::BufReader::new(Socket {
@@ -402,12 +430,26 @@ fn connection(
         deadline: Instant::now() + Duration::from_secs(5),
     });
     let mut asked = None;
-    let reply = handle(&mut socket, &mut asked, pairing, output, libraries, picks);
+    let reply = handle(&mut socket, &mut asked, pairing, output, libraries);
     // The browser reads an answer only where it names the page that asked.
     let cors = asked.as_ref().map_or(String::new(), |origin| {
         format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")
     });
+    let ancestors = if matches!(reply, Ok(Reply::Picker(_))) {
+        "https://docs.google.com https://script.google.com https://*.googleusercontent.com"
+    } else {
+        "'none'"
+    };
     let (status, kind, bytes) = match reply {
+        Ok(Reply::Picker(text)) => ("200 OK", "text/html; charset=utf-8", text.into_bytes()),
+        Ok(Reply::Changes(changes, origin, grant)) => {
+            return picker::stream(
+                socket.get_mut(),
+                changes,
+                "Cross-Origin-Resource-Policy: same-origin\r\n",
+                || pairing.accepts(&origin, Some(&grant)).unwrap_or(false),
+            );
+        }
         Ok(Reply::Page(kind, text)) => ("200 OK", kind, text.into_bytes()),
         Ok(Reply::Data(data)) => (
             "200 OK",
@@ -425,7 +467,7 @@ fn connection(
         writer,
         "HTTP/1.1 {status}\r\nConnection: close\r\nCache-Control: no-store\r\n\
         Content-Type: {kind}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\n\
-        Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n\
+        Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors {ancestors}; base-uri 'none'\r\n\
         {cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n\r\n",
         bytes.len()
     )?;
@@ -465,11 +507,11 @@ mod tests {
             pairing,
             output,
             &Libraries::local(&engine),
-            &picker::Picks::new(),
         )
         .map(|reply| match reply {
             Reply::Data(data) => data,
             Reply::Page(kind, _) => json!(kind),
+            Reply::Picker(_) | Reply::Changes(..) => panic!("unexpected frame"),
         })
         .map_err(|e| e.kind)
     }
@@ -629,6 +671,7 @@ mod tests {
         }
         for method in [
             "picker",
+            "pick",
             "changes",
             "search",
             "read",
@@ -642,19 +685,6 @@ mod tests {
         ] {
             assert_eq!(send(json!({"method":method,"params":{}})), Err("rpc-method"));
         }
-        assert_eq!(
-            send(json!({"method":"pick","params":{"session":"a","ask":{"ask":"wait"}}})),
-            Ok(json!({"state":"ended"}))
-        );
-        assert_eq!(
-            send(json!({"method":"pick","params":{"session":"a","ask":{"ask":"begin","style":"apa"}}})),
-            Ok(json!({"state":"closed"})),
-            "no Ibis to pick in"
-        );
-        assert_eq!(
-            send(json!({"method":"pick","params":{"session":"a","ask":{"ask":"type","query":"a"}}})),
-            Err("pick")
-        );
         // A changed script can't name works to learn whether the library has them.
         for set in [
             json!({"citation":[{"id":"invented"}]}),

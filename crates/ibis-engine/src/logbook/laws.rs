@@ -303,6 +303,98 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
         }
     }
 }
+struct Pane;
+struct Word;
+struct Writer;
+struct GoogleDocs;
+
+fn app_site(dir: &Path, i: usize, app: crate::FieldsApp) -> Site {
+    let mut site = Invented::<1>::arrange(dir, i);
+    page(&site.path, |p| p.show = app != crate::FieldsApp::Word);
+    site.step.document = Document::App {
+        app,
+        id: app::mark(),
+        name: site.path.to_string_lossy().into_owned(),
+    };
+    site
+}
+
+impl Rig for Pane {
+    const MARKED: bool = false;
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::Word)
+    }
+}
+impl Rig for Word {
+    const MARKED: bool = false;
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::Word)
+    }
+}
+impl Rig for Writer {
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::Libreoffice)
+    }
+}
+impl Rig for GoogleDocs {
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::GoogleDocs)
+    }
+}
+
+pub(super) fn open_app(document: &Document) -> Option<Box<dyn Carrier + '_>> {
+    let Document::App { name, .. } = document else {
+        return None;
+    };
+    let path = Path::new(name);
+    if !PAGES.with_borrow(|pages| pages.contains_key(path)) {
+        return None;
+    }
+    let client = Box::new(move |request: Option<(&app::Page, &Order<'_>)>| {
+        page(path, |page| {
+            let snapshot = |p: &Page| {
+                let mut now = app::Page {
+                    document: document.clone(),
+                    marks: p.mark.clone().into_iter().collect(),
+                    fields: Default::default(),
+                };
+                for line in p.words.split_inclusive('\n') {
+                    let Some((spot, _)) = line.split_once(' ') else {
+                        continue;
+                    };
+                    now.add(
+                        spot.into(),
+                        Some(Text {
+                            bytes: None,
+                            text: Some(line.into()),
+                            print: Fingerprint::of_bytes(line.as_bytes()),
+                        }),
+                    );
+                }
+                now
+            };
+            if let Some((_, order)) = request {
+                snapshot(page).check(order)?;
+                for movement in order.moves(document)? {
+                    let text = movement.edit.after.as_ref().unwrap().text.as_ref().unwrap();
+                    if movement.back {
+                        page.words = page.words.replace(text, "")
+                    } else {
+                        page.words.push_str(text)
+                    }
+                }
+                if !page.show {
+                    // Word can stop after writing the fields and before the preferences.
+                    at(path, "carried");
+                }
+                page.mark = Some(order.mark.clone());
+            }
+            Ok(snapshot(page))
+        })
+    });
+    Some(watched(path, Box::new(app::Connected { document, client })))
+}
+
 struct Memory<'a>(&'a Path);
 impl Page {
     fn now(&self, edit: &Edit) -> Now {
@@ -472,7 +564,7 @@ struct Trial {
 }
 fn trial<R: Rig>() -> Trial {
     let dir = crate::test_support::scratch().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = ibis_sources::real_path(dir.path()).unwrap();
     disk::new();
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
@@ -507,7 +599,7 @@ fn stop(_: &Path) {
 }
 fn stopped<T>(f: impl FnOnce() -> T) {
     let Err(err) = catch_unwind(AssertUnwindSafe(f)) else {
-        unreachable!("stop not reached")
+        HOOK.with_borrow(|hook| unreachable!("stop not reached at {:?}", hook.as_ref().map(|(p, e, _)| (p, e))))
     };
     HOOK.set(None);
     if !err.is::<()>() {
@@ -722,6 +814,10 @@ fn documents() {
     check::<Renaming>();
     check::<Creating>();
     check::<Invented>();
+    check::<Pane>();
+    check::<Writer>();
+    check::<Word>();
+    check::<GoogleDocs>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
 }
@@ -875,7 +971,7 @@ fn retry_an_extraction_undo_at_each_record_prefix() {
     for lines in 0..=2 {
         for edit in [false, true] {
             let dir = crate::test_support::scratch().unwrap();
-            let root = dir.path().canonicalize().unwrap();
+            let root = ibis_sources::real_path(dir.path()).unwrap();
             let settings = root.join("settings.json");
             let book = Proposals::beside(&settings).logbook();
             let engine = crate::Engine::new()

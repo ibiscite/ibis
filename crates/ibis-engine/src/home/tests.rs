@@ -22,7 +22,7 @@ pub(crate) struct Fixture {
 impl Fixture {
     pub(crate) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let path = ibis_sources::plain_disk(&folder.path().canonicalize().unwrap());
+        let path = ibis_sources::plain_disk(&ibis_sources::real_path(folder.path()).unwrap());
         let settings = path.join("settings.json");
         let library = path.join("test.bib");
         fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
@@ -2218,7 +2218,7 @@ fn a_document_and_library_chosen_through_links_change_where_they_really_are() {
             .actions
             .iter()
             .filter(|action| matches!(action.target, HomeTarget::Change { .. }))
-            .any(|action| matches!(fixture.target(action), Target::Bib(review) if matches!(review.request, BibRequest::Fix {path, journals:true, capitals:true,..} if path == library))),
+            .any(|action| matches!(fixture.target(action), Target::Bib(review) if matches!(review.request, BibRequest::Fix { ref path, journals:true, capitals:true,..} if *path == library))),
         "{overview:?}"
     );
     for link in ["linked.bib", "current", "thesis/link.md"] {
