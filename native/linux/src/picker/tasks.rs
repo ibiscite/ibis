@@ -37,7 +37,7 @@ impl Picker {
                 }
                 true
             }
-            PickerTask::UseOwnLibrary {} => {
+            PickerTask::UseOwnLibrary {} | PickerTask::PracticeComplete { .. } => {
                 let Some(view) = self
                     .welcome
                     .get()
@@ -45,18 +45,11 @@ impl Picker {
                 else {
                     return PickerOutcome::Failed {};
                 };
-                view.use_own_library();
-                self.finish_practice(&window)
-            }
-            PickerTask::PracticeComplete { citation, items } => {
-                let Some(view) = self
-                    .welcome
-                    .get()
-                    .filter(|v| window.is_modal() && v.waiting_for_shortcut())
-                else {
-                    return PickerOutcome::Failed {};
-                };
-                view.practice_landed(citation.clone(), items.clone());
+                if let PickerTask::PracticeComplete { citation, items } = task {
+                    view.practice_landed(citation.clone(), items.clone());
+                } else {
+                    view.use_own_library();
+                }
                 self.finish_practice(&window)
             }
             PickerTask::Reload {} => {
@@ -537,13 +530,7 @@ mod tests {
     }
 
     fn opened(id: &str) -> PickerWindow {
-        adw::init().unwrap();
-        let app = adw::Application::builder()
-            .application_id(id)
-            .flags(gio::ApplicationFlags::NON_UNIQUE)
-            .build();
-        app.register(gio::Cancellable::NONE).unwrap();
-        let view = Picker::new_window(&app, None);
+        let view = super::super::tests::new_window(id);
         view.picker.delivery.enabled.set(true);
         view
     }

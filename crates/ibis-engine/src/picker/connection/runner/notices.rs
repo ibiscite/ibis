@@ -28,20 +28,35 @@ fn day() -> u32 {
         / 86400) as u32
 }
 
+const SHORTCUTS: [(Tip, Id); 3] = [
+    (Tip::PageTip, Id::Page),
+    (Tip::AddTip, Id::Toggle),
+    (Tip::ActionsTip, Id::Actions),
+];
+
 fn used(button: &str) -> Option<Tip> {
     use Tip::*;
-    Some(match button.split_once(':').map_or(button, |(name, _)| name) {
-        "cmd-Page" | "page" => PageTip,
-        "add" | "add-row" => AddTip,
-        "cmd-Actions" => ActionsTip,
-        "cmd-Peek" | "show-paper" => PeekTip,
-        "cmd-VerifyCitations" => VerifyTip,
-        "cmd-DeliverBibliography" | "copy-entry" => BibliographyTip,
-        "lookup" => LookupTip,
-        "details" | "cmd-CitationDetails" => DetailsTip,
-        "drag" => DragTip,
-        _ => return None,
-    })
+    let key = button.split_once(':').map_or(button, |(name, _)| name);
+    match key {
+        "page" => Some(PageTip),
+        "add-row" => Some(AddTip),
+        "details" => Some(DetailsTip),
+        "copy-entry" => Some(BibliographyTip),
+        "drag" => Some(DragTip),
+        _ => SHORTCUTS
+            .into_iter()
+            .chain([
+                (PeekTip, Id::Peek),
+                (VerifyTip, Id::VerifyCitations),
+                (BibliographyTip, Id::DeliverBibliography),
+                (LookupTip, Id::LookupOnline),
+                (DetailsTip, Id::CitationDetails),
+            ])
+            .find_map(|(tip, id)| {
+                let spec = citing::commands::command(id);
+                (spec.row == Some(key) || spec.button_id() == key).then_some(tip)
+            }),
+    }
 }
 
 fn hint(tip: Tip) -> &'static str {
@@ -111,16 +126,14 @@ impl Notice {
             let available = |tip| {
                 !memory.retired.contains(hint(tip)) && memory.tips_shown.get(hint(tip)).copied().unwrap_or_default() < 3
             };
-            let candidate = [(PageTip, Id::Page), (AddTip, Id::Toggle), (ActionsTip, Id::Actions)]
-                .into_iter()
-                .find_map(|(tip, id)| {
-                    if !available(tip) || !memory.retired.contains(&format!("mouse-{}", hint(tip))) {
-                        return None;
-                    }
-                    let keys = session.controls.chords(id);
-                    let key = crate::keys::Binding::from(keys.first()?).to_string();
-                    Some((tip, crate::catalogue::say(cx.language, hint(tip), &[("key", &key)])))
-                });
+            let candidate = SHORTCUTS.into_iter().find_map(|(tip, id)| {
+                if !available(tip) || !memory.retired.contains(&format!("mouse-{}", hint(tip))) {
+                    return None;
+                }
+                let keys = session.controls.chords(id);
+                let key = crate::keys::Binding::from(keys.first()?).to_string();
+                Some((tip, crate::catalogue::say(cx.language, hint(tip), &[("key", &key)])))
+            });
             let (tip, text) = if let Some(pair) = candidate {
                 pair
             } else if memory.welcome_practiced == Some(false) && available(FirstKeysTip) {
@@ -220,19 +233,12 @@ impl Notice {
         let mut button = |verb: &str, label: &str| {
             let id = format!("notice-{verb}-{}", self.id);
             scene.buttons.push(PickerButton {
-                id: id.clone(),
-                label: crate::catalogue::say(language, label, &[]),
                 keys: session.controls.chords(if verb == "yes" {
                     Id::RespondToNotice
                 } else {
                     Id::DismissNotice
                 }),
-                checked: None,
-                short: None,
-                symbol: None,
-                description: None,
-                off: None,
-                repeats: false,
+                ..citing::button(&id, crate::catalogue::say(language, label, &[]))
             });
             id
         };
@@ -247,14 +253,10 @@ impl Notice {
         } else {
             "picker-native-notice-dismiss"
         };
-        scene.says.push(PickerSay {
-            id: self.id,
-            text: self.text.clone(),
-            outside: None,
-            kind: PickerSayKind::Offer,
-            buttons: action.map(|label| button("yes", label)).into_iter().collect(),
-            close: Some(button("no", dismiss)),
-        });
+        let actions = action.map(|label| button("yes", label)).into_iter().collect();
+        let mut offer = citing::notice(PickerSayKind::Offer, self.id, self.text.clone(), actions);
+        offer.close = Some(button("no", dismiss));
+        scene.says.push(offer);
         self.visible = Some(scene.number);
     }
 }
@@ -279,11 +281,10 @@ impl Runner {
                 mouse,
             } => {
                 if self.session.controls.show_tips
-                    && self.session.can_use_library
-                    && !self.session.known.front.pane
+                    && self.session.desktop()
                     && let Some(t) = used(key)
                 {
-                    let name = if *mouse && matches!(t, Tip::PageTip | Tip::AddTip | Tip::ActionsTip) {
+                    let name = if *mouse && SHORTCUTS.iter().any(|(tip, _)| *tip == t) {
                         format!("mouse-{}", hint(t))
                     } else {
                         hint(t).into()

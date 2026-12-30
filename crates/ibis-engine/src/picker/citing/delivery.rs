@@ -147,7 +147,7 @@ impl Session {
     pub(super) fn placeholder(&self) -> Option<String> {
         let query = self.person.field.text().trim();
         let rows = self.known.rows_now(&self.person)?;
-        (self.can_use_library
+        (self.desktop()
             && self.refused.is_none()
             && self.correction.is_none()
             && self.lookup.is_none()

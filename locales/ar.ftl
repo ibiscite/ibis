@@ -443,10 +443,8 @@ picker-delivery-uncertain =
        *[partial-input] تعذّر على Ibis إكمال إرسال اللصق. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.
-picker-delivery-app-unconfirmed-copy-failed = أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.
 picker-delivery-app-unconfirmed-generic = أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.
 picker-delivery-app-confirmed-generic = أُدرج الاستشهاد في التطبيق.
-picker-delivery-partial-input = تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.
 picker-delivery-no-answer = لا يستطيع Ibis تحديد ما إذا كان الاستشهاد قد أُدرج. تحقّق من المستند.
 picker-delivery-ctrl-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.
 picker-delivery-v-held = أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.

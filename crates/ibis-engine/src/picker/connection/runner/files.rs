@@ -77,7 +77,7 @@ impl Runner {
     }
 
     pub(super) fn file(&mut self, cx: &Connection<'_>, target: Arc<Target>, action: Action) {
-        if cx.before_practice.is_some() || cx.memory_only_draft {
+        if !self.session.can_open_files() {
             return;
         }
         let failure = match &action {

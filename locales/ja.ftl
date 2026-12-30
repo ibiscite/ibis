@@ -1221,10 +1221,8 @@ picker-delivery-uncertain =
        *[partial-input] ペーストの操作を最後まで送信できませんでした。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。
-picker-delivery-app-unconfirmed-copy-failed = 引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。
 picker-delivery-app-unconfirmed-generic = 引用を送信しました。再試行する前に書類を確認してください。
 picker-delivery-app-confirmed-generic = アプリに引用を挿入しました。
-picker-delivery-partial-input = Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。
 picker-delivery-no-answer = 引用が挿入されたかどうか、Ibisにはわかりません。書類を確認してください。
 picker-delivery-ctrl-held = ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。
 picker-delivery-v-held = ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
