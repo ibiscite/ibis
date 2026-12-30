@@ -391,13 +391,19 @@ pub(super) fn undo_locked(
                 && step.document.file() == Some(real.as_path())
                 && step.edits.iter().any(|edit| edit.spot.is_empty())
         };
-        let stands = |step: &crate::logbook::Step| {
-            step.document
-                .carrier()
-                .and_then(|carrier| carrier.look(step))
-                .is_ok_and(|seen| seen.now.contains(&crate::logbook::Now::After))
+        let look = |step: &crate::logbook::Step| step.document.carrier().and_then(|carrier| carrier.look(step));
+        let stands =
+            |step: &crate::logbook::Step| look(step).is_ok_and(|seen| seen.now.contains(&crate::logbook::Now::After));
+        // Someone else already took all of it out, so nothing is left to protect.
+        let gone = |step: &crate::logbook::Step| {
+            use crate::logbook::Now;
+            look(step).is_ok_and(|seen| seen.now.iter().all(|now| matches!(now, Now::Before | Now::Gone)))
         };
-        if record.change.steps.iter().any(|step| whole(step) && !stands(step))
+        if record
+            .change
+            .steps
+            .iter()
+            .any(|step| whole(step) && !stands(step) && !gone(step))
             || logbook.undoable().iter().any(|(_, later)| {
                 later.at > record.at && later.change.steps.iter().any(|step| whole(step) && stands(step))
             })
@@ -406,7 +412,7 @@ pub(super) fn undo_locked(
         }
         if record.change.answers.is_some() {
             for step in &record.change.steps {
-                if matches!(step.document, Document::Bib { .. }) && !reviewed(step)? {
+                if matches!(step.document, Document::Bib { .. }) && !reviewed(step)? && !gone(step) {
                     return Ok(Undone {
                         claims: step.changed(),
                         pdfs: vec![],

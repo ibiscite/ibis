@@ -650,6 +650,38 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
 }
 
+#[test]
+fn undo_after_an_old_copy_was_put_back_says_that_nothing_is_left() {
+    let fixture = Fixture::new();
+    let AddOutcome::Added { proposal, .. } = fixture
+        .add_by_person(json!({"type":"book", "title":"Invented Headlands"}))
+        .unwrap()
+    else {
+        panic!("added")
+    };
+    let with = fs::read_to_string(&fixture.bib).unwrap();
+    let undo = || {
+        let store = Proposals::beside(&fixture.settings);
+        super::undo::undo(
+            &store,
+            &fixture.bib,
+            proposal.change().unwrap(),
+            &Cancellation::default(),
+        )
+    };
+    // An entry moved by hand is still there, and stays.
+    let moved = format!("% by hand\n{with}");
+    fs::write(&fixture.bib, &moved).unwrap();
+    assert_eq!(
+        undo().unwrap().claims[0].is,
+        ibis_core::contract::write::Became::Changed
+    );
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), moved);
+    fs::write(&fixture.bib, BIB).unwrap();
+    assert_eq!(undo().unwrap().claims[0].is, ibis_core::contract::write::Became::Gone);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+}
+
 /// Its Undo, stopped before the file was replaced.
 fn begun_undo(store: &Proposals, proposal: &ReferenceRequest) -> crate::logbook::laws::Begun {
     crate::logbook::laws::begun_undo(&store.lock().unwrap(), proposal.change().unwrap())

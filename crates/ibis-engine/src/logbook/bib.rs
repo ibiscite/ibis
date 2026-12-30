@@ -626,9 +626,17 @@ impl Carrier for Bib<'_> {
         if let Some(edit) = creating(&step.edits) {
             let (now, mark) = if missing(self.0) {
                 (Now::Before, file::absent())
-            } else if step.created.is_none() || file::identity(self.0) != step.created {
-                // Someone else's file. Whether it has any of Ibis's entries still is the question.
+            } else {
                 let text = write::bib::read(self.0)?;
+                let mark = print(&text);
+                let own = step.created.is_some() && file::identity(self.0) == step.created;
+                if own && edit.after.as_ref().is_some_and(|after| after.print == mark) {
+                    return Ok(Seen {
+                        now: vec![Now::After],
+                        marked: mark == step.mark,
+                    });
+                }
+                // Someone else's file, or words. Whether any of Ibis's entries is there still is the question.
                 let list = List::read(&text)?;
                 let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
                 let ours = ours.and_then(|text| BibFile::for_adding(text).ok());
@@ -638,12 +646,8 @@ impl Carrier for Bib<'_> {
                 });
                 return Ok(Seen {
                     now: vec![if gone { Now::Gone } else { Now::Changed }],
-                    marked: false,
+                    marked: own && mark == step.mark,
                 });
-            } else {
-                let mark = print(&write::bib::read(self.0)?);
-                let same = edit.after.as_ref().is_some_and(|text| text.print == mark);
-                (if same { Now::After } else { Now::Changed }, mark)
             };
             return Ok(Seen {
                 now: vec![now],
