@@ -250,8 +250,7 @@ pub fn demo(system: System) -> Demo {
         action: match id {
             DemoTabId::Latex => Some("demo-compile-latex"),
             DemoTabId::Markdown => Some("demo-render-markdown"),
-            // Only the Mac's Demo hands its essay to Word itself.
-            DemoTabId::Word if matches!(system, System::Macos) => Some("demo-open-word"),
+            DemoTabId::Word if !writer => Some("demo-open-word"),
             DemoTabId::Check => Some("demo-check-action"),
             DemoTabId::Share => Some("demo-share-action"),
             _ => None,

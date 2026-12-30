@@ -12,6 +12,18 @@ public sealed partial class PickerWindow
 {
     internal static void CheckCommandHandlers()
     {
+        var folder = Directory.CreateTempSubdirectory("IbisDemo-");
+        try
+        {
+            const string essay = @"{\rtf1 An invented essay}";
+            string first = DemoWindow.EssayCopy(folder.FullName, essay);
+            string second = DemoWindow.EssayCopy(folder.FullName, essay + " ");
+            if (first == second || System.IO.Path.GetDirectoryName(first) != folder.FullName ||
+                File.ReadAllText(first) != essay || File.ReadAllText(second) != essay + " ")
+                throw new InvalidOperationException("Each essay needs its own copy in the demo folder.");
+        }
+        finally { folder.Delete(recursive: true); }
+
         var beforeFilter = new HomeLibraryQuery(0, "");
         var filtered = beforeFilter with { Query = "has:pdf" };
         var attached = new UndoOffer("first", "Undo Attach PDF");
