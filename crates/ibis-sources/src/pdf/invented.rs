@@ -10,18 +10,6 @@ pub type InventedLabels<'a> = (i64, Option<&'a str>, &'a str, i64);
 /// An invented PDF for tests and fuzz seeds: one page per text, in Helvetica,
 /// with a `/PageLabels` tree when `labels` gives one. Never a real document.
 pub fn invented_pdf(pages: &[&str], labels: Option<&[InventedLabels<'_>]>) -> Vec<u8> {
-    invented_pages(pages.iter().copied().map(Some), labels)
-}
-
-/// An invented one-page scan with a grayscale image and no text.
-pub fn invented_scan() -> Vec<u8> {
-    invented_pages([None], None)
-}
-
-fn invented_pages<'a>(
-    pages: impl IntoIterator<Item = Option<&'a str>>,
-    labels: Option<&[InventedLabels<'_>]>,
-) -> Vec<u8> {
     let name = |name: &str| Object::Name(name.as_bytes().to_vec());
     let mut document = Document::with_version("1.7");
     let tree = document.new_object_id();
@@ -38,50 +26,30 @@ fn invented_pages<'a>(
     let resources = document.add_object(resources);
     let mut kids = Vec::new();
     for text in pages {
-        let (operations, page_resources) = if let Some(text) = text {
-            let mut operations = vec![
-                Operation::new("BT", vec![]),
-                Operation::new("Tf", vec![name("F1"), 12.into()]),
-                Operation::new("Td", vec![72.into(), 720.into()]),
-            ];
-            for (index, line) in text.lines().enumerate() {
-                if index > 0 {
-                    operations.push(Operation::new("Td", vec![0.into(), (-14).into()]));
-                }
-                operations.push(Operation::new(
-                    "Tj",
-                    vec![Object::string_literal(
-                        encoding_rs::WINDOWS_1252.encode(line).0.into_owned(),
-                    )],
-                ));
+        let mut operations = vec![
+            Operation::new("BT", vec![]),
+            Operation::new("Tf", vec![name("F1"), 12.into()]),
+            Operation::new("Td", vec![72.into(), 720.into()]),
+        ];
+        for (index, line) in text.lines().enumerate() {
+            if index > 0 {
+                operations.push(Operation::new("Td", vec![0.into(), (-14).into()]));
             }
-            operations.push(Operation::new("ET", vec![]));
-            (operations, Object::Reference(resources))
-        } else {
-            let mut image = Dictionary::new();
-            image.set("Type", name("XObject"));
-            image.set("Subtype", name("Image"));
-            image.set("Width", 1);
-            image.set("Height", 1);
-            image.set("ColorSpace", name("DeviceGray"));
-            image.set("BitsPerComponent", 8);
-            let image = document.add_object(lopdf::Stream::new(image, vec![80]));
-            let mut images = Dictionary::new();
-            images.set("Im1", image);
-            let mut resources = Dictionary::new();
-            resources.set("XObject", images);
-            (
-                vec![Operation::new("Do", vec![name("Im1")])],
-                Object::Dictionary(resources),
-            )
-        };
+            operations.push(Operation::new(
+                "Tj",
+                vec![Object::string_literal(
+                    encoding_rs::WINDOWS_1252.encode(line).0.into_owned(),
+                )],
+            ));
+        }
+        operations.push(Operation::new("ET", vec![]));
         let content = Content { operations }.encode().unwrap_or_default();
         let content = document.add_object(lopdf::Stream::new(Dictionary::new(), content));
         let mut page = Dictionary::new();
         page.set("Type", name("Page"));
         page.set("Parent", tree);
         page.set("Contents", content);
-        page.set("Resources", page_resources);
+        page.set("Resources", resources);
         page.set("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
         kids.push(Object::Reference(document.add_object(page)));
     }

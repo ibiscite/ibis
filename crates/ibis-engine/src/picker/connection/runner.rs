@@ -946,6 +946,7 @@ impl Runner {
             let rich = !self.session.controls.plain_references
                 || prepared.request_form() != ibis_core::contract::CitationForm::BibliographyOnly;
             Some(ibis_core::contract::picker::PickerDragResult {
+                file_uri: None,
                 text: copy.text.to_owned(),
                 html: copy.html.filter(|_| rich).map(str::to_owned),
                 rtf: copy.rtf.filter(|_| rich).map(str::to_owned),
@@ -1578,14 +1579,17 @@ impl Connection<'_> {
         if recall {
             session.person.field.retype(&self.last_search, 0, opening.language);
         }
-        let set =
-            (opening.returning || self.before_practice.is_some() || !session.person.field.is_empty()).then(|| {
-                PickerSetText {
-                    id: crate::picker::next_offer(),
-                    after: 0,
-                    text: session.person.field.text().to_owned(),
-                    selected: recall,
-                }
+        // The picker can be reopened before the app draws the field a finished citation emptied.
+        // Say so again, or the app takes its old words for a search this engine never had.
+        let emptied = (self.runner.as_ref()).is_some_and(|r| {
+            r.session.person.field.is_empty() && r.set.as_ref().is_some_and(|set| set.text.is_empty())
+        });
+        let set = (opening.returning || self.before_practice.is_some() || emptied || !session.person.field.is_empty())
+            .then(|| PickerSetText {
+                id: crate::picker::next_offer(),
+                after: 0,
+                text: session.person.field.text().to_owned(),
+                selected: recall,
             });
         // Library reading and processor construction can run in parallel.
         // Key formats leave the formatter worker unstarted.
@@ -1954,13 +1958,17 @@ impl Connection<'_> {
         }
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
         if press.opening == r.session.opening {
-            if let PickerTouch::Drag { provider, row } = &press.what {
+            if let PickerTouch::Drag { provider, .. } | PickerTouch::DragFile { provider, .. } = &press.what {
                 r.step(self, Input::Drag);
                 if self.before_practice.is_none()
                     && !self.memory_only_draft
                     && self.choose.is_none()
                     && provider.len() <= 128
-                    && let Some(content) = r.drag(self, press.scene, *row)
+                    && let Some(content) = (match &press.what {
+                        PickerTouch::Drag { row, .. } => r.drag(self, press.scene, *row),
+                        PickerTouch::DragFile { row, .. } => r.drag_file(self, press.scene, *row),
+                        _ => None,
+                    })
                     && let Ok(id) = task_id()
                 {
                     r.draw();

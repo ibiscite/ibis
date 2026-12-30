@@ -182,6 +182,10 @@ async function editCitation(plugin, editor, view, key = null) {
     if (!found) return new Notice(word("putCursor"));
     const picks = await picksOf(plugin, found);
     target.check();
+    // The pane can add a work only once. Never open a partial citation.
+    if (picks.some((item, i) => picks.findIndex(other => sameItem(item.id, other.id)) !== i)) {
+      return new Notice(word("repeatedWork"));
+    }
     const original = lines[found.from.line].slice(found.from.ch, found.to.ch);
     new CitationWindow(plugin, editor, view, { ...target, original, from: found.from, to: found.to }, picks, key).open();
   } catch (error) {

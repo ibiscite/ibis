@@ -1,6 +1,7 @@
 //! Renew with IBIS_BLESS=1 scripts/dev.sh check tests -E 'test(=proposals::commands::command_record)'
 #![cfg(test)]
 use super::{BIB, Home, Value, json, list};
+use ibis_core::contract::Fingerprint;
 use ibis_engine::Method;
 use std::collections::BTreeMap;
 use std::fs;
@@ -27,21 +28,6 @@ fn options(cmd: &clap::Command, path: &str, out: &mut BTreeMap<String, Vec<Strin
         }
         for other in cmd.get_arg_conflicts_with(arg) {
             line.push_str(&format!(" conflicts={}", other.get_id()));
-        }
-        // Clap has no getters for requires, required_if and required_unless.
-        let debug = format!("{arg:?}");
-        let (_, tail) = debug.rsplit_once(", requires: ").unwrap();
-        let (rules, _) = tail.split_once(", short: ").unwrap();
-        let (requires, rest) = rules.split_once(", r_ifs: ").unwrap();
-        let (when, unless) = rest.split_once(", r_unless: ").unwrap();
-        for (rule, values) in [
-            ("requires", requires),
-            ("required-if", when),
-            ("required-unless", unless),
-        ] {
-            if values != "[]" {
-                line.push_str(&format!(" {rule}={values}"));
-            }
         }
         lines.push(line);
     }
@@ -158,15 +144,22 @@ fn answers(home: &Home, images: bool) -> (BTreeMap<&'static str, Value>, Value) 
     (answers, library)
 }
 
-// gen.mjs records full tools. Record membership and only the inputs that narrow here.
-fn tools(home: &Home, id: Value) -> Value {
+// Pin the complete schema once, then each profile and any narrower inputs.
+fn tools(home: &Home, id: Value, record: &mut Value) {
     let dir = home.home.config_dir().join(ibis_engine::settings::PROFILE);
     fs::create_dir_all(&dir).unwrap();
     let bib = home.home.path().join("refs.bib");
 
     let grant = json!({"by":"settings","time":1});
-    let full: Vec<Value> = serde_json::from_str(include_str!("../../../../fixtures/mcp-tools.json")).unwrap();
-    let mut tools = json!({});
+    let full = ibis::mcp::tool_list();
+    for tool in &full {
+        let name = tool["name"].as_str().unwrap();
+        let key = format!("tool {name}");
+        assert!(record.get(&key).is_none(), "duplicate tool {name}");
+        let args = &tool["inputSchema"]["properties"];
+        let names: Vec<_> = args.as_object().into_iter().flat_map(|map| map.keys()).collect();
+        record[key] = json!([names, Fingerprint::of_bytes(tool.to_string().as_bytes())]);
+    }
     // Each grant separately on top of search, then all together with and without search.
     let profiles =
         "none search add outputs edit files highlights online crossref orcid unpaywall websites all no-search";
@@ -204,9 +197,8 @@ fn tools(home: &Home, id: Value) -> Value {
             };
             assert!(offered.insert(name, schema).is_none());
         }
-        tools[profile] = json!(offered);
+        record[format!("profile {profile}")] = json!(offered);
     }
-    tools
 }
 
 #[test]
@@ -216,36 +208,78 @@ fn command_record() {
     root.build();
     let mut commands = BTreeMap::new();
     options(&root, "ibis", &mut commands);
+    for args in [
+        "correct-pages paper.md --apply example",
+        "correct-pages paper.md --to new.md",
+        "search",
+        "search Guide --keys --json",
+        "word insert key --with-app",
+    ] {
+        assert!(
+            root.clone()
+                .try_get_matches_from(std::iter::once("ibis").chain(args.split_whitespace()))
+                .is_err(),
+            "{args}"
+        );
+    }
     // The private Word handoff has one extra flag on each of these systems.
     for (present, cmd, flag, requires) in [
-        (cfg!(windows), "ibis word insert", "document-digest", "window-handle"),
-        (cfg!(target_os = "macos"), "ibis word refresh", "style-window", "style"),
+        (
+            cfg!(windows),
+            "insert --with-app",
+            "document-digest",
+            "--window-handle 1",
+        ),
+        (cfg!(target_os = "macos"), "refresh", "style-window", "--style apa"),
     ] {
         if present {
-            let lines = commands.get_mut(cmd).unwrap();
-            let expected = format!(r#"--{flag} <{flag}> Set requires=[(IsPresent, "{requires}")]"#);
+            let alone = format!("ibis word {cmd} --{flag} example");
+            assert!(root.clone().try_get_matches_from(alone.split_whitespace()).is_err());
+            root.clone()
+                .try_get_matches_from(format!("{alone} {requires}").split_whitespace())
+                .unwrap();
+            let lines = commands
+                .get_mut(&format!("ibis word {}", cmd.split_whitespace().next().unwrap()))
+                .unwrap();
+            let expected = format!("--{flag} <{flag}> Set");
             lines.remove(lines.iter().position(|s| s == &expected).unwrap());
         }
     }
     let images = cfg!(windows) || cfg!(target_os = "linux") && ibis_os::tools::find("pdftoppm").is_some();
     let (answers, id) = answers(&home, images);
-    let data = json!({"commands":commands,"answers":answers,"tools":tools(&home,id)});
-    let text = serde_json::to_string_pretty(&data).unwrap() + "\n";
-    let file = "tests/commands.json";
-    if std::env::var("IBIS_BLESS").as_deref() == Ok("1") {
-        assert!(images, "Renew on a machine with the page helper");
-        fs::write(file, &text).unwrap();
+    let mut data = json!(commands);
+    for (name, reply) in answers {
+        data[format!("answer {name}")] = reply;
     }
+    tools(&home, id, &mut data);
+    let file = "tests/commands.json";
     let mut expected: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     if !images {
-        expected["answers"].as_object_mut().unwrap().remove("page-image");
-        for profile in expected["tools"].as_object_mut().unwrap().values_mut() {
-            profile.as_object_mut().unwrap().remove("page_image");
+        expected.as_object_mut().unwrap().remove("answer page-image");
+        for (key, profile) in expected.as_object_mut().unwrap() {
+            if key.starts_with("profile ") {
+                profile.as_object_mut().unwrap().remove("page_image");
+            }
         }
     }
-    let expected = serde_json::to_string_pretty(&expected).unwrap() + "\n";
-    if expected != text {
-        let line = expected.lines().zip(text.lines()).take_while(|(a, b)| a == b).count() + 1;
-        panic!("{file} changed at line {line}. See tests/proposals/commands.rs to renew");
+    if expected != data {
+        for (sign, from, to) in [("-", &expected, &data), ("+", &data, &expected)] {
+            for (key, row) in from.as_object().unwrap() {
+                if to.get(key) != Some(row) {
+                    eprintln!("{sign} {key} {row}");
+                }
+            }
+        }
+        assert!(
+            std::env::var("IBIS_BLESS").as_deref() == Ok("1") && images,
+            "{file} changed. See tests/proposals/commands.rs to renew with the page helper"
+        );
+        let rows: Vec<_> = data
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(key, row)| format!("  {key:?}: {row}"))
+            .collect();
+        fs::write(file, format!("{{\n{}\n}}\n", rows.join(",\n"))).unwrap();
     }
 }

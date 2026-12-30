@@ -3,22 +3,11 @@ use ibis_core::destination::{CopyReason, Decision, PastePermission, System, deci
 use super::Captured;
 use super::capture::Selection;
 
-/// Whether delivery would paste into `captured` under `permission`.
-pub fn intended_paste(captured: Option<&Captured>, permission: PastePermission) -> bool {
-    captured.is_some_and(|captured| delivery_decision(captured, permission) == Decision::Paste)
-}
-
 /// The paste decision from the captured surface and current permission.
 pub fn delivery_decision(captured: &Captured, permission: PastePermission) -> Decision {
     match policy_decision(captured, permission) {
         // A paste replaces the selection; Ibis never deletes text it did not show.
         Decision::Paste if captured.selection == Selection::Ignored => Decision::Copy(CopyReason::SelectionNotShown),
-        // Only macOS can read a selection, so nowhere else can prove the old citation.
-        Decision::Paste
-            if matches!(captured.selection, Selection::Citation(_)) && captured.target.system != System::Macos =>
-        {
-            Decision::Copy(CopyReason::CitationNotSelected)
-        }
         decision => decision,
     }
 }

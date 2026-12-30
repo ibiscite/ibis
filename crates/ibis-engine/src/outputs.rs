@@ -304,15 +304,16 @@ pub fn find(id: &str) -> Option<Cow<'static, OutputInfo>> {
         .or_else(|| crate::settings::custom_styles::info(id).map(Cow::Owned))
         .or_else(|| {
             let title = ibis_csl::style_title(id).ok()?;
+            let style = ibis_csl::ResolvedOutput::new(id, None).ok()?;
             Some(Cow::Owned(OutputInfo {
                 id: id.into(),
                 name: title.into(),
                 description: None,
                 example: None,
                 output: OutputSpec::Csl { style: id.into() },
-                forms: ibis_csl::style_forms(id).ok()?,
+                forms: style.forms(),
                 exports_records: false,
-                entries: ibis_csl::style_writes_entries(id).ok()?,
+                entries: style.writes_entries(),
                 zotero_items: false,
             }))
         })

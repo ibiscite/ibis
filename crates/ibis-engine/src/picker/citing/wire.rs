@@ -21,12 +21,7 @@ fn reference_id(item: &ItemRef, occurrence: u64) -> String {
 }
 
 impl Session {
-    pub(in crate::picker) fn drag(
-        &self,
-        engine: &crate::Engine,
-        scene: u64,
-        row: Option<usize>,
-    ) -> Option<std::sync::Arc<crate::service::PreparedCitation>> {
+    fn drag_source(&self, scene: u64) -> Option<&Shown> {
         let shown = self.screens.back()?;
         if shown.number != scene
             || self.known.front.pane
@@ -44,6 +39,26 @@ impl Session {
         {
             return None;
         }
+        Some(shown)
+    }
+
+    pub(in crate::picker) fn drag_file(&self, scene: u64, row: usize) -> Option<&files::Target> {
+        let shown = self.drag_source(scene)?;
+        shown.bindings.iter().find_map(|binding| match &binding.2 {
+            Press::File(target, files::Action::Reveal) if binding.1 == Some(PickerSpot::Row { row }) => {
+                Some(target.as_ref())
+            }
+            _ => None,
+        })
+    }
+
+    pub(in crate::picker) fn drag(
+        &self,
+        engine: &crate::Engine,
+        scene: u64,
+        row: Option<usize>,
+    ) -> Option<std::sync::Arc<crate::service::PreparedCitation>> {
+        let shown = self.drag_source(scene)?;
         if let Some(at) = row {
             let row = &shown.picks.get((*shown.rows.get(at)?)?)?.row;
             let cites = self.citation();
@@ -751,30 +766,52 @@ impl Session {
                         )
                     })
                     .filter(|_| double_click);
+                let paper = &s.picks[at].row;
+                let named = |key| crate::catalogue::say(language, key, &[("name", &paper.title)]);
                 let toggle = if let Some(cite) = screen
                     .citation
                     .iter()
                     .find(|c| c.row.id == *item && c.occurrence().is_some())
                 {
                     button(
-                        "take-row",
-                        say("picker-remove-reference"),
+                        &format!("take-row:{row}"),
+                        named("picker-remove-named"),
                         vec![],
                         on,
                         Press::Remove(cite.token.clone()),
                     )
                 } else {
-                    button("add-row", say("picker-details-add"), vec![], on, Press::AddRow(at))
+                    button(
+                        &format!("add-row:{row}"),
+                        named("picker-add-named"),
+                        vec![],
+                        on,
+                        Press::AddRow(at),
+                    )
                 };
                 let mut groups = vec![];
+                let mut inline = vec![toggle.clone()];
+                let mut drag_file = None;
                 if desktop && !screen.searching {
-                    let paper = &s.picks[at].row;
                     let actions = commands::ALL
                         .iter()
                         .filter_map(|&id| {
                             let spec = commands::command(id);
                             let key = spec.row?;
-                            Some(button(key, say(spec.label), vec![], on, (spec.bind)(&context(id))?))
+                            let press = (spec.bind)(&context(id))?;
+                            if id == Id::Peek {
+                                inline.push(button(
+                                    &format!("show-paper:{row}"),
+                                    named("picker-peek-named"),
+                                    vec![],
+                                    on,
+                                    press.clone(),
+                                ));
+                            }
+                            if id == Id::RevealPdf && self.correction.is_none() {
+                                drag_file = Some(say("picker-row-drag-file"));
+                            }
+                            Some(button(key, say(spec.label), vec![], on, press))
                         })
                         .collect();
                     groups.push(PickerButtonGroup {
@@ -785,7 +822,8 @@ impl Session {
                 row_menus.push(PickerRowMenuPlace {
                     rows: vec![row],
                     groups,
-                    inline: vec![toggle.clone()],
+                    inline,
+                    drag_file,
                     toggle: Some(toggle),
                     activate,
                 });
@@ -819,8 +857,8 @@ impl Session {
                     Press::OpenDetails(cite.token.clone()),
                 ),
                 button(
-                    "remove",
-                    say("picker-remove-reference"),
+                    &format!("remove:{reference}"),
+                    crate::catalogue::say(language, "picker-remove-named", &[("name", &cite.row.title)]),
                     vec![],
                     on,
                     Press::Remove(cite.token.clone()),
@@ -967,8 +1005,8 @@ impl Session {
             }
             let reference = references.len();
             let remove = button(
-                "remove",
-                say("picker-remove-reference"),
+                &format!("remove:{reference}"),
+                crate::catalogue::say(language, "picker-remove-named", &[("name", &item.kept.work.title)]),
                 vec![],
                 Some(PickerSpot::Reference { reference }),
                 Press::Remove(token),
@@ -1617,6 +1655,7 @@ impl Session {
                     ));
                 }
                 vec![
+                    title.clone(),
                     say("picker-reading-text-only"),
                     crate::catalogue::say(
                         language,
@@ -1630,7 +1669,11 @@ impl Session {
             };
             actions.push(escape.clone());
             panel = Some(PickerPanel::Ask {
-                title: title.clone(),
+                title: if self.read_file.is_some() {
+                    say("picker-reading-title")
+                } else {
+                    title.clone()
+                },
                 text,
                 changes: None,
                 sends: None,
@@ -1679,10 +1722,25 @@ impl Session {
                 notes.push(say("picker-peek-choose-format"));
             }
             paper.note = Some(notes.join("\n"));
+            let mut actions = vec![];
+            let copy = commands::command(Id::CopyKey);
+            if row.citation_key.is_some()
+                && let Some(press) = (copy.bind)(&commands::Context {
+                    s: self,
+                    screen: &screen,
+                    id: copy.id,
+                    ready: false,
+                    row: None,
+                    shelf: Some(row),
+                    page: None,
+                })
+            {
+                actions.push(button("peek-copy-key", say(copy.label), vec![], None, press));
+            }
             panel = Some(PickerPanel::Paper {
                 item: row.id.clone(),
                 paper: Box::new(paper),
-                buttons: vec![],
+                buttons: actions,
                 close: escape.clone(),
             });
         }
@@ -1795,6 +1853,21 @@ impl Session {
                 Press::DismissNotice,
             ));
         }
+        // Inline actions have a per-work accessible name and a compact visible label.
+        for action in &mut buttons {
+            if let Some((kind, _)) = action.id.split_once(':') {
+                action.short = match kind {
+                    "add-row" => Some(say("picker-details-add")),
+                    "take-row" | "remove" => Some(say("picker-remove-reference")),
+                    "show-paper" => {
+                        let peek = commands::command(Id::Peek);
+                        action.symbol = Some(peek.symbol.into());
+                        Some(say(peek.label))
+                    }
+                    _ => action.short.take(),
+                };
+            }
+        }
         if !self.save_entry
             && let Some(save) = buttons.iter_mut().find(|b| b.id == "save-entry")
         {
@@ -1896,7 +1969,7 @@ impl Session {
             };
             let allowed = |id: &str| {
                 id == escape
-                    || matches!(&scene.panel, Some(PickerPanel::Ask { buttons, .. }) if buttons.iter().any(|b| b == id))
+                    || matches!(&scene.panel, Some(PickerPanel::Ask { buttons, .. } | PickerPanel::Paper { buttons, .. }) if buttons.iter().any(|b| b == id))
                     || id == "finish-details"
             };
             scene.buttons.retain(|button| allowed(&button.id));

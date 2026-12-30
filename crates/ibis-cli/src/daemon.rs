@@ -12,9 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 pub(crate) mod mcp;
-pub(crate) mod picker;
-mod windows_picker;
-pub use windows_picker::picker_daemon;
+mod picker;
 
 const IDLE: Duration = Duration::from_secs(60);
 /// Tests leave daemons behind, and Linux allows 128 file watchers at once.
@@ -241,45 +239,48 @@ fn serve(
             let engine = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
             crate::server::serve(engine, framed.reader, framed.writer).map_err(frame_error)
         }
+        Mode::AppRpc => {
+            // Watch the app choice in the owner process, just as serve
+            // --app-libraries does. Never publish a failed partial read.
+            let mut app = crate::app_libraries::Watch::new();
+            let mut retry = true;
+            let empty = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
+            let refresh = || {
+                if !app.refresh() && !retry {
+                    return None;
+                }
+                let mut engine = match host.rpc_engine() {
+                    Ok(engine) => engine,
+                    Err(error) => {
+                        retry = true;
+                        return Some((empty.clone(), Some(error)));
+                    }
+                };
+                let opened = match &app.choice {
+                    Ok(app) => {
+                        engine = engine.with_zotero_better_bibtex(app.better_bibtex);
+                        engine.open_chosen(Some(&app.choice), app.profile.as_deref(), &Cancellation::default())
+                    }
+                    Err(error) => Err(error.engine_error()),
+                };
+                retry = opened.is_err();
+                Some((engine, opened.err()))
+            };
+            crate::server::serve_refreshing(empty.clone(), framed.reader, framed.writer, refresh).map_err(frame_error)
+        }
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::Picker => picker::warm(
-            framed,
-            host,
-            &connections.draining,
-            picker::Access::Warm {
-                turn: delivery,
-                paste: Some(endpoint),
-            },
-        ),
+        Mode::Picker => picker::warm(framed, host, &connections.draining, delivery, endpoint),
     }
 }
 
-/// A picker engine of the shell's own over its standard streams, for when the
-/// daemon cannot be reached: the same turns and files, without the socket.
-pub fn picker_stdio(args: &[std::ffi::OsString]) -> io::Result<()> {
-    // library/open names one primary source. A private process can also
-    // open a vault's other files. No shared daemon or browser can set them.
-    let zotero = args.first().is_some_and(|arg| arg == "--zotero");
-    let mut files = Vec::new();
-    for pair in args[usize::from(zotero)..].chunks(2) {
-        let [flag, path] = pair else {
-            return Err(io::ErrorKind::InvalidInput.into());
-        };
-        let file = std::path::Path::new(path);
-        if flag != "--file" || !file.is_absolute() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        files.push(file);
-    }
-    if zotero {
-        ibis_engine::settings::use_personal_zotero();
-    }
+/// Isolated test tools exchange picker turns on standard streams.
+pub fn picker_stdio() -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
-    picker::private(&host, &files)
+    picker::private(&host)
 }
 
 fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connections) -> io::Result<()> {

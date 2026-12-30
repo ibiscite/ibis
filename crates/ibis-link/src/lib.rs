@@ -22,6 +22,11 @@ pub enum Kind {
     Picker { program: PathBuf, config: Option<PathBuf> },
     /// A pane hosted in the command itself.
     Pane,
+    /// A local program using the public method table over this same link.
+    Rpc {
+        app_libraries: bool,
+        budget: fn(&str) -> Deadline,
+    },
 }
 
 pub enum Frame<'a> {
@@ -51,21 +56,33 @@ pub struct Link {
     writer: Mutex<Option<Stream>>,
     reader: Mutex<Option<JoinHandle<()>>>,
     private: bool,
+    budget: fn(&str) -> Deadline,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn picker_budget(method: &str) -> Deadline {
+    deadline::for_method(method).unwrap_or(Deadline::Read)
+}
+
 pub fn open(kind: Kind) -> io::Result<Link> {
-    let (program, config) = match kind {
-        Kind::Picker { program, config } => (program, config),
-        Kind::Pane => (std::env::current_exe()?, None),
+    use transport::Mode;
+    let (program, config, mode, budget): (_, _, _, fn(&str) -> Deadline) = match kind {
+        Kind::Picker { program, config } => (program, config, Mode::Picker, picker_budget),
+        Kind::Pane => (std::env::current_exe()?, None, Mode::Picker, picker_budget),
+        Kind::Rpc { app_libraries, budget } => (
+            std::env::current_exe()?,
+            None,
+            if app_libraries { Mode::AppRpc } else { Mode::Rpc },
+            budget,
+        ),
     };
     let config = config.as_deref();
     match Endpoint::for_program(&program, config, false) {
-        Ok(endpoint) => endpoint.picker(),
-        Err(error) if absent(&error) => Endpoint::for_program(&program, config, true)?.picker(),
+        Ok(endpoint) => endpoint.link(mode, budget),
+        Err(error) if absent(&error) => Endpoint::for_program(&program, config, true)?.link(mode, budget),
         Err(error) => Err(error),
     }
 }
@@ -81,7 +98,7 @@ fn absent(error: &io::Error) -> bool {
 }
 
 impl Link {
-    pub(crate) fn new(framed: Framed, private: bool) -> io::Result<Self> {
+    pub(crate) fn new(framed: Framed, private: bool, budget: fn(&str) -> Deadline) -> io::Result<Self> {
         let Framed { mut reader, writer } = framed;
         let control = writer.try_clone()?;
         let state = Arc::new(Mutex::new(State {
@@ -107,6 +124,7 @@ impl Link {
             writer: Mutex::new(Some(writer)),
             reader: Mutex::new(Some(worker)),
             private,
+            budget,
         })
     }
 
@@ -136,7 +154,7 @@ impl Link {
         let start = Instant::now();
         let frame = protocol::parse_json(bytes).map_err(frame_error)?;
         let method = frame["method"].as_str().ok_or(io::ErrorKind::InvalidInput)?;
-        let until = start + deadline::for_method(method).unwrap_or(Deadline::Read).duration();
+        let until = start + (self.budget)(method).duration();
         let id = &frame["id"];
         if frame["jsonrpc"] != "2.0" || !(id.is_number() || id.is_string()) {
             return Err(io::ErrorKind::InvalidInput.into());

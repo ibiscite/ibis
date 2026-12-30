@@ -1,9 +1,5 @@
 # Zotero directory discovery fixtures
 
-These files are synthetic preferences, not exports from a real profile. The
-integration tests place them under injected macOS, Windows and Linux profile
-roots, including a supplied Windows roaming AppData directory.
-
 The reader follows Zotero's [documented profile roots](https://www.zotero.org/support/kb/profile_directory),
 [data defaults](https://www.zotero.org/support/zotero_data) and
 [directory preference precedence](https://github.com/zotero/zotero/blob/main/chrome/content/zotero/xpcom/dataDirectory.js).

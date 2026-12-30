@@ -3,9 +3,7 @@ use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use ibis_core::contract::{ClipboardContent, picker::DeliveryEffect};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
-use ibis_native::paste::{
-    self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos, untouched_since_press,
-};
+use ibis_native::paste::{self, Captured, CopyAttempt, Delivered, LastTarget, capture, macos, untouched_since_press};
 use ibis_native::site::{self, Front};
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -521,13 +519,9 @@ fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<P
         || macos::Host::delivery_active(&host).then_some(true),
         Some(token),
     ) {
-        Delivered::Pasted { .. } => DeliveryEffect::PasteSent {},
-        Delivered::Copied {
-            reason: CopiedReason::Decided(reason),
-        } => copied(reason),
-        Delivered::Copied {
-            reason: CopiedReason::Delivery(_),
-        } => copied(CopyReason::PasteUnavailable),
+        Delivered::Pasted => DeliveryEffect::PasteSent {},
+        Delivered::Copied(reason) => copied(reason),
+        Delivered::KeyReleaseFailed => copied(CopyReason::PasteUnavailable),
     }
 }
 

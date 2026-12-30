@@ -139,9 +139,9 @@ macro_rules! with_shell_rows {
                 /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
                 Maintenance "system/maintenance": MaintenanceRequest => MaintenanceResult { action: Maintenance, turn: Change, deadline: Install }
                 /// Settings rows matching typed words, ranked the same on every system.
-                SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { action: SettingsSearch, turn: Read, deadline: Read }
+                SettingsSearch "settings/search": settings::declaration::SearchRequest => settings::declaration::SearchResult { action: SettingsSearch, turn: Read, deadline: Read }
                 /// Draw one Settings detail using the actions and words owned by the engine.
-                SettingsDetail "settings/detail": SettingsDetailRequest => crate::settings::detail::SettingsDetailResult { action: SettingsDetail, turn: Read, deadline: Read }
+                SettingsDetail "settings/detail": SettingsDetailRequest => settings::detail::SettingsDetailResult { action: SettingsDetail, turn: Read, deadline: Read }
                 /// The settings file, made if missing, and a note when Ibis cannot use it.
                 SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { action: SettingsFile, turn: Read, deadline: Read }
                 /// Desktop update policy, checks and verified downloads.

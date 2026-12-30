@@ -102,7 +102,7 @@ fn main() -> std::process::ExitCode {
     // A daemon panic leaves a small local report the app offers to copy; nothing is sent.
     if matches!(
         arguments.get(1).and_then(|argument| argument.to_str()),
-        Some("__picker_daemon" | "daemon" | "__app_engine" | "__private_engine")
+        Some("daemon" | "__app_engine" | "__private_engine")
     ) {
         crash::install();
     }
@@ -113,9 +113,10 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(status);
     }
     let picker = match arguments.as_slice() {
-        [_, mode, args @ ..] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio(args)),
-        [_, mode, arg] if mode == "__picker_daemon" && arg == "--app" => Some(ibis::daemon::picker_daemon(true)),
-        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon(false)),
+        [_, mode] if mode == "__picker_link" => Some(stdio::relay(ibis_link::Kind::Pane)),
+        [_, mode] if mode == "__rpc_link" => Some(stdio::rpc(false)),
+        [_, mode, flag] if mode == "__rpc_link" && flag == "--app-libraries" => Some(stdio::rpc(true)),
+        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
         _ => None,
     };
     if let Some(result) = picker {

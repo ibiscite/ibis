@@ -1036,39 +1036,40 @@ fn crossref_targets<'n>(parent: &str, child: &str, field: &'n str) -> Vec<&'n st
     targets
 }
 
+pub(super) const TEXT_FIELDS: &[&str] = &[
+    "title",
+    "subtitle",
+    "titleaddon",
+    "shorttitle",
+    "maintitle",
+    "mainsubtitle",
+    "maintitleaddon",
+    "booktitle",
+    "booksubtitle",
+    "booktitleaddon",
+    "journaltitle",
+    "journalsubtitle",
+    "journaltitleaddon",
+    "journal",
+    "abstract",
+    "note",
+    "publisher",
+    "institution",
+    "school",
+    "organization",
+    "address",
+    "location",
+    "series",
+    "eventtitle",
+    "type",
+];
+
 /// Render one field canonically. A month written as a three-letter
 /// abbreviation stays bare so the parser reads it as a month.
 fn render_field(out: &mut String, name: &str, value: &str) {
     // Shield spacing only after typed resolution, and only for text fields.
     // Names, dates and graph keys need ordinary whitespace for their parsers;
     // raw paths and verbatim identifiers are decoded separately from source.
-    const TEXT_FIELDS: &[&str] = &[
-        "title",
-        "subtitle",
-        "titleaddon",
-        "shorttitle",
-        "maintitle",
-        "mainsubtitle",
-        "maintitleaddon",
-        "booktitle",
-        "booksubtitle",
-        "booktitleaddon",
-        "journaltitle",
-        "journalsubtitle",
-        "journaltitleaddon",
-        "journal",
-        "abstract",
-        "note",
-        "publisher",
-        "institution",
-        "school",
-        "organization",
-        "address",
-        "location",
-        "series",
-        "eventtitle",
-        "type",
-    ];
     let text = if TEXT_FIELDS.contains(&name) && value.contains(['\u{a0}', '\u{202f}']) {
         Cow::Owned(
             value

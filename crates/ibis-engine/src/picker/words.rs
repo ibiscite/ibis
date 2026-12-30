@@ -58,7 +58,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("panel", "picker-native-panel"),
         ("open", "picker-native-open"),
         ("commands", "picker-commands"),
-        ("peekKey", "picker-peek-key"),
         ("copied", "picker-copied"),
         ("shortcuts", "settings-shortcuts"),
         ("recordShortcut", "shortcuts-record"),

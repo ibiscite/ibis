@@ -140,7 +140,7 @@ const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
 const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
 
-// Every plugin's `ibis serve` stops when the tests end, as on Obsidian's unload.
+// Every plugin's link stops when the tests end, as on Obsidian's unload.
 const plugins = [];
 after(() => plugins.forEach((plugin) => plugin.onunload()));
 
@@ -471,8 +471,8 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
     ["flatpak-spawn", "--host", "/usr/local/bin/ibis", "--version"],
     ["flatpak-spawn", "--host", "/usr/bin/ibis", "--version"],
     ["flatpak-spawn", "--host", hostIbis, "--version"],
-    ["flatpak-spawn", "--host", hostIbis, "serve"],
-    ["flatpak-spawn", "--host", hostIbis, "__picker_stdio"],
+    ["flatpak-spawn", "--host", hostIbis, "__rpc_link"],
+    ["flatpak-spawn", "--host", hostIbis, "__picker_link"],
   ]);
   flatpak.plugin.onunload();
 });
@@ -767,6 +767,10 @@ test("a citation is edited in one Obsidian transaction, keeping its pages and su
     assert.equal(note.transactions.length, 0);
     return note.value;
   };
+  const repeated = "See [@dale2025, p. 4; @dale2025, p. 9].";
+  assert.equal(await edit(repeated, 7), repeated);
+  assert.equal(opened, null);
+  assert.match(notices.at(-1), /same work twice/);
   assert.equal(await edit("No citation here.", 3), "No citation here.");
   assert.equal(opened, null);
   for (const text of [

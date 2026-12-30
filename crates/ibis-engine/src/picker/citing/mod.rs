@@ -813,6 +813,15 @@ impl Session {
         let Some(Held { press, offer }) = self.held.take() else {
             return;
         };
+        if let Press::OpenDetails(token) = press {
+            if self.unsaved_row().is_none()
+                && self.offer().is_some()
+                && self.citation().last().is_some_and(|cite| cite.token == token)
+            {
+                self.open_details(token);
+            }
+            return;
+        }
         if let Some(offer) = offer {
             if self.stands(&press, &offer) {
                 self.cite(&press, out);
@@ -980,6 +989,12 @@ impl Session {
         }
     }
 
+    fn open_details(&mut self, token: Token) {
+        self.person.focus = Some(token.clone());
+        self.panel = Some(token);
+        self.kind = None;
+    }
+
     fn press(&mut self, screen: &Shown, press: Press, out: &mut Vec<Out>) {
         if let Press::Explain(why) = press {
             self.notice = Some(why);
@@ -1031,7 +1046,11 @@ impl Session {
                 return;
             }
         }
-        if self.paper.take().is_some() {
+        if let Some((row, _)) = &self.paper
+            && !matches!(&press, Press::One(request) if request.kind == copies::Kind::Key
+                && request.item == row.id && request.cite == row.cite)
+        {
+            self.paper = None;
             return;
         }
         if let Press::ChooseBib(token) = &press {
@@ -1627,17 +1646,21 @@ impl Session {
                 }
             }
             Press::OpenDetails(token) => {
-                if self.unsaved_row().is_some() {
+                if self.unsaved_row().is_some() || screen.typing != self.person.field.number() {
                     return;
                 }
-                if screen.typing == self.person.field.number()
-                    && self.citation().iter().any(|c| c.token == token)
+                if screen.offer.is_none() && matches!(token, Token::Typed(_)) && screen.target.as_ref() == Some(&token)
+                {
+                    // Only open an editor. Add and Return still need their own offer.
+                    self.held = Some(Held {
+                        press: Press::OpenDetails(token),
+                        offer: None,
+                    });
+                } else if self.citation().iter().any(|c| c.token == token)
                     && (matches!(token, Token::Added(_))
                         || screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o)))
                 {
-                    self.person.focus = Some(token.clone());
-                    self.panel = Some(token);
-                    self.kind = None;
+                    self.open_details(token);
                 }
             }
             Press::FinishDetails(token) => {

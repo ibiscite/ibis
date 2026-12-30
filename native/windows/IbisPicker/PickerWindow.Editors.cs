@@ -13,7 +13,7 @@ public sealed partial class PickerWindow
             tray.PendingAdditions = label;
     }
 
-    // The relay can see the disconnect while ObserveDesktop is awaiting a tray refresh.
+    // The link can see the disconnect while ObserveDesktop is awaiting a tray refresh.
     private void EditorChanged(string? request)
     {
         if (editorRequest is { } previous && previous != request)

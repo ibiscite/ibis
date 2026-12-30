@@ -82,11 +82,11 @@ struct People {
     files: [PathBuf; 2],
     chosen: usize,
     /// The Library window.
-    window: PrivateEngine,
+    window: Linked,
     /// The window says it could not read the file.
     problem: bool,
     /// The picker, opened again for each look, on one connection.
-    picker: PrivateEngine,
+    picker: Linked,
     /// An AI app's session.
     agent: Process,
     replies: std::sync::mpsc::Receiver<Value>,
@@ -109,7 +109,7 @@ impl People {
         }
         let daemon = Process(spawn_copy(home.command().arg("daemon")));
         home.connect(Path::new(IBIS));
-        let mut window = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+        let mut window = Linked::open(&home).unwrap();
         // The launcher shows only libraries the person let Shortcuts use. End on the first file.
         for file in files.iter().rev() {
             window.call("settings/change", json!({"operation":"choose-file","file":file}));
@@ -123,7 +123,7 @@ impl People {
             );
         }
         window.call("changes/subscribe", json!({}));
-        let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+        let mut picker = Linked::open(&home).unwrap();
         picker.call("changes/subscribe", json!({}));
         let mut agent = Process(spawn_copy(
             home.command()
@@ -169,7 +169,7 @@ impl People {
         // A refusal is an answer too: what matters is what everyone shows after it.
         let mut state = started.clone();
         while state["running"] == true {
-            let notice = read_response_frame(&mut self.window.output).unwrap().unwrap();
+            let notice = self.window.notice().unwrap();
             let job = &notice["params"]["job"];
             if job["id"] == started["id"] {
                 state = job.clone();

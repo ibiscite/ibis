@@ -167,6 +167,9 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   assert.ok(frame.ok);
   const source = await frame.text();
   assert.doesNotThrow(() => new Function(source));
+  const quiet = traffic.length;
+  await pause(325);
+  assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
   assert.equal(doc.line.value, "");
   events.length = 0;
   await cite.onclick();

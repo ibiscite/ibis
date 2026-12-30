@@ -30,6 +30,9 @@ pub struct PickerOpenRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<String>,
     pub file: Option<String>,
+    /// An editor vault's own libraries, in place of the application choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault: Option<PickerVault>,
     /// A local document's display name and an opaque identity, if the shell knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_document: Option<PickerHistoryDocument>,
@@ -58,6 +61,13 @@ pub struct PickerOpenRequest {
     /// draft refreshes the current window, and a request to start over opens it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summoned: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerVault {
+    pub files: Vec<String>,
+    pub zotero: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -195,6 +205,9 @@ pub struct PickerFormatOption {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerDragResult {
+    /// A staged PDF instead of citation data. Text then labels the drag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_uri: Option<String>,
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,

@@ -327,6 +327,7 @@ const WORDS = {
     "removeWork": "أزل \u2068{title}\u2069",
     "render": "اعرض الاستشهادات بالنمط",
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
+    "repeatedWork": "Ibis can’t edit this citation because it includes the same work twice. Edit it directly in the note.",
     "searchPlaceholder": "ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12",
     "searching": "Libraries in use",
     "searchingAbout": "The libraries this vault searches.",
@@ -657,6 +658,7 @@ const WORDS = {
     "removeWork": "Remove \u2068{title}\u2069",
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
+    "repeatedWork": "Ibis can’t edit this citation because it includes the same work twice. Edit it directly in the note.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
     "searching": "Libraries in use",
     "searchingAbout": "The libraries this vault searches.",
@@ -987,6 +989,7 @@ const WORDS = {
     "removeWork": "Quitar \u2068{title}\u2069",
     "render": "Mostrar las citas con el estilo elegido",
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
+    "repeatedWork": "Ibis can’t edit this citation because it includes the same work twice. Edit it directly in the note.",
     "searchPlaceholder": "Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12",
     "searching": "Libraries in use",
     "searchingAbout": "The libraries this vault searches.",
@@ -1313,6 +1316,7 @@ const WORDS = {
     "removeWork": "\u2068{title}\u2069 を削除",
     "render": "スタイルを適用して引用を表示",
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
+    "repeatedWork": "Ibis can’t edit this citation because it includes the same work twice. Edit it directly in the note.",
     "searchPlaceholder": "著者、タイトル、年、キーで検索。p 12のようにページを追加",
     "searching": "Libraries in use",
     "searchingAbout": "The libraries this vault searches.",
@@ -1639,6 +1643,7 @@ const WORDS = {
     "removeWork": "移除 \u2068{title}\u2069",
     "render": "按样式显示引用",
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
+    "repeatedWork": "Ibis can’t edit this citation because it includes the same work twice. Edit it directly in the note.",
     "searchPlaceholder": "按作者、标题、年份或键搜索；可添加页码，例如 p 12",
     "searching": "Libraries in use",
     "searchingAbout": "The libraries this vault searches.",
@@ -3245,7 +3250,7 @@ function stopped(reason, stderr) {
 }
 
 // A vault's public methods share one library selection and one running ibis.
-// Picker sessions have their own lifetime and receive changes from the daemon's private stdio entry point.
+// Both bridges carry frames to the same engine. Each picker owns one opening.
 function vaultLibraries(plugin) {
   let starting, pipe, generation = 0, serial = 0;
   const connections = new Set();
@@ -3267,14 +3272,15 @@ function vaultLibraries(plugin) {
     starting = (async () => {
       const command = await findCommand(plugin);
       if (generation !== epoch) throw Error(stopped());
-      const options = plugin.settings.zotero ? ["--zotero"] : libraryFiles(plugin).length ? [] : ["--app-libraries"];
-      const link = spawnPipe(command, ["serve","--stdio",...options]);
+      const defaults = !plugin.settings.zotero && !libraryFiles(plugin).length;
+      const link = spawnPipe(command, defaults ? ["__rpc_link","--app-libraries"] : ["__rpc_link"]);
       const ask = async (method, params) => {
         const reply = await link.send({jsonrpc:"2.0", id:++serial, method, params});
         if (reply.error) throw Object.assign(Error(reply.error.message), {data:reply.error.data});
         return reply.result;
       };
       try {
+        if (plugin.settings.zotero) await ask("libraries", {action:"open-zotero", libraries:["user"]});
         await openFiles(plugin, ask);
         await follow(plugin, ask);
         if (generation !== epoch) throw Error(stopped());
@@ -3296,9 +3302,7 @@ function vaultLibraries(plugin) {
     const body = new ReadableStream({ start(controller) { stream = controller; } });
     const zotero = plugin.settings.zotero;
     const files = libraryFiles(plugin).length ? plugin.opened ?? [] : [];
-    const extra = zotero ? files : files.slice(1);
-    const args = ["__picker_stdio", ...(zotero ? ["--zotero"] : []), ...extra.flatMap(file => ["--file",file])];
-    const link = spawnPipe(command, args, change => {
+    const link = spawnPipe(command, ["__picker_link"], change => {
       if (["scene", "task", "opened"].includes(change.kind))
         stream.enqueue(change);
     }, () => stream.close());
@@ -3308,7 +3312,7 @@ function vaultLibraries(plugin) {
       throw Error(stopped(reply.error));
     }
     return {
-      file:zotero ? undefined : files[0],
+      vault:files.length || zotero ? {files,zotero} : undefined,
       call: (_, {frame}) => link.send(frame),
       follow: (_, signal) => {
         signal.addEventListener("abort", () => link.close(), {once:true});
@@ -3516,6 +3520,10 @@ async function editCitation(plugin, editor, view, key = null) {
     if (!found) return new Notice(word("putCursor"));
     const picks = await picksOf(plugin, found);
     target.check();
+    // The pane can add a work only once. Never open a partial citation.
+    if (picks.some((item, i) => picks.findIndex(other => sameItem(item.id, other.id)) !== i)) {
+      return new Notice(word("repeatedWork"));
+    }
     const original = lines[found.from.line].slice(found.from.ch, found.to.ch);
     new CitationWindow(plugin, editor, view, { ...target, original, from: found.from, to: found.to }, picks, key).open();
   } catch (error) {
@@ -3689,7 +3697,7 @@ async function noteSession(plugin, choose) {
   const link = await plugin.engine.picker();
   const opening = () => ({
     app: APP_ID, language, choose, summoned:true, presentation:{word_pane:true},
-    file:link.file,
+    vault:link.vault,
   });
   const session = pickerSession(opening, link.call, word("stoppedUnexpectedly"), link);
   return {...session, close() { session.close(); link.close(); }};
@@ -3713,7 +3721,7 @@ async function recentRows(plugin) {
 
 // Open an existing Markdown citation on the shelf. The service read its
 // ranges and keys. Match both the record and the citation fingerprint before
-// each Add, then address Details by occurrence, including repeated works.
+// each Add, then address Details by occurrence.
 async function restoreCitation(session, originals, focus) {
   let scene;
   const button = async (id, index) => {
@@ -3721,19 +3729,13 @@ async function restoreCitation(session, originals, focus) {
   };
   for (const [index, item] of originals.entries()) {
     const refuse = () => Error(word("notInLibrariesToEdit", {key:"@" + item.key}));
-    const previous = originals.findLastIndex((other, at) => at < index && sameItem(item.id, other.id));
-    if (previous >= 0) {
-      if (!scene.buttons.some(b => b.id === "repeat" && !b.off)) throw refuse();
-      await button("repeat", previous);
-    } else {
-      await session.type(item.key);
-      scene = await session.waitFor(next => next.field.typed === session.typed() && settledScene(next));
-      const row = rowsOf(scene).findIndex(row => sameItem(row.id,item.id) && row.cite === item.fingerprint);
-      if (row < 0) throw refuse();
-      if (scene.marked !== row) scene = await session.act(scene, {touch:"row", row});
-      if (scene.marked !== row) throw refuse();
-      scene = await session.act(scene, {touch:"button", id:"add"});
-    }
+    await session.type(item.key);
+    scene = await session.waitFor(next => next.field.typed === session.typed() && settledScene(next));
+    const row = rowsOf(scene).findIndex(row => sameItem(row.id,item.id) && row.cite === item.fingerprint);
+    if (row < 0) throw refuse();
+    if (scene.marked !== row) scene = await session.act(scene, {touch:"row", row});
+    if (scene.marked !== row) throw refuse();
+    scene = await session.act(scene, {touch:"button", id:"add"});
     const refs = scene.citation?.references;
     if (refs?.length !== index + 1 || !sameItem(refs[index].item,item.id)) throw refuse();
     if (item.locator || item.prefix || item.suffix || item.narrative || item.suppress) {

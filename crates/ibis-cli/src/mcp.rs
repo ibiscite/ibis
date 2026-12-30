@@ -33,7 +33,7 @@ mod tools;
 mod view;
 #[cfg(test)]
 pub(crate) use tools::agent_tools;
-pub use tools::{MAX_ANSWER, MAX_HITS, MAX_LIST, Refusal};
+pub use tools::{MAX_ANSWER, MAX_HITS, MAX_LIST, Refusal, tool_list};
 pub use view::{MAX_TEXT, reference};
 
 /// The current MCP revision: no handshake, the version travels in each request's `_meta`.

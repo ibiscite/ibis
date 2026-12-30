@@ -7,7 +7,7 @@ async function noteSession(plugin, choose) {
   const link = await plugin.engine.picker();
   const opening = () => ({
     app: APP_ID, language, choose, summoned:true, presentation:{word_pane:true},
-    file:link.file,
+    vault:link.vault,
   });
   const session = pickerSession(opening, link.call, word("stoppedUnexpectedly"), link);
   return {...session, close() { session.close(); link.close(); }};
@@ -31,7 +31,7 @@ async function recentRows(plugin) {
 
 // Open an existing Markdown citation on the shelf. The service read its
 // ranges and keys. Match both the record and the citation fingerprint before
-// each Add, then address Details by occurrence, including repeated works.
+// each Add, then address Details by occurrence.
 async function restoreCitation(session, originals, focus) {
   let scene;
   const button = async (id, index) => {
@@ -39,19 +39,13 @@ async function restoreCitation(session, originals, focus) {
   };
   for (const [index, item] of originals.entries()) {
     const refuse = () => Error(word("notInLibrariesToEdit", {key:"@" + item.key}));
-    const previous = originals.findLastIndex((other, at) => at < index && sameItem(item.id, other.id));
-    if (previous >= 0) {
-      if (!scene.buttons.some(b => b.id === "repeat" && !b.off)) throw refuse();
-      await button("repeat", previous);
-    } else {
-      await session.type(item.key);
-      scene = await session.waitFor(next => next.field.typed === session.typed() && settledScene(next));
-      const row = rowsOf(scene).findIndex(row => sameItem(row.id,item.id) && row.cite === item.fingerprint);
-      if (row < 0) throw refuse();
-      if (scene.marked !== row) scene = await session.act(scene, {touch:"row", row});
-      if (scene.marked !== row) throw refuse();
-      scene = await session.act(scene, {touch:"button", id:"add"});
-    }
+    await session.type(item.key);
+    scene = await session.waitFor(next => next.field.typed === session.typed() && settledScene(next));
+    const row = rowsOf(scene).findIndex(row => sameItem(row.id,item.id) && row.cite === item.fingerprint);
+    if (row < 0) throw refuse();
+    if (scene.marked !== row) scene = await session.act(scene, {touch:"row", row});
+    if (scene.marked !== row) throw refuse();
+    scene = await session.act(scene, {touch:"button", id:"add"});
     const refs = scene.citation?.references;
     if (refs?.length !== index + 1 || !sameItem(refs[index].item,item.id)) throw refuse();
     if (item.locator || item.prefix || item.suffix || item.narrative || item.suppress) {

@@ -208,6 +208,7 @@ fn allowed(frame: &Value) -> bool {
             p["presentation"] == json!({"word_pane":true})
                 && [
                     "file",
+                    "vault",
                     "editor",
                     "site",
                     "identity",
@@ -271,6 +272,9 @@ mod tests {
     #[test]
     fn pane_receipts_and_refusals_cannot_supply_native_task_results() {
         let touch = |kind| allowed(&json!({"method":"picker/press","params":{"what":{"touch":kind}}}));
+        assert!(!allowed(&json!({"method":"library/open","params":{
+            "presentation":{"word_pane":true},"vault":{"files":[],"zotero":true}
+        }})));
         assert!(touch("pause-notice"));
         assert!(!touch("manager"));
         let answer = |outcome| allowed(&json!({"method":"picker/done","params":{"outcome":outcome}}));

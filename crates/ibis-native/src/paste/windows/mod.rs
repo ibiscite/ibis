@@ -13,7 +13,7 @@ use super::queries::{PasswordQueries, QueryWorker, display_name};
 #[cfg(debug_assertions)]
 use super::tickets::diagnosis;
 use super::tickets::{Field, Focus, TicketDesk, deliver_ticket};
-use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed};
+use super::{Captured, Delivered, DeliveryTicket, LastTarget};
 use ibis_core::destination::{AppPaste, CopyReason};
 
 mod give_back;
@@ -313,14 +313,14 @@ pub fn deliver_copy(host: &impl Host, setting: impl Fn() -> Option<bool>, ticket
     };
     // Missing/stale receipts must not strand keys from an earlier copy.
     if !desk.release_keys() {
-        return key_release_failed();
+        return Delivered::KeyReleaseFailed;
     }
     let Some(ticket) = ticket else {
-        return Delivered::copied(CopyReason::PasteUnavailable);
+        return Delivered::Copied(CopyReason::PasteUnavailable);
     };
     let result = deliver_ticket(&desk, &ticket, setting);
     #[cfg(debug_assertions)]
-    if result == Delivered::copied(CopyReason::TargetChanged) {
+    if result == Delivered::Copied(CopyReason::TargetChanged) {
         record_refusal();
     }
     result

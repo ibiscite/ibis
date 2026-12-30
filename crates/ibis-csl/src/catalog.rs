@@ -475,7 +475,7 @@ pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, For
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
+    use crate::conformance::{check_pin, hex};
     use std::{fs, path::Path};
 
     // Every style and locale in the binary is exactly the upstream file the manifest
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn the_bundle_matches_its_manifest_file_by_file() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor");
-        let mut manifest: serde_json::Value =
+        let manifest: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.join("csl-bundle.json")).unwrap()).unwrap();
         let bundle = fs::read(dir.join("csl-bundle.bin")).unwrap();
         assert_eq!(bundle.len() as u64, manifest["bundle"]["bytes"].as_u64().unwrap());
@@ -512,21 +512,18 @@ mod tests {
         }
         files.sort_unstable_by_key(|file| file.0);
 
-        let hashes = manifest["files"].as_object_mut().unwrap();
-        assert_eq!(files.len(), hashes.len());
+        let mut hashes = BTreeMap::new();
         let mut unpacked = None;
         for (block, offset, length, path) in files {
-            let expected = hashes
-                .remove(&path)
-                .unwrap_or_else(|| panic!("unexpected or duplicate file: {path}"));
             let text = file_in(block, offset, length, &mut unpacked).unwrap();
-            assert_eq!(hex(text.as_bytes()), expected.as_str().unwrap(), "{path}");
+            assert!(
+                hashes.insert(path.clone(), hex(text.as_bytes())).is_none(),
+                "duplicate {path}"
+            );
         }
-        assert!(hashes.is_empty(), "missing files: {hashes:?}");
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+        check_pin(&manifest["files"], &hashes);
+        check_pin(&manifest["primary"], &header().unwrap().primary);
+        check_pin(&manifest["renames"], &header().unwrap().renames);
     }
 
     #[test]

@@ -122,7 +122,7 @@ function stopped(reason, stderr) {
 }
 
 // A vault's public methods share one library selection and one running ibis.
-// Picker sessions have their own lifetime and receive changes from the daemon's private stdio entry point.
+// Both bridges carry frames to the same engine. Each picker owns one opening.
 function vaultLibraries(plugin) {
   let starting, pipe, generation = 0, serial = 0;
   const connections = new Set();
@@ -144,14 +144,15 @@ function vaultLibraries(plugin) {
     starting = (async () => {
       const command = await findCommand(plugin);
       if (generation !== epoch) throw Error(stopped());
-      const options = plugin.settings.zotero ? ["--zotero"] : libraryFiles(plugin).length ? [] : ["--app-libraries"];
-      const link = spawnPipe(command, ["serve","--stdio",...options]);
+      const defaults = !plugin.settings.zotero && !libraryFiles(plugin).length;
+      const link = spawnPipe(command, defaults ? ["__rpc_link","--app-libraries"] : ["__rpc_link"]);
       const ask = async (method, params) => {
         const reply = await link.send({jsonrpc:"2.0", id:++serial, method, params});
         if (reply.error) throw Object.assign(Error(reply.error.message), {data:reply.error.data});
         return reply.result;
       };
       try {
+        if (plugin.settings.zotero) await ask("libraries", {action:"open-zotero", libraries:["user"]});
         await openFiles(plugin, ask);
         await follow(plugin, ask);
         if (generation !== epoch) throw Error(stopped());
@@ -173,9 +174,7 @@ function vaultLibraries(plugin) {
     const body = new ReadableStream({ start(controller) { stream = controller; } });
     const zotero = plugin.settings.zotero;
     const files = libraryFiles(plugin).length ? plugin.opened ?? [] : [];
-    const extra = zotero ? files : files.slice(1);
-    const args = ["__picker_stdio", ...(zotero ? ["--zotero"] : []), ...extra.flatMap(file => ["--file",file])];
-    const link = spawnPipe(command, args, change => {
+    const link = spawnPipe(command, ["__picker_link"], change => {
       if (["scene", "task", "opened"].includes(change.kind))
         stream.enqueue(change);
     }, () => stream.close());
@@ -185,7 +184,7 @@ function vaultLibraries(plugin) {
       throw Error(stopped(reply.error));
     }
     return {
-      file:zotero ? undefined : files[0],
+      vault:files.length || zotero ? {files,zotero} : undefined,
       call: (_, {frame}) => link.send(frame),
       follow: (_, signal) => {
         signal.addEventListener("abort", () => link.close(), {once:true});

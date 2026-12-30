@@ -634,24 +634,7 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
     fn one_dialog_keeps_its_rows_from_answer_to_answer() {
-        adw::init().unwrap();
-        let app = adw::Application::builder()
-            .application_id("org.ibiscite.Test.Card")
-            .flags(gio::ApplicationFlags::NON_UNIQUE)
-            .build();
-        app.register(gio::Cancellable::NONE).unwrap();
-        let home = IbisWindow::new(
-            &app,
-            Hooks {
-                preview_reference: Box::new(|_, _| unreachable!()),
-                open_picker: Box::new(|| unreachable!()),
-                look_up: Box::new(|_, _| unreachable!()),
-                use_library: Box::new(|_| unreachable!()),
-                choose_library: Box::new(|_| unreachable!()),
-            },
-            &QuoteBar::default(),
-        )
-        .0;
+        let (_app, home) = super::super::tests::new_home("org.ibiscite.Test.Card");
         home.window.present();
         let tick = |id: usize, on| CardRow {
             id: id.to_string(),

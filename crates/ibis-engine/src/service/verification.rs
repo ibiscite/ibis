@@ -1889,22 +1889,10 @@ fn reference_parts(text: &str) -> Option<(&str, Evidence<'_>)> {
             }
         } else {
             let mut words = plain.split_whitespace();
-            const MONTHS: &[&str] = &[
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-            ];
             let name = words.next()?;
-            if !MONTHS.iter().any(|month| name.eq_ignore_ascii_case(month))
+            if !ibis_core::citable::MONTHS
+                .iter()
+                .any(|month| name.eq_ignore_ascii_case(month))
                 || words.next().is_some_and(|d| !day(d))
                 || words.next().is_some()
             {
