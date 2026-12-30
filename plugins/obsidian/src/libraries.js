@@ -113,10 +113,16 @@ function vaultStyle(plugin) {
   return plugin.settings.style || plugin.choices?.style || DEFAULT_STYLE;
 }
 
-/** Words for a server that stopped by itself, from what it said last. */
-function stopped(reason, stderr) {
+// A library choice can fail on a request as well as at startup.
+function libraryProblem(reason) {
   if (reason?.data?.reason === "missing-file") return word("libraryGone");
   if (reason?.data?.reason === "no-library-chosen") return NO_LIBRARY_CHOSEN;
+}
+
+/** Words for a server that stopped by itself, from what it said last. */
+function stopped(reason, stderr) {
+  const problem = libraryProblem(reason);
+  if (problem) return problem;
   const said = firstLine(stderr) || reason?.message;
   return said ? word("stoppedBecause", { reason: said }) : word("stoppedUnexpectedly");
 }
@@ -145,11 +151,21 @@ function vaultLibraries(plugin) {
       const command = await findCommand(plugin);
       if (generation !== epoch) throw Error(stopped());
       const defaults = !plugin.settings.zotero && !libraryFiles(plugin).length;
-      const link = spawnPipe(command, defaults ? ["__rpc_link","--app-libraries"] : ["__rpc_link"]);
+      // An open vault can sit unused indefinitely. Give its RPC slot back
+      // between bursts of work. Picker openings have their own lifetime.
+      let idle, pending = 0;
+      const link = spawnPipe(command, defaults ? ["__rpc_link","--app-libraries"] : ["__rpc_link"],
+        undefined, () => window.clearTimeout(idle));
       const ask = async (method, params) => {
-        const reply = await link.send({jsonrpc:"2.0", id:++serial, method, params});
-        if (reply.error) throw Object.assign(Error(reply.error.message), {data:reply.error.data});
-        return reply.result;
+        window.clearTimeout(idle);
+        pending++;
+        try {
+          const reply = await link.send({jsonrpc:"2.0", id:++serial, method, params});
+          if (reply.error) throw Object.assign(Error(libraryProblem(reply.error) || reply.error.message), {data:reply.error.data});
+          return reply.result;
+        } finally {
+          if (!--pending && connections.has(link)) idle = window.setTimeout(() => link.close(), 10_000);
+        }
       };
       try {
         if (plugin.settings.zotero) await ask("libraries", {action:"open-zotero", libraries:["user"]});
@@ -168,6 +184,7 @@ function vaultLibraries(plugin) {
 
   async function picker() {
     const epoch = generation;
+    if (libraryFiles(plugin).length || plugin.settings.zotero) await start();
     const command = await findCommand(plugin);
     if (generation !== epoch) throw Error(stopped());
     let stream;
