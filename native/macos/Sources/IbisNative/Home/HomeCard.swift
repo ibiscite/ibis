@@ -165,7 +165,7 @@ struct HomeCardView: View {
             }
             ScrollViewReader { place in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                    SteadyStack(count: card.rows.count, spacing: DesignTokens.gapRelated) {
                         ForEach(card.rows, id: \.id) { draw($0) }
                         if let extra = button(.extra) {
                             Button(extra.label, systemImage: "square.and.arrow.up") { press(extra) }
