@@ -441,6 +441,8 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
     {
+        // A chooser has no paste destination. Never reactivate an earlier editor.
+        if (shareChoice is not null) returnFocus = false;
         shareChoice?.TrySetResult(null);
         shareChoice = null;
         pickerReview?.Hide();

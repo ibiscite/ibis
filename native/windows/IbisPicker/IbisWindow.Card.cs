@@ -174,7 +174,7 @@ public sealed partial class IbisWindow
         var next = new TaskCompletionSource<CardAct?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         dialog.Closed += (_, _) => lifetime.Cancel();
-        var choose = new Button { Content = "Choose References…" };
+        var choose = new Button { Content = SettingsDeclaration.Text("home-share-choose-references") };
         if (sharing && ChooseReferences is not null)
         {
             AutomationProperties.SetAutomationId(choose, "ShareChooseReferences");
