@@ -1212,6 +1212,13 @@ impl Identity {
             && !(self.has_doi() && other.has_doi())
     }
 
+    /// [`Self::matches`] without two different identifiers of one kind, an ISBN too.
+    fn surely(&self, other: &Self) -> bool {
+        let isbns = |one: &Self| one.ids.iter().filter(|id| id.kind == "isbn").count();
+        let shared = self.ids.iter().any(|id| id.kind == "isbn" && other.ids.contains(id));
+        self.matches(other) && !self.contradicts(other) && (shared || isbns(self) == 0 || isbns(other) == 0)
+    }
+
     fn has_doi(&self) -> bool {
         self.ids.iter().any(|id| id.kind == "doi")
     }

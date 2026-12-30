@@ -1005,10 +1005,15 @@ fn tex_address(rest: &str, work: &mut Work<'_>) -> Option<usize> {
     }
     let delimiter = rest[name..].chars().next()?;
     // Except in `\href`, a pair of other signs works too, as in `\verb`. Signs that
-    // follow the bare name in a sentence or a drawing are left out.
-    if command != "href" && delimiter.is_ascii_punctuation() && !r"{}[]()\%#.,;:-".contains(delimiter) {
+    // follow the bare name in a sentence or a drawing are left out, and a hyphen, which
+    // can do both, closes only an address without a space.
+    if command != "href" && delimiter.is_ascii_punctuation() && !r"{}[]()\%#.,;:".contains(delimiter) {
         let body = name + delimiter.len_utf8();
-        let close = body + work.find(&rest[body..], |c| c == delimiter || c == '\n')?;
+        let hyphen = delimiter == '-';
+        let close = body
+            + work.find(&rest[body..], |c| {
+                c == delimiter || c == '\n' || hyphen && c.is_whitespace()
+            })?;
         return rest[close..]
             .starts_with(delimiter)
             .then(|| close + delimiter.len_utf8());
@@ -1200,14 +1205,14 @@ pub(super) fn pasted_tex<'a>(text: &'a str, work: &mut Work<'_>) -> Option<super
     let name = command_name(text.strip_prefix('\\')?);
     let read = match tex_citation(text, name, work) {
         Ok(read) => read?,
-        // A selection can stop inside the braces. The keys that were copied are still meant.
         Err(()) => {
-            let after = text[1 + name.len()..].trim_start_matches('*').trim_start();
-            let copied = after.strip_prefix('{').filter(|body| !body.contains(['{', '}']));
-            let keys = copied.into_iter().flat_map(|body| body.split(',')).map(str::trim);
+            // A paste can be cut off within the keys: what is there still names its papers.
+            let closed = format!("{text}}}");
+            let read = tex_citation(&closed, name, work).ok().flatten();
+            let keys = read.into_iter().flat_map(|read| read.keys);
+            let keys = keys.filter(|(key, _)| literal_key(key) && !key.contains(char::is_whitespace));
             return Some(super::read::explicit(
-                keys.filter(|key| !key.is_empty() && literal_key(key))
-                    .map(Cow::Borrowed),
+                keys.map(|(key, _)| Cow::Owned(key.to_owned())).collect::<Vec<_>>(),
                 "",
             ));
         }

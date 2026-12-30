@@ -752,3 +752,66 @@ fn a_project_notice_never_precedes_the_refusal_of_a_new_copy() {
     assert_eq!(scene.says[1].text, "Previous conflict");
     assert_eq!(scene.says[1].buttons, ["project-0"]);
 }
+
+#[test]
+fn a_copy_of_a_pasted_paper_takes_the_first_ones_place() {
+    let mut desk = Desk::new(
+        "@article{ours, title={Quartz Atlas}, author={Vale, Mira}, year={2021}, doi={10.5555/atlas}}
+        @article{theirs, title={Quartz Atlas}, author={Vale, Mira}, year={2021}, doi={10.5555/atlas}}
+        @article{tides, title={Tide Tables}, author={Lind, Bo}, year={2018}, doi={10.5555/tides}}",
+    );
+    let shown = desk.search("10.5555/atlas\n10.5555/tides");
+    let listed: Vec<_> = shown.shown.picks.iter().map(|pick| pick.row.id.clone()).collect();
+    assert_eq!(listed, ["ours", "theirs", "tides"].map(|key| desk.item(key)));
+    let cited = |desk: &Desk| keys(&desk.session.citation()).join(" ");
+    assert_eq!(cited(&desk), "ours tides");
+    desk.press(Press::Choose(desk.item("theirs")));
+    assert_eq!(cited(&desk), "theirs tides");
+    // Taken out, the paper stays out, and no other copy comes in for it.
+    let screen = desk.screen();
+    let token = screen.citation.iter().find(|cite| cite.row.id == desk.item("theirs"));
+    desk.press(Press::Remove(token.unwrap().token.clone()));
+    assert_eq!(cited(&desk), "tides");
+    desk.press(Press::Choose(desk.item("tides")));
+    assert_eq!(cited(&desk), "tides");
+    desk.search("10.5555/tides\n10.5555/atlas");
+    let added = desk.press(Press::AddRow(2));
+    assert_eq!(added.shown.added.len(), 2);
+    assert_eq!(cited(&desk), "tides theirs");
+}
+
+#[test]
+fn undo_keeps_a_cleared_page_cleared_until_its_own_words_change() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    let shelf = desk.press(Press::Add);
+    let atlas = shelf.shown.added[0];
+    let shown = desk.search("see atlas, p. 4");
+    assert_eq!(page(&shown.citation[0]), Some("4"));
+    desk.press(Press::OpenDetails(Token::Added(atlas)));
+    use ibis_core::contract::picker::PickerDetailControl::{LocatorValue, Prefix};
+    for control in [LocatorValue, Prefix] {
+        desk.press(Press::ChangeDetails(
+            Token::Added(atlas),
+            control,
+            ibis_core::contract::LocatorTerm::Page,
+            Default::default(),
+        ));
+    }
+    desk.press(Press::Remove(Token::Added(atlas)));
+    desk.search("see atlas, p. 4; census");
+    let back = desk.press(Press::Undo);
+    let cite = back
+        .citation
+        .iter()
+        .find(|cite| cite.occurrence() == Some(atlas))
+        .unwrap();
+    assert_eq!((page(cite), &cite.details.prefix), (None, &None));
+    let typed = desk.search("see atlas, p. 5; census");
+    let cite = typed
+        .citation
+        .iter()
+        .find(|cite| cite.occurrence() == Some(atlas))
+        .unwrap();
+    assert_eq!(page(cite), Some("5"));
+}

@@ -600,6 +600,8 @@ pub(crate) struct PickerSegment {
     pub row: Option<PickerRow>,
     /// A pasted list of keys cites every reference it names, in its order.
     pub list: Option<Vec<PickerRow>>,
+    /// Each further copy of a listed paper, with the listed one it can stand for.
+    pub copies: Vec<(ItemRef, ItemRef)>,
     /// Something typed that names no reference: the citation waits for a choice.
     pub unresolved: bool,
 }
@@ -1294,10 +1296,11 @@ fn search_hint(result: &mut crate::service::SearchResult, language: Language) ->
         {
             return None;
         }
-        Some(format!(
-            "{} “{}”",
-            issue.message(),
-            issue.token.chars().take(80).collect::<String>()
+        let token: String = issue.token.chars().take(80).collect();
+        Some(crate::catalogue::say(
+            language,
+            &crate::catalogue::id("picker-query", issue.reason),
+            &[("token", &token)],
         ))
     });
     match (warning, result.hint.take()) {
@@ -1417,6 +1420,20 @@ pub(crate) fn search(
                 .filter_map(|hit| row(&hit.item, language, details))
                 .collect::<Vec<_>>()
         });
+        let mut copies = Vec::new();
+        let mut papers: Vec<(&ItemRef, Description)> = Vec::new();
+        for hit in result.hits.iter().filter(|_| list.is_some()) {
+            let Some(record) = hit.item.object.as_record() else {
+                continue;
+            };
+            let paper = Description::of(&record.csl);
+            if !repeated(result, hit) {
+                papers.push((&record.id, paper));
+            } else if let Some((first, _)) = papers.iter().rev().find(|(_, before)| before.likely(&paper)) {
+                // The nearest before it is the one the same identifier names.
+                copies.push((record.id.clone(), (*first).clone()));
+            }
+        }
         let row = best.and_then(|hit| row(&hit.item, language, details));
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
@@ -1433,6 +1450,7 @@ pub(crate) fn search(
             unresolved: missing.is_some() || (complete && list.is_none() && row.is_none()),
             row,
             list,
+            copies,
         }
     };
     // What a segment names that the library lacks: the first missing key, or the words.

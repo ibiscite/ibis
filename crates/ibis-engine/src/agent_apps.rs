@@ -574,18 +574,16 @@ fn toml_text(command: &str, args: &[&str]) -> String {
 
 /// The servers in an app's own settings file; `Null` when it has none yet.
 fn json_servers(text: &str, key: &str) -> Result<Value, String> {
-    let value: Value = serde_json::from_str(text).map_err(|_| "its settings file can't be read as JSON".to_owned())?;
+    let value: Value = serde_json::from_str(text).map_err(|_| why("ai-apps-why-not-json", &[]))?;
     Ok(value.get(key).cloned().unwrap_or(Value::Null))
 }
 
 fn toml_servers(text: &str) -> Result<Value, String> {
-    let table: toml::Table = toml::from_str(text).map_err(|_| "its config.toml can't be read".to_owned())?;
+    let table: toml::Table = toml::from_str(text).map_err(|_| why("ai-apps-why-no-toml", &[]))?;
     match table.get("mcp_servers") {
         None => Ok(Value::Null),
-        Some(toml::Value::Table(servers)) => {
-            serde_json::to_value(servers).map_err(|_| "its config.toml can't be read".to_owned())
-        }
-        Some(_) => Err("its mcp_servers setting is not a table".to_owned()),
+        Some(toml::Value::Table(servers)) => serde_json::to_value(servers).map_err(|_| why("ai-apps-why-no-toml", &[])),
+        Some(_) => Err(why("ai-apps-why-no-table", &[])),
     }
 }
 
@@ -593,17 +591,17 @@ fn read_file(path: &Path) -> Result<Option<String>, String> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(unreadable(&error)),
-        Ok(meta) if meta.file_type().is_symlink() => Err("its settings file is a link, so Ibis leaves it alone".into()),
-        Ok(meta) if !meta.is_file() => Err("its settings file is not a regular file".into()),
+        Ok(meta) if meta.file_type().is_symlink() => Err(why("ai-apps-why-link", &[])),
+        Ok(meta) if !meta.is_file() => Err(why("ai-apps-why-not-file", &[])),
         Ok(_) => fs::read_to_string(path).map(Some).map_err(|error| match error.kind() {
-            std::io::ErrorKind::InvalidData => "its settings file can't be read as text".into(),
+            std::io::ErrorKind::InvalidData => why("ai-apps-why-not-text", &[]),
             _ => unreadable(&error),
         }),
     }
 }
 
 fn unreadable(error: &std::io::Error) -> String {
-    because("its settings file can't be read", None, error)
+    because(&why("ai-apps-why-unread", &[]), None, error)
 }
 
 fn plugin_installed(home: &Home) -> bool {
@@ -627,7 +625,7 @@ fn state(client: &Client, home: &Home) -> Found {
     let servers = match client.store {
         Store::Json { file, key, .. } => {
             let Some(path) = file(home) else {
-                return Found::Blocked("Ibis can't tell which settings file it reads".into());
+                return Found::Blocked(why("ai-apps-why-unknown-file", &[]));
             };
             match read_file(&path) {
                 Err(reason) => return Found::Blocked(reason),
@@ -863,6 +861,12 @@ fn cause(path: Option<&Path>, error: &std::io::Error) -> Option<String> {
     Some(crate::catalogue::say(None, id, &[]))
 }
 
+/// Why an app's settings can't be used, in the person's language. A terminal
+/// shows it too, so it holds no direction marks.
+fn why(id: &str, args: &[(&str, &str)]) -> String {
+    crate::catalogue::text(id, None, args).unwrap_or_else(|| id.to_owned())
+}
+
 /// `what` failed, with its short reason when one is known.
 fn because(what: &str, path: Option<&Path>, error: &std::io::Error) -> String {
     match cause(path, error) {
@@ -979,7 +983,7 @@ fn preview(client: &Client, home: &Home) -> String {
                 path.display(),
                 wanted(client, home)
             ),
-            None => "Ibis can't tell which settings file it reads".into(),
+            None => why("ai-apps-why-unknown-file", &[]),
         },
         Store::Toml { file } => format!("in {}:\n{}", file(home).display(), toml_text(&command, &args)),
         Store::Program { program, add, .. } => {
@@ -996,7 +1000,7 @@ fn preview(client: &Client, home: &Home) -> String {
 fn removal(client: &Client, home: &Home) -> String {
     match client.store {
         Store::Json { file, key, .. } => file(home).map_or_else(
-            || "Ibis can't tell which settings file it reads".into(),
+            || why("ai-apps-why-unknown-file", &[]),
             |path| format!("from {}, under \"{key}\": \"ibis\"", path.display()),
         ),
         Store::Toml { file } => format!("from {}: [mcp_servers.ibis]", file(home).display()),
@@ -1438,7 +1442,7 @@ impl AgentApp {
         }
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
-                .ok_or_else(|| "Ibis can't tell which settings file it reads".to_owned())
+                .ok_or_else(|| why("ai-apps-why-unknown-file", &[]))
                 .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted)))
                 .map_err(Failure::from),
             Store::Toml { file } => edit_toml(
@@ -1503,7 +1507,7 @@ impl AgentApp {
         }
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
-                .ok_or_else(|| "Ibis can't tell which settings file it reads".to_owned())
+                .ok_or_else(|| why("ai-apps-why-unknown-file", &[]))
                 .and_then(|path| edit_json(home, &path, key, planned.entry(), None))
                 .map_err(Failure::from),
             Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None).map_err(Failure::from),
@@ -1529,13 +1533,13 @@ fn replace_program(client: &Client, home: &Home, add: &[&str], old: &Value) -> R
         ..
     } = client.store
     else {
-        return Err("the app's own command could not be used".to_owned().into());
+        return Err(why("ai-apps-why-command-unusable", &[]).into());
     };
-    let entry = serde_json::to_string(old).map_err(|_| "its previous connection could not be read".to_owned())?;
+    let entry = serde_json::to_string(old).map_err(|_| why("ai-apps-why-previous-unread", &[]))?;
     let unsaved = |error: std::io::Error| {
         format!(
             "{}; nothing was changed",
-            because("a copy of its previous connection could not be saved", None, &error)
+            because(&why("ai-apps-why-copy-unsaved", &[]), None, &error)
         )
     };
     let (copy, mut saved) = ibis_os::atomic_file::create_numbered(&file(home), ".ibis-entry").map_err(unsaved)?;
@@ -1599,12 +1603,12 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
     let deadline = Instant::now() + Duration::from_secs(10);
     let path = home
         .client_program(program)
-        .ok_or_else(|| format!("the {program} command could not be found"))?;
+        .ok_or_else(|| why("ai-apps-why-command-missing", &[("program", program)]))?;
     // A script needs its own interpreter, which an app started from the desktop
     // may not have on its PATH.
     let beside = path.parent().map(Path::to_path_buf);
     let dirs = home.path.iter().chain(&beside).chain(&home.program_dirs);
-    let dirs = std::env::join_paths(dirs).map_err(|_| "the command PATH could not be used".to_owned())?;
+    let dirs = std::env::join_paths(dirs).map_err(|_| why("ai-apps-why-path-unusable", &[]))?;
     let mut command = std::process::Command::new(path);
     if program == "claude" {
         if let Some(dir) = &home.claude_config_dir {
@@ -1638,7 +1642,7 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|error| because(&format!("{program} could not be started"), None, &error))?;
+        .map_err(|error| because(&why("ai-apps-why-not-started", &[("program", program)]), None, &error))?;
     // Do not let a client that never reads stall the deadline.
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
         let input = input.to_vec();
@@ -1663,21 +1667,22 @@ fn finish_program(
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("{program} could not be waited for"));
+                return Err(why("ai-apps-why-not-waited", &[("program", program)]));
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("{program} did not finish in time"));
+            return Err(why("ai-apps-why-too-slow", &[("program", program)]));
         }
         std::thread::sleep(remaining.min(Duration::from_millis(10)));
     };
     if status.success() {
         Ok(())
     } else {
-        Err(format!("`{program} {}` did not succeed", args.join(" ")))
+        let command = format!("{program} {}", args.join(" "));
+        Err(why("ai-apps-why-failed", &[("command", &command)]))
     }
 }
 
@@ -1707,8 +1712,7 @@ fn edit_toml(
         if toml_servers(text)?.get(COMMAND) != expected {
             return Err(CHANGED.to_owned());
         }
-        let mut document: toml_edit::DocumentMut =
-            text.parse().map_err(|_| "its config.toml can't be read".to_owned())?;
+        let mut document: toml_edit::DocumentMut = text.parse().map_err(|_| why("ai-apps-why-no-toml", &[]))?;
         let servers = document.entry("mcp_servers").or_insert_with(|| {
             let mut table = toml_edit::Table::new();
             table.set_implicit(true);
@@ -1734,7 +1738,7 @@ fn edit_toml(
                     servers.remove(COMMAND);
                 }
             }
-            _ => return Err("its mcp_servers setting is not a table".to_owned()),
+            _ => return Err(why("ai-apps-why-no-table", &[])),
         }
         let written = document.to_string();
         // A file with Windows line endings throughout keeps them throughout.
@@ -1753,13 +1757,12 @@ type Fields = IndexMap<String, Box<RawValue>>;
 /// A settings file's own fields, and the servers it holds under `key`. A name
 /// that is there twice is refused, since saving would lose one of the two.
 fn json_settings(text: &str, key: &str) -> Result<(Fields, Fields), String> {
-    const PLAIN: &str = "its settings file is not plain JSON (it may hold comments)";
     if text.trim().is_empty() {
         return Ok((Fields::new(), Fields::new()));
     }
-    let top = json_fields(text, || PLAIN.to_owned())?;
+    let top = json_fields(text, || why("ai-apps-why-not-plain", &[]))?;
     let servers = match top.get(key) {
-        Some(raw) => json_fields(raw.get(), || format!("its \"{key}\" setting is not an object"))?,
+        Some(raw) => json_fields(raw.get(), || why("ai-apps-why-not-object", &[("key", key)]))?,
         None => Fields::new(),
     };
     Ok((top, servers))
@@ -1791,9 +1794,7 @@ fn json_fields(text: &str, unreadable: impl FnOnce() -> String) -> Result<Fields
     let mut fields = Fields::new();
     for (name, value) in written {
         if fields.contains_key(&name) {
-            return Err(format!(
-                "its settings file has \"{name}\" twice, so Ibis leaves it alone"
-            ));
+            return Err(why("ai-apps-why-twice", &[("name", &name)]));
         }
         fields.insert(name, value);
     }
@@ -1814,17 +1815,16 @@ fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<&s
 /// backup of what was there, and only if nothing changed it meanwhile.
 fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| because("its settings folder could not be created", None, &error))?;
+        fs::create_dir_all(parent).map_err(|error| because(&why("ai-apps-why-no-folder", &[]), None, &error))?;
     }
     // Serialize Ibis writers of this file, including separate CLI and daemon processes.
-    let lock_error = "its settings file could not be locked";
-    let locked = |error: std::io::Error| because(lock_error, None, &error);
-    let locks = home.locks.as_ref().ok_or(lock_error)?;
+    let lock_error = || why("ai-apps-why-not-locked", &[]);
+    let locked = |error: std::io::Error| because(&lock_error(), None, &error);
+    let locks = home.locks.as_ref().ok_or_else(lock_error)?;
     fs::create_dir_all(locks).map_err(locked)?;
-    let target = fs::canonicalize(path.parent().ok_or(lock_error)?)
+    let target = fs::canonicalize(path.parent().ok_or_else(lock_error)?)
         .map_err(locked)?
-        .join(path.file_name().ok_or(lock_error)?);
+        .join(path.file_name().ok_or_else(lock_error)?);
     let key = Fingerprint::of_bytes(target.as_os_str().as_encoded_bytes());
     let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(locked)?;
     // Another Ibis window or command is changing this file.
@@ -1832,7 +1832,7 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
     let before = read_file(path)?;
     let text = before.as_deref().unwrap_or_default();
     let written = edit(text)?;
-    let unwritten = |error: std::io::Error| because("the file could not be written", Some(path), &error);
+    let unwritten = |error: std::io::Error| because(&why("ai-apps-why-unwritten", &[]), Some(path), &error);
     let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes())
         .and_then(ibis_os::atomic_file::AtomicFile::stored)
         .map_err(unwritten)?;
@@ -1840,7 +1840,7 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
         let unsaved = |error: std::io::Error| {
             format!(
                 "{}; nothing was changed",
-                because("a backup of the file could not be written", None, &error)
+                because(&why("ai-apps-why-no-backup", &[]), None, &error)
             )
         };
         let (backup, mut file) = ibis_os::atomic_file::create_numbered(path, ".ibis-backup").map_err(unsaved)?;

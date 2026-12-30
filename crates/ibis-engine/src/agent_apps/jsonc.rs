@@ -1,15 +1,17 @@
 //! An AI app's JSON settings belong to the app: only Ibis's member is edited,
 //! in the original bytes. Zed's permit comments and trailing commas, so a
 //! same-length view with those tokens replaced by whitespace is parsed.
-use super::{CHANGED, COMMAND, indent, indent_unit, json_servers};
+use super::{CHANGED, COMMAND, indent, indent_unit, json_servers, why};
 use serde::Deserialize;
 use serde_json::{Deserializer, Value, value::RawValue};
 use std::ops::Range;
 
-const INVALID: &str = "its settings file is not valid JSON with comments";
+fn invalid() -> String {
+    why("ai-apps-why-not-jsonc", &[])
+}
 
 pub(super) fn servers(text: &str, key: &str) -> Result<Value, String> {
-    let plain = plain(text).ok_or(INVALID)?;
+    let plain = plain(text).ok_or_else(invalid)?;
     json_servers(&plain, key)
 }
 
@@ -18,13 +20,13 @@ pub(super) fn servers(text: &str, key: &str) -> Result<Value, String> {
 pub(super) fn edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<&str>) -> Result<String, String> {
     let blank = text.trim().is_empty();
     let text = if blank { "{}\n" } else { text };
-    let plain = plain(text).ok_or(INVALID)?;
+    let plain = plain(text).ok_or_else(invalid)?;
     if json_servers(&plain, key)?.get(COMMAND) != expected {
         return Err(CHANGED.into());
     }
     let style = Style::of(text);
-    let root = plain.find('{').ok_or(INVALID)?;
-    let top = object(&plain, root).ok_or(INVALID)?;
+    let root = plain.find('{').ok_or_else(invalid)?;
+    let top = object(&plain, root).ok_or_else(invalid)?;
     let result = match top.members.iter().find(|member| member.name == key) {
         None => match entry {
             Some(entry) => {
@@ -34,7 +36,7 @@ pub(super) fn edited(text: &str, key: &str, expected: Option<&Value>, entry: Opt
             None => text.to_owned(),
         },
         Some(servers) => {
-            let servers = object(&plain, servers.value.start).ok_or(INVALID)?;
+            let servers = object(&plain, servers.value.start).ok_or_else(invalid)?;
             let own = servers.members.iter().position(|member| member.name == COMMAND);
             match (own, entry) {
                 (None, Some(entry)) => servers.with(&style, COMMAND, entry),
@@ -56,7 +58,7 @@ pub(super) fn edited(text: &str, key: &str, expected: Option<&Value>, entry: Opt
     let checked = self::servers(&result, key)?;
     let same = others(text, key).is_some_and(|others| self::others(&result, key) == Some(others));
     if checked.get(COMMAND).is_some() != entry.is_some() || !same {
-        return Err(INVALID.into());
+        return Err(invalid());
     }
     Ok(result)
 }

@@ -188,7 +188,7 @@ fn search(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     }
     for issue in array(data, "ignored") {
         if let Ok(issue) = from_value::<ibis_core::search::query::QueryIssue>(issue.clone()) {
-            lines.push(format!("{} {}", issue.message(), line(&issue.token)));
+            lines.push(ibis_engine::catalogue::query_issue(&issue, &line(&issue.token)));
         }
     }
     for found in array(data, "collections") {

@@ -481,6 +481,8 @@ pub fn first_file_hides(file: &BibFile<'_>) -> Option<BTreeSet<usize>> {
     // No library that Ibis changes holds this character, so it is like no file there.
     let first = file_field("\0");
     let mut hides = BTreeSet::new();
+    // Trying every parent of an entry may cost half, so that the others are still read.
+    let reserve = budget.left() / 2;
     for (i, entry) in entries.iter().enumerate().filter(|(_, entry)| !entry.has("file")) {
         if entry.fields.iter().any(|field| field.name.starts_with("bdsk-file-")) {
             hides.insert(i);
@@ -512,11 +514,11 @@ pub fn first_file_hides(file: &BibFile<'_>) -> Option<BTreeSet<usize>> {
             }
         }
         for parent in above {
-            if parent != i
-                && !entries[parent].has("file")
-                && !hides.contains(&parent)
-                && attachment_field(&resolver.resolve_with(i, Some((parent, &first))).fields) != current
-            {
+            if parent == i || entries[parent].has("file") || hides.contains(&parent) {
+                continue;
+            }
+            let wins = || attachment_field(&resolver.resolve_with(i, Some((parent, &first))).fields) != current;
+            if budget.left() < reserve || wins() {
                 hides.insert(parent);
             }
         }

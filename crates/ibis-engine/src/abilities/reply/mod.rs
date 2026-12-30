@@ -365,9 +365,13 @@ fn straight(text: &str) -> String {
 /// nothing, single, or another language's. Nothing was compared there, so nobody may think it was.
 fn unread(letter: &str, quotes: &Regex) -> Result<Vec<Finding>, EngineError> {
     const MARKS: [char; 13] = ['"', '“', '”', '„', '«', '»', '「', '『', '《', '‘', '‚', '‹', '›'];
-    // Straight ones only as a pair around words, since they are apostrophes too.
-    let single =
-        Regex::new(r"(?:^|[\s(\[])'[^\s'](?:.*[^\s'])?'(?:$|[\s.,;:!?)\]])").map_err(|_| ErrorCode::Internal)?;
+    // Straight ones only as a pair around words, since they are apostrophes too: after
+    // other punctuation, an s alone is a possessive, as in `et al.'s`.
+    let single = Regex::new(concat!(
+        r"(?:(?:^|[\s(\[])'[^\s']|\p{P}'(?:[^\s's]|s[^\s']))",
+        r"(?:.*[^\s'])?'(?:$|[\s.,;:!?)\]])"
+    ))
+    .map_err(|_| ErrorCode::Internal)?;
     let mut outside = letter.as_bytes().to_vec();
     let empty = |words: &str| words.chars().all(|c| c.is_whitespace() || MARKS.contains(&c));
     for found in quotes.find_iter(letter).filter(|found| !empty(found.as_str())) {

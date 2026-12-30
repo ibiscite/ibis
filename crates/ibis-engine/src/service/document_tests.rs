@@ -797,9 +797,7 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(
-        ibis_sources::real_path(fixture.folder.path())
-            .unwrap()
-            .join("vale.pdf"),
+        ibis_sources::real_path(fixture.folder.path()).unwrap().join("vale.pdf"),
         "%PDF-1.7\n",
     )
     .unwrap();
