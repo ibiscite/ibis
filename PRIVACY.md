@@ -30,7 +30,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   while it checks Zotero after startup. Reload checks immediately. To clear
   the copy, quit Ibis and delete the file. The next successful local Zotero
   read in the picker can recreate it.
-- With Zotero in front, Ibis reads your newest highlight from Zotero on this computer to offer it and keeps it only while the picker is open.
+- With Zotero in front, the picker can offer to cite the selected references.
+  Ibis checks the selection through Better BibTeX or reads the titles of
+  selected rows where the system allows it. This stays on your computer.
+  You can also ask to see the highlights for a reference.
 - **Attachment text:** `ibis attachments`, `ibis read` and `ibis find` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,
   or from the `.zotero-ft-cache` file in the attachment's storage folder while
