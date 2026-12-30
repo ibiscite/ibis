@@ -39,7 +39,8 @@ struct PickerScale {
         chipControlSize = chips
     }
 
-    var searchFont: NSFont { .systemFont(ofSize: (bodyPoints * 1.4).rounded()) }
+    var searchFont: NSFont { .systemFont(ofSize: DesignTokens.searchText + bodyPoints - Self.defaultPoints) }
+    var labelFont: Font { .system(size: DesignTokens.bylineText + bodyPoints - Self.defaultPoints) }
     var tightSpacing: CGFloat { points(DesignTokens.gapTight) }
     var spacing: CGFloat { points(DesignTokens.gapRelated) }
     /// From the icon column to the text beside it: rows, cards and the search field.
