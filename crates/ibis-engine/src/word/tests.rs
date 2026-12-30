@@ -13,7 +13,7 @@ use std::path::Path;
 /// A stand-in for Word: fields written in place, each in the text or alone in
 /// a footnote at its place.
 #[derive(Default, Clone)]
-struct Paper {
+pub(crate) struct Paper {
     /// Word, unless a test says otherwise.
     app: Option<FieldsApp>,
     book: Option<std::sync::Arc<tempfile::TempDir>>,
@@ -45,6 +45,8 @@ struct Paper {
     /// Whether each new citation was said to be a raised number.
     raised: Vec<bool>,
     write_error: Option<Problem>,
+    /// Write just the result (Mac) or the code (Windows and pane), then fail or quit.
+    split: Option<(bool, Option<std::path::PathBuf>)>,
     lose_reply: bool,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
@@ -95,6 +97,22 @@ impl Paper {
         self.noted.insert(at, footnote);
         self.held.insert(at, false);
         Ok(self.id(at))
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn for_picker(name: &str) -> Self {
+        Self {
+            book: Some(std::sync::Arc::new(tempfile::tempdir().unwrap())),
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn insert_from_picker(&mut self, word: &ibis_core::contract::picker::PickerWordCitation) {
+        assert!(word.change.is_none());
+        let insert = Command::InsertResolved(word.references.clone());
+        run(self, insert, Some(&word.style), false, &mut ask(&engine())).unwrap();
     }
 
     fn new() -> Self {
@@ -168,6 +186,9 @@ impl Document for Paper {
         self.book.as_ref().map(|_| self.app.unwrap_or(FieldsApp::Word))
     }
     fn settings(&self) -> Option<std::path::PathBuf> {
+        if let Some((_, Some(dir))) = &self.split {
+            return Some(dir.join("settings"));
+        }
         Some(self.book.as_ref()?.path().join("settings"))
     }
     fn project(&mut self, _: &Snapshot, insert: Insertion) -> Result<(Snapshot, String), Problem> {
@@ -271,6 +292,22 @@ impl Document for Paper {
                 continue;
             }
             let (code, text) = &mut self.fields[index];
+            if !edit.code_only
+                && *code != edit.code
+                && *text != edit.text
+                && let Some((result_first, quit)) = self.split.take()
+            {
+                if result_first {
+                    text.clone_from(&edit.text);
+                } else {
+                    code.clone_from(&edit.code);
+                }
+                if let Some(dir) = quit {
+                    std::fs::write(dir.join("fields"), serde_json::to_vec(&self.fields).unwrap()).unwrap();
+                    std::process::exit(73);
+                }
+                return Err(Problem::Word(None));
+            }
             *code = edit.code.clone();
             if !edit.code_only {
                 *text = edit.text.clone();
@@ -1648,7 +1685,7 @@ fn a_citation_is_formatted_once_at_the_measured_place() {
 fn by_steps(paper: &mut Paper, start: serde_json::Value, engine: &Engine) -> (serde_json::Value, usize) {
     use serde_json::{Value, json};
     let dir = tempfile::tempdir().unwrap();
-    let exchanges = Exchanges::new(Some(dir.path().join("settings.json")));
+    let exchanges = Exchanges::new(paper.settings().or_else(|| Some(dir.path().join("settings.json"))));
     let mut message = json!({ "start": start });
     let mut projected = None;
     for steps in 0.. {
@@ -1725,7 +1762,95 @@ fn an_app_that_can_only_ask_writes_what_word_itself_writes() {
 #[test]
 fn an_app_hears_why_nothing_or_only_a_part_was_written() {
     use serde_json::json;
+    const CHILD: &str = "IBIS_TEST_WORD_STOP";
     let engine = engine();
+    let mut start = Paper::new();
+    start.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    run(
+        &mut start,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    let child = std::env::var_os(CHILD).map(std::path::PathBuf::from);
+    if let Some(dir) = &child {
+        assert!(dir.join(".ibis-test-profile").is_file());
+        (start.fields, start.pieces) = serde_json::from_slice(&std::fs::read(dir.join("before")).unwrap()).unwrap();
+    }
+    let first = start.read().unwrap().fields.remove(0);
+    let revise = Command::Revise(first, crate::FieldSet::Citation(cite("muller2019")));
+    for (host, result_first) in [("Windows", false), ("Mac", true), ("pane", false)] {
+        if child.is_some() && std::env::var("IBIS_TEST_HOST").unwrap() != host {
+            continue;
+        }
+        for quit in [false, true] {
+            let mut paper = start.clone();
+            paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+            let act = |paper: &mut Paper, command: Command| {
+                if host == "pane" {
+                    let (answer, _) = by_steps(paper, json!({"app":"word","command":command}), &engine);
+                    if answer["stopped"]["why"] == "halfway" {
+                        Err(Problem::Halfway)
+                    } else if answer.get("done").is_some() {
+                        Ok(())
+                    } else {
+                        Err(Problem::Changed)
+                    }
+                } else {
+                    run(paper, command, None, false, &mut ask(&engine)).map(drop)
+                }
+            };
+            if quit {
+                let dir = paper.book.as_ref().unwrap().path();
+                crate::test_support::mark_test_profile(dir).unwrap();
+                let before = serde_json::to_vec(&(&start.fields, &start.pieces)).unwrap();
+                std::fs::write(dir.join("before"), before).unwrap();
+                let home = crate::test_support::TestHome::new().unwrap();
+                let result = home
+                    .command(std::env::current_exe().unwrap())
+                    .args(["--exact", std::thread::current().name().unwrap()])
+                    .env(CHILD, dir)
+                    .env("IBIS_TEST_HOST", host)
+                    .env("TMPDIR", home.path())
+                    .env("TMP", home.path())
+                    .output()
+                    .unwrap();
+                assert_eq!(result.status.code(), Some(73), "{result:?}");
+                paper.fields = serde_json::from_slice(&std::fs::read(dir.join("fields")).unwrap()).unwrap();
+                // Expire just this permit, leaving other tests' clocks alone.
+                let book = crate::logbook::Logbook::beside(&paper.settings().unwrap());
+                let mut record = book.all().pop().unwrap();
+                assert!(book.is_open());
+                record.at = 0;
+                let open = std::fs::read_dir(book.dir())
+                    .unwrap()
+                    .flatten()
+                    .find(|e| e.file_name().to_string_lossy().starts_with("open-"))
+                    .unwrap();
+                std::fs::write(open.path(), serde_json::to_string(&record).unwrap() + "\n").unwrap();
+            } else {
+                paper.split = Some((result_first, child.clone()));
+                assert!(act(&mut paper, revise.clone()).is_err());
+                assert!(child.is_none(), "{host} did not stop between writes");
+            }
+            assert_eq!(paper.fields[0].0 == start.fields[0].0, result_first);
+            assert_ne!(paper.fields[0].1 == start.fields[0].1, result_first);
+            assert_eq!(
+                act(&mut paper, Command::Refresh),
+                Err(Problem::Halfway),
+                "{host} {quit}"
+            );
+            let mut typed = paper.clone();
+            typed.fields[0].1.push_str(" my words");
+            let theirs = typed.fields.clone();
+            let _ = act(&mut typed, Command::Undo);
+            assert_eq!(typed.fields, theirs);
+            act(&mut paper, Command::Undo).unwrap();
+            assert_eq!(paper.fields, start.fields);
+        }
+    }
     let mut paper = cited(&engine);
     let missing = json!({ "app": "word", "command": { "insert": cite("nobody1900") } });
     let before = paper.fields.clone();

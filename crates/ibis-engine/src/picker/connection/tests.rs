@@ -1452,6 +1452,64 @@ fn an_old_place_or_a_partial_selection_never_authorizes_a_replacement() {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
+fn summoning_word_on_the_next_line_or_in_another_paper_leaves_the_review_behind() {
+    use crate::FieldsApp::Word;
+    use crate::word::{Document, Paper};
+
+    let word = if cfg!(target_os = "macos") {
+        "com.microsoft.Word"
+    } else {
+        "winword.exe"
+    };
+    let summon = |p: &mut Switcher<'_>, paper: &mut Paper, review: bool| {
+        let page = paper.read().unwrap();
+        let citation = review.then(|| page.asked(Word, &page.fields[0]).unwrap());
+        p.open_with(json!({"language":"en-US","app":word,"resume":true,"summoned":true,
+            "presentation":{"paste_ready":true,"document":{"kind":"word","style":page.style(Word),
+                "citation":citation.map(|a|serde_json::to_string(&a).unwrap())}}}))
+    };
+    let cite = |p: &mut Switcher<'_>, paper: &mut Paper, opening, search: &str| {
+        let scene = p.search(opening, 1, search);
+        let (_, task) = p.task(&scene, button("cite"), 1);
+        paper.insert_from_picker(handover(&task).word.as_ref().unwrap());
+        p.done(
+            &task,
+            json!({"outcome":"delivered","effect":DeliveryEffect::WordInserted{},
+            "word":{"outcome":"written","edited":0}}),
+        );
+        p.scene();
+    };
+    for other in [false, true] {
+        let rig = Switching::new();
+        let mut p = editing(&rig);
+        p.choose(&rig.file(
+            "paper.bib",
+            "@book{pearl,title={Quiet Maps},author={Pearl, Ivo},year={2020}}
+            @book{moor,title={Sea Roads},author={Moor, Eve},year={2022}}",
+        ));
+        let mut paper = Paper::for_picker("Draft.docx");
+        let first = summon(&mut p, &mut paper, false);
+        cite(&mut p, &mut paper, first, "pearl");
+        let pearl = paper.read().unwrap().fields;
+        summon(&mut p, &mut paper, true);
+        let review = p.scene();
+        assert_eq!(cited(&review)[0].label, "Quiet Maps");
+        assert!(review.citation.as_ref().unwrap().replaces.is_some());
+
+        let mut second = Paper::for_picker("Other.docx");
+        let target = if other { &mut second } else { &mut paper };
+        let opening = summon(&mut p, target, false);
+        p.press(&review, button("cite"), 1);
+        cite(&mut p, target, opening, "moor");
+        let now = target.read().unwrap().fields;
+        assert_eq!(now.len(), if other { 1 } else { 2 });
+        assert!(now.last().unwrap().text.contains("Moor"));
+        assert_eq!(paper.read().unwrap().fields[..1], pearl);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
 fn the_first_new_word_preview_uses_the_document_style_and_refusal_keeps_the_text() {
     let rig = Switching::new();
     let mut p = editing(&rig);

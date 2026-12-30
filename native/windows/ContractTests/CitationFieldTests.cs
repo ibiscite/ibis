@@ -22,6 +22,12 @@ internal static class CitationFieldTests
             return await CitationField.ReadAsync(editor.Field) ?? throw new Exception("No editable caret.");
         }
 
+        // The first read loads UI Automation. On a slow computer that alone takes
+        // longer than a reading may, so it happens before anything is measured.
+        editor.Set(mark, 3);
+        for (int tries = 0; tries < 100 && await CitationField.ReadAsync(editor.Field) is null; tries++)
+            await Task.Delay(100);
+
         var single = await Capture(mark, 3);
         if (single.Context() is not { Before: "[@a", After: "tlas]" } ||
             await single.ReplaceAsync(range, "[@bay]", Current) is not DeliveryEffectPasteSent ||

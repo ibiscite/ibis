@@ -8,8 +8,8 @@
 mod exchange;
 mod problem;
 mod record;
-pub(crate) use record::spot_name;
 pub use record::{StyleDocument, StyleUndo, restyle};
+pub(crate) use record::{field, spot_name};
 mod snapshot;
 mod steps;
 mod typed;
@@ -22,5 +22,7 @@ pub use steps::{
     Command, Document, Entry, Fields, Left, Look, Options, Outcome, answered, carry, entries, run, run_shown, store,
 };
 
+#[cfg(all(test, any(target_os = "macos", windows)))]
+pub(crate) use tests::Paper;
 #[cfg(test)]
 mod tests;
