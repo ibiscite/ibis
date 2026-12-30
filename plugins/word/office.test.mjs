@@ -139,6 +139,8 @@ class Result {
   insertText(text, where) {
     const run = { text, font: {} };
     if (where === "Replace") {
+      // Word loses an anchor inside a result it replaces.
+      delete this.owner.comment;
       // Under Track Changes the old text stays beside the new.
       this.runs = [run, ...(this.owner.keeps() ? this.runs : [])];
       this.indents = [this.indents[0]];
@@ -606,6 +608,25 @@ test("Find Placeholders previews matches and Cite All writes the confirmed field
   assert.match(fields[0].text, /Vale.*7/);
   assert.match(fields[1].text, /Fen/);
   assert.deepEqual((await citations(doc)).map(({ items }) => items.map(({ locator }) => locator)), [["7"], [""], ["", "42"]]);
+});
+
+test("Undo takes the new note with the field and leaves the author's words exactly", async () => {
+  for (const endnote of [false, true]) for (const extra of ["", "Words.", "  More", " "]) {
+    const word = new Word();
+    const doc = document(word.context);
+    await run("insert", { style: "chicago-notes-bibliography", key: "fen2023" }, doc, edit);
+    const note = word.main.find(item => item.notes);
+    assert.equal(note.body.text, "\u0002 " + note.notes[0].result.text);
+    if (endnote) {
+      const body = word.context.document.body;
+      body.endnotes = body.footnotes;
+      body.footnotes = { load() {}, items: [] };
+    }
+    if (extra) note.notes.push(new TextRange(note.notes, extra));
+    await run("undo", {}, doc, edit);
+    assert.equal((await doc.read()).fields.length, 0);
+    assert.deepEqual(word.main.map(item => item.body.text), extra ? ["\u0002 " + extra] : []);
+  }
 });
 
 test("Undo of a filled clue puts the exact words back among a colleague's edits", async () => {
@@ -1234,9 +1255,12 @@ test("the Vale preview counts the other citation and the live list before Repair
   for (const field of [live, list]) {
     for (const anchor of ["bookmark", "comment"]) {
       field[anchor] = true;
+      const annotated = await doc.read();
       await assert.rejects(repairTyped(doc, scan, selected, ask, "apa", preview.count), { word: "actionTypedChanged" });
-      assert.deepEqual(await doc.read(), before);
+      assert.equal(field[anchor], true);
+      assert.deepEqual(await doc.read(), annotated);
       delete field[anchor];
+      assert.deepEqual(await doc.read(), before);
     }
   }
   const original = list.result.runs;
@@ -1815,6 +1839,33 @@ test("under Track Changes a deleted citation stays deleted, and an inserted one 
   assert.equal(word.main.filter((item) => item.notes).length, 0);
   await restyle(word, "apa");
   assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
+});
+
+test("a comment holds its citation or bibliography while the style changes", async () => {
+  for (const place of ["body", "footnote", "endnote", "list"]) {
+    const word = new Word();
+    const body = word.context.document.body;
+    const doc = document(word.context);
+    const note = place === "footnote" || place === "endnote";
+    await run("insert", { style: note ? "chicago-notes-bibliography" : "apa", key: "fen2023" }, doc, edit);
+    if (place === "list") await apa(word, "bibliography", {});
+    if (place === "endnote") {
+      body.endnotes = body.footnotes;
+      body.footnotes = { load() {}, items: [] };
+    }
+    const field = citedFields(word).at(-1);
+    const before = field.result.text;
+    field.comment = "Check this name";
+    const { kept } = await restyle(word, "ieee");
+    assert.equal(field.comment, "Check this name", place);
+    assert.equal(field.result.text, before, place);
+    assert.ok(kept.some(item => item.reason === "held"), place);
+    delete field.comment;
+    if (!note) {
+      await run("refresh", {}, doc, edit);
+      assert.match(field.result.text, /\[1\]/);
+    }
+  }
 });
 
 test("the chosen style waits for a held citation and survives the decision", async () => {

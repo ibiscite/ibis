@@ -265,7 +265,9 @@ impl Plan {
         }
         for id in inserted {
             let original = unique(&now.fields, id)?;
-            if !original.text.is_empty() {
+            // Some("") is the empty note we made. None leaves the note
+            // alone even when the person cited in an empty one.
+            if !original.text.is_empty() || original.new_note && original.note != 0 {
                 let code = edits.iter().find(|e| e.id == *id).map_or(&original.code, |e| &e.code);
                 let name = spot(code).ok_or(Problem::Changed)?;
                 changes.iter_mut().find(|c| c.spot == name).ok_or(Problem::Changed)?.at = Some(original.text.clone());
@@ -590,6 +592,7 @@ pub(super) fn back(
             edits.push(super::Edit::new(
                 &FieldEdit {
                     id: field.id.clone(),
+                    remove_note: change.before.is_none() && change.at.as_deref() == Some("") && field.note != 0,
                     expect: field.code.clone(),
                     code,
                     paragraphs,

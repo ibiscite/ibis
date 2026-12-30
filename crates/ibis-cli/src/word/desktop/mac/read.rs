@@ -111,6 +111,7 @@ pub(super) struct Survey {
     notes: [Vec<(i32, i32)>; 2],
     tracked: bool,
     revisions: [Option<i32>; 3],
+    comments: [Vec<(i32, i32)>; 3],
     stories: [String; 3],
     properties: Vec<(String, String)>,
 }
@@ -181,6 +182,44 @@ fn preference(name: String, value: impl FnOnce() -> Result<String>) -> Result<Op
     Ok(Some((name, value()?)))
 }
 
+// Ask once for every story's anchors. No author or comment text is read.
+const COMMENTS: &str = r#"
+on anchors(r, kindNumber)
+  set replyText to ""
+  tell application "Microsoft Word"
+    repeat with i from 1 to (count of Word comments of r)
+      set span to scope of Word comment i of r
+      set replyText to replyText & kindNumber & " " & (start of content of span) & " " & (end of content of span) & linefeed
+    end repeat
+  end tell
+  return replyText
+end anchors
+
+on run argv
+  tell application "Microsoft Word"
+    set d to active document
+    if name of d is not item 1 of argv or (id of active window as text) is not item 2 of argv then error number -128
+    set replyText to my anchors(text object of d, 0)
+    if (count of footnotes of d) > 0 then set replyText to replyText & my anchors((«event sWRDWGSr» d given «class wSrT»:footnotes story), 1)
+    if (count of endnotes of d) > 0 then set replyText to replyText & my anchors((«event sWRDWGSr» d given «class wSrT»:endnotes story), 2)
+    return replyText
+  end tell
+end run"#;
+
+fn anchors(reply: &str) -> Result<[Vec<(i32, i32)>; 3]> {
+    let mut stories: [Vec<_>; 3] = Default::default();
+    for line in reply.lines() {
+        let mut words = line.split_whitespace();
+        let mut number = || words.next().and_then(|n| n.parse::<i32>().ok()).ok_or(Problem::Changed);
+        let (story, lo, hi) = (number()?, number()?, number()?);
+        if lo < 0 || lo > hi || words.next().is_some() {
+            return Err(Problem::Changed);
+        }
+        stories.get_mut(story as usize).ok_or(Problem::Changed)?.push((lo, hi));
+    }
+    Ok(stories)
+}
+
 fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
     let d = b.doc()?;
     let mut facts = Survey {
@@ -210,6 +249,13 @@ fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
             let n = s.story(&d, i).and_then(|r| s.enumerated_count(REVISION, &r));
             facts.revisions[i] = optional(n.map(Some), None)?;
         }
+    }
+    if facts.fields > 0 || !facts.body_only() {
+        facts.comments = anchors(&super::osascript(
+            COMMENTS,
+            &[&b.name, &b.window],
+            super::ScriptKind::Read,
+        )?)?;
     }
     let n = s.count(PROPERTIES, &d)?;
     facts.properties = s
@@ -328,6 +374,15 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         if deleted {
             return Ok(None);
         }
+        let comments = &facts.comments[job.story];
+        let held = held
+            || if comments.is_empty() {
+                false
+            } else {
+                let lo = s.position(START, &r)?;
+                let hi = s.position(END, &r)?;
+                comments.iter().any(|&(from, to)| from < hi && to > lo)
+            };
         let at = match (job.story, begin) {
             // In a single story field order already is document order. The
             // placement search also measured the caret in these units.
@@ -339,6 +394,7 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         Ok(Some(DocField {
             id: job.id(),
             at: at.into(),
+            new_note: false,
             note: job.note as u32,
             code,
             text: s.content(&r)?,
@@ -534,6 +590,7 @@ mod tests {
             notes: [vec![(42, 1)], vec![(88, 0)]],
             tracked: true,
             revisions: [Some(0), Some(2), Some(0)],
+            comments: anchors("0 12 15\n1 21 22\n2 4 9\n").unwrap(),
             stories: ["ab".into(), "foot".into(), "end".into()],
             properties: vec![("ZOTERO_PREF_1".into(), "style".into())],
         };
@@ -544,6 +601,9 @@ mod tests {
             |s| s.notes[0][0].0 += 1,
             |s| s.notes[1][0].1 += 1,
             |s| s.tracked = false,
+            |s| s.comments[0][0].0 += 1,
+            |s| s.comments[1].clear(),
+            |s| s.comments[2].clear(),
             |s| s.revisions[1] = Some(3),
             |s| s.revisions[0] = None,
             |s| s.stories[0] = "ba".into(),
