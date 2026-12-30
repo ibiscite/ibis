@@ -897,6 +897,11 @@ pub enum PickerDocument {
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
+    /// Local PDF operations implemented by this picker.
+    #[serde(default)]
+    pub copy_file: bool,
+    #[serde(default)]
+    pub share_file: bool,
     /// Supplied only by a shell with these local actions available.
     #[serde(default)]
     pub offer_login: bool,

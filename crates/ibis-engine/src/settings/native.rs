@@ -2680,7 +2680,7 @@ mod tests {
     }
 
     #[test]
-    fn where_ibis_opens_is_a_mac_choice_and_its_default_stays_unwritten() {
+    fn where_ibis_opens_is_a_choice_on_positionable_desktops_and_its_default_stays_unwritten() {
         use crate::settings::declaration::{Binding, Control, PageId, Platform, compile};
         use ibis_core::contract::Language;
         use ibis_core::contract::settings::OpeningPlacement;
@@ -2719,9 +2719,7 @@ mod tests {
                 "bottom-right"
             ]
         );
-        // Only the Mac picker places itself by this choice so far.
-        assert!(offered(Platform::Windows).is_none());
-        assert!(offered(Platform::Linux).is_none());
+        assert!(offered(Platform::Windows).is_some());
 
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");

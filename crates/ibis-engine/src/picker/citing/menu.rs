@@ -82,7 +82,7 @@ impl Session {
     }
 
     pub(super) fn sample_asked(&self) -> Option<known::CitationAsked> {
-        if let Some((row, _)) = &self.paper {
+        if let Some(row) = self.paper.as_ref().map(|(row, _)| row).or_else(|| self.alongside_row()) {
             let mut asked = self.citation_asked(vec![view::Cite {
                 token: Token::Typed(Arc::new(view::Work::of(row))),
                 row: row.clone(),

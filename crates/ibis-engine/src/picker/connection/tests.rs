@@ -301,6 +301,60 @@ fn button(id: &str) -> Value {
 }
 
 #[test]
+fn copied_text_is_only_in_the_requested_live_receipt() {
+    for (receipt, text) in [(true, true), (true, false), (false, true)] {
+        for paste in [false, true] {
+            let rig = Switching::new();
+            std::fs::write(
+                &rig.settings,
+                json!({"show_copy_receipt":receipt, "show_copied_text":text, "paste":true}).to_string(),
+            )
+            .unwrap();
+            let mut p = books(&rig);
+            p.picker.access = Access::Private { paste: true };
+            let opening = p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit",
+                "presentation":{"paste_ready":true}}));
+            let shown = p.search(opening, 1, "atlas, p. 41");
+            let expected = citation_text(&shown).unwrap();
+            let (_, task) = p.task(&shown, button(if paste { "cite" } else { "copy" }), 37);
+            let grant = handover(&task);
+            assert_eq!(grant.text, expected);
+            assert_eq!(
+                grant.action,
+                if paste {
+                    DeliveryAction::Paste
+                } else {
+                    DeliveryAction::Copy
+                }
+            );
+            assert_eq!(task.clipboard_guard, Some(37));
+            let effect = if paste {
+                DeliveryEffect::PasteSent {}
+            } else {
+                DeliveryEffect::Copied { reason: None }
+            };
+            p.done(&task, json!({"outcome":"delivered","effect":effect}));
+            let after = p.scene();
+            let done = after
+                .says
+                .iter()
+                .find(|s| s.kind == ibis_core::contract::picking::PickerSayKind::Done);
+            assert_eq!(done.is_some(), paste || receipt);
+            assert_eq!(
+                done.is_some_and(|s| s.text.ends_with(expected)),
+                !paste && receipt && text
+            );
+            assert!(
+                after
+                    .says
+                    .iter()
+                    .all(|s| s.outside.as_ref().is_none_or(|s| !s.contains(expected)))
+            );
+        }
+    }
+}
+
+#[test]
 fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_count() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -855,6 +909,62 @@ fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
 }
 
 #[test]
+fn alongside_peek_follows_the_mark_without_changing_the_hand_over() {
+    for paste in [false, true] {
+        let mut baseline = None;
+        for enabled in [false, true] {
+            let rig = Switching::new();
+            std::fs::write(
+                &rig.settings,
+                json!({"preview_panel":enabled,"paste":true,"output":"apa"}).to_string(),
+            )
+            .unwrap();
+            let mut p = books(&rig);
+            p.picker.access = Access::Private { paste: true };
+            let opening =
+                p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true}}));
+            assert!(p.scene().peek.is_none());
+            let first = p.search(opening, 1, "vale");
+            assert_eq!(first.peek.is_some(), enabled);
+            let moved = p.touch(&first, json!({"touch":"move","steps":1}), 8);
+            if enabled {
+                let paper = &moved.peek.as_ref().unwrap().paper;
+                assert_ne!(paper.heading, first.peek.as_ref().unwrap().paper.heading);
+                assert_eq!(paper.heading, cited(&moved)[0].label);
+                assert!(
+                    paper.citation.is_some() && paper.entry.is_some(),
+                    "{} {}",
+                    moved.format,
+                    json!(paper)
+                );
+            }
+            let typed = p.search(opening, 2, "tide, p. 41");
+            assert!(typed.panel.is_none() && typed.field.set.is_none());
+            assert_eq!(typed.main.as_deref(), Some("cite"));
+            let (_, task) = p.task(&typed, button(if paste { "cite" } else { "copy" }), 8);
+            let grant = handover(&task);
+            assert_eq!(Some(grant.text.as_str()), citation_text(&typed));
+            let payload = json!([
+                grant.action,
+                grant.text,
+                grant.html,
+                grant.rtf,
+                grant.give_back,
+                task.clipboard_guard
+            ]);
+            assert_eq!(baseline.get_or_insert_with(|| payload.clone()), &payload);
+            let effect = if paste {
+                DeliveryEffect::PasteSent {}
+            } else {
+                DeliveryEffect::Copied { reason: None }
+            };
+            p.done(&task, json!({"outcome":"delivered","effect":effect}));
+            assert!(p.scene().peek.is_none());
+        }
+    }
+}
+
+#[test]
 fn a_late_selection_cannot_replace_the_persons_search() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -870,15 +980,8 @@ fn a_late_selection_cannot_replace_the_persons_search() {
         assert!(tide.buttons.iter().any(|b| inline.contains(&b.id) && b.label == name));
     }
     let peek = p.touch(&tide, button("cmd-Peek"), 1);
-    let paper = &peek;
-    assert!(matches!(
-        paper.panel,
-        Some(ibis_core::contract::picking::PickerPanel::Paper { .. })
-    ));
-    assert!(!paper.buttons.iter().any(|b| b.id == "cite"));
-    let Some(ibis_core::contract::picking::PickerPanel::Paper { paper, .. }) = &paper.panel else {
-        unreachable!()
-    };
+    assert!(!peek.buttons.iter().any(|b| b.id == "cite"));
+    let paper = &peek.peek.as_ref().unwrap().paper;
     let source = crate::catalogue::say(None, "key-source-bibtex", &[]);
     let key = crate::catalogue::say(None, "picker-key-origin", &[("key", "tide"), ("sources", &source)]);
     assert!(paper.publication.contains(&key));

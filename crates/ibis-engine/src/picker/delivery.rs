@@ -317,6 +317,28 @@ pub enum DocumentEnd<R> {
     Unknown,
 }
 
+/// A reason for falling back to copy stays visible even with receipts off.
+/// Only the live picker may display the granted citation.
+pub(super) fn live_receipt(
+    effect: DeliveryEffect,
+    mut message: String,
+    granted: Option<String>,
+    preferences: &settings::Portable,
+) -> Option<String> {
+    if let DeliveryEffect::Copied { reason } = effect {
+        if !preferences.show_copy_receipt() {
+            return reason.map(|_| message);
+        }
+        if preferences.show_copied_text()
+            && let Some(text) = granted
+        {
+            message.push('\n');
+            message.push_str(&text);
+        }
+    }
+    Some(message)
+}
+
 pub(super) fn receipt(
     effect: DeliveryEffect,
     language: Language,

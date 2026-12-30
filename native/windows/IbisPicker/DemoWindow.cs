@@ -239,7 +239,7 @@ internal sealed partial class DemoWindow : Window
     /// <summary>Takes a granted citation at the cursor, as a paste into that app would.</summary>
     internal void Insert(PickerHandOver grant)
     {
-        bool entry = (scene?.Panel as PickerPanelPaper)?.Paper.Entry?.Text == grant.Text;
+        bool entry = scene?.Peek?.Paper.Entry?.Text == grant.Text;
         var document = documents[target].Document;
         var at = document.Selection;
         string before = "";

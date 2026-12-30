@@ -113,7 +113,7 @@ public sealed partial class PickerWindow
 
     private void ToggleReferences()
     {
-        referencesOpen = !referencesOpen && scene is { Panel: null or PickerPanelPaper, Citation.References.Length: > 0 };
+        referencesOpen = !referencesOpen && scene is { Panel: null, Citation.References.Length: > 0 };
         ShowPanel(scene);
         ShowBands();
         if (referencesOpen)

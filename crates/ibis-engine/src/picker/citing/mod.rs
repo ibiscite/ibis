@@ -76,6 +76,7 @@ pub(in crate::picker) struct Review {
 pub(crate) struct Session {
     pub(super) correction: Option<super::correction::Correction>,
     pub(super) refused: Option<&'static str>,
+    pub(in crate::picker) alongside: bool,
     pub(in crate::picker) paper: Option<(
         ibis_core::contract::picker::PickerRow,
         ibis_core::contract::picker::PickerPeek,
@@ -125,6 +126,8 @@ pub(crate) struct Session {
     last_order: u64,
     menu: Option<Menu>,
     pub(in crate::picker) files: files::Files,
+    pub(in crate::picker) copy_file: bool,
+    pub(in crate::picker) share_file: bool,
     pub(in crate::picker) reading: Option<(String, Vec<String>)>,
     read_file: Option<(Arc<files::Target>, Arc<crate::service::FileChoice>, usize)>,
     pub(super) last: Option<Arc<PickerDraft>>,
@@ -236,6 +239,7 @@ pub(super) enum Press {
     File(Arc<files::Target>, files::Action),
     One(Arc<copies::Request>),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
+    HidePeek,
     Inspect(Manuscript),
     Fact(known::Fact),
     Selection(String),
@@ -1170,6 +1174,7 @@ impl Session {
                 }
             }
             Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
+            Press::HidePeek => self.alongside = false,
             Press::Fact(fact) => {
                 if screen.typing == self.person.field.number() && self.person.field.is_empty() {
                     self.fact = Some(fact);
@@ -1688,9 +1693,11 @@ impl Session {
                 }
             }
             Press::Reorder(occurrence, steps) => {
-                if screen.added == self.person.draft.order()
+                if screen.typing == self.person.field.number()
+                    && screen.added == self.person.draft.order()
                     && let Some(order) = screen.moved(occurrence, steps)
                 {
+                    self.person.focus = Some(Token::Added(occurrence));
                     self.edit(Edit::Order { order, keep: true }, out);
                 }
             }

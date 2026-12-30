@@ -14,6 +14,144 @@ const SYSTEMS: [(System, Platform, &str); 3] = [
     (System::Linux, Platform::Linux, "gnome"),
 ];
 
+// Read the dispatchers themselves. A missing arm (including Swift's default)
+// and an explicitly refused task both need a line in the ledger.
+#[test]
+fn picker_task_refusals_match_the_gap_ledger() {
+    let mac = include_str!("../../../native/macos/Sources/IbisNative/Picker/SceneDriver.swift");
+    let windows = include_str!("../../../native/windows/IbisPicker/PickerTasks.cs");
+    let handlers = include_str!("../../../native/windows/IbisPicker/PickerWindow.Tasks.cs");
+    let gnome = include_str!("../../../native/linux/src/picker/tasks.rs");
+    let contract = include_str!("../../ibis-core/src/contract/picking.rs");
+    let capitals = regex::Regex::new("([a-z])([A-Z])").unwrap();
+    let names = |source: &str, pattern: &str| {
+        regex::Regex::new(pattern)
+            .unwrap()
+            .captures_iter(source)
+            .map(|m| capitals.replace_all(&m[1], "$1-$2").to_ascii_lowercase())
+            .collect::<BTreeSet<_>>()
+    };
+    let variants = |id: &str| {
+        let body = contract
+            .split_once(&format!("pub enum {id} {{"))
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        names(body, r"(?m)^    ([A-Z]\w*)[ ,]")
+    };
+    let tasks = variants("PickerTask");
+    let mac_switch = mac
+        .split_once("switch news.task {")
+        .unwrap()
+        .1
+        .split_once("\n        }")
+        .unwrap()
+        .0;
+    let mac_switch = regex::Regex::new(r"(?m)^        case [^:\n]+:\s*outcome = \.failed\b")
+        .unwrap()
+        .replace_all(mac_switch, "");
+    let mac_tasks = names(&mac_switch, r"(?m)(?:^        case |, )(?:let )?\.(\w+)(?:\(|,|:)");
+    let mut windows_tasks = names(windows, r"(?:case | or )PickerTask(\w+)");
+    let refused =
+        regex::Regex::new(r"case ((?:PickerTask\w+)(?: or PickerTask\w+)*):\s*return new PickerOutcomeFailed\(\);")
+            .unwrap();
+
+    for arm in refused.captures_iter(windows) {
+        for task in names(&arm[1], r"PickerTask(\w+)") {
+            windows_tasks.remove(&task);
+        }
+    }
+    let gnome_arms = regex::Regex::new(r"(?ms)^            (PickerTask::[^=]+?) =>\s*([^\s,]+)").unwrap();
+    let mut gnome_tasks = BTreeSet::new();
+    for arm in gnome_arms.captures_iter(gnome) {
+        if &arm[2] != "false" {
+            gnome_tasks.extend(names(&arm[1], r"PickerTask::(\w+)"));
+        }
+    }
+    let mut gaps = BTreeSet::new();
+    for (system, supported, capture, permission) in [
+        (
+            "mac",
+            mac_tasks,
+            names(&mac_switch, r"\.capture\(\.(\w+)"),
+            names(&mac_switch, r"(?m)(?:\.permission\(|^            case )\.(\w+)"),
+        ),
+        (
+            "windows",
+            windows_tasks,
+            names(handlers, r"PickerCapture\.(\w+)"),
+            names(handlers, r"PickerPermission\.(\w+)"),
+        ),
+        (
+            "gnome",
+            gnome_tasks,
+            names(gnome, r"PickerCapture::(\w+)"),
+            names(gnome, r"PickerPermission::(\w+)"),
+        ),
+    ] {
+        assert!(supported.contains("deliver"), "{system} dispatcher missing");
+        for task in tasks.difference(&supported) {
+            gaps.insert(format!("{system} picker {task}"));
+        }
+        for source in variants("PickerCapture").difference(&capture) {
+            gaps.insert(format!("{system} picker capture-{source}"));
+        }
+        for kind in variants("PickerPermission").difference(&permission) {
+            gaps.insert(format!("{system} picker permission-{kind}"));
+        }
+    }
+    // Other documented omissions have no standalone task of their own.
+    let engine = include_str!("../../../native/linux/src/engine.rs");
+    let mut sources = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/linux/src/picker"),
+        &mut sources,
+    );
+    let picker = sources
+        .into_iter()
+        .filter(|path| !path.ends_with("tests.rs"))
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .collect::<String>();
+    for (gap, missing) in [
+        (
+            "gnome picker document-history",
+            !engine.lines().map(str::trim).any(|line| {
+                line.starts_with("history_document,") || line.starts_with("history_document:") && !line.contains("None")
+            }),
+        ),
+        ("gnome picker sample-hanging-indent", !picker.contains("hanging_indent")),
+        ("gnome picker browser-clue", !picker.contains("PickerTouch::Browser")),
+        ("gnome picker selected-text", !picker.contains("PickerTouch::Selected")),
+        ("gnome picker correct-at-caret", gnome.contains("grant.over.is_some()")),
+        (
+            "windows picker correct-at-caret",
+            handlers.contains("delivery.Over is not null"),
+        ),
+        (
+            "windows picker correct-in-word",
+            handlers.contains("delivery.Word?.Change is not null"),
+        ),
+    ] {
+        if missing {
+            gaps.insert(gap.to_owned());
+        }
+    }
+    let listed = include_str!("../../../fixtures/parity-gaps.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    assert!(
+        gaps == listed,
+        "fixtures/parity-gaps.txt needs {:?}, remove {:?}",
+        gaps.difference(&listed).collect::<Vec<_>>(),
+        listed.difference(&gaps).collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn the_picker_opens_as_tall_on_every_system() {
     use ibis_core::contract::settings::PickerSize;

@@ -180,7 +180,7 @@ macro_rules! preference_table {
                 ["general-placement-words"], PickerPlacement; general },
             PreviewPanel preview_panel: bool(false) {
                 "settings-preview-panel", "settings-preview-panel-line",
-                ["settings-preview-panel-words"], PreviewPanel },
+                ["settings-preview-panel-words"], Always },
             SmallSurprises small_surprises: bool(true) {
                 "general-small-surprises-label", "general-small-surprises-description",
                 ["settings-surprises-words"], Always },

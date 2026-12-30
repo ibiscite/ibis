@@ -19,10 +19,10 @@ public sealed partial class PickerWindow
     private readonly Popup peekPopup = new() { ShouldConstrainToRootBounds = false };
     private enum PeekSide { Left, Right, Inline }
     private PeekSide? peekSide;
-    private PickerPanelPaper? shownPaper;
+    private PickerPeekPanel? shownPaper;
 
     /// <summary>The paper follows the mark, as the engine decides. It never takes the keyboard.</summary>
-    private void ShowPaper(PickerPanelPaper? paper)
+    private void ShowPaper(PickerPeekPanel? paper)
     {
         if (paper is null || !AppWindow.IsVisible)
         {
@@ -108,7 +108,7 @@ public sealed partial class PickerWindow
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
-    private Border PeekPanel(PickerPanelPaper panel)
+    private Border PeekPanel(PickerPeekPanel panel)
     {
         var paper = panel.Paper;
         var row = scene?.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == panel.Item);

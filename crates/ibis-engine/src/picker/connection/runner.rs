@@ -57,6 +57,8 @@ pub(super) struct Runner {
 }
 
 struct Sent {
+    /// The exact grant, kept only until this opening hears the result.
+    receipt_text: Option<String>,
     id: DeliveryId,
     order: u64,
     until: Option<Instant>,
@@ -329,32 +331,12 @@ impl Runner {
                                 &[("key", key), ("sources", &sources)],
                             ))
                         });
-                        let marked = row.clone();
-                        let mut paper = PickerPeek {
-                            heading: row.title,
-                            publication: [
-                                Some(row.full_byline),
-                                row.year,
-                                row.journal,
-                                row.about,
-                                origin.or(row.citation_key),
-                            ]
-                            .into_iter()
-                            .flatten()
-                            .collect(),
-                            pending: false,
-                            sentence: row.sentence,
-                            citation: None,
-                            entry: None,
-                            note: None,
-                            file_uri: None,
-                            history: None,
-                        };
+                        let mut paper = citing::Session::paper_summary(&row, origin);
                         if self.session.can_open_files() {
                             paper.file_uri = cx.engine.reference_pdf(&item, &Cancellation::default()).ok().flatten();
                             cx.show_peek_history(&item, &mut paper);
                         }
-                        self.session.paper = Some((marked, paper));
+                        self.session.paper = Some((row, paper));
                         let mut work = vec![];
                         self.session.ask_panels(&mut work);
                         self.run(cx, work);
@@ -1236,6 +1218,8 @@ impl Runner {
                 })
                 .flatten();
         self.sent = Some(Sent {
+            receipt_text: (order.placeholder.is_none() && owner.view().settings.portable.show_copied_text())
+                .then(|| delivery.text.clone()),
             fence,
             id: id.clone(),
             order: order.id,
@@ -1441,6 +1425,9 @@ impl Connection<'_> {
             locale: choices.citation_locale.clone(),
         };
         let mut session = citing::Session::new(result.revision, opening.language, recent);
+        session.alongside = result.preview_panel;
+        session.copy_file = presentation.copy_file || crate::SYSTEM == ibis_core::destination::System::Macos;
+        session.share_file = presentation.share_file || crate::SYSTEM == ibis_core::destination::System::Macos;
         session.practice_words = opening.practice_words.clone();
         session.choose = opening.choose;
         session.step(Input::Front(front));
@@ -2246,7 +2233,9 @@ impl Connection<'_> {
                         if !sent.retired {
                             r.session.receipt_fix = fix;
                             r.session.copied = matches!(effect, DeliveryEffect::Copied { .. });
-                            r.session.confirmation = Some(text);
+                            let preferences = &self.owner().view().settings.portable;
+                            r.session.confirmation =
+                                delivery::live_receipt(effect, text, sent.receipt_text, preferences);
                         }
                         self.record_delivery(sent.delivered);
                         if !sent.retired && !r.session.embedded() {

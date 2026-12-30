@@ -1391,9 +1391,102 @@ impl Session {
         (empty, filters, search_tools)
     }
 
+    pub(in crate::picker) fn paper_summary(
+        row: &crate::picker::PickerRow,
+        origin: Option<String>,
+    ) -> crate::picker::PickerPeek {
+        crate::picker::PickerPeek {
+            heading: row.title.clone(),
+            publication: [
+                Some(row.full_byline.clone()),
+                row.year.clone(),
+                row.journal.clone(),
+                row.about.clone(),
+                origin.or(row.citation_key.clone()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            pending: false,
+            sentence: row.sentence.clone(),
+            citation: None,
+            entry: None,
+            note: None,
+            file_uri: None,
+            history: None,
+        }
+    }
+
+    fn peek(&self, screen: &Screen, controls: &mut Buttons, escape: &str) -> Option<PickerPeekPanel> {
+        let language = self.language;
+        let say = |id: &str| crate::catalogue::say(language, id, &[]);
+        let (row, mut paper, close) = if let Some((row, initial)) = &self.paper {
+            (row, initial.clone(), escape.to_owned())
+        } else {
+            let row = self.alongside_row()?;
+            let close = controls.add("close-peek", say("picker-key-close"), Press::HidePeek);
+            (row, Self::paper_summary(row, None), close)
+        };
+        let mut notes = vec![];
+        if self.zotero && row.citation_key.is_none() {
+            notes.push(crate::catalogue::say(
+                language,
+                "picker-key-add-in-zotero",
+                &[("title", &row.title)],
+            ));
+        }
+        if let Some(asked) = self.sample_asked()
+            && let Some(output) = crate::outputs::find(&asked.format).filter(|o| !o.exports_records)
+        {
+            notes.push(crate::catalogue::say(
+                language,
+                "picker-peek-heading",
+                &[("format", &crate::picker::output_name(&output, language))],
+            ));
+            paper.pending = self.known.sampling(&asked);
+            if let Some(sample) = self.known.sample(&asked) {
+                if output.entries {
+                    notes.push(say("picker-peek-numbered"));
+                } else {
+                    paper.citation = sample.citation;
+                }
+                paper.entry = sample.entry;
+                if paper.entry.is_none() {
+                    notes.push(say(
+                        if matches!(output.output, ibis_core::contract::OutputSpec::Csl { .. }) {
+                            "picker-peek-unavailable"
+                        } else {
+                            "picker-peek-no-entry"
+                        },
+                    ));
+                }
+            } else if !paper.pending {
+                notes.push(say("picker-peek-unavailable"));
+            }
+        } else {
+            notes.push(say("picker-peek-choose-format"));
+        }
+        paper.note = Some(notes.join("\n"));
+        let mut actions = vec![];
+        let copy = commands::command(Id::CopyKey);
+        if row.citation_key.is_some()
+            && let Some(press) = (copy.bind)(&commands::Context {
+                ready: false,
+                ..screen.command(self, copy.id, None, Some(row))
+            })
+        {
+            actions.push(controls.add("peek-copy-key", say(copy.label), press));
+        }
+        Some(PickerPeekPanel {
+            item: row.id.clone(),
+            paper: Box::new(paper),
+            buttons: actions,
+            close,
+        })
+    }
+
     fn review_panel(
         &self,
-        screen: &Screen,
         controls: &mut Buttons,
         escape: &str,
         mut panel: Option<PickerPanel>,
@@ -1441,65 +1534,6 @@ impl Session {
                 changes: None,
                 sends: None,
                 buttons: actions,
-            });
-        }
-        if let Some((row, initial)) = &self.paper {
-            let mut paper = initial.clone();
-            let mut notes = vec![];
-            if self.zotero && row.citation_key.is_none() {
-                notes.push(crate::catalogue::say(
-                    language,
-                    "picker-key-add-in-zotero",
-                    &[("title", &row.title)],
-                ));
-            }
-            if let Some(asked) = self.sample_asked()
-                && let Some(output) = crate::outputs::find(&asked.format).filter(|o| !o.exports_records)
-            {
-                notes.push(crate::catalogue::say(
-                    language,
-                    "picker-peek-heading",
-                    &[("format", &crate::picker::output_name(&output, language))],
-                ));
-                paper.pending = self.known.sampling(&asked);
-                if let Some(sample) = self.known.sample(&asked) {
-                    if output.entries {
-                        notes.push(say("picker-peek-numbered"));
-                    } else {
-                        paper.citation = sample.citation;
-                    }
-                    paper.entry = sample.entry;
-                    if paper.entry.is_none() {
-                        notes.push(say(
-                            if matches!(output.output, ibis_core::contract::OutputSpec::Csl { .. }) {
-                                "picker-peek-unavailable"
-                            } else {
-                                "picker-peek-no-entry"
-                            },
-                        ));
-                    }
-                } else if !paper.pending {
-                    notes.push(say("picker-peek-unavailable"));
-                }
-            } else {
-                notes.push(say("picker-peek-choose-format"));
-            }
-            paper.note = Some(notes.join("\n"));
-            let mut actions = vec![];
-            let copy = commands::command(Id::CopyKey);
-            if row.citation_key.is_some()
-                && let Some(press) = (copy.bind)(&commands::Context {
-                    ready: false,
-                    ..screen.command(self, copy.id, None, Some(row))
-                })
-            {
-                actions.push(controls.add("peek-copy-key", say(copy.label), press));
-            }
-            panel = Some(PickerPanel::Paper {
-                item: row.id.clone(),
-                paper: Box::new(paper),
-                buttons: actions,
-                close: escape.to_owned(),
             });
         }
         if let Some((request, question)) = &self.enable
@@ -1741,7 +1775,31 @@ impl Session {
         let (citation, panel) = self.citation_line(&screen, &mut controls, &escape);
         let clue = self.clue(&screen, &mut controls);
         let (empty, filters, search_tools) = self.search_tools(&screen, &mut controls, !status.is_empty());
-        let panel = self.review_panel(&screen, &mut controls, &escape, panel);
+        let panel = self.review_panel(&mut controls, &escape, panel);
+        // Windows dispatches the scene's keys before the search box edits its text.
+        // Only an empty field can give its arrows to the focused (or last) part.
+        if crate::SYSTEM == ibis_core::destination::System::Windows
+            && desktop
+            && panel.is_none()
+            && self.unobstructed()
+            && self.person.field.is_empty()
+            && self.sent().is_none()
+            && let Some(Token::Added(id)) = s.target
+        {
+            for (name, label, steps) in [
+                ("Left", "picker-native-move-earlier", -1),
+                ("Right", "picker-native-move-later", 1),
+            ] {
+                if s.moved(id, steps).is_some() {
+                    controls.bind(label, say(label), key(name, vec![]), None, Press::Reorder(id, steps));
+                }
+            }
+        }
+        let peek = if panel.is_none() {
+            self.peek(&screen, &mut controls, &escape)
+        } else {
+            None
+        };
         if let Some(first) = says.first_mut()
             && (self.removed.is_some()
                 || first
@@ -1827,6 +1885,7 @@ impl Session {
             search_tools,
             says,
             panel,
+            peek,
             buttons,
             shortcuts: vec![],
             main,
@@ -1861,7 +1920,8 @@ impl Session {
             };
             let allowed = |id: &str| {
                 id == escape
-                    || matches!(&scene.panel, Some(PickerPanel::Ask { buttons, .. } | PickerPanel::Paper { buttons, .. }) if buttons.iter().any(|b| b == id))
+                    || matches!(&scene.panel, Some(PickerPanel::Ask { buttons, .. }) if buttons.iter().any(|b| b == id))
+                    || scene.peek.as_ref().is_some_and(|p| p.buttons.iter().any(|b| b == id))
                     || id == "finish-details"
             };
             scene.buttons.retain(|button| allowed(&button.id));
@@ -1884,7 +1944,7 @@ impl Session {
         } else {
             scene.tour_step = match (&scene.panel, &self.menu) {
                 (Some(PickerPanel::Menu { .. }), Some(Menu::Commands(..))) => Some("commands".into()),
-                (Some(PickerPanel::Paper { .. }), _) => Some("peek".into()),
+                _ if self.paper.is_some() => Some("peek".into()),
                 _ => None,
             };
         }
