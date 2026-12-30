@@ -94,7 +94,17 @@ pub(crate) fn run(
     if !pairing.turned_on() {
         return Ok(ExitCode::Ok);
     }
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, HTTP_PORT)).map_err(|_| fail())?;
+    // The integration test must never send its pairing request to a
+    // different running copy. Let the OS reserve a port for this pipe.
+    let isolated = ibis_os::paths::test_profile() && std::env::var_os("IBIS_TEST_DOCS").is_some();
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, if isolated { 0 } else { HTTP_PORT })).map_err(|_| fail())?;
+    if isolated {
+        let port = listener.local_addr().map_err(|_| fail())?.port();
+        writeln!(output, "{port}")
+            .and_then(|()| output.flush())
+            .map_err(|_| fail())?;
+    }
     let libraries = Libraries::new(engine, matches, defaults);
     let output = Mutex::new(output);
     std::thread::scope(|scope| {
@@ -186,8 +196,25 @@ fn edit(
 ) -> Result<Value, Refusal> {
     let message: document::Message =
         serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-    if matches!(&message, document::Message::Start(start) if start.app != ibis_engine::FieldsApp::GoogleDocs) {
-        return Err(refuse(FORBIDDEN, "rpc-method"));
+    if let document::Message::Start(start) = &message {
+        use document::Command::*;
+        if start.app != ibis_engine::FieldsApp::GoogleDocs {
+            return Err(refuse(FORBIDDEN, "rpc-method"));
+        }
+        // Decide before even asking the script to project an insertion.
+        // Refresh from the library still requires a fresh yes in fields().
+        let allowed = match &start.command {
+            None
+            | Some(Refresh | RefreshFromLibrary | InsertResolved(_) | Bibliography | Transfer { .. } | Undo | Unlink) => {
+                true
+            }
+            Some(Revise(_, set)) => !set.needs_library(),
+            Some(Correct(change)) => !change.cites.iter().any(|cite| cite.needs_library()),
+            Some(Insert(_) | Link(_)) => false,
+        };
+        if !allowed {
+            return Err(refuse(FORBIDDEN, "library-method"));
+        }
     }
     let mut refused = None;
     let answer = libraries.exchanges.turn(message, &mut |request, options| {
@@ -302,6 +329,7 @@ fn own_page(path: &str) -> Option<(&'static str, String)> {
 }
 
 fn handle(
+    port: u16,
     reader: &mut impl BufRead,
     asked: &mut Option<String>,
     pairing: &Pairing,
@@ -314,7 +342,7 @@ fn handle(
     if !request.parse(&head).is_ok_and(|result| result.is_complete()) {
         return Err(refuse(BAD, "headers"));
     }
-    if only(&request, "host") != Some(format!("127.0.0.1:{HTTP_PORT}").as_bytes()) {
+    if only(&request, "host") != Some(format!("127.0.0.1:{port}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "host"));
     }
     if request.method == Some("GET") && request.path == Some("/scene") {
@@ -425,12 +453,13 @@ fn connection(
     libraries: &Libraries<'_>,
 ) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    let port = stream.local_addr()?.port();
     let mut socket = io::BufReader::new(Socket {
         stream,
         deadline: Instant::now() + Duration::from_secs(5),
     });
     let mut asked = None;
-    let reply = handle(&mut socket, &mut asked, pairing, output, libraries);
+    let reply = handle(port, &mut socket, &mut asked, pairing, output, libraries);
     // The browser reads an answer only where it names the page that asked.
     let cors = asked.as_ref().map_or(String::new(), |origin| {
         format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")
@@ -502,6 +531,7 @@ mod tests {
     fn send_request(raw: &str, pairing: &Pairing, output: &Mutex<Vec<u8>>) -> Result<Value, &'static str> {
         let engine = Engine::new().unwrap().without_file_watches();
         handle(
+            HTTP_PORT,
             &mut raw.as_bytes(),
             &mut None,
             pairing,
@@ -685,38 +715,27 @@ mod tests {
         ] {
             assert_eq!(send(json!({"method":method,"params":{}})), Err("rpc-method"));
         }
-        // A changed script can't name works to learn whether the library has them.
-        for set in [
-            json!({"citation":[{"id":"invented"}]}),
-            json!({"correct":{"cites":[{"cite":{"id":"invented"}}]}}),
-        ] {
+        let cite = json!({"item":{"by":"key","value":"invented"}});
+        let field = json!({"id":"1","code":"invented","text":"(Vale, 2024)"});
+        let start = |app: &str, command: Value| json!({"method":"edit","params":{"start":{"app":app,"look":{"style":"apa"},"command":command}}});
+        let edit = |command| send(start("google-docs", command));
+        assert_eq!(send(start("word", json!("refresh"))), Err("rpc-method"));
+        assert_eq!(edit(json!({"insert":[cite]})), Err("library-method"));
+        let correction = json!({"cites":[{"cite":cite}]});
+        for set in [json!({"citation":[cite]}), json!({"correct":correction})] {
             let call = json!({"method":"fields","params":{"app":"google-docs","style":"apa",
                 "fields":[{"id":"1","set":set}]}});
-            assert!(send(call).is_err());
+            assert_eq!(send(call), Err("library-method"));
+            assert_eq!(edit(json!({"revise":[field,set]})), Err("library-method"));
         }
-        // Nor through a change that is taken step by step.
-        let start = |app: &str| {
-            json!({"method":"edit","params":{"start":{"app":app,"look":{"style":"apa"},
-                "command":{"insert":[{"item":{"by":"key","value":"invented"}}]}}}})
-        };
-        let engine = Engine::new().unwrap().without_file_watches();
-        let libraries = Libraries::local(&engine);
-        let step = |call: Value| edit(&call, &pairing, |_| panic!("asked"), &libraries).map_err(|why| why.kind);
-        assert_eq!(step(start("word")), Err("rpc-method"));
-        let read = json!({"did":{"prefs":null,"notes":0,"tracked":false,"fields":[]}});
-        let mut turn = step(start("google-docs")).unwrap();
-        for _ in 0..5 {
-            let said = if turn["step"]["do"] == "read" {
-                read.clone()
-            } else {
-                json!({"did":null})
-            };
-            match step(json!({"params":{"said":[turn["turn"], said]}})) {
-                Ok(next) => turn = next,
-                Err(why) => return assert_eq!(why, "library-method"),
-            }
-        }
-        panic!("the library was asked: {turn}");
+        assert_eq!(
+            edit(
+                json!({"correct":{"asked":{"id":"1","document":"tab","code":"invented","text":"(Vale, 2024)"},
+            "cites":correction["cites"],"unsorted":false}})
+            ),
+            Err("library-method")
+        );
+        assert_eq!(edit(json!("refresh-from-library")).unwrap()["step"]["do"], "read");
     }
 
     #[test]

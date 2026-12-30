@@ -486,7 +486,7 @@ mod mac {
         expected_path: String,
         expected_title: String,
         /// Armed only by the live range check for a return to a style.
-        restore_prefs: Option<String>,
+        plain_prefs: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<read::Reading>,
         last: Option<read::Survey>,
@@ -514,7 +514,7 @@ mod mac {
                 resumed: false,
                 stopped: false,
                 expected_path,
-                restore_prefs: None,
+                plain_prefs: None,
                 expected_title: title.unwrap_or_default().into(),
                 ahead: None,
                 last: None,
@@ -679,22 +679,6 @@ mod mac {
             -1743 => Problem::Automation,
             code => Problem::Word(Some(code)),
         }
-    }
-
-    /// A field by its id in AppleScript, in the document `d`.
-    fn field_ref(id: &str) -> Option<String> {
-        if let Some(index) = id.strip_prefix('b').filter(|index| index.parse::<u32>().is_ok()) {
-            return Some(format!("field {index} of d"));
-        }
-        let kind = match id.chars().next()? {
-            'n' => "footnote",
-            'e' => "endnote",
-            _ => return None,
-        };
-        let (note, index) = id[1..].split_once('.')?;
-        note.parse::<u32>().ok()?;
-        index.parse::<u32>().ok()?;
-        Some(format!("field {index} of text object of {kind} {note} of d"))
     }
 
     #[test]
@@ -1353,7 +1337,7 @@ end plainField"#;
 
     // Word exposes tracked changes, not an edit generation. Check the
     // complete main story and the actual ranges, including hidden anchors.
-    const RESTORE_GUARDS: &str = r#"
+    const STYLE_GUARDS: &str = r#"
 on styleDocument(argv)
   my editableDocument(argv)
   tell application "Microsoft Word"
@@ -1411,7 +1395,7 @@ on guardField(argv, fieldNo)
   end tell
 end guardField"#;
 
-    const RESTORE_CHECKS: &str = r#"
+    const STYLE_CHECKS: &str = r#"
 on checkedField(argv, fieldNo, expectedCode, expectedText)
   set f to my guardField(argv, fieldNo)
   tell application "Microsoft Word"
@@ -1453,38 +1437,58 @@ on checkedStory(argv, fieldTotal, expectedPrefs)
   return d
 end checkedStory"#;
 
-    // This path cannot select anything, reset a font or change a paragraph.
-    // Check the live target immediately before each of the two field writes.
-    const RESTORE_WRITE: &str = r#"
-on restoreFields(argv)
+    // One batch for any number of fields. Only their addresses and data
+    // travel as arguments. Word compiles the same script for a thousand as for one.
+    const BATCH: &str = r#"
+on applyFields(argv)
   set prefEnd to 4 + (item 4 of argv as integer)
   set expectedPrefs to item (prefEnd + 1) of argv
-  set fieldTotal to ((count of argv) - prefEnd - 1) div 4
-  repeat with k from 1 to fieldTotal
-    set dataAt to prefEnd + 2 + (k - 1) * 4
-    my checkedField(argv, k, item dataAt of argv, item (dataAt + 1) of argv)
-  end repeat
-  my checkedStory(argv, fieldTotal, expectedPrefs)
+  set fieldTotal to item (prefEnd + 2) of argv as integer
+  set d to my editableDocument(argv)
+  set checkCaret to (count of argv) > (prefEnd + 2 + fieldTotal * 11)
+  if checkCaret then my checkOpening(argv)
+  if fieldTotal > 1 or checkCaret or expectedPrefs is not "" then
+    repeat with k from 1 to fieldTotal
+      set dataAt to prefEnd + 3 + (k - 1) * 11
+      my verifyField(argv, d, k, items dataAt thru (dataAt + 10) of argv)
+    end repeat
+  end if
+  my verifyStory(argv, d, fieldTotal, expectedPrefs)
   set beganWriting to false
   try
     repeat with k from 1 to fieldTotal
-      set dataAt to prefEnd + 2 + (k - 1) * 4
-      set {oldCode, oldText, newCode, newText} to items dataAt thru (dataAt + 3) of argv
-      set f to my checkedField(argv, k, oldCode, oldText)
+      set dataAt to prefEnd + 3 + (k - 1) * 11
+      set parts to items dataAt thru (dataAt + 10) of argv
+      set f to my verifyField(argv, d, k, parts)
       set beganWriting to true
-      my writeCode(f, newCode)
-      set f to my checkedField(argv, k, newCode, oldText)
-      my writeResult(f, newText)
+      my writeField(argv, f, k, parts)
     end repeat
-    set d to my checkedStory(argv, fieldTotal, expectedPrefs)
-    my writePreferences(d, items 5 thru prefEnd of argv)
+    my verifyStory(argv, d, fieldTotal, expectedPrefs)
+    if prefEnd > 4 then my writePreferences(d, items 5 thru prefEnd of argv)
   on error number failureNumber
     if beganWriting then error number 9003
     error number failureNumber
   end try
-end restoreFields"#;
+end applyFields"#;
 
-    const RESTORE_WRITERS: &str = r#"
+    // No selection, deletion or formatting operations are available to a
+    // return offered for plain citations in a specific window.
+    const PLAIN_FIELDS: &str = r#"
+on verifyField(argv, d, k, parts)
+  return my checkedField(argv, k, item 4 of parts, item 5 of parts)
+end verifyField
+
+on verifyStory(argv, d, fieldTotal, expectedPrefs)
+  my checkedStory(argv, fieldTotal, expectedPrefs)
+end verifyStory
+
+on writeField(argv, f, k, parts)
+  my writeCode(f, item 6 of parts)
+  set f to my checkedField(argv, k, item 6 of parts, item 5 of parts)
+  my writeResult(f, item 7 of parts)
+end writeField"#;
+
+    const PLAIN_WRITES: &str = r#"
 on writeResult(f, newText)
   tell application "Microsoft Word" to set content of result range of f to newText
 end writeResult
@@ -1493,11 +1497,29 @@ on writeCode(f, newCode)
   tell application "Microsoft Word" to set content of field code of f to newCode
 end writeCode"#;
 
-    fn restore_script() -> String {
-        format!(
-            "{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{RESTORE_GUARDS}\
-                 {RESTORE_CHECKS}{RESTORE_WRITE}{RESTORE_WRITERS}{WRITE_PREFS}{WRITE_INPUT}\n  my restoreFields(argv)\n  return \"\"\nend run"
-        )
+    fn fields_script(plain: bool, opening: bool) -> Result<String, Problem> {
+        let mut source = format!("{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{WRITE_PREFS}{BATCH}");
+        if plain {
+            source.push_str(&format!(
+                "{BOOKMARKS}{BOOKMARK_ACCESS}{STYLE_GUARDS}{STYLE_CHECKS}{PLAIN_FIELDS}{PLAIN_WRITES}"
+            ));
+        } else {
+            source.push_str(&format!("{PLAIN}{TRACKED_AS}{FIELDS}{}", font_handler()?));
+        }
+        if opening {
+            source.push_str(MOVE_HELPERS);
+            source.push_str(PLACEMENT);
+            source.push_str(
+                r#"
+on checkOpening(argv)
+  set here to my locationData({item 1 of argv, item 2 of argv, item 3 of argv, "0"})
+  if not my isSame(here, last item of argv) then error number -128
+end checkOpening"#,
+            );
+        }
+        source.push_str(WRITE_INPUT);
+        source.push_str("\n  my applyFields(argv)\n  return \"\"\nend run");
+        Ok(source)
     }
 
     impl ibis_engine::word::StyleDocument for Word {
@@ -1513,7 +1535,7 @@ end writeCode"#;
             self.check_foreground()?;
             let count = snapshot.fields.len();
             let source = format!(
-                r#"{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{RESTORE_GUARDS}{RESTORE_CHECKS}
+                r#"{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{STYLE_GUARDS}{STYLE_CHECKS}
 on run argv
   set d to my guardStory(argv, {count})
   repeat with i from 1 to {count}
@@ -1527,7 +1549,7 @@ end run"#
                 return Err(Problem::Changed);
             }
             if writing {
-                self.restore_prefs = Some(prefs);
+                self.plain_prefs = Some(prefs);
             }
             Ok(())
         }
@@ -1776,69 +1798,62 @@ on resetFont(r)
         Ok(source)
     }
 
-    fn edit_handler(index: usize, id: &str) -> Result<String, Problem> {
-        let field = field_ref(id).ok_or(Problem::Word(None))?;
-        Ok(format!(
-            r#"
-on checkField{index}(d, expect, oldText, codeOnly)
+    const FIELDS: &str = r#"
+on verifyStory(argv, d, fieldTotal, expectedPrefs)
+  if fieldTotal > 1 then my editableDocument(argv)
+end verifyStory
+
+on verifyField(argv, d, k, parts)
+  set {storyID, n, idx, expect, oldText} to items 1 thru 5 of parts
   tell application "Microsoft Word"
     try
-      -- Accepting part of an insertion can leave both strings unchanged.
       if name of active document is not name of d then error number -128
-      set revisionState to my rangeState({field})
-      if revisionState is "deleted" or (codeOnly is not "1" and revisionState is not "") then error number -128
-      set nowCode to content of field code of {field}
-      set nowText to my shownText(content of result range of {field})
+      if storyID is "b" then
+        set f to field (n as integer) of d
+      else if storyID is "n" then
+        set f to field (idx as integer) of text object of footnote (n as integer) of d
+      else if storyID is "e" then
+        set f to field (idx as integer) of text object of endnote (n as integer) of d
+      else
+        error number -128
+      end if
+      set revisionState to my rangeState(f)
+      if revisionState is "deleted" or (item 11 of parts is not "1" and revisionState is not "") then error number -128
+      set nowCode to content of field code of f
+      set nowText to my shownText(content of result range of f)
     on error number -1728
       error number -128
     end try
   end tell
-  considering case, diacriticals, hyphens, punctuation and white space
-    if nowCode is not expect or nowText is not oldText then error number -128
-  end considering
-end checkField{index}
+  if not my isSame(nowCode, expect) or not my isSame(nowText, oldText) then error number -128
+  return f
+end verifyField
 
-on writeField{index}(d, args)
-  set {{expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly}} to args
-  -- Other fields may have changed while this batch was being written.
-  try
-    my checkField{index}(d, expect, oldText, codeOnly)
-  on error number failureNumber
-    -- Protection, a closed document and a changed field can all interrupt a batch.
-    if {index} > 0 then error number 9003
-    error number failureNumber
-  end try
+on writeField(argv, f, k, parts)
+  set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly} to items 4 thru 11 of parts
   tell application "Microsoft Word"
     if code is "" then
-      delete {field}
+      delete f
       return
     end if
     if codeOnly is "1" then
-      set content of field code of {field} to code
+      set content of field code of f to code
       return
     end if
-    if expect ends with " {{}}" or expect ends with " {{}} " then
-      -- A new citation is never seen without its reference.
-      set content of field code of {field} to code
-      if not my isSame(content of field code of {field}, code) then error number 9003
-      if not my isSame(my shownText(content of result range of {field}), oldText) then error number 9003
-      set content of result range of {field} to txt
-    else
-      -- Undo takes back one of these at a time, the last first: once the old
-      -- text shows again, its code must be back too.
-      set content of result range of {field} to txt
-      try
-        if not my isSame(content of field code of {field}, expect) then error number 9003
-        if not my isSame(my shownText(content of result range of {field}), txt) then error number 9003
-        if not my isSame(expect, code) then set content of field code of {field} to code
-      on error whyNot number whyNumber
-        -- Only Ibis's own text goes back, never words typed meanwhile.
-        if my isSame(content of field code of {field}, expect) and my isSame(content of result range of {field}, txt) then set content of result range of {field} to oldText
-        error whyNot number whyNumber
-      end try
-    end if
-    if not my isSame(content of field code of {field}, code) then error number 9003
-    set r to result range of {field}
+    -- Undo takes back one of these at a time, the last first: once the old
+    -- text shows again, its code must be back too.
+    set content of result range of f to txt
+    try
+      if not my isSame(content of field code of f, expect) then error number 9003
+      if not my isSame(my shownText(content of result range of f), txt) then error number 9003
+      if not my isSame(expect, code) then set content of field code of f to code
+    on error whyNot number whyNumber
+      -- Only Ibis's own text goes back, never words typed meanwhile.
+      if my isSame(content of field code of f, expect) and my isSame(content of result range of f, txt) then set content of result range of f to oldText
+      error whyNot number whyNumber
+    end try
+    if not my isSame(content of field code of f, code) then error number 9003
+    set r to result range of f
     if not my isSame(my shownText(content of r), txt) then error number 9003
     if spans is not "" then set base to start of content of r
     my resetFont(r)
@@ -1851,7 +1866,7 @@ on writeField{index}(d, args)
     set AppleScript's text item delimiters to ":"
     repeat with s in spanList
       if (length of s) > 0 then
-        set {{a, b, flags}} to text items of (contents of s)
+        set {a, b, flags} to text items of (contents of s)
         set j to a as integer
         set stopAt to b as integer
         repeat while j < stopAt
@@ -1881,9 +1896,7 @@ on writeField{index}(d, args)
       end if
     end repeat
   end tell
-end writeField{index}"#
-        ))
-    }
+end writeField"#;
 
     const WRITE_INPUT: &str = r#"
 on run argv
@@ -2151,8 +2164,6 @@ on run argv
         }
 
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
-            use std::fmt::Write as _;
-
             if let Some((before, mut insert)) = self.pending.take() {
                 let new = edits
                     .iter()
@@ -2176,7 +2187,7 @@ on run argv
                 let added = now
                     .fields
                     .iter()
-                    .position(|f| f.id == id && f.code == new.code && f.text == new.text && !f.held)
+                    .position(|f| f.id == id && f.shows(&new.code, &new.text) && !f.held)
                     .ok_or(Problem::ChangeUnconfirmed)?;
                 let old = now.fields.iter().filter(|f| f.id != id);
                 if now.name != before.name
@@ -2184,7 +2195,7 @@ on run argv
                     || now.fields.len() != before.fields.len() + 1
                     || old
                         .zip(&before.fields)
-                        .any(|(a, b)| a.held != b.held || a.text != b.text || a.code != b.code)
+                        .any(|(a, b)| a.held != b.held || !a.shows(&b.code, &b.text))
                 {
                     return Err(Problem::ChangeUnconfirmed);
                 }
@@ -2192,8 +2203,7 @@ on run argv
                 for edit in &mut edits {
                     if edit.id == "pending" {
                         edit.id.clone_from(&id);
-                        edit.expect.clone_from(&edit.code);
-                        edit.old_text.clone_from(&edit.text);
+                        edit.code.clone_from(&now.fields[added].code);
                     } else {
                         let at = before
                             .fields
@@ -2202,6 +2212,9 @@ on run argv
                             .ok_or(Problem::Changed)?;
                         edit.id.clone_from(&now.fields[at + usize::from(at >= added)].id);
                     }
+                    let live = now.fields.iter().find(|f| f.id == edit.id).ok_or(Problem::Changed)?;
+                    edit.expect.clone_from(&live.code);
+                    edit.old_text.clone_from(&live.text);
                 }
                 return self.write(prefs, &edits);
             }
@@ -2218,86 +2231,33 @@ on run argv
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            if let Some(expected) = self.restore_prefs.take() {
-                if edits.is_empty() || pieces.is_empty() {
+            let expected = self.plain_prefs.take();
+            let plain = expected.is_some();
+            if plain && (edits.is_empty() || pieces.is_empty() || self.opening.is_some()) {
+                return Err(Problem::Changed);
+            }
+            args.extend([expected.unwrap_or_default(), edits.len().to_string()]);
+            for (index, edit) in edits.iter().enumerate() {
+                if plain && !edit.plain_citation(index) || !edit.id.starts_with(['b', 'n', 'e']) {
                     return Err(Problem::Changed);
                 }
-                args.push(expected);
-                for (index, edit) in edits.iter().enumerate() {
-                    if !edit.plain_citation(index) {
-                        return Err(Problem::Changed);
-                    }
-                    args.extend([
-                        edit.expect.clone(),
-                        edit.old_text.clone(),
-                        edit.code.clone(),
-                        edit.text.clone(),
-                    ]);
+                let place = moves::asked(std::slice::from_ref(&edit.id));
+                if place[1].parse::<u32>().is_err()
+                    || (place[0] == "b" && !place[2].is_empty())
+                    || (place[0] != "b" && place[2].parse::<u32>().is_err())
+                {
+                    return Err(Problem::Changed);
                 }
-                let input = write_args(&args)?;
-                let path = input.path().to_str().ok_or(Problem::Engine)?;
-                self.check_foreground()?;
-                return osascript_within(time_for(edits.len()), &restore_script(), &[path], ScriptKind::Change)
-                    .map(drop);
-            }
-            let mut source = format!(
-                "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{TRACKED_AS}{WRITE_PREFS}{}",
-                font_handler()?
-            );
-            let mut checks = String::new();
-            let mut calls = String::new();
-            for (index, edit) in edits.iter().enumerate() {
-                let first = args.len() + 1;
+                args.extend(place);
                 args.extend(edit_arguments(edit));
-                source.push_str(&edit_handler(index, &edit.id)?);
-                // Argument offsets and the edit number are generated here; the
-                // document's text and field code travel only as arguments.
-                writeln!(
-                    checks,
-                    "  my checkField{index}(d, item {first} of argv, item {} of argv, item {} of argv)",
-                    first + 1,
-                    args.len()
-                )
-                .map_err(|_| Problem::Engine)?;
-                writeln!(
-                    calls,
-                    "  my writeField{index}(d, items {first} thru {} of argv)",
-                    args.len()
-                )
-                .map_err(|_| Problem::Engine)?;
             }
-            if let Some(opening) = self.opening.take() {
-                source.push_str(MOVE_HELPERS);
-                source.push_str(PLACEMENT);
-                args.push(opening);
-                checks.push_str(
-                    r#"  set here to my locationData({item 1 of argv, item 2 of argv, item 3 of argv, "0"})
-  if not my isSame(here, last item of argv) then error number -128
-"#,
-                );
-            }
-            source.push_str("\non applyFields(d, argv)\n");
-            if edits.len() > 1 || self.selection.is_some() {
-                source.push_str(&checks);
-            }
-            source.push_str(&calls);
-            source.push_str("\nend applyFields");
-            source.push_str(WRITE_INPUT);
-            source.push_str(
-                r#"
-  set d to my editableDocument(argv)
-  set prefCount to item 4 of argv
-  my applyFields(d, argv)
-  -- Last, because Undo does not bring the preferences back.
-  if (prefCount as integer) > 0 then my writePreferences(d, items 5 thru ((prefCount as integer) + 4) of argv)
-  return ""
-end run"#,
-            );
+            let source = fields_script(plain, self.opening.is_some())?;
+            args.extend(self.opening.take());
             let input = write_args(&args)?;
             let path = input.path().to_str().ok_or(Problem::Engine)?;
             let time = time_for(edits.iter().map(|edit| 1 + edit.spans.len()).sum());
-            self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))
-                .map(drop)
+            let write = || osascript_within(time, &source, &[path], ScriptKind::Change).map(drop);
+            if plain { write() } else { self.untracked(|_| write()) }
         }
 
         fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
@@ -2807,7 +2767,7 @@ end run"#;
 
     #[test]
     fn restore_style_has_no_selection_or_formatting_writes() {
-        let source = restore_script();
+        let source = fields_script(true, false).unwrap();
         for forbidden in [
             "select ",
             "selection",
@@ -2829,7 +2789,7 @@ end run"#;
             "subscript",
             "underline",
         ] {
-            assert!(RESTORE_GUARDS.contains(&format!("{property} of p")));
+            assert!(STYLE_GUARDS.contains(&format!("{property} of p")));
         }
         // Compile the actual entry point, without sending an event to Word.
         let compile = source.replacen("on run argv", "on run argv\n  return \"\"", 1);
@@ -2880,11 +2840,15 @@ on writePreferences(d, pieces)
   if pieces is not {{"key", "updated"}} then error number -1700
   my recordStep("W")
 end writePreferences
-{RESTORE_WRITE}
+on editableDocument(argv)
+  return "paper"
+end editableDocument
+{BATCH}
+{PLAIN_FIELDS}
 on run argv
   set failAt to item 1 of argv
   set failNumber to item 2 of argv as integer
-  my restoreFields({{"doc", "path", "1", "2", "key", "updated", "current", "code1", "old1", "a", "new1", "code2", "old2", "b", "new2"}})
+  my applyFields({{"doc", "path", "1", "2", "key", "updated", "current", "2", "b", "1", "", "code1", "old1", "a", "new1", "", "", "", "0", "b", "2", "", "code2", "old2", "b", "new2", "", "", "", "0"}})
   return eventsSeen
 end run"#
         );
@@ -2905,33 +2869,40 @@ end run"#
 
     #[test]
     fn a_revision_can_hold_a_field_after_the_batch_was_checked() {
-        for (index, expected) in [(0, Problem::Changed), (1, Problem::Halfway)] {
-            let source = edit_handler(index, "b16").unwrap();
-            let name = format!("on writeField{index}");
-            let (check, write) = source.split_once(&name).unwrap();
-            assert!(check.contains("my rangeState(field 16 of d)"));
-            // Run the actual recheck with a refusal in place of Word. Stop before
-            // any writes. A second field must trigger the partial-change warning.
-            let (before, _) = write.split_once("tell application").unwrap();
-            let script = format!(
-                r#"
-on checkField{index}(d, expect, oldText, codeOnly)
-  error number -128
-end checkField{index}
-{name}{before}
-end writeField{index}
+        assert!(FIELDS.contains("my rangeState(f)"));
+        // A revision appears between the preflight and a write.
+        let script = format!(
+            r#"
+property seen : 0
+property failAt : 0
+on editableDocument(argv)
+  return "paper"
+end editableDocument
+on verifyStory(argv, d, fieldTotal, expectedPrefs)
+end verifyStory
+on verifyField(argv, d, k, parts)
+  set seen to seen + 1
+  if seen is failAt then error number -128
+  return k
+end verifyField
+on writeField(argv, f, k, parts)
+end writeField
+{BATCH}
 on run argv
-  my writeField{index}("", {{"", "", "", "", "", "", "", "0"}})
+  set failAt to item 1 of argv as integer
+  my applyFields({{"doc", "path", "1", "0", "", "2", "b", "1", "", "x", "a", "y", "b", "", "", "", "0", "b", "2", "", "x", "a", "z", "c", "", "", "", "0"}})
+  return ""
 end run"#
-            );
-            assert_eq!(osascript(&script, &[], ScriptKind::Change), Err(expected));
+        );
+        for (at, expected) in [("3", Problem::Changed), ("4", Problem::Halfway)] {
+            assert_eq!(osascript(&script, &[at], ScriptKind::Change), Err(expected));
         }
     }
 
     #[cfg(test)]
     #[test]
     fn a_field_reads_the_font_once_and_only_spans_need_the_range_start() {
-        let field = edit_handler(0, "b16").ok().unwrap();
+        let field = FIELDS;
         assert_eq!(field.matches("my resetFont(r)").count(), 1);
         assert!(!field.contains("font object of r"));
         assert_eq!(field.matches("start of content of r").count(), 1);
@@ -2965,7 +2936,15 @@ end run"#
             assert!(!script.contains("type text selection"));
         }
         for id in ["b16", "n2.1", "e3.1"] {
-            let script = edit_handler(0, id).unwrap();
+            let script = FIELDS;
+            let [kind, number, field] = moves::asked(&[id.to_owned()]);
+            assert_eq!(
+                format!(
+                    "{kind}{number}{}",
+                    if field.is_empty() { field } else { format!(".{field}") }
+                ),
+                id
+            );
             assert!(script.contains("word 1 of segmentRange"));
             assert!(!script.contains("select"));
         }

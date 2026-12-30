@@ -38,6 +38,8 @@ const AFTER: Duration = Duration::from_millis(20);
 const PUT_TRIES: usize = 3;
 /// A destination this many waits behind keeps the citation.
 const WAITS: usize = 500;
+/// The waits a destination has when another program read the citation first.
+const UNSEEN: usize = 50;
 
 /// One copy, by format. It lives only in memory, and is never logged.
 pub struct Saved(Vec<(u32, Vec<u8>)>);
@@ -47,20 +49,28 @@ struct Pasted {
     /// The clipboard mark with the citation.
     written: ClipboardMark,
     saved: Option<Saved>,
-    waiting: Option<render::Proof>,
+    /// Set until some reader took the data.
+    proof: Option<render::Proof>,
+    /// The app was sent its paste and may still have to read it.
+    owed: bool,
     before_read: Option<ClipboardMark>,
 }
 
 impl Pasted {
     fn ready(&mut self) -> bool {
-        let Some(waiting) = &self.waiting else { return true };
-        let Some(mark) = waiting.get() else { return false };
-        let Some(rendered) = self.written.rendered(mark) else {
-            return false;
-        };
-        self.before_read = Some(std::mem::replace(&mut self.written, rendered));
-        self.waiting = None;
-        true
+        self.follow();
+        !self.owed
+    }
+
+    /// Reading the data changes the clipboard's number. It stays the same citation.
+    fn follow(&mut self) {
+        if let Some(rendered) = (self.proof.as_ref())
+            .and_then(|proof| proof.get())
+            .and_then(|taken| self.written.rendered(taken))
+        {
+            self.before_read = Some(std::mem::replace(&mut self.written, rendered));
+            self.proof = None;
+        }
     }
 }
 
@@ -188,23 +198,26 @@ impl GiveBack {
                 receipt,
                 written,
                 saved,
-                waiting: None,
+                proof: render::proof(),
+                owed: false,
                 before_read: None,
             });
         }
     }
 
     pub fn current(&self, receipt: u32) -> bool {
-        self.0.lock().is_ok_and(|state| {
-            state
-                .pasted
-                .as_ref()
-                .is_some_and(|copy| copy.receipt == receipt && copy.written.current() == Some(true))
+        self.0.lock().is_ok_and(|mut state| {
+            state.pasted.as_mut().is_some_and(|copy| {
+                copy.follow();
+                copy.receipt == receipt && copy.written.current() == Some(true)
+            })
         })
     }
 
-    /// A responsive destination can still have Ctrl+V queued. Restore only
-    /// after its process actually requested citation data from the owner.
+    /// A responsive destination can still have Ctrl+V queued. Restore at once
+    /// after its process requested citation data from the owner. When another
+    /// reader was first, the destination's own read cannot be seen: give it
+    /// time, and ask whether it still takes messages.
     pub fn landed(&'static self, receipt: u32, owner: usize) {
         let Some(proof) = render::proof() else { return };
         {
@@ -212,16 +225,17 @@ impl GiveBack {
             let Some(copy) = state.pasted.as_mut().filter(|p| p.receipt == receipt) else {
                 return;
             };
-            copy.waiting = Some(proof.clone());
+            copy.owed = true;
         }
+        let front = w::HWND::GetForegroundWindow().map(|window| window.ptr() as usize);
         let wait = move || {
-            for _ in 0..WAITS {
+            let read = (1..=WAITS).any(|waited| {
                 std::thread::sleep(AFTER);
-                if proof.get().is_some() {
-                    self.settle(receipt, owner, true);
-                    return;
-                }
-            }
+                proof
+                    .get()
+                    .is_some_and(|taken| taken.by_destination || waited % UNSEEN == 0 && front.is_none_or(answers))
+            });
+            self.settle(receipt, owner, read);
         };
         // Without a thread the citation stays, which is never wrong.
         drop(
@@ -241,9 +255,9 @@ impl GiveBack {
         let Some(copy) = pasted.as_mut().filter(|pasted| pasted.receipt == receipt) else {
             return;
         };
-        if !copy.ready() {
-            return;
-        }
+        copy.follow();
+        // Read, or given up on: the next paste need not wait for it.
+        copy.owed = false;
         let mut tries = 0;
         while read && let Some(Saved(formats)) = &copy.saved {
             // If a reader outlasts the restore, a later paste over this same
@@ -266,7 +280,9 @@ impl GiveBack {
             }
             std::thread::sleep(PATIENCE);
         }
-        *pasted = None;
+        if read {
+            *pasted = None;
+        }
     }
 }
 
@@ -396,12 +412,19 @@ mod tests {
             receipt: 1,
             written: ClipboardMark::from_ticket(1),
             saved: Some(Saved(vec![(13, vec![7])])),
-            waiting: Some(proof.clone()),
+            proof: Some(proof.clone()),
+            owed: true,
             before_read: None,
         };
+        let taken = |before, after, by_destination| render::Taken {
+            before: ClipboardMark::from_ticket(before),
+            after: ClipboardMark::from_ticket(after),
+            by_destination,
+        };
         assert!(!copy.ready());
-        proof.set(ClipboardMark::from_ticket(2)).unwrap();
-        assert!(copy.ready());
+        // Another reader first: the citation is still the same, and the app still owed.
+        assert!(proof.set(taken(1, 2, false)).is_ok());
+        assert!(!copy.ready());
         assert_eq!(copy.written.ticket(), Some(2));
         let mut state = State {
             pasted: Some(copy),
@@ -423,10 +446,14 @@ mod tests {
         assert_eq!(state.at_return(mark(2)), mark(4));
         assert_eq!(state.at_return(mark(9)), mark(9));
         let next = render::Proof::default();
-        copy.waiting = Some(next.clone());
-        assert!(!copy.ready(), "the first request cannot acknowledge the second");
-        next.set(ClipboardMark::from_ticket(3)).unwrap();
-        assert!(copy.ready());
+        copy.proof = Some(next.clone());
+        assert!(next.set(taken(1, 3, true)).is_ok());
+        copy.follow();
+        assert_eq!(
+            copy.written.ticket(),
+            Some(2),
+            "the first request cannot acknowledge the second"
+        );
         assert_eq!(copy.saved.unwrap().0, [(13, vec![7])]);
     }
 

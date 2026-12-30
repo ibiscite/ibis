@@ -203,7 +203,7 @@ impl Snapshot {
             }
         }
         for (before, now) in self.fields.iter().zip(&moved.fields) {
-            if before.held != now.held || !super::record::same_field(before, now)? {
+            if before.held != now.held || !before.shows(&now.code, &now.text) {
                 return Err(Problem::Halfway);
             }
         }
