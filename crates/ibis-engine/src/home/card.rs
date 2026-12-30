@@ -6,7 +6,11 @@ use crate::home::library::{intake::Proposal, merge::Selection};
 pub(super) type Pending = Arc<Mutex<Option<Held>>>;
 
 /// A report stays on screen when a Library sheet opens.
-pub(super) type Pages = Arc<Mutex<Option<(String, HomeCard)>>>;
+pub(super) type Pages = Arc<Mutex<Option<(Export, HomeCard)>>>;
+pub(super) enum Export {
+    Pages(String),
+    Text,
+}
 
 /// What stands behind the card on screen.
 pub(super) enum Held {
@@ -195,7 +199,25 @@ impl Work {
             rows,
             buttons: vec![save],
         };
-        *self.pages_card.recover_lock() = Some((path.to_owned(), card.clone()));
+        *self.pages_card.recover_lock() = Some((Export::Pages(path.to_owned()), card.clone()));
+        Ok(Box::new(card))
+    }
+
+    /// Keep the exact text on screen for Save, even if its source changes.
+    pub(crate) fn text_card(&self, heading: String, text: String, ask: CardAsk) -> Result<Box<HomeCard>, String> {
+        let revision = offers::revision().map_err(|error| self.words.error(error))?;
+        let mut save = button(CardRole::Main, self.words.get("preview-save-as"), true);
+        save.ask = Some(ask);
+        let card = HomeCard {
+            base: revision,
+            revision,
+            heading,
+            message: Some(text),
+            focus: None,
+            rows: Vec::new(),
+            buttons: vec![save],
+        };
+        *self.pages_card.recover_lock() = Some((Export::Text, card.clone()));
         Ok(Box::new(card))
     }
 
@@ -208,7 +230,10 @@ impl Work {
             .recover_lock()
             .as_ref()
             .filter(|(_, card)| card.revision == revision)
-            .map(|(path, _)| path.clone())
+            .and_then(|(export, _)| match export {
+                Export::Pages(path) => Some(path.clone()),
+                Export::Text => None,
+            })
     }
 
     pub(super) fn answer_card(&self, revision: u64, act: CardAct, typed: &[CardTyped]) -> Result<HomeResult, String> {
@@ -225,6 +250,16 @@ impl Work {
                 .as_ref()
                 .filter(|(_, card)| card.revision == revision && card.buttons[0].enabled)
             {
+                let Export::Pages(path) = path else {
+                    let text = card.message.clone().ok_or_else(|| self.card_ended())?;
+                    drop(pages);
+                    self.write_new(destination, text.as_bytes())?;
+                    return Ok(document::report(
+                        self.words.get("home-done"),
+                        vec![],
+                        Some(destination.clone()),
+                    ));
+                };
                 let chosen = card
                     .rows
                     .iter()
