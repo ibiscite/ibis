@@ -383,10 +383,6 @@ impl Logbook {
         let claims = edits
             .map(|(((edit, state), _), document)| state.claim(document, edit))
             .collect();
-        if let Some(mut ended) = self.record(id).filter(|record| !record.under_way()) {
-            ended.drop_text(State::stands);
-            let _ = write(&self.place(id), &ended);
-        }
         Ok(claims)
     }
 }

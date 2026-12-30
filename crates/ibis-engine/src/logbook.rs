@@ -721,7 +721,7 @@ impl Record {
         if !self.change.renamed.is_empty() || !self.change.steps.iter().all(added) {
             return self.forget();
         }
-        self.drop_text(|state| *state != State::NotDone);
+        self.drop_text(offered);
         self.change.title.clear();
         if !matches!(self.change.undo, Undo::List { .. }) {
             self.change.undo = Undo::Here;
@@ -732,22 +732,31 @@ impl Record {
     }
 
     fn forget(&mut self) {
-        self.drop_text(|_| false);
+        self.drop_text(|_, _| false);
         self.change.title.clear();
         self.change.undo = Undo::Here;
         self.change.renamed.clear();
     }
 
     /// Drop the texts, but for the edits in a state to `keep`.
-    fn drop_text(&mut self, keep: impl Fn(&State) -> bool) {
-        let edits = self.change.steps.iter_mut().flat_map(|step| &mut step.edits);
-        let states = self.states.iter().flatten();
-        let edits = edits.zip(states).filter(|(_, state)| !keep(state));
-        edits.for_each(|(edit, _)| edit.drop_text());
+    fn drop_text(&mut self, keep: impl Fn(&Step, &State) -> bool) {
+        for (step, states) in self.change.steps.iter_mut().zip(&self.states) {
+            for (at, state) in states.iter().enumerate() {
+                if !keep(step, state) {
+                    step.edits[at].drop_text();
+                }
+            }
+        }
         if !self.undoable() && self.collection.as_ref().is_some_and(|made| !made.pending) {
             self.collection = None;
         }
     }
+}
+
+/// Words stay only while Undo is offered. Zotero can still confirm a request
+/// whose answer was lost, and Undo comes with that.
+fn offered(step: &Step, state: &State) -> bool {
+    state.stands() || *state == State::Unknown && matches!(step.document, Document::Zotero { .. })
 }
 
 enum Read {
