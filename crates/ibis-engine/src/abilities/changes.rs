@@ -256,16 +256,19 @@ fn not_cancelled(cancel: &Cancellation) -> Result<(), WriteError> {
 
 /// Compare a logbook target with the saved place, without following a new link.
 /// Windows canonicalizes a drive path with a verbatim prefix.
-pub(crate) fn project_takes(settings: &Path, saved: &settings::Settings, file: &Path) -> bool {
-    use crate::chosen::Chosen;
-    let place = Chosen::saved(file);
+pub(crate) fn project_takes(
+    saved: &settings::Settings,
+    file: &Path,
+    resolve: impl Fn(&Path) -> crate::chosen::Chosen,
+) -> bool {
+    let place = crate::chosen::Chosen::saved(file);
     saved
         .device
         .writings
         .iter()
         .filter(|p| p.appends())
         .filter_map(|p| p.bibliography.as_deref())
-        .any(|path| Chosen::saved(&settings::keep_followed(settings, path)) == place)
+        .any(|path| resolve(path) == place)
 }
 
 /// Whether the app that asked may still ask, and its documents still take it.
@@ -276,7 +279,10 @@ fn may(settings: &Path, change: &Change) -> Result<(), WriteError> {
     if !agent_access::adding_enabled(saved, app) {
         return Err(WriteProblem::AddingDisabled.into());
     }
-    let taken = |document: &Document| document.file().is_some_and(|file| project_takes(settings, saved, file));
+    // Pin a followed link before proposing a change. Merely listing Undo
+    // uses the already followed settings and must not save them.
+    let pin = |path: &Path| crate::chosen::Chosen::saved(&settings::keep_followed(settings, path));
+    let taken = |document: &Document| document.file().is_some_and(|file| project_takes(saved, file, pin));
     if !change.steps.iter().all(|step| taken(&step.document)) {
         return Err(WriteProblem::NoTarget.into());
     }
