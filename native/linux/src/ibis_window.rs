@@ -30,7 +30,6 @@ mod library;
 mod record_fields;
 use library::Run;
 pub(crate) use library::reference_rows;
-mod share;
 
 /// What the window asks of the rest of Ibis.
 pub struct Hooks {
@@ -165,8 +164,6 @@ struct Home {
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
     messages: RefCell<[Option<String>; SECTIONS.len()]>,
-    /// What to say when a service that was sent a pack gives no answer.
-    unknown: RefCell<String>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
     /// Work shows only once it has taken a moment, so a quick answer never flashes.
@@ -176,7 +173,6 @@ struct Home {
     next: RefCell<Option<Run>>,
     cancel_job: RefCell<Option<oneshot::Sender<()>>>,
     pending_share: RefCell<Option<HomePackSource>>,
-    sheet: RefCell<Option<Rc<share::Sheet>>>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
     reviewing: RefCell<Option<Rc<InlineReview>>>,
@@ -279,11 +275,6 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-/// Work the Share sheet waits for.
-fn for_sheet(work: &HomeWork) -> bool {
-    matches!(work, HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. })
-}
-
 fn row_titled(part: &gtk::Widget, title: &str) -> Option<adw::ActionRow> {
     if let Some(row) = part.downcast_ref::<adw::ActionRow>()
         && row.title() == title
@@ -384,7 +375,6 @@ impl IbisWindow {
             overview: RefCell::default(),
             overview_stale: Cell::new(false),
             messages: RefCell::default(),
-            unknown: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
             slow: RefCell::default(),
@@ -392,7 +382,6 @@ impl IbisWindow {
             next: RefCell::default(),
             cancel_job: RefCell::default(),
             pending_share: RefCell::default(),
-            sheet: RefCell::default(),
             draft: RefCell::default(),
             library_file: RefCell::default(),
             reviewing: RefCell::default(),
@@ -823,7 +812,7 @@ impl Home {
             self.pending_picker_check.take();
             return;
         }
-        if self.busy.get() || self.model.borrow().is_none() {
+        if self.busy.get() || self.sharing() || self.model.borrow().is_none() {
             return;
         }
         let overview = self.overview.borrow();
@@ -874,7 +863,7 @@ impl Home {
     }
 
     fn select_document(self: &Rc<Self>, work: HomeWork) {
-        if self.busy.get() || self.model.borrow().is_none() {
+        if self.busy.get() || self.sharing() || self.model.borrow().is_none() {
             self.pending_document.replace(Some(work));
         } else {
             self.section.set(HomeSection::ThisDocument);
@@ -1088,6 +1077,21 @@ impl Home {
         self.busy.get()
     }
 
+    fn show_pending_share(self: &Rc<Self>) {
+        if !self.busy.get()
+            && self.model.borrow().is_some()
+            && self.library.card.borrow().is_none()
+            && let Some(source) = self.pending_share.take()
+        {
+            self.share_card(source, None);
+        }
+    }
+
+    fn share_card(self: &Rc<Self>, source: HomePackSource, section: Option<HomeSection>) {
+        let style = section.and_then(|section| self.styles.borrow()[slot(section)].clone());
+        self.run(HomeWork::ShareCard { source, style });
+    }
+
     fn run(self: &Rc<Self>, work: HomeWork) {
         self.run_in(work, self.section.get());
     }
@@ -1106,10 +1110,7 @@ impl Home {
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
             | HomeWork::ReviewBibliography { view: Some(_), .. }
-            | HomeWork::PrepareShare {
-                source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
-                ..
-            } => true,
+            | HomeWork::ShareCard { .. } => true,
             HomeWork::ReviewBibliography { .. } | HomeWork::OpenReference { .. } | HomeWork::Offered { .. } => {
                 destination == HomeSection::Library
             }
@@ -1130,10 +1131,7 @@ impl Home {
             return;
         }
         self.reviewing.take();
-        let share_work = matches!(
-            work,
-            HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Send { .. }
-        );
+        let sharing = matches!(work, HomeWork::ShareCard { .. }) || self.sharing();
         // Like a refresh, a check reads the library. Keep the list and Add menu usable.
         if destination == HomeSection::Library && matches!(work, HomeWork::Offered { .. }) {
             self.library.reading.set(true);
@@ -1145,13 +1143,13 @@ impl Home {
         }
         self.busy.set(true);
         self.job.replace(None);
-        if !share_work {
+        if !sharing {
             if destination != HomeSection::Library || self.warning.borrow().is_none() {
                 self.messages.borrow_mut()[slot(destination)] = None;
             }
             self.output_reports.borrow_mut()[slot(destination)] = None;
         }
-        if matches!(work, HomeWork::CheckDocumentLocal { .. }) {
+        if sharing || matches!(work, HomeWork::CheckDocumentLocal { .. }) {
             self.show_busy();
         } else {
             self.render();
@@ -1178,25 +1176,34 @@ impl Home {
                 return;
             }
             match answer {
-                Ok(_) if home.preparing_card() && !home.library.saves.borrow().is_empty() => home.end(destination),
+                Ok(_) if sharing && !matches!(work, HomeWork::ShareCard { .. }) && !home.sharing() => {
+                    home.end(destination)
+                }
+                Ok(_) if (sharing || home.preparing_card()) && !home.library.saves.borrow().is_empty() => {
+                    home.end(destination)
+                }
+                Ok(HomeJobState {
+                    result: Some(HomeResult::Delivery { action, title, payload }),
+                    ..
+                }) => {
+                    home.deliver(action, &title, payload).await;
+                    if generation == home.generation.get() {
+                        home.end(destination);
+                    }
+                }
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
                     if document_check(&work) {
                         home.clear_document_report();
                     }
-                    let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
-                    if for_sheet(&work) {
-                        home.share_ready(Err(message), destination);
-                    } else if matches!(work, HomeWork::Send { .. }) {
-                        home.end(destination);
-                        if let Some(model) = home.model.borrow().as_ref() {
-                            home.send_result(&model.words, &home.unknown.borrow(), None);
-                        }
-                    } else {
+                    if sharing && home.sharing() {
+                        home.share_error(&work, problem(&error), error.kind() != io::ErrorKind::InvalidInput);
+                    } else if !sharing || matches!(work, HomeWork::ShareCard { .. }) {
+                        let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
                         home.messages.borrow_mut()[slot(destination)] = Some(message);
-                        home.end(destination);
                     }
+                    home.end(destination);
                 }
             }
         });
@@ -1214,6 +1221,10 @@ impl Home {
         let _turn = self.wait_turn().await?;
         if source.is_some_and(|source| source != self.library.source_generation.get()) {
             return Err(io::ErrorKind::Interrupted.into());
+        }
+        // A reconnected watcher has no authority over a previous review.
+        if self.share_lost() {
+            return Err(io::ErrorKind::BrokenPipe.into());
         }
         let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
         self.follow_saves();
@@ -1272,10 +1283,14 @@ impl Home {
                     Err(RecvError::Closed) => {
                         // The old job and its cancel id ended with this connection.
                         // Renew only the subscription. Keep the form and any unsent text.
-                        if let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation)
-                            && home.call(Stream::follow_home).await.is_ok()
-                        {
-                            home.follow_saves();
+                        if let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) {
+                            // A running press has its own, possibly uncertain, outcome.
+                            if !home.busy.get() && home.share_lost() {
+                                home.share_report(&word("picker-native-request-failed"), None);
+                            }
+                            if home.call(Stream::follow_home).await.is_ok() {
+                                home.follow_saves();
+                            }
                         }
                         return;
                     }
@@ -1291,7 +1306,7 @@ impl Home {
 
     /// Asks nothing online, and leaves any other report or an open review alone.
     fn read_saved_document(self: &Rc<Self>) {
-        if self.busy.get() || self.reviewing.borrow().is_some() {
+        if self.busy.get() || self.reviewing.borrow().is_some() || self.sharing() {
             return;
         }
         let Some(path) = self.saved_document.take() else { return };
@@ -1346,16 +1361,9 @@ impl Home {
             if document_check(&work) {
                 self.clear_document_report();
             }
-            if for_sheet(&work) {
-                self.share_ready(Err(answer.status), destination);
-                return;
-            }
-            if matches!(work, HomeWork::Send { .. }) {
-                self.end(destination);
-                if let Some(model) = self.model.borrow().as_ref() {
-                    self.send_result(&model.words, &answer.status, None);
-                }
-                return;
+            if self.sharing() {
+                self.share_error(&work, answer.status, false);
+                return self.end(destination);
             }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
             if matches!(work, HomeWork::LibraryChange { .. }) {
@@ -1382,12 +1390,8 @@ impl Home {
                     return self.recheck(path);
                 }
             }
-            HomeResult::Report { report } if matches!(work, HomeWork::Send { .. }) => {
-                self.end(destination);
-                if let Some(model) = self.model.borrow().as_ref() {
-                    self.send_result(&model.words, &report.message, report.link.as_deref());
-                }
-                return;
+            HomeResult::Report { report } if self.sharing() => {
+                self.share_report(&report.message, report.link.as_deref());
             }
             HomeResult::Report { report }
                 if matches!(work, HomeWork::ExportReferences { .. } | HomeWork::SaveRevision { .. }) =>
@@ -1462,7 +1466,8 @@ impl Home {
                     self.library.pane.set(Some(library::Pane::Check));
                 }
             }
-            HomeResult::Share { share } => return self.share_ready(Ok(share), destination),
+            HomeResult::Delivery { .. } => unreachable!("delivered before ending the job"),
+            HomeResult::Share { .. } => unreachable!("only the demo asks for a prepared share"),
             HomeResult::Copied {
                 text,
                 html,
@@ -1478,12 +1483,13 @@ impl Home {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
+            HomeResult::Card { card } if matches!(work, HomeWork::ShareCard { .. }) => self.show_card(*card, true),
             HomeResult::Card { card } if destination == HomeSection::ThisDocument => {
                 if let Some(report) = &mut self.reports.borrow_mut()[slot(destination)] {
                     report.card = Some(card);
                 }
             }
-            HomeResult::Card { card } => self.show_card(*card),
+            HomeResult::Card { card } => self.show_card(*card, false),
             HomeResult::RecordProblems { form } => {
                 if let Some((dialog, _)) = self.library.saving.borrow().as_ref() {
                     dialog.set_sensitive(true);
@@ -1752,7 +1758,9 @@ impl Home {
         if let Some((dialog, error)) = self.library.saving.take() {
             dialog.set_can_close(true);
             dialog.set_sensitive(true);
-            if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
+            if !self.sharing()
+                && let Some(message) = self.messages.borrow_mut()[slot(destination)].take()
+            {
                 error.add_css_class("error");
                 sheet_problem(&error, &message);
             }
@@ -1762,6 +1770,9 @@ impl Home {
         let save = self.library.saves.borrow_mut().pop_front();
         if let Some((dialog, error, work)) = save {
             self.save_from(dialog, error, work);
+        } else if self.sharing() {
+            self.show_busy();
+            return;
         } else if let Some(change) = self.next_files() {
             self.change_library(change);
         } else if let Some(work) = self.pending_document.take() {
@@ -1935,7 +1946,7 @@ impl Home {
         } else {
             let actions = gio::SimpleActionGroup::new();
             if let Some((source, style)) = self.document_share() {
-                self.action(&actions, "share", move |home| home.share_sheet(source.clone(), style));
+                self.action(&actions, "share", move |home| home.share_card(source.clone(), style));
                 menu.append(Some(&word("home-share-action")), Some("doc.share"));
             }
             if let Some(check) = self.document_check() {
@@ -2061,7 +2072,7 @@ impl Home {
             share.set_halign(gtk::Align::Start);
             self.on_click(&share, |home| {
                 let items = home.draft.borrow().clone();
-                home.share_sheet(HomePackSource::Draft { items }, None);
+                home.share_card(HomePackSource::Draft { items }, None);
             });
             self.page.append(&share);
         } else if self.document.borrow().is_none() {
@@ -2117,7 +2128,7 @@ impl Home {
                 if let Some(source) = tools.pack.clone() {
                     let share = button(&words.share_pack, false);
                     self.on_click(&share, move |home| {
-                        home.share_sheet(source.clone(), Some(HomeSection::ThisDocument))
+                        home.share_card(source.clone(), Some(HomeSection::ThisDocument))
                     });
                     line.append(&share);
                 }

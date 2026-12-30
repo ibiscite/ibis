@@ -155,9 +155,8 @@ final class SceneDriver: ObservableObject {
         }
         if !reload, choose == nil, editor == nil, practice == nil, NSApp.isActive,
            let reader = (NSApp.keyWindow as? PreviewNativeWindow)?.reader,
-           let page = reader.pageInfo[reader.current.page]?.reader, reader.document?.reference == page.item {
-            capture = .page(page: PickerReaderPage(attachment: page.attachment, item: page.item, page: page.page,
-                                                   printed: page.printed, snapshot: page.snapshot, typed: reader.typedPage))
+           let page = reader.pickerPage {
+            capture = .page(page: page)
         }
         for value in drags.values { value.finish() }
         drags.removeAll()
@@ -295,15 +294,26 @@ final class SceneDriver: ObservableObject {
         }
     }
 
-    func press(_ what: PickerTouch, on drawing: PickerScene) {
+    // Capture both clipboard guards at key-down, even when a menu is still filtering.
+    func clipboardGuard(button: Bool) -> UInt64? {
         // Practice stays inside Ibis. Without a pasteboard, no press can grant a copy.
         let board: NSPasteboard? = practiceDestination == nil ? .general : nil
+        if button, board != nil { ibis_native_pressed() }
+        return board.map { UInt64($0.changeCount) }
+    }
+
+    func press(_ what: PickerTouch, on drawing: PickerScene) {
+        let count: UInt64?
         if case let .button(id, _) = what {
             if id != "escape", window?.acceptsMenuChoice(drawing) == false { return }
-            if board != nil { ibis_native_pressed() }
+            count = clipboardGuard(button: true)
+        } else {
+            count = clipboardGuard(button: false)
         }
-        let press = PickerPress(clipboardGuard: board.map { UInt64($0.changeCount) },
-                                opening: drawing.opening, scene: drawing.number, what: what)
+        send(PickerPress(clipboardGuard: count, opening: drawing.opening, scene: drawing.number, what: what))
+    }
+
+    func send(_ press: PickerPress) {
         enqueue { [engine] revision in
             guard press.opening == revision else { return }
             try await engine.pickerInput(PickerPressMethod.self, press)

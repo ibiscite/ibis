@@ -397,6 +397,7 @@ impl Document for Remote<'_> {
         &mut self,
         snapshot: &Snapshot,
         named: Option<&ibis_core::contract::Fingerprint>,
+        fields: &mut Fields<'_>,
     ) -> Result<Outcome, Problem> {
         if self.back.is_none() {
             use crate::logbook::app::Reversal;
@@ -406,6 +407,7 @@ impl Document for Remote<'_> {
                 snapshot,
                 self.tab.as_ref(),
                 named,
+                fields,
             )? {
                 Reversal::Ready(pending, back) => (pending, back),
                 Reversal::Left(claims) => return Outcome::back(claims),

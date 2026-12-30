@@ -40,11 +40,12 @@ pub trait Document {
         &mut self,
         snapshot: &Snapshot,
         named: Option<&ibis_core::contract::Fingerprint>,
+        fields: &mut Fields<'_>,
     ) -> Result<Outcome, Problem> {
         let app = self.host().ok_or(Problem::Changed)?;
         let settings = self.settings().ok_or(Problem::Engine)?;
         use crate::logbook::app::Reversal;
-        let (pending, mut back) = match super::record::back(&settings, app, snapshot, None, named)? {
+        let (pending, mut back) = match super::record::back(&settings, app, snapshot, None, named, fields)? {
             Reversal::Ready(pending, back) => (pending, back),
             Reversal::Left(claims) => return Outcome::back(claims),
         };
@@ -494,7 +495,7 @@ impl Steps<'_, '_> {
                     ..Outcome::default()
                 })
             }
-            Command::Undo => self.document.take_back(&snapshot, None),
+            Command::Undo => self.document.take_back(&snapshot, None, self.fields),
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
                 let field = snapshot

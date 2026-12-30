@@ -20,3 +20,32 @@ extension NSSavePanel {
         if let ext, let type = UTType(filenameExtension: ext), type.isDeclared { allowedContentTypes = [type] }
     }
 }
+
+/// Remember what existed when the name was submitted, before the panel asks to replace it.
+@MainActor
+final class SaveConfirmation: NSObject, NSOpenSavePanelDelegate {
+    private var original: URL?
+    private var identity: NSObject?
+
+    func panel(_ sender: Any, userEnteredFilename filename: String, confirmed okFlag: Bool) -> String? {
+        original = nil
+        if okFlag, let directory = (sender as? NSSavePanel)?.directoryURL {
+            let url = directory.appendingPathComponent(filename)
+            original = url
+            identity = fileID(url)
+        }
+        return filename
+    }
+
+    private func fileID(_ url: URL) -> NSObject? {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileResourceIdentifierKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let id = values.fileResourceIdentifier else { return nil }
+        return id as? NSObject
+    }
+
+    func confirmed(_ url: URL) -> Bool {
+        guard let original, let identity else { return false }
+        return original.standardizedFileURL == url.standardizedFileURL && identity == fileID(url)
+    }
+}
