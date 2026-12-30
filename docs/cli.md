@@ -139,8 +139,8 @@ The app includes the matching `ibis` command. Install a standalone copy
 to use `ibis` from your terminal and run `ibis agents setup` for your AI apps.
 See [AI agents](#ai-agents-mcp).
 
-With Homebrew on Mac or Linux, `brew install ibiscite/tap/ibis` installs the
-newest numbered release. Or download the CLI archive for your system from the
+With Homebrew on Mac or Linux, `brew install ibiscite/tap/ibis` installs
+0.3.13 until the next numbered release updates it. For the newest, download the CLI archive for your system from the
 newest [Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
 and unpack it onto PATH. The [0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13)
 is the last with an archive for Intel Macs. From a checkout:
