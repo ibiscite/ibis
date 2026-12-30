@@ -701,8 +701,8 @@ impl Home {
     ) -> io::Result<T> {
         let generation = self.generation.get();
         let mut stream = match self.stream.take() {
-            Some(stream) => stream,
-            None => {
+            Some(stream) if !self.process.borrow().as_ref().is_some_and(Process::lost) => stream,
+            _ => {
                 let (process, stream) = Process::start()?;
                 drop(self.process.replace(Some(process)));
                 stream
@@ -1269,7 +1269,16 @@ impl Home {
                 let path = match saved.recv().await {
                     Ok(path) => path,
                     Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => return,
+                    Err(RecvError::Closed) => {
+                        // The old job and its cancel id ended with this connection.
+                        // Renew only the subscription. Keep the form and any unsent text.
+                        if let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation)
+                            && home.call(Stream::follow_home).await.is_ok()
+                        {
+                            home.follow_saves();
+                        }
+                        return;
+                    }
                 };
                 let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) else {
                     return;

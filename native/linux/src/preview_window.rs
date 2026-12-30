@@ -179,7 +179,9 @@ struct Reader {
     manual_width: Cell<Option<i32>>,
     selection: RefCell<Passage>,
     history: RefCell<(Vec<PreviewPlace>, Vec<PreviewPlace>)>,
-    picker_updated: Box<dyn Fn(PreviewNext)>,
+    picker_updated: Rc<dyn Fn(PreviewNext)>,
+    source: RefCell<Option<(PreviewTargetRequest, Option<String>)>>,
+    replacing: Option<std::rc::Weak<Reader>>,
     identity: RefCell<Option<ibis_core::contract::Fingerprint>>,
     follow_generation: Cell<u64>,
     pages_field: cite::Pages,
@@ -353,6 +355,57 @@ pub fn open(
     library_file: Option<String>,
     location: Location,
     picker_updated: impl Fn(PreviewNext) + 'static,
+) -> tokio::sync::oneshot::Receiver<()> {
+    open_window(
+        app,
+        client,
+        target,
+        library_file,
+        location,
+        Rc::new(picker_updated),
+        None,
+    )
+}
+
+/// Keep old futures and leases on their original client. Only a fresh open of
+/// the same authorized snapshot may replace the contents of the existing window.
+pub fn resume(session: u64, connect: impl Fn() -> Client) {
+    let readers: Vec<_> = OPEN_READERS.with_borrow(|all| all.iter().filter_map(std::rc::Weak::upgrade).collect());
+    for old in readers {
+        if !old.open.get() || old.client.session != Some(session) {
+            continue;
+        }
+        let Some((target, library)) = old.source.borrow().clone() else {
+            continue;
+        };
+        let Some(app) = old
+            .window
+            .upgrade()
+            .and_then(|window| window.application())
+            .and_downcast::<adw::Application>()
+        else {
+            continue;
+        };
+        drop(open_window(
+            &app,
+            connect(),
+            target,
+            library,
+            Location::default(),
+            old.picker_updated.clone(),
+            Some(Rc::downgrade(&old)),
+        ));
+    }
+}
+
+fn open_window(
+    app: &adw::Application,
+    client: Client,
+    target: PreviewTargetRequest,
+    library_file: Option<String>,
+    location: Location,
+    picker_updated: Rc<dyn Fn(PreviewNext)>,
+    replacing: Option<std::rc::Weak<Reader>>,
 ) -> tokio::sync::oneshot::Receiver<()> {
     let resolve_before_presenting = find_reader(|_| true).is_some();
     let window = adw::ApplicationWindow::builder()
@@ -621,7 +674,9 @@ pub fn open(
         manual_width: Cell::new(None),
         selection: RefCell::default(),
         history: RefCell::default(),
-        picker_updated: Box::new(picker_updated),
+        picker_updated,
+        source: RefCell::default(),
+        replacing,
         identity: RefCell::default(),
         follow_generation: Cell::new(0),
         pages_field,
@@ -857,6 +912,23 @@ impl Reader {
                     || reader.open.get(),
                 )
                 .await;
+            let previous = reader.replacing.as_ref().and_then(std::rc::Weak::upgrade);
+            if reader.replacing.is_some()
+                && !matches!((&previous, &result), (Some(old), Ok(Reply::Open { value }))
+                    if old.open.get() && old.window.upgrade().is_some()
+                        && old.identity.borrow().as_ref() == Some(&value.identity)
+                        && old.handle_key.borrow().as_ref() == Some(&value.handle_key))
+            {
+                reader.stop();
+                candidate.destroy();
+                if let Some(old) = previous.filter(|old| old.open.get()) {
+                    old.say(&word("preview-error-unavailable"));
+                }
+                if let Ok(Reply::Open { value }) = result {
+                    reader.client.close(value.doc).await;
+                }
+                return;
+            }
             let opened = match result {
                 Ok(Reply::Open { value }) => *value,
                 other => {
@@ -883,11 +955,14 @@ impl Reader {
                 reader.client.close(opened.doc).await;
                 return;
             }
-            if let Some(existing) = find_reader(|existing| {
-                !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_ref() == Some(&opened.identity)
+            if let Some(existing) = previous.clone().or_else(|| {
+                find_reader(|existing| {
+                    !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_ref() == Some(&opened.identity)
+                })
             }) && let Some(window) = existing.window.upgrade()
             {
-                if quote
+                if previous.is_some()
+                    || quote
                     || !existing.client.current()
                     || existing.handle_key.borrow().as_ref() != Some(&opened.handle_key)
                     || (reader.client.picker.is_some() && reader.client.picker != existing.client.picker)
@@ -931,7 +1006,10 @@ impl Reader {
             reader.handle_key.replace(Some(opened.handle_key));
             reader.identity.replace(Some(opened.identity));
             if let Some(target) = reusable {
-                crate::tray::remember_preview(opened.title.clone(), target, library_file);
+                reader.source.replace(Some((target.clone(), library_file.clone())));
+                if previous.is_none() {
+                    crate::tray::remember_preview(opened.title.clone(), target, library_file);
+                }
             }
             reader.doc.set(Some(opened.doc));
             reader.reference.replace(opened.reference.clone());
@@ -946,15 +1024,24 @@ impl Reader {
             // Over a narrow window it would cover the page.
             reader.split.set_show_sidebar(!reader.split.is_collapsed());
             reader.refresh_citation();
-            candidate.present();
+            if let Some(old) = &previous {
+                reader.history.replace(old.history.take());
+                reader.manual_width.set(old.manual_width.get());
+            } else {
+                candidate.present();
+            }
             reader.print.set_sensitive(true);
             reader.handoff.set_sensitive(true);
             reader.populate_pages();
             reader.scroll.set_child(Some(&reader.strip));
-            reader.reset_flow(opened.anchor.place);
+            reader.reset_flow(previous.as_ref().map_or(opened.anchor.place, |old| old.place.get()));
             reader.populate_contents();
             // Return cites while the page has the keyboard, so the page starts with it.
-            reader.scroll.grab_focus();
+            if let Some(old) = &previous {
+                reader.restore_fields(old);
+            } else {
+                reader.scroll.grab_focus();
+            }
             reader.saved.borrow_mut().clear();
             reader.show_highlights(opened.doc);
             if let Some(label) = opened.link_label {

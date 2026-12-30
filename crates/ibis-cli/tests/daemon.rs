@@ -532,6 +532,21 @@ fn link_without_a_runtime_shares_one_private_engine_and_releases_it() {
     let second = endpoint.picker().unwrap();
     assert!(first.is_private() && second.is_private());
     assert!(endpoint.lease().unwrap().is_none());
+    #[cfg(target_os = "linux")]
+    {
+        let command = home
+            .command()
+            .env_remove("XDG_RUNTIME_DIR")
+            .args(["search", "lantern", "--json", "--file"])
+            .arg(home.library())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert_eq!(search(command)["hits"].as_array().unwrap().len(), 1);
+        let private = Endpoint::for_program(Path::new(IBIS), Some(&home.config()), true).unwrap();
+        assert_eq!(private.connect(Path::new(IBIS)).unwrap().status().cli_connections, 1);
+    }
     first.close();
     assert!(linked_call(&second, 1, "changes/subscribe", json!({}))["result"].is_object());
     second.close();

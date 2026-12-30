@@ -446,11 +446,12 @@ pub(super) struct Remote {
     pub setup: Vec<Intent>,
     /// This process's own engine, which answers a request that can be asked
     /// again once the shared engine cannot.
-    pub here: Option<Box<Engine>>,
+    pub fallback: Option<Box<dyn FnOnce() -> Option<Engine> + Send + 'static>>,
+    better_bibtex: Option<bool>,
     /// The shared engine stopped during a request, so its outcome is unknown.
     pub lost: bool,
     /// This process's engine answers from now on.
-    own: bool,
+    own: Option<Box<Engine>>,
 }
 
 fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -474,7 +475,7 @@ impl Remote {
     }
 
     fn call<T: DeserializeOwned>(&mut self, intent: &Intent, repeat: bool) -> Result<T, EngineError> {
-        if self.own {
+        if self.own.is_some() {
             return self.here_instead(intent);
         }
         if let Err(error) = self.connect() {
@@ -516,23 +517,26 @@ impl Remote {
     /// Set this process's engine up as the shared one was, and answer every
     /// later request with it. False when there is no engine of its own.
     fn fall_back(&mut self) -> bool {
-        let Some(engine) = &self.here else {
+        let Some(mut engine) = self.fallback.take().and_then(|start| start()) else {
             return false;
         };
+        if let Some(enabled) = self.better_bibtex {
+            engine = engine.with_zotero_better_bibtex(enabled);
+        }
         let cancel = Cancellation::default();
         let ready = self
             .setup
             .iter()
-            .all(|setup| answer_here(engine, setup, &cancel).is_ok());
+            .all(|setup| answer_here(&engine, setup, &cancel).is_ok());
         if ready {
             self.setup.clear();
-            self.own = true;
+            self.own = Some(Box::new(engine));
         }
         ready
     }
 
     fn here_instead<T: DeserializeOwned>(&mut self, intent: &Intent) -> Result<T, EngineError> {
-        let engine = self.here.as_ref().ok_or_else(offline)?;
+        let engine = self.own.as_ref().ok_or_else(offline)?;
         let value = answer_here(engine, intent, &Cancellation::default())?;
         serde_json::from_value(value).map_err(|_| EngineError::new(ErrorCode::Internal))
     }
@@ -540,9 +544,11 @@ impl Remote {
     fn setup<T: DeserializeOwned>(&mut self, intent: Intent, repeat: bool) -> Result<T, EngineError> {
         if let Intent::Select { selection, .. } = &intent
             && let Some(enabled) = selection.better_bibtex
-            && let Some(engine) = self.here.as_mut()
         {
-            **engine = (**engine).clone().with_zotero_better_bibtex(enabled);
+            self.better_bibtex = Some(enabled);
+            if let Some(engine) = self.own.as_mut() {
+                **engine = (**engine).clone().with_zotero_better_bibtex(enabled);
+            }
         }
         let selected = self.call(&intent, repeat)?;
         self.setup.push(intent);
@@ -572,16 +578,26 @@ fn request<T: DeserializeOwned>(
 
 impl<'a> Backend<'a> {
     pub fn new(engine: &'a Engine, daemon: bool) -> Self {
-        if daemon && let Ok(connection) = Endpoint::client() {
-            return Self::Remote(Box::new(Mutex::new(Remote {
-                connection: Some(connection),
-                setup: Vec::new(),
-                here: Some(Box::new(engine.clone())),
-                lost: false,
-                own: false,
-            })));
+        if daemon
+            && let Some(remote) = Self::shared({
+                let local = engine.clone();
+                move || Some(local)
+            })
+        {
+            return remote;
         }
         Self::Local(engine)
+    }
+
+    pub fn shared(fallback: impl FnOnce() -> Option<Engine> + Send + 'static) -> Option<Self> {
+        Some(Self::Remote(Box::new(Mutex::new(Remote {
+            connection: Some(Endpoint::client().ok()?),
+            setup: Vec::new(),
+            fallback: Some(Box::new(fallback)),
+            better_bibtex: None,
+            lost: false,
+            own: None,
+        }))))
     }
 
     /// The shared engine stopped while it answered a request that changes
@@ -923,9 +939,10 @@ mod tests {
         let mut remote = Remote {
             connection: None,
             setup: vec![Intent::OpenFile { path }],
-            here: Some(Box::new(Engine::new().unwrap().without_file_watches())),
+            fallback: Some(Box::new(|| Some(Engine::new().unwrap().without_file_watches()))),
+            better_bibtex: None,
             lost: true,
-            own: false,
+            own: None,
         };
         // As after a request the shared engine never answered.
         assert!(remote.fall_back());
