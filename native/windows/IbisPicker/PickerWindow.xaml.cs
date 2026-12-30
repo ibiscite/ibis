@@ -49,6 +49,7 @@ public sealed partial class PickerWindow : Window
     private nint capturedEdit;
     private CitationField? citationField;
     private PickerDocumentWord? offeredWord;
+    private WordPane.Reader? wordReader;
     private ulong typed;
     // The search text the engine knows: what was sent last, or what it put there itself.
     private string fieldText = "";
@@ -304,22 +305,38 @@ public sealed partial class PickerWindow : Window
             {
                 citationField = null;
                 offeredWord = null;
+                wordReader?.Dispose();
+                wordReader = null;
                 if (choice?.Enabled is true && reason is null && demo is null && editor is null && writerToken is null &&
-                    practice is null && !searchScreenOnOpen && captured is { Window: not 0, Selection: null } &&
+                    practice is null && !searchScreenOnOpen && captured is { Window: not 0 } &&
                     captured.Window == targetWindow && capture == captured && !captureSuperseded && AppWindow.IsVisible)
                 {
                     PickerDocument? fact = null;
                     CitationField? field = null;
+                    WordPane.Reader? held = null;
                     if (WordHistory.CanRead(captured, targetWindow, savedSettings?.Preferences.WordFields == true, editor))
-                        fact = await WordPane.OfferAsync(targetWindow, openedDocument?.Identity, closing.Token);
-                    else if (capturedEdit != 0 && CitationField.IsEdit(capturedEdit) && !target!.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        held = await WordPane.ReadAsync(targetWindow, openedDocument?.Identity, closing.Token);
+                        fact = held?.Document ?? new PickerDocumentUnavailable();
+                        // Selected words are searched for. Only a cursor opens on its citation.
+                        if (captured.Selection is not null && fact is PickerDocumentWord word)
+                            fact = word with { Citation = null };
+                    }
+                    else if (captured.Selection is null && capturedEdit != 0 && CitationField.IsEdit(capturedEdit) && !target!.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
                     {
                         field = await CitationField.ReadAsync(capturedEdit);
                         fact = field is null ? new PickerDocumentUnavailable() : field.Context();
                     }
-                    if (source != libraryRevision || closing.IsCancellationRequested) return;
-                    if (capture == captured && !captureSuperseded && AppWindow.IsVisible)
+                    if (source != libraryRevision || closing.IsCancellationRequested)
                     {
+                        held?.Dispose();
+                        return;
+                    }
+                    if (capture != captured || captureSuperseded || !AppWindow.IsVisible)
+                        held?.Dispose();
+                    else
+                    {
+                        wordReader = held;
                         offeredWord = fact as PickerDocumentWord;
                         citationField = field;
                         presentation = presentation with { Document = fact };

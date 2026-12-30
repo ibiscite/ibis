@@ -531,28 +531,42 @@ fn edit(
             Ok(word)
         });
     }
+    // Kept for the same reason: this Word took the place, and only it may write there.
+    #[cfg(windows)]
+    let mut opened = None;
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
+            #[cfg(windows)]
+            let mut offer_made = None;
             if offered {
                 #[cfg(target_os = "macos")]
                 let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
                 #[cfg(windows)]
-                let here = action
-                    .get_one::<i32>("window-handle")
-                    .copied()
-                    .filter(|window| *window != 0)
-                    .and_then(|window| {
-                        let digest = action.get_one::<String>("document-digest").cloned();
-                        desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
-                    });
-                #[cfg(windows)]
-                let document_style = here.as_ref().and_then(|asked| asked.style.clone());
+                let (here, document_style) = {
+                    let window = action.get_one::<i32>("window-handle").copied();
+                    let digest = action.get_one::<String>("document-digest").cloned();
+                    let read = window
+                        .filter(|window| *window != 0)
+                        .ok_or(Problem::NoDocument)
+                        .and_then(|window| desktop::Word::front(Some(window), digest))
+                        .and_then(|mut word| Ok((word.offer()?, word)));
+                    let (offer, word) = match read {
+                        Ok((offer, word)) => (offer, Ok(word)),
+                        Err(problem) => ((None, None), Err(problem)),
+                    };
+                    opened = Some(word);
+                    offer
+                };
                 #[cfg(target_os = "macos")]
                 let unavailable = word.is_err();
                 #[cfg(windows)]
                 let unavailable = false;
                 offer(here.as_ref(), document_style, unavailable, output)?;
+                #[cfg(windows)]
+                {
+                    offer_made = here;
+                }
             }
             input
                 .read_to_string(&mut text)
@@ -569,6 +583,10 @@ fn edit(
                         && opened.offer().0.as_ref() != Some(&change.asked)
                     {
                         word = Err(Problem::Changed);
+                    }
+                    #[cfg(windows)]
+                    if offered && offer_made.as_ref() != Some(&change.asked) {
+                        opened = Some(Err(Problem::Changed));
                     }
                     Command::Correct(change)
                 }
@@ -631,7 +649,9 @@ fn edit(
     }
     let mut fields = |request: &ibis_engine::FieldsRequest, options| libraries.fields(request, options, &mut |_, _| ());
     #[cfg(windows)]
-    let word = if target.is_none() {
+    let word = if let Some(word) = opened {
+        word
+    } else if target.is_none() {
         let handle = action.get_one::<i32>("window-handle").copied();
         match handle {
             Some(0) => Err(Problem::NoDocument),

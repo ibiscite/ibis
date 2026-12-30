@@ -3420,12 +3420,14 @@ mod windows {
             })
         }
 
-        /// Which citation the cursor is in. Return looks at the document again.
-        pub(crate) fn citation_at_cursor(&mut self) -> Option<ibis_engine::Asked> {
-            let snapshot = self.read().ok()?;
-            let cursor = self.ask("cursor", json!({})).ok()?;
-            let start = serde_json::from_value::<Selection>(cursor).ok()?.citation()? + 1;
-            snapshot.citation_at(start)
+        /// Which citation the cursor is in, and the document's style, which the
+        /// picker must show. The place is kept: after Return the same helper
+        /// writes there, or not at all once the cursor has moved.
+        pub(crate) fn offer(&mut self) -> Result<(Option<ibis_engine::Asked>, Option<String>), Problem> {
+            let snapshot = self.read()?;
+            let cursor = self.ask("cursor", json!({}))?;
+            let cursor: Selection = serde_json::from_value(cursor).map_err(|_| Problem::Word(None))?;
+            Ok(snapshot.offer(cursor.citation().map(|before| before + 1)))
         }
 
         fn ask(&mut self, action: &'static str, data: Value) -> Result<Value, Problem> {

@@ -454,6 +454,8 @@ public sealed partial class PickerWindow
         capturedEdit = 0;
         citationField = null;
         offeredWord = null;
+        wordReader?.Dispose();
+        wordReader = null;
         // A chooser has no paste destination. Never reactivate an earlier editor.
         if (shareChoice is not null) returnFocus = false;
         shareChoice?.TrySetResult(null);

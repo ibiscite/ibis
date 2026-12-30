@@ -193,6 +193,17 @@ impl Session {
         }
     }
 
+    /// Whether the picker shows the style of a Word document. Citations keep
+    /// it, so choosing another one restyles the document.
+    pub(super) fn restyles(&self) -> bool {
+        let front = &self.known.front;
+        self.fixed_style
+            && !front.writer
+            && !front.pane
+            && front.editor.is_none()
+            && self.word_format(Id::WordRestyle).is_some()
+    }
+
     pub(super) fn links(&self, shown: &Shown) -> Option<&known::Links> {
         let rows = self.known.rows_now(&self.person)?;
         if !Arc::ptr_eq(&rows.picks, &shown.picks) {

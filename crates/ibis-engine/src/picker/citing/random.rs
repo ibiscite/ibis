@@ -17,6 +17,7 @@ pub(super) struct Desk {
     drawn: crate::picker::Entries,
     pub saved: Option<PickerDraft>,
     pub orders: Vec<Order>,
+    pub tasks: Vec<ibis_core::contract::picking::PickerTask>,
     last: u64,
 }
 
@@ -36,6 +37,7 @@ impl Desk {
             jobs: Vec::new(),
             late: vec![],
             typed: 0,
+            tasks: vec![],
             readings: 0,
             drawn: Default::default(),
             saved: None,
@@ -87,6 +89,7 @@ impl Desk {
                 }
                 Out::Save(kept) => self.saved = Some(kept),
                 Out::Deliver(order) => self.orders.push(order),
+                Out::Task(task) => self.tasks.push(task),
                 Out::SetField { text, replaces } => assert!(text.is_empty() && replaces == self.typed),
                 _ => panic!("unexpected external action"),
             }
