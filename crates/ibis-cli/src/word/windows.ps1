@@ -741,34 +741,53 @@ function Move-Citations($doc, $steps, $index, $survey) {
       if ($timer) { $noteTimer.Start() }
       $note = $doc.Footnotes.Add($target)
       if ($timer) { $noteTimer.Stop(); $copyTimer.Start() }
-      # Adding a mark can extend a range ending there. Read both ends anew.
-      $whole = Field-Range $entry.code $entry.result
-      $copy = $whole.FormattedText
-      if ($null -eq $copy) { throw 'Cannot read the source.' }
-      $note.Range.FormattedText = $copy
-      if ($timer) { $copyTimer.Stop() }
-      $gap = $entry.gap
-      if ($step.remove) {
-        if ($gap.End -ne $whole.Start -or !(Test-FreeMark $gap $entry.links)) { throw 'The space changed.' }
-        $whole.Start = $gap.Start
-      } elseif ($entry.adjacent -and (Test-Revised $entry.adjacent)) { throw 'The space changed.' }
-      # Count before the final comparisons. A revision added and removed
-      # between counts could otherwise take someone's words with it.
-      if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
-      # A formatting revision can arrive and disappear with the source
-      # between story counts. Always ask Word about the range we delete.
-      if (!(Test-Plain $whole)) { throw 'The source changed.' }
-      Assert-Copies $note.Range @($step) $index
-      if (Test-Revised $note.Reference) { throw 'The new note mark changed.' }
-      Assert-Source $entry
-      $start = $whole.Start + $step.remove.Length
-      $end = $whole.End
-      if ($end -ne $note.Reference.Start -or $start -ne $entry.code.Start - 1 -or
-          $end -ne $entry.result.End + 1 -or $end - $start -ne $entry.length) { throw 'The source moved.' }
-      if ($step.remove) {
-        if ($gap.End -ne $start -or $gap.Start -ne $start - 1 -or $gap.Text -cne $step.remove) {
-          throw 'The space changed.'
+      try {
+        # Adding a mark can extend a range ending there. Read both ends anew.
+        $whole = Field-Range $entry.code $entry.result
+        $copy = $whole.FormattedText
+        if ($null -eq $copy) { throw 'Cannot read the source.' }
+        $note.Range.FormattedText = $copy
+        if ($timer) { $copyTimer.Stop() }
+        $gap = $entry.gap
+        if ($step.remove) {
+          if ($gap.End -ne $whole.Start -or !(Test-FreeMark $gap $entry.links)) { throw 'The space changed.' }
+          $whole.Start = $gap.Start
+        } elseif ($entry.adjacent -and (Test-Revised $entry.adjacent)) { throw 'The space changed.' }
+        # Count before the final comparisons. A revision added and removed
+        # between counts could otherwise take someone's words with it.
+        if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
+        # A formatting revision can arrive and disappear with the source
+        # between story counts. Always ask Word about the range we delete.
+        if (!(Test-Plain $whole)) { throw 'The source changed.' }
+        Assert-Copies $note.Range @($step) $index
+        if (Test-Revised $note.Reference) { throw 'The new note mark changed.' }
+        Assert-Source $entry
+        $start = $whole.Start + $step.remove.Length
+        $end = $whole.End
+        if ($end -ne $note.Reference.Start -or $start -ne $entry.code.Start - 1 -or
+            $end -ne $entry.result.End + 1 -or $end - $start -ne $entry.length) { throw 'The source moved.' }
+        if ($step.remove) {
+          if ($gap.End -ne $start -or $gap.Start -ne $start - 1 -or $gap.Text -cne $step.remove) {
+            throw 'The space changed.'
+          }
         }
+      } catch {
+        # The source has not been deleted. Remove only our plain copy.
+        $body = $note.Range
+        Assert-Source $entry
+        if ($note.Reference.Start -eq $entry.result.End + 1 -and
+            (Test-Plain $body) -and (Test-FreeMark $note.Reference $entry.links)) {
+          if (!$body.Fields.Count -and (Test-NotePrefix $body.Text)) {
+            $note.Delete()
+          } elseif ($body.Fields.Count -eq 1) {
+            Assert-Copies $body @($step) $index
+            $field = $body.Fields.Item(1)
+            $outside = Read-Outside $body.Duplicate @('copy') @{ copy = @{code=$field.Code; result=$field.Result} }
+            if ($null -ne $outside -and $body.End -eq $field.Result.End + 1 -and
+                (Test-NotePrefix $outside)) { $note.Delete() }
+          }
+        }
+        throw
       }
       if (!$whole.Delete()) { throw 'Word did not remove the source.' }
       continue
@@ -778,29 +797,39 @@ function Move-Citations($doc, $steps, $index, $survey) {
     $note = $owner.note
     $adjacent = $index[$citations[0].id].adjacent
     $copies = $null
-    foreach ($citation in $citations) {
-      $entry = $index[$citation.id]
-      $target = $note.Reference.Duplicate
-      $target.Collapse(1)
-      if ($timer) { $copyTimer.Start() }
-      $copy = (Field-Range $entry.code $entry.result).FormattedText
-      if ($null -eq $copy) { throw 'Cannot read the source.' }
-      $target.FormattedText = $copy
-      if ($timer) { $copyTimer.Stop() }
-      if ($citation.before) { $target.InsertBefore($citation.before) }
-      if ($null -eq $copies) { $copies = $target } else { $copies.End = $target.End }
+    try {
+      foreach ($citation in $citations) {
+        $entry = $index[$citation.id]
+        $target = $note.Reference.Duplicate
+        $target.Collapse(1)
+        if ($timer) { $copyTimer.Start() }
+        $copy = (Field-Range $entry.code $entry.result).FormattedText
+        if ($null -eq $copy) { throw 'Cannot read the source.' }
+        $target.FormattedText = $copy
+        if ($timer) { $copyTimer.Stop() }
+        if ($citation.before) { $target.InsertBefore($citation.before) }
+        if ($null -eq $copies) { $copies = $target } else { $copies.End = $target.End }
+      }
+      if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
+      foreach ($citation in $citations) { Assert-Source $index[$citation.id] }
+      Assert-Copies $copies $citations $index $doc
+      $body = $note.Range
+      if (($adjacent -and (Test-Revised $adjacent)) -or $body.Fields.Count -ne $citations.Count -or
+          !(Test-Plain $body) -or $body.End - $body.Start -ne $owner.length -or !$owner.text.Equals($body.Text)) {
+        throw 'The note changed during the move.'
+      }
+      $reference = $note.Reference
+      if ($copies.End -ne $reference.Start -or $owner.mark -cne $reference.Text -or
+          !(Test-FreeMark $reference $owner.links)) { throw 'The note mark changed.' }
+    } catch {
+      if ($copies -and $copies.End -eq $note.Reference.Start -and (Test-Plain $copies)) {
+        $made = @($citations | Select-Object -First $copies.Fields.Count)
+        Assert-Copies $copies $made $index $doc
+        foreach ($citation in $made) { Assert-Source $index[$citation.id] }
+        if ($made.Count -and $copies.End -eq $note.Reference.Start) { $null = $copies.Delete() }
+      }
+      throw
     }
-    if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
-    foreach ($citation in $citations) { Assert-Source $index[$citation.id] }
-    Assert-Copies $copies $citations $index $doc
-    $body = $note.Range
-    if (($adjacent -and (Test-Revised $adjacent)) -or $body.Fields.Count -ne $citations.Count -or
-        !(Test-Plain $body) -or $body.End - $body.Start -ne $owner.length -or !$owner.text.Equals($body.Text)) {
-      throw 'The note changed during the move.'
-    }
-    $reference = $note.Reference
-    if ($copies.End -ne $reference.Start -or $owner.mark -cne $reference.Text -or
-        !(Test-FreeMark $reference $owner.links)) { throw 'The note mark changed.' }
     if ($timer) { $noteTimer.Start() }
     $note.Delete()
     if ($timer) { $noteTimer.Stop() }
@@ -1001,6 +1030,9 @@ $undo = $null
     # whether the selection was outside the main text.
     if ($trackingOff) {
       [Console]::Out.WriteLine('{"trackingOff":true}')
+    } elseif ($writing -and $measured) {
+      # This helper has stopped, so a verified move may be finished.
+      [Console]::Out.WriteLine('{"halfway":true}')
     } elseif ($writing) {
       [Console]::Out.WriteLine('{"unconfirmed":true}')
     } elseif ([string]$_.Exception.Message -ceq 'Place the selection in the main text.') {

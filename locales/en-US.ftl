@@ -1791,6 +1791,7 @@ picker-word-inserted-edited =
     }
 # $stale: a sentence that names the citations and what they would be now.
 picker-word-inserted-stale = { picker-word-inserted } { $stale }
+word-unplaced-comment = Word couldn’t show where a comment belongs. Ibis left the fields it might cover in place.
 word-write-interrupted = An earlier Ibis write stopped in Word—check Track Changes and the last citation, or use Undo in Word.
 word-tracking-resumed = Ibis turned Track Changes back on.
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
@@ -2377,6 +2378,13 @@ word-open-document = Open a document in Word first.
 word-document-switched = Another document came to the front. Check which document is open.
 claim-word-error = Word reported an error. Check the document.
 claim-word-error-code = Word reported error { $code }. Check the document.
+claim-word-interrupted =
+    { $prefs ->
+        [before] Word stopped with the original settings.
+        [after] Word stopped with the new settings.
+       *[unknown] Word stopped with different settings.
+    }
+    Notes: { $notes }. Original fields: { $old }. Updated fields: { $new }. Other fields: { $other }. Check these before continuing (b for body, n for footnote, e for endnote).
 claim-word-unknown = Word didn’t confirm the change. Check the document before retrying.
 claim-in = { $file } — { $what }
 claim-undo-in = Undo in { $file } — { $what }

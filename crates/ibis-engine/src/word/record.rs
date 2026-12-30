@@ -327,7 +327,11 @@ impl Plan {
         self,
         app: FieldsApp,
         doc: &mut dyn super::Document,
-        write: impl FnOnce(&mut dyn super::Document, String) -> Result<super::Outcome, Problem>,
+        write: impl FnOnce(
+            &mut dyn super::Document,
+            String,
+            &dyn Fn() -> Result<(), Problem>,
+        ) -> Result<super::Outcome, Problem>,
     ) -> Result<super::Outcome, Problem> {
         let settings = doc.settings().ok_or(Problem::Engine)?;
         if self.step.edits.is_empty() {
@@ -346,9 +350,9 @@ impl Plan {
         // reading before writing. A failed read must never reuse the old one.
         let current = RefCell::new(Some(self.before));
         let result = RefCell::new(None);
-        let send = RefCell::new(Some(move || {
-            let mut answer = write(doc, self.prefs);
-            let seen = doc.read().and_then(|mut now| {
+        let send = RefCell::new(Some(move |permit: &dyn Fn() -> Result<(), Problem>| {
+            let mut answer = write(doc, self.prefs, permit);
+            let seen = super::steps::read_word(doc).and_then(|mut now| {
                 if let Ok(outcome) = &mut answer {
                     outcome.locate(&now.fields);
                     // A citation marked as deleted is held again once it leaves its
@@ -362,8 +366,14 @@ impl Plan {
             (answer, seen)
         }));
         let client = |request: Option<(&Page, &crate::logbook::Order<'_>)>| {
-            if request.is_some() {
-                let (answer, seen) = send.borrow_mut().take().ok_or(WriteProblem::Changed)?();
+            if let Some((page, order)) = request {
+                let permit = || {
+                    order
+                        .moves(&page.document)
+                        .map(drop)
+                        .map_err(|_| Problem::ChangeUnconfirmed)
+                };
+                let (answer, seen) = send.borrow_mut().take().ok_or(WriteProblem::Changed)?(&permit);
                 result.replace(Some(answer));
                 current.replace(seen.ok());
             }
@@ -806,4 +816,146 @@ pub fn restyle(
         safe && !outcome.tracked && doc.bind_style_window(path).is_ok() && undo.check(doc, fields, false).is_ok()
     });
     Ok((outcome, offer))
+}
+
+// A move and a refill share one permit. Never press Word's Undo: the
+// top of its stack may already belong to someone else. Finish only an
+// exact prefix of the approved moves, from the last place to the first.
+pub(super) fn restyle_word(
+    doc: &mut dyn super::Document,
+    before: &Snapshot,
+    answer: &crate::FieldsAnswer,
+    places: &[crate::CitationPlace],
+    permit: &dyn Fn() -> Result<(), Problem>,
+) -> Result<super::Outcome, Problem> {
+    use super::steps::{outcome, read_word, write_fields};
+    let mut change = || {
+        let reply = doc.move_fields(answer);
+        if let Err(e) = &reply
+            && (e.refused() || e.tracking_off())
+        {
+            return Err(e.clone());
+        }
+        let mut moved = read_word(doc)?;
+        if let Err(e) = reply {
+            let done = moved.notes.abs_diff(before.notes);
+            if done == 0 || done > answer.steps.len() {
+                return Err(e);
+            }
+            if done < answer.steps.len() {
+                if e == Problem::ChangeUnconfirmed {
+                    return Err(e);
+                }
+                let mut first = answer.clone();
+                let rest = first.steps.split_off(done);
+                before.follow(&moved, first, Some(places))?;
+                // The earlier targets retain their numbers. Check their
+                // surroundings too, including every word outside a note.
+                let ids: Vec<_> = rest
+                    .iter()
+                    .rev()
+                    .flat_map(|step| match step {
+                        MoveStep::ToNote { id, .. } => vec![id.clone()],
+                        MoveStep::ToText { citations } => citations.iter().map(|c| c.id.clone()).collect(),
+                    })
+                    .collect();
+                let fresh = doc.places(answer.notes, &ids)?;
+                if !fresh.iter().all(|p| places.contains(p)) || !fresh.iter().flat_map(|p| &p.ids).eq(&ids) {
+                    return Err(Problem::Changed);
+                }
+                doc.check_places(&moved)?;
+                permit()?;
+                doc.convert(&rest)?;
+                moved = read_word(doc)?;
+            }
+        }
+        let refill = before.follow(&moved, answer.clone(), Some(places))?;
+        permit()?;
+        match write_fields(doc, &moved, &refill, &[]) {
+            Ok(result) => Ok(result),
+            Err(e) if e.refused() || e.tracking_off() => Err(e),
+            Err(e) => {
+                let now = read_word(doc)?;
+                let mut expected = moved.clone();
+                let mut pending = Vec::new();
+                let mut edits = Vec::new();
+                for source in &refill.edits {
+                    let field = expected
+                        .fields
+                        .iter_mut()
+                        .find(|f| f.id == source.id)
+                        .ok_or(Problem::Changed)?;
+                    let actual = now.fields.iter().find(|f| f.id == source.id).ok_or(Problem::Changed)?;
+                    let edit = super::Edit::new(source, &field.text);
+                    let result = if source.code_only { &field.text } else { &edit.text };
+                    if pending.is_empty() && actual.shows(&source.code, result) {
+                        field.code.clone_from(&actual.code);
+                        field.text.clone_from(&actual.text);
+                    } else {
+                        pending.push(edit.clone());
+                    }
+                    edits.push(edit);
+                }
+                if now.notes != expected.notes {
+                    return Err(Problem::Changed);
+                }
+                if now.prefs.as_ref() == Some(&refill.prefs) && pending.is_empty() {
+                    expected.prefs.clone_from(&now.prefs);
+                }
+                expected.check(&now)?;
+                if !pending.is_empty() || now.prefs.as_ref() != Some(&refill.prefs) {
+                    if e == Problem::ChangeUnconfirmed {
+                        return Err(e);
+                    }
+                    permit()?;
+                    doc.write(Some(&super::pref_pieces(&refill.prefs)), &pending)?;
+                }
+                Ok(outcome(&moved, &refill, &edits))
+            }
+        }
+    };
+    change().map_err(|error| {
+        if error.tracking_off() {
+            return error;
+        }
+        let Ok(now) = read_word(doc) else {
+            return Problem::ChangeUnconfirmed;
+        };
+        if now.name != before.name {
+            return Problem::ChangeUnconfirmed;
+        }
+        if now.notes == before.notes && before.check(&now).is_ok() {
+            return error;
+        }
+        let mut fields = [Vec::new(), Vec::new(), Vec::new()];
+        for field in &now.fields {
+            let state = if before.fields.iter().any(|old| old.shows(&field.code, &field.text)) {
+                0
+            } else if answer.edits.iter().any(|new| field.shows(&new.code, &new.text)) {
+                1
+            } else {
+                2
+            };
+            fields[state].push(field.id.as_str());
+        }
+        let [old, new, other] = fields.map(|ids| if ids.is_empty() { "–".into() } else { ids.join(", ") });
+        let prefs = if now.prefs == before.prefs {
+            "before"
+        } else if now.prefs.as_ref() == Some(&answer.prefs) {
+            "after"
+        } else {
+            "unknown"
+        };
+        Problem::Damaged(crate::catalogue::say(
+            crate::catalogue::language(),
+            "claim-word-interrupted",
+            &[
+                ("old", &old),
+                ("new", &new),
+                ("other", &other),
+                ("notes", &now.notes.to_string()),
+                ("prefs", prefs),
+            ],
+        ))
+    })
 }

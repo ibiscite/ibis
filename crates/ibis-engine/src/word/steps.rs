@@ -739,7 +739,17 @@ pub(super) fn save(
         }
         let moved = match document.move_fields(&answer) {
             Err(problem) if problem.refused() => return Err(problem),
-            converted => converted.and_then(|()| document.read()),
+            // The pane can lose the reply to a completed move. Only
+            // follow it if every field and note landed as planned.
+            Err(error @ (Problem::Word(_) | Problem::ChangeUnconfirmed)) if places.is_some() => read_word(document)
+                .and_then(|now| {
+                    if now.notes == snapshot.notes && snapshot.check(&now).is_ok() {
+                        Err(error)
+                    } else {
+                        Ok(now)
+                    }
+                }),
+            converted => converted.and_then(|()| read_word(document)),
         };
         moved
             .and_then(|moved| {
@@ -760,7 +770,16 @@ pub(super) fn save(
             &answer.edits,
             &answer.steps,
         )?;
-        return plan.apply(app, document, |doc, prefs| write(doc, Some(prefs)));
+        return plan.apply(app, document, |doc, prefs, permit| {
+            if app == FieldsApp::Word
+                && let Some(places) = places
+            {
+                let mut plan = answer.clone();
+                plan.prefs = prefs;
+                return super::record::restyle_word(doc, snapshot, &plan, places, permit);
+            }
+            write(doc, Some(prefs))
+        });
     }
     let mut outcome = write(document, None)?;
     if !inserted.is_empty() && outcome.left.iter().any(|left| left.original.is_some()) {
@@ -769,7 +788,14 @@ pub(super) fn save(
     Ok(outcome)
 }
 
-fn write_fields(
+pub(super) fn read_word(doc: &mut dyn Document) -> Result<Snapshot, Problem> {
+    match doc.read() {
+        Err(Problem::Word(_) | Problem::ReadTimedOut) => doc.read(),
+        result => result,
+    }
+}
+
+pub(super) fn write_fields(
     document: &mut dyn Document,
     snapshot: &Snapshot,
     answer: &FieldsAnswer,
@@ -798,7 +824,7 @@ fn write_fields(
         match document.write(prefs.as_deref(), &edits) {
             // The native host still has to return every field and this
             // write's mark to Plan::apply. A lost reply alone decides nothing.
-            Err(Problem::ChangeUnconfirmed) if document.host().is_some() => {}
+            Err(Problem::ChangeUnconfirmed) if document.host().is_some() && answer.steps.is_empty() => {}
             Err(problem) if problem.tracking_off() => return Err(problem),
             Err(problem) if problem.refused() => return Err(problem),
             Err(problem)
@@ -810,6 +836,9 @@ fn write_fields(
             {
                 return Err(problem);
             }
+            Err(problem) if !answer.steps.is_empty() && document.host() == Some(FieldsApp::Word) => {
+                return Err(problem);
+            }
             Err(problem) => return Err(stopped(document, snapshot, problem)),
             Ok(()) => {}
         }
@@ -817,7 +846,7 @@ fn write_fields(
     Ok(outcome(snapshot, answer, &edits))
 }
 
-fn outcome(snapshot: &Snapshot, answer: &FieldsAnswer, edits: &[Edit]) -> Outcome {
+pub(super) fn outcome(snapshot: &Snapshot, answer: &FieldsAnswer, edits: &[Edit]) -> Outcome {
     let shown = |id: &str| snapshot.fields.iter().find(|field| field.id == id);
     let left: Vec<_> = answer
         .kept

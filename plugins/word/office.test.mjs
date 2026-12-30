@@ -2075,6 +2075,34 @@ test("restyling a paper takes the same number of Word round trips as one citatio
   assert.deepEqual(await roundTrip(1), [22, 21]);
 });
 
+test("a missed read after moving a citation retries the read alone", async () => {
+  const word = await cited();
+  const before = word.texts();
+  for (const style of [NOTES.style, "apa"]) {
+    const doc = document(word.context);
+    let moves = 0, miss = false;
+    await run("refresh", { style }, {
+      ...doc,
+      async convert(...args) {
+        await doc.convert(...args);
+        moves++;
+        if (style === "apa") throw Error("Lost reply");
+        miss = true;
+      },
+      async read() {
+        if (miss) {
+          miss = false;
+          throw Error("Word is busy");
+        }
+        return doc.read();
+      },
+    }, edit);
+    assert.equal(moves, 1);
+    assert.equal(citedFields(word).length, 2);
+  }
+  assert.equal(word.texts().join(""), before.join(""));
+});
+
 test("a restyle that loses Ibis leaves the document as it was or says how to go back", async () => {
   for (let answers = 0; ; answers++) {
     assert.ok(answers < 50, "the restyle never finished");

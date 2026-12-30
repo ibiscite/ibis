@@ -484,6 +484,7 @@ mod mac {
         token: String,
         resumed: bool,
         stopped: bool,
+        unplaced_comment: bool,
         expected_path: String,
         expected_title: String,
         /// Armed only by the live range check for a return to a style.
@@ -514,6 +515,7 @@ mod mac {
                 token: String::new(),
                 resumed: false,
                 stopped: false,
+                unplaced_comment: false,
                 expected_path,
                 plain_prefs: None,
                 expected_title: title.unwrap_or_default().into(),
@@ -557,6 +559,9 @@ mod mac {
             let mut parts = Vec::new();
             if self.stopped {
                 parts.push(text("word-write-interrupted")?);
+            }
+            if self.unplaced_comment {
+                parts.push(text("word-unplaced-comment")?);
             }
             if self.resumed {
                 parts.push(text("word-tracking-resumed")?);
@@ -764,7 +769,32 @@ end run"#;
 
     // Whether one tracked change holds a whole range: a deletion, or an
     // insertion. Moved text is deleted in one place and inserted in another.
+    // A note range does not implement Word comments. Check the live
+    // placement again inside the script that will delete or replace it.
     const REVISION_COUNT: &str = r#"
+on hasComment(r)
+  try
+    tell application "Microsoft Word"
+      set d to active document
+      set total to count of Word comments of d
+      if total is 0 then return false
+      set storyKind to story type of r
+      set lo to start of content of r
+      set hi to end of content of r
+      repeat with i from 1 to total
+        set span to scope of Word comment i of d
+        if (story type of span) is storyKind then
+          if (start of content of span) < hi and (end of content of span) > lo then return true
+        end if
+      end repeat
+      return false
+    end tell
+  on error number failureNumber
+    if failureNumber is -1712 then error number failureNumber
+    return true
+  end try
+end hasComment
+
 -- Word can report zero for a range's revision count even when it returns
 -- revisions for that range. An empty collection raises -1728 on enumeration.
 on revisionCount(r)
@@ -828,7 +858,7 @@ on heldText(f)
   set wholeLength to 0
   tell application "Microsoft Word"
     set r to result range of f
-    if (count of Word comments of r) > 0 then return "held"
+    if my hasComment(r) then return "held"
     set lo to start of content of r
     set hi to end of content of r
     set wholeLength to hi - lo
@@ -1127,6 +1157,7 @@ end builtinStyle"#;
     // the person can be typing elsewhere throughout a refresh.
     const INSERT_FIELD: &str = r#"
 on insertField(d, p, storyID, code, inNote, gapText, shown)
+  global madeNote
   tell application "Microsoft Word"
     if storyID is "" then
       set spot to create range d start p end p
@@ -1135,6 +1166,7 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
     if inNote is "1" then
       -- "at spot" alone inserts at the active selection instead.
       set newNote to make new footnote at d with properties {text range:spot}
+      set madeNote to newNote
       if (start of content of note reference of newNote) is not p then error number -2700
       set storyID to "n" & (entry_index of newNote)
       set body to text object of newNote
@@ -1170,7 +1202,10 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
     on error why number failureNumber
       if inNote is "1" and failureNumber is not -1712 then
         try
-          if (count of fields of body) is 0 and my shownText(content of body) is "" then delete newNote
+          if (count of fields of body) is 0 and my shownText(content of body) is "" then
+            delete newNote
+            set madeNote to missing value
+          end if
         end try
       end if
       error why number failureNumber
@@ -1317,7 +1352,7 @@ end bookmarkCount"#;
     const PLAIN_RANGES: &str = r#"
 on plainRange(r)
   tell application "Microsoft Word"
-    return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of Word comments of r) is 0
+    return my noBookmarks(r) and (my revisionCount(r)) is 0 and (my hasComment(r)) is false
   end tell
 end plainRange
 
@@ -1380,7 +1415,7 @@ on guardField(argv, fieldNo)
     if (locked of f) is not false then error number -128
     set r to create range d start ((start of content of field code of f) - 1) end ((end of content of result range of f) + 1)
     if (my noBookmarks(r)) is not true or (my revisionCount(r)) is not 0 then error number -128
-    if (count of Word comments of r) is not 0 or (count of inline shapes of r) is not 0 then error number -128
+    if my hasComment(r) or (count of inline shapes of r) is not 0 then error number -128
     if (count of fields of r) is not 1 or (count of hyperlink objects of r) is not 0 then error number -128
     if (count of fields of result range of f) is not 0 or (count of fields of field code of f) is not 0 then error number -128
     -- A mixed or unreadable attribute cannot establish a plain result.
@@ -1631,6 +1666,8 @@ on run argv
 end run
 
 on moveToNote(d, n, gapText, said)
+  global madeNote
+  set madeNote to missing value
   tell application "Microsoft Word"
     set f to field n of d
     my checkUnchanged(my fieldState(f), said)
@@ -1639,13 +1676,10 @@ on moveToNote(d, n, gapText, said)
     set shown to my shownText(content of result range of f)
     set q to (end of content of result range of f) + 1
     my checkUnchanged(my fieldState(f), said)
-    my checkUnchanged(my fieldState(f), said)
     if (end of content of result range of f) + 1 is not q then error number -128
-    set placed to my insertField(d, q, "", code, "1", "", shown)
-    set AppleScript's text item delimiters to "."
-    set j to (text 2 thru -1 of (text item 1 of placed)) as integer
-    set holder to footnote j of d
     try
+      my insertField(d, q, "", code, "1", "", shown)
+      set holder to madeNote
       set f to field n of d
       my checkCopy(my fieldState(f), said)
       if not my plainField(d, f) then error number -2700
@@ -1664,16 +1698,20 @@ on moveToNote(d, n, gapText, said)
     on error why number failureNumber
       -- A refusal after copying can leave the same citation in two stories.
       -- Withdraw only an untouched copy, while the original still stands.
-      if failureNumber is not -1712 then
+      if failureNumber is not -1712 and madeNote is not missing value then
         try
+          set holder to madeNote
           set body to text object of holder
-          if (count of fields of body) is 1 and my freeNote(holder) then
+          if (count of fields of body) is 0 and my freeNote(holder) then
+            my checkCopy(my fieldState(field n of d), said)
+            if (start of content of note reference of holder) is q and my justCitation(my shownText(content of body), "") then delete holder
+          else if (count of fields of body) is 1 and my freeNote(holder) then
             set copyField to field 1 of body
             my checkCopy(content of field code of copyField, code)
             set copyText to my shownText(content of result range of copyField)
             if copyText is not "" then my checkCopy(copyText, shown)
             set noteText to my shownText(content of body)
-            if my isSame(noteText, copyText) or my isSame(noteText, (string id 2) & copyText) then
+            if my justCitation(noteText, copyText) then
               my checkCopy(my fieldState(field n of d), said)
               if (start of content of note reference of holder) is q then delete holder
             end if
@@ -2364,7 +2402,7 @@ on run argv
                             time_for(citations.sum()),
                             &format!(
                                 "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}\
-                                 {CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
+                                 {CONVERT}{CHECK_COPIES}{NOTE_BODY}{INSERT_FIELD}"
                             ),
                             &args,
                             ScriptKind::Change,
@@ -2444,6 +2482,8 @@ on run argv
                 assert!(now > seen, "{what} sent no script of its own");
                 seen = now;
             };
+            osascript(read::COMMENTS, &[], ScriptKind::Read).unwrap();
+            sent("comment places");
             let mut word = Word::front(None, None).unwrap();
             word.bound = Some(read::Bound::invented());
             word.mark("pause").unwrap();
@@ -3253,6 +3293,9 @@ mod windows {
             }
             if reply["trackingOff"] == true {
                 return Err(Problem::TrackingOff);
+            }
+            if reply["halfway"] == true {
+                return Err(Problem::Halfway);
             }
             if reply["unconfirmed"] == true {
                 return Err(Problem::ChangeUnconfirmed);
