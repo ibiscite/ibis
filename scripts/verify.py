@@ -270,9 +270,12 @@ def plan(paths, system, quick=False):
             devices.append(f"{app} app: run scripts/dev.sh verify there")
             continue
         steps.append((f"{app} app tests", ["bash", "scripts/dev.sh", "check", "native"]))
-        # On Linux the tests end with the same try.
-        if app != "linux":
-            steps.append((f"{app} app", ["bash", "scripts/dev.sh", "try"]))
+        # GTK ends with the same try. Windows just built and checked its bundle.
+        # Mac tests build a test target, so the try still needs the app.
+        if app == "windows":
+            steps.append(("windows app", ["bash", "scripts/dev.sh", "try", "--built"]))
+        elif app == "macos":
+            steps.append(("macos app", ["bash", "scripts/dev.sh", "try"]))
     return fixes, steps, devices
 
 
