@@ -17,6 +17,8 @@ pub mod backup;
 pub(crate) mod custom_styles;
 pub mod declaration;
 pub mod detail;
+mod device;
+pub(crate) mod screen;
 pub mod folder;
 pub use ibis_core::contract::settings::Accent;
 use ibis_core::contract::settings::{
