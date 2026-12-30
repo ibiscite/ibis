@@ -165,14 +165,40 @@ public sealed partial class PickerWindow
     // Letters typed after the keys for Commands or formats, before the menu is drawn. They belong to it, not to the search.
     private string? heldForMenu;
     private int holding;
+    // The search's caret then. During a change Windows already reports the caret after it.
+    private int heldStart, heldLength;
+    // The buttons of Commands and formats as last shown, and the one whose key came before this opening's first scene.
+    private PickerButton[] menuKeys = [];
+    private string? earlyMenu;
+
+    private static bool OpensMenu(PickerButton button) => button.Id is "cmd-Actions" or "cmd-ChooseFormat";
+
+    private bool HoldEarlyMenu(string pressed)
+    {
+        if (Array.Find(menuKeys, button => PickerKeys.Has(button.Keys, pressed)) is not { } button) return false;
+        earlyMenu = button.Id;
+        HoldLetters();
+        return true;
+    }
+
+    private void PressEarlyMenu(PickerScene shown)
+    {
+        if (shown.Buttons.Any(OpensMenu)) menuKeys = shown.Buttons.Where(OpensMenu).ToArray();
+        if (earlyMenu is not { } id || shown.Panel is not null || Named(id) is not { Off: null }) return;
+        earlyMenu = null;
+        PressButton(id);
+    }
 
     private async void HoldLetters()
     {
         heldForMenu = "";
+        (heldStart, heldLength) = (Search.SelectionStart, Search.SelectionLength);
         int mine = ++holding;
         await Task.Delay(4000);
         // No menu came: the letters are typed text after all.
-        if (mine == holding && ReleaseLetters() is { Length: > 0 } letters)
+        if (mine != holding) return;
+        earlyMenu = null;
+        if (ReleaseLetters() is { Length: > 0 } letters)
             Search.Text += letters;
     }
 
@@ -185,10 +211,24 @@ public sealed partial class PickerWindow
 
     private void HoldForMenu(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
     {
-        if (heldForMenu is not { } held || composing) return;
+        if (composing) return;
         string now = Search.Text, next = args.NewText;
-        int start = Search.SelectionStart, after = now.Length - start - Search.SelectionLength;
+        int start = Math.Min(heldStart, now.Length), after = Math.Max(0, now.Length - start - heldLength);
         int typedLetters = next.Length - start - after;
+        if (heldForMenu is not { } held)
+        {
+            // Pressed before the menu took the keyboard, a letter can still arrive here after it. The engine would take
+            // it for a new search and close the menu.
+            if (scene?.Panel is not PickerPanelMenu || typedLetters != 1 ||
+                !next.StartsWith(now[..start], StringComparison.Ordinal) || !next.EndsWith(now[^after..], StringComparison.Ordinal))
+                return;
+            args.Cancel = true;
+            int caret = MenuFilter.SelectionStart;
+            MenuFilter.Text = MenuFilter.Text.Insert(caret, next.Substring(start, 1));
+            MenuFilter.Select(caret + 1, 0);
+            SendFilter();
+            return;
+        }
         if (typedLetters < 0) held = held.Length > 0 ? held[..^1] : held;
         else if (next.StartsWith(now[..start], StringComparison.Ordinal)) held += next.Substring(start, typedLetters);
         heldForMenu = held;

@@ -713,7 +713,8 @@ public sealed partial class PickerWindow : Window
         if (engine is { } client)
             foreach (var task in early.OfType<EventTask>()) Carry(client, task.Task);
         early.Clear();
-        heldForMenu = null;
+        heldForMenu = earlyMenu = null;
+        holding++;
         menuReturn = null;
         fieldText = "";
         appliedText = null;
