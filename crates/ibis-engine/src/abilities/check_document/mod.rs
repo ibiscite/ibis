@@ -350,10 +350,9 @@ impl Work {
             pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),
-            review: self.words.review(
-                &findings,
-                read.complete && !read.cites_everything && !items.is_empty(),
-            ),
+            review: self
+                .words
+                .review(&findings, read.complete && !read.cites_everything && !items.is_empty()),
             path: document.path.clone(),
             summary,
             exports: if comments || items.is_empty() {
@@ -364,9 +363,10 @@ impl Work {
             items,
             finish,
         };
-        let summary = self
-            .words
-            .counted("home-checked", &[("citations", read.citations), ("findings", findings.len())]);
+        let summary = self.words.counted(
+            "home-checked",
+            &[("citations", read.citations), ("findings", findings.len())],
+        );
         let snapshot = match checked_snapshot {
             Some(snapshot) => snapshot,
             None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
