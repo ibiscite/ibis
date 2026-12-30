@@ -15,6 +15,29 @@ public sealed partial class PickerWindow
     private PickerDropped? pendingDrop;
     private IbisWindow? ibisWindow;
     private bool checkingLibrary;
+    private TaskCompletionSource<ItemRef[]?>? shareChoice;
+
+    private async Task<ItemRef[]?> ChooseForShare(CancellationToken cancellation)
+    {
+        if (shareChoice is not null || demo is not null || practice is not null || editorRequest is not null ||
+            closing.IsCancellationRequested || cancellation.IsCancellationRequested || !EnsureEngine()) return null;
+        if (AppWindow.IsVisible) HidePopup();
+        var pending = shareChoice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancellation.Register(() => pending.TrySetResult(null));
+        try
+        {
+            ShowPopup(forceForeground: true);
+            return await pending.Task;
+        }
+        finally
+        {
+            if (shareChoice == pending)
+            {
+                shareChoice = null;
+                if (AppWindow.IsVisible) HidePopup();
+            }
+        }
+    }
 
     private (PickerResult Row, Gesture? At, PickerTouch? Touch)? rowDown;
     private sealed record Tap(ItemRef Item, string Cite, ulong Row, ulong Time, Windows.Foundation.Point Where);
@@ -201,6 +224,7 @@ public sealed partial class PickerWindow
         }
         var window = new IbisWindow
         {
+            ChooseReferences = ChooseForShare,
             ShowSettings = () => OpenSettings(),
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = LookUp,

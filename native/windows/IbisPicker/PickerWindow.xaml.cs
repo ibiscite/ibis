@@ -299,7 +299,8 @@ public sealed partial class PickerWindow : Window
             if (Shortcut() && saved is not null)
                 presentation = presentation with { ForegroundDocument = saved.Url };
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: resume, summoned: summoned, editor: editor,
+                app: target?.App, identity: target?.Identity, site: target?.Site,
+                choose: shareChoice is null ? null : PickerChoose.Many, resume: resume && shareChoice is null, summoned: summoned, editor: editor,
                 presentation: editor is null ? presentation : null, historyDocument: openedDocument, writerToken: openedWriterToken);
         }
         catch (PickerRequestException refusal)

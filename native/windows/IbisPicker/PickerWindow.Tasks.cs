@@ -149,8 +149,10 @@ public sealed partial class PickerWindow
             },
             Chosen: works =>
             {
-                if (works.Length == 0 || OpenIbisWindow() is not { } home) return false;
-                home.ShowChosen(works.Select(work => work.Item).ToArray());
+                if (works.Length == 0 || shareChoice is not { } pending || ibisWindow is not { } home ||
+                    !pending.TrySetResult(works.Select(work => work.Item).ToArray())) return false;
+                HidePopup();
+                BringForward(home, true);
                 return true;
             },
             ChooseLibrary: () => OfferLibraries(client),

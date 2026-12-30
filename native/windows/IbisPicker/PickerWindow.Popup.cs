@@ -139,7 +139,8 @@ public sealed partial class PickerWindow
         {
             editorRequest = null;
             nint foreground = GetForegroundWindow();
-            TakeTarget(foreground, pressedIn);
+            if (shareChoice is null) TakeTarget(foreground, pressedIn);
+            else capture = null;
             var shortcut = fromShortcut && pressedIn is { } pressed && pressed != 0 && capture?.Window == foreground &&
                 MainWindow(foreground) == pressed && !OwnWindowActive(pressed) ? capture : null;
             PresentPopup(foreground, openLibrary: openLibrary, frame: frame, writerToken: writerToken, shortcut: shortcut);
@@ -440,6 +441,8 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
     {
+        shareChoice?.TrySetResult(null);
+        shareChoice = null;
         pickerReview?.Hide();
         checkingLibrary = false;
         handingOff = forDelivery;

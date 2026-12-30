@@ -162,7 +162,7 @@ public sealed partial class IbisWindow
     }
 
     // Any card of the engine. One dialog and one scroll position stay while it answers.
-    private async Task CardAsync(PickerEngine client, HomeCard card)
+    private async Task CardAsync(PickerEngine client, HomeCard card, string? shareStyle = null)
     {
         if (!sharing) Navigation.SelectedItem = LibraryItem;
         var source = libraryGeneration;
@@ -171,7 +171,16 @@ public sealed partial class IbisWindow
         var message = ReviewText("");
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         content.Children.Add(message);
-        var next = new TaskCompletionSource<CardAct>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource<CardAct?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        dialog.Closed += (_, _) => lifetime.Cancel();
+        var choose = new Button { Content = "Choose References…" };
+        if (sharing && ChooseReferences is not null)
+        {
+            AutomationProperties.SetAutomationId(choose, "ShareChooseReferences");
+            choose.Click += (_, _) => next.TrySetResult(null);
+            content.Children.Add(choose);
+        }
         bool waiting = false;
         bool preparing = false, dismiss = false;
         void Edit(CardAct act)
@@ -287,6 +296,7 @@ public sealed partial class IbisWindow
         };
         void Draw(string? error)
         {
+            choose.IsEnabled = true;
             dialog.Title = card.Heading;
             var other = Button(CardRole.Extra);
             extra.Content = other?.Label;
@@ -328,18 +338,35 @@ public sealed partial class IbisWindow
             while (await Task.WhenAny(shown, next.Task) != shown)
             {
                 waiting = true;
-                extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
+                choose.IsEnabled = extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
                 if (source != libraryGeneration) break;
                 next = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                var key = act is CardActPress ? card.Revision : card.Base;
+                // A new scope needs a new preview and fresh confirmation, in this same dialog.
                 var sent = typed.Select(text => new CardTyped(text.Key, text.Value)).ToArray();
+                HomeWork work;
+                if (act is null)
+                {
+                    waiting = false;
+                    list.IsHitTestVisible = false;
+                    var items = await ChooseReferences!(lifetime.Token);
+                    list.IsHitTestVisible = true;
+                    if (shown.IsCompleted || source != libraryGeneration) break;
+                    if (items is not { Length: > 0 } || next.Task.IsCompleted)
+                    {
+                        Draw(null);
+                        continue;
+                    }
+                    waiting = true;
+                    work = new HomeWorkShareCard(new HomePackSourceDraft(items), shareStyle);
+                }
+                else work = new HomeWorkCard(act, act is CardActPress ? card.Revision : card.Base, sent);
                 var lost = act is CardActPress press ? Button(press.Button)?.Lost : null;
                 HomeResult? answer;
                 try
                 {
                     preparing = act is CardActChoose or CardActSet;
-                    answer = await JobAsync(client, new HomeWorkCard(act, key, sent), preparing: job =>
+                    answer = await JobAsync(client, work, preparing: job =>
                     {
                         preparing = true;
                         message.Text = job.Status;
@@ -380,6 +407,7 @@ public sealed partial class IbisWindow
                 if (answer is HomeResultReport { Report: var report } && lost is not null)
                 {
                     dialog.PrimaryButtonText = dialog.SecondaryButtonText = "";
+                    choose.Visibility = Visibility.Collapsed;
                     extra.Visibility = Visibility.Collapsed;
                     message.Text = report.Message;
                     message.Visibility = Visibility.Visible;

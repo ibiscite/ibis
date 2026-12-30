@@ -200,15 +200,6 @@ public sealed partial class IbisWindow
         RunWhenReady(client => ShowLibraryListAsync(client, list));
     }
 
-    internal void ShowChosen(ItemRef[] items) => RunWhenReady(async client =>
-    {
-        pendingSearch = null;
-        pendingQuery = null;
-        Navigation.SelectedItem = LibraryItem;
-        await ReadOverviewAsync(client);
-        await ReadLibraryBrowseAsync(client, new(0, ""), retain: false, added: items);
-    });
-
     private async Task ShowLibraryListAsync(PickerEngine client, HomeLibraryListId list)
     {
         pendingSearch = null;
