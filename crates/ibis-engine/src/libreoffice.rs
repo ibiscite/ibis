@@ -399,6 +399,7 @@ fn extension() -> Vec<u8> {
         ("entry-text", "word-pane-entry-text"),
         ("omit-entry", "word-pane-omit-entry"),
         ("restore-entry", "word-pane-restore-entry"),
+        ("step-undo", "word-pane-undo-change"),
         ("step-refresh-library", "word-pane-refresh-library"),
         ("library-kept", "app-library-not-refreshed"),
         ("refusal-no-citations", "home-document-no-citations"),
@@ -462,6 +463,7 @@ fn extension() -> Vec<u8> {
                 .replace("@UNLINK@", &xml(word("word-pane-unlink") + "…"))
                 .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
+                .replace("@UNDO@", &xml(word("word-pane-undo-change")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
             (*name, text)
         })

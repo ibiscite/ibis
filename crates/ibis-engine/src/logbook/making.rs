@@ -109,7 +109,10 @@ impl Logbook {
             *state = is(at);
         }
         let claims = if permit.back { State::TakenBack } else { State::Done };
-        let remote = matches!(permit.document, Document::Zotero { .. } | Document::Upload { .. });
+        let remote = matches!(
+            permit.document,
+            Document::App { .. } | Document::Zotero { .. } | Document::Upload { .. }
+        );
         let expired = late && states.contains(&claims);
         if remote && expired {
             states.fill(State::Unknown);
@@ -145,6 +148,16 @@ impl Logbook {
     pub fn make(
         &self,
         files: &Locked,
+        change: Change,
+        check: &dyn Fn() -> Result<(), WriteError>,
+    ) -> Result<Receipt, WriteError> {
+        self.make_in(files, None, change, check)
+    }
+
+    pub fn make_in(
+        &self,
+        files: &Locked,
+        client: Option<&app::Client<'_>>,
         mut change: Change,
         check: &dyn Fn() -> Result<(), WriteError>,
     ) -> Result<Receipt, WriteError> {
@@ -153,7 +166,7 @@ impl Logbook {
             relied(&change.steps, at, &[])?;
             if step
                 .document
-                .carrier()?
+                .connected(client)?
                 .look(step)?
                 .now
                 .iter()
@@ -167,7 +180,7 @@ impl Logbook {
         for step in &mut change.steps {
             if step.document.file().is_some() {
                 let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back: false }).collect();
-                let review = step.document.carrier()?.review(files, &moves, &[])?;
+                let review = step.document.connected(client)?.review(files, &moves, &[])?;
                 if !review.needed.is_empty() {
                     return Err(WriteProblem::Changed.into());
                 }
@@ -204,7 +217,7 @@ impl Logbook {
                     continue;
                 }
             };
-            let carrier = step.document.carrier()?;
+            let carrier = step.document.connected(client)?;
             let sent = std::cell::Cell::new(false);
             let identity = std::cell::Cell::new(None);
             let last = |staged: Option<Staged>| {
@@ -315,6 +328,10 @@ impl Logbook {
     /// End what a stop left under way in files, by what stands there. Whoever
     /// has `files` knows that no program is still at it.
     pub fn settle(&self, files: &Locked) {
+        self.settle_in(files, None)
+    }
+
+    pub fn settle_in(&self, files: &Locked, client: Option<&app::Client<'_>>) {
         for (id, path, _) in self.places().into_iter().filter(|(_, _, open)| *open) {
             let Ok(bytes) = std::fs::read(&path) else { continue };
             let record = match read(&bytes, true) {
@@ -325,19 +342,17 @@ impl Logbook {
                     continue;
                 }
             };
+            if record
+                .change
+                .steps
+                .iter()
+                .any(|step| matches!(step.document, Document::App { .. }) && step.document.connected(client).is_err())
+            {
+                continue;
+            }
             let Ok(_turn) = self.turn() else { return };
-            // A stop can cut the last line. Remove just that unfinished tail
-            // before a recovery line would make it a broken middle line.
-            if !bytes.ends_with(b"\n") {
-                let finish = match bytes.iter().rposition(|b| *b == b'\n') {
-                    Some(end) if serde_json::from_slice::<Line>(&bytes[end + 1..]).is_err() => {
-                        disk::put(&path, &bytes[..=end])
-                    }
-                    _ => disk::add(&path, b"\n", true),
-                };
-                if finish.is_err() {
-                    continue;
-                }
+            if finish_line(&path, &bytes).is_err() {
+                continue;
             }
             let ended = record.change.steps.iter().enumerate().try_for_each(|(at, _)| {
                 let states = &record.states[at];
@@ -358,7 +373,7 @@ impl Logbook {
                         })
                         .collect()
                 } else {
-                    let carrier = step.document.carrier()?;
+                    let carrier = step.document.connected(client)?;
                     carrier.settle(files)?;
                     if !record.change.renamed.is_empty() {
                         let path = step.document.file().ok_or(WriteProblem::Invalid)?;
@@ -464,5 +479,16 @@ impl Logbook {
                 self.close(&id);
             }
         }
+    }
+}
+
+// End the last complete line before recovery appends anything to it.
+pub(super) fn finish_line(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if bytes.ends_with(b"\n") {
+        return Ok(());
+    }
+    match bytes.iter().rposition(|b| *b == b'\n') {
+        Some(end) if serde_json::from_slice::<Line>(&bytes[end + 1..]).is_err() => disk::put(path, &bytes[..=end]),
+        _ => disk::add(path, b"\n", true),
     }
 }

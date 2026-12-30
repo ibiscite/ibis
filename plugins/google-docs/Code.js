@@ -176,6 +176,7 @@ function snapshot_(ctx) {
   }
   const fields = [];
   let prefs = null, source = null;
+  const marks = [];
   for (const [key, { from, to, segment, count, parts, held }] of grouped) {
     let data = null;
     try {
@@ -183,6 +184,7 @@ function snapshot_(ctx) {
       data = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(encoded)).getDataAsString());
     } catch { /* The engine names the citation that lost its data. */ }
     if (data) {
+      data.prefs = barePrefs_(data.prefs, marks);
       if (!data.prefs || (prefs && (prefs !== data.prefs || source !== data.source))) throw Error("missing");
       ({ prefs, source } = data);
     }
@@ -213,7 +215,16 @@ function snapshot_(ctx) {
     const { footnoteId } = r.footnoteReference;
     return [footnoteId, { lead: lead_(main, r.startIndex), text: notes[footnoteId].plain }];
   }).filter(([id]) => fields.some(f => f.segment === id)));
-  return { id, tab, revision, fields, cursor, prefs, source, notes: said };
+  return { id, tab, revision, fields, cursor, prefs, source, marks, notes: said };
+}
+
+// Each changed range carries its own step. Editing one citation must
+// not replace every other range just to copy that step onto it.
+function barePrefs_(prefs, marks = []) {
+  return prefs?.replace(/<pref name="ibisStep" value="[a-f0-9]{64}:([a-f0-9]{64})"\/>/, (_, mark) => {
+    if (!marks.includes(mark)) marks.push(mark);
+    return "";
+  });
 }
 
 function sort_(fields) { return fields.sort((a, b) => a.at - b.at || a.from - b.from); }
@@ -305,7 +316,7 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
     stale.push(f.id);
     const paragraphs = written ? edit.paragraphs : [runs_(ctx, f)];
     const value = paragraphs.map(runs => runs.map(r => r.text).join("")).join("\n");
-    if (!value && (fresh || !bibl)) throw Error("nothingCited");
+    if (!value && (fresh || !bibl && edit?.code !== "")) throw Error("nothingCited");
     const width = f.to - f.from;
     let target = { tabId, ...(f.segment && { segmentId: f.segment }) };
     let start = f.segment ? f.from : shifted(f.from);
@@ -348,7 +359,7 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
     if (text) changes.push({ insertText: { location: { ...target, index: start }, text } });
     if (gone) changes.push({ deleteContentRange: { range: { ...target, startIndex: start + text.length, endIndex: start + text.length + gone } } });
     for (const [index, step] of heads) paragraph_(changes, tabId, index, index + step.text.length + 1, -1 - step.style);
-    if (!value) continue;
+    if (!value || edit?.code === "") continue;
     if (bibl) paragraph_(changes, tabId, from, to, 0, edit.indent);
     if (prefix && !bibl) styleRuns_(changes, target, start, [[{ text: prefix }]]);
     styleRuns_(changes, target, from, paragraphs);
@@ -463,7 +474,7 @@ function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
         pending.place !== place_(fields, cursor)) return false;
     fields.splice(pending.place, 0, { ...pending, segment: cursor.segment, at: cursor.at, from: cursor.index, to: cursor.index });
   }
-  const { requests, create } = plan_(ctx, fields, pending, prefs, edits, moves, source, prefs !== now.prefs);
+  const { requests, create } = plan_(ctx, fields, pending, prefs, edits, moves, source, barePrefs_(prefs) !== now.prefs);
   return !requests.length || commit_(ctx, { requests, create });
 }
 

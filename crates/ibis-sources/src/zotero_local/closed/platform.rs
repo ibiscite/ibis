@@ -23,6 +23,24 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     }
 }
 
+/// Use the spelling returned by canonicalize without looking at the disk.
+/// Only ordinary drive paths can change spelling without changing meaning.
+pub fn disk_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<_> = path.as_os_str().encode_wide().collect();
+        if windows_drive_path(&wide) == Some(0) {
+            let mut full = PathBuf::from(format!(r"\\?\{}:\", char::from(wide[0] as u8).to_ascii_uppercase()));
+            for part in path.components().skip(2) {
+                full.push(part.as_os_str());
+            }
+            return full;
+        }
+    }
+    path.to_owned()
+}
+
 /// Where a file a person chose really is, with every link in its path followed.
 pub(super) fn chosen(path: &Path, control: &Control) -> Result<PathBuf, ClosedError> {
     use super::links::Last;
@@ -37,7 +55,7 @@ pub(super) fn chosen(path: &Path, control: &Control) -> Result<PathBuf, ClosedEr
             std::fs::symlink_metadata(path)
         })?;
         control.check()?;
-        Ok(crate::file::plain_disk(&real))
+        Ok(disk_path(&real))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
@@ -269,6 +287,20 @@ fn windows_drive_path(path: &[u16]) -> Option<usize> {
 #[cfg(test)]
 mod path_tests {
     use super::windows_drive_path;
+
+    #[cfg(windows)]
+    #[test]
+    fn both_spellings_of_a_chosen_document_reach_the_same_record() {
+        use std::path::Path;
+        let path = Path::new(r"\\?\C:\Invented\refs.bib");
+        for given in [
+            r"C:\Invented\refs.bib",
+            "C:/Invented/refs.bib",
+            r"\\?\C:\Invented\refs.bib",
+        ] {
+            assert_eq!(super::disk_path(Path::new(given)), path);
+        }
+    }
 
     #[test]
     fn document_windows_unc_device_and_ambiguous_paths_are_refused() {

@@ -2106,6 +2106,13 @@
       "--zotero-profile <NAME> Set",
       "--help Help -h"
     ],
+    "ibis word undo": [
+      "--document <document> Set",
+      "--window-title <window-title> Set",
+      "--window-handle <window-handle> Set",
+      "--document-digest <document-digest> Set requires=[(IsPresent, \"window-handle\")]",
+      "--help Help -h"
+    ],
     "ibis zotero-link": [
       "[KEY] Set conflicts=id required-unless=[\"id\"]",
       "--id <ID_JSON> Set",

@@ -13,6 +13,36 @@ pub type Fields<'a> = dyn FnMut(&FieldsRequest, Option<DocumentOptions>) -> Resu
 
 /// The front document in Word.
 pub trait Document {
+    /// A direct connection. The pane records its permit on the outgoing turn.
+    fn host(&self) -> Option<FieldsApp>;
+
+    fn settings(&self) -> Option<std::path::PathBuf> {
+        ibis_os::paths::settings_file()
+    }
+
+    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+        let app = self.host().ok_or(Problem::Changed)?;
+        let settings = self.settings().ok_or(Problem::Engine)?;
+        use crate::logbook::app::Reversal;
+        let (pending, back) = match super::record::back(&settings, app, snapshot, None)? {
+            Reversal::Ready(pending, back) => (pending, back),
+            Reversal::Left(claims) => return Outcome::back(claims),
+        };
+        let reply = self.write(Some(&pref_pieces(&back.prefs)), &back.edits);
+        let now = self.read()?;
+        let seen = super::record::read(app, &now, None)?;
+        let claims = pending.finish(&seen).map_err(|_| Problem::ChangeUnconfirmed)?;
+        reply?;
+        if now.fields.len() + back.edits.iter().filter(|e| e.code.is_empty()).count() != snapshot.fields.len() {
+            return Err(Problem::ChangeUnconfirmed);
+        }
+        Outcome::back(claims)
+    }
+
+    fn linking(&self) -> bool {
+        false
+    }
+
     fn confirm_zotero(&mut self) -> Result<(), Problem> {
         Err(Problem::Refused("zotero-confirmation".into()))
     }
@@ -28,28 +58,8 @@ pub trait Document {
     fn body_point(&self) -> Option<i64> {
         None
     }
-    /// Write one fully planned citation after checking the original reading
-    /// and the insertion point. False means no attempt.
-    fn insert_prepared(
-        &mut self,
-        _snapshot: &Snapshot,
-        _edit: &Edit,
-        _raised: bool,
-        _prefs: Option<&[(String, String)]>,
-    ) -> Result<bool, Problem> {
-        Ok(false)
-    }
-    /// Adds an empty field with `insert`'s code at the end of the selection and
-    /// returns its id. A bibliography with a heading gets its own paragraph
-    /// under it, unless one the person wrote is just above.
-    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem>;
-    /// What the app itself put in the last placeholder, where it says so.
-    fn shown(&self) -> Option<&str> {
-        None
-    }
-    /// Removes the placeholder `id`, only while it is still empty, and the
-    /// space Ibis put before it.
-    fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
+    /// Measure the captured selection. The new field exists only in this reading.
+    fn project(&mut self, before: &Snapshot, insert: Insertion) -> Result<(Snapshot, String), Problem>;
     /// Check every field's code and text before writing any edit. Write
     /// preferences last because Undo does not bring them back.
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem>;
@@ -58,17 +68,15 @@ pub trait Document {
     fn checks_last_read(&self) -> bool {
         false
     }
-    /// Whether a write that failed is over, so that the document can be read
-    /// again to see what it holds. An Apple Event can still land later.
-    fn settled(&self) -> bool {
-        false
-    }
     /// What stands around the citations `ids`, in document order: each in the
     /// text when they go into `notes`, or else by the note holding them.
     fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem>;
     /// Carries out the engine's steps in order. Each field keeps its code and
     /// text. A refusal means that none was carried out.
     fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
+    fn move_fields(&mut self, plan: &FieldsAnswer) -> Result<(), Problem> {
+        self.convert(&plan.steps)
+    }
 
     /// Bind the measured move targets to the reading used to plan them.
     fn check_places(&self, _snapshot: &Snapshot) -> Result<(), Problem> {
@@ -93,6 +101,7 @@ pub enum Command {
     /// What the picker made of the citation it was opened on.
     Correct(crate::Corrected),
     Bibliography,
+    Undo,
     /// From the records the document carries.
     Refresh,
     /// From the same references as the library has them now.
@@ -157,6 +166,10 @@ impl Options {
 /// What a finished command did. Every write landed, apart from fields kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Outcome {
+    #[serde(skip)]
+    pub change: Option<ibis_core::contract::Fingerprint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<ibis_core::contract::write::Claim>,
     pub written: usize,
     pub kept: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -193,6 +206,26 @@ pub struct Outcome {
     /// What the first damaged citation shows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub damaged: Option<String>,
+}
+
+impl Outcome {
+    pub(super) fn back(claims: Vec<ibis_core::contract::write::Claim>) -> Result<Self, Problem> {
+        use ibis_core::contract::write::Became;
+        let written = claims.iter().filter(|c| c.is == Became::TakenBack).count();
+        if claims
+            .iter()
+            .any(|claim| matches!(claim.is, Became::Unknown | Became::Done))
+        {
+            return Err(Problem::ChangeUnconfirmed);
+        }
+        Ok(Self {
+            written,
+            kept: claims.len() - written,
+            warning: crate::catalogue::left(None, &[], &claims),
+            claims,
+            ..Self::default()
+        })
+    }
 }
 
 /// A field left as it was, and what would settle it.
@@ -363,6 +396,7 @@ impl Steps<'_, '_> {
             return Err(Problem::Changed);
         }
         match command {
+            Command::Undo => self.document.take_back(&snapshot),
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
                 let field = snapshot
@@ -435,17 +469,13 @@ impl Steps<'_, '_> {
         if answer.steps.is_empty() {
             return store(self.document, snapshot, &answer, None);
         }
-        let document = self.document;
-        let moved = match document.convert(&answer.steps) {
-            Err(problem) if problem.refused() => return Err(problem),
-            converted => converted.and_then(|()| document.read()),
-        };
-        moved
-            .and_then(|moved| {
-                let answer = snapshot.follow(&moved, answer, (self.app == FieldsApp::Word).then_some(&places))?;
-                store(document, &moved, &answer, None)
-            })
-            .map_err(|problem| stopped(document, snapshot, problem))
+        save(
+            self.document,
+            snapshot,
+            &answer,
+            None,
+            (self.app == FieldsApp::Word).then_some(&places),
+        )
     }
 
     fn insert(mut self, snapshot: &Snapshot, code: &str, set: &FieldSet) -> Result<Outcome, Problem> {
@@ -517,84 +547,35 @@ impl Steps<'_, '_> {
                 raised: planned.raised,
             }
         };
-        let planned =
-            (projected_ok && !bibliography && !planned.notes && self.app != FieldsApp::GoogleDocs).then_some(planned);
-        // An independent citation needs neither a provisional field nor
-        // two further readings of the whole paper.
-        if point.is_some()
-            && let Some(answer) = &planned
-            && let [only] = answer.edits.as_slice()
-            && only.id == id
-            && !only.code_only
-            && answer.kept.is_empty()
-            && !snapshot.tracked
+        let (next, id) = self.document.project(snapshot, insert)?;
+        let existing = next.fields.iter().filter(|f| f.id != id);
+        let new = next.fields.iter().find(|f| f.id == id).ok_or(Problem::Changed)?;
+        if next.name != snapshot.name
+            || next.prefs != snapshot.prefs
+            || next.fields.len() != snapshot.fields.len() + 1
+            || !new.text.is_empty()
+            || new.held
+            || new.code != code
+                && (self.app != FieldsApp::Libreoffice || super::snapshot::writer_suffix(&new.code, code).is_none())
+            || existing.zip(&snapshot.fields).any(|(now, old)| {
+                now.code != old.code
+                    || now.text != old.text
+                    || old.held && !now.held
+                    || adopted && (now.held != old.held || now.fixed != old.fixed)
+            })
         {
-            let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
-            let edit = Edit::new(only, "");
-            if self
-                .document
-                .insert_prepared(snapshot, &edit, answer.raised, prefs.as_deref())?
-            {
-                return Ok(outcome(snapshot, answer, &[edit]));
-            }
+            return Err(Problem::Changed);
         }
-        let planned = planned.filter(|_| index == snapshot.fields.len());
-        let id = self.document.placeholder(insert)?;
-        let written = (|| {
-            let next = self.document.read()?;
-            let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();
-            // Inserting a field can renumber fields and notes; the rest must be as they were.
-            if next.name != snapshot.name
-                || next.prefs != snapshot.prefs
-                || existing.len() != snapshot.fields.len()
-                || next.fields.len() != existing.len() + 1
-                || existing.iter().zip(&snapshot.fields).any(|(now, before)| {
-                    now.code != before.code
-                        || now.text != before.text
-                        || adopted && (now.held != before.held || now.fixed != before.fixed)
-                })
-                || adopted
-                    && next.fields.iter().any(|f| {
-                        f.id == id
-                            && (!f.text.is_empty()
-                                || f.held
-                                || f.code != code && super::snapshot::writer_suffix(&f.code, code).is_none())
-                    })
-            {
-                return Err(Problem::Changed);
-            }
-            // Words typed into the new field meanwhile are the person's.
-            let typed =
-                |field: &DocField| field.id == id && self.document.shown().is_some_and(|shown| field.text != shown);
-            if next.fields.iter().any(typed) {
-                return Err(Problem::Changed);
-            }
-            let answer = match planned.and_then(|planned| projected.reuse(&next, &id, self.app, code, planned)) {
-                Some(answer) => answer,
-                None => {
-                    // Only the placeholder we just made can have known, nonempty
-                    // marker text (Windows). Keep the real text for the write check.
-                    let mut fresh = next.clone();
-                    if self.document.shown().is_some()
-                        && let Some(field) = fresh.fields.iter_mut().find(|field| field.id == id)
-                    {
-                        field.text.clear();
-                    }
-                    self.ask_with(&fresh, Some((&id, set)), adopted, None)?
-                }
-            };
-            store(self.document, &next, &answer, Some(&id))
-        })();
-        // A timed-out Apple Event may still write the field. Leave it for review.
-        match written {
-            Ok(outcome) => Ok(renamed(self.document, outcome)),
-            Err(reason) if reason == Problem::ChangeUnconfirmed || reason.tracking_off() => Err(reason),
-            Err(reason) => Err(match self.document.remove(&id, code) {
-                Ok(()) => reason,
-                Err(problem) if problem.tracking_off() => problem,
-                Err(_) => Problem::EmptyLeft(Box::new(reason)),
-            }),
-        }
+        let reuse = projected_ok && !bibliography && !planned.notes && self.app != FieldsApp::GoogleDocs;
+        let answer = match reuse
+            .then(|| projected.reuse(&next, &id, self.app, code, planned))
+            .flatten()
+        {
+            Some(answer) => answer,
+            None => self.ask_with(&next, Some((&id, set)), adopted, None)?,
+        };
+        let result = store(self.document, &next, &answer, Some(&id))?;
+        Ok(renamed(self.document, result))
     }
 }
 
@@ -641,14 +622,24 @@ pub fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outcome, Pro
     let (prefs, edits) = Field::carry(app, snapshot.prefs.as_deref(), &fields);
     let prefs = prefs.filter(|prefs| Some(prefs) != snapshot.prefs.as_ref());
     let edits: Vec<_> = edits.iter().map(|edit| Edit::new(edit, &edit.text)).collect();
-    if !edits.is_empty() || prefs.is_some() {
-        document.write(prefs.as_deref().map(pref_pieces).as_deref(), &edits)?;
-    }
+    apply(document, &snapshot, prefs.as_deref(), &edits)?;
     Ok(Outcome {
         written: edits.len(),
         tracked: snapshot.tracked,
         ..Outcome::default()
     })
+}
+
+/// Apply an already rendered set of field edits to the open document.
+pub fn apply(doc: &mut dyn Document, snapshot: &Snapshot, prefs: Option<&str>, edits: &[Edit]) -> Result<(), Problem> {
+    if edits.is_empty() && prefs.is_none() {
+        return Ok(());
+    }
+    let host = doc.host().ok_or(Problem::Engine)?;
+    let sources: Vec<_> = edits.iter().map(|edit| edit.source.clone()).collect();
+    let plan = super::record::Plan::new(host, snapshot, None, &[], prefs, &sources, &[])?;
+    plan.apply(host, doc, |doc, prefs| doc.write(Some(&pref_pieces(&prefs)), edits))
+        .map(drop)
 }
 
 /// Writes the answer into the document read as `snapshot`, and only if it
@@ -659,8 +650,62 @@ pub fn store(
     answer: &FieldsAnswer,
     inserted: Option<&str>,
 ) -> Result<Outcome, Problem> {
+    save(document, snapshot, answer, inserted, None)
+}
+
+fn save(
+    document: &mut dyn Document,
+    snapshot: &Snapshot,
+    answer: &FieldsAnswer,
+    inserted: Option<&str>,
+    places: Option<&[CitationPlace]>,
+) -> Result<Outcome, Problem> {
+    let write = |document: &mut dyn Document, prefs: Option<String>| {
+        let mut answer = answer.clone();
+        if let Some(prefs) = prefs {
+            answer.prefs = prefs;
+        }
+        if answer.steps.is_empty() {
+            return write_fields(document, snapshot, &answer, inserted);
+        }
+        let moved = match document.move_fields(&answer) {
+            Err(problem) if problem.refused() => return Err(problem),
+            converted => converted.and_then(|()| document.read()),
+        };
+        moved
+            .and_then(|moved| {
+                let answer = snapshot.follow(&moved, answer, places)?;
+                write_fields(document, &moved, &answer, None)
+            })
+            .map_err(|problem| stopped(document, snapshot, problem))
+    };
+    if let Some(app) = document.host()
+        && (!answer.steps.is_empty() || !answer.edits.is_empty() || snapshot.prefs.as_ref() != Some(&answer.prefs))
+    {
+        let plan = super::record::Plan::new(
+            app,
+            snapshot,
+            None,
+            inserted.as_slice(),
+            Some(&answer.prefs),
+            &answer.edits,
+            &answer.steps,
+        )?;
+        let (mut outcome, id) = plan.apply(app, document, |doc, prefs| write(doc, Some(prefs)))?;
+        outcome.change = Some(id);
+        return Ok(outcome);
+    }
+    write(document, None)
+}
+
+fn write_fields(
+    document: &mut dyn Document,
+    snapshot: &Snapshot,
+    answer: &FieldsAnswer,
+    inserted: Option<&str>,
+) -> Result<Outcome, Problem> {
     let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
-    if !document.checks_last_read() || (prefs.is_none() && answer.edits.is_empty()) {
+    if (!document.checks_last_read() && inserted.is_none()) || (prefs.is_none() && answer.edits.is_empty()) {
         snapshot.check(&document.read()?)?;
     }
     let edits: Vec<Edit> = answer
@@ -678,11 +723,19 @@ pub fn store(
     if inserted.is_some_and(|id| !edits.iter().any(|edit| edit.id == id)) {
         return Err(Problem::Refused("citation-unavailable".into()));
     }
-    if prefs.is_some() || !edits.is_empty() {
+    if prefs.is_some() || !edits.is_empty() || document.linking() {
         match document.write(prefs.as_deref(), &edits) {
             Err(problem) if problem.tracking_off() => return Err(problem),
             Err(problem) if problem.refused() => return Err(problem),
-            Err(_) if inserted.is_some() && !document.settled() => return Err(Problem::ChangeUnconfirmed),
+            Err(problem)
+                if inserted.is_some()
+                    || matches!(
+                        problem,
+                        Problem::ChangeUnconfirmed | Problem::Changed | Problem::Switched
+                    ) =>
+            {
+                return Err(problem);
+            }
             Err(problem) => return Err(stopped(document, snapshot, problem)),
             Ok(()) => {}
         }
@@ -710,7 +763,9 @@ fn outcome(snapshot: &Snapshot, answer: &FieldsAnswer, edits: &[Edit]) -> Outcom
     let list = |id: &str| shown(id).is_some_and(|field| field.code.contains("ZOTERO_BIBL "));
     Outcome {
         written: edits.len(),
+        change: None,
         kept: left.len(),
+        claims: vec![],
         style_back: answer.style_back.clone(),
         unprinted: !answer.unprinted.is_empty(),
         edited: count(KeptReason::Edited),
