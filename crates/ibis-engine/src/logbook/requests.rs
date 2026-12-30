@@ -704,7 +704,7 @@ fn drop_backups(folder: &Path) -> std::io::Result<()> {
         }
         for entry in fs::read_dir(dir.path())? {
             let path = entry?.path();
-            if backup_number(&path).is_some() {
+            if backup_number(&path).is_some() || backup_cut_short(&path) {
                 fs::remove_file(path)?;
             }
         }
@@ -714,8 +714,13 @@ fn drop_backups(folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Returns how many it removed.
+/// Returns how many it removed, besides copies that a stop cut short.
 fn prune_backups(newest: &Path) -> usize {
+    for entry in newest.parent().and_then(|dir| fs::read_dir(dir).ok()).into_iter().flatten().flatten() {
+        if backup_cut_short(&entry.path()) && fs::remove_file(entry.path()).is_err() {
+            ibis_os::sync::log(format_args!("Ibis could not remove an unfinished library backup"));
+        }
+    }
     let Some(Ok(backups)) = newest.parent().map(backups) else {
         ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
         return 0;
@@ -744,6 +749,17 @@ fn private_folder(dir: &Path) -> std::io::Result<()> {
 
 fn backup_number(path: &Path) -> Option<u64> {
     path.file_name()?.to_str()?.rsplit_once(".ibis-backup-")?.1.parse().ok()
+}
+
+/// A stop left this under a save's own name. Only while holding the writer's lock,
+/// or it could be one that is being written.
+pub(super) fn cut_short(path: &Path) -> bool {
+    let number = path.extension().and_then(|end| end.to_str()?.strip_prefix("tmp-"));
+    number.is_some_and(|number| number.parse::<u16>().is_ok())
+}
+
+fn backup_cut_short(path: &Path) -> bool {
+    cut_short(path) && backup_number(&path.with_extension("")).is_some()
 }
 
 fn backups(dir: &Path) -> Result<Vec<(u64, PathBuf)>, WriteError> {

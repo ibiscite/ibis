@@ -374,6 +374,15 @@ fn no_copy_of_a_list_stays_while_citation_history_is_off() {
     };
     add("Quiet signals");
     assert_eq!(copies(), 1);
+    // A stop can leave a copy under the name it had while it was written.
+    let first = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+    let cut_short = first.join("refs.bib.ibis-backup-9.tmp-1");
+    fs::write(&cut_short, "Invented").unwrap();
+    add("Still signals");
+    assert_eq!(copies(), 2);
+    fs::write(&cut_short, "Invented").unwrap();
+    let record = fixture.settings.with_file_name("logbook").join("0.tmp-1");
+    fs::write(&record, "Invented").unwrap();
     // What a person put there is not Ibis's to remove.
     let mine = folder.join("Mine/notes.ibis-backup-1");
     fs::create_dir(mine.parent().unwrap()).unwrap();
@@ -382,6 +391,7 @@ fn no_copy_of_a_list_stays_while_citation_history_is_off() {
     fs::write(&fixture.settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
     crate::recents::clear_disabled(&fixture.settings).unwrap();
     assert_eq!(copies(), 0);
+    assert!(!record.exists());
     add("Loud signals");
     assert_eq!(copies(), 0);
     assert!(mine.exists() && folder.join("refs.bib.ibis-backup-2").exists());

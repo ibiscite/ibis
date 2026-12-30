@@ -164,11 +164,12 @@ impl Logbook {
         places
     }
 
-    /// Records nobody can read and the person let go. They can hold words of references.
+    /// Records nobody can read and the person let go, and those that a stop left
+    /// half saved. They can hold words of references.
     pub(super) fn drop_let_go(&self) -> io::Result<()> {
         for entry in fs::read_dir(&self.dir)?.flatten() {
             let path = entry.path();
-            if path.extension().is_some_and(|end| end == LET_GO) {
+            if path.extension().is_some_and(|end| end == LET_GO) || super::requests::cut_short(&path) {
                 fs::remove_file(path)?;
             }
         }
