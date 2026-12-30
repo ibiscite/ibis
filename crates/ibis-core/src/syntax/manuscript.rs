@@ -1205,7 +1205,17 @@ pub(super) fn pasted_tex<'a>(text: &'a str, work: &mut Work<'_>) -> Option<super
     let name = command_name(text.strip_prefix('\\')?);
     let read = match tex_citation(text, name, work) {
         Ok(read) => read?,
-        Err(()) => return Some(super::read::explicit([], "")),
+        Err(()) => {
+            // A paste can be cut off within the keys: what is there still names its papers.
+            let closed = format!("{text}}}");
+            let read = tex_citation(&closed, name, work).ok().flatten();
+            let keys = read.into_iter().flat_map(|read| read.keys);
+            let keys = keys.filter(|(key, _)| literal_key(key) && !key.contains(char::is_whitespace));
+            return Some(super::read::explicit(
+                keys.map(|(key, _)| Cow::Owned(key.to_owned())).collect::<Vec<_>>(),
+                "",
+            ));
+        }
     };
     Some(super::read::explicit(
         read.keys

@@ -896,7 +896,6 @@ fn pasted_latex_and_manuscript_keys_agree() {
         r"\cite{#1,*}",
         r"\cite[see]% why
 {d}",
-        r"\cite{unfinished",
     ] {
         let mut work = Work::new(2048, &|| false);
         let pasted = super::super::read::citation(text, &mut work).unwrap().unwrap();
