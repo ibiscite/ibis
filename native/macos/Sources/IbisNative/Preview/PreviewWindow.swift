@@ -113,7 +113,7 @@ final class PreviewReader: ObservableObject {
     private var marksTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
-    @Published private var keys: [PreviewClient.Shortcut] = []
+    @Published private(set) var keys: [PreviewClient.Shortcut] = []
     private var nextJump = 0
     private var compactOpening = false
     var didOpen: ((PreviewDocumentInfo) -> Void)?
