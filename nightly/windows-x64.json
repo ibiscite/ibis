@@ -1,8 +1,8 @@
 {
-  "version": "0.4.1-nightly.20261230182949",
-  "build": 20261230182949,
-  "url": "https://github.com/ibiscite/ibis/releases/download/nightly-20261230182949/Ibis-Windows-x64.zip",
-  "sha256": "2dc0b74b8a1c75e3255da2ac9b6ac450fcb808bb14953323c3ba3eddda63786d",
-  "size": 223620150,
-  "notes": "https://github.com/ibiscite/ibis/releases/tag/nightly-20261230182949"
+  "version": "0.4.1-nightly.20261230223306",
+  "build": 20261230223306,
+  "url": "https://github.com/ibiscite/ibis/releases/download/nightly-20261230223306/Ibis-Windows-x64.zip",
+  "sha256": "5b24c739ea3d6b2036ac8e2280181961842a06c6d59046b366f3177dc4d041e4",
+  "size": 223473666,
+  "notes": "https://github.com/ibiscite/ibis/releases/tag/nightly-20261230223306"
 }
