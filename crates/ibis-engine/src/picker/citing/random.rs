@@ -584,3 +584,99 @@ fn delayed_adds_never_take_an_unseen_passage_and_choosing_one_supplies_no_page()
     assert!(staged.citation[0].details.locator.is_none());
     assert!(desk.orders.is_empty());
 }
+
+/// What leaves the picker. Nothing here may come from a screen of an earlier search.
+fn meant_for_its_search(out: &Out) -> Option<&'static str> {
+    use ibis_core::contract::picking::PickerTask::*;
+    Some(match out {
+        Out::Read(..) => "read",
+        Out::File(..) => "file",
+        Out::One(_) => "copy",
+        Out::Inspect(_) => "inspect",
+        Out::Stage(..) => "stage",
+        Out::SaveKeys(_) => "keys",
+        Out::SaveEntry(_, None, ..) => "review",
+        Out::Enable(_) => "online",
+        Out::Task(Share { .. }) => "share",
+        Out::Task(Open { .. }) => "open",
+        Out::Task(UseOwnLibrary {}) => "own library",
+        _ => return None,
+    })
+}
+
+/// Presses whatever the drawn screens offer, the old ones too, in every kind of session.
+#[test]
+fn any_button_can_be_pressed_and_an_earlier_search_sends_nothing() {
+    let entry: known::Entry = Arc::new(serde_json::json!({"id":"moon","type":"book","title":"A distant moon"}));
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 1..=20u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut desk = Desk::new(&library(&mut dice));
+        desk.session.save_entry = dice.roll(4) > 0;
+        desk.session.online = dice.roll(2) == 0;
+        desk.session.can_choose_document = true;
+        desk.session.copy_file = true;
+        desk.session.share_file = true;
+        desk.session.practice_words = (dice.roll(5) == 0).then(|| "quartz".into());
+        let mut pool: Vec<(u64, u64, Press)> = Vec::new();
+        for step in 0..80 {
+            if dice.roll(4) == 0 {
+                let text = [
+                    "",
+                    "quartz",
+                    "tide",
+                    "salt, p. 4",
+                    "10.5555/moon",
+                    "https://example.org/a",
+                    "a distant moon",
+                ][dice.roll(7)];
+                desk.type_only(text);
+                desk.settle();
+                if text == "a distant moon" {
+                    desk.session.offer_lookup(entry.clone());
+                }
+            }
+            let typing = desk.session.person.field.number();
+            let scene = desk.session.scene(None, false, "APA", &[]);
+            let drawn = desk.session.screens.iter().find(|s| s.number == scene.number).unwrap();
+            pool.extend(drawn.bindings.iter().map(|b| (scene.number, typing, b.2.clone())));
+            // Mostly what is on the screen now.
+            let from = if dice.roll(3) == 0 {
+                0
+            } else {
+                pool.len().saturating_sub(drawn.bindings.len())
+            };
+            let Some((screen, drawn_for, what)) = pool.get(from + dice.roll((pool.len() - from).max(1))).cloned()
+            else {
+                continue;
+            };
+            let outs = desk.session.step(Input::Press {
+                opening: 1,
+                screen,
+                what,
+            });
+            for out in outs {
+                if let Some(name) = meant_for_its_search(&out) {
+                    assert_eq!(
+                        drawn_for, typing,
+                        "seed {seed}, step {step}: {name} came from an earlier search"
+                    );
+                    seen.insert(name);
+                }
+                match out {
+                    Out::Start(job, question) if !matches!(question, Question::Lookup(..)) => {
+                        desk.jobs.push((job, question))
+                    }
+                    Out::Stop(job) => desk.jobs.retain(|(running, _)| *running != job),
+                    Out::Deliver(order) => desk.input(Input::Receipt {
+                        order: order.id,
+                        outcome: Outcome::Arrived,
+                    }),
+                    _ => (),
+                }
+            }
+            desk.settle();
+        }
+    }
+    assert!(seen.len() >= 6, "only {seen:?}");
+}
