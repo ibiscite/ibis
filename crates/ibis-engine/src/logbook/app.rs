@@ -240,11 +240,19 @@ impl Pending {
         let seen = page.look(step)?;
         let states = came(step, &record.states[0], &seen);
         self.book.became(&self.permit, |at| states[at].clone())?;
+        // Name what went away on Undo of an insertion. Restoring the
+        // numbering of later citations did not remove them.
+        let removed = states
+            .iter()
+            .zip(&step.edits)
+            .zip(&record.states[0])
+            .any(|((s, e), was)| *was == State::TakingBack && *s == State::TakenBack && e.before.is_none());
         Ok(states
             .iter()
             .zip(&step.edits)
             .zip(&record.states[0])
             .filter(|(_, was)| was.open() || matches!(was, State::Left(_)))
+            .filter(|((state, edit), _)| !removed || **state != State::TakenBack || edit.before.is_none())
             .map(|((state, edit), _)| state.claim(&step.document, edit))
             .collect())
     }

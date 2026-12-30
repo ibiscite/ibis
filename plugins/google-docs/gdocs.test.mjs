@@ -185,6 +185,12 @@ test("Undo restores the italic words of a Chicago note", async () => {
   await doc.command("refresh", { style: "american-medical-association", defaultStyle: false });
   await doc.command("undo");
   assert.equal(italic(), "Glass Tides");
+  doc.at = 1;
+  await doc.command("insert", { resolvedReferences: [{ identity, item_data }] });
+  const result = await doc.command("undo");
+  assert.equal(result.claims.length, 1, result.warning);
+  assert.doesNotMatch(result.warning, /\.\.|\.,/);
+  assert.equal(italic(), "Glass Tides");
 });
 
 test("Ibis Undo removes the bibliography with its own heading and spacing", async () => {
