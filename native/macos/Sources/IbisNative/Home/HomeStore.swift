@@ -1255,11 +1255,12 @@ final class HomeStore: ObservableObject {
             let earlier = reports[destination]
             if destination == .thisDocument { reportCard = nil }
             reports[destination] = report
+            // Nothing it cites is known any more, so nothing asks for a new list.
+            if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
             if refreshing {
                 // The chosen line stays chosen while it is still there.
                 let chosen = evidence.flatMap { index in earlier?.findings.indices.contains(index) == true ? earlier?.findings[index] : nil }
                 evidence = report.findings.firstIndex { $0.text == chosen?.text && $0.kind == chosen?.kind }
-                if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
                 if report.message != earlier?.message { NoticeHUD.announce(report.message) }
             } else if destination == .thisDocument { evidence = nil }
             if let tools = report.tools {
