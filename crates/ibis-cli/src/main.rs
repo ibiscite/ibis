@@ -143,6 +143,11 @@ fn main() -> std::process::ExitCode {
         stderr: io::stderr().is_terminal(),
         stdin: io::stdin().is_terminal(),
     };
+    // A Windows console shows colour codes as text until a program switches them on.
+    #[cfg(windows)]
+    for console in [console::Term::stdout(), console::Term::stderr()] {
+        let _ = console.features().colors_supported();
+    }
     let status = guarded(stdout, ibis::json_before_options_end(&arguments), |output| {
         if arguments.len() == 2
             && matches!(
