@@ -716,7 +716,13 @@ fn drop_backups(folder: &Path) -> std::io::Result<()> {
 
 /// Returns how many it removed, besides copies that a stop cut short.
 fn prune_backups(newest: &Path) -> usize {
-    for entry in newest.parent().and_then(|dir| fs::read_dir(dir).ok()).into_iter().flatten().flatten() {
+    for entry in newest
+        .parent()
+        .and_then(|dir| fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if backup_cut_short(&entry.path()) && fs::remove_file(entry.path()).is_err() {
             ibis_os::sync::log(format_args!("Ibis could not remove an unfinished library backup"));
         }
