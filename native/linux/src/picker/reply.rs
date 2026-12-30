@@ -164,7 +164,11 @@ impl Picker {
         }
         self.finish_menu_return(&scene);
         if let Some(change) = scene.announcement.as_ref() {
-            self.announce_change(&self.search.text(), change);
+            let order = old
+                .and_then(|s| s.citation.as_ref())
+                .zip(scene.citation.as_ref())
+                .and_then(|(before, after)| citation::new_order(before, after));
+            self.announce_change(&self.search.text(), change, order);
         }
         // The tray opens a fresh picker. Ask for the same command as the menu,
         // once its first scene is ready, never through an earlier drawing.
