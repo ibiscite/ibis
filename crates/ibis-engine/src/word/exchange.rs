@@ -343,7 +343,7 @@ impl Document for Remote<'_> {
         Ok(snapshot)
     }
 
-    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+    fn take_back(&mut self, snapshot: &Snapshot, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         if self.said.len() == 0 {
             use crate::logbook::app::Reversal;
             let (pending, back) = match super::record::back(
@@ -351,6 +351,7 @@ impl Document for Remote<'_> {
                 self.app,
                 snapshot,
                 self.tab.as_ref(),
+                fields,
             )? {
                 Reversal::Ready(pending, back) => (pending, back),
                 Reversal::Left(claims) => return Outcome::back(claims),
