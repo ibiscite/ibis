@@ -174,6 +174,8 @@ struct At {
     after: usize,
     was: Fingerprint,
     became: Fingerprint,
+    /// The paragraph above and the one below, before and after the change.
+    beside: [[Fingerprint; 2]; 2],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -185,6 +187,20 @@ struct Side {
     /// Up to and with the next edit of the same paragraph, as it was before
     /// and after the change.
     next: Option<[(usize, Fingerprint); 2]>,
+}
+
+/// The paragraphs above and below the one with `at`. Empty where the text begins or ends.
+fn neighbours(text: &str, at: Range<usize>) -> [Fingerprint; 2] {
+    let blank = ["\n\n", "\n\r\n"];
+    let head = |text: &str| blank.iter().filter_map(|blank| text.rfind(blank)).max();
+    let tail = |text: &str| blank.iter().filter_map(|blank| text.find(blank)).min();
+    let above = without_bom(&text[..at.start]);
+    let above = head(above).map_or("", |i| above[..i].trim_end());
+    let above = head(above).map_or(above, |i| above[i..].trim_start());
+    let below = &text[at.end..];
+    let below = tail(below).map_or("", |i| below[i..].trim());
+    let below = tail(below).map_or(below, |i| below[..i].trim_end());
+    [print(above), print(below)]
 }
 
 fn once(text: &str, piece: &str) -> Option<usize> {
@@ -401,6 +417,10 @@ pub(crate) fn following(
             after: piece.new.start,
             was: old.stamp(piece.old.clone())?,
             became: new.stamp(piece.new.clone())?,
+            beside: [
+                neighbours(before, piece.old.clone()),
+                neighbours(after, piece.new.clone()),
+            ],
         };
         from = piece.old.end;
         (last_old, last_new) = (piece.old.clone(), piece.new.clone());
@@ -492,14 +512,17 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
             let part = end.checked_add(bytes).and_then(|i| text.get(end..i));
             part.is_some_and(|s| print(s) == seen)
         });
-        // One intact side needs words of its own. A short piece can also
-        // stand in the entire original file with new material outside it.
+        // One intact side needs words of its own, and a paragraph beside it that
+        // still is: the same words can begin another paragraph. A short piece can
+        // also stand in the entire original file with new material outside it.
+        let was = &at.beside[usize::from(now == Now::After)];
+        let here = neighbours(text, start..end);
+        let placed = was[0] == here[0] || was[1] == here[1];
         let expected = if now == Now::Before { at.original } else { at.written };
         if !(left && right
             || earlier
             || later
-            || left && at.left.words
-            || right && at.right.words
+            || placed && (left && at.left.words || right && at.right.words)
             || lo.and_then(|i| text.get(i..hi)).is_some_and(|s| print(s) == expected))
         {
             return None;
@@ -804,6 +827,39 @@ mod tests {
             t.undo(&id).is_ok() && t.read() == changed.replace("@bay", "@lake")
         });
         assert_eq!((left, undone), (true, [true; 3]));
+    }
+
+    /// The one we changed is gone, and the same words begin or end another paragraph.
+    #[test]
+    fn the_same_words_typed_elsewhere_are_not_the_one_we_changed() {
+        let original = "Intro of the paper.\n\nThe north shore [@lake] was very cold.\n\nEast.\n\nWest.";
+        for (gone, typed) in [
+            ("Rewritten.", "The north shore [@bay] is where we began."),
+            ("Rewritten.", "We began where [@bay] was very cold."),
+            (
+                "The north shore [@bay, p. 3] was cold.",
+                "The north shore [@bay] is where we began.",
+            ),
+        ] {
+            let t = Trial::new("paper.md", original);
+            let id = t.rename(3, "lake", "bay");
+            let changed = format!("Intro of the paper.\n\n{gone}\n\nEast.\n\n{typed}\n\nWest.");
+            t.put(&changed);
+            assert!(t.undo(&id).is_err() && t.read() == changed, "{}", t.read());
+        }
+        // Still between its neighbours, or beside one of them, it is the same one.
+        for changed in [
+            "Intro of the paper.\n\nThe north shore [@bay] froze.\n\nEast.\n\nWest.",
+            "New.\n\nThe north shore [@bay] froze.\n\nEast.\n\nWest.",
+            "Intro of the paper.\n\nThe north shore [@bay] froze.\n\nNew.\n\nWest.",
+            "East.\n\nWest.\n\nThe north shore [@bay] was very cold.",
+        ] {
+            let t = Trial::new("paper.md", original);
+            let id = t.rename(3, "lake", "bay");
+            t.put(changed);
+            t.undo(&id).unwrap();
+            assert_eq!(t.read(), changed.replace("bay", "lake"));
+        }
     }
 
     #[test]
