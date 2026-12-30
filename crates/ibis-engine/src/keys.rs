@@ -568,7 +568,10 @@ pub fn check(
         return Err(Refusal::NeedsModifier);
     }
     // The key a command comes with is always its own to take back.
-    let own = target.defaults(system).iter().any(|key| Binding::parse(key).as_ref() == Some(&binding));
+    let own = target
+        .defaults(system)
+        .iter()
+        .any(|key| Binding::parse(key).as_ref() == Some(&binding));
     if reserved(&binding, system) && !own {
         return Err(Refusal::System);
     }
