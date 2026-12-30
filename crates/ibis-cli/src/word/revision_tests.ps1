@@ -301,6 +301,26 @@ function Test-NewField {
 }
 Test-NewField
 
+# Word adds its own switch to the quotation a new field starts as. An insert
+# that stops there must still take the field away, with its letter.
+function Test-StoppedField {
+  function Test-Plain { $true }
+  function Field-Range { }
+  $code = [pscustomobject]@{ Start = 5 }
+  $code | Add-Member ScriptProperty Text { ' QUOTE "x" \* MERGEFORMAT ' } { throw 'stopped' }
+  $made = [pscustomobject]@{ Code = $code; Result = @{ Text = 'x' }; Gone = $false }
+  $made | Add-Member ScriptMethod Delete { $this.Gone = $true }
+  $fields = [pscustomobject]@{ Field = $made }
+  $fields | Add-Member ScriptMethod Add { $this.Field }
+  $range = [pscustomobject]@{ Start = 4; Fields = $fields }
+  $range | Add-Member ScriptMethod Collapse { param($where) }
+  $stopped = $false
+  try { $null = Add-Citation @{} $range @{ point = 4; steps = @() } @{ code = ' ADDIN A '; text = '(Vale, 2024)' } }
+  catch { $stopped = $true }
+  if (!$stopped -or !$made.Gone) { throw 'Stopped field' }
+}
+Test-StoppedField
+
 # The mark taken when the picker opened must differ once someone typed on,
 # moved the cursor or chose text, and only then.
 function Test-SelectionMark {
@@ -406,7 +426,12 @@ function Test-MoveSurvey($toNotes) {
   $notes.Count = 27
   $failed = $false
   try { Move-Citations $doc $steps[0..1] $index $survey } catch { $failed = $true }
-  if (!$failed -or $reads.deleted -ne 28) { throw 'Deleted a newly revised source' }
+  # The first move removes its source. The second leaves the revised one and
+  # takes back only the copy it had already put in the text.
+  $removed = if ($toNotes) { 28 } else { 29 }
+  if (!$failed -or $reads.deleted -ne $removed -or (!$toNotes -and $notes.Count -ne 26)) {
+    throw 'Deleted a newly revised source'
+  }
   if ($toNotes) { return }
   $notes.Item(2).Reference.Start = 40
   $reads.range = $reads.deleted = 0
