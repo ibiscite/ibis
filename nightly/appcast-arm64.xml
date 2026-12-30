@@ -4,14 +4,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>Ibis</title>
     <item>
-      <title>Ibis 0.4.1-nightly.20261228162123</title>
-      <sparkle:version>20261228162123</sparkle:version>
-      <sparkle:shortVersionString>0.4.1-nightly.20261228162123</sparkle:shortVersionString>
+      <title>Ibis 0.4.1-nightly.20261230145941</title>
+      <sparkle:version>20261230145941</sparkle:version>
+      <sparkle:shortVersionString>0.4.1-nightly.20261230145941</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.0.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/ibiscite/ibis/releases/download/nightly-20261228162123/Ibis-macOS-Apple-silicon.app.tar.gz" length="42100122" type="application/octet-stream" sparkle:edSignature="rbnjpbMTdd43bW+hbI0CLeVgHCPgYUiK9PsOHje5snEVpIFKVzBfUtKqplPmosgFCeQtet1kXblN8QGG0k9GBQ=="></enclosure>
+      <enclosure url="https://github.com/ibiscite/ibis/releases/download/nightly-20261230145941/Ibis-macOS-Apple-silicon.app.tar.gz" length="39466907" type="application/octet-stream" sparkle:edSignature="OE98k2ZvAXVQ3qWJBd/qvw3ICxIMBnTlNI6UnoVqHe6PkHPsjbbbPf20VR6EYoB+bnFWAsf4Oa+2vHMpaAw5BQ=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: zaRSgR2znbB5AZPjJljdAvWkfQpVWDfA57uWOqzxR1WAk3vjF27ZudOPYVSXk75xgt/irB6gaOU1FiPTS3DpBg==
+edSignature: Q2UTAKeb+XuJWLbrIib2ELvTz9tye8ER7qBBYQs/xH+2Y28sew9ne32AWa7b1UUZYU/e6JSQxOtODIuQl4WUCg==
 length: 1041
 -->
