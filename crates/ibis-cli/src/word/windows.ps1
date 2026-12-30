@@ -391,7 +391,7 @@ function Add-Citation($doc, $range, $request, $edit) {
   } catch {
     if ($field) {
       $instruction = ([string]$field.Code.Text).Trim()
-      if (($instruction -cne $edit.code.Trim() -and $instruction -notmatch '^QUOTE\s+"x"$') -or
+      if (($instruction -cne $edit.code.Trim() -and $instruction -notmatch '^QUOTE\s+"x"(\s+\\\*\s+MERGEFORMAT)?$') -or
           ([string]$field.Result.Text -cnotin @('', 'x', $edit.text))) { throw }
     }
     if ($note -and $note.Reference.Start -eq $point -and (Test-FreeMark $note.Reference @())) {

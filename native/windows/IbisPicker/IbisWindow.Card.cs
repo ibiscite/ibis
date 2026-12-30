@@ -274,6 +274,8 @@ public sealed partial class IbisWindow
             Layout = new StackLayout { Spacing = DesignTokens.GapRelated },
             ItemsSource = rows,
             ItemTemplate = new CardRows(DrawRow),
+            // By default the whole list is one Tab stop, and a row with several controls keeps the others from the keyboard.
+            TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Local,
         };
         content.Children.Add(list);
         var extra = new Button();

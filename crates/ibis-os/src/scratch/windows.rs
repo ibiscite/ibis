@@ -75,10 +75,10 @@ fn with_owner_access<T>(
             Authorization::{
                 ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
             },
-            SECURITY_ATTRIBUTES,
+            SECURITY_ATTRIBUTES, TokenUser,
         },
     };
-    let account = Account::current()?;
+    let account = Account::current(TokenUser)?;
     let mut descriptor = null_mut();
     // SAFETY: the SID lives in account and both strings are terminated. Copy
     // the SID's words before freeing them, and keep the descriptor alive until
@@ -89,10 +89,14 @@ fn with_owner_access<T>(
             return Err(io::Error::last_os_error());
         }
         let length = (0..).take_while(|&at| *words.add(at) != 0).count();
-        // Run as administrator, Windows would give the folder to every administrator.
+        // Run as administrator, Windows would give the folder and what SQLite
+        // adds to it to every administrator. So the account itself is named.
+        let sid = std::slice::from_raw_parts(words, length);
         let mut access: Vec<u16> = "O:".encode_utf16().collect();
-        access.extend_from_slice(std::slice::from_raw_parts(words, length));
-        access.extend("D:P(A;OICI;FA;;;OW)\0".encode_utf16());
+        access.extend_from_slice(sid);
+        access.extend("D:P(A;OICI;FA;;;".encode_utf16());
+        access.extend_from_slice(sid);
+        access.extend(")\0".encode_utf16());
         LocalFree(words.cast());
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(
             access.as_ptr(),
@@ -114,15 +118,16 @@ fn with_owner_access<T>(
     }
 }
 
-/// The account this process runs as. Windows writes its SID behind the struct
-/// and points into the same buffer, which therefore never moves.
+/// TokenUser is the account this process runs as, TokenOwner who gets the
+/// files it makes: the same, or every administrator when run as one. Both
+/// answers start with a pointer to a SID in the same buffer, which never moves.
 struct Account(Box<[usize]>);
 
 impl Account {
-    fn current() -> io::Result<Self> {
+    fn current(kind: windows_sys::Win32::Security::TOKEN_INFORMATION_CLASS) -> io::Result<Self> {
         use windows_sys::Win32::{
             Foundation::CloseHandle,
-            Security::{GetTokenInformation, SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser},
+            Security::{GetTokenInformation, SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER},
             System::Threading::{GetCurrentProcess, OpenProcessToken},
         };
         const BYTES: usize = size_of::<TOKEN_USER>() + SECURITY_MAX_SID_SIZE as usize;
@@ -134,8 +139,7 @@ impl Account {
             if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
                 return Err(io::Error::last_os_error());
             }
-            let read = match GetTokenInformation(token, TokenUser, buffer.as_mut_ptr().cast(), BYTES as u32, &mut size)
-            {
+            let read = match GetTokenInformation(token, kind, buffer.as_mut_ptr().cast(), BYTES as u32, &mut size) {
                 0 => Err(io::Error::last_os_error()),
                 _ => Ok(()),
             };
@@ -146,12 +150,8 @@ impl Account {
     }
 
     fn sid(&self) -> windows_sys::Win32::Security::PSID {
-        // SAFETY: current() filled the aligned buffer with a TOKEN_USER.
-        unsafe {
-            (*self.0.as_ptr().cast::<windows_sys::Win32::Security::TOKEN_USER>())
-                .User
-                .Sid
-        }
+        // SAFETY: current() filled the aligned buffer, which starts with the pointer.
+        unsafe { *self.0.as_ptr().cast() }
     }
 }
 
@@ -164,12 +164,13 @@ pub fn private(file: &std::fs::File, seen: &std::fs::Metadata) -> bool {
         Security::{
             ACCESS_ALLOWED_ACE,
             Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
-            DACL_SECURITY_INFORMATION, EqualSid, GetAce, IsWellKnownSid, OWNER_SECURITY_INFORMATION,
-            WinCreatorOwnerRightsSid,
+            DACL_SECURITY_INFORMATION, EqualSid, GetAce, OWNER_SECURITY_INFORMATION, TokenOwner, TokenUser,
         },
         Storage::FileSystem::GetVolumeInformationByHandleW,
     };
-    let Ok(account) = Account::current() else { return false };
+    let (Ok(account), Ok(maker)) = (Account::current(TokenUser), Account::current(TokenOwner)) else {
+        return false;
+    };
     let mut descriptor = null_mut();
     let mut owner = null_mut();
     let mut acl = null_mut();
@@ -209,15 +210,15 @@ pub fn private(file: &std::fs::File, seen: &std::fs::Metadata) -> bool {
         }
         // The ACL and its single allowed entry belong to the descriptor.
         let ours = !owner.is_null()
-            && EqualSid(owner, account.sid()) != 0
+            && (EqualSid(owner, account.sid()) != 0 || EqualSid(owner, maker.sid()) != 0)
             && !acl.is_null()
             && (*acl).AceCount == 1
             && GetAce(acl, 0, &mut ace) != 0
             && u32::from((*ace.cast::<windows_sys::Win32::Security::ACE_HEADER>()).AceType)
                 == windows_sys::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE
-            && IsWellKnownSid(
+            && EqualSid(
                 std::ptr::addr_of_mut!((*ace.cast::<ACCESS_ALLOWED_ACE>()).SidStart).cast(),
-                WinCreatorOwnerRightsSid,
+                account.sid(),
             ) != 0;
         LocalFree(descriptor);
         ours

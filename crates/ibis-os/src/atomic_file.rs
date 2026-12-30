@@ -3,6 +3,7 @@
 use std::fs::{self, File, Permissions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// A staged write. Dropping it leaves the destination alone and removes only
 /// its own temporary file. Callers may check a transaction before committing.
@@ -630,8 +631,14 @@ impl StagedDir {
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
         ordinary_mode(fs::set_permissions(&self.staged, self.ordinary.clone()))?;
-        let renamed = rename_new(&self.staged, &self.destination);
-        folder_after(renamed, &self.staged, &self.destination)?;
+        let place = || {
+            folder_after(
+                rename_new(&self.staged, &self.destination),
+                &self.staged,
+                &self.destination,
+            )
+        };
+        while_held(HELD_BRIEFLY, place)?;
         self.placed = true;
         sync_directory(&self.destination);
         Ok(())
@@ -640,8 +647,37 @@ impl StagedDir {
 
 impl Drop for StagedDir {
     fn drop(&mut self) {
-        if !self.placed {
-            let _ = fs::remove_dir_all(&self.staged);
+        if self.placed {
+            return;
+        }
+        let staged = std::mem::take(&mut self.staged);
+        if fs::remove_dir_all(&staged).as_ref().is_err_and(held) {
+            // Whoever holds a file may take longer than a person should wait for the answer.
+            std::thread::spawn(move || while_held(HELD_LONG, || fs::remove_dir_all(&staged)));
+        }
+    }
+}
+
+const HELD_BRIEFLY: Duration = Duration::from_secs(3);
+const HELD_LONG: Duration = Duration::from_secs(120);
+
+/// Whether another program has a file open here. On Windows that keeps a
+/// folder from moving or going, and a cloud service or a virus scanner opens
+/// every new file for a moment.
+fn held(error: &io::Error) -> bool {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_DIR_NOT_EMPTY
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33 | 145))
+}
+
+/// Tries `step` again while another program holds a file, for at most `patience`.
+fn while_held<T>(patience: Duration, mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let since = Instant::now();
+    loop {
+        match step() {
+            Err(error) if held(&error) && since.elapsed() < patience => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            done => return done,
         }
     }
 }
@@ -1462,6 +1498,40 @@ pub fn sync_directory(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cloud service opens every new file for a moment, without letting it move.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_whose_files_are_held_arrives_once_they_are_free_and_leaves_no_stage() -> io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let hold = |path: &Path| fs::OpenOptions::new().read(true).share_mode(1).open(path);
+        let directory = tempfile::tempdir()?;
+        let folder = directory.path().join("Pack");
+        let stage = StagedDir::new(&folder)?;
+        fs::write(stage.path().join("list.md"), "invented")?;
+        let file = hold(&stage.path().join("list.md"))?;
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(file);
+        });
+        stage.create()?;
+        reader.join().expect("the reader ends");
+        assert_eq!(fs::read(folder.join("list.md"))?, b"invented");
+
+        let stage = StagedDir::new(&directory.path().join("Other"))?;
+        let staged = stage.path().to_owned();
+        fs::write(staged.join("list.md"), "invented")?;
+        let file = hold(&staged.join("list.md"))?;
+        drop(stage);
+        assert!(staged.exists());
+        drop(file);
+        let since = Instant::now();
+        while staged.exists() && since.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!staged.exists());
+        Ok(())
+    }
 
     /// Run by root this proves nothing: root may ask about every file.
     #[cfg(target_os = "linux")]

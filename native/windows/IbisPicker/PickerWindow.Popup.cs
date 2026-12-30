@@ -439,6 +439,13 @@ public sealed partial class PickerWindow
             captureSuperseded = true;
         ShowInSwitchers(true);
         AppWindow.Show(false);
+        // Shown without the keyboard it lies under the app that has it, and its message with it.
+        if (AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: true })
+        {
+            const uint noSizeMoveOrActivate = 0x13;
+            SetWindowPos(Handle, -1, 0, 0, 0, 0, noSizeMoveOrActivate); // HWND_TOPMOST
+            SetWindowPos(Handle, -2, 0, 0, 0, 0, noSizeMoveOrActivate); // HWND_NOTOPMOST
+        }
         if (captureSuperseded) ReportFront(false);
     }
 
