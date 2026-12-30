@@ -180,6 +180,8 @@ struct Home {
     pending_document: RefCell<Option<HomeWork>>,
     /// The checked document was saved again. Its list is read again once nothing else runs.
     saved_document: RefCell<Option<String>>,
+    /// The message shown is about a document read again by itself.
+    unread: Cell<bool>,
     /// The list on screen is being read again, with the place it was left at once the newer one is drawn.
     refreshing: Cell<bool>,
     place: Cell<Option<f64>>,
@@ -388,6 +390,7 @@ impl IbisWindow {
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
             saved_document: RefCell::default(),
+            unread: Cell::default(),
             refreshing: Cell::default(),
             place: Cell::default(),
             pending_add: Cell::new(false),
@@ -1162,7 +1165,10 @@ impl Home {
         }
         self.busy.set(true);
         self.job.replace(None);
-        if !sharing {
+        // Reading the document again by itself is no answer to what was last said:
+        // a switched library, or the file just written.
+        let unread = self.unread.take();
+        if !sharing && (unread || !self.refreshing.get()) {
             if destination != HomeSection::Library || self.warning.borrow().is_none() {
                 self.messages.borrow_mut()[slot(destination)] = None;
             }
@@ -1212,6 +1218,7 @@ impl Home {
                     } else if !sharing || matches!(work, HomeWork::ShareCard { .. }) {
                         let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
                         home.messages.borrow_mut()[slot(destination)] = Some(message);
+                        home.unread.set(home.refreshing.get());
                     }
                     home.end(destination);
                 }
@@ -1395,6 +1402,7 @@ impl Home {
                 return self.end(destination);
             }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
+            self.unread.set(self.refreshing.get());
             if matches!(work, HomeWork::LibraryChange { .. }) {
                 // Refused when the reference changed: show it as it is now.
                 self.library.stale.set(true);
@@ -2406,9 +2414,14 @@ mod tests {
         home.read_saved_document();
         assert!(!home.busy.get());
 
+        // What was said about a switch or a written file outlives the reading that follows by itself.
+        home.messages.borrow_mut()[index] = Some("Switched".into());
+        home.output_reports.borrow_mut()[index] = Some(report("Saved", &[]));
         home.saved_document.replace(Some(path.into()));
         home.read_saved_document();
         assert!(home.busy.get() && home.reports.borrow()[index].is_some());
+        assert_eq!(home.messages.borrow()[index].as_deref(), Some("Switched"));
+        assert!(home.output_reports.borrow()[index].is_some());
         // Supply the answer before the main loop can contact the engine.
         home.generation.set(home.generation.get() + 1);
         home.library.reading.set(false);
@@ -2423,7 +2436,13 @@ mod tests {
         let work = || HomeWork::CheckDocumentLocal { path: path.into() };
         home.complete(answer(None), work(), HomeSection::ThisDocument);
         assert!(home.reports.borrow()[index].is_some(), "a failed read keeps the list");
-        home.refreshing.set(true);
+        assert!(home.messages.borrow()[index].is_some());
+        // The next reading takes that message away again.
+        home.saved_document.replace(Some(path.into()));
+        home.read_saved_document();
+        assert!(home.busy.get() && home.messages.borrow()[index].is_none());
+        home.generation.set(home.generation.get() + 1);
+        home.library.reading.set(false);
         home.complete(
             answer(Some(report("One", &["Second lantern"]))),
             work(),
