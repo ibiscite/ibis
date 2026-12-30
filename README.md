@@ -32,20 +32,21 @@ For an Intel Mac, [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13
    Apple's, so macOS blocks the first opening. Choose System Settings ›
    Privacy & Security › Open Anyway and confirm with your password or Touch
    ID. When macOS asks once more, click **Open**. [Step by step](docs/first-run.md).
-3. The picker opens. Choose Zotero or a library file. If Ibis finds no
-   library, press Return to practise with sample references.
+3. Welcome opens. Choose where you write, practise with two sample papers,
+   then choose Zotero or a library file.
 4. Your first real paste asks for Accessibility: turn on Ibis in the
    list. Until then Ibis copies the citation for ⌘V.
 
-Updates download in the background, with no switch. A downloaded update
+Updates download in the background. A downloaded update
 installs by itself and restarts Ibis while you are not using it, or
 at once when you close the picker and choose **Restart to Update** in the
-menu bar. If macOS turns off paste permission during an update, Ibis opens
+menu bar. To choose the moment yourself, turn off **Keep Ibis up to date** in
+Settings › General. If macOS turns off paste permission during an update, Ibis opens
 Accessibility after the restart, but only when the build it updated from had
 recorded the permission as on. If pasting stops after an update, open System
 Settings › Privacy & Security › Accessibility and turn Ibis on, or add
 it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
-To report a problem, open Settings and choose Help › **Copy Diagnostics**,
+To report a problem, choose Help › **Copy Diagnostics**,
 then paste it into the report.
 
 ### Other systems
@@ -80,8 +81,8 @@ On Arch Linux or Omarchy (Hyprland), see [Arch, Omarchy and Hyprland](docs/arch.
 The format menu offers key syntaxes and formatted citations. A remembered
 format belongs to the app you came from; an unidentified app uses the default key
 format (Pandoc), while Word, LibreOffice and other known document apps start with APA.
-An optional project adds its output and bibliography check. The
-Inspector edits page, form, prefix and suffix. Command+/ (Ctrl+/ elsewhere)
+An optional project adds its output and bibliography check. Open
+the citation in the picker to edit its page, form, prefix and suffix. Command+/ (Ctrl+/ elsewhere)
 shows the keys.
 
 To add your own **Copy as** action to the highlighted reference’s menu,

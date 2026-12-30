@@ -1333,6 +1333,7 @@ class Writer:
             if has_marks(document) or pasted and from_word(document):
                 raise WriterError("failed")
             self.write_prefs([])
+        self.survey = None  # It still holds the fields that are gone.
 
     @contextmanager
     def without_undo(self):

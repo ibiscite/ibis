@@ -1,9 +1,8 @@
 # Picker
 
-Search, results, the citation and actions share one engine screen
-(`PickerScreen`). It gives each app the body, the citation, what Return does,
-whether the action row shows, and the one message with its place, all revised
-together. The parts and their order are in [Layout](layout.md#picker).
+Search, results, the citation and actions come from the engine as one scene
+(`PickerScene`). It gives each app the rows, the citation, every button with
+its keys, and the messages in their order, all replaced together. The parts and their order are in [Layout](layout.md#picker).
 [Delivery](delivery.md) covers what happens after Return, and
 [Citation details, Peek and Preview](inspector-and-reader.md) what opens beside
 the list.

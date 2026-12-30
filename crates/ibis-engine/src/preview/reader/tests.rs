@@ -124,6 +124,7 @@ fn drag(mode: Mode, from: (u32, i32, i32), to: (u32, i32, i32)) -> Select {
         from: point(from),
         to: point(to),
         mode,
+        expected: None,
     }
 }
 
@@ -387,6 +388,19 @@ fn a_quotation_over_two_pages_leaves_out_the_printed_page_number() {
         read("The tide of\r\n1204", "nights was the one"),
         "The tide of 1204\nnights was the"
     );
+}
+
+#[test]
+fn transcript_requires_the_exact_words_even_for_a_single_letter() {
+    let mut view = Screen::default();
+    for (expected, accepted) in [("I", true), ("It", false), ("", false)] {
+        let mut select = drag(Mode::Text, (1, 5000, 6000), (1, 5000, 6000));
+        select.expected = Some(expected.into());
+        let answer = view.selected(1, &select, vec![sheet(1, "It rises")]);
+        assert_eq!(matches!(answer, Reply::Empty {}), accepted);
+        assert_eq!(view.selection.is_some(), accepted);
+        assert_eq!(view.selection_unresolved, !accepted);
+    }
 }
 
 #[test]

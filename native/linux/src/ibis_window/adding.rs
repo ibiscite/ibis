@@ -17,48 +17,36 @@ impl Home {
             false
         });
         self.window.add_controller(drop);
-        let keys = gtk::EventControllerKey::new();
-        let weak = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, state| {
-            if key == gdk::Key::v
-                && state.contains(gdk::ModifierType::CONTROL_MASK)
-                && let Some(home) = weak.upgrade()
-                && home.section.get() == HomeSection::Library
-                && !home.busy.get()
-                && !GtkWindowExt::focus(&home.window).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>())
+    }
+
+    pub(super) fn paste_references(self: &Rc<Self>) {
+        let home = self.clone();
+        let source = home.library.source_generation.get();
+        glib::spawn_future_local(async move {
+            let clip = home.window.clipboard();
+            if let Ok(value) = clip
+                .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
+                .await
+                && let Ok(files) = value.get::<gdk::FileList>()
+                && source == home.library.source_generation.get()
             {
-                let source = home.library.source_generation.get();
-                glib::spawn_future_local(async move {
-                    let clip = home.window.clipboard();
-                    if let Ok(value) = clip
-                        .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
-                        .await
-                        && let Ok(files) = value.get::<gdk::FileList>()
-                        && source == home.library.source_generation.get()
-                    {
-                        home.import_paths(files.files().into_iter().filter_map(crate::local_path).collect());
-                    } else if let Ok(Some(text)) = clip.read_text_future().await
-                        && source == home.library.source_generation.get()
-                    {
-                        home.queue_files(HomeLibraryChange::ReadIntake {
-                            paths: vec![],
-                            text: text.into(),
-                        });
-                    }
+                home.import_paths(files.files().into_iter().filter_map(crate::local_path).collect());
+            } else if let Ok(Some(text)) = clip.read_text_future().await
+                && source == home.library.source_generation.get()
+            {
+                home.queue_files(HomeLibraryChange::ReadIntake {
+                    paths: vec![],
+                    text: text.into(),
                 });
-                return glib::Propagation::Stop;
             }
-            glib::Propagation::Proceed
         });
-        self.window.add_controller(keys);
     }
 
     pub(super) fn intake_dialog(self: &Rc<Self>) {
         let model = self.model.borrow();
         let Some(model) = model.as_ref() else { return };
-        let words = &model.words;
         let dialog = adw::Dialog::builder()
-            .title(&words.add_reference)
+            .title(word("home-add-reference"))
             .content_width(712)
             .content_height(480)
             .build();
@@ -67,7 +55,7 @@ impl Home {
             .show_start_title_buttons(false)
             .show_end_title_buttons(false)
             .build();
-        let cancel = button(&words.cancel, false);
+        let cancel = button(&word("home-cancel"), false);
         cancel.connect_clicked(glib::clone!(
             #[weak(rename_to=home)]
             self,
@@ -83,7 +71,7 @@ impl Home {
             }
         ));
         header.pack_start(&cancel);
-        let save = button(&words.review_intake, true);
+        let save = button(&word("intake-review"), true);
         let apply_box = buttons();
         apply_box.append(&save);
         header.pack_end(&apply_box);
@@ -104,15 +92,15 @@ impl Home {
             }
         };
         if let Some(current) = self.overview.borrow().as_ref() {
-            header.set_title_widget(Some(&adw::WindowTitle::new(&words.add_reference, &current.name)));
+            header.set_title_widget(Some(&adw::WindowTitle::new(&word("home-add-reference"), &current.name)));
         }
         let input_page = adw::PreferencesPage::new();
         let group = adw::PreferencesGroup::new();
         input_page.add(&group);
         page.append(&input_page);
         let input = editor();
-        input.update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
-        group.set_title(&words.reference_input);
+        input.update_property(&[gtk::accessible::Property::Label(&word("home-reference-input"))]);
+        group.set_title(&word("home-reference-input"));
         group.add(&framed(&input, 160));
         let paths = Rc::new(RefCell::new(vec![]));
         let line = buttons();
@@ -137,7 +125,7 @@ impl Home {
             self.on_click(&choose, move |home| home.pick_files(&prompt, &extensions, set.clone()));
             line.append(&choose);
         }
-        let folder = button(&words.choose_folder, false);
+        let folder = button(&word("intake-folder"), false);
         self.on_click(&folder, move |home| {
             let set = set.clone();
             gtk::FileDialog::new().select_folder(Some(&home.window), gio::Cancellable::NONE, move |picked| {

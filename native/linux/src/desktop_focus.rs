@@ -1,6 +1,8 @@
 //! Compare opaque window identities. Wayland's RemoteDesktop portal sends
 //! keyboard events to the seat, so a grant alone is insufficient to paste.
+mod clue;
 mod line;
+pub(crate) use clue::Source as ClueSource;
 
 use crate::{Compositor, kwin};
 use futures_util::StreamExt;
@@ -61,6 +63,9 @@ pub struct Focus {
     kwin: OnceCell<Rc<kwin::Windows>>,
     at_spi: Rc<RefCell<Option<Target>>>,
     at_spi_pid: Rc<Cell<Option<u32>>>,
+    field: Rc<clue::Field>,
+    clue: RefCell<Option<Box<ClueSource>>>,
+    field_monitor: RefCell<Option<glib::JoinHandle<()>>>,
     monitor: RefCell<Option<glib::JoinHandle<()>>>,
 }
 
@@ -69,13 +74,18 @@ impl Focus {
     pub fn watch(&self, kwin: Option<&Rc<kwin::Windows>>) {
         if let Some(windows) = kwin {
             self.kwin.get_or_init(|| Rc::clone(windows));
-        } else if Compositor::current().uses_keyboard_portal() {
+        } else if Compositor::current().uses_keyboard_portal() || Compositor::current() == Compositor::X11 {
             self.watch_at_spi();
         }
     }
 
     fn watch_at_spi(&self) {
         if self.monitor.borrow().is_none() {
+            let field = self.field.clone();
+            self.field_monitor.replace(Some(glib::spawn_future_local(async move {
+                let _ = clue::watch(&field).await;
+                field.take();
+            })));
             let (current, pid) = (Rc::clone(&self.at_spi), Rc::clone(&self.at_spi_pid));
             self.monitor.replace(Some(glib::spawn_future_local(async move {
                 let _ = watch(&current, &pid).await;
@@ -86,6 +96,11 @@ impl Focus {
     }
 
     pub fn deactivate(&self) {
+        if let Some(monitor) = self.field_monitor.take() {
+            monitor.abort();
+        }
+        self.field.take();
+        self.clue.take();
         if let Some(monitor) = self.monitor.take() {
             monitor.abort();
         }
@@ -96,6 +111,7 @@ impl Focus {
     }
 
     pub fn capture(&self, window: &impl IsA<gtk::Window>, shortcut: bool) {
+        self.clue.take();
         self.foreground_document.take();
         // The Demo's own document stands for the app in front.
         if let Some(demo) = crate::demo_window::current() {
@@ -163,6 +179,11 @@ impl Focus {
                     id,
                 })
             });
+        if let (Some(pid), Some(app), Some(Target::AtSpi(..) | Target::X11(_))) = (pid, app.as_ref(), &target)
+            && app.id != MUTTER_X11_FRAMES
+        {
+            self.clue.replace(self.source(pid, &app.id).map(Box::new));
+        }
         let app = match app {
             // AT-SPI can report Mutter's frame process for an XWayland window.
             Some(app) if matches!(target, Some(Target::AtSpi(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),

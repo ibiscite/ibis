@@ -222,7 +222,7 @@ class WriterAdapterTest(unittest.TestCase):
         # Looking over a mock document never ends.
         self.enterContext(patch("ibis_writer.every_paragraph", return_value=[]))
         self.writer.place = Mock(return_value="b1")
-        self.writer.way = Mock(return_value=([()], False))
+        self.writer.way = Mock(return_value=([(self.writer.body, 2)], False))
         self.document.isReadonly.return_value = False
         self.writer.read()
 

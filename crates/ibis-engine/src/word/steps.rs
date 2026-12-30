@@ -699,34 +699,10 @@ pub fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outcome, Pro
     let (prefs, edits) = Field::carry(app, snapshot.prefs.as_deref(), &fields);
     let prefs = prefs.filter(|prefs| Some(prefs) != snapshot.prefs.as_ref());
     let edits: Vec<_> = edits.iter().map(|edit| Edit::new(edit, &edit.text)).collect();
+    // The fields change only their form, so this is no change of the paper to
+    // record. A record also refused files with a held citation while saving.
     if !edits.is_empty() || prefs.is_some() {
-        // The wrapper changes but the citation, its identity and the last
-        // Undo stay the same, even in a file with no style preferences.
-        let mut converted = snapshot.clone();
-        if prefs.is_some() {
-            converted.prefs.clone_from(&prefs);
-        }
-        for edit in &edits {
-            let field = converted
-                .fields
-                .iter_mut()
-                .find(|f| f.id == edit.id)
-                .ok_or(Problem::Changed)?;
-            field.code.clone_from(&edit.code);
-        }
-        let settings = document.settings().ok_or(Problem::Engine)?;
-        let pending = super::record::one_way(
-            &settings,
-            document.host().ok_or(Problem::Engine)?,
-            &snapshot,
-            None,
-            Some(&converted),
-        )?;
-        let reply = document.write(prefs.as_deref().map(pref_pieces).as_deref(), &edits);
-        let done = reply.is_ok() && document.read().is_ok_and(|seen| converted.check(&seen).is_ok());
-        let result = pending.confirmed(done);
-        reply?;
-        result.map_err(|_| Problem::ChangeUnconfirmed)?;
+        document.write(prefs.as_deref().map(pref_pieces).as_deref(), &edits)?;
     }
     Ok(Outcome {
         written: edits.len(),

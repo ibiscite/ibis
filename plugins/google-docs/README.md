@@ -5,7 +5,7 @@ citations and the bibliography up to date.
 
 ## Install
 
-In Ibis, open **Settings › Connections › Google Docs**, choose **Turn On** and
+In Ibis, open **Settings › Editors › Google Docs**, choose **Turn On** and
 then **Add to Google Docs**. The page that opens has the three files of the
 sidebar and says where each goes: **Extensions › Apps Script** in your document.
 `ibis gdocs files FOLDER` writes the same files.
@@ -19,7 +19,7 @@ permission for what it needs. The script uses only the document it is in, and a
 changed one need not. So use it only in documents whose editors you trust. A
 published add-on would not have this problem.
 
-Then choose **Ibis › Ibis** in the document's menu bar and **Connect to Ibis**.
+Then choose **Ibis › Ibis** in the document's menu bar and **Connect**.
 Ibis asks whether to allow it. Allow it if both show the same number.
 
 **Cite** opens the picker of Ibis itself, in the document's style. What you pick

@@ -2,6 +2,7 @@
 mod app;
 mod citation;
 mod connection;
+mod crash;
 mod drag;
 mod key_presses;
 mod library;
@@ -114,7 +115,7 @@ impl Drawn {
             connection: picker.process.borrow().as_ref().map(Process::id),
             opening: scene.opening,
             scene: scene.number,
-            clipboard: picker.clipboard_changes.get(),
+            clipboard: picker.press_guard(),
         }
     }
 
@@ -170,12 +171,16 @@ struct Picker {
     outside: Cell<u32>,
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
+    escapes: Cell<u64>,
     tasks: RefCell<HashSet<DeliveryId>>,
+    report: Option<crash::Report>,
     share: OnceCell<Box<dyn Fn(Vec<ItemRef>)>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
     active_drag: glib::WeakRef<gdk::Drag>,
     quick_look: glib::WeakRef<adw::Dialog>,
     screen_on_open: Cell<bool>,
+    clue: RefCell<Option<Box<desktop_focus::ClueSource>>>,
+    reading_clue: RefCell<Option<glib::JoinHandle<()>>>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -184,6 +189,7 @@ struct Picker {
     library_file: RefCell<Option<String>>,
     library_extensions: RefCell<Vec<String>>,
     offering_sources: Cell<bool>,
+    choose: Cell<Option<PickerChoose>>,
     editor: RefCell<Option<String>>,
     writer_token: RefCell<Option<String>>,
     can_suggest_manuscript: Cell<bool>,
@@ -224,6 +230,7 @@ impl Picker {
         self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
+        self.cancel_clue();
         self.placement.cancel();
         self.cancel_speech();
         self.menu_return.take();

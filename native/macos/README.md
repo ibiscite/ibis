@@ -15,16 +15,17 @@ scripts/native-macos.sh run --file crates/ibis-engine/resources/samples.csljson 
 ```
 
 The interface is SwiftUI over the system's own parts, with AppKit for the
-panel, its glass, native menus, the hot key and focused text fields,
-[the native recipe](../../docs/design/macos.md#the-native-recipe)).
-The engine owns the picker session: the query, results, highlight, the
-references added with their details, the format and the preview. Sources are
-grouped by job: `App/` (launch, hot key, review states), `Engine/` (the daemon
-client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
-`PickerCommands` the commands and native menus, `PickerPanel` the window and
-keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
-`Settings/`, `Setup/` (the paste permission guide) and `Shared/` (what the
-windows share, such as panel placement, notices and the text field).
+panel, its glass, native menus, the hot key and focused text fields
+([the native recipe](../../docs/design/macos.md#the-native-recipe)).
+The engine owns the picker and sends it as [scenes](../../docs/architecture.md#the-pickers-scenes).
+Sources are grouped by job: `App/` (launch, hot key, updates, review states),
+`Engine/` (the connection and delivery), `Picker/` (`SceneDriver` sends what the
+person does and keeps the newest scene, `SceneBody` and `SceneDrawing` draw it,
+`CitationWindow` is its window), `Home/` (the Ibis window), `Preview/` (the PDF
+window), `Library/` (Quick Look), `Settings/`, `Setup/` (Welcome and the paste
+permission guide), `Demo/`, `System/` (Shortcuts, Spotlight and files dropped on
+Ibis) and `Shared/` (what the windows share, such as panel placement, notices
+and the text field).
 
 Open `target/native-macos/shots/gallery.html` to review the picker, Settings
 and first run in light and dark. Each capture runs in an isolated profile
@@ -134,7 +135,7 @@ references. Type `lantern` and press Return to show the citation in Ibis.
 system clipboard and saved library untouched.
 
 Before a library is chosen, typing in the picker opens the chooser. You can
-also choose a library in Settings › Library. When Ibis detects
+also choose a library in Settings › Libraries. When Ibis detects
 Zotero, choose **Use Zotero** to search your library while Zotero is open or
 closed. If the previous Nightly had a Zotero library and the native app still
 needs a library, choose **Use Zotero from Previous Nightly** to keep the

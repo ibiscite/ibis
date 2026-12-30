@@ -24,6 +24,7 @@ pub(crate) fn is_picker_scheme(value: &str) -> bool {
 }
 
 enum Source {
+    Choose,
     Screen,
     Desktop,
     Editor(String),
@@ -755,7 +756,7 @@ impl PickerApplication {
             }),
             open_picker: Box::new(move || {
                 if let (Some(state), Some(app)) = (opener.upgrade(), picker_app.upgrade()) {
-                    state.show(&app, None, None, false);
+                    state.show_for(&app, None, None, false, Source::Choose);
                 }
             }),
             look_up: Box::new(move |path, file| {
@@ -863,14 +864,17 @@ impl PickerApplication {
         } else {
             None
         };
+        let read_clue = matches!(source, Source::Desktop) && file.is_none() && page.is_none();
+        let choose = matches!(source, Source::Choose).then_some(PickerChoose::Many);
         let screen = matches!(source, Source::Screen);
         let (editor, desktop_query, writer_token) = match source {
-            Source::Desktop | Source::Screen => (None, None, None),
+            Source::Choose | Source::Desktop | Source::Screen => (None, None, None),
             Source::Editor(id) => (Some(id), None, None),
             Source::Search(query) => (None, Some(query), None),
             Source::Writer(token) => (None, None, Some(token)),
         };
-        if file.is_none()
+        if choose.is_none()
+            && file.is_none()
             && editor.is_none()
             && desktop_query.is_none()
             && self
@@ -915,13 +919,16 @@ impl PickerApplication {
                     );
                 }
                 window.present(token);
-                window.picker.summoned(page);
+                if !read_clue {
+                    window.picker.delivery.focus.take_clue();
+                }
+                window.picker.summoned(page, choose);
                 window.picker.screen_on_open.set(screen);
             }
             _ => {
                 self.close();
                 self.tray_session.take();
-                let may_show_welcome = file.is_none() && editor.is_none();
+                let may_show_welcome = choose.is_none() && file.is_none() && editor.is_none();
                 let window = Rc::new(Picker::new_window(app, file));
                 let _ = window.picker.share.set(Box::new(glib::clone!(
                     #[weak]
@@ -1016,7 +1023,10 @@ impl PickerApplication {
                 } else {
                     window.present(token);
                 }
-                window.picker.summoned(page);
+                if !read_clue {
+                    window.picker.delivery.focus.take_clue();
+                }
+                window.picker.summoned(page, choose);
                 window.picker.screen_on_open.set(screen);
             }
         }

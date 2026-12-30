@@ -14,7 +14,11 @@ impl Picker {
                 _ => PickerOutcome::Failed {},
             }
         } else {
-            self.perform(&news.task, news.clipboard_guard).await
+            let count = news
+                .clipboard_guard
+                .filter(|guard| *guard == self.press_guard())
+                .map(|_| self.clipboard_changes.get());
+            self.perform(&news.task, count).await
         };
         // A chooser may outlive the transport that requested it.
         if connection != self.process.borrow().as_ref().map(Process::id) {
@@ -64,7 +68,7 @@ impl Picker {
                 self.search.grab_focus_without_selecting();
                 true
             }
-            PickerTask::Share { works } => {
+            PickerTask::Chosen { works } | PickerTask::Share { works } => {
                 let Some(share) = self.share.get().filter(|_| !works.is_empty()) else {
                     return PickerOutcome::Failed {};
                 };
@@ -193,6 +197,9 @@ impl Picker {
             }
             PickerTask::Drag { provider, content } => self.start_drag(provider, content),
             PickerTask::Capture {
+                source: PickerCapture::Screenshot,
+            } => return self.copied_screenshot(&window, count).await,
+            PickerTask::Capture {
                 source: PickerCapture::Photo,
             } => {
                 return self.read_page_photo(&window).await;
@@ -240,16 +247,65 @@ impl Picker {
                     _ => false,
                 }
             }
-            PickerTask::EnableLogin {}
-            | PickerTask::RestartUpdate { .. }
-            | PickerTask::CopyCrashReport { .. }
-            | PickerTask::Word { .. }
+            PickerTask::EnableLogin {} => {
+                window.is_visible()
+                    && settings::login::can_enable()
+                    && matches!(
+                        settings::login::request(window.surface(), true, &word("general-login-description")).await,
+                        Ok(true)
+                    )
+            }
+            PickerTask::RestartUpdate { version } => {
+                let opening = self.opening.get();
+                if settings::updates::still_ready(version).await
+                    && opening == self.opening.get()
+                    && !self.closed.get()
+                    && window.is_active()
+                    && self.search.text().is_empty()
+                    && !self.composing.get()
+                    && self
+                        .scene
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|scene| scene.citation.is_none())
+                    && let Some(app) = settings::updates::relaunch()
+                {
+                    app.quit();
+                    true
+                } else {
+                    false
+                }
+            }
+            PickerTask::CopyCrashReport { written } => {
+                let opening = self.opening.get();
+                let active = || self.opening.get() == opening && window.is_active() && window.is_visible();
+                if active()
+                    && count == Some(self.clipboard_changes.get())
+                    && let Some(text) = self.report.as_ref().and_then(|r| r.read(*written))
+                    && let Some(count) = count
+                {
+                    self.copy_if(&text, None, None, count, active).await
+                } else {
+                    false
+                }
+            }
+            PickerTask::CopyFile { uri } => {
+                let file = gio::File::for_uri(uri);
+                let regular = file.is_native()
+                    && file.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+                        == gio::FileType::Regular;
+                let Some(count) = count.filter(|_| regular) else {
+                    return PickerOutcome::Failed {};
+                };
+                let _write = self.delivery.clipboard.write.lock().await;
+                let files = gdk::FileList::from_array(&[file]);
+                self.publish_copy(&gdk::ContentProvider::for_value(&files.to_value()), count)
+            }
+            PickerTask::Word { .. }
             | PickerTask::Restart {}
-            | PickerTask::CopyFile { .. }
             | PickerTask::ShareFile { .. }
             | PickerTask::Permission { .. }
-            | PickerTask::Capture { .. }
-            | PickerTask::Chosen { .. } => false,
+            | PickerTask::Capture { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}
@@ -267,12 +323,23 @@ impl Picker {
     }
 
     pub(super) async fn copy(&self, text: &str, html: Option<&str>, rtf: Option<&str>, count: u64) -> bool {
+        self.copy_if(text, html, rtf, count, || true).await
+    }
+
+    async fn copy_if(
+        &self,
+        text: &str,
+        html: Option<&str>,
+        rtf: Option<&str>,
+        count: u64,
+        active: impl FnOnce() -> bool,
+    ) -> bool {
         if text.contains('\0') {
             return false;
         }
         let _write = self.delivery.clipboard.write.lock().await;
         let content = citation_content(text, html, rtf);
-        if !self.publish_copy(&content, count) {
+        if !active() || !self.publish_copy(&content, count) {
             return false;
         }
         let published = self.clipboard_changes.get();
@@ -316,9 +383,11 @@ impl Picker {
                 DeliveryEffect::WriteFailed {}
             };
         }
+        let turn = self.escapes.get();
+        let pending = || self.escapes.get() == turn;
         let deadline = Instant::now() + Duration::from_millis(PASTE_DEADLINE_MS);
         let _write = self.delivery.clipboard.write.lock().await;
-        let can_paste = || can_copy() && self.delivery.focus.captured();
+        let can_paste = || can_copy() && pending() && self.delivery.focus.captured();
         if !can_paste() {
             return DeliveryEffect::Stopped {};
         }
@@ -352,7 +421,8 @@ impl Picker {
             self.delivery
                 .focus
                 .paste(&display, &content, keyboard.as_deref(), deadline, grant.reopen, || {
-                    !window.is_visible()
+                    pending()
+                        && !window.is_visible()
                         && !self.closed.get()
                         && self.delivery.enabled.get()
                         && self.opening.get() == opening
@@ -362,6 +432,7 @@ impl Picker {
         } else {
             desktop_focus::Paste::Refused(CopyReason::PasteUnavailable)
         };
+        // Once dispatch started, Escape cannot change the receipt or restoration.
         let effect = match pasted {
             desktop_focus::Paste::Sent | desktop_focus::Paste::Partial => {
                 let received = crate::give_back::received(&clipboard, target, || {

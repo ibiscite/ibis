@@ -9,7 +9,7 @@ impl Picker {
         Some((pending.query, pending.results))
     }
 
-    pub(super) fn announce_change(self: &Rc<Self>, query: &str, change: &PickerAnnouncement) {
+    pub(super) fn announce_change(self: &Rc<Self>, query: &str, change: &PickerAnnouncement, order: Option<String>) {
         let pending = self
             .cancel_speech()
             .filter(|(old, _)| old == query)
@@ -31,6 +31,7 @@ impl Picker {
             (next, old) => next.or(old),
         };
         let mut parts = change.citation.clone();
+        parts.extend(order);
         parts.extend(change.notice.clone());
         parts.extend(change.hint.clone());
         let results = results.filter(|r| (r.count.is_some() || r.selection.is_some()) && self.search.text() == query);

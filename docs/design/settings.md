@@ -14,7 +14,7 @@ system cannot use is left out.
 | Libraries | Library sources and their details, zotero.org, a shared bibliography, system search, Online Actions, More Options |
 | Citing | Paste access, formats, remembered apps and sites, projects, Result Details, picker behaviour, More Options |
 | Editors | Word, Obsidian, Writer, Google Docs and the local editor connection |
-| Sync | Backup folder, settings import and export |
+| Settings backups | Backup folder, settings import and export |
 | Shortcuts | The opening shortcut and the picker's keys, grouped by task |
 | AI Apps | Pause, connected apps and their permissions |
 | About | Version, licences, links and diagnostics |

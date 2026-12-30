@@ -1,4 +1,6 @@
 mod files;
+#[cfg(target_os = "linux")]
+mod writer;
 use super::*;
 use crate::{preview::PreviewTarget, request::ItemSelector};
 use ibis_core::contract::preview::PreviewReply;
@@ -929,6 +931,23 @@ fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
     let closed = p.touch(&changed, button("escape"), 1);
     let undone = p.touch(&closed, button("undo"), 1);
     assert_eq!(cited(&undone).len(), 1);
+}
+
+#[test]
+fn an_open_browser_page_arrives_as_a_local_match_without_its_address() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    p.choose(&rig.file(
+        "shore.bib",
+        "@book{shore,title={Island Atlas},author={Vale, Ann},year={2021},doi={10.5555/shore}}",
+    ));
+    p.open(false);
+    let first = p.scene();
+    let page = ibis_core::identifier::BrowserPage::read("https://doi.org/10.5555/shore").unwrap();
+    let wire = serde_json::to_string(&page).unwrap();
+    assert!(!wire.contains("https://"));
+    let next = p.touch(&first, json!({"touch":"browser","url":wire}), 1);
+    assert!(next.clue.is_some());
 }
 
 #[test]
@@ -3001,6 +3020,25 @@ fn one_row_copies_only_the_displayed_work_under_the_original_clipboard_guard() {
     assert!(
         matches!(&task.task, PickerTask::Copy {text,..} if text.contains("Island Atlas") && !text.contains("Tide Tables"))
     );
+}
+
+#[test]
+fn a_failed_capture_only_reads_the_screenshot_on_a_second_press() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    p.open(false);
+    let shown = p.scene();
+    let (_, capture) = p.task(&shown, button("cmd-SearchFromScreen"), 4);
+    p.done(&capture, json!({"outcome":"failed"}));
+    let offered = p.scene();
+    let (_, copied) = p.task(&offered, button("picker-use-copied-screenshot"), 7);
+    assert_eq!(copied.clipboard_guard, Some(7));
+    assert!(matches!(
+        copied.task,
+        PickerTask::Capture {
+            source: ibis_core::contract::picking::PickerCapture::Screenshot,
+        }
+    ));
 }
 
 #[test]

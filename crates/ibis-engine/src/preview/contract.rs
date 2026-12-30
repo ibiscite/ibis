@@ -126,6 +126,10 @@ pub struct PreviewSelectRequest {
     pub from: PreviewPoint,
     pub to: PreviewPoint,
     pub mode: PreviewSelectionMode,
+    /// A selection in the accessible transcript must resolve to exactly these words.
+    /// An empty string means the selected range had no usable glyphs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]

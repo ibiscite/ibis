@@ -8,23 +8,29 @@ thread_local! {
 
 impl Reader {
     fn has_passage(&self, id: u64) -> bool {
-        self.open.get() && self.client.current() && self.selection.borrow().value().is_some_and(|s| s.id == id)
+        self.ready()
+            .is_some_and(|screen| screen.selection.as_ref().is_some_and(|s| s.id == id))
     }
 
-    async fn checked_passage(&self, id: u64, original: Option<Fingerprint>) -> Result<PreviewParallelPassage, String> {
-        let doc = self.doc.get().ok_or_else(|| word("preview-original-needed"))?;
+    async fn checked_passage(
+        self: &Rc<Self>,
+        id: u64,
+        original: Option<Fingerprint>,
+    ) -> Result<PreviewParallelPassage, String> {
+        let drawn = self.drawn().ok_or_else(|| word("preview-original-needed"))?;
         let action = if original.is_some() {
             Action::CompareTranslation
         } else {
             Action::UseOriginal
         };
-        let request = PreviewActRequest {
-            selection: Some(id),
-            original,
-            ..PreviewActRequest::new(doc, action)
-        };
-        let current = || self.has_passage(id) && self.doc.get() == Some(doc);
-        match self.client.request_preview_act(&request, current).await {
+        let mut request = self.request(action).ok_or_else(|| word("preview-original-needed"))?;
+        request.original = original;
+        let current = || self.has_passage(id) && self.current(drawn);
+        let result = self.client.request_preview_act(&request, current).await;
+        if current() {
+            self.show();
+        }
+        match result {
             Ok(Reply::Parallel { value }) if current() => Ok(value),
             Ok(Reply::Failure { message, .. }) => Err(message),
             _ if !current() => Err(word("preview-original-needed")),
@@ -48,9 +54,16 @@ impl Reader {
                 Some((reader.upgrade()?, *first))
             })
             .ok_or_else(|| word("preview-original-needed"))?;
+        let (Some(left), Some(right)) = (reader.drawn(), self.drawn()) else {
+            return Ok(());
+        };
+        let current = || reader.current(left) && self.current(right);
         let original = reader.checked_passage(first, None).await?;
+        if !current() {
+            return Ok(());
+        }
         let translation = self.checked_passage(id, Some(original.revision.clone())).await?;
-        if !reader.has_passage(first) {
+        if !current() || !reader.has_passage(first) {
             return Err(word("preview-original-needed"));
         }
         let Some(window) = self.window.upgrade() else {
@@ -84,9 +97,14 @@ impl Reader {
             "translation" => (self, id),
             _ => return Ok(()),
         };
+        if !current() {
+            return Ok(());
+        }
         let checked = target.checked_passage(selected, None).await?;
-        if let Some(window) = target.window.upgrade() {
-            target.navigate(checked.place, true);
+        if current()
+            && let Some(window) = target.window.upgrade()
+        {
+            target.navigate(checked.place);
             window.present();
         }
         Ok(())
