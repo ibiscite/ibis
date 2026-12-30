@@ -70,6 +70,13 @@ public sealed partial class PickerWindow
             ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
             throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
 
+        if (WordPane.ReadOffer("""{"citation":"opaque","style":"apa"}""") != new PickerDocumentWord("opaque", "apa") ||
+            WordPane.ReadOffer("{}") is not PickerDocumentWord { Citation: null } ||
+            WordPane.ReadOffer("""{"unavailable":true}""") is not PickerDocumentUnavailable ||
+            WordPane.ReadOffer("""{"citation":3}""") is not PickerDocumentUnavailable ||
+            WordPane.ReadOffer("") is not PickerDocumentUnavailable)
+            throw new InvalidOperationException("An unreadable Word offer cannot authorize an insertion.");
+
         var winword = new PasteTarget("WINWORD.EXE", new string('a', 64), null, null, null);
         var captured = new NativeCapture(1, winword, 17);
         if (!WordHistory.CanRead(captured, 17, true, null) ||

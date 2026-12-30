@@ -132,6 +132,34 @@ internal static class WordPane
         return ["word", "insert", "--with-app", "--window-handle", hwnd, .. document, .. more];
     }
 
+    // The link writes its offer before reading a grant. Closing input without
+    // a grant ends this read-only invocation at the CLI's citation parser.
+    internal static async Task<PickerDocument> OfferAsync(nint window, string? digest, CancellationToken cancellation)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            var (_, output, _) = await RunAsync("", limit.Token, WordArguments(window, digest, "--offer-citation"));
+            return ReadOffer(output);
+        }
+        catch (OperationCanceledException) { return new PickerDocumentUnavailable(); }
+    }
+
+    internal static PickerDocument ReadOffer(string output)
+    {
+        try
+        {
+            using var reply = JsonDocument.Parse(output);
+            var root = reply.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("unavailable", out _))
+                return new PickerDocumentWord(root.TryGetProperty("citation", out var citation) ? citation.GetString() : null,
+                    root.TryGetProperty("style", out var style) ? style.GetString() : null);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { }
+        return new PickerDocumentUnavailable();
+    }
+
     /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
     internal static async Task<WordInsertion> InsertAsync(PickerWordCitation citation, nint window,
         string? documentDigest, CancellationToken cancellation)

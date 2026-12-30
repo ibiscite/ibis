@@ -15,6 +15,15 @@ public sealed partial class PickerWindow
 
     // GetGUIThreadInfo reads the input queue immediately. Never wait for a UI Automation
     // provider here (the separate selection query in paste/windows has a 250 ms budget).
+    private static nint FocusedField(nint window)
+    {
+        uint thread = GetWindowThreadProcessId(window, out _);
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+        return thread != 0 && GetForegroundWindow() == window && GetGUIThreadInfo(thread, ref info) &&
+            info.Active == window && info.Focus != 0 && IsWindowVisible(info.Focus) &&
+            GetAncestor(info.Focus, 2) == window ? info.Focus : 0;
+    }
+
     private static MonitorRect? CaretLine(nint window)
     {
         uint thread = GetWindowThreadProcessId(window, out _);

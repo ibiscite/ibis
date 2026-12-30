@@ -445,8 +445,10 @@ public sealed partial class PickerWindow
         bool CanWrite() => Current() && AppWindow.IsVisible && GetForegroundWindow() == Handle;
         static PickerOutcomeDelivered Said(DeliveryEffect effect) => new(effect);
 
-        if (!CanWrite() || !Matches(guard) || delivery.Text.Contains('\0') || practice is not null || suspended || delivery.Action == DeliveryAction.SendToEditor || delivery.Over is not null ||
-            delivery.Before is not null || delivery.Word?.Change is not null)
+        bool correction = delivery is { Over: { } } or { Word.Change: { } };
+        if (!CanWrite() || !Matches(guard) || delivery.Text.Contains('\0') || practice is not null || suspended ||
+            delivery.Action == DeliveryAction.SendToEditor || delivery.Before is not null ||
+            correction && (delivery.Action != DeliveryAction.Paste || demo is not null))
             return Said(new DeliveryEffectStopped());
         if (demo is not null)
         {
@@ -480,8 +482,23 @@ public sealed partial class PickerWindow
             return Said(new DeliveryEffectStopped());
 
         PickerOutcomeDelivered outcome;
-        if (delivery.Word is { } citation)
+        if (delivery.Over is { } over)
         {
+            if (delivery.Word is not null || citationField is not { } field || target != capture ||
+                captureSuperseded || !Matches(guard)) return Said(new DeliveryEffectStopped());
+            HidePopup(returnFocus: true, forDelivery: true);
+            bool SameTarget() => Current() && capture == target && !captureSuperseded && !AppWindow.IsVisible;
+            for (int step = 0; step < 50 && SameTarget() && GetForegroundWindow() == Handle; step++)
+                await Task.Delay(20, closing.Token);
+            outcome = Said(await field.ReplaceAsync(over, delivery.Text,
+                () => SameTarget() && FocusedField(target.Window) == field.Handle));
+        }
+        else if (delivery.Word is { } citation)
+        {
+            if (citation.Change is not null && (offeredWord?.Citation is null ||
+                !WordHistory.CanRead(target, targetWindow, savedSettings?.Preferences.WordFields == true, null) ||
+                await WordPane.OfferAsync(target.Window, document?.Identity, closing.Token) != offeredWord ||
+                !CanWrite() || capture != target || captureSuperseded)) return Said(new DeliveryEffectStopped());
             if (!Matches(guard)) return Said(new DeliveryEffectStopped());
             HidePopup(returnFocus: true, forDelivery: true);
             var word = await InsertInWord(citation, target, document?.Identity, Current, () => SameDocument(checkedByHelper: true));

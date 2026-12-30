@@ -4,6 +4,14 @@ using IbisPicker;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 
+#if WINDOWS
+if (args is [] or ["--citation-field"])
+{
+    await CitationFieldTests.Run();
+    if (args.Length != 0) return;
+}
+#endif
+
 if (args is ["--preview"]) { CheckPreviewReplies(); return; }
 await CheckPickerMessages();
 if (args is ["--picker-messages"]) return;

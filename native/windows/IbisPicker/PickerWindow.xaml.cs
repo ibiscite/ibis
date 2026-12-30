@@ -46,6 +46,9 @@ public sealed partial class PickerWindow : Window
     private readonly List<Event> early = [];
     private readonly List<string> initialTyping = [];
     private PickerTouch? openingFact;
+    private nint capturedEdit;
+    private CitationField? citationField;
+    private PickerDocumentWord? offeredWord;
     private ulong typed;
     // The search text the engine knows: what was sent last, or what it put there itself.
     private string fieldText = "";
@@ -297,6 +300,32 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested || source != libraryRevision)
                 return;
             openedDocument = canRead && HistoryEnabled() ? continuing ?? saved?.History : null;
+            if (summoned)
+            {
+                citationField = null;
+                offeredWord = null;
+                if (choice?.Enabled is true && reason is null && demo is null && editor is null && writerToken is null &&
+                    practice is null && !searchScreenOnOpen && captured is { Window: not 0, Selection: null } &&
+                    captured.Window == targetWindow && capture == captured && !captureSuperseded && AppWindow.IsVisible)
+                {
+                    PickerDocument? fact = null;
+                    CitationField? field = null;
+                    if (WordHistory.CanRead(captured, targetWindow, savedSettings?.Preferences.WordFields == true, editor))
+                        fact = await WordPane.OfferAsync(targetWindow, openedDocument?.Identity, closing.Token);
+                    else if (capturedEdit != 0 && CitationField.IsEdit(capturedEdit) && !target!.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        field = await CitationField.ReadAsync(capturedEdit);
+                        fact = field is null ? new PickerDocumentUnavailable() : field.Context();
+                    }
+                    if (source != libraryRevision || closing.IsCancellationRequested) return;
+                    if (capture == captured && !captureSuperseded && AppWindow.IsVisible)
+                    {
+                        offeredWord = fact as PickerDocumentWord;
+                        citationField = field;
+                        presentation = presentation with { Document = fact };
+                    }
+                }
+            }
             if (Shortcut() && saved is not null)
                 presentation = presentation with { ForegroundDocument = saved.Url };
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
