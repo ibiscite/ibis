@@ -3965,6 +3965,8 @@ cli-bib-not-bib = { $path } isn’t a .bib file. To check the citations in a doc
 cli-bib-pattern-invalid = --find isn’t a regular expression Ibis can use. Escape characters such as ( [ . with a backslash to match them as written.
 cli-bib-preview = Nothing was written. Run again with --yes to write this change.
 # Beside the question whether to save a reference that has a DOI.
+# Below the title, authors and DOI of a new Zotero item: every other field it gets.
+cli-add-also = Also saved there:
 cli-add-checks = After saving, Ibis asks Crossref whether { $doi } was retracted.
 cli-bib-ask = Write this change to { $name }? [y/N]
 cli-bib-not-written = Nothing was written.

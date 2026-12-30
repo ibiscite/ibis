@@ -1224,6 +1224,10 @@ impl Identity {
         self.matches(other) && !self.contradicts(other) && (shared || isbns(self) == 0 || isbns(other) == 0)
     }
 
+    fn same_doi(&self, other: &Self) -> bool {
+        self.ids.iter().any(|id| id.kind == "doi" && other.ids.contains(id))
+    }
+
     fn has_doi(&self) -> bool {
         self.ids.iter().any(|id| id.kind == "doi")
     }

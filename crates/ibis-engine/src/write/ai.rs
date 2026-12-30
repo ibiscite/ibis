@@ -569,6 +569,9 @@ impl Engine {
                             if proposal.question.as_deref() != Some(&shown.contents) {
                                 return Err(WriteProblem::Changed.into());
                             }
+                            if store.asking_zotero(|| self.on_zotero_org(&plan, &proposal))?.is_some() {
+                                return Err(WriteProblem::AlreadyInLibrary.into());
+                            }
                             proposal.receipt = store.asking_zotero(|| plan.untaken(proposal.receipt.take()))?;
                             self.commit_add(settings, &store, &mut proposal, *plan, None, cancel)?;
                             let library = proposal.target.library();

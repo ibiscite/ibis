@@ -253,7 +253,11 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
 fn an_upload_stops_with_online_actions_and_says_what_left() {
     let server = Server::answering(answers);
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(folder.path().join("fen.pdf"), [b"%PDF-1.7\n".as_slice(), &[b'x'; 1 << 20]].concat()).unwrap();
+    std::fs::write(
+        folder.path().join("fen.pdf"),
+        [b"%PDF-1.7\n".as_slice(), &[b'x'; 1 << 20]].concat(),
+    )
+    .unwrap();
     let library = folder.path().join("refs.bib");
     let keys: Vec<_> = (0..200).map(|n| format!("fen2026{n:03}")).collect();
     let entries = keys.iter().map(|key| {
@@ -285,7 +289,11 @@ fn an_upload_stops_with_online_actions_and_says_what_left() {
         assert!(done.message.contains("Stopped"), "{}", done.message);
         if to == "zenodo" {
             let (there, not) = done.message.split_once("Not uploaded:").unwrap();
-            assert!(there.contains("References.bib") && !there.contains(".pdf"), "{}", done.message);
+            assert!(
+                there.contains("References.bib") && !there.contains(".pdf"),
+                "{}",
+                done.message
+            );
             assert!(not.contains(".pdf"), "{}", done.message);
             assert!(!done.files.is_empty());
         } else {

@@ -257,7 +257,13 @@ pub(crate) fn add_checked(
     let (proposal, record, attachment_saved) = match outcome {
         write::AddOutcome::Preview(preview) => {
             // A .bib file gets this text. What Zotero gets is no text a person reads.
-            let contents = if zotero { in_words(&projected) } else { preview.contents };
+            let contents = if zotero {
+                let words = in_words(&projected);
+                let rest = the_rest(&preview.contents, &words);
+                [words, rest].join("\n\n").trim_end().to_owned()
+            } else {
+                preview.contents
+            };
             return review(AdditionPreview {
                 changes: preview.changes,
                 contents,
@@ -322,6 +328,48 @@ fn in_words(record: &Value) -> String {
         .join("\n")
 }
 
+/// What a person calls a field or role of a Zotero item. One without a name keeps Zotero's own.
+fn item_field(name: &str) -> String {
+    write::bibtools::field_name(match name {
+        "abstractNote" => "abstract",
+        "publicationTitle" => "journal",
+        "ISBN" => "isbn",
+        "DOI" => "doi",
+        name => name,
+    })
+}
+
+/// Everything else the new item gets, field by field, which the words above it don't say.
+fn the_rest(item: &str, words: &str) -> String {
+    let said: Vec<_> = words.split(['\n', '·']).map(str::trim).collect();
+    let item: serde_json::Map<String, Value> = serde_json::from_str(item).unwrap_or_default();
+    let mut lines = Vec::new();
+    for (name, value) in &item {
+        match value {
+            Value::Array(people) if name == "creators" => {
+                for person in people.iter().filter(|person| person["creatorType"] != "author") {
+                    let name = ["name", "lastName", "firstName"].map(|part| person[part].as_str().unwrap_or_default());
+                    let name: Vec<_> = name.into_iter().filter(|part| !part.is_empty()).collect();
+                    let role = person["creatorType"].as_str().unwrap_or_default();
+                    lines.push(format!("{}: {}", item_field(role), name.join(", ")));
+                }
+            }
+            Value::String(text) if !text.is_empty() && !said.contains(&text.trim()) => {
+                lines.push(format!("{}: {text}", item_field(name)));
+            }
+            Value::String(_) | Value::Array(_) => {}
+            other => lines.push(format!("{}: {other}", item_field(name))),
+        }
+    }
+    if !lines.is_empty() {
+        lines.insert(
+            0,
+            crate::catalogue::say(crate::catalogue::language(), "cli-add-also", &[]),
+        );
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 #[test]
 fn a_reference_to_save_to_zotero_is_shown_in_words() {
@@ -329,10 +377,28 @@ fn a_reference_to_save_to_zotero_is_shown_in_words() {
         "title":"An invented tide","type":"article-journal","DOI":"10.5555/tide","container-title":"Invented Letters",
         "author":[{"family":"Reed","given":"Ana"},{"literal":"Tide Group"}],"issued":{"date-parts":[[2023,4]]},
     });
+    let words = in_words(&record);
     assert_eq!(
-        in_words(&record),
+        words,
         "An invented tide\nReed, Ana; Tide Group · 2023\nInvented Letters\n10.5555/tide"
     );
+    // Below them stands all the rest that is sent.
+    let item = json!({
+        "itemType":"journalArticle","title":"An invented tide","DOI":"10.5555/tide","date":"2023-04",
+        "publicationTitle":"Invented Letters","url":"https://example.org/tide","abstractNote":"Not published yet",
+        "creators":[{"creatorType":"author","lastName":"Reed","firstName":"Ana"},
+            {"creatorType":"editor","lastName":"Moor","firstName":"Eli"}],
+    });
+    let rest = the_rest(&item.to_string(), &words);
+    for line in [
+        "URL: https://example.org/tide",
+        "Abstract: Not published yet",
+        "Date: 2023-04",
+        "Editor: Moor, Eli",
+    ] {
+        assert!(rest.lines().any(|shown| shown == line), "{rest}");
+    }
+    assert!(!rest.contains("Reed") && !rest.contains("Letters"), "{rest}");
 }
 
 fn existing(record: Box<Record>, with_pdf: bool) -> Answer<Added> {

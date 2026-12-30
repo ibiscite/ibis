@@ -144,6 +144,12 @@ impl Engine {
                 return Ok(AddOutcome::Preview(Box::new(preview)));
             }
         }
+        if !apart
+            && proposal.source.is_none()
+            && let Some(record) = store.asking_zotero(|| self.on_zotero_org(&plan, &proposal))?
+        {
+            return Ok(AddOutcome::Existing(record));
+        }
         let receipt = match store.asking_zotero(|| plan.untaken(tried.as_ref().and_then(|tried| tried.receipt.clone())))
         {
             Err(error) if apart && error.kind == WriteProblem::AlreadyInLibrary => None,
@@ -251,32 +257,31 @@ impl Engine {
                 let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
                 cancelled(cancel)?;
+                let web = matches!(route, zotero::Route::Web { .. });
                 if identity.is_some()
-                    && let Some(key) = client.lookup(*zotero, &proposal.fields)?
+                    && !web
+                    && let Some(record) = self.in_zotero(&client, library, *zotero, &proposal.fields)?
                 {
-                    let item = ItemRef {
-                        library: library.clone(),
-                        key,
-                    };
-                    let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
-                    let record = snapshot
-                        .get(&item)
-                        .and_then(|row| row.object.as_record())
-                        .ok_or(WriteProblem::AlreadyInLibrary)?;
-                    return Ok(Planned::Existing(Box::new(record.clone())));
+                    return Ok(Planned::Existing(record));
                 }
-                // Zotero can only be asked for a DOI. Without one, a paper this
-                // library surely has, and Zotero still has, is not added again.
+                // Zotero can only be asked for a DOI, and zotero.org only after
+                // the yes. Until then, a paper this library surely has, and
+                // Zotero still has, is not added again.
                 if let Some(identity) = identity
-                    && !identity.has_doi()
+                    && (web || !identity.has_doi())
                     && let Ok(snapshot) = self.snapshot()
                 {
                     let wanted = Description::of(&proposal.fields.clone().into_iter().collect());
                     let mut records = snapshot.objects().iter().filter_map(|row| row.object.as_record());
                     let held = records.find(|record| {
+                        let theirs = Identity::of(record);
+                        let same = if identity.has_doi() {
+                            identity.same_doi(&theirs) && identity.matches(&theirs)
+                        } else {
+                            identity.surely(&theirs) && wanted.surely(&Description::of(&record.csl))
+                        };
                         record.id.library == *library
-                            && identity.surely(&Identity::of(record))
-                            && wanted.surely(&Description::of(&record.csl))
+                            && same
                             && matches!(client.item_version(*zotero, &record.id.key), Ok(Some(_)))
                     });
                     if let Some(record) = held {
@@ -296,6 +301,47 @@ impl Engine {
                 }
                 Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
             }
+        }
+    }
+
+    /// The reference with this DOI that Zotero has.
+    fn in_zotero(
+        &self,
+        client: &zotero::Client,
+        library: &LibraryId,
+        zotero: super::ZoteroLibrary,
+        fields: &Map<String, Value>,
+    ) -> Result<Option<Box<Record>>, WriteError> {
+        let Some(key) = client.lookup(zotero, fields)? else {
+            return Ok(None);
+        };
+        let item = ItemRef {
+            library: library.clone(),
+            key,
+        };
+        let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
+        let record = snapshot.get(&item).and_then(|row| row.object.as_record());
+        Ok(Some(Box::new(record.ok_or(WriteProblem::AlreadyInLibrary)?.clone())))
+    }
+
+    /// What zotero.org already has of this addition. It names the DOI there,
+    /// so nobody asks before the person said yes to sending it.
+    pub(super) fn on_zotero_org(
+        &self,
+        plan: &Plan,
+        proposal: &ReferenceRequest,
+    ) -> Result<Option<Box<Record>>, WriteError> {
+        match (plan, &proposal.target) {
+            (
+                Plan::Zotero { client, .. },
+                Destination::Zotero {
+                    library,
+                    zotero,
+                    route: zotero::Route::Web { .. },
+                    ..
+                },
+            ) => self.in_zotero(client, library, *zotero, &proposal.fields),
+            _ => Ok(None),
         }
     }
 
