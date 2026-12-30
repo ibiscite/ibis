@@ -315,10 +315,15 @@ impl Logbook {
 
     /// The changes that Undo can take back, the oldest first.
     pub fn undoable(&self) -> Vec<(Fingerprint, Record)> {
+        self.closed(Record::undoable)
+    }
+
+    /// The finished changes that are `wanted`, the oldest first.
+    fn closed(&self, wanted: impl Fn(&Record) -> bool) -> Vec<(Fingerprint, Record)> {
         let records = self.places().into_iter().filter(|(_, _, open)| !open);
         let records = records.filter_map(|(id, ..)| Some((self.record(&id)?, id)));
         let mut records: Vec<_> = records
-            .filter(|(record, _)| record.undoable())
+            .filter(|(record, _)| wanted(record))
             .map(|(record, id)| (id, record))
             .collect();
         records.sort_by_key(|(_, record)| record.at);
@@ -433,13 +438,14 @@ impl Logbook {
                     > 8 * 1024 * 1024
         });
         let off = self.history_off();
-        if off || large || record.states.iter().flatten().any(|s| *s == State::NotDone) {
+        let spent = |(step, states): (&Step, &Vec<State>)| states.iter().any(|state| !offered(step, state));
+        if off || large || record.change.steps.iter().zip(&record.states).any(spent) {
             if large || record.states.iter().flatten().all(|s| *s == State::NotDone) {
                 record.forget();
             } else if off {
                 record.quiet();
             } else {
-                record.drop_text(|s| *s != State::NotDone);
+                record.drop_text(offered);
             }
             if write(&self.place(id), &record).is_err() {
                 return;
@@ -455,9 +461,12 @@ impl Logbook {
             &self.dir.join(format!("{OPEN}{}", id.as_str())),
             &self.dir.join(id.as_str()),
         );
-        let undoable = self.undoable();
         let mut kept = std::collections::BTreeSet::new();
-        for (id, mut record) in undoable.into_iter().rev() {
+        for (id, mut record) in self
+            .closed(|record| record.edits().any(|(edit, _)| edit.has_way_back()))
+            .into_iter()
+            .rev()
+        {
             // An import into Zotero has one offer even when it took many requests.
             let group = match record.change.steps.as_slice() {
                 [
@@ -477,7 +486,11 @@ impl Logbook {
             if record.collection.as_ref().is_some_and(|made| made.pending) {
                 continue;
             }
-            record.forget();
+            if record.undoable() {
+                record.forget();
+            } else {
+                record.drop_text(|_, _| false);
+            }
             let _ = write(&self.dir.join(id.as_str()), &record);
         }
         let mut ended: Vec<_> = self.places().into_iter().filter(|(_, _, open)| !open).collect();
