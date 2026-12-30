@@ -45,6 +45,7 @@ fn sample(identifiers: &[(&str, &str)]) -> (Engine, ItemRef) {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })])
     .unwrap();
     (Engine::from_snapshot(Arc::new(snapshot)), id)
@@ -235,6 +236,7 @@ fn wikipedia_writes_cs1_authors_named_refs_and_short_footnotes() {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     };
     let engine = Engine::from_snapshot(Arc::new(Snapshot::new(vec![LibraryObject::Record(record)]).unwrap()));
     let cite = |format: &str, locator: Option<Locator>| {

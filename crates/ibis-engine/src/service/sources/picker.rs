@@ -656,6 +656,7 @@ pub(crate) fn install_fixture(engine: &Engine, id: LibraryId, title: Option<&str
                     aliases: vec![],
                     warnings: vec![],
                     identifiers: vec![],
+                    parent_missing: false,
                 })
             })
             .collect(),

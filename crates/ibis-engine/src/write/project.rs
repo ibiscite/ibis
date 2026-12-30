@@ -201,6 +201,9 @@ pub(crate) fn adding(
             }
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
+        if record.parent_missing {
+            return Err(WriteProblem::WouldChange.into());
+        }
         if let Some(previous) = taken.insert(key.to_lowercase(), record) {
             if previous.id != record.id && !previous.same_work_as(record, key) {
                 return Err(WriteProblem::KeyTaken.into());

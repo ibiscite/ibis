@@ -23,6 +23,7 @@ fn record(key: &str, csl: Value) -> LibraryObject {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })
 }
 

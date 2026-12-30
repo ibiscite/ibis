@@ -1474,6 +1474,7 @@ fn local_record(csl: Csl) -> Record {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
         added_at: None,
     }
 }

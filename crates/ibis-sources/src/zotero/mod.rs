@@ -336,6 +336,7 @@ pub fn map_item(library: LibraryId, item: &ZoteroItem) -> Result<MappedItem, Map
             } else {
                 vec![ibis_core::contract::CitationWarningCode::SourceField]
             },
+            parent_missing: false,
         },
         warnings,
     })

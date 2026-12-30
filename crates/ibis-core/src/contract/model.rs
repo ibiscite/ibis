@@ -235,6 +235,11 @@ pub struct Record {
     /// printed CSL fields. They invalidate display/search, not citation picks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub identifiers: Vec<crate::identifier::Identifier>,
+    /// The entry takes details from a `crossref` or `xdata` parent that its file
+    /// lacks. A citation says so; nothing written for elsewhere carries it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub parent_missing: bool,
 }
 
 impl Record {
@@ -858,6 +863,7 @@ mod tests {
             aliases: vec!["Earlier2026".into()],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         }
     }
 

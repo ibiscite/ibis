@@ -175,3 +175,90 @@ fn export_names_omitted_keys_on_stderr() {
         assert!(errors.contains("same"), "{errors}");
     }
 }
+
+#[test]
+fn a_chapter_whose_book_is_in_another_file_is_named_and_never_written_without_it() {
+    let home = TestHome::new().unwrap();
+    let file = |name: &str, text: &str| {
+        let path = home.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let shelf = file(
+        "shelf.bib",
+        "@inbook{twig,title={Twigs},author={Vale, Ada},crossref={tree}}\n\
+         @book{leaf,title={Leaves},author={Fen, Rui},xdata={press}}\n\
+         @book{whole,title={Lanterns},author={Berg, Jan},publisher={Invented Press},year={2026}}\n",
+    );
+    let second = file(
+        "second.bib",
+        "@book{tree,title={Trees},publisher={Oak Press},year={2024}}\n@xdata{press,publisher={Reed},year={2023}}\n",
+    );
+    let paper = file("paper.tex", r"\cite{twig,leaf,whole}");
+    let project = file("project.bib", "");
+    let run = |args: &[&str]| {
+        let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
+        for library in [&shelf, &second] {
+            command.arg("--file").arg(library);
+        }
+        let output = command.args(args).stdin(std::process::Stdio::null()).output().unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (output.status.code(), text(output.stdout), text(output.stderr))
+    };
+    let paper = paper.to_str().unwrap();
+    let named = |errors: &str| errors.contains("Twigs") && errors.contains("Leaves") || errors.contains("twig, leaf");
+
+    for args in [
+        &["bib", "export", "twig", "leaf", "whole"][..],
+        &["bib", "export", "--document", paper],
+    ] {
+        let (code, text, errors) = run(args);
+        assert_eq!(code, Some(1), "{args:?}: {errors}");
+        assert!(named(&errors), "{args:?}: {errors}");
+        assert!(text.contains("{whole,"), "{args:?}: {text}");
+        assert!(!text.contains("Twigs") && !text.contains("Leaves"), "{args:?}: {text}");
+    }
+    for format in ["bibtex", "biblatex", "ris", "csl-json", "csv", "reading-list"] {
+        for key in ["twig", "leaf"] {
+            let (code, text, errors) = run(&["cite", key, "--format", format]);
+            assert_ne!(code, Some(0), "{format} {key}: {text}{errors}");
+            assert!(!text.contains("Twigs") && !text.contains("Leaves"), "{format}: {text}");
+        }
+    }
+
+    let pack = home.path().join("pack");
+    let (code, _, errors) = run(&[
+        "pack",
+        "twig",
+        "leaf",
+        "whole",
+        "--to",
+        pack.to_str().unwrap(),
+        "--folder",
+    ]);
+    assert_eq!(code, Some(1), "{errors}");
+    assert!(named(&errors), "{errors}");
+    let files: Vec<_> = std::fs::read_dir(&pack)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert!(files.len() >= 7, "{files:?}");
+    for path in files {
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("Lanterns"), "{path:?}: {text}");
+        assert!(!text.contains("Twigs") && !text.contains("Leaves"), "{path:?}: {text}");
+    }
+
+    let (draft, copy) = (home.path().join("draft.docx"), home.path().join("copy.docx"));
+    let words = "<w:p><w:r><w:t>See [@twig] and [@whole].</w:t></w:r></w:p>";
+    std::fs::write(&draft, crate::office_support::docx(words)).unwrap();
+    let (code, text, errors) = run(&["format", draft.to_str().unwrap(), "--to", copy.to_str().unwrap()]);
+    assert_eq!(code, Some(1), "{text}{errors}");
+    assert!(format!("{text}{errors}").contains("twig"), "{text}{errors}");
+    assert!(!copy.exists());
+
+    let into = project.to_str().unwrap();
+    let (code, _, errors) = run(&["add-to-project", into, "twig", "--yes"]);
+    assert_ne!(code, Some(0), "{errors}");
+    assert_eq!(std::fs::read_to_string(&project).unwrap(), "");
+}

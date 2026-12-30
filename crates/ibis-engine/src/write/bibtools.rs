@@ -1178,6 +1178,9 @@ impl Engine {
                         return refuse(WriteProblem::KeyTaken.into());
                     }
                     let record = self.library_record(&cited.item)?;
+                    if record.parent_missing {
+                        return refuse(WriteProblem::WouldChange.into());
+                    }
                     texts.push(match bib::entry(&file, key, &record.csl.to_map()) {
                         Ok(text) => text,
                         Err(error) => return refuse(error),

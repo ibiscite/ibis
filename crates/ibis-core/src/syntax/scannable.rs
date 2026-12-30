@@ -373,6 +373,7 @@ mod tests {
                 aliases: vec![],
                 warnings: vec![],
                 identifiers: vec![],
+                parent_missing: false,
             })
         };
         let book = json!({"type":"book","title":"Invented atlas","author":[{"family":"Example","given":"Avery"}],"issued":{"date-parts":[[2026]]}});

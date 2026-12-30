@@ -445,6 +445,12 @@ fn load_entry(
     let bib = Bibliography::parse(&resolved.source).map_err(|_| unreadable())?;
     let parsed = bib.get(&entry.key).ok_or_else(unreadable)?;
     let mut record = convert::convert(source, &entry.kind, parsed, &resolved.fields, &mut problems);
+    record.parent_missing = problems.iter().any(|problem| {
+        matches!(
+            problem.cause,
+            WarningCause::Inheritance | WarningCause::InheritanceLimit
+        )
+    });
     let file = attachment_field(&resolved.fields);
     if !problems.is_empty() {
         record

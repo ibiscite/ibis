@@ -88,6 +88,7 @@ impl Row {
             aliases: Vec::new(),
             warnings: Vec::new(),
             identifiers: Vec::new(),
+            parent_missing: false,
         })
     }
 
