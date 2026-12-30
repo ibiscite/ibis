@@ -248,8 +248,28 @@ impl Picker {
                         Ok(true)
                     )
             }
-            PickerTask::RestartUpdate { .. }
-            | PickerTask::CopyCrashReport { .. }
+            PickerTask::RestartUpdate { version } => {
+                let opening = self.opening.get();
+                if settings::updates::still_ready(version).await
+                    && opening == self.opening.get()
+                    && !self.closed.get()
+                    && window.is_active()
+                    && self.search.text().is_empty()
+                    && !self.composing.get()
+                    && self
+                        .scene
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|scene| scene.citation.is_none())
+                    && let Some(app) = settings::updates::relaunch()
+                {
+                    app.quit();
+                    true
+                } else {
+                    false
+                }
+            }
+            PickerTask::CopyCrashReport { .. }
             | PickerTask::Word { .. }
             | PickerTask::Restart {}
             | PickerTask::CopyFile { .. }
