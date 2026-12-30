@@ -41,11 +41,17 @@ fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<undo::Offer
         undo::Step::Zotero { library, .. } | undo::Step::Collection { library, .. } => Some(library) == open.as_ref(),
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
-    offers.into_iter().rfind(|offer| {
-        belongs(offer)
-            && (!matches!(offer.step, undo::Step::Named { .. })
-                || undo::still_undoes(&store, &offer.file, &offer.change))
-    })
+    offers.retain(belongs);
+    // An older change that can be taken back comes before a newer one that can't.
+    // With none, the newest stays: the press says why, and the file may come back
+    // as it was.
+    let ready = offers.iter().rposition(|offer| {
+        !matches!(offer.step, undo::Step::Named { .. }) || undo::still_undoes(&store, &offer.file, &offer.change)
+    });
+    match ready {
+        Some(at) => Some(offers.swap_remove(at)),
+        None => offers.pop(),
+    }
 }
 
 fn label(words: Words, engine: Option<&crate::Engine>, offer: &undo::Offer) -> String {
