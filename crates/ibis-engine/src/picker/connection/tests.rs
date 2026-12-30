@@ -466,6 +466,29 @@ fn escape_before_dispatch_cancels_and_a_missing_receipt_does_not_repeat_the_writ
 }
 
 #[test]
+fn a_second_return_cannot_replace_a_handover_and_a_restart_warns_without_repeating_it() {
+    let rig = Switching::new();
+    rig.file("settings.json", r#"{"paste":true}"#);
+    let mut p = books(&rig);
+    p.picker.access = Access::Private { paste: true };
+    let opening =
+        p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true}}));
+    let atlas = p.search(opening, 1, "atlas");
+    let kept = p.touch(&atlas, button("add"), 1);
+    let (waiting, first) = p.task(&kept, button("cite"), 37);
+    assert_eq!(handover(&first).action, DeliveryAction::Paste);
+    assert_eq!(first.clipboard_guard, Some(37));
+    p.press(&waiting, button("cite"), 38);
+    assert!(p.settle().1.is_empty());
+    drop(p);
+    let mut p = rig.picker();
+    p.open_with(json!({"language":"en-US","resume":true}));
+    let back = p.scene();
+    assert!(back.citation.is_none());
+    assert!(back.says.iter().any(|s| s.text.contains("Check the document")));
+}
+
+#[test]
 fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
     let rig = Switching::new();
     let mut p = books(&rig);
