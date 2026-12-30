@@ -49,9 +49,9 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 
 ## Add or change a feature
 
-1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
-   a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
-   in `locales/en-US.ftl`.
+1. Declare it once in the engine. [Where a change goes](docs/architecture.md#where-a-change-goes)
+   names the place for each kind. Something new a person can ask for is
+   [an ability](docs/patterns.md#adding-an-ability), one folder with its own words.
 2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the schemas, the CLI reference
    and the small bindings kept in Git. If you push stale ones, Quick check fails and
    attaches the right ones as `generated-files`, even on drafts. The large Swift and C#
