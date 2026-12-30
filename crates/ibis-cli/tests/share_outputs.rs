@@ -218,6 +218,21 @@ fn a_chapter_whose_book_is_in_another_file_is_named_and_never_written_without_it
         assert!(text.contains("{whole,"), "{args:?}: {text}");
         assert!(!text.contains("Twigs") && !text.contains("Leaves"), "{args:?}: {text}");
     }
+    // With nothing to write, no file is made and none is emptied.
+    let (fresh, kept) = (home.path().join("fresh.bib"), file("kept.bib", ""));
+    let (code, _, errors) = run(&["bib", "export", "whole", "--to", kept.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{errors}");
+    let before = std::fs::read(&kept).unwrap();
+    for path in [&fresh, &kept] {
+        let (code, text, errors) = run(&["bib", "export", "twig", "--to", path.to_str().unwrap()]);
+        assert_eq!(code, Some(1), "{errors}");
+        assert!(
+            errors.contains("Twigs") && text.contains("Nothing was written"),
+            "{text}{errors}"
+        );
+    }
+    assert!(!fresh.exists());
+    assert_eq!(std::fs::read(&kept).unwrap(), before);
     for format in ["bibtex", "biblatex", "ris", "csl-json", "csv", "reading-list"] {
         for key in ["twig", "leaf"] {
             let (code, text, errors) = run(&["cite", key, "--format", format]);

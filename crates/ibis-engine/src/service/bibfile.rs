@@ -147,7 +147,9 @@ impl Engine {
             .map(|path| Destination::read(&keep_path(path)?))
             .transpose()?;
         let mut composed = self.compose_bib(request, cancel)?;
-        if let Some(destination) = &mut destination {
+        // With every reference left out there is no file to make, and none to empty.
+        let any = !composed.value.keys.is_empty() || composed.value.complete();
+        if let Some(destination) = destination.as_mut().filter(|_| any) {
             cancel.check()?;
             composed.value.written =
                 destination.write(composed.value.bibtex.as_bytes(), self.settings_path(), || true)?;
