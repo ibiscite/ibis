@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use ibis_core::contract::*;
 use ibis_engine::{Cancellation, Engine, Method, request::KeyCitationRequest};
 use ibis_sources::zotero::{ZoteroItem, map_item};
