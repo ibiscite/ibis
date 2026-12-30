@@ -527,6 +527,13 @@ pub fn run<R: BufRead, W: Write + Send, E: Write>(
 ) -> u8 {
     run_engine(None, arguments, input, output, errors, mode, Defaults::App)
 }
+/// Finish forgetting what a stopped command left when Citation history was turned off.
+pub fn finish_clearing() {
+    if let Ok((_, settings)) = settings_backup::settings_file() {
+        ibis_engine::recents::finish_clearing(&settings);
+    }
+}
+
 /// The same parser and dispatcher can run over a preloaded engine without reading user
 /// files: with no library named, it uses the engine as given, never the app's choice.
 pub fn run_with<R: BufRead, W: Write + Send, E: Write>(

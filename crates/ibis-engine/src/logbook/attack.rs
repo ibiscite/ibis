@@ -288,8 +288,8 @@ probe!(absent, p, {
     let id = p.add(&["cedar"]);
     p.save("% co-author removed it\n");
     let settings = p.path.with_file_name("settings.json");
-    let claims = crate::abilities::changes::undo(&p.engine(), &settings, id.as_str(), &Cancellation::default());
-    let claims = claims.unwrap().unwrap();
+    let undone = crate::abilities::changes::undo(&p.engine(), &settings, id.as_str(), &Cancellation::default());
+    let claims = undone.unwrap().claims;
     assert_eq!(p.book.record(&id).unwrap().states[0], [State::Gone]);
     assert_eq!(claims.iter().map(|claim| claim.is).collect::<Vec<_>>(), [Became::Gone]);
 });

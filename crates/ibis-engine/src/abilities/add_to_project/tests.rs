@@ -97,7 +97,7 @@ impl Desk {
     fn undo(&self, id: &Fingerprint) -> String {
         let claims = undo(&self.engine, &self.settings, id.as_str(), &Cancellation::default())
             .unwrap()
-            .unwrap();
+            .claims;
         plain(&crate::catalogue::left(Some(Language::English), &[], &claims).unwrap())
     }
 

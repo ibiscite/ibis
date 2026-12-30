@@ -65,6 +65,9 @@ pub struct ShownChange {
     pub yes: Option<Fingerprint>,
     /// Once it is made: what `undo` takes.
     pub made: Option<Fingerprint>,
+    /// Whether the next command can undo it.
+    #[serde(default)]
+    pub can_undo: bool,
     /// Once it is made: what became of each place. It can be a part of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<Claim>,

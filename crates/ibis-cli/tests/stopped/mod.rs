@@ -783,6 +783,122 @@ fn an_edit_of_the_settings_file_during_a_save_is_never_replaced() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
 }
 
+const PAIR: &str = "@book{fen,title={Invented Clouds}}\n@book{elm,title={Invented Mist}}\n";
+
+fn history(on: &str, mut command: Command) -> Answer {
+    command.args(["settings", "set", "recent_citations", on]);
+    run(command)
+}
+
+/// The next command finishes what was stopped, also one that only reads.
+#[test]
+fn turning_citation_history_off() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let save = Save {
+        between: None,
+        arrange: |home| {
+            std::fs::write(bib(home), PAIR).unwrap();
+            assert_eq!(run(sort(home, alone(home))), Answer::Saved);
+            String::new()
+        },
+        save: |_, _, command| history("false", command),
+        look: |home| {
+            let get = |key| {
+                let said = alone(home).args(["settings", "get", key]).output().unwrap();
+                String::from_utf8(said.stdout).unwrap()
+            };
+            (
+                get("recent_citations"),
+                words_kept(&home.config().join(PICKER_PROFILE), "Invented"),
+            )
+        },
+    };
+    let [before, after] = ["", "false"].map(|value| {
+        let home = Home::new();
+        (save.arrange)(&home);
+        if !value.is_empty() {
+            assert_eq!(history(value, alone(&home)), Answer::Saved);
+        }
+        (save.look)(&home)
+    });
+    assert!(before.1 && !after.1, "{before:?} {after:?}");
+    let stops: usize = calls(CRASH)
+        .map(|call| save.stops_at(CRASH, call, &before, &after))
+        .sum();
+    assert!(stops > 3);
+}
+
+/// Whether any file below `folder` holds `words`. The safety copies of a `.bib`
+/// file are the person's own file as it was, and stay.
+fn words_kept(folder: &Path, words: &str) -> bool {
+    std::fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
+        let path = entry.path();
+        if path.ends_with("library-backups") {
+            return false;
+        }
+        if path.is_dir() {
+            return words_kept(&path, words);
+        }
+        std::fs::read(&path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(words))
+    })
+}
+
+/// With Citation history off, a command's Undo is named only if the next command can do it.
+#[test]
+fn an_undo_is_named_only_where_it_works() {
+    let home = Home::new();
+    assert_eq!(history("false", alone(&home)), Answer::Saved);
+    let told = |mut command: Command| {
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8([output.stdout, output.stderr].concat()).unwrap()
+    };
+    for (daemon, open) in [(false, false), (true, false), (true, true)] {
+        let ibis = || if daemon { home.command() } else { alone(&home) };
+        let _daemon = open.then(|| home.daemon());
+        let app = open.then(|| {
+            let mut app = window(&home, true).unwrap();
+            app.call("changes/subscribe", json!({"desktop":true}));
+            app
+        });
+        let undone = |said: &str, command: &[&str]| {
+            let id = said.rsplit(' ').next().unwrap().trim();
+            assert_eq!(run_with(ibis(), command, id), Answer::Saved, "{said}");
+            assert_eq!(text(&home), PAIR);
+        };
+        // A sort leaves words to put back, and only an open Ibis holds them.
+        std::fs::write(bib(&home), PAIR).unwrap();
+        let said = told(sort(&home, ibis()));
+        assert_eq!(said.contains("undo"), open, "{daemon} {said}");
+        if open {
+            undone(&said, &["bib", "undo", bib(&home).to_str().unwrap()]);
+        }
+        // What was only added is found in the file again.
+        std::fs::write(bib(&home), PAIR).unwrap();
+        let work = home.0.path().join("beacon.json");
+        std::fs::write(
+            &work,
+            r#"{"type":"book","title":"Invented Beacon","author":[{"family":"Vale"}]}"#,
+        )
+        .unwrap();
+        let mut add = ibis();
+        add.stdin(std::fs::File::open(work).unwrap())
+            .args(["add", "--yes", "--bib"])
+            .arg(bib(&home));
+        undone(&told(add), &["undo", "--yes"]);
+        if let Some(app) = app {
+            app.finish();
+        }
+    }
+}
+
+fn run_with(mut command: Command, arguments: &[&str], last: &str) -> Answer {
+    command.args(arguments).arg(last);
+    run(command)
+}
+
 const BACKUP: Save<String> = Save {
     between: None,
     arrange: |home| {

@@ -106,6 +106,8 @@ pub struct Connection<'a> {
     access: Access<'a>,
     settings: PathBuf,
     changes: Option<Arc<crate::events::Subscription>>,
+    /// Only the Ibis app's own connection.
+    _app: Option<crate::held::App>,
     engine: Engine,
     selection: Option<Selection>,
     /// When the last look at the open source that succeeded began. None while
@@ -197,6 +199,7 @@ impl<'a> Connection<'a> {
             engine: (services.engine)()?.with_online_settings(settings.clone()),
             services,
             changes: None,
+            _app: None,
             access,
             drafts: Drafts::beside(&settings),
             citing: None,
@@ -397,6 +400,7 @@ impl<'a> Connection<'a> {
                 let owner = self.owner();
                 let changes = Arc::new(owner.subscribe(self.services.wake_changes.clone())?);
                 if request.desktop {
+                    self._app = Some(crate::held::App::open());
                     let dirty = self.ai_dirty.clone();
                     let wake = self.services.wake_changes.clone();
                     self.ai_files = Some(watches::Files::additions(move || {

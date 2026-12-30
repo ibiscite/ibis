@@ -724,6 +724,35 @@ fn publishing_asks_about_the_exact_url_and_a_stale_yes_never_sends_it() {
 }
 
 #[test]
+fn a_failed_lookup_can_be_tried_again() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.online = true;
+    desk.session.save_entry = true;
+    let press = Press::Lookup("10.1234/imaginary".into(), "token".into());
+    let fail = |desk: &mut Desk| {
+        let mut out = Vec::new();
+        desk.session.enabled(press.clone(), &mut out);
+        let [Out::Start(job, Question::Lookup(..))] = out.as_slice() else {
+            panic!("it did not ask again")
+        };
+        desk.input(Input::Answer {
+            job: *job,
+            answer: Box::new(Answer::Lookup(Err("No answer.".into()))),
+        });
+        let miss = desk.session.scene(None, false, "", &[]).empty.unwrap();
+        assert_eq!(miss.detail.as_deref(), Some("No answer."));
+        assert_eq!(miss.buttons, ["lookup"]);
+    };
+    desk.search("10.1234/imaginary");
+    // Try Again, twice, and then the same words typed anew.
+    fail(&mut desk);
+    fail(&mut desk);
+    desk.search("");
+    desk.search("10.1234/imaginary");
+    fail(&mut desk);
+}
+
+#[test]
 fn a_miss_names_the_library_and_never_offers_to_send_a_file_path() {
     let mut desk = Desk::new(LIBRARY);
     desk.session.online = true;

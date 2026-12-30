@@ -148,11 +148,12 @@ impl Logbook {
         }
     }
 
-    /// Whether Undo of this change is gone once this command has ended.
-    pub fn undo_ends_here(&self, id: &Fingerprint) -> bool {
+    /// Whether the next command can still undo this change: from the disk, or
+    /// because Ibis is open. An answer names an Undo only then.
+    pub fn undo_lasts(&self, id: &Fingerprint) -> bool {
         let path = self.place(id);
-        let kept = || matches!(std::fs::read(&path).map(|bytes| read(&bytes, false)), Ok(Read::Known(record)) if record.undoable());
-        held::ends_here(&path) && !kept()
+        matches!(std::fs::read(&path).map(|bytes| read(&bytes, false)), Ok(Read::Known(record)) if record.undoable())
+            || held::lasts(&path) && self.record(id).is_some_and(|record| record.undoable())
     }
 
     pub(super) fn places(&self) -> Vec<(Fingerprint, PathBuf, bool)> {

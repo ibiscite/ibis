@@ -10,7 +10,6 @@ use crate::write::{Proposals, Source, WriteError, WriteProblem, project};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::ability::{ShownChange, ShownDocument, ShownEdit};
 use ibis_core::contract::system_actions::{AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiReviewChoice};
-use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language};
 use serde::Serialize;
 use std::path::Path;
@@ -108,6 +107,7 @@ impl Engine {
             notices: plan.notices,
             yes: None,
             made: None,
+            can_undo: false,
             claims: Vec::new(),
             documents: documents(&plan.steps),
         };
@@ -125,6 +125,7 @@ impl Engine {
             Some(yes) if *yes == change.yes => {
                 let store = self.project_store()?.lock()?;
                 let receipt = project::make(&store, change, &|| not_cancelled(cancel))?;
+                shown.can_undo = store.logbook().undo_lasts(&receipt.change);
                 shown.made = Some(receipt.change);
                 shown.claims = receipt.claims;
             }
@@ -390,20 +391,28 @@ pub fn undoes(settings: &Path, id: &str) -> Option<(String, String)> {
     let record = store.logbook().record(&id).filter(Record::undoable)?;
     let documents = documents(&record.change.steps);
     let names: Vec<_> = documents.iter().map(|document| document.name.as_str()).collect();
-    Some((spots(&documents), names.join(", ")))
+    // One reference is named by its title, where the request still has it.
+    let asked = store.list().unwrap_or_default().into_iter().find(|asked| {
+        let made = asked.change().cloned();
+        made.or_else(|| crate::write::undo::of_zotero(&store, &asked.id))
+            .as_ref()
+            == Some(&id)
+    });
+    let title = asked.map(|asked| asked.title().to_owned());
+    let title = title.filter(|title| !title.is_empty());
+    Some((title.unwrap_or_else(|| spots(&documents)), names.join(", ")))
 }
 
 /// Take a change back by its record alone, and say what became of each place.
-/// None when the logbook has no such change to take back.
 pub(crate) fn undo(
     engine: &Engine,
     settings: &Path,
     id: &str,
     cancel: &Cancellation,
-) -> Option<Result<Vec<Claim>, WriteError>> {
-    undoes(settings, id)?;
-    let id = serde_json::from_value(id.into()).ok()?;
-    let store = Proposals::beside(settings);
-    let offer = crate::write::undo::offer(&store, &id)?;
-    Some(engine.undo_change(settings, &offer, cancel).map(|undone| undone.claims))
+) -> Result<crate::write::undo::Undone, WriteError> {
+    let offer = undoes(settings, id).and_then(|_| {
+        let id = serde_json::from_value(id.into()).ok()?;
+        crate::write::undo::offer(&Proposals::beside(settings), &id)
+    });
+    engine.undo_change(settings, &offer.ok_or(WriteProblem::NothingToUndo)?, cancel)
 }

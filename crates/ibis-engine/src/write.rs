@@ -143,11 +143,6 @@ impl Destination {
         }
     }
 
-    /// Whether `file`, named from the library's folder, is there.
-    pub(crate) fn holds(&self, file: &str) -> bool {
-        matches!(self, Self::Bibtex { file: bib, .. } if saved::beside(&bib.path, file))
-    }
-
     /// What a review shows the person: for a `.bib` the real file that is
     /// written, since two can share a name and a link can carry any.
     pub fn place(&self) -> String {

@@ -469,6 +469,11 @@ impl Known {
 
     pub fn want_clue(&mut self, fact: Option<Fact>, language: Language, out: &mut Vec<Out>) {
         let ask = fact.zip(self.library).map(|(f, l)| (f, l, language));
+        if ask.is_none() {
+            // Nothing found, or no answer. The next time asks again.
+            let message = |(_, hint): &mut (_, Option<Hint>)| matches!(hint, Some(Hint::Message(_)));
+            self.clue.have.take_if(message);
+        }
         self.clue.want(ask, &mut self.jobs, Question::Clue, out);
     }
     pub fn clue(&self, fact: &Fact, language: Language) -> Option<&PickerRow> {
@@ -496,8 +501,15 @@ impl Known {
     }
 
     pub fn lookup(&mut self, query: Option<(String, String)>, language: Language, out: &mut Vec<Out>) {
+        if query.is_none() {
+            self.forget_failed_lookup();
+        }
         self.lookup
             .want(query, &mut self.jobs, |q| Question::Lookup(q, language), out);
+    }
+    /// A failure is no answer: the next press asks again.
+    pub fn forget_failed_lookup(&mut self) {
+        self.lookup.have.take_if(|(_, results)| results.is_err());
     }
     pub fn results(&self, query: &(String, String)) -> Option<&Results> {
         self.lookup.now(query)

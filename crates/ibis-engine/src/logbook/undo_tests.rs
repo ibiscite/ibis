@@ -598,12 +598,12 @@ impl held::Keeper for &'static Away {
     fn words(&self, name: &Path) -> std::io::Result<Option<String>> {
         self.ask(|held| held.get(name).cloned())
     }
-    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<()> {
+    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<bool> {
         self.ask(|held| match words {
             Some(words) => held.insert(name.to_owned(), words),
             None => held.remove(name),
         })?;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -615,7 +615,7 @@ fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_th
     p.history(false);
     fs::write(&p.path, format!("{OAK}{ELM}")).unwrap();
     let id = p.edit(ELM);
-    assert!(!p.book.undo_ends_here(&id));
+    assert!(p.book.undo_lasts(&id));
     held::end();
     AWAY.says(Some(TimedOut));
     assert!(!p.offered(&id));
@@ -634,12 +634,12 @@ fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_th
 
     AWAY.says(Some(ConnectionRefused));
     let id = p.edit(&ELM.replace("Grove", "Garden"));
-    assert!(p.offered(&id) && p.book.undo_ends_here(&id));
+    assert!(p.offered(&id) && !p.book.undo_lasts(&id));
     let added = p.edit(&format!(
         "{}@book{{yew,title={{Hedge}}}}\n",
         ELM.replace("Grove", "Garden")
     ));
-    assert!(!p.book.undo_ends_here(&added));
+    assert!(p.book.undo_lasts(&added));
 }
 
 #[test]

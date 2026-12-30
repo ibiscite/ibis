@@ -1203,7 +1203,13 @@ impl Session {
                 };
                 match self.known.results(query) {
                     None => result.title.push('…'),
-                    Some(Err(error)) => result.detail = Some(error.clone()),
+                    Some(Err(error)) => {
+                        result.detail = Some(error.clone());
+                        let again = Press::Lookup(query.0.clone(), query.1.clone());
+                        result
+                            .buttons
+                            .push(controls.add("lookup", say("picker-try-again"), again));
+                    }
                     Some(Ok(found)) if found.is_empty() => result.title = say("picker-no-matches"),
                     Some(Ok(found)) => {
                         result.title = say("picker-online-choose");

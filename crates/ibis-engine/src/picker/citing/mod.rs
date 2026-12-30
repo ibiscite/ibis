@@ -899,7 +899,10 @@ impl Session {
     pub(in crate::picker) fn enabled(&mut self, request: Press, out: &mut Vec<Out>) {
         self.online = true;
         match request {
-            Press::Lookup(query, token) => self.lookup = Some((query, token)),
+            Press::Lookup(query, token) => {
+                self.known.forget_failed_lookup();
+                self.lookup = Some((query, token));
+            }
             Press::CheckPdf(pdf) => self.fact = Some(known::Fact::CheckPdf(pdf)),
             _ => return,
         }
@@ -1297,8 +1300,9 @@ impl Session {
             }
             Press::Enable(..) => (),
             Press::CheckPdf(_) | Press::Lookup(..) => {
+                let failed = |query| self.known.results(query).is_some_and(|results| results.is_err());
                 if self.save_entry
-                    && self.lookup.is_none()
+                    && self.lookup.as_ref().is_none_or(failed)
                     && screen.typing == self.person.field.number()
                     && self.disclosure(&press).is_some()
                 {

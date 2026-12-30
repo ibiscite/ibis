@@ -99,6 +99,7 @@ fn main() -> std::process::ExitCode {
         #[cfg(not(unix))]
         return std::process::ExitCode::from(status);
     }
+    ibis::finish_clearing();
     // A daemon panic leaves a small local report the app offers to copy; nothing is sent.
     if matches!(
         arguments.get(1).and_then(|argument| argument.to_str()),

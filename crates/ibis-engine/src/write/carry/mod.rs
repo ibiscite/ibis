@@ -97,7 +97,7 @@ impl CarryResult {
                 said.push(say("carry-right", self.copied));
             }
         } else {
-            let written = self.undo.is_some();
+            let written = self.confirm.is_none();
             if !self.added.is_empty() {
                 said.push(say(if written { "carry-added" } else { "carry-add" }, self.added.len()));
             }
@@ -461,10 +461,10 @@ pub(crate) fn carry(
     let store = engine.project_store()?;
     let name = document.file_name().unwrap_or_default().to_string_lossy();
     let title = catalogue::say(catalogue::language(), "home-carry-done", &[("document", &name)]);
-    result.undo = Some(
-        plan.merged
-            .save(&store, &plan.list.path, &plan.list.text, Some(&document), title, cancel)?,
-    );
+    let made = plan
+        .merged
+        .save(&store, &plan.list.path, &plan.list.text, Some(&document), title, cancel)?;
+    result.undo = store.logbook().undo_lasts(&made).then_some(made);
     result.confirm = None;
     Ok(result)
 }

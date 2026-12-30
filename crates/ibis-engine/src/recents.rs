@@ -587,11 +587,30 @@ pub fn clear_failure(off: bool) -> String {
     say(None, "maintenance-step-failed", &[("step", &step), ("detail", &detail)])
 }
 
+/// Stands from before history is turned off until what was kept is gone.
+fn owed(settings: &Path) -> PathBuf {
+    settings.with_file_name("clearing")
+}
+
+pub(crate) fn owe_clearing(settings: &Path) -> io::Result<()> {
+    std::fs::File::create(owed(settings))?.sync_all()
+}
+
+/// Finish a clearing that was stopped midway. Every start of Ibis asks, a
+/// command too, so without one it costs only the question.
+pub fn finish_clearing(settings: &Path) {
+    if owed(settings).exists() {
+        // What can't be cleared now is still owed at the next start.
+        let _ = clear_disabled(settings);
+    }
+}
+
 /// Apply a saved privacy choice even when the app is closed. A later settings
 /// save may have already turned history back on, so check again under its lease.
 pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
     let mut cleanup = Ok(());
-    if disabled(settings) {
+    let off = disabled(settings);
+    if off {
         cleanup = crate::picker::Drafts::beside(settings)
             .clear()
             .and(crate::picker::PdfPlaces::beside(settings).forget())
@@ -604,7 +623,15 @@ pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
     let _writer = crate::settings::writer_lock(settings).map_err(io::Error::other)?;
     let loaded = crate::settings::load(settings);
     let saved = &loaded.cites().map_err(|_| io::ErrorKind::InvalidData)?.portable;
-    clear_locked(settings, !saved.recent_citations(), !saved.learn_search()).and(cleanup)
+    clear_locked(settings, !saved.recent_citations(), !saved.learn_search()).and(cleanup)?;
+    // Turned off since the first look: only the groups are gone, the rest is still owed.
+    if off == !saved.recent_citations() {
+        match std::fs::remove_file(owed(settings)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => (),
+        }
+    }
+    Ok(())
 }
 
 /// The caller owns the settings writer lock.

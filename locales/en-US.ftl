@@ -817,7 +817,7 @@ settings-updates-automatic-line = Installs a new version while you aren’t usin
 settings-updates-automatic-description = Installs a new version while you aren’t using Ibis. When this is off, a new version waits until you choose Restart to Update.
 settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
-# The Linux installer, started while Ibis is open.
+# The installer on Linux and Windows, started while Ibis is open.
 setup-open-title = Ibis is open
 setup-open-line = To install this version, Ibis has to quit. It opens again when the new version is in.
 setup-open-button = Quit and Install
@@ -828,6 +828,7 @@ setup-failed = Ibis couldn’t be installed
 setup-failed-line = Nothing was changed. If Ibis is open, quit it, then open the installer again. Started in a terminal, the installer says what went wrong.
 # $value is the app, such as Dropbox.
 settings-updates-held = { $value } was using Ibis’s files, so the update couldn’t go in. Try again.
+settings-updates-in-use = Another app still uses Ibis, such as an AI app. Quit that app, then try again.
 settings-updates-io = Couldn’t save the update. Check there is free space, then try again.
 settings-updates-whats-new = What’s New
 # A desktop notification. $value is the new version, such as 0.5.
@@ -2755,6 +2756,7 @@ cli-change-ask = Make this change? [y/N]
 cli-change-say-yes = Nothing has changed yet. Add --yes to make this change.
 cli-change-not-made = Nothing was changed.
 cli-change-made = Done. To take it back: ibis undo { $undo }
+cli-change-made-for-good = Done.
 cli-change-partly = { $became } To take back what was done: ibis undo { $undo }
 cli-change-nothing = There is nothing to change.
 cli-undo-ask = Undo the change to “{ $title }” in { $name }? [y/N]

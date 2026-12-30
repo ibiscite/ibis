@@ -139,20 +139,20 @@ impl Installation {
         result.map(|()| true)
     }
 
-    /// An open Ibis would answer in the new copy's place. The new copy asks
-    /// in a window whether to quit it.
+    /// An open Ibis would answer in the new copy's place, and on Windows it
+    /// holds the files. Ask whether to quit it: on Linux in the new copy's window.
     fn may_start(&self, next: &Path) -> Result<bool, Problem> {
-        if self.package != Package::LinuxZip {
-            return Ok(true);
-        }
-        let asked = Command::new(next.join(self.files()[0]))
-            .arg(super::SETUP_QUESTION)
-            .status()?;
+        let asked = match self.package {
+            Package::WindowsZip => quit(&self.app, true)?,
+            Package::LinuxZip => Command::new(next.join(self.files()[0]))
+                .arg(super::SETUP_QUESTION)
+                .status()?,
+        };
         match asked.code() {
             Some(0) => Ok(true),
             Some(code) if code == i32::from(super::SETUP_NOT_NOW) => Ok(false),
             // It could not ask, or stopped before an answer: no yes.
-            _ => Err(Problem::Invalid("the new copy could not ask")),
+            _ => Err(Problem::Invalid("the installer could not ask")),
         }
     }
 
@@ -208,7 +208,12 @@ impl Installation {
     }
 
     pub fn remove(&self, quit: bool) -> Result<(), Problem> {
-        self.remove_with(|on| register(&self.app, on, quit).map_err(Problem::from))
+        self.remove_with(|on| {
+            if quit && self.package == Package::WindowsZip && !self::quit(&self.app, false)?.success() {
+                return Err(io::Error::other("Ibis is still open").into());
+            }
+            register(&self.app, on).map_err(Problem::from)
+        })
     }
 
     fn remove_with(&self, registration: impl Fn(bool) -> Result<(), Problem>) -> Result<(), Problem> {
@@ -227,7 +232,7 @@ impl Installation {
     }
 
     pub fn register(&self, install: bool) -> Result<(), Problem> {
-        register(&self.app, install, false)?;
+        register(&self.app, install)?;
         Ok(())
     }
 }
@@ -287,11 +292,10 @@ fn copy_back(old: &Path, app: &Path) -> io::Result<()> {
 fn discard(work: tempfile::TempDir) -> Result<(), Problem> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
         // An old daemon or this uninstaller may still have its image mapped.
         let path = work.keep();
         if fs::remove_dir_all(&path).is_err() {
-            powershell().creation_flags(0x08000000).env("IBIS_RETIRED", path)
+            powershell().env("IBIS_RETIRED", path)
                 .current_dir(env::temp_dir())
                 .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
                 .arg("for ($i=0; $i -lt 120; $i++) { Start-Sleep 1; Remove-Item -LiteralPath $env:IBIS_RETIRED -Recurse -Force -ErrorAction SilentlyContinue; if (!(Test-Path -LiteralPath $env:IBIS_RETIRED)) { break } }")
@@ -308,16 +312,39 @@ fn powershell() -> Command {
     let mut command = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
     command.env_remove("PSModulePath"); // PowerShell 7's modules are not for this one.
     command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+    // No console window.
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
     command
 }
 
+/// Quit the open Ibis in `app`, and first `ask` the person.
 #[cfg(windows)]
-fn register(app: &Path, install: bool, quit: bool) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
+fn quit(app: &Path, ask: bool) -> io::Result<std::process::ExitStatus> {
+    let mut script = powershell();
+    script.env("IBIS_APP", app).env_remove("IBIS_QUESTION");
+    if ask {
+        let words = [
+            ("IBIS_TITLE", "setup-open-title"),
+            ("IBIS_QUESTION", "setup-open-line"),
+            ("IBIS_STUCK_TITLE", "setup-open-stuck"),
+            ("IBIS_STUCK", "setup-open-stuck-line"),
+        ];
+        script.envs(words.map(|(name, id)| (name, crate::catalogue::say(None, id, &[]))));
+    }
+    script
+        .arg(include_str!("../../../../native/windows/package/quit.ps1"))
+        .status()
+}
+
+#[cfg(not(windows))]
+fn quit(_: &Path, _: bool) -> io::Result<std::process::ExitStatus> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(windows)]
+fn register(app: &Path, install: bool) -> io::Result<()> {
     let status = powershell()
-        .creation_flags(0x08000000)
         .env("IBIS_APP", app)
-        .env("IBIS_REMOVE_RUNNING", if quit { "1" } else { "0" })
         .env("IBIS_REGISTER", if install { "1" } else { "0" })
         .arg(include_str!("../../../../native/windows/package/register.ps1"))
         .status()?;
@@ -328,7 +355,7 @@ fn register(app: &Path, install: bool, quit: bool) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
+fn register(app: &Path, install: bool) -> io::Result<()> {
     use std::os::unix::fs::symlink;
     let home = PathBuf::from(env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
     let bin = home.join(".local/bin");
@@ -457,7 +484,7 @@ pub fn setup() -> Result<(), Problem> {
         let started = install.register(true).and_then(|()| {
             install.launch(None).or_else(|error| {
                 // Someone opened Ibis in between: ask once more.
-                if install.package == Package::LinuxZip && install.may_start(&install.app)? {
+                if install.may_start(&install.app)? {
                     install.launch(None)
                 } else {
                     Err(error)
@@ -595,7 +622,7 @@ mod tests {
             assert_eq!(install.may_start(&next).ok(), yes, "{script}");
         }
         let mut told = false;
-        let refused = |_: &Path| Err(Problem::Invalid("the new copy could not ask"));
+        let refused = |_: &Path| Err(Problem::Invalid("the installer could not ask"));
         assert!(
             install
                 .replace_if(&archive, refused, || Ok(()), |next| told = next.is_dir())
