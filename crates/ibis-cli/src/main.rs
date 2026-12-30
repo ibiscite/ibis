@@ -7,6 +7,13 @@ use std::io::{self, IsTerminal, Write};
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let [_, ask, file] = arguments.as_slice()
+        && ask == ibis_os::atomic_file::ASK_ARGUMENT
+    {
+        return ibis_os::atomic_file::answer_idle(file.as_ref()).into();
+    }
+    #[cfg(target_os = "macos")]
+    ibis_os::atomic_file::ask_in_child();
     #[cfg(target_os = "macos")]
     if arguments.len() == 2 && arguments[1] == "__install_image" {
         return if ibis_engine::updates::install_image().is_ok() {

@@ -273,6 +273,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   A record that Ibis can no longer read stays in the folder as it is, until you
   delete it. The folder never leaves this computer and is not part of a settings
   backup.
+- **A file just replaced on a Mac:** the text from before a change can wait beside
+  the new file, under a name that starts with `.ibis-`, also while Citation
+  history is off. Another program could still save into it at that moment, and
+  that save must not be lost. Ibis deletes it as soon as macOS says that no
+  program has it open: usually at once, later while a drive is slow to answer. If
+  Ibis ends first, it goes on at its next start.
 - **References you linked to a PDF:** the same folder's `reader-links` file holds
   the reference you chose for a PDF, with fingerprints of the file and its place.
   It never holds the path.

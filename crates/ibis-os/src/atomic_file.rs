@@ -601,8 +601,48 @@ fn let_go(path: &Path) -> InUse {
     }
 }
 
+/// `ibis` started with this and a path answers for that file, and ends.
+pub const ASK_ARGUMENT: &str = "__file_idle";
+
+/// Set by `ibis` itself, the only program that knows [`ASK_ARGUMENT`].
+#[cfg(target_os = "macos")]
+static ASKS_IN_CHILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on another process asks macOS about open files. A process can't end,
+/// not even when killed, while macOS holds its question back for a slow drive.
+#[cfg(target_os = "macos")]
+pub fn ask_in_child() {
+    ASKS_IN_CHILD.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The exit codes of the child: no other program ends with them by accident.
+const IDLE: u8 = 86;
+const OPEN: u8 = 87;
+
+/// What `ibis` with [`ASK_ARGUMENT`] ends with.
+pub fn answer_idle(path: &Path) -> u8 {
+    if idle_here(path) { IDLE } else { OPEN }
+}
+
 /// Whether nobody can still write to the file, however long the answer takes.
 pub fn idle(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    if ASKS_IN_CHILD.load(std::sync::atomic::Ordering::Relaxed)
+        && let Ok(ibis) = std::env::current_exe()
+    {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(ibis);
+        child.arg(ASK_ARGUMENT).arg(path);
+        child.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let code = child.status().ok().and_then(|status| status.code());
+        if code == Some(IDLE.into()) || code == Some(OPEN.into()) {
+            return code == Some(IDLE.into());
+        }
+    }
+    idle_here(path)
+}
+
+fn idle_here(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;

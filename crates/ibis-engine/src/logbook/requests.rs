@@ -354,6 +354,11 @@ impl Proposals {
         }
     }
 
+    /// Go on with the replaced files that a process before this one left waiting.
+    pub fn watch_replaced(&self) {
+        super::file::watch_again(self);
+    }
+
     pub(crate) fn forget_history(&self) -> Result<(), WriteError> {
         let book = self.logbook();
         let backups = self.backup_folder();
@@ -431,7 +436,7 @@ impl Proposals {
         let _ = fs::remove_file(self.note(prefix, id));
     }
 
-    fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
+    pub(super) fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
         let path = self.note(prefix, id);
         let bytes = fs::read(&path).ok()?;
         serde_json::from_slice(&bytes).ok().or_else(|| {

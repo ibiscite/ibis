@@ -325,15 +325,45 @@ fn put_away(path: &Path, (file, print): &(PathBuf, String), store: Option<&Propo
     }
 }
 
+/// The longest pause between two questions about a file that a program has open.
+const PAUSE: Duration = Duration::from_secs(60);
+
+/// Names the path whose replaced files wait, for the next start of Ibis.
+const NOTE: &str = "replaced-";
+
+/// Go on where a process that ended left files waiting.
+pub(crate) fn watch_again(store: &Proposals) {
+    for id in store.notes(NOTE) {
+        if let Some(path) = store.read_note::<PathBuf>(NOTE, &id) {
+            watch(&path, Some(store));
+            if waiting(&path).is_empty() {
+                store.drop_note(NOTE, &id);
+            }
+        }
+    }
+}
+
+static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// The files beside `path` that Ibis asks about now.
+#[cfg(test)]
+pub(super) fn watched(path: &Path) -> Vec<PathBuf> {
+    let asked = WATCHED.recover_lock().contains(path);
+    let files = waiting(path).into_iter().map(|(file, _)| file);
+    files.filter(|_| asked).collect()
+}
+
 /// Ask about the files that wait beside `path` for as long as it takes. One
-/// thread does it for each path. Where the process ends first, the next writer
-/// starts again.
+/// thread does it for each path. Where the process ends first, the next start
+/// or the next writer goes on.
 pub(super) fn watch(path: &Path, store: Option<&Proposals>) {
-    static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
     if waiting(path).is_empty() || !WATCHED.recover_lock().insert(path.to_owned()) {
         return;
     }
     let (watched, store) = (path.to_owned(), store.cloned());
+    if let Some(store) = &store {
+        note_replaced(store, path);
+    }
     let started = std::thread::Builder::new().name("replaced-file".into()).spawn(move || {
         let mut pause = Duration::from_secs(1);
         loop {
@@ -343,17 +373,28 @@ pub(super) fn watch(path: &Path, store: Option<&Proposals>) {
             {
                 let mut all = WATCHED.recover_lock();
                 if waiting(&watched).is_empty() {
+                    if let Some(store) = &store {
+                        store.drop_note(NOTE, &note(&watched));
+                    }
                     all.remove(&watched);
                     return;
                 }
             }
             std::thread::sleep(pause);
-            pause = (pause * 2).min(Duration::from_secs(600));
+            pause = (pause * 2).min(PAUSE);
         }
     });
     if started.is_err() {
         WATCHED.recover_lock().remove(path);
     }
+}
+
+pub(super) fn note_replaced(store: &Proposals, path: &Path) {
+    let _ = store.put_note(NOTE, &note(path), &path);
+}
+
+fn note(path: &Path) -> String {
+    short(&Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes())).to_owned()
 }
 
 fn is_print(s: &str) -> bool {

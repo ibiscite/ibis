@@ -360,6 +360,7 @@ impl Host {
             .entry(path.clone())
             .or_insert_with(|| {
                 let owner = Arc::new(Owner::open(path.clone()));
+                ibis_engine::write::Proposals::beside(&path).watch_replaced();
                 let clear = move |loaded: &ibis_engine::settings::Loaded| {
                     if loaded.cites().is_ok_and(|settings| {
                         !settings.portable.recent_citations() || !settings.portable.learn_search()

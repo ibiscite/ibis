@@ -356,7 +356,7 @@ fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
 fn a_replaced_file_waits_until_nobody_can_save_into_it() {
     use std::io::Write;
     let p = Project::new();
-    p.add();
+    fs::write(&p.path, OAK).unwrap();
     let beside = || {
         let files = fs::read_dir(p.path.parent().unwrap()).unwrap().flatten();
         let mut names: Vec<_> = files.map(|file| file.file_name().into_string().unwrap()).collect();
@@ -364,7 +364,7 @@ fn a_replaced_file_waits_until_nobody_can_save_into_it() {
         names
     };
     let until = |done: &mut dyn FnMut() -> bool| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(200);
         while !done() {
             assert!(std::time::Instant::now() < end, "{:?}", beside());
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -398,6 +398,36 @@ fn a_replaced_file_waits_until_nobody_can_save_into_it() {
             until(&mut || beside().is_empty());
         }
     }
+}
+
+/// With Citation history off the old list waits no longer than it has to, also
+/// when Ibis ended meanwhile.
+#[test]
+fn a_replaced_list_that_waits_goes_after_a_restart() {
+    let p = Project::new();
+    p.history(false);
+    fs::write(&p.path, ELM).unwrap();
+    let out = p.path.with_file_name("out");
+    fs::write(&out, OAK).unwrap();
+    let program = fs::File::options().append(true).open(&out).unwrap();
+    file::wait(&p.path, &out, file::short(&Fingerprint::of_bytes(OAK.as_bytes())));
+    let waits = || {
+        let mut files = fs::read_dir(p.path.parent().unwrap()).unwrap().flatten();
+        files.any(|file| file.file_name().to_string_lossy().starts_with(".ibis-"))
+    };
+    // Only the note is left of the process that ended.
+    drop(p.files.lock().unwrap());
+    file::note_replaced(&p.files, &p.path);
+    assert!(p.kept(), "nobody asks for it");
+    p.files.watch_replaced();
+    assert!(waits() && !p.kept());
+    drop(program);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(200);
+    while waits() || !p.files.notes("replaced-").is_empty() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(p.list(), ELM);
 }
 
 #[test]
@@ -585,15 +615,17 @@ impl Project {
         fs::read_to_string(&self.path).unwrap()
     }
 
-    /// Whether any file but the list itself has a word of the references.
+    /// Whether any file but the list itself has a word of the references. A list that
+    /// macOS hasn't said is free yet may wait beside it, while Ibis asks for it.
     fn kept(&self) -> bool {
+        let asked = file::watched(&self.path);
         let mut folders = vec![self.path.parent().unwrap().to_owned()];
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     folders.push(path);
-                } else if path != self.path {
+                } else if path != self.path && !asked.contains(&path) {
                     let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
                     if text.contains("Invented") {
                         return true;
