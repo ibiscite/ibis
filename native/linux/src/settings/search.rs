@@ -1,6 +1,6 @@
 use super::*;
 use crate::layout_tokens::{SETTINGS_SIDEBAR, SETTINGS_SIDEBAR_BREAKPOINT};
-use ibis_engine::settings::declaration::{Hit, SearchRequest};
+use ibis_engine::settings::declaration::Hit;
 
 pub(super) struct Sidebar {
     pub split: adw::NavigationSplitView,
@@ -93,12 +93,6 @@ impl Sidebar {
         }
     }
 
-    pub fn selected(&self) -> Option<PageId> {
-        self.pages
-            .borrow()
-            .get(self.tabs.selected_row()?.index() as usize)
-            .copied()
-    }
     pub fn select(&self, pages: Vec<SettingsTab>, open: PageId) {
         let mut ids = self.pages.borrow_mut();
         if !ids.iter().copied().eq(pages.iter().map(|page| page.id)) {
@@ -216,31 +210,16 @@ impl Settings {
             #[weak(rename_to = s)]
             self,
             move |entry| {
-                let query = entry.text().trim().to_owned();
-                if query.is_empty() {
-                    return;
+                let text = entry.text();
+                let query = text.trim();
+                if !query.is_empty() {
+                    s.show_hits(query);
                 }
-                let view = s.clone();
-                glib::spawn_future_local(async move {
-                    let _guard = view.turns.lock().await;
-                    if view.sidebar.entry.text().trim() != query {
-                        return;
-                    }
-                    let request = SearchRequest { query: query.clone() };
-                    let result = view.call(move |stream| stream.request_settings_search(&request)).await;
-                    if view.sidebar.entry.text().trim() != query {
-                        return;
-                    }
-                    match result {
-                        Ok(result) => view.show_hits(&query, result.hits),
-                        Err(error) => view.sidebar.empty.set_text(&error),
-                    }
-                });
             }
         ));
     }
 
-    fn show_hits(self: &Rc<Self>, query: &str, hits: Vec<Hit>) {
+    fn show_hits(self: &Rc<Self>, query: &str) {
         self.sidebar
             .empty
             .set_text(&catalogue::say(None, "settings-no-results", &[("query", query)]));
@@ -278,7 +257,7 @@ impl Settings {
             ));
             self.sidebar.hits.append(&result);
         };
-        for hit in hits {
+        for hit in self.declaration.search(query) {
             if let Some(row) = self.row(hit.row).filter(|row| self.supports(row)) {
                 add(hit, &self.declaration.words[row.label], None);
             }

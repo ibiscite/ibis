@@ -16,9 +16,9 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAct as Act, SettingsChangeRequest as Change, SettingsDetailAction as Effect,
-    SettingsDetailTarget, SettingsFile, SettingsFileKind, SettingsFilePicker, SettingsFileRequest,
-    SettingsLibrarySourceId, SettingsLibrarySources, SettingsLine, SettingsManagerLine, SettingsPart as Part,
-    SettingsReadRequest, SettingsResult, SettingsScreen, SettingsSlot, SettingsTab, SettingsTextKind,
+    SettingsDetailTarget, SettingsFileKind, SettingsFilePicker, SettingsFileRequest, SettingsLibrarySourceId,
+    SettingsLibrarySources, SettingsLine, SettingsManagerLine, SettingsPart as Part, SettingsReadRequest,
+    SettingsResult, SettingsScreen, SettingsSlot, SettingsTab, SettingsTextKind,
 };
 use ibis_core::contract::system_actions::{
     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
@@ -57,19 +57,31 @@ impl Focus {
         })
     }
 
+    fn widget(&self, id: &str, index: usize) -> Option<gtk::Widget> {
+        self.controls
+            .borrow()
+            .iter()
+            .find(|(row, i, _)| row == id && *i == index)?
+            .2
+            .upgrade()
+    }
+
     fn restore(&self, key: Option<(String, usize)>) {
         if let Some((id, index)) = key
-            && let Some((_, _, weak)) = self
-                .controls
-                .borrow()
-                .iter()
-                .find(|(row, i, _)| *row == id && *i == index)
-            && let Some(widget) = weak.upgrade()
-            && widget.is_mapped()
+            && let Some(widget) = self.widget(&id, index).filter(|w| w.is_mapped())
         {
             widget.grab_focus();
         }
     }
+}
+
+fn clicked<T: 'static>(button: &gtk::Button, owner: &Rc<T>, action: impl Fn(&Rc<T>) + 'static) {
+    let weak = Rc::downgrade(owner);
+    button.connect_clicked(move |_| {
+        if let Some(view) = weak.upgrade() {
+            action(&view);
+        }
+    });
 }
 
 type Reveal = (RowId, Option<adw::SwitchRow>);
@@ -81,6 +93,13 @@ pub enum Desktop<'a> {
     Diagnostics(&'a str),
 }
 
+#[derive(Default)]
+struct After {
+    chosen: Option<String>,
+    quit: Option<Box<dyn FnOnce()>>,
+}
+
+type Location = (PageId, Option<SettingsDetailTarget>);
 type Connection = (Process, Stream);
 
 pub struct Settings {
@@ -94,8 +113,8 @@ pub struct Settings {
     filter: gtk::SearchEntry,
     number: Cell<u64>,
     session: Cell<u64>,
-    location: RefCell<Option<(PageId, String)>>,
-    positions: RefCell<HashMap<(PageId, String), Position>>,
+    location: RefCell<Option<Location>>,
+    positions: RefCell<HashMap<Location, Position>>,
     drawing: Cell<bool>,
     turns: tokio::sync::Mutex<()>,
     connection: RefCell<Option<Connection>>,
@@ -112,11 +131,11 @@ pub struct Settings {
     search_grants: Rc<crate::system_search::Grants>,
     sample: gtk::ListBox,
     paste_access: Option<PasteAccess>,
-    keys: Rc<KeyRows>,
-    updates: Rc<updates::Updates>,
+    recording: Cell<Option<RowId>>,
+    pressed: gtk::EventControllerKey,
+    update_status: glib::WeakRef<adw::ActionRow>,
     portal: Option<gtk::Label>,
     asked: Cell<bool>,
-    file: RefCell<Option<(SettingsFile, bool)>>,
 }
 
 struct Field {
@@ -210,7 +229,6 @@ impl Settings {
         parent: &adw::ApplicationWindow,
         declaration: Rc<Declaration>,
         select: impl Fn(LibraryChoice) + 'static,
-        set_key: impl Fn(RowId, Option<String>) + 'static,
         shell: ShellFacts,
         desktop: impl Fn(Desktop) -> bool + 'static,
         allow_paste: impl Fn(&gtk::Window) + 'static,
@@ -245,37 +263,24 @@ impl Settings {
             .build();
         let mut paste_access = None;
         let allow_paste = Rc::new(allow_paste);
-        let mut keys = Vec::new();
         let mut portal = None;
-        let updates = updates::Updates::new();
 
         let desktop: Rc<dyn Fn(Desktop) -> bool> = Rc::new(desktop);
         let mut native = HashMap::new();
-        // Only desktop integrations outlive their page, including active key recording and permission requests.
+        // Keep desktop integrations alive across redraws during permission requests.
         for row in declaration.pages.iter().flat_map(|p| &p.groups).flat_map(|g| &g.rows) {
             let rendered = match row.control {
-                Control::Shortcut { .. } if matches!(row.binding, Binding::Command) => {
-                    let key = KeyRow::new(row, &declaration.words);
-                    let rendered = key.row.clone();
-                    keys.push(key);
-                    rendered
-                }
+                Control::Shortcut { .. } if matches!(row.binding, Binding::Command) => continue,
                 Control::Shortcut { .. } => opening_shortcut(row, &declaration.words),
                 Control::Library { choose } => {
                     let act = desktop.clone();
                     let view = LibraryRow::new(row, &declaration.words, Rc::clone(&select));
-                    let button = gtk::Button::builder()
-                        .label(&declaration.words[choose])
-                        .valign(gtk::Align::Center)
-                        .build();
+                    let button = action_button(&declaration.words[choose]);
                     button.connect_clicked(move |_| {
                         act(Desktop::ChooseLibrary);
                     });
                     view.row.add_suffix(&button);
-                    view.row.set_activatable_widget(Some(&button));
-                    // A screen reader hears what it does, not the row's title again.
-                    button.reset_relation(gtk::AccessibleRelation::LabelledBy);
-                    button.update_property(&[gtk::accessible::Property::Label(&declaration.words[choose])]);
+                    activate_button(&view.row, &button);
                     let rendered = view.row.clone();
 
                     library = Some(view);
@@ -285,10 +290,7 @@ impl Settings {
                 Control::Integration { app } => integration_row(app, row, &declaration.words, &window),
                 _ => match row.binding {
                     Binding::Native { ref key } => match key {
-                        Native::LoginItem => login::row(row, &declaration.words, &window, Rc::new(|_, _| {})),
-                        Native::Updates => updates.status_row(row, &declaration.words),
-                        Native::AutomaticUpdates => updates.checks_row(row, &declaration.words),
-                        Native::UpdateChannel => updates.channel_row(row, &declaration.words),
+                        Native::LoginItem => login::row(row, &declaration.words, &window),
                         Native::PasteAccess => {
                             let access = PasteAccess::new(row, &declaration.words, &window, allow_paste.clone());
                             let shown = access.row.clone();
@@ -341,7 +343,6 @@ impl Settings {
         let toast = adw::ToastOverlay::new();
         toast.set_child(Some(&sidebar.split));
         window.set_content(Some(&toast));
-        let keys = KeyRows::new(keys, &window, set_key);
         let view = Rc::new(Self {
             window,
             toast,
@@ -354,8 +355,9 @@ impl Settings {
             desktop,
             shell,
             native,
-            keys,
-            updates,
+            recording: Cell::new(None),
+            pressed: gtk::EventControllerKey::new(),
+            update_status: Default::default(),
             portal,
             additions,
             declaration,
@@ -375,16 +377,14 @@ impl Settings {
             focus: Default::default(),
             detach: Default::default(),
             folds: Default::default(),
-            file: Default::default(),
         });
         view.connect_search();
-        view.back.connect_clicked(glib::clone!(
-            #[weak]
-            view,
-            move |_| view.act(Act::Back {
-                screen: view.number.get()
+        view.connect_recorder();
+        clicked(&view.back, &view, |view| {
+            view.act(Act::Back {
+                screen: view.number.get(),
             })
-        ));
+        });
         view.filter.connect_search_changed(glib::clone!(
             #[weak]
             view,
@@ -418,7 +418,7 @@ impl Settings {
             #[weak]
             view,
             move || {
-                view.keys.record(None);
+                view.record(None);
                 for field in view.fields.borrow().values().filter(|f| f.secret) {
                     field.entry.set_text("");
                 }
@@ -462,7 +462,6 @@ impl Settings {
         }
         self.set_shortcut(shortcut);
         self.library.loading();
-        self.updates.read();
         self.window.present();
     }
 
@@ -525,7 +524,6 @@ impl Settings {
             state.preferences.density,
             state.preferences.text_size,
         );
-        self.keys.saved(state);
         self.library.saved(state);
         self.search_grants.refresh();
 
@@ -533,11 +531,7 @@ impl Settings {
             self.act(Act::Refresh {});
         }
     }
-    pub fn rejected_preference(&self) {
-        self.keys.rejected();
-    }
     pub fn unavailable(&self) {
-        self.keys.set_enabled(false);
         self.library.unavailable();
     }
     pub fn paste_access(&self, enabled: bool, ready: bool) {
@@ -628,16 +622,16 @@ impl Settings {
         reveal: Option<Reveal>,
         field: Option<&Field>,
     ) -> Result<(), String> {
-        if self.connection.borrow().as_ref().is_none_or(|(p, _)| p.lost()) {
+        let reconnect = self.connection.borrow().as_ref().is_none_or(|(p, _)| p.lost());
+        let resume = reconnect && matches!(input, Act::Refresh {});
+        if reconnect {
             // A new engine can reuse screen numbers. Only open a page on it.
             if !matches!(input, Act::Show { .. } | Act::Refresh {}) {
                 return Err(failure());
             }
-            if matches!(input, Act::Refresh {}) {
-                input = Act::Show {
-                    page: self.sidebar.selected().unwrap_or(PageId::General),
-                    detail: None,
-                };
+            if resume {
+                let (page, detail) = self.location.borrow().clone().unwrap_or((PageId::General, None));
+                input = Act::Show { page, detail };
             }
             let connection = Process::start().map_err(|_| failure())?;
             self.session.set(connection.0.id());
@@ -645,15 +639,38 @@ impl Settings {
             self.connection.replace(Some(connection));
         }
         match &input {
-            Act::Press { screen, .. } | Act::Back { screen } if *screen != self.number.get() => return Ok(()),
+            Act::Press { screen, .. } | Act::Back { screen } | Act::Record { screen, .. }
+                if *screen != self.number.get() =>
+            {
+                return Ok(());
+            }
             Act::Filter { query } if !self.filter.is_visible() || self.filter.text().as_str() != query => return Ok(()),
             _ => (),
         }
-        let navigating = matches!(input, Act::Show { .. } | Act::Back { .. });
+        let navigating = !resume && matches!(input, Act::Show { .. } | Act::Back { .. });
         let mut next = self.ask(input.clone()).await?;
+        if reconnect && let Some((process, _)) = self.connection.borrow().as_ref() {
+            let (lost, id, weak) = (process.when_lost(), process.id(), Rc::downgrade(self));
+            glib::spawn_future_local(async move {
+                if lost.await.is_ok()
+                    && let Some(view) = weak.upgrade()
+                    && view.is_visible()
+                    && view.session.get() == id
+                {
+                    view.act(Act::Refresh {});
+                }
+            });
+        }
+        if resume && next.search.is_some() && !self.filter.text().is_empty() {
+            next = self
+                .ask(Act::Filter {
+                    query: self.filter.text().into(),
+                })
+                .await?;
+        }
         if let Some(effect) = next.effect.take() {
-            let mut preflight = None;
-            let result = self.perform(effect, field, &mut preflight).await;
+            let mut after = After::default();
+            let result = self.perform(effect, field, &mut after).await;
             let success = matches!(result, Ok(true));
             if success
                 && let Some(field) = field
@@ -663,29 +680,28 @@ impl Settings {
             {
                 field.original.replace(field.entry.text().to_string());
             }
-            next = self
+            let finished = self
                 .ask(Act::Finished {
                     screen: next.number,
                     success,
+                    chosen: after.chosen,
                 })
-                .await?;
+                .await;
+            if let Some(quit) = after.quit {
+                quit();
+            }
             if let Err(error) = result {
                 self.toast.add_toast(adw::Toast::new(&error));
             }
-            if let Some(file) = preflight {
-                // A refused preflight leaves the chooser's page live at the
-                // revision just returned by Finished.
-                match self
-                    .ask(Act::Show {
-                        page: next.open,
-                        detail: Some(SettingsDetailTarget::ImportPreflight { file: Some(file) }),
-                    })
-                    .await
-                {
-                    Ok(report) => next = report,
-                    Err(error) => self.toast.add_toast(adw::Toast::new(&error)),
+            next = match finished {
+                Ok(screen) => screen,
+                Err(error) if self.connection.borrow().is_some() => {
+                    // A refused report leaves the previous detail live. Refresh only the drawing.
+                    self.toast.add_toast(adw::Toast::new(&error));
+                    self.ask(Act::Refresh {}).await?
                 }
-            }
+                Err(error) => return Err(error),
+            };
         }
         if !next.working {
             self.draw(next, navigating, reveal);
@@ -720,14 +736,29 @@ impl Settings {
         Ok(true)
     }
 
-    async fn perform(
-        &self,
-        effect: Effect,
-        field: Option<&Field>,
-        preflight: &mut Option<String>,
-    ) -> Result<bool, String> {
+    async fn perform(&self, effect: Effect, field: Option<&Field>, after: &mut After) -> Result<bool, String> {
         match effect {
-            Effect::Command { row } => {
+            Effect::Command {
+                update: Some(update), ..
+            } => {
+                if let Some(status) = self.update_status.upgrade() {
+                    if let Some(group) = status.ancestor(adw::PreferencesGroup::static_type()) {
+                        group.set_sensitive(false);
+                    }
+                    if let Some(waiting) = update.waiting {
+                        status.set_subtitle(&waiting);
+                    }
+                }
+                let restart = match update.request {
+                    Some(request) => self.call(move |s| s.request_app_updates(&request)).await?.restart,
+                    None => true,
+                };
+                if restart {
+                    let app = updates::relaunch().ok_or_else(failure)?;
+                    after.quit = Some(Box::new(move || app.quit()));
+                }
+            }
+            Effect::Command { row, update: None } => {
                 let Some(Binding::Action { key }) = self.row(row).map(|r| &r.binding) else {
                     return Err(failure());
                 };
@@ -741,15 +772,13 @@ impl Settings {
                     }
                     Action::OpenSettingsFile => {
                         let file = self.call(|s| s.request_settings_file(&SettingsFileRequest {})).await?;
-                        let launched = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)))
+                        return Ok(gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)))
                             .launch_future(Some(&self.window))
                             .await
-                            .is_ok();
-                        self.file.replace(Some((file, !launched)));
-                        return Ok(launched);
+                            .is_ok());
                     }
-                    Action::RepairIbis => return self.maintain(MaintenanceAction::Repair).await,
-                    Action::RemoveIbis => return self.maintain(MaintenanceAction::Uninstall).await,
+                    Action::RepairIbis => return self.maintain(MaintenanceAction::Repair, after).await,
+                    Action::RemoveIbis => return self.maintain(MaintenanceAction::Uninstall, after).await,
                     Action::CopyDiagnostics | Action::OpenLanguageSettings => return Err(failure()),
                 }
             }
@@ -810,7 +839,7 @@ impl Settings {
                         })
                         .await;
                 }
-                *preflight = Some(file);
+                after.chosen = Some(file);
             }
             // Windows alone installs a user path. The engine consumes navigation.
             Effect::InstallUserPath { .. } | Effect::Page { .. } | Effect::Refresh {} | Effect::Navigate { .. } => {
@@ -843,7 +872,7 @@ impl Settings {
         }
     }
 
-    async fn maintain(&self, action: MaintenanceAction) -> Result<bool, String> {
+    async fn maintain(&self, action: MaintenanceAction, after: &mut After) -> Result<bool, String> {
         let call =
             move |apply| move |s: &mut Stream| s.request_system_maintenance(&MaintenanceRequest { action, apply });
         let plan = self.call(call(None)).await?;
@@ -856,7 +885,7 @@ impl Settings {
         if success && done.action == MaintenanceAction::Uninstall {
             let _ = login::request(self.window.surface(), false, &done.title).await;
             if let Some(app) = self.window.application() {
-                app.activate_action("quit", None);
+                after.quit = Some(Box::new(move || app.activate_action("quit", None)));
             }
         }
         Ok(success)
@@ -865,7 +894,7 @@ impl Settings {
     // A working screen has no body. Only completed screens reach this function.
     fn draw(self: &Rc<Self>, screen: SettingsScreen, navigating: bool, reveal: Option<Reveal>) {
         self.drawing.set(true);
-        let current = (screen.open, screen.title.clone());
+        let current = (screen.open, screen.detail);
         let previous = self.location.replace(Some(current.clone()));
         let same = previous.as_ref() == Some(&current) && !navigating;
         let focused = self.focus.current(&self.body);
@@ -900,7 +929,7 @@ impl Settings {
         if !same {
             self.filter.set_text("");
             self.asked.set(false);
-            self.keys.record(None);
+            self.record(None);
             self.sidebar.split.set_show_content(true);
         }
         self.filter.set_visible(screen.search.is_some());
@@ -967,48 +996,38 @@ impl Settings {
                         }));
                     }
                 };
-                let widget = match line.parts.as_slice() {
-                    [Part::Native { slot }] => {
-                        let w = match slot {
-                            SettingsSlot::Brand => gtk::Image::builder()
-                                .icon_name(crate::application_id())
-                                .pixel_size(64)
-                                .accessible_role(gtk::AccessibleRole::Presentation)
-                                .build()
-                                .upcast(),
-                            SettingsSlot::Sample => self.sample.clone().upcast(),
-                            SettingsSlot::Additions => self.additions.clone().upcast(),
-                            SettingsSlot::Palette => continue,
-                            SettingsSlot::Shortcut
-                            | SettingsSlot::Library
-                            | SettingsSlot::Login
-                            | SettingsSlot::Integration
-                            | SettingsSlot::System => {
-                                let Some(row) = origin.and_then(|id| self.native.get(&id)) else {
-                                    continue;
-                                };
-                                if line.disabled {
-                                    row.set_sensitive(false);
-                                }
-                                row.clone().upcast()
-                            }
-                        };
-                        place(&w, true);
-                        if matches!(slot, SettingsSlot::Library) {
-                            place(self.library.problem.upcast_ref(), true);
-                            library = true;
-                        }
-                        w
-                    }
-                    _ => {
-                        let row = self.line(line);
-                        place(row.upcast_ref(), false);
-                        if origin == Some(RowId::SearchLibrary) {
-                            place(self.search_grants.group.upcast_ref(), true);
-                        }
-                        row.upcast()
-                    }
+                let slot = match line.parts.as_slice() {
+                    [Part::Native { slot }] => Some(slot),
+                    _ => None,
                 };
+                let desktop = origin.and_then(|id| self.native.get(&id));
+                let (widget, keep): (gtk::Widget, bool) = match slot {
+                    Some(SettingsSlot::Brand) => {
+                        let image = gtk::Image::builder()
+                            .icon_name(crate::application_id())
+                            .pixel_size(64)
+                            .accessible_role(gtk::AccessibleRole::Presentation)
+                            .build();
+                        (image.upcast(), false)
+                    }
+                    Some(SettingsSlot::Sample) => (self.sample.clone().upcast(), true),
+                    Some(SettingsSlot::Additions) => (self.additions.clone().upcast(), true),
+                    Some(SettingsSlot::Shortcut) if desktop.is_none() => (self.line(line).upcast(), false),
+                    Some(_) => {
+                        let Some(row) = desktop else { continue };
+                        row.set_sensitive(!line.disabled);
+                        (row.clone().upcast(), true)
+                    }
+                    None => (self.line(line).upcast(), false),
+                };
+                place(&widget, keep);
+                if origin == Some(RowId::Library) {
+                    place(self.library.problem.upcast_ref(), true);
+                    library = true;
+                }
+                if origin == Some(RowId::SearchLibrary) {
+                    place(self.search_grants.group.upcast_ref(), true);
+                }
                 if let Some(id) = origin {
                     self.focus.track(&format!("{id:?}"), 1, &widget);
                     if let Some((_, grant)) = reveal.as_ref().filter(|(wanted, _)| *wanted == id) {
@@ -1030,12 +1049,14 @@ impl Settings {
         self.drawing.set(false);
         // Wait until the new list has its height. A later turn or Tab wins.
         let number = screen.number;
+        let session = self.session.get();
         let fallback = self.window.root().and_then(|root| root.focus());
         glib::idle_add_local_once(glib::clone!(
             #[weak(rename_to = s)]
             self,
             move || {
                 if s.number.get() != number
+                    || s.session.get() != session
                     || !s.window.is_visible()
                     || s.window.root().and_then(|root| root.focus()) != fallback
                 {
@@ -1068,7 +1089,10 @@ impl Settings {
     }
 
     fn line(self: &Rc<Self>, line: SettingsLine) -> adw::ActionRow {
-        let combo = matches!(&line.parts[..], [Part::Choice { segmented: false, .. }]);
+        let combo = line
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Choice { segmented: false, .. }));
         let row = if combo {
             adw::ComboRow::new().upcast::<adw::ActionRow>()
         } else {
@@ -1080,22 +1104,20 @@ impl Settings {
             .update_property(&[gtk::accessible::Property::Label(&line.label)]);
         row.set_sensitive(!line.disabled);
         let mut description = line.description;
-        if let Some(date) = line
+        let date = line
             .timestamp
-            .and_then(|t| glib::DateTime::from_unix_local(t as i64).ok())
-            .and_then(|t| t.format("%c").ok())
-        {
+            .and_then(|t| glib::DateTime::from_unix_local(t as i64).ok());
+        if line.origin == Some(RowId::Updates) {
+            self.update_status.set(Some(&row));
+            let time = date.as_ref().map(updates::when).unwrap_or_default();
+            description = description.replace(ibis_engine::updates::TIME, &time);
+        } else if let Some(date) = date.and_then(|t| t.format("%c").ok()) {
             if !description.is_empty() {
                 description.push('\n');
             }
             description.push_str(&date);
         }
-        if line.origin == Some(RowId::SettingsFile) {
-            if let Some((file, failed)) = &*self.file.borrow() {
-                description = file_location(file, &description, *failed);
-            }
-            row.set_subtitle_selectable(true);
-        }
+        row.set_subtitle_selectable(line.origin == Some(RowId::SettingsFile));
         row.set_subtitle(&description);
         if let Some(help) = line.help {
             row.set_tooltip_text(Some(&help));
@@ -1108,7 +1130,7 @@ impl Settings {
         // their wire order without forcing them onto a single narrow line.
         let actions = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         actions.set_valign(gtk::Align::Center);
-        if !combo && !line.link && !line.parts.is_empty() {
+        if (!combo || !single) && !line.link && !line.parts.is_empty() {
             row.add_suffix(&actions);
         }
         let mut menu_id = line.label.clone();
@@ -1138,10 +1160,8 @@ impl Settings {
                         button.connect_clicked(move |_| activate());
                         actions.append(&button);
                         if single {
-                            row.set_activatable_widget(Some(&button));
+                            activate_button(&row, &button);
                         }
-                        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
-                        button.update_property(&[gtk::accessible::Property::Label(&label)]);
                         self.focus.track(&menu_id, 0, &button);
                     }
                 }
@@ -1212,32 +1232,17 @@ impl Settings {
                             None::<&gtk::Expression>,
                             "string",
                         );
-                        let search = options.len() > 8;
-                        let select = move |i: u32| {
-                            if let Some(option) = options.get(i as usize) {
+                        let combo = row.downcast_ref::<adw::ComboRow>().expect("choice row");
+                        combo.set_expression(Some(&expression));
+                        combo.set_model(Some(&model));
+                        combo.set_selected(index);
+                        combo.set_enable_search(options.len() > 8);
+                        combo.connect_selected_notify(move |combo| {
+                            if let Some(option) = options.get(combo.selected() as usize) {
                                 choose(&option.id);
                             }
-                        };
-                        if let Some(combo) = row.downcast_ref::<adw::ComboRow>() {
-                            combo.set_expression(Some(&expression));
-                            combo.set_model(Some(&model));
-                            combo.set_selected(index);
-                            combo.set_enable_search(search);
-                            combo.connect_selected_notify(move |combo| select(combo.selected()));
-                            self.focus.track(&menu_id, 0, combo);
-                        } else {
-                            let menu = gtk::DropDown::builder()
-                                .expression(&expression)
-                                .model(&model)
-                                .selected(index)
-                                .enable_search(search)
-                                .valign(gtk::Align::Center)
-                                .build();
-                            menu.update_property(&[label]);
-                            menu.connect_selected_notify(move |menu| select(menu.selected()));
-                            self.focus.track(&menu_id, 0, &menu);
-                            actions.append(&menu);
-                        }
+                        });
+                        self.focus.track(&menu_id, 0, combo);
                     }
                 }
                 Part::Field {
@@ -1268,7 +1273,34 @@ impl Settings {
                         actions.append(&button);
                     }
                 }
-                Part::Native { .. } => {}
+                Part::Native {
+                    slot: SettingsSlot::Shortcut,
+                } => {
+                    let id = line.origin.expect("recordable shortcut");
+                    let shown = line
+                        .shortcut
+                        .as_ref()
+                        .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown);
+                    let button = gtk::Button::new();
+                    let labels = gtk::Stack::builder().hhomogeneous(false).build();
+                    for (name, text) in [("binding", shown), ("record", word("shortcuts-record"))] {
+                        let label = gtk::Label::new(Some(&text));
+                        wrap_action(&label);
+                        labels.add_named(&label, Some(name));
+                    }
+                    button.set_child(Some(&labels));
+                    actions.append(&button);
+                    row.set_activatable_widget(Some(&button));
+                    button.update_property(&[gtk::accessible::Property::Label(&line.label)]);
+                    self.focus.track(&format!("{id:?}"), 0, &button);
+                    if self.recording.get() == Some(id) {
+                        labels.set_visible_child_name("record");
+                    }
+                    clicked(&button, self, move |view| {
+                        view.record((view.recording.get() != Some(id)).then_some(id))
+                    });
+                }
+                Part::Native { .. } => unreachable!("standalone desktop slot"),
             }
         }
         if let Some(key) = line.key {
@@ -1288,7 +1320,7 @@ impl Settings {
         // or replace newer typing with the reply to an earlier submit.
         let mut fields = self.fields.borrow_mut();
         let secret = typed == SettingsTextKind::Secret;
-        if let Some(field) = fields.get(id) {
+        if let Some(field) = fields.get(id).filter(|f| f.secret == secret) {
             if !secret {
                 if field.entry.text().as_str() == *field.original.borrow() && *field.original.borrow() != value {
                     field.entry.set_text(value);
@@ -1359,14 +1391,28 @@ impl Settings {
     }
 }
 
+// Let Orca read the action instead of repeating the row title.
+fn activate_button(row: &adw::ActionRow, button: &gtk::Button) {
+    row.set_activatable_widget(Some(button));
+    button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    if let Some(label) = button.label() {
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    }
+}
+
 fn action_button(label: &str) -> gtk::Button {
     let button = gtk::Button::with_label(label);
+    button.set_valign(gtk::Align::Center);
     if let Some(text) = button.child().and_downcast::<gtk::Label>() {
-        text.set_wrap(true);
-        text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        text.set_max_width_chars(26);
+        wrap_action(&text);
     }
     button
+}
+
+fn wrap_action(text: &gtk::Label) {
+    text.set_wrap(true);
+    text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    text.set_max_width_chars(26);
 }
 
 fn key_menu(label: &str, key: String) -> gtk::MenuButton {
@@ -1455,8 +1501,7 @@ pub struct LibraryRow {
     found: adw::PreferencesGroup,
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
     /// Where to collect and organize papers, which Ibis leaves to a reference manager.
-    manager: adw::PreferencesGroup,
-    manager_line: std::cell::OnceCell<gtk::Box>,
+    manager: gtk::Box,
     select: Rc<dyn Fn(LibraryChoice)>,
 }
 
@@ -1472,8 +1517,7 @@ impl LibraryRow {
                 .visible(false)
                 .build(),
             found_rows: RefCell::default(),
-            manager: adw::PreferencesGroup::new(),
-            manager_line: Default::default(),
+            manager: gtk::Box::new(gtk::Orientation::Vertical, 0),
             select,
         }
     }
@@ -1493,7 +1537,7 @@ impl LibraryRow {
                     .use_markup(false)
                     .build();
                 let label = word("settings-use-found");
-                let using = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
+                let using = action_button(&label);
                 using.update_property(&[gtk::accessible::Property::Label(&format!("{label} {}", library.name))]);
                 row.add_suffix(&using);
                 row.set_activatable_widget(Some(&using));
@@ -1530,11 +1574,9 @@ impl LibraryRow {
         self.problem.set_visible(false);
         self.show_found(state);
         if let Some(sheet) = &state.library_sources
-            && self.manager_line.get().is_none()
+            && self.manager.first_child().is_none()
         {
-            let line = manager_line(&sheet.manager);
-            self.manager.add(&line);
-            let _ = self.manager_line.set(line);
+            self.manager.append(&manager_line(&sheet.manager));
         }
     }
 
@@ -1699,16 +1741,6 @@ fn manager_line(manager: &SettingsManagerLine) -> gtk::Box {
     line
 }
 
-fn file_location(file: &SettingsFile, line: &str, failed: bool) -> String {
-    let mut lines = Vec::new();
-    if failed {
-        lines.push(word("settings-file-launch-failed"));
-    }
-    lines.push(file.note.as_deref().unwrap_or(line).to_owned());
-    lines.push(file.path.clone());
-    lines.join("\n")
-}
-
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
     let help = match &row.settings_key {
         Some(key) => format!("{}\n{key}", words[row.help]),
@@ -1780,180 +1812,52 @@ fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
     row.set_subtitle(&value);
 }
 
-/// The picker's keys: each row's button records a new key, and Reset returns to the default.
-struct KeyRows {
-    rows: Vec<KeyRow>,
-    /// The command whose button waits for a key.
-    recording: Cell<Option<RowId>>,
-    /// Takes the keys of `window` while a button waits. Put there anew each time, so that it comes
-    /// before every other shortcut of Settings.
-    pressed: gtk::EventControllerKey,
-    window: glib::WeakRef<adw::Window>,
-    /// The row last changed, which shows the engine's refusal.
-    asked: Cell<Option<RowId>>,
-    set_key: Box<dyn Fn(RowId, Option<String>)>,
-}
-
-struct KeyRow {
-    id: RowId,
-    row: adw::ActionRow,
-    record: gtk::Button,
-    reset: gtk::Button,
-    help_line: String,
-    /// The saved primary key, as the button shows it.
-    shown: RefCell<String>,
-}
-
-impl KeyRow {
-    fn new(row: &Row, words: &BTreeMap<&'static str, String>) -> Self {
-        let help_line = words[row.help_line].clone();
-        let shown = word("shortcuts-not-assigned");
-        let record = gtk::Button::builder()
-            .label(&shown)
-            .valign(gtk::Align::Center)
-            .sensitive(false)
-            .build();
-        record.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
-        let reset = gtk::Button::builder()
-            .label(word("shortcuts-use-default"))
-            .valign(gtk::Align::Center)
-            .visible(false)
-            .build();
-        let shown_row = adw::ActionRow::builder()
-            .title(&words[row.label])
-            .subtitle(&help_line)
-            .tooltip_text(&words[row.help])
-            .use_markup(false)
-            .build();
-        shown_row.add_suffix(&reset);
-        shown_row.add_suffix(&record);
-        shown_row.set_activatable_widget(Some(&record));
-        Self {
-            id: row.id,
-            row: shown_row,
-            record,
-            reset,
-            help_line,
-            shown: RefCell::new(shown),
-        }
-    }
-}
-
-impl KeyRows {
-    fn new(rows: Vec<KeyRow>, window: &adw::Window, set_key: impl Fn(RowId, Option<String>) + 'static) -> Rc<Self> {
-        let keys = Rc::new(Self {
-            rows,
-            recording: Cell::new(None),
-            pressed: gtk::EventControllerKey::new(),
-            window: window.downgrade(),
-            asked: Cell::new(None),
-            set_key: Box::new(set_key),
-        });
-        for row in &keys.rows {
-            let id = row.id;
-            let weak = Rc::downgrade(&keys);
-            row.record.connect_clicked(move |_| {
-                if let Some(keys) = weak.upgrade() {
-                    let next = (keys.recording.get() != Some(id)).then_some(id);
-                    keys.record(next);
-                }
-            });
-            let weak = Rc::downgrade(&keys);
-            row.reset.connect_clicked(move |_| {
-                if let Some(keys) = weak.upgrade() {
-                    keys.change(id, None);
-                }
-            });
-        }
-        // The next key pressed while a button waits becomes that row's key.
-        keys.pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let weak = Rc::downgrade(&keys);
-        keys.pressed.connect_key_pressed(move |_, key, code, state| {
-            let Some(keys) = weak.upgrade() else {
+impl Settings {
+    // Attach last so Escape cancels a recording before the window can close.
+    fn connect_recorder(self: &Rc<Self>) {
+        self.pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        self.pressed.connect_key_pressed(move |_, key, code, state| {
+            let Some(view) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
-            let Some(id) = keys.recording.get() else {
+            let Some(row) = view.recording.get() else {
                 return glib::Propagation::Proceed;
             };
-            if crate::keys::is_modifier(key) {
-                return glib::Propagation::Stop;
-            }
-            let modifiers = state & gtk::accelerator_get_default_mod_mask();
-            if key == gdk::Key::Escape && modifiers.is_empty() {
-                keys.record(None);
-            } else {
-                let key = crate::keys::latin(key, code, modifiers);
-                keys.change(id, Some(crate::keys::binding(key, modifiers)));
+            if !crate::keys::is_modifier(key) {
+                view.record(None);
+                let modifiers = state & gtk::accelerator_get_default_mod_mask();
+                if key != gdk::Key::Escape || !modifiers.is_empty() {
+                    let key = crate::keys::latin(key, code, modifiers);
+                    view.act(Act::Record {
+                        screen: view.number.get(),
+                        row,
+                        binding: crate::keys::binding(key, modifiers),
+                    });
+                }
             }
             glib::Propagation::Stop
         });
-        let weak = Rc::downgrade(&keys);
-        window.connect_hide(move |_| {
-            if let Some(keys) = weak.upgrade() {
-                keys.record(None);
-            }
-        });
-        keys
     }
 
-    fn record(&self, id: Option<RowId>) {
-        self.recording.set(id);
-        if let Some(window) = self.window.upgrade() {
-            match (id, self.pressed.widget()) {
-                (Some(_), None) => window.add_controller(self.pressed.clone()),
-                (None, Some(_)) => window.remove_controller(&self.pressed),
-                _ => {}
+    fn record(&self, next: Option<RowId>) {
+        let previous = self.recording.replace(next);
+        for (id, name) in [(previous, "binding"), (next, "record")] {
+            if let Some(id) = id
+                && let Some(button) = self.focus.widget(&format!("{id:?}"), 0)
+                && let Some(labels) = button.first_child().and_downcast::<gtk::Stack>()
+            {
+                labels.set_visible_child_name(name);
             }
         }
-        for row in &self.rows {
-            let label = if id == Some(row.id) {
-                word("shortcuts-record")
-            } else {
-                row.shown.borrow().clone()
-            };
-            row.record.set_label(&label);
+        match (next, self.pressed.widget()) {
+            (Some(_), None) => self.window.add_controller(self.pressed.clone()),
+            (None, Some(_)) => self.window.remove_controller(&self.pressed),
+            _ => {}
         }
-    }
-
-    fn change(&self, id: RowId, binding: Option<String>) {
-        self.record(None);
-        self.asked.set(Some(id));
-        self.set_enabled(false);
-        (self.set_key)(id, binding);
-    }
-
-    fn set_enabled(&self, enabled: bool) {
-        for row in &self.rows {
-            row.record.set_sensitive(enabled);
-            row.reset.set_sensitive(enabled);
-        }
-    }
-
-    fn saved(&self, state: &SettingsResult) {
-        let asked = self.asked.take();
-        for row in &self.rows {
-            let saved = state.keys.iter().find(|key| key.row == Some(row.id));
-            row.shown.replace(
-                saved
-                    .and_then(|key| key.keys.first())
-                    .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown),
-            );
-            row.reset.set_visible(saved.is_some_and(|key| key.custom));
-            let refusal = state.key_refusal.as_deref().filter(|_| asked == Some(row.id));
-            row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
-        }
-        self.record(self.recording.get());
-        self.set_enabled(true);
-    }
-
-    fn rejected(&self) {
-        let asked = self.asked.take();
-        if let Some(row) = self.rows.iter().find(|row| Some(row.id) == asked) {
-            row.row.set_subtitle(&word("settings-choice-failed"));
-        }
-        self.set_enabled(true);
     }
 }
+
 fn show_problem(row: &adw::ActionRow, message: &str) {
     row.set_title(&word(message));
     row.set_visible(true);

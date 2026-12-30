@@ -112,9 +112,7 @@ impl Welcome {
                     ready.add(&paste.row);
                     access = Some(paste);
                 }
-                (_, Binding::Native { key: Native::LoginItem }) => {
-                    ready.add(&login::row(row, words, &window, Rc::new(|_, _| {})))
-                }
+                (_, Binding::Native { key: Native::LoginItem }) => ready.add(&login::row(row, words, &window)),
                 _ => unreachable!("unhandled Ready row"),
             }
         }
@@ -257,21 +255,9 @@ impl Welcome {
             view,
             move |_| view.pause()
         ));
-        view.back.connect_clicked(glib::clone!(
-            #[weak]
-            view,
-            move |_| view.act(Action::Back)
-        ));
-        view.skip.connect_clicked(glib::clone!(
-            #[weak]
-            view,
-            move |_| view.act(Action::Skip)
-        ));
-        view.next.connect_clicked(glib::clone!(
-            #[weak]
-            view,
-            move |_| view.act(Action::Next)
-        ));
+        clicked(&view.back, &view, |view| view.act(Action::Back));
+        clicked(&view.skip, &view, |view| view.act(Action::Skip));
+        clicked(&view.next, &view, |view| view.act(Action::Next));
         view.styles.connect_selected_notify(glib::clone!(
             #[weak]
             view,
@@ -377,7 +363,7 @@ impl Welcome {
             WelcomeEffect::Finish => {
                 let change = {
                     let state = self.state.borrow();
-                    let state = state.as_ref().unwrap();
+                    let state = state.as_ref().expect("Welcome is open");
                     SettingsChangeRequest::FinishWelcome {
                         place: self.place(state).writing,
                         practiced: state.practiced,
@@ -452,42 +438,23 @@ impl Welcome {
     }
 
     fn controls(&self, state: &WelcomeState) {
-        let moment = self.moment(state);
-        let later = state.moment == Moment::Library && !self.sources.selected.get();
-        let landed = moment.landed.as_ref().filter(|_| state.landed);
-        self.skip
-            .set_visible(state.instruction.is_some() && moment.skip.is_some());
-        if let Some(skip) = moment.skip {
-            self.skip.set_label(self.text(skip));
+        let Some(controls) =
+            self.declaration
+                .welcome_controls(state, self.sources.selected.get(), self.keys.borrow().as_deref())
+        else {
+            return;
+        };
+        self.skip.set_visible(controls.skip.is_some());
+        if let Some(label) = controls.skip {
+            self.skip.set_label(label);
         }
-        self.next.set_label(self.text(if later {
-            moment.skip.unwrap_or(moment.next)
-        } else {
-            landed.map_or(moment.next, |done| done.next)
-        }));
-        if later {
-            self.next.remove_css_class("suggested-action");
-        } else {
+        self.next.set_label(controls.next);
+        if controls.suggested {
             self.next.add_css_class("suggested-action");
+        } else {
+            self.next.remove_css_class("suggested-action");
         }
-        let words = self
-            .prompt(state)
-            .or_else(|| landed.and_then(|done| done.line).map(|id| self.text(id).to_owned()));
-        self.instruction.set_text(&words.unwrap_or_default());
-    }
-
-    fn prompt(&self, state: &WelcomeState) -> Option<String> {
-        let event = state.instruction?;
-        let hint = self
-            .moment(state)
-            .instructions
-            .iter()
-            .find(|hint| hint.event == event)?;
-        let keys = self.keys.borrow();
-        Some(match hint.key.as_deref().or(keys.as_deref()) {
-            Some(key) => self.text(hint.title).replace("{IBIS_VALUE}", key),
-            None => self.text(hint.without_shortcut.unwrap_or(hint.title)).to_owned(),
-        })
+        self.instruction.set_text(&controls.instruction);
     }
 
     pub fn waiting_for_shortcut(&self) -> bool {
@@ -517,18 +484,8 @@ impl Welcome {
     }
 
     pub fn practice_progress(self: &Rc<Self>, typed: bool) {
-        let (next, action) = if typed {
-            (PracticeProgress::Submitted, Action::Typed)
-        } else {
-            (PracticeProgress::Typed, Action::Opened)
-        };
-        if self
-            .state
-            .borrow()
-            .as_ref()
-            .is_some_and(|s| s.instruction != Some(next))
-        {
-            self.act(action);
+        if self.waiting_for_shortcut() {
+            self.act(if typed { Action::Typed } else { Action::Opened });
         }
     }
 

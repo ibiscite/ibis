@@ -15,11 +15,6 @@ impl Picker {
                     self,
                     move |choice| picker.choose_library_source(choice)
                 ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |row, binding| picker.native(Turn::ChangeSettings(Change::SetKey { row, binding }))
-                ),
                 connection::shell_facts(shortcut_registered),
                 glib::clone!(
                     #[weak(rename_to=picker)]

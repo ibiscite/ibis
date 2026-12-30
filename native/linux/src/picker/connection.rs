@@ -30,7 +30,6 @@ pub(super) enum Request {
     Practice,
     Library,
     Settings,
-    Preference,
     FinishWelcome,
     Recent(u64),
     Other,
@@ -49,7 +48,6 @@ impl Request {
             | Turn::UndoReset(_) => Self::Library,
             Turn::ReadSettings | Turn::Discover => Self::Settings,
             Turn::ChangeSettings(Change::FinishWelcome { .. }) => Self::FinishWelcome,
-            Turn::ChangeSettings(_) => Self::Preference,
             _ => Self::Other,
         }
     }
@@ -381,11 +379,6 @@ impl Picker {
                         }
                         if let Some(view) = self.welcome.get() {
                             view.unavailable();
-                        }
-                    }
-                    Request::Preference => {
-                        if let Some(view) = self.settings.get() {
-                            view.rejected_preference();
                         }
                     }
                     Request::Practice => {
