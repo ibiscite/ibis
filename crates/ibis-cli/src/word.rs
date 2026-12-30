@@ -165,12 +165,7 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         ))
         .subcommand(
             Command::new("steps")
-                .arg(
-                    Arg::new("mac-writer")
-                        .long("mac-writer")
-                        .hide(true)
-                        .action(ArgAction::SetTrue),
-                )
+                .arg(Arg::new("front").long("front").hide(true).action(ArgAction::SetTrue))
                 .hide(true)
                 .about(
                     "Change a document that another program holds, one step at a time, over standard input and output",
@@ -233,9 +228,10 @@ pub(super) fn run(
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
-    #[cfg(target_os = "macos")]
-    if name == "steps" && action.get_flag("mac-writer") {
-        return plugin_write(input).map_err(|p| unavailable(&p.sentence()));
+    #[cfg(any(target_os = "macos", windows))]
+    if name == "steps" && action.get_flag("front") {
+        return front(&Libraries::new(engine, matches, defaults), input, output)
+            .map_err(|p| unavailable(&p.sentence()));
     }
     if name == "steps" {
         return steps(&Libraries::new(engine, matches, defaults), input, output);
@@ -340,42 +336,34 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
     Ok(())
 }
 
-/// The Mac checks use the very same writer as insertion and refresh.
-#[cfg(target_os = "macos")]
-fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
-    use document::Document;
-    #[derive(serde::Deserialize)]
-    struct Batch {
-        name: String,
-        prefs: Option<String>,
-        edits: Vec<(ibis_engine::FieldEdit, String)>,
-    }
-    let batch: Batch = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
+/// The desktop scripts use the same reader and writer as the picker.
+#[cfg(any(target_os = "macos", windows))]
+fn front(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl Write) -> Result<ExitCode, Problem> {
+    use document::{Command, Document};
+    let request: Option<(Value, document::Start)> = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
     let mut word = desktop::Word::front(None, None)?;
-    word.writing(|word| {
-        let doc = word.read()?;
-        if doc.name != batch.name {
-            return Err(Problem::Switched);
-        }
-        let edits = batch
-            .edits
-            .iter()
-            .map(|(edit, text)| {
-                if !doc
-                    .fields
-                    .iter()
-                    .any(|f| f.id == edit.id && f.code == edit.expect && &f.text == text)
-                {
-                    return Err(Problem::Changed);
-                }
-                Ok(document::Edit::new(edit, text))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        document::apply(word, &doc, batch.prefs.as_deref(), &edits)
-    })?;
-    if let Some(message) = word.notice() {
-        eprintln!("{message}");
-    }
+    let Some((shown, start)) = request else {
+        serde_json::to_writer(output, &word.read()?).map_err(|_| Problem::Engine)?;
+        return Ok(ExitCode::Ok);
+    };
+    let Some(command @ (Command::Revise(..) | Command::Transfer { .. })) = start.command else {
+        return Err(Problem::Changed);
+    };
+    let work = |word: &mut desktop::Word| {
+        document::run_shown(
+            word,
+            ibis_engine::FieldsApp::Word,
+            command,
+            &start.look,
+            &mut |r, o| libraries.fields(r, o, &mut |_, _| ()),
+            Some(&shown),
+        )
+    };
+    #[cfg(windows)]
+    let answer = work(&mut word)?;
+    #[cfg(target_os = "macos")]
+    let answer = word.writing(work)?;
+    serde_json::to_writer(output, &answer).map_err(|_| Problem::Engine)?;
     Ok(ExitCode::Ok)
 }
 

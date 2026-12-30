@@ -59,7 +59,9 @@ pub enum Step {
     /// and whether changes are tracked.
     Read,
     /// Project the captured insertion in memory for the next read.
-    Project { insert: WordInsertion },
+    Project {
+        insert: WordInsertion,
+    },
     /// Only if the document is still as last read: every edit, and `prefs`
     /// last, because Undo does not bring them back.
     Write {
@@ -68,11 +70,21 @@ pub enum Step {
         edits: Vec<crate::FieldEdit>,
     },
     /// Say what stands around these citations.
-    Places { notes: bool, ids: Vec<String> },
+    Places {
+        notes: bool,
+        ids: Vec<String>,
+    },
     /// Move citations in this order. Only if the document is still as last read.
-    Convert { steps: Vec<MoveStep>, until: u64 },
+    Convert {
+        steps: Vec<MoveStep>,
+        until: u64,
+    },
     /// Say whether Ibis may manage the citations Zotero made.
     ConfirmZotero,
+    LocateImport,
+    Unlink {
+        until: u64,
+    },
 }
 
 /// What the app hears.
@@ -129,6 +141,7 @@ pub struct Exchange {
     said: Vec<Said>,
     asked: Vec<Asked>,
     writing: Option<(Pending, String)>,
+    back: Option<super::record::Back>,
 }
 
 impl Exchange {
@@ -138,6 +151,7 @@ impl Exchange {
             said: Vec::new(),
             asked: Vec::new(),
             writing: None,
+            back: None,
         }
     }
 
@@ -152,10 +166,14 @@ impl Exchange {
             step: &step,
             settings,
             writing: &mut self.writing,
+            back: &mut self.back,
             last: None,
             verified: false,
             marks: vec![],
-            adopted: vec![],
+            adopted: match self.start.command.as_ref() {
+                Some(Command::Link(rows)) => rows.iter().map(|r| r.id.clone()).collect(),
+                _ => vec![],
+            },
             inserted: None,
             tab: None,
         };
@@ -234,6 +252,7 @@ struct Remote<'a> {
     app: FieldsApp,
     settings: Option<&'a Path>,
     writing: &'a mut Option<(Pending, String)>,
+    back: &'a mut Option<super::record::Back>,
     last: Option<Snapshot>,
     verified: bool,
     marks: Vec<Fingerprint>,
@@ -302,6 +321,9 @@ impl Document for Remote<'_> {
     fn host(&self) -> Option<FieldsApp> {
         None
     }
+    fn locate_import(&mut self) -> Result<(), Problem> {
+        self.ask(|| Step::LocateImport).map(drop)
+    }
     fn confirm_zotero(&mut self) -> Result<(), Problem> {
         match self.ask(|| Step::ConfirmZotero)? {
             Value::Bool(true) => Ok(()),
@@ -343,8 +365,32 @@ impl Document for Remote<'_> {
         Ok(snapshot)
     }
 
-    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+    fn unlink(&mut self, snapshot: &Snapshot) -> Result<(), Problem> {
         if self.said.len() == 0 {
+            let pending = super::record::unlink(
+                self.settings.ok_or(Problem::Engine)?,
+                self.app,
+                snapshot,
+                self.tab.as_ref(),
+            )?;
+            let until = pending.until();
+            *self.writing = Some((pending, String::new()));
+            self.step.get_or_init(|| Step::Unlink { until });
+            return Err(Problem::Engine);
+        }
+        let answer = self.ask(|| unreachable!());
+        let done = answer.is_ok() && self.read().is_ok_and(|s| s.fields.is_empty() && s.prefs.is_none());
+        if self.step.get().is_some() {
+            return Err(Problem::Engine);
+        }
+        let (pending, _) = self.writing.take().ok_or(Problem::ChangeUnconfirmed)?;
+        let result = pending.unlinked(done);
+        answer?;
+        result.map_err(|_| Problem::ChangeUnconfirmed)
+    }
+
+    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+        if self.back.is_none() {
             use crate::logbook::app::Reversal;
             let (pending, back) = match super::record::back(
                 self.settings.ok_or(Problem::Engine)?,
@@ -355,8 +401,19 @@ impl Document for Remote<'_> {
                 Reversal::Ready(pending, back) => (pending, back),
                 Reversal::Left(claims) => return Outcome::back(claims),
             };
-            let until = pending.until();
             *self.writing = Some((pending, back.prefs.clone()));
+            *self.back = Some(back);
+        }
+        let mut back = self.back.clone().ok_or(Problem::Changed)?;
+        match back.place(self, self.app, snapshot) {
+            Err(Problem::Changed) => {
+                let (pending, _) = self.writing.take().ok_or(Problem::Changed)?;
+                return Outcome::back(pending.left().map_err(|_| Problem::Changed)?);
+            }
+            result => result?,
+        }
+        if self.said.len() == 0 {
+            let until = self.writing.as_ref().ok_or(Problem::Changed)?.0.until();
             self.step.get_or_init(|| Step::Write {
                 until,
                 prefs: Some(back.prefs),

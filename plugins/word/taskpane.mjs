@@ -283,7 +283,7 @@ export function mountPane(page, office, word, host, platform) {
     : slide;
   const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
-    : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request))));
+    : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request), steps)));
   const fields = (params) => rpc("fields", params);
   const steps = (message) => rpc("edit", message);
   const style = get("style");
@@ -1747,7 +1747,7 @@ export function mountPane(page, office, word, host, platform) {
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();
     void perform(unlinkButton, async () => {
-      await withWord(unlink);
+      await withWord(doc => unlink(doc, steps));
       await relist();
       tell(words.unlinked);
     }, () => get("bibliography"));

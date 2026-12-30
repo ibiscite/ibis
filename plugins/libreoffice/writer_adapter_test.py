@@ -272,6 +272,15 @@ class WriterAdapterTest(unittest.TestCase):
             part.assert_called_once_with(cursor.getText(), cursor.getStart(), 5, 4)
             self.assertEqual(part.return_value.CharWeight, 150)
 
+    def test_a_changed_paragraph_never_gets_the_reviewed_link(self):
+        self.checked_fields()
+        self.writer.links = (["typed-0"], [(0, "(Fen, 2021)", 0)], ["(Fen, 2021)"], [])
+        self.writer.texts = Mock(return_value=["Other words (Fen, 2021)"])
+        self.writer.attach = Mock()
+        with self.assertRaisesRegex(WriterError, "typed-changed"):
+            self.writer.apply(None, [{"id": "typed-0", "code": "ZOTERO_ITEM CSL_CITATION {}"}])
+        self.writer.attach.assert_not_called()
+
     def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
         old, new = Mock(), Mock()
         self.checked_fields(({"id": "b1", "code": "old"}, old), ({"id": "b2", "code": "new"}, new))
@@ -496,7 +505,13 @@ class HelperTest(unittest.TestCase):
         self.session["frames"] = lambda stream: iter([
             {"action": "read"}, {"action": "write", "prefs": None, "edits": []},
         ])
-        self.assertIsNone(self.session["save_plan"]({"fields": []}, "save"))
+        self.session["WORDS"]["step-refresh"] = "Refresh"
+        step = self.session["Step"] = Mock()
+        step.return_value.end.side_effect = lambda failed: failed
+        self.writer.read.return_value = {"fields": []}
+        self.writer.apply.return_value = []
+        self.assertIsNone(self.session["save_plan"](self.writer, "save"))
+        step.return_value.end.assert_called_once_with("failed")
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
 

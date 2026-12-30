@@ -407,7 +407,7 @@ get("unlink").onclick = () => perform(async () => {
   // The question is about the tab as it is now, and so is the answer.
   const doc = inTab(), { id, tab } = await doc.held();
   confirm(get("unlink-ask"), words.unlinkBody, words.unlinkConfirm, async () => {
-    await unlink(doc);
+    await unlink(doc, steps);
     // They are plain text because the person asked for it.
     seen.keep(`${id} ${tab}`, null);
     await listDocument();

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The document side of the Word add-in, through Office.js (WordApi 1.5): the
-// same Zotero fields and document properties `mac.mjs` writes through Apple
-// Events, so one document refreshes in either, and in Zotero. `client.mjs`
-// decides what to write; this reads and writes it.
+// same Zotero fields and document properties as the desktop commands.
+// The engine decides what to write.
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { changedWords, checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, scanStale, typedEdits, WordActionError } from "./client.mjs";
+import { citationData, changedWords, checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, run, scanStale, typedEdits, WordActionError } from "./client.mjs";
 
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
@@ -579,6 +578,11 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
       continue;
     }
     if (!edit.code) {
+      if (edit.text) {
+        if (entry.result.text !== edit.text) entry.result.insertText(edit.text, "Replace");
+        entry.field.unlink();
+        continue;
+      }
       entry.field.delete();
       continue;
     }
@@ -1098,7 +1102,7 @@ async function convert(context, steps, measured, original) {
 }
 
 /** The document side for `client.mjs`, inside one `Word.run`. */
-export function document(context, placement) {
+export function document(context, placement, engine) {
   let measured, target, pending, projected;
   return {
     app: "word",
@@ -1138,13 +1142,8 @@ export function document(context, placement) {
       const { citations, places, revision } = await locateTyped(context, lookup);
       return { citations, places, revision };
     },
-    /** What the style would write for `selected`, with nothing written. */
-    async tryClues(scan, selected, notes, format) {
-      const current = await relocate(context, scan);
-      if (current.revision !== scan.revision) throw scanStale(scan);
-      return format(plan(current.found, current.clues, selected, notes));
-    },
-    async replaceClues(scan, selected, notes, format) {
+    async links(scan, selected, notes, format, style) {
+      const writing = arguments.length === 5;
       const current = await relocate(context, scan);
       const check = ({ revision }) => {
         if (revision !== scan.revision) throw scanStale(scan);
@@ -1152,6 +1151,7 @@ export function document(context, placement) {
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
       const answer = await format(ordered);
+      if (!writing) return answer;
       // The library may have changed since the preview. Check the very
       // edits we will write before queuing any changes in Word.
       if (scan.citations) {
@@ -1169,11 +1169,34 @@ export function document(context, placement) {
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
         throw new WordActionError("actionCluesNotFormatted");
       }
-      ready.replacements.forEach((replacement, at) => Object.assign(replacement, { font: fonts[at] }));
+      const links = selected.map(({ index, references }, i) => {
+        const { id, text } = ready.replacements[i];
+        const edit = answer.edits.find((edit) => edit.id === id);
+        ready.fields.find((field) => field.id === id).text = text;
+        const records = citationData(edit)?.citationItems?.map(({ itemData }) => itemData);
+        if (!records) throw new WordActionError("actionCluesNotFormatted");
+        return { id, references, records, says: editText(edit), runs: edit.paragraphs, others: answer.edits.length - selected.length };
+      });
+      let projected = true;
+      const doc = {
+        read() {
+          if (!projected) return read(context);
+          projected = false;
+          return ready;
+        },
+        async apply(_, rendered, begin) {
+          const latest = await relocate(context, scan, rendered.edits);
+          check(latest);
+          if (scan.citations && selected.some(({ index }) => protectedPlace(latest.places[index]))) throw scanStale(scan);
+          const { replacements } = plan(latest.found, latest.clues, selected, notes);
+          replacements.forEach((entry, i) => { entry.font = fonts[i]; });
+          await writeAll(context, latest.found, snapshot(latest.found), rendered, replacements, begin);
+        },
+      };
       let started = false;
       try {
-        await writeAll(context, now.found, snapshot(now.found), answer, ready.replacements, () => { started = true; });
-        return { written: answer.edits.length };
+        const { written } = await run("link", { links, style, defaultStyle: true }, doc, engine, () => { started = true; });
+        return { written };
       } catch (error) {
         if (error?.word === "actionTracking" || !scan.citations || !started) throw error;
         return { partial: true };

@@ -113,7 +113,6 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "native/linux/src/picker/app.rs" => &["Invented Harbor", "Invented Lantern", "Island Survey"],
         "native/linux/src/picker/window.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
-        "plugins/word/mac.mjs" => &["Microsoft Word"],
         // The app's name before a title the catalogue gives.
         "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
         // Automation ids of two menus, whose titles the catalogue gives.

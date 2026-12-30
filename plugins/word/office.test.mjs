@@ -70,7 +70,7 @@ async function lookup(params) {
 }
 
 const placement = (request) => engine.call("placement", request);
-const document = (context, plan = placement) => wordDocument(context, plan);
+const document = (context, plan = placement) => wordDocument(context, plan, edit);
 
 // One reference of a citation that is being changed, as the pane sends it.
 const paged = (value) => ({ locator: { term: "page", value } });
@@ -608,6 +608,20 @@ test("Find Placeholders previews matches and Cite All writes the confirmed field
   assert.deepEqual((await citations(doc)).map(({ items }) => items.map(({ locator }) => locator)), [["7"], [""], ["", "42"]]);
 });
 
+test("Undo of a filled clue puts the exact words back among a colleague's edits", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  word.type("[cite: Vale lanterns, p42]");
+  const found = await findClues(doc, lookup);
+  await citeClues(doc, found.scan, confirm(found, [0]), ibis, "apa");
+  assert.equal((await doc.read()).fields.length, 1);
+  word.caret = word.main.length;
+  word.type(" New words.");
+  await run("undo", {}, doc, edit);
+  assert.deepEqual(word.texts(), ["[cite: Vale lanterns, p42]", " New words."]);
+  assert.equal((await doc.read()).fields.length, 0);
+});
+
 test("Cite All writes notes in order and can cite a clue inside an existing note", async () => {
   const word = new Word();
   const doc = document(word.context);
@@ -730,7 +744,7 @@ async function typedDocument(t, body, library = TYPED, list = TYPED_LIST) {
   t.after(() => Promise.all([typed.close(), close()]));
   const word = new Word();
   for (const text of [...body, ...list]) word.paragraph(text);
-  const doc = document(word.context);
+  const doc = wordDocument(word.context, placement, edit);
   const ask = (params) => typed.call("fields", params);
   const find = () => findTyped(doc, (params) => typed.call("typed-citations", params), ask, "apa");
   const paragraphs = () => word.context.document.body.paragraphs.items.slice(0, body.length).map(({ text }) => text);
@@ -821,11 +835,11 @@ test("Find Citations reads each cited paragraph once and protects only local for
   const scan = await doc.typed(lookup);
   assert.deepEqual(scan.places, ["formatted", "text", "text"]);
   assert.deepEqual(word.main.map(({ reads }) => reads ?? 0), [0, 1, 1]);
-  await assert.rejects(doc.replaceClues(scan, [{ index: 2, says: cite, records: [{ title: "Title" }] }], false, ({ fields }) => {
+  await assert.rejects(doc.links(scan, [{ index: 2, says: cite, records: [{ title: "Title" }] }], false, ({ fields }) => {
     word.main[2].look = run("See ") + run(cite, "<w:b/>") + run(".");
     return { edits: [{ id: "clue-2", expect: fields[0].code,
       code: ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"itemData":{"title":"Title"}}]} ', paragraphs: [[{ text: cite }]] }] };
-  }), { word: "actionTypedChanged" });
+  }, "apa"), { word: "actionTypedChanged" });
 });
 
 test("the two Okafor years get distinct suggestions and the stronger reason", () => {
@@ -842,29 +856,20 @@ test("the two Okafor years get distinct suggestions and the stronger reason", ()
 });
 
 // The field response for a repair, with the whole reviewed record.
-async function repairRows(count) {
-  const word = new Word();
-  const doc = document(word.context);
-  const cite = "(Fen, 2021)";
-  const record = { title: "Invented harbours", publisher: "Harbour Press" };
-  const rows = Array.from({ length: count }, (_, paragraph) => {
-    word.paragraph(cite);
-    return { paragraph, cite, nth: 0, references: [{ candidates: [{ item: "fen", record }] }] };
-  });
-  const scan = await doc.typed(() => rows);
-  const selected = rows.map((row, index) => ({ ...chosen({ ...row, index }), says: cite }));
-  const ask = async ({ fields }) => ({
-    outcome: "refreshed", notes: false, prefs: null, kept: [],
-    edits: fields.filter(({ set }) => set).map(({ id }) => ({
-      id, expect: PLACEHOLDER, paragraphs: [[{ text: cite }]],
-      code: " ADDIN ZOTERO_ITEM CSL_CITATION " + JSON.stringify({ citationItems: [{ itemData: record }] }),
-    })),
-  });
+async function repairRows(t, count) {
+  const body = Array(count).fill("(Fen, 2021)");
+  const { word, doc, ask, find } = await typedDocument(t, body,
+    "@book{fen2021, author = {Fen, Tavi}, title = {Invented harbours}, publisher = {Harbour Press}, year = {2021}}", []);
+  const { scan } = await find();
+  const rows = scan.citations.map(({ references, ...row }) => ({
+    ...row, references: references.map(({ candidates }) => ({ candidates })),
+  }));
+  const selected = rows.map((row, index) => ({ ...chosen({ ...row, index }), says: row.cite }));
   return { word, doc, scan, selected, ask, rows };
 }
 
-test("a changed publisher excludes only its own citation and the rest are formatted again", async () => {
-  const { doc, scan, selected, ask, word } = await repairRows(2);
+test("a changed publisher excludes only its own citation and the rest are formatted again", async (t) => {
+  const { doc, scan, selected, ask, word } = await repairRows(t, 2);
   let previews = 0;
   const result = await repairTyped(doc, scan, selected, async (params) => {
     const answer = await ask(params);
@@ -878,8 +883,8 @@ test("a changed publisher excludes only its own citation and the rest are format
   assert.ok(word.main[1].code);
 });
 
-test("comments, bookmarks and revisions added to part of a match after preview survive Repair", async () => {
-  const { word, doc, scan, selected, ask } = await repairRows(4);
+test("comments, bookmarks and revisions added to part of a match after preview survive Repair", async (t) => {
+  const { word, doc, scan, selected, ask } = await repairRows(t, 4);
   word.main[0].comments = [{ text: "Check the name" }];
   word.main[1].bookmarks = ["name"];
   word.main[2].look = "<w:r><w:t>(</w:t></w:r><w:ins><w:r><w:t>Fen</w:t></w:r></w:ins><w:r><w:t>, 2021)</w:t></w:r>";
@@ -888,8 +893,8 @@ test("comments, bookmarks and revisions added to part of a match after preview s
   assert.deepEqual(word.main.map((part) => Boolean(part.code)), [false, false, false, true]);
 });
 
-test("locked content is never ticked and a write failure can mean a partial repair", async () => {
-  const { word, doc, rows, ask } = await repairRows(3);
+test("locked content is never ticked and a write failure can mean a partial repair", async (t) => {
+  const { word, doc, rows, ask } = await repairRows(t, 3);
   word.controls = [{ cannotEdit: true, getRange: () => ({
     compareLocationWith: (range) => ({ value: range.owner === word.main[0] ? "Contains" : "Before" }),
   }) }];
@@ -907,9 +912,9 @@ test("locked content is never ticked and a write failure can mean a partial repa
   assert.equal(word.main[0].text, "(Fen, 2021)");
 });
 
-test("Repair never trades visible words for an empty or code-only field", async () => {
+test("Repair never trades visible words for an empty or code-only field", async (t) => {
   for (const invalid of [{ paragraphs: [[{ text: " " }]] }, { code_only: true }]) {
-    const { word, doc, scan, selected, ask } = await repairRows(1);
+    const { word, doc, scan, selected, ask } = await repairRows(t, 1);
     let previewed = false;
     await assert.rejects(repairTyped(doc, scan, selected, async (params) => {
       const answer = await ask(params);
@@ -923,8 +928,8 @@ test("Repair never trades visible words for an empty or code-only field", async 
   }
 });
 
-test("Repair names Track Changes if Word cannot restore it after writing", async () => {
-  const { word, doc, scan, selected, ask } = await repairRows(1);
+test("Repair names Track Changes if Word cannot restore it after writing", async (t) => {
+  const { word, doc, scan, selected, ask } = await repairRows(t, 1);
   let mode = "TrackMineOnly";
   Object.defineProperty(word.context.document, "changeTrackingMode", {
     get: () => mode, set: (wanted) => { if (wanted === "Off") mode = wanted; },
@@ -933,8 +938,8 @@ test("Repair names Track Changes if Word cannot restore it after writing", async
   assert.ok(word.main[0].code);
 });
 
-test("Repair checks the whole paragraph again in the final Word batch", async () => {
-  const { word, doc, scan, selected, ask } = await repairRows(1);
+test("Repair checks the whole paragraph again in the final Word batch", async (t) => {
+  const { word, doc, scan, selected, ask } = await repairRows(t, 1);
   // Editing unrelated prose leaves both the search hit and its Open XML intact.
   const prose = word.paragraph("Original prose");
   const current = await doc.typed(() => scan.citations);
@@ -946,9 +951,9 @@ test("Repair checks the whole paragraph again in the final Word batch", async ()
   assert.equal(word.main[1].text, "Edited prose");
 });
 
-test("Repair cannot write into a protected or inactive document", async () => {
+test("Repair cannot write into a protected or inactive document", async (t) => {
   for (const active of [false, true]) {
-    const { word, doc, scan, selected, ask } = await repairRows(1);
+    const { word, doc, scan, selected, ask } = await repairRows(t, 1);
     word.context.document.activeWindow.isActive = active;
     word.context.document.isReadOnly = active;
     await assert.rejects(repairTyped(doc, scan, selected, ask, "apa"), {
@@ -1708,7 +1713,7 @@ test("Unlink Citations leaves the text and no fields or preferences", async () =
   await apa(word, "insert", { key: "vale2024" });
   await apa(word, "bibliography", {});
   const texts = word.texts();
-  assert.equal(await unlink(doc), 2);
+  assert.equal(await unlink(doc, edit), 2);
   assert.deepEqual(word.texts(), texts);
   assert.deepEqual((await doc.read()).fields, []);
   assert.deepEqual(word.properties, []);
@@ -2286,7 +2291,7 @@ test("undoing Unlink Citations brings the citation language back too", async () 
   await apa(word, "insert", { key: "vale2024", page: "7" });
   await run("language", { locale: "de-DE" }, doc, edit);
   const linked = [...word.main];
-  await unlink(doc);
+  await unlink(doc, edit);
   // Word's Undo brings back the fields, never the document properties.
   word.main.splice(0, word.main.length, ...linked);
   word.caret = word.main.length;

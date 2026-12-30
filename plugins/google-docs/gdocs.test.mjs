@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { table, FakeDoc, mountSidebar } from "./fake.mjs";
-import { call, citations, documentStyle, located, run, stepping, survey, returnToWord } from "../word/client.mjs";
+import { call, citations, documentStyle, editText, located, run, stepping, survey, returning } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
 import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
 
@@ -50,7 +50,7 @@ class Doc extends FakeDoc {
         this.beforeWrite?.();
       }
       return structuredClone(this.context[name](...structuredClone(args)));
-    }, ask);
+    }, (method, params) => method === "edit" ? edit(params) : ask(method, params));
   }
   command(command, values = {}) {
     return run(command, { style: "apa", defaultStyle: true, ...values }, this.adapter(), edit);
@@ -299,13 +299,20 @@ for (const name of ["ibis-apa", "notes"]) {
     await doc.command("revise", { original: second, field: second.id, references: located(second, 0, { term: "page", value: "41" }) });
     const returned = await doc.adapter().read();
     let result;
-    const word = { read: () => original, apply: (_, answer) => { result = answer; return {}; } };
-    await returnToWord(word, returned, ibis);
+    const word = {
+      read: () => !result ? original : { ...original, prefs: result.prefs, fields: original.fields.map(field => {
+        const edit = result.edits.find(edit => edit.id === field.id);
+        return { ...field, text: edit.code_only ? field.text : editText(edit), code: edit.code };
+      }) },
+      apply: (_, answer) => { result = answer; },
+    };
+    await run("transfer", await returning(original, returned), word, edit);
     assert.ok(result.edits[1].text.includes("41"));
     assert.ok(result.edits.at(-1).code.startsWith(" ADDIN ZOTERO_BIBL "));
     assert.deepEqual(result.edits.map(e => e.expect), original.fields.map(f => f.code));
+    result = null;
     original.fields[0].text += "!";
-    await assert.rejects(returnToWord(word, returned, ibis), /changed/);
+    await assert.rejects(returning(original, returned), /changed/);
   });
 }
 

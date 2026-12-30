@@ -47,7 +47,7 @@ fn inline(value: &serde_json::Value) -> String {
 fn browser(module: &str) -> String {
     let module = match (
         module.find("/** Ask `ibis call fields`"),
-        module.find("export async function returnToWord("),
+        module.find("export async function wordSource("),
     ) {
         (Some(from), Some(to)) if from < to => format!("{}{}", &module[..from], &module[to..]),
         _ => module.to_owned(),

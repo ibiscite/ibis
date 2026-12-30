@@ -214,6 +214,19 @@ impl Plan {
                 changes.iter_mut().find(|c| c.spot == name).ok_or(Problem::Changed)?.at = Some(original.text.clone());
             }
         }
+        // A move owns only the space it added or removed. Several fields
+        // cannot go back into a single note with the app's move operation.
+        for movement in moves {
+            let (id, space) = match movement {
+                MoveStep::ToNote { id, remove } => (id, remove),
+                MoveStep::ToText { citations } => {
+                    let [only] = citations.as_slice() else { continue };
+                    (&only.id, &only.before)
+                }
+            };
+            let name = spot(&unique(&now.fields, id)?.code).ok_or(Problem::Changed)?;
+            changes.iter_mut().find(|e| e.spot == name).ok_or(Problem::Changed)?.at = Some(space.clone());
+        }
         let step = Step {
             document: before.document.clone(),
             edits: changes,
@@ -225,12 +238,12 @@ impl Plan {
         Ok(Self { before, step, prefs })
     }
 
-    pub fn apply<T>(
+    pub fn apply(
         self,
         app: FieldsApp,
         doc: &mut dyn super::Document,
-        write: impl FnOnce(&mut dyn super::Document, String) -> Result<T, Problem>,
-    ) -> Result<(T, Fingerprint), Problem> {
+        write: impl FnOnce(&mut dyn super::Document, String) -> Result<super::Outcome, Problem>,
+    ) -> Result<super::Outcome, Problem> {
         let settings = doc.settings().ok_or(Problem::Engine)?;
         if self.step.edits.is_empty() {
             return Err(Problem::Changed);
@@ -248,8 +261,13 @@ impl Plan {
         let current = RefCell::new(Some(self.before));
         let result = RefCell::new(None);
         let send = RefCell::new(Some(move || {
-            let answer = write(doc, self.prefs);
-            let seen = doc.read().and_then(|now| read(app, &now, None));
+            let mut answer = write(doc, self.prefs);
+            let seen = doc.read().and_then(|now| {
+                if let Ok(outcome) = &mut answer {
+                    outcome.locate(&now.fields);
+                }
+                read(app, &now, None)
+            });
             (answer, seen)
         }));
         let client = |request: Option<(&Page, &crate::logbook::Order<'_>)>| {
@@ -261,16 +279,54 @@ impl Plan {
             current.borrow().clone().ok_or_else(|| WriteProblem::NotWritten.into())
         };
         let receipt = book.make_in(&files, Some(&client), change, &|| Ok(()));
-        match result.into_inner() {
-            Some(answer) => Ok((answer?, receipt.map_err(|_| Problem::ChangeUnconfirmed)?.change)),
-            None => Err(Problem::Changed),
+        let mut outcome = result.into_inner().ok_or(Problem::Changed)??;
+        let receipt = receipt.map_err(|_| Problem::ChangeUnconfirmed)?;
+        if !ibis_core::contract::write::Claim::all_done(&receipt.claims) {
+            return Err(Problem::Halfway);
         }
+        outcome.change = Some(receipt.change);
+        outcome.claims = receipt.claims;
+        Ok(outcome)
     }
 
     pub fn send(self, settings: &Path) -> Result<(Pending, String), Problem> {
-        let pending = Pending::start(settings, &self.before, self.step).map_err(|_| Problem::Changed)?;
+        let pending = Pending::start(settings, &self.before, self.step, "fields").map_err(|_| Problem::Changed)?;
         Ok((pending, self.prefs))
     }
+}
+
+// Unlink removes the identity too. Only the open app can take it back.
+// A lost reply can never be proved by the absence of fields.
+pub(super) fn unlink(
+    settings: &Path,
+    app: FieldsApp,
+    now: &Snapshot,
+    tab: Option<&Fingerprint>,
+) -> Result<Pending, Problem> {
+    let mut page = read(app, now, tab)?;
+    let spot = page.document.place();
+    let evidence = Text {
+        bytes: None,
+        text: None,
+        print: Fingerprint::of_bytes(&serde_json::to_vec(&(&now.prefs, &now.fields)).map_err(|_| Problem::Engine)?),
+    };
+    page.fields.clear();
+    page.add(spot.clone(), Some(evidence.clone()));
+    let step = Step {
+        document: page.document.clone(),
+        edits: vec![Edit {
+            spot,
+            before: Some(evidence),
+            after: None,
+            at: None,
+            needs: vec![],
+        }],
+        mark: app::mark(),
+        relies: vec![],
+        created: None,
+        staged: None,
+    };
+    Pending::start(settings, &page, step, "unlink").map_err(|_| Problem::Changed)
 }
 
 fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem> {
@@ -282,9 +338,86 @@ fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem>
     Ok(field)
 }
 
+#[derive(Clone)]
 pub(super) struct Back {
     pub prefs: String,
     pub edits: Vec<super::Edit>,
+    moves: Vec<(String, bool, String)>,
+}
+
+impl Back {
+    pub fn place(
+        &mut self,
+        doc: &mut (impl super::Document + ?Sized),
+        app: FieldsApp,
+        snapshot: &Snapshot,
+    ) -> Result<(), Problem> {
+        let Some((_, notes, _)) = self.moves.first() else {
+            return Ok(());
+        };
+        let ids: Vec<_> = self.moves.iter().map(|(id, _, _)| id.clone()).collect();
+        let places = doc.places(*notes, &ids)?;
+        doc.check_places(snapshot)?;
+        let mut steps = Vec::new();
+        for place in places.iter().rev() {
+            let [id] = place.ids.as_slice() else {
+                return Err(Problem::Changed);
+            };
+            let (_, target, space) = self
+                .moves
+                .iter()
+                .find(|(key, _, _)| key == id)
+                .ok_or(Problem::Changed)?;
+            if target != notes {
+                return Err(Problem::Changed);
+            }
+            steps.push(if *notes {
+                if !place.before.ends_with(space) {
+                    return Err(Problem::Changed);
+                }
+                MoveStep::ToNote {
+                    id: id.clone(),
+                    remove: space.clone(),
+                }
+            } else {
+                if !place
+                    .outside
+                    .as_ref()
+                    .is_some_and(|s| s.chars().all(|c| matches!(c, ' ' | '\u{2}' | '\n' | '\r')))
+                {
+                    return Err(Problem::Changed);
+                }
+                MoveStep::ToText {
+                    citations: vec![crate::service::document::SpacedCitation {
+                        id: id.clone(),
+                        before: space.clone(),
+                    }],
+                }
+            });
+        }
+        if steps.len() != ids.len()
+            || ids
+                .iter()
+                .any(|id| places.iter().filter(|p| p.ids.contains(id)).count() != 1)
+        {
+            return Err(Problem::Changed);
+        }
+        doc.convert(&steps)?;
+        // Docs sends the moves and fields in a single batch.
+        if app != FieldsApp::GoogleDocs {
+            let moved = doc.read()?;
+            let plan = crate::FieldsAnswer {
+                steps,
+                edits: self.edits.iter().map(|e| e.source.clone()).collect(),
+                ..Default::default()
+            };
+            let answer = snapshot.follow(&moved, plan, (app == FieldsApp::Word).then_some(&places))?;
+            for (edit, source) in self.edits.iter_mut().zip(answer.edits) {
+                *edit = super::Edit::new(&source, &edit.old_text);
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn back(
@@ -301,6 +434,7 @@ pub(super) fn back(
         let mark = format!("{}:{}", id.as_str(), step.mark.as_str());
         let mut prefs = now.prefs.as_deref()?;
         let mut edits = Vec::new();
+        let mut moves = Vec::new();
         for change in &step.edits {
             if change.spot == PREFS {
                 prefs = change.before.as_ref()?.text.as_deref()?;
@@ -315,7 +449,7 @@ pub(super) fn back(
                 Some(t) => serde_json::from_str::<(String, String, bool)>(t.text.as_ref()?).ok()?,
             };
             if note != (field.note != 0) {
-                return None;
+                moves.push((field.id.clone(), note, change.at.clone()?));
             }
             let code_only = !code.is_empty() && text == field.text.replace('\r', "\n");
             let paragraphs = if code_only || text.is_empty() {
@@ -348,7 +482,7 @@ pub(super) fn back(
             edits.sort_by_key(|e| std::cmp::Reverse(now.fields.iter().position(|f| f.id == e.id)));
         }
         let (prefs, _) = stamp(app, prefs, Some(&mark))?;
-        Some(Back { prefs, edits })
+        Some(Back { prefs, edits, moves })
     })
     .map_err(|_| Problem::Changed)
 }

@@ -525,7 +525,7 @@ def unlink(*_):
     if document is None:
         say(WORDS["open-first"])
         return
-    step = failed = None
+    failed = None
     try:
         if document.isReadonly():
             raise WriterError("read-only")
@@ -535,16 +535,12 @@ def unlink(*_):
         if document.RecordChanges:
             text += "\n\n" + WORDS["unlink-tracked"]
         unlink_dialog(text)
-        # The document may have changed while the question was open.
-        step = Step(document, WORDS["step-unlink"])
-        Writer(document, context=XSCRIPTCONTEXT.getComponentContext()).unlink()  # noqa: F821
+        writer = Writer(document, context=XSCRIPTCONTEXT.getComponentContext())  # noqa: F821
+        _, failed = run(writer, "unlink", title=WORDS["step-unlink"])
     except WriterError as error:
         failed = str(error)
     except Exception:
         failed = "failed"
-    finally:
-        if step:
-            failed = step.end(failed)
     if failed and failed != "cancelled":
         say(WORDS[failed])
 

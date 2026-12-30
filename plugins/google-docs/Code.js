@@ -538,10 +538,14 @@ function findPlain(before, texts) {
 // one without letters has to be all its note says. In the text such a one could
 // be any number, so it is raised or in brackets, and the person sees each in its
 // place before anything is written: `sure` is their yes.
+function locateWord(before, fields, sure) {
+  return attachWord(before, fields, null, null, null, sure);
+}
+
 function attachWord(before, fields, prefs, edits, source, sure) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision ||
-      snapshot_(ctx).prefs || !fields.length || fields.length !== edits.length) return false;
+      snapshot_(ctx).prefs || !fields.length || edits && fields.length !== edits.length) return false;
   let last = { at: 0, to: 0, segment: null };
   const unsure = [];
   for (const f of fields) {
@@ -568,5 +572,5 @@ function attachWord(before, fields, prefs, edits, source, sure) {
     last = f;
   }
   if (unsure.length && !sure) return { unsure };
-  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source, true));
+  return !edits || commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source, true));
 }
