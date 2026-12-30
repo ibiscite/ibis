@@ -31,11 +31,15 @@ fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
     Ok(held)
 }
 
-pub(super) fn same_field(a: &DocField, b: &DocField) -> Result<bool, Problem> {
-    if a.code == b.code && a.text == b.text {
-        return Ok(true);
+impl DocField {
+    /// The live field can supply the exact code to guard the next write.
+    pub fn shows(&self, code: &str, words: &str) -> bool {
+        if self.code == code && self.text == words {
+            return true;
+        }
+        matches!((field(&self.code,&self.text,false),field(code,words,false)),
+            (Ok(a),Ok(b)) if a.print==b.print)
     }
-    Ok(field(&a.code, &a.text, false)?.print == field(&b.code, &b.text, false)?.print)
 }
 
 pub(crate) fn spot_name(edit: &Edit) -> String {

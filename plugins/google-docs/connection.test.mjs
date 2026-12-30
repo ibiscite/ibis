@@ -132,15 +132,23 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   }, kept, choose);
   const { elements, main, document } = await mount();
   const { connect, cite, status, citations, bibliography, refresh, style } = elements;
-  async function answerPairing(start, allow) {
+  async function askedTo(what, start, allow) {
     const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-    const paired = start();
-    const notice = JSON.parse((await prompt)[0]);
-    const [number] = /\d{4}/.exec(notice.detail);
-    if (start === elements.connect.onclick) assert.ok(elements.status.textContent.includes(number));
+    const result = start();
+    const [line] = await Promise.race([prompt, result.then(() => assert.fail(
+      what + " finished without asking. " + status.textContent,
+    ))]).catch(error => {
+      throw new Error(what + " did not ask. " + status.textContent, { cause: error });
+    });
+    const notice = JSON.parse(line);
+    if (start === elements.connect.onclick) {
+      const [number] = /\d{4}/.exec(notice.detail);
+      assert.ok(elements.status.textContent.includes(number));
+    }
     child.stdin.write(JSON.stringify({ id: notice.id, allow }) + "\n");
-    return paired;
+    return result;
   }
+  const answerPairing = (start, allow) => askedTo("Pairing", start, allow);
   await answerPairing(connect.onclick, false);
   assert.equal(authorization, undefined);
   assert.equal(document.activeElement, connect);
@@ -190,10 +198,7 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   assert.equal(doc.line.value, "(Vale 2024, 7)", status.textContent);
   // The library's current details need a yes in Ibis each time.
   const { "refresh-library": update } = elements;
-  const asked = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-  const updating = update.onclick();
-  child.stdin.write(JSON.stringify({ id: JSON.parse((await asked)[0]).id, allow: false }) + "\n");
-  await updating;
+  await askedTo("Library update", update.onclick, false);
   assert.match(status.textContent, /wasn’t allowed/);
   // Closing the picker leaves the document as it is.
   const before = doc.line.value;
