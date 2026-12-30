@@ -170,7 +170,7 @@ public sealed partial class PickerWindow
     {
         heldForMenu = "";
         int mine = ++holding;
-        await Task.Delay(1500);
+        await Task.Delay(4000);
         // No menu came: the letters are typed text after all.
         if (mine == holding && ReleaseLetters() is { Length: > 0 } letters)
             Search.Text += letters;

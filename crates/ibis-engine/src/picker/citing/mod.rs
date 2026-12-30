@@ -1036,8 +1036,9 @@ impl Session {
             Press::Filter(_)
                 | Press::Mark(_)
                 | Press::Command(ibis_core::contract::picker::PickerActionId::KeyboardHelp)
-        ) && self.menu.take().is_some()
-            && press == Press::Escape
+        ) && let Some(open) = self.menu.take()
+            // The key that opened the commands closes them, and the search is as it was.
+            && (press == Press::Escape || press == Press::Commands && matches!(open, Menu::Commands(..)))
         {
             return;
         }
@@ -1481,13 +1482,7 @@ impl Session {
                 }
             }
             Press::Formats(query) => out.push(Out::Formats(query)),
-            // The same key closes them again, and the search is as it was.
-            Press::Commands => {
-                self.menu = match self.menu {
-                    Some(Menu::Commands(..)) => None,
-                    _ => Some(Menu::Commands(String::new(), None)),
-                };
-            }
+            Press::Commands => self.menu = Some(Menu::Commands(String::new(), None)),
             Press::Filter(query) => match &mut self.menu {
                 Some(Menu::Commands(filter, marked) | Menu::Files(_, filter, marked)) => {
                     *filter = query;
