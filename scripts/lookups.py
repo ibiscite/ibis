@@ -36,7 +36,8 @@ ASKED = [
     ("https://www.gutenberg.org/ebooks/1342", "Pride and Prejudice", "https://www.gutenberg.org/ebooks/1342"),
 ]
 AGENT = "Ibis (https://ibiscite.org)"
-UNANSWERED = {"online-service", "online-offline", "timed-out"}
+# The command line says "source-unavailable" when a lookup takes longer than its ten seconds.
+UNANSWERED = {"online-service", "online-offline", "timed-out", "source-unavailable"}
 
 
 def look_up(ibis, asked):
@@ -49,7 +50,10 @@ def look_up(ibis, asked):
             capture_output=True, env=os.environ | {"IBIS_TEST_PROFILE": "0", "IBIS_CONFIG_DIR": home})
     answer = json.loads(ran.stdout)
     if answer["ok"]:
-        return answer["data"]["record"].get("title", ""), None
+        # A reference with fewer authors than the record is offered as a choice, never taken by itself.
+        data = answer["data"]
+        record = data.get("record") or data["choices"][0]["record"]
+        return record.get("title", ""), None
     return None, answer["error"].get("reason") or answer["error"]["code"]
 
 
