@@ -65,6 +65,7 @@ mod shared_bib;
 mod sources;
 mod toggle;
 mod uninstall;
+mod usage;
 mod word;
 #[doc(hidden)]
 pub use word::picker::Shells as PaneShells;
@@ -97,17 +98,25 @@ impl OutputMode {
 const LIBRARIES: &str = "Libraries";
 const OUTPUT: &str = "Output";
 const PER_KEY: &str = "Per key";
+const SCRIPTS: &str = "For scripts and the look of the output";
 /// What `ibis` alone lists, in this order. `ibis help` lists every command.
 const EVERYDAY: [&str; 10] = [
     "search", "show", "cite", "add", "undo", "check", "bib", "read", "quote", "pack",
 ];
 
+/// With no library chosen in the app, the file is named each time.
 const FIRST_STEPS: &str = "\
-Try it:
+Try it with your own file:
   ibis search lantern --file refs.bib
-  ibis cite vale2024lanterns --file refs.bib --style apa
+  ibis cite vale2024lanterns --file refs.bib
 
-With the Ibis app installed you can leave out --file.
+Choose your library in the Ibis app and you can leave out --file.";
+/// It searches the library chosen in the app.
+const FIRST_STEPS_CHOSEN: &str = "\
+Try it with your own words:
+  ibis search lantern          find a reference and its key
+  ibis cite vale2024lanterns   write the citation for that key";
+const FIRST_MORE: &str = "\
 One command: ibis help cite. All commands: ibis help";
 
 const ROOT_HELP: &str = "\
@@ -291,6 +300,8 @@ pub fn command() -> Command {
             Arg::new("json")
                 .long("json")
                 .global(true)
+                .help_heading(SCRIPTS)
+                .display_order(1100)
                 .action(ArgAction::SetTrue)
                 .help("Print the versioned JSON envelope, including errors and findings"),
         )
@@ -298,6 +309,8 @@ pub fn command() -> Command {
             Arg::new("color")
                 .long("color")
                 .global(true)
+                .help_heading(SCRIPTS)
+                .display_order(1101)
                 .value_name("WHEN")
                 .value_parser(["auto", "always", "never"])
                 .default_value("auto")
@@ -307,6 +320,8 @@ pub fn command() -> Command {
             Arg::new("width")
                 .long("width")
                 .global(true)
+                .help_heading(SCRIPTS)
+                .display_order(1102)
                 .value_name("N")
                 .value_parser(clap::value_parser!(u16).range(1..))
                 .help("Use N columns for human terminal output instead of the detected width"),
@@ -315,6 +330,8 @@ pub fn command() -> Command {
             Arg::new("contract")
                 .long("contract")
                 .global(true)
+                .help_heading(SCRIPTS)
+                .display_order(1103)
                 .value_name("VERSION")
                 .value_parser([ibis_core::contract::CONTRACT_VERSION.to_string()])
                 .help("The JSON contract version your client expects; one this Ibis doesn’t speak is refused"),
@@ -587,7 +604,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 Some(format!(
                     "{}\n\n{}",
                     cli("cli-greeting", &[("version", ibis_core::VERSION)]),
-                    first_screen()
+                    first_screen(defaults == Defaults::App && app_libraries::load().is_ok())
                 )),
             ))),
             &mut output,
@@ -619,9 +636,13 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                     mode,
                 );
             }
-            // clap names the argument and prints the usage line; keep its words,
-            // but a line break typed in an argument must not start a forged line.
-            let mut message = error.to_string();
+            // A line break typed in an argument must not start a forged line.
+            let words: Vec<_> = arguments
+                .iter()
+                .skip(1)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let mut message = usage::sentence(&program, &words, &error).unwrap_or_else(|| error.to_string());
             // clap may quote a whole argument or only the value after `--flag=`.
             for argument in &arguments {
                 let text = argument.to_string_lossy();
@@ -666,7 +687,8 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
         return emit_plain(json, Ok(help), &mut output, &mut errors, mode);
     }
     let libraries = library_options(&matches);
-    match execute(supplied, &matches, defaults, &mut input, &mut output, &mut errors, mode) {
+    let done = execute(supplied, &matches, defaults, &mut input, &mut output, &mut errors, mode);
+    match done.map_err(|failure| missing_document(&matches, failure)) {
         Ok(Execution::Stdio(code)) => code.value(),
         Ok(Execution::Noted(result, notes)) => emit(
             json,
@@ -790,18 +812,38 @@ fn program_name(program: Option<&std::ffi::OsString>) -> String {
         .to_owned()
 }
 
-/// The everyday commands, each with the line `ibis help` gives it.
-fn first_screen() -> String {
+/// A manuscript that isn't there says so, not that its citations can't be read.
+fn missing_document(matches: &ArgMatches, failure: Failure) -> Failure {
+    let Some((_, args)) = matches.subcommand() else {
+        return failure;
+    };
+    let unread =
+        matches!(&failure.error, Diagnostic::Engine(error) if error.reason == Some(ErrorReason::DocumentCitations));
+    let named = args.try_get_many::<PathBuf>("document").ok().flatten();
+    match named.into_iter().flatten().find(|path| !path.exists()) {
+        Some(path) if unread => Failure::explained(
+            EngineError::because(ErrorCode::BadInput, ErrorReason::MissingFile),
+            human::unopened(path, &cli("cli-file-missing", &[])),
+        ),
+        _ => failure,
+    }
+}
+
+/// The everyday commands, each with a short line for someone new.
+fn first_screen(chosen: bool) -> String {
     let all = command();
     let everyday = EVERYDAY.iter().enumerate().filter_map(|(at, name)| {
-        let found = all.find_subcommand(name)?;
-        let about = found.get_about().cloned().unwrap_or_default();
+        all.find_subcommand(name)?;
+        let about = cli(&format!("cli-everyday-{name}"), &[]);
         Some(Command::new(*name).about(about).display_order(at))
     });
     Command::new("ibis")
         .disable_help_subcommand(true)
         .help_template("Every day:\n{subcommands}{after-help}")
-        .after_help(FIRST_STEPS)
+        .after_help(format!(
+            "{}\n{FIRST_MORE}",
+            if chosen { FIRST_STEPS_CHOSEN } else { FIRST_STEPS }
+        ))
         .subcommands(everyday)
         .render_help()
         .to_string()
@@ -2264,6 +2306,44 @@ mod tests {
                 .get_subcommands()
                 .all(|c| c.is_hide_set() || all.contains(c.get_name()))
         );
+    }
+
+    #[test]
+    fn a_mistyped_command_says_what_to_type_instead() {
+        let said = |typed: &[&str]| {
+            let mut errors = Vec::new();
+            let words = std::iter::once("ibis")
+                .chain(typed.iter().copied())
+                .map(Into::into)
+                .collect();
+            let ran = run(words, &b""[..], Vec::new(), &mut errors, OutputMode::Terminal);
+            assert_eq!(ran, ExitCode::Usage.value(), "{typed:?}");
+            String::from_utf8(errors).unwrap()
+        };
+        for (typed, told) in [
+            (&["serch", "lantern"][..], "ibis search lantern"),
+            (&["northern caves"], "ibis search \"northern caves\""),
+            (&["bib", "draft.md"], "check, fix"),
+            (&["cite", "--styel", "apa", "fen2023clouds"], "Did you mean: --style"),
+            (&["add", "10.1234/lanterns"], "--to-zotero"),
+        ] {
+            let text = said(typed);
+            assert!(text.contains(told), "{typed:?}: {text}");
+            assert!(!text.contains("Usage:"), "{text}");
+        }
+        // Every everyday command explains itself when it is typed alone.
+        let listed = command();
+        for name in EVERYDAY {
+            let text = said(&[name]);
+            assert!(text.contains(&format!("ibis help {name}")), "{text}");
+            let help = listed
+                .find_subcommand(name)
+                .unwrap()
+                .get_after_help()
+                .map(ToString::to_string);
+            let example = help.is_some_and(|help| help.contains(&format!("  ibis {name} ")));
+            assert_eq!(text.contains("For example: ibis "), example, "{text}");
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ pub(super) fn declare_cite(_: Method, subcommand: Command) -> Command {
         "Options after a key apply to that key, as in the picker:\n  \
          ibis cite vale2024lanterns --locator \"p. 12\" --prefix see fen2023clouds --omit-author\n\n\
          Examples:\n  \
+         ibis cite vale2024lanterns\n  \
          ibis cite vale2024lanterns --file refs.bib --format autocite\n  \
          ibis cite vale2024lanterns --file refs.bib --style apa --bibliography\n  \
          ibis cite vale2024lanterns --file refs.bib --for-app com.microsoft.Word\n  \

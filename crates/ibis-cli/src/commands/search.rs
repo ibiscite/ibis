@@ -8,7 +8,7 @@ pub(super) fn declare_search(method: Method, subcommand: Command) -> Command {
         .help("Print how the query was parsed to stderr"))
     .arg(Arg::new("keys").long("keys").action(ArgAction::SetTrue)
         .conflicts_with("json").help("Print only citation keys, one per line in rank order, with the page --shorthand read"))
-    .after_help("Examples:\n  ibis search 'a:garcia y:2019..2021 sort:-year' --file refs.bib --explain\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
+    .after_help("Examples:\n  ibis search lantern\n  ibis search 'a:garcia y:2019..2021 sort:-year' --file refs.bib --explain\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
     .arg(
         Arg::new("query")
             .value_name("QUERY")

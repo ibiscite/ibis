@@ -47,13 +47,16 @@ If it stays, it comes to the other two before a release. If not, it is taken out
 New features share one standard look: a card or form declared in the engine, so they appear on
 all three systems at once. The picker, the PDF window and the Library are made by hand.
 
-The integrations stay. Where sketches disagree, the latest
+The integrations stay. Google Docs comes out as an add-on from Google's store, one press for
+every document, and the release waits for Google's review. Libraries kept on zotero.org stay
+in too: the maintainer tries them with a test account on all three systems. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
 [archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.
 
 ## Citing
 
-- Return cites, everywhere. Shift+Return adds and keeps going, and never removes.
+- Return cites, everywhere. A switch in Settings, off by default, lets it open the paper while
+  Zotero is in front; Cmd or Ctrl+Return then copies the citation. Shift+Return adds and keeps going, and never removes.
   Cmd or Ctrl+Return opens the paper. Option or Alt+Return cites differently. Tab only
   moves. Escape never clears the citation or its Undo.
 - A key pressed counts for the row that was on the screen when it was pressed. Return never
@@ -105,7 +108,8 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
   a screen has a reason or goes. No design is frozen.
 - Nothing moves on hover or click. The selection follows the system's accent color; the
   scarlet quotation marks and the bird stay.
-- `ibis` alone lists about ten everyday commands. `ibis help` lists them all.
+- `ibis` alone lists about ten everyday commands. `ibis help` lists them all. The terminal is
+  for people who aren't technical too: a wrong word gets a plain sentence and a line to copy.
 - Everyday settings first, rare ones under More Options at the foot of the page, and no
   global "advanced" switch.
 - One tip at a time, only in the empty picker, and it stops after three without an answer.

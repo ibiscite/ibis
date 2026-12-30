@@ -111,6 +111,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
          links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
          and names suggest changes to a library and print a diff; nothing is written.\n\n\
          Examples:\n  \
+         ibis check thesis.md\n  \
          {sample}ibis check thesis.md --file library.bib\n  \
          ibis check model.py --file library.bib\n  \
          ibis check thesis.tex --set references.json --quotes --json\n  \

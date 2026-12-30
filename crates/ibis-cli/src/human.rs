@@ -208,7 +208,7 @@ fn summary_reply(
         ),
         Reply::Project(data) => Some(project_report(&data.value)),
         Reply::Bib(data) => Some(bib_report(data, out)),
-        Reply::Check(data) => Some(check_report(&data.value)),
+        Reply::Check(data) => Some(check_report(&data.value, out.width.is_some())),
         Reply::Authorities(data) => Some(authorities_report(data)),
         Reply::Trials(data) => Some(trials_report(data)),
         Reply::Entry(data) => match &data.value {
@@ -827,7 +827,7 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
 }
 
 /// One line per problem, at its line and column, then what was read.
-fn check_report(result: &CheckResult) -> String {
+fn check_report(result: &CheckResult, person: bool) -> String {
     use ibis_engine::ManuscriptKind;
     let checked = match result {
         CheckResult::Refused { file, reason } => return check_refusal(*file, *reason),
@@ -840,7 +840,7 @@ fn check_report(result: &CheckResult) -> String {
         let places = revision
             .places
             .iter()
-            .map(|place| check_place(Some(*place)))
+            .map(|place| check_place(Some(*place), person))
             .collect::<Vec<_>>()
             .join(", ");
         report.push(format!(
@@ -857,7 +857,7 @@ fn check_report(result: &CheckResult) -> String {
             .key
             .as_ref()
             .is_some_and(|key| checked.revisions.contains_key(key));
-        check_finding(finding, !shown)
+        check_finding(finding, !shown, person)
     }));
     let checked = &checked.read;
     let counts = [
@@ -1022,15 +1022,17 @@ fn trials_report(read: &ibis_engine::trials::Trials) -> String {
         .join("\n")
 }
 
-fn check_place(place: Option<ibis_core::contract::Place>) -> String {
+/// A person at a terminal reads the line in words; a program gets line:column.
+fn check_place(place: Option<ibis_core::contract::Place>, person: bool) -> String {
     match place {
         None => "-".to_owned(),
         Some(place) if place.aside => cli("cli-check-aside", &[]),
+        Some(place) if person => cli("cli-check-line", &[("line", &place.line.to_string())]),
         Some(place) => format!("{}:{}", place.line, place.column),
     }
 }
 
-fn check_finding(finding: &Finding, show_revision: bool) -> String {
+fn check_finding(finding: &Finding, show_revision: bool, person: bool) -> String {
     let key = finding.key.as_deref().map(field).unwrap_or_default();
     let current = finding.current.as_deref().map(field).unwrap_or_default();
     let problem = match finding.problem {
@@ -1077,8 +1079,9 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
             &[("line", &finding.line.unwrap_or_default().to_string())],
         ),
     };
-    let place = check_place(finding.place);
-    let mut line = format!("{place}\t{key}\t{problem}");
+    let place = check_place(finding.place, person);
+    let gap = if person { "  " } else { "\t" };
+    let mut line = format!("{place}{gap}{key}{gap}{problem}");
     if show_revision && let Some(revision) = &finding.revision {
         line.push_str(&format!("\n\t\t{}", revision.message(field, cli)));
     }

@@ -176,9 +176,8 @@ This exchanges citation fields and preferences. It does not merge prose.
 
 ## Publish
 
-A listing would let people add the sidebar to every document in one press, with a
-script that co-authors can't change. It
-needs a decision and an account of the maintainer's:
+The first release brings the sidebar as an add-on from Google's store: one press for every
+document, with a script that co-authors can't change. It needs an account of the maintainer's:
 
 - A Google Cloud project with the consent screen, a published privacy policy and
   a verified domain.

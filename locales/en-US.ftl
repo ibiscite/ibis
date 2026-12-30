@@ -2750,7 +2750,28 @@ cli-search-words-needed = give some words to search for: an author, title words,
 cli-search-words-too-long = the search words are too long; use fewer.
 cli-id-not-found = no open library holds the reference that --id names.
 cli-attachment-not-found = no open library holds that attachment, or its reference changed; run ibis attachments again for a new id.
-cli-add-what = say what to add, such as a DOI, or send a CSL-JSON record on stdin. See: ibis add --help
+# What a person reads after mistyping a command. $command is what they typed, such as ibis cite.
+cli-check-line = Line { $line }
+cli-everyday-search = Find references by author, title or year
+cli-everyday-show = See everything about one reference
+cli-everyday-cite = Write a citation
+cli-everyday-add = Add a reference, after showing it to you
+cli-everyday-undo = Take back something you added
+cli-everyday-check = Check the citations in your document
+cli-everyday-bib = Check or tidy a .bib file
+cli-everyday-read = Read pages of a paper's PDF
+cli-everyday-quote = Quote words from a PDF, with their page
+cli-everyday-pack = Put references in one folder or file to send
+cli-usage-needs = '{ $command }' needs a little more:
+cli-usage-example = {"  "}For example: { $command }
+cli-usage-more = {"  "}More: { $command }
+cli-usage-choose = say what '{ $command }' should do.
+cli-usage-choices = {"  "}It can: { $choices }
+cli-usage-unknown-command = '{ $command }' doesn’t know the word '{ $word }'.
+cli-usage-unknown-option = '{ $command }' has no option { $word }.
+cli-usage-near = {"  "}Did you mean: { $near }
+cli-usage-search = {"  "}To look for it: { $command }
+cli-add-what = say what to add, such as a DOI: ibis add 10.1234/lanterns --bib refs.bib
 cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
 cli-add-choose = several works fit these words. Add the one you mean by its identifier:
@@ -2808,7 +2829,9 @@ cli-file-name-invalid = can’t open { $path }: its name isn’t valid text; ren
 cli-app-settings-timeout = the Ibis app’s settings couldn’t be read in time; try again, or { -cli-name-library }.
 cli-chosen-library-unopened = can’t open the library chosen in { $app }: { $reason } Choose it again there, or { -cli-name-library }.
 cli-preview-library = the app looks for this reference in its own libraries. Name a file with --file, or choose the library in Ibis.
-cli-app-settings-missing = no library is named and the Ibis app has no settings here; { -cli-name-library }.
+cli-app-settings-missing = Ibis doesn’t know where your references are yet. Choose your library in the Ibis app, or add it to the command:
+      --file refs.bib   a file with your references
+      --zotero          your Zotero library
 cli-app-formats-unreadable = can’t read the formats chosen in { $app }: { $reason }. Open { $app } to repair its settings.
 cli-app-libraries-unreadable = can’t read the libraries chosen in { $app }: { $reason }. { $fix }, or { -cli-name-library }.
 cli-app-library-unchosen = no library is chosen in { $app } yet; choose one there, or { -cli-name-library }.
@@ -3935,6 +3958,7 @@ cli-bib-finding = { $code ->
    *[other] { $code }
 }
 cli-bib-needs = bib { $action } needs { $option }. See: ibis bib --help
+cli-bib-not-bib = { $path } isn’t a .bib file. To check the citations in a document: ibis check { $path }
 cli-bib-pattern-invalid = --find isn’t a regular expression Ibis can use. Escape characters such as ( [ . with a backslash to match them as written.
 cli-bib-preview = Nothing was written. Run again with --yes to write this change.
 # Beside the question whether to save a reference that has a DOI.
