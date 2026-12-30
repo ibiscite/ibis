@@ -864,6 +864,7 @@ impl PickerApplication {
         } else {
             None
         };
+        let read_clue = matches!(source, Source::Desktop) && file.is_none() && page.is_none();
         let choose = matches!(source, Source::Choose).then_some(PickerChoose::Many);
         let screen = matches!(source, Source::Screen);
         let (editor, desktop_query, writer_token) = match source {
@@ -918,6 +919,9 @@ impl PickerApplication {
                     );
                 }
                 window.present(token);
+                if !read_clue {
+                    window.picker.delivery.focus.take_clue();
+                }
                 window.picker.summoned(page, choose);
                 window.picker.screen_on_open.set(screen);
             }
@@ -1018,6 +1022,9 @@ impl PickerApplication {
                     })));
                 } else {
                     window.present(token);
+                }
+                if !read_clue {
+                    window.picker.delivery.focus.take_clue();
                 }
                 window.picker.summoned(page, choose);
                 window.picker.screen_on_open.set(screen);

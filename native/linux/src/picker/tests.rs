@@ -776,6 +776,43 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         locator_kind: LocatorTerm::Page,
         menu: vec![],
     };
+    window.present();
+    let show = |n, ids: [&str; 2]| {
+        let mut next = scene(n, 1);
+        next.citation.as_mut().unwrap().references = ids.map(occurrence).into();
+        picker.draw(Arc::new(next));
+    };
+    show(1, ["a", "b"]);
+    let strip = picker.citation_strip().unwrap();
+    strip.set_direction(gtk::TextDirection::Ltr);
+    assert!(strip.first_child().unwrap().grab_focus());
+    let right = || picker.key(gdk::Key::Right, 114, gdk::ModifierType::empty());
+    assert!(right().is_stop());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 1,
+            what: PickerTouch::Reorder { reference: 0, steps: 1 },
+            ..
+        }))
+    ));
+    let before = picker.scene.borrow().clone().unwrap();
+    show(2, ["b", "a"]);
+    assert_eq!(strip.focus_child(), strip.last_child());
+    let after = picker.scene.borrow().clone().unwrap();
+    assert!(citation::new_order(before.citation.as_ref().unwrap(), after.citation.as_ref().unwrap()).is_some());
+    assert!(picker.key(gdk::Key::Left, 113, gdk::ModifierType::empty()).is_stop());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 2,
+            what: PickerTouch::Reorder {
+                reference: 1,
+                steps: -1
+            },
+            ..
+        }))
+    ));
     let draw = |n, reference, refs| {
         let mut next = scene(n, 1);
         next.citation.as_mut().unwrap().references = refs;
@@ -797,8 +834,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         });
         picker.draw(Arc::new(next));
     };
-    window.present();
-    draw(1, 0, vec![occurrence("a"), occurrence("b")]);
+    draw(3, 0, vec![occurrence("a"), occurrence("b")]);
     let focus = || gtk::prelude::GtkWindowExt::focus(&window).unwrap();
     let field = focus();
     let entry = field
@@ -808,13 +844,14 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     entry.set_text("14");
     entry.set_position(1);
     let _ = rx.try_recv().unwrap();
-    draw(2, 1, vec![occurrence("b"), occurrence("a")]);
+    assert!(!right().is_stop());
+    draw(4, 1, vec![occurrence("b"), occurrence("a")]);
     assert_eq!(entry.text(), "14");
     assert_eq!(entry.position(), 1);
     assert_eq!(focus(), field);
     entry.insert_text("1", &mut 1);
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
-        opening:8,scene:2,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
+        opening:8,scene:4,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
     })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
     window.destroy();
 }

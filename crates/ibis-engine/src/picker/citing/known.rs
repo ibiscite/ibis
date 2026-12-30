@@ -985,7 +985,8 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
             return Some(Hint::Message(report));
         }
         Fact::Browser(url) => {
-            let page = ibis_core::identifier::BrowserPage::read(url)?;
+            // All shells reduce the address to a transient local match before the link.
+            let page: ibis_core::identifier::BrowserPage = serde_json::from_str(url).ok()?;
             crate::picker::row(engine.page_reference(&page)?.as_ref(), language, Default::default())
         }
     }?;

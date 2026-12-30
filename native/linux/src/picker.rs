@@ -178,6 +178,8 @@ struct Picker {
     active_drag: glib::WeakRef<gdk::Drag>,
     quick_look: glib::WeakRef<adw::Dialog>,
     screen_on_open: Cell<bool>,
+    clue: RefCell<Option<Box<desktop_focus::ClueSource>>>,
+    reading_clue: RefCell<Option<glib::JoinHandle<()>>>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -227,6 +229,7 @@ impl Picker {
         self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
+        self.cancel_clue();
         self.placement.cancel();
         self.cancel_speech();
         self.menu_return.take();

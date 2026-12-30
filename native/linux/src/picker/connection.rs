@@ -26,7 +26,7 @@ enum Incoming {
 }
 
 pub(super) enum Request {
-    Open(Option<Box<PickerReaderPage>>),
+    Open(Option<Box<PickerReaderPage>>, Option<Box<desktop_focus::ClueSource>>),
     Practice,
     Library,
     Settings,
@@ -38,7 +38,7 @@ pub(super) enum Request {
 impl Request {
     fn of(turn: &Turn, clipboard: u64) -> Self {
         match turn {
-            Turn::Open { .. } => Self::Open(None),
+            Turn::Open { .. } => Self::Open(None, None),
             Turn::CopyRecent(..) => Self::Recent(clipboard),
             Turn::Practice(_) => Self::Practice,
             Turn::ChooseLibrary(_)
@@ -82,7 +82,7 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
                 let result = stream.turn(turn);
                 if let Ok(Reply::Opened(opened, _)) = &result {
                     opening = Some(opened.revision);
-                } else if matches!(kind, Request::Open(_) | Request::Practice | Request::Library) {
+                } else if matches!(kind, Request::Open(..) | Request::Practice | Request::Library) {
                     opening = None;
                 }
                 if tx.send(Incoming::Native(result, kind)).is_err() {
@@ -265,7 +265,12 @@ impl Picker {
             summoned,
             app: self.delivery.focus.app(),
         };
-        self.request(turn, Request::Open(page.map(Box::new)));
+        let source = self
+            .delivery
+            .focus
+            .take_clue()
+            .filter(|_| summoned && !reload && page.is_none());
+        self.request(turn, Request::Open(page.map(Box::new), source));
     }
 
     pub(super) fn practice(&self) {
@@ -298,10 +303,11 @@ impl Picker {
     }
 
     fn request(&self, turn: Turn, kind: Request) {
-        if matches!(kind, Request::Open(_) | Request::Practice | Request::Library) {
+        if matches!(kind, Request::Open(..) | Request::Practice | Request::Library) {
             self.close_quick_look();
             self.screen_on_open.set(false);
             self.reader_page.take();
+            self.cancel_clue();
             self.opening.set(None);
             self.fields.set_sensitive(true);
             self.cancel_speech();
@@ -398,7 +404,7 @@ impl Picker {
                         self.show_library_problem(&text);
                         self.open(false, false);
                     }
-                    Request::Open(_) => {
+                    Request::Open(..) => {
                         self.scene.take();
                         self.fields.set_sensitive(false);
                         self.above.set_visible(false);
@@ -422,10 +428,13 @@ impl Picker {
     pub(super) fn begin_opening(&self, opening: u64, request: Request) {
         self.menu_return.take();
         self.opening.set(Some(opening));
-        self.reader_page.replace(match request {
-            Request::Open(page) => page,
-            _ => None,
-        });
+        self.cancel_clue();
+        if let Request::Open(page, source) = request {
+            self.reader_page.replace(page);
+            self.clue.replace(source);
+        } else {
+            self.reader_page.take();
+        }
     }
 
     fn opened(self: &Rc<Self>, opened: PickerOpenResult, completing: bool) {
