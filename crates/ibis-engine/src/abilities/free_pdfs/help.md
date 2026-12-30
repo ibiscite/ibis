@@ -1,1 +1,1 @@
-Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online). Review the changes before applying them. Use the returned token with `ibis bib undo`.
+With online actions enabled, Unpaywall can find free copies for entries without a file. Review the proposed links before saving. Undo leaves downloaded files in place.

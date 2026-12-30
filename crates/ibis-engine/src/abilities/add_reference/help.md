@@ -1,1 +1,1 @@
-Check a typed reference, or review records from files, folders or pasted text before adding them to the selected library.
+Add a typed or looked-up reference to the chosen library. In the window you can also review records from files, folders or pasted text.

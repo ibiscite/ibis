@@ -1,1 +1,1 @@
-Give entries without a citation key one in the file's own pattern; until then no library has them. Review the changes before applying them. Use the returned token with `ibis bib undo`.
+Give each entry without a citation key a key in the file’s own pattern. Review the proposed keys before writing.

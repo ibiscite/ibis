@@ -1,1 +1,1 @@
-Sort entries by key. Review the changes before applying them. Use the returned token with `ibis bib undo`.
+Review the order by citation key before saving. Use the returned token with `ibis bib undo`.
