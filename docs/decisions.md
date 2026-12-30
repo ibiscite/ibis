@@ -47,10 +47,6 @@ If it stays, it comes to the other two before a release. If not, it is taken out
 New features share one standard look: a card or form declared in the engine, so they appear on
 all three systems at once. The picker, the PDF window and the Library are made by hand.
 
-The first release comes with the integrations for writing apps, Obsidian, Google Docs and AI
-apps. Citation formats, searches and recipes shared as files, and then people's own commands,
-come after it.
-
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
 [archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.
@@ -79,6 +75,8 @@ The integrations stay. Where sketches disagree, the latest
 - With Citation history off, an edited or removed reference, and a change in Word, Writer or
   Google Docs, still has Undo until Ibis's background process ends. Once the change has ended,
   its words stay in memory alone, so Ibis no longer offers that Undo afterwards.
+- While Citation history is off, Ibis keeps no safety copies of a `.bib`. Saving stays protected
+  against a crash.
 - Undo never deletes a PDF, and an equal entry that was added later is never taken out.
 - A yes is for what was shown. If the file has changed since, Ibis asks again.
 - Zotero is read only, apart from adding through its own local interface. Ibis works with
@@ -107,6 +105,7 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
   a screen has a reason or goes. No design is frozen.
 - Nothing moves on hover or click. The selection follows the system's accent color; the
   scarlet quotation marks and the bird stay.
+- `ibis` alone lists about ten everyday commands. `ibis help` lists them all.
 - Everyday settings first, rare ones under More Options at the foot of the page, and no
   global "advanced" switch.
 - One tip at a time, only in the empty picker, and it stops after three without an answer.
@@ -114,7 +113,8 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
 
 ## Plugins
 
-Files first, then a person's own commands, both after the maintainer has tried Ibis.
+Files first, then a person's own commands, both after the first release. That comes with the
+integrations for writing apps, Obsidian, Google Docs and AI apps.
 
 - People share formats, searches and recipes as files. A file holds no code.
 - Later, a person's own program can answer in the picker and the command line.
