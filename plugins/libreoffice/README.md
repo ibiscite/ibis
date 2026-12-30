@@ -157,14 +157,15 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-cargo test --locked -p ibis --test all -- plugins::libreoffice
+cargo test --locked -p ibis --test all --test writer -- plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a
 temporary directory. It runs APA and Chicago notes through the runner, reopens
 the saved files to inspect their fields and bibliography, and checks that repeat
-refreshes write zero fields. It skips when LibreOffice with Python UNO is
-unavailable.
+refreshes write zero fields. Without LibreOffice with Python UNO these tests
+are counted as ignored, and `node plugins/libreoffice/needs.mjs` says what is
+missing.
 
 The four `plugins::libreoffice_and_word_files` tests each install the add-on in a
 headless Writer with its own profile. Each opens a Word file with the fields of

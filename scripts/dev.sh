@@ -119,7 +119,7 @@ if [[ $command == check ]]; then
         # crates also have a test named "all", so match the full binary id.
         # Quick check covers everything else, including new test programs.
         part=${IBIS_TEST_PART:-all}
-        cli='binary_id(=ibis::all)'
+        cli='(binary_id(=ibis::all) or binary_id(=ibis::writer))'
         daemon='binary_id(=ibis::daemon)'
         case "$part" in
           all)         selection='' ;;
@@ -130,7 +130,7 @@ if [[ $command == check ]]; then
         esac
         set -- -E "!$replies${selection:+ and ($selection)}" "$@"
         case "$part" in
-          rust-cli)    set -- --test all "$@" ;;
+          rust-cli)    set -- --test all --test writer "$@" ;;
           rust-daemon) set -- --test daemon "$@" ;;
           *) serial cargo clippy --all-targets --locked -- -D warnings ;;
         esac

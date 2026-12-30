@@ -80,8 +80,8 @@ class Selection(unittest.TestCase):
             self.assertEqual(check("after-replies", "--profile", "quick"),
                              [lint, f"{tests} -E !{replies} --profile quick"])
             for part, target, selection in (
-                ("rust", "", "not (binary_id(=ibis::all) or binary_id(=ibis::daemon))"),
-                ("rust-cli", "--test all ", "binary_id(=ibis::all)"),
+                ("rust", "", "not ((binary_id(=ibis::all) or binary_id(=ibis::writer)) or binary_id(=ibis::daemon))"),
+                ("rust-cli", "--test all --test writer ", "(binary_id(=ibis::all) or binary_id(=ibis::writer))"),
                 ("rust-daemon", "--test daemon ", "binary_id(=ibis::daemon)"),
             ):
                 env["IBIS_TEST_PART"] = part
@@ -112,7 +112,7 @@ class Selection(unittest.TestCase):
             return [name for name in names if any(re.search(pattern, name) for pattern in patterns)]
 
         for path in ("plugins/libreoffice/writer_live.test.mjs", "plugins/libreoffice/writer_live_test.py",
-                     "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/plugins.rs",
+                     "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/writer.rs",
                      "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/word/steps.rs",
                      "crates/ibis-engine/src/libreoffice.rs", "crates/ibis-engine/src/service/document/fields.rs",
                      "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs",

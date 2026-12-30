@@ -58,6 +58,8 @@ sha2 = "0.11.1"
 lopdf = { version = "0.47.0", default-features = false }
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
+# Says at run time that a test is skipped, where LibreOffice is missing.
+libtest-mimic = "0.8.2"
 proptest = "1.12.0"
 # Holds Zotero's port closed in the matrices, so no real Zotero can answer.
 socket2 = "0.6.5"
@@ -92,6 +94,11 @@ path = "tests/zotero_quick_copy.rs"
 [[test]]
 name = "source_adapters"
 path = "tests/source_adapters.rs"
+harness = false
+
+[[test]]
+name = "writer"
+path = "tests/writer.rs"
 harness = false
 
 [[test]]

@@ -45,7 +45,7 @@ LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|command_line|catal
 # Slow tests, and the only places a change can break them. Everything else in a
 # changed crate always runs.
 DOCUMENTS = "crates/ibis-engine/src/service/document/"
-LIBREOFFICE = ("plugins/libreoffice/", "crates/ibis-cli/tests/plugins.rs", "crates/ibis-cli/src/libreoffice.rs",
+LIBREOFFICE = ("plugins/libreoffice/", "crates/ibis-cli/tests/writer.rs", "crates/ibis-cli/tests/node_tests/", "crates/ibis-cli/src/libreoffice.rs",
                "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)
 DAEMON = ("crates/ibis-link/", "crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
 AREAS = {
@@ -57,7 +57,7 @@ AREAS = {
     "plugins::libreoffice": ("test(/^plugins::libreoffice/)", LIBREOFFICE),
     # Both groups install the add-on and run `libreoffice edit`, which shares Word's document edits.
     "live Writer": ("test(/^plugins::writer_leaves_what_a_person_wrote_alone/)", (
-        *LIBREOFFICE, "crates/ibis-cli/tests/all.rs", "crates/ibis-engine/src/test_support.rs",
+        *LIBREOFFICE, "crates/ibis-engine/src/test_support.rs",
         "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
         "crates/ibis-engine/src/word/", "crates/ibis-engine/src/service/document.rs",
         "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",

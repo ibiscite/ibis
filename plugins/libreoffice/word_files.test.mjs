@@ -10,16 +10,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { libreOffice } from "./writer.mjs";
+import { missing, office, unopkg } from "./needs.mjs";
 
-const office = libreOffice();
-const windows = process.platform === "win32";
-const unopkg = office && join(dirname(office.soffice), windows ? "unopkg.com" : "unopkg");
-const skip = !office ? "LibreOffice with Python UNO is absent"
-  : !existsSync(unopkg) ? "LibreOffice's extension tool is absent"
-    : ![dirname(office.soffice), "/usr/lib/libreoffice/program"].some((folder) => existsSync(join(folder, "pythonscript.py"))) ? "LibreOffice has no Python scripting"
-      : !windows && process.getuid() === 0 ? "LibreOffice's extension tool refuses root" : false;
-// One test for each document, so plugins.rs can run them side by side.
+const skip = missing.wordFiles;
+// One test for each document, so writer.rs can run them side by side.
 for (const name of ["apa", "notes", "ibis-apa", "ibis-notes"]) test(`citations stay live between Word files and Writer: ${name}`, { skip, timeout: 600_000 }, async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "ibis-word-files-"));
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
