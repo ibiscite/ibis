@@ -2749,7 +2749,11 @@ fn shell_replies_are_captured_for_the_shells() {
             "preview/link",
             json!({"doc":doc,"turn":1,"command":{"kind":"confirm"}}),
         ),
-        ("preview-place", "preview/place", json!({"doc":doc,"input":{"kind":"show"}})),
+        (
+            "preview-place",
+            "preview/place",
+            json!({"doc":doc,"input":{"kind":"show"}}),
+        ),
     ] {
         transcripts.push((name, shell_turn(engine, method, params)));
     }
@@ -3306,7 +3310,9 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
     reader.call("changes/subscribe", json!({}));
     let mut run = |method, params| {
         let reply = reader.call(method, params);
-        let Some(job) = reply["job"].as_u64() else { return reply["value"].clone() };
+        let Some(job) = reply["job"].as_u64() else {
+            return reply["value"].clone();
+        };
         loop {
             let notice = read_response_frame(&mut reader.output).unwrap().unwrap();
             let event = &notice["params"];
@@ -3325,7 +3331,10 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
             .as_u64()
             .unwrap();
         for query in ["harbour", "lantern"] {
-            let start = run("preview/place", json!({"doc":doc,"input":{"kind":"find","query":query,"anchored":false}}));
+            let start = run(
+                "preview/place",
+                json!({"doc":doc,"input":{"kind":"find","query":query,"anchored":false}}),
+            );
             let batch = run("preview/find", json!({"doc":doc,"question":start["more"]}));
             assert!(batch["notice"].is_null());
             let next = run("preview/place", json!({"doc":doc,"input":{"kind":"show"}}));

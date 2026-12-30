@@ -9,18 +9,29 @@ public sealed partial class PreviewWindow
     {
         internal readonly List<PreviewWireActRequest> Sent = [];
         internal Action? BeforeReply;
+        internal PreviewWireScreen Drawing = new(false, [], true, 1, "", false, false, "", 3,
+            new(1, 0), true, false, 0, false, PreviewWireAction.Cite,
+            Selection: new(9, "41", [], "East wind"));
         internal PreviewWireEffect Answer = new PreviewWireEffectCopy("“East wind” (Vale, 2020, p. 52)", Notice: "Copied");
 
         protected override Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T request,
             CancellationToken token)
         {
+            if (request is PreviewWirePlaceRequest input)
+            {
+                if (input.Input is PreviewWireInputField field) Drawing = Drawing with { Field = field.Text };
+                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyScreen(Drawing));
+            }
             if (request is not PreviewWireActRequest action)
                 throw new InvalidOperationException("Unexpected Reader request.");
             if (action.Preview == true)
                 return Task.FromResult<PreviewWireReply>(new PreviewWireReplyCitation("Cite", "one", "Vale, 2020"));
             Sent.Add(action);
             if (action.Action is PreviewWireAction.CopyWithCitation or PreviewWireAction.Cite)
-                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyEffect([], new PreviewWireEffectPage("Page?"), Selected: ""));
+            {
+                Drawing = Drawing with { Submit = PreviewWireAction.Resume };
+                return Task.FromResult<PreviewWireReply>(new PreviewWireReplyEffect([], new PreviewWireEffectPage("Page?")));
+            }
             if (action.Action != PreviewWireAction.Resume)
                 throw new InvalidOperationException("The page answer started another command.");
             BeforeReply?.Invoke();
@@ -37,8 +48,8 @@ public sealed partial class PreviewWindow
             engine = replies,
             writeCopy = (text, _, _) => { copies.Add(text); return true; },
             document = new(replies, 1, "tides", "one", "Tides", null, null, 2, null, null,
-                new("tides", "fixture"), new(new(1, 0), "one"), [], null),
-            page = new(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", []),
+                new("tides", "fixture"), new(new(1, 0), "one"), null),
+            page = new(1, 600000, 800000, 0, "41", "41", "41"),
         };
         try
         {
@@ -47,15 +58,13 @@ public sealed partial class PreviewWindow
             {
                 replies.Sent.Clear();
                 replies.BeforeReply = null;
-                var words = new WinPreviewSelection(9, "East wind", [], "41");
-                reader.passage.Start(new(1, 0, 0), new(1, 9000, 0), PreviewWireSelectionMode.Text,
-                    () => Task.FromResult<WinPreviewSelection?>(words));
-                reader.selection = words;
+                replies.Drawing = replies.Drawing with { Field = "", Submit = PreviewWireAction.Cite };
+                reader.screen = replies.Drawing;
                 reader.pages.Text = "";
                 if (cite) reader.citationRevision = "one";
                 var ask = reader.RunAction(cite ? "cite" : "copy-with-citation");
-                if (!ask.IsCompletedSuccessfully || reader.pagePrompt is null ||
-                    replies.Sent is not [{ Selection: 9, Pages: { Text: "", Filled: "41" } }] ||
+                if (!ask.IsCompletedSuccessfully || reader.screen?.Submit != PreviewWireAction.Resume ||
+                    replies.Sent is not [{ Selection: 9, Screen: 3 }] ||
                     replies.Sent[0].Action != (cite ? PreviewWireAction.Cite : PreviewWireAction.CopyWithCitation))
                     throw new InvalidOperationException("Erasing the printed number must ask for a page on this passage.");
                 reader.pages.Text = "52";
@@ -66,14 +75,14 @@ public sealed partial class PreviewWindow
             reader.SubmitPages(false);
             reader.SubmitPages(true);
             if (reader.pageSubmission is not { IsCompletedSuccessfully: true } ||
-                replies.Sent is not [_, { Action: PreviewWireAction.Resume, Selection: 9, Page: 1, Pages.Text: "52" }] ||
+                replies.Sent is not [_, { Action: PreviewWireAction.Resume, Selection: 9, Page: 1, Screen: 3 }] ||
                 copies is not ["“East wind” (Vale, 2020, p. 52)"])
                 throw new InvalidOperationException("Return must finish the requested quotation exactly once.");
 
             Ask();
-            reader.ForgetSelection();
+            reader.screen = null;
             reader.SubmitPages(false);
-            if (replies.Sent.Count != 1 || reader.pagePrompt is not null)
+            if (replies.Sent.Count != 1 || reader.screen is not null)
                 throw new InvalidOperationException("A stale page answer reached the engine.");
 
             Ask();
@@ -88,7 +97,7 @@ public sealed partial class PreviewWindow
             replies.Answer = new PreviewWireEffectAdded(PreviewWireNext.Deliver, "Added");
             replies.BeforeReply = () =>
             {
-                reader.navigationTurn++;
+                reader.screen = null;
                 reader.refreshPicker = () => throw new InvalidOperationException("Refreshed the replacement picker.");
             };
             reader.SubmitPages(false);

@@ -34,49 +34,13 @@ public sealed partial class PreviewWindow : Window
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton linkButton, backButton, forwardButton, indicator, findButton, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
-    internal PickerReaderPage? ReaderPage => opening || navigating ? null : page?.ForPicker(document?.Reference, place.Page) is { } current
-        ? current with { Typed = editedPages ? pages.Text : null } : null;
-    private WinPreviewPage? shownPage;
-    private WinPreviewPage? page
-    {
-        get => shownPage;
-        set
-        {
-            shownPage = value;
-            FillPages(false);
-        }
-    }
+    internal PickerReaderPage? ReaderPage => CanCite ? screen?.Reader : null;
+    private WinPreviewPage? page;
     private WinPreviewOutline? outline;
-    private WinPreviewPlace shownPlace = new(1);
-    private WinPreviewPlace place
-    {
-        get => shownPlace;
-        set
-        {
-            bool turned = shownPlace.Page != value.Page;
-            shownPlace = value;
-            if (turned) FillPages(true);
-        }
-    }
-    private WinPreviewSelection? marked;
-    private WinPreviewSelection? selection
-    {
-        get => marked;
-        set
-        {
-            bool blocked = selectionBlocked;
-            selectionBlocked = selectionRefused = false;
-            bool changed = marked?.Id != value?.Id;
-            marked = value;
-            FillPages((changed || blocked) && !(blocked && editedPages && value is not null));
-            if (blocked)
-            {
-                if (selectionNotice is not null && Notice.Message == selectionNotice) Notice.IsOpen = false;
-                selectionNotice = null;
-                UpdateActions();
-            }
-        }
-    }
+    private WinPreviewPlace place = new(1);
+    private int stepTurn;
+    private bool moving, scrolling;
+    private PreviewWireSelection? selection => screen?.Selection;
     private WinPreviewPoint? selectionOrigin;
     private int navigationTurn, renderTurn, matchIndex = -1;
     private CancellationTokenSource? navigation, rendering, search, loadOperation;
@@ -133,10 +97,10 @@ public sealed partial class PreviewWindow : Window
         citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = RunAction("cite-through"), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
-        Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
-        Button("preview-zoom-out", Symbol.ZoomOut, () => ZoomTo(Viewport.ZoomFactor * 0.8), secondary: true);
-        Button("preview-fit-width", Symbol.FullScreen, FitWidth, secondary: true);
-        Button("preview-zoom-reset", Symbol.Zoom, FitWidth, secondary: true);
+        Button("preview-zoom-in", Symbol.ZoomIn, () => _ = Step(new PreviewWireInputLarger(Factor, NumberShown), false), secondary: true);
+        Button("preview-zoom-out", Symbol.ZoomOut, () => _ = Step(new PreviewWireInputSmaller(Factor, NumberShown), false), secondary: true);
+        Button("preview-fit-width", Symbol.FullScreen, ResetZoom, secondary: true);
+        Button("preview-zoom-reset", Symbol.Zoom, ResetZoom, secondary: true);
         FindField.PlaceholderText = Word("preview-find-hint");
         AutomationProperties.SetName(FindField, FindField.PlaceholderText);
         AutomationProperties.SetName(PreviousMatch, Word("reader-previous-match"));
@@ -209,6 +173,8 @@ public sealed partial class PreviewWindow : Window
             var previous = document;
             ForgetSelection();
             CancelDrag();
+            screen = null;
+            scrolling = false;
             document = null;
             if (FindBar.Visibility == Visibility.Visible)
                 HideFind();
@@ -469,7 +435,10 @@ public sealed partial class PreviewWindow : Window
         UpdateActions();
     }
 
-    private bool CanCite => document is not null && !selectionRefused;
+    private bool Ready => document is not null && screen is not null && !moving && !scrolling &&
+        !navigating && selectionOrigin is null && selectionRead is null && !lifetime.IsCancellationRequested;
+    private bool CanCite => Ready && screen!.CanCite && page?.Page == place.Page;
+    private bool Enabled(PreviewWireAction action) => Ready && screen!.Buttons.Any(c => c.Action == action && c.Enabled);
 
     private void UpdateActions()
     {
@@ -489,10 +458,10 @@ public sealed partial class PreviewWindow : Window
             linkButton.Label = label;
             AutomationProperties.SetName(linkButton, label);
         }
-        share.IsEnabled = page is not null && !selectionRefused;
+        share.IsEnabled = Enabled(PreviewWireAction.Share);
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
-        zotero.Visibility = document?.Offers(PreviewWireAction.Zotero) == true ? Visibility.Visible : Visibility.Collapsed;
+        zotero.Visibility = screen?.Buttons.Any(c => c.Action == PreviewWireAction.Zotero) == true ? Visibility.Visible : Visibility.Collapsed;
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = screen?.HasHits == true;
     }
 
@@ -505,15 +474,19 @@ public sealed partial class PreviewWindow : Window
     private async Task Step(PreviewWireInput input, bool move = true)
     {
         if (document is not { } opened) return;
+        int frame = ++stepTurn;
+        moving = true;
         PreviewWireScreen next;
         try { next = await engine.Step(opened.Doc, input, lifetime.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
-            if (opened.SameHandle(document)) ShowProblem(Word("requestFailed"));
+            if (frame == stepTurn && opened.SameHandle(document)) ShowProblem(Word("requestFailed"));
             return;
         }
-        if (!opened.SameHandle(document) || lifetime.IsCancellationRequested) return;
+        finally { if (frame == stepTurn) moving = false; }
+        if (frame != stepTurn || !opened.SameHandle(document) || lifetime.IsCancellationRequested) return;
+        var old = screen;
         if (screen?.Search != next.Search) hits.Clear();
         if (next.ShowMatches && screen?.ShowMatches != true)
         {
@@ -521,6 +494,8 @@ public sealed partial class PreviewWindow : Window
             if (next.Review) Sidebar.Visibility = Visibility.Visible;
         }
         screen = next;
+        ScanPages.Content = next.Scans;
+        ScanPages.Visibility = next.Scans is null ? Visibility.Collapsed : Visibility.Visible;
         matchIndex = (int)(next.Active ?? ulong.MaxValue);
         MatchCount.Text = next.Matches;
         if (Shown == Section.Matches) UpdateSidebar();
@@ -528,15 +503,22 @@ public sealed partial class PreviewWindow : Window
             FrameworkElementAutomationPeer.CreatePeerForElement(MatchCount)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         var where = PreviewEngine.Place(next.Place);
         if (where.Page != place.Page) StopReading();
+        // A completed search can change the place during any screen refresh.
+        move |= input is not PreviewWireInputScroll && where != place;
         if (move && where != place)
         {
             CancelDrag();
-        }
-        if (move)
             SetVertical(where);
+        }
+        if (old?.Zoom != next.Zoom)
+        {
+            if (next.Zoom is { } scale) ZoomTo(scale / 1000d);
+            else FitWidth();
+        }
         if (where.Page == page?.Page && !navigating)
         {
             place = where;
+            DrawFooter(next, old);
             DrawMarks();
             UpdateActions();
             _ = DrawTiles();
@@ -546,6 +528,8 @@ public sealed partial class PreviewWindow : Window
 
         int turn = ++navigationTurn;
         navigating = true;
+        RefreshCitation();
+        UpdateActions();
         navigation?.Cancel();
         navigation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         using var operation = navigation;
@@ -558,6 +542,11 @@ public sealed partial class PreviewWindow : Window
             if (turn != navigationTurn || token.IsCancellationRequested)
                 return;
             page = info;
+            var loaded = await engine.Step(opened.Doc, new PreviewWireInputShow(), token);
+            if (turn != navigationTurn || token.IsCancellationRequested || !opened.SameHandle(document)) return;
+            if (frame != stepTurn) return;
+            screen = loaded;
+            if (PreviewEngine.Place(loaded.Place) != where) { _ = Step(new PreviewWireInputShow()); return; }
             if (move)
                 SetVertical(where);
             UpdateIndicator(info.Indicator);
@@ -580,6 +569,7 @@ public sealed partial class PreviewWindow : Window
             {
                 navigating = false;
                 navigation = null;
+                if (screen is { } current && opened.SameHandle(document)) DrawFooter(current, null);
                 UpdateActions();
             }
         }
@@ -609,7 +599,7 @@ public sealed partial class PreviewWindow : Window
         try
         {
             Layout.UpdateLayout();
-            if (zoom.FitsWidth && place == where)
+            if (screen?.Zoom is null && place == where)
             {
                 FitWidth();
                 return;
@@ -632,7 +622,7 @@ public sealed partial class PreviewWindow : Window
     private void ViewportResized(object sender, SizeChangedEventArgs args)
     {
         FitCitation();
-        if (zoom.FitsWidth)
+        if (screen?.Zoom is null)
             FitWidth();
         if (!navigating)
             _ = DrawTiles();
@@ -643,12 +633,15 @@ public sealed partial class PreviewWindow : Window
         zoom.ObserveZoom(Viewport.ZoomFactor, settled: !args.IsIntermediate);
         if (pageTops.Length < 3 || layingOut || navigating)
             return;
+        scrolling = args.IsIntermediate;
         if (args.IsIntermediate)
         {
             if (rendering is null)
                 _ = DrawTiles();
             return;
         }
+        if (!zoom.FitsWidth && screen is { } drawn && drawn.Zoom != Factor)
+            _ = Step(new PreviewWireInputZoom(Factor), false);
         // Several pages can fit after zooming out. The page being read stays the page.
         if (resizing)
         {
@@ -686,7 +679,7 @@ public sealed partial class PreviewWindow : Window
     private async void CloseDocument()
     {
         lifetime.Cancel();
-        passage.Clear();
+        ForgetSelection();
         DiscardPendingOpen();
         cancelPageField?.Invoke();
         sharePresenter.Dispose();

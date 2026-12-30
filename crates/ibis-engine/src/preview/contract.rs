@@ -128,29 +128,6 @@ pub struct PreviewSelectRequest {
     pub mode: PreviewSelectionMode,
 }
 
-/// What the page field says, and what it was filled with. The core decides what that means.
-#[derive(Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PreviewWirePageField")]
-pub struct PreviewPageField {
-    pub text: String,
-    /// Left out until loaded. An edit clears the autofill, even if it repeats the number.
-    pub filled: Option<String>,
-}
-
-impl PreviewPageField {
-    /// What a person asked for: `None` is whatever number the page has, and empty is no page.
-    pub(crate) fn typed(&self) -> Option<&str> {
-        let text = self.text.trim();
-        let untouched = match self.filled.as_deref() {
-            None => text.is_empty(),
-            Some("") => self.text.is_empty(),
-            Some(filled) => text == filled,
-        };
-        (!untouched).then_some(text)
-    }
-}
-
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireActRequest")]
@@ -164,8 +141,8 @@ pub struct PreviewActRequest {
     pub preview: Option<bool>,
     /// The proposal visible when the person pressed Cite.
     pub revision: Option<String>,
-    /// The page field beside Cite, as it stands. A window without one leaves it out.
-    pub pages: Option<PreviewPageField>,
+    #[serde(skip)]
+    pub(crate) pages: Option<String>,
     pub selection: Option<u64>,
     /// For CompareTranslation, the content revision of the chosen original PDF.
     pub original: Option<Fingerprint>,

@@ -13,7 +13,7 @@ public sealed partial class PreviewWindow
     {
         try
         {
-            var reply = await engine.ActionReply(opened.Doc, "restore-link", null, null, null, lifetime.Token, screen: NumberShown);
+            var reply = await engine.ActionReply(opened.Doc, "restore-link", null, null, lifetime.Token, screen: NumberShown);
             if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)

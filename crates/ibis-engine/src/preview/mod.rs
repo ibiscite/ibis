@@ -8,7 +8,7 @@ mod evidence;
 mod jobs;
 mod links;
 pub(crate) mod offers;
-pub(crate) mod shell;
+pub(crate) mod reader;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
@@ -32,7 +32,7 @@ pub use ibis_sources::pdf::render::{
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 pub(crate) use links::told;
 pub use offers::QuoteSession;
-pub(crate) use shell::{opening, said};
+pub(crate) use reader::{opening, said};
 
 /// A native text selection, in the same reading order and coordinates as a PDF drag.
 pub struct TranscriptSelection {
@@ -232,7 +232,7 @@ pub enum PreviewWork {
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
     },
-    Link(Box<shell::link::Task>),
+    Link(Box<reader::link::Task>),
     /// What was marked in this PDF where its reference is kept.
     Highlights(Box<PreviewSource>),
     Contents,
@@ -263,12 +263,12 @@ pub enum PreviewResult {
     NoLink,
     Restored {
         doc: Arc<PreviewDocument>,
-        binding: shell::link::Binding,
+        binding: reader::link::Binding,
     },
-    Link(Box<shell::link::Dialog>),
+    Link(Box<reader::link::Dialog>),
     Highlights(Vec<(ItemAnnotation, Vec<contract::PreviewSelectionPage>)>),
     /// The citation, and the page it began on.
-    Cited(Box<contract::PreviewReply>, shell::Made),
+    Cited(Box<contract::PreviewReply>, reader::Made),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
     Contents {
@@ -406,7 +406,7 @@ impl Shared {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
                 return None;
             };
-            shell::quote_hit(n, &text, quote, pdf_page.is_some())
+            reader::quote_hit(n, &text, quote, pdf_page.is_some())
         });
         if pdf_page.is_some() && hit.is_none() {
             return Err(PreviewError::Stale);
@@ -420,7 +420,7 @@ impl Shared {
                 .filter(|&n| n > 0 && n <= pages)
                 .or(at);
             let on = preferred.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
-                Reply::Text(text) => shell::passage_hit(n, &text, passage),
+                Reply::Text(text) => reader::passage_hit(n, &text, passage),
                 _ => None,
             });
             if on.is_some() {
@@ -474,7 +474,7 @@ fn seek(
     }
     let (best, pages, whole) = search.end();
     let hit = best.and_then(|n| match renderer.call(Request::Text(n), stopped).ok()?.reply {
-        Reply::Text(text) => shell::passage_hit(n, &text, passage),
+        Reply::Text(text) => reader::passage_hit(n, &text, passage),
         _ => None,
     });
     let pages = if hit.is_some() { pages } else { 0 };

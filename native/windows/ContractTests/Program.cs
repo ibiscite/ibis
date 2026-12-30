@@ -4,6 +4,7 @@ using IbisPicker;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 
+if (args is ["--preview"]) { CheckPreviewReplies(); return; }
 await CheckPickerMessages();
 if (args is ["--picker-messages"]) return;
 
@@ -49,7 +50,6 @@ if (SnipResult.Token(snip, "current") is not null)
 CheckTaggedReplies();
 CheckPickerReplies();
 CheckHighContrastEvents();
-await CheckReaderSelection();
 await CheckReaderSave();
 if (OperatingSystem.IsWindows()) CheckReplacementConsent();
 await CheckReaderShare();
@@ -364,74 +364,7 @@ static void CheckHighContrastEvents()
     }
 }
 
-static async Task CheckReaderSelection()
-{
-    var passage = new ReaderSelection();
-    var point = new WinPreviewPoint(1, 0, 0);
-    var end = point with { X = 4000 };
-    var words = new WinPreviewSelection(7, "Lantern", [], "1");
-    foreach (var mode in new[] { PreviewWireSelectionMode.Text, PreviewWireSelectionMode.Word, PreviewWireSelectionMode.Line })
-    {
-        var to = mode == PreviewWireSelectionMode.Text ? end : point;
-        var read = new TaskCompletionSource<WinPreviewSelection?>();
-        passage.Start(point, to, mode, () => read.Task);
-        var share = passage.ForAction();
-        if (passage.Kind != PreviewWirePassage.Text)
-            throw new Exception($"Commands unavailable while reading {mode}.");
-        if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
-        read.SetResult(null);
-        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Kind != PreviewWirePassage.Refused)
-            throw new Exception($"An empty {mode} became the PDF.");
-        passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
-        if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
-        read = new TaskCompletionSource<WinPreviewSelection?>();
-        passage.Start(point, to, mode, () => read.Task);
-        share = passage.ForAction();
-        read.SetResult(words);
-        if (await share != (true, words.Id)) throw new Exception($"Lost {mode}.");
-    }
-    foreach (bool clear in new[] { false, true })
-    {
-        var old = new TaskCompletionSource<WinPreviewSelection?>();
-        passage.Start(point, end, PreviewWireSelectionMode.Text, () => old.Task);
-        var share = passage.ForAction();
-        passage.Start(point, clear ? point : end, PreviewWireSelectionMode.Text,
-            () => Task.FromResult<WinPreviewSelection?>(words with { Id = 8 }));
-        old.SetResult(words);
-        if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
-            throw new Exception("A late selection displaced the current one.");
-    }
-    var failed = new TaskCompletionSource<WinPreviewSelection?>();
-    passage.Start(point, end, PreviewWireSelectionMode.Text, () => failed.Task);
-    var stale = passage.ForAction();
-    passage.Clear();
-    failed.SetResult(null);
-    if ((await stale).Ready || await passage.ForAction() != (true, (ulong?)null))
-        throw new Exception("A late failure displaced the cleared selection.");
-
-    var pending = new TaskCompletionSource<WinPreviewSelection?>();
-    passage.Start(point with { Page = 3 }, end with { Page = 3 }, PreviewWireSelectionMode.Text, () => pending.Task);
-    var waiting = passage.ForAction();
-    if (!passage.OnPage(3) || passage.OnPage(9)) throw new Exception("Wrong page for Cite.");
-    pending.SetResult(words);
-    if (await waiting != (true, words.Id) || await passage.ForAction() != (true, words.Id))
-        throw new Exception("A page turn lost the passage.");
-    var review = passage.ReviewToken;
-    var confirm = new TaskCompletionSource<bool>();
-    var sharing = ReaderShare.Review(_ => confirm.Task, () => throw new Exception("Shared a stale passage."), review);
-    passage.Start(point, end, PreviewWireSelectionMode.Region,
-        () => Task.FromResult<WinPreviewSelection?>(words with { Text = "" }));
-    confirm.SetResult(true);
-    try { await sharing; }
-    catch (OperationCanceledException) when (review.IsCancellationRequested) { }
-    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.Area)
-        throw new Exception("A replacement region kept the previous review or text commands.");
-    if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
-    review = passage.ReviewToken;
-    passage.Clear();
-    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.None) throw new Exception("Review survived clear.");
-}
-
+// Reader gestures, refusal and replacement are exercised in the engine's screen tests.
 static async Task CheckReaderSave()
 {
     var folder = Directory.CreateTempSubdirectory("ibis-reader-save-");
@@ -890,10 +823,10 @@ static void CheckPreviewReplies()
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
         {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
-         "title":"Invented Tides","authors":"B. Reed","year":"2026","menu":[],"resume":true}
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","resume":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
-        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Menu: [], Resume: true } binding)
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Resume: true } binding)
         throw new Exception("Expected the linked reference on the same Reader document.");
 
     var rows = shown.Value;
@@ -905,16 +838,16 @@ static void CheckPreviewReplies()
         throw new Exception("Only idle, displayed results may be confirmed.");
 
     var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
-        null, null, new(new(1, 0), "revision"), [], "Link");
+        null, null, new(new(1, 0), "revision"), "Link");
     var updated = rendering.Linked(binding);
     var reader = new PickerReaderPage("pdf", binding.Reference, 1, "revision", "41");
-    var shownPage = new WinPreviewPage(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", [], reader);
-    if (shownPage.ForPicker(updated.Reference, 1) != reader ||
-        shownPage.ForPicker(null, 1) is not null ||
-        shownPage.ForPicker(new ItemRef("other", "atlas"), 1) is not null ||
-        shownPage.ForPicker(updated.Reference, 2) is not null ||
-        (shownPage with { Reader = reader with { Page = 2 } }).ForPicker(updated.Reference, 1) is not null)
-        throw new Exception("A reader page followed a new work or page.");
+    var screen = new PreviewWireScreen(false, [], true, 1, "41", false, false, "", 1,
+        new(1, 0), false, false, 0, false, PreviewWireAction.Cite, Reader: reader);
+    PreviewWireReply drawing = new PreviewWireReplyScreen(screen);
+    var encoded = JsonSerializer.Serialize(drawing);
+    if (JsonSerializer.Deserialize<PreviewWireReply>(encoded) is not PreviewWireReplyScreen current ||
+        current.Value.Reader != reader || current.Value.Place.Page != reader.Page)
+        throw new Exception("A reader page lost its binding in transit.");
     if (updated.Identity != rendering.Identity || updated.HandleKey != rendering.HandleKey ||
         updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
         rendering.SameHandle(updated with { Doc = 5 }) || rendering.SameHandle(updated with { Connection = new object() }))
