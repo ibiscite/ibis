@@ -382,6 +382,13 @@ impl Edit {
 }
 
 impl Step {
+    pub(crate) fn changed(&self) -> Vec<Claim> {
+        self.edits
+            .iter()
+            .map(|edit| State::Left(Why::Changed).claim(&self.document, edit))
+            .collect()
+    }
+
     fn limit(&self) -> Duration {
         match self.document {
             Document::App { .. } => LIMIT + Duration::from_secs((self.edits.len() as u64 * 5).min(270)),

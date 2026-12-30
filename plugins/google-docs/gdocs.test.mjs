@@ -1142,6 +1142,27 @@ test("a citation that was cut and pasted comes back as itself, and a copy as ano
   assert.deepEqual((await offered(doc, copy.seen)).plain, []);
 });
 
+test("copies in a caption and note keep their own places through Undo", async () => {
+  const doc = await Doc.cited("Maps");
+  const { seen } = await offered(doc, []);
+  const words = seen[0].text;
+  doc.paste(doc.data.text.length - 1, "\nFigure 1. " + words + "\ufffc");
+  doc.data.marks[doc.data.text.length - 2] = "note";
+  doc.data.notes.note = " See " + words + "\n";
+  const copies = await offered(doc, seen);
+  assert.equal(copies.plain.length, 2);
+  await repair(doc, copies.plain);
+  const before = await doc.adapter().held();
+  assert.equal(new Set(before.fields.map(f => f.id)).size, 3);
+  await doc.command("refresh", { style: "ieee", defaultStyle: false });
+  const { from, to } = (await doc.adapter().held()).fields[1];
+  doc.edit(from, to);
+  await doc.command("undo");
+  const after = await doc.adapter().held();
+  assert.deepEqual(after.fields.map(f => [f.code, f.text, f.note]),
+    [before.fields[0], before.fields[2]].map(f => [f.code, f.text, f.note]));
+});
+
 test("a pasted number comes back only beside its own words", async () => {
   const doc = new Doc("The marsh was mapped by lantern light");
   await doc.command("insert", { key: "vale2024", style: "ieee" });

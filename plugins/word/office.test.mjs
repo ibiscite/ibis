@@ -1516,11 +1516,10 @@ for (const property of ["code", "text"]) {
     before.fields[1][property] = property === "code" ? fen.code : "[2] edited";
     assert.deepEqual(await doc.read(), before);
     if (property === "code") {
-      // The copied ID cannot tell Ibis which field to renumber.
-      const id = fen.code.match(/"citationID":"([^"]+)"/)[1];
-      await assert.rejects(run("insert", { key: "reed2025" }, doc, edit, () => assert.fail("write started")),
-        error => error.message.includes("[1]") && !error.message.includes(id));
-      assert.deepEqual(await doc.read(), before);
+      // A new reading can distinguish the two. The altered text stays.
+      await run("refresh", {}, doc, edit);
+      assert.notEqual(vale.code.match(/"citationID":"([^"]+)"/)[1], fen.code.match(/"citationID":"([^"]+)"/)[1]);
+      assert.deepEqual(numbers(), ["[1]", "[2]"]);
       vale.code = original;
     }
     await run("insert", { key: "reed2025" }, doc, edit);
@@ -2193,6 +2192,32 @@ test("a plain-text grant is written once even without a field or ledger", async 
   assert.deepEqual(sheet.put, ["See (Vale, 2024)"]);
   assert.equal(starts, 1);
   assert.deepEqual(sheet.values, {});
+});
+
+test("copies in a caption and note can change style and be undone independently", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "fen2023" });
+  const original = word.main[0];
+  const paste = story => {
+    const field = Object.assign(new Field(story), { code: original.code });
+    field.result.runs = structuredClone(original.result.runs);
+    story.push(field);
+    return field;
+  };
+  word.paragraph("Figure 1. ");
+  const caption = paste(word.main);
+  const note = word.noteAt(word.main.length);
+  note.notes.push(new TextRange(note.notes, "See "));
+  paste(note.notes);
+  await apa(word, "refresh");
+  const ids = () => citedFields(word).map(f => f.code.match(/"citationID":"([^"]+)"/)[1]);
+  assert.equal(new Set(ids()).size, 3);
+  const before = word.texts();
+  await restyle(word, "ieee");
+  caption.delete();
+  await apa(word, "undo");
+  before.splice(2, 1);
+  assert.deepEqual(word.texts(), before);
 });
 
 test("three Ibis Undos restore the exact fields before each change", async () => {

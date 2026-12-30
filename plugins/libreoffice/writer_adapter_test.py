@@ -692,7 +692,10 @@ class Paper:
             elif edit["id"] == "pending":
                 self.fields.append([edit["code"], edit["text"], False])
             else:
-                self.fields[list(self.ids()).index(edit["id"])][:2] = edit["code"], edit["text"]
+                field = self.fields[list(self.ids()).index(edit["id"])]
+                field[0] = edit["code"]
+                if not edit.get("code_only"):
+                    field[1] = edit["text"]
         if prefs is not None:
             self.change()
             self.prefs = prefs
@@ -955,6 +958,24 @@ class StoppedEditTest(unittest.TestCase):
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]
+
+    def test_copies_in_caption_and_note_have_independent_undo(self):
+        paper = Paper()
+        paper.fields.clear()
+        self.insert(paper, "Island")
+        code, text, _ = paper.fields[0]
+        for i in range(2):
+            paper.fields.append([code.split(" RND")[0] + f" RNDcopy{i}", text, bool(i)])
+        writer = Mock(wraps=paper, document=paper)
+        self.assertIsNone(self.addon["run"](writer, "refresh")[1])
+        def identity(code):
+            return json.JSONDecoder().raw_decode(code, code.index("{"))[0]["citationID"]
+        self.assertEqual(len({identity(f[0]) for f in paper.fields}), 3)
+        before = deepcopy(paper.fields)
+        self.assertIsNone(self.restyle(paper, "apa"))
+        del paper.fields[1]
+        self.assertIsNone(self.addon["run"](writer, "undo", title="Undo")[1])
+        self.assertEqual(paper.fields, [before[0], before[2]])
 
     def test_three_undos_return_the_pair_and_the_original_text(self):
         paper = Paper()

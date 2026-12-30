@@ -1109,7 +1109,10 @@ export function document(context, placement, engine) {
     halfway: "actionHalfway",
     read: async ({ selection } = {}) => {
       if (!selection) {
-        if (!projected) return read(context);
+        if (!projected) {
+          pending = undefined;
+          return read(context);
+        }
         projected = false;
         return pending;
       }

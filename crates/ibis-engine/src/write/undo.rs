@@ -387,7 +387,10 @@ pub(super) fn undo_locked(
         if record.change.answers.is_some() {
             for step in &record.change.steps {
                 if matches!(step.document, Document::Bib { .. }) && !reviewed(step)? {
-                    return Err(WriteProblem::Changed.into());
+                    return Ok(Undone {
+                        claims: step.changed(),
+                        pdfs: vec![],
+                    });
                 }
             }
         }

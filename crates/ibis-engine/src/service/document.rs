@@ -2252,7 +2252,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::{bibliography_heading, field_record, spot, stamp};
+pub(crate) use fields::{bibliography_heading, field_record, instruction, spot, stamp, with_id};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,

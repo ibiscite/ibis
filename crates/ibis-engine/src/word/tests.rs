@@ -265,6 +265,10 @@ impl Document for Paper {
             self.pieces = prefs.to_vec();
         }
         if self.lose_reply {
+            // The host pads the instruction and rewrites JSON whitespace.
+            for (code, _) in &mut self.fields {
+                *code = format!("  {}  ", code.replacen('{', "{ ", 1));
+            }
             return Err(Problem::ChangeUnconfirmed);
         }
         Ok(())
@@ -1079,7 +1083,11 @@ fn restore_style_rechecks_the_window_fields_and_protections_before_writing() {
         match risk {
             "window" => paper.switched = true,
             "typed" => paper.fields[0].1.push_str(" typed since"),
-            "code" => paper.fields[1].0.push(' '),
+            "code" => {
+                let code = &mut paper.fields[1].0;
+                *code = code.replacen("Lanterns", "Different title", 1);
+                assert!(code.contains("Different title"));
+            }
             "preferences" => paper.pieces[0].1.push(' '),
             "note" => paper.blank_notes += 1,
             "tracked" => paper.track_after_insert = true,

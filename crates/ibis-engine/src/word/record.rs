@@ -20,8 +20,22 @@ fn text(value: String) -> Text {
 }
 
 fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
-    let held = (code, words.replace('\r', "\n"), note);
-    serde_json::to_string(&held).map(text).map_err(|_| Problem::Engine)
+    use unicode_normalization::UnicodeNormalization;
+    let words = words.replace("\r\n", "\n").replace('\r', "\n");
+    let raw = serde_json::to_string(&(code, &words, note)).map_err(|_| Problem::Engine)?;
+    let mut held = text(raw);
+    if let Some(body) = crate::service::document::instruction(code) {
+        let same = serde_json::to_vec(&(body, words.nfc().collect::<String>(), note)).map_err(|_| Problem::Engine)?;
+        held.print = Fingerprint::of_bytes(&same);
+    }
+    Ok(held)
+}
+
+pub(super) fn same_field(a: &DocField, b: &DocField) -> Result<bool, Problem> {
+    if a.code == b.code && a.text == b.text {
+        return Ok(true);
+    }
+    Ok(field(&a.code, &a.text, false)?.print == field(&b.code, &b.text, false)?.print)
 }
 
 pub(crate) fn spot_name(edit: &Edit) -> String {
@@ -104,24 +118,36 @@ impl Plan {
     ) -> Result<Self, Problem> {
         let mut original = now.clone();
         original.fields.retain(|f| !inserted.contains(&f.id.as_str()));
-        let mut before = read(app, &original, tab)?;
+        // The renderer gives a pasted citation its own ID. Pair it with
+        // the exact old field for this write only. Undo never merges IDs.
+        let mut copies = std::collections::BTreeMap::new();
         for edit in edits {
-            if let Some(name) = spot(&edit.expect)
-                && before.fields.get(&name) == Some(&None)
-            {
-                let claim = ibis_core::contract::write::Claim {
-                    spot: if name.starts_with("citation ") {
-                        super::steps::clipped(&unique(&now.fields, &edit.id)?.text)
-                    } else {
-                        name
-                    },
-                    is: ibis_core::contract::write::Became::Changed,
-                    by: None,
-                    folder_asked: false,
-                };
-                return Err(crate::catalogue::left(None, &[], &[claim]).map_or(Problem::Changed, Problem::Damaged));
+            if inserted.contains(&edit.id.as_str()) {
+                continue;
             }
+            let Some(old) = spot(&edit.expect) else { continue };
+            let name = spot(&edit.code).ok_or(Problem::Changed)?;
+            if old == name {
+                continue;
+            }
+            if !now
+                .fields
+                .iter()
+                .any(|f| f.id != edit.id && spot(&f.code).as_ref() == Some(&old))
+            {
+                return Err(Problem::Changed);
+            }
+            let f = original
+                .fields
+                .iter_mut()
+                .find(|f| f.id == edit.id)
+                .ok_or(Problem::Changed)?;
+            let mut prior = field(&f.code, &f.text, f.note != 0)?;
+            prior.text = None;
+            copies.insert(name.clone(), prior);
+            f.code = crate::service::document::with_id(app, &f.code, &name).ok_or(Problem::Changed)?;
         }
+        let mut before = read(app, &original, tab)?;
         // Only an explicit replacement can supply a new identity for a
         // truncated code. Its complete old words must still stand once.
         for e in edits {
@@ -150,8 +176,9 @@ impl Plan {
         let xml = prefs.or(now.prefs.as_deref()).ok_or(Problem::Changed)?;
         let (prefs, _) = stamp(app, xml, Some(&value)).ok_or(Problem::Changed)?;
         let mut changes = Vec::new();
+        let had_prefs = before.fields.contains_key(PREFS);
         let mut add = |name: String, after: Option<Text>, new: bool| -> Result<(), Problem> {
-            let prior = match before.fields.get(&name) {
+            let mut prior = match before.fields.get(&name) {
                 Some(Some(t)) if !new => Some(t.clone()),
                 None if new => None,
                 _ => return Err(Problem::Changed),
@@ -159,15 +186,22 @@ impl Plan {
             if changes.iter().any(|e: &Edit| e.spot == name) {
                 return Err(Problem::Changed);
             }
-            if prior != after {
-                changes.push(Edit {
-                    spot: name,
-                    before: prior,
-                    after,
-                    at: None,
-                    needs: vec![],
-                });
+            if prior.as_ref().map(|t| &t.print) == after.as_ref().map(|t| &t.print) {
+                // A name alone is permanent. Verify the write but never
+                // offer to put two copies back under one name.
+                let Some(copy) = copies.remove(&name) else {
+                    return Ok(());
+                };
+                before.fields.insert(name.clone(), Some(copy.clone()));
+                prior = Some(copy);
             }
+            changes.push(Edit {
+                spot: name,
+                before: prior,
+                after,
+                at: None,
+                needs: vec![],
+            });
             Ok(())
         };
         let mut moved = std::collections::BTreeMap::new();
@@ -185,7 +219,7 @@ impl Plan {
             let old = unique(&now.fields, &edit.id)?;
             let name = spot(&edit.code).ok_or(Problem::Changed)?;
             let new = inserted.contains(&edit.id.as_str());
-            if old.held || old.code != edit.expect || (!new && spot(&old.code).is_some_and(|id| id != name)) {
+            if old.held || old.code != edit.expect {
                 return Err(Problem::Changed);
             }
             let rendered = super::Edit::new(edit, &old.text);
@@ -219,8 +253,8 @@ impl Plan {
         }
         let (settings, _) = stamp(app, &prefs, None).ok_or(Problem::Changed)?;
         // The identity of a new document has to survive its first Undo.
-        if before.fields.contains_key(PREFS) || edits.is_empty() && moves.is_empty() {
-            add(PREFS.into(), Some(text(settings)), !before.fields.contains_key(PREFS))?;
+        if had_prefs || edits.is_empty() && moves.is_empty() {
+            add(PREFS.into(), Some(text(settings)), !had_prefs)?;
         }
         for id in inserted {
             let original = unique(&now.fields, id)?;
@@ -240,7 +274,7 @@ impl Plan {
                     (&only.id, &only.before)
                 }
             };
-            let name = spot(&unique(&now.fields, id)?.code).ok_or(Problem::Changed)?;
+            let name = spot(&unique(&original.fields, id)?.code).ok_or(Problem::Changed)?;
             changes.iter_mut().find(|e| e.spot == name).ok_or(Problem::Changed)?.at = Some(space.clone());
         }
         let step = Step {
