@@ -8,8 +8,8 @@
 mod exchange;
 mod problem;
 mod record;
-pub(crate) use record::spot_name;
 pub use record::{StyleDocument, StyleUndo, restyle};
+pub(crate) use record::{field, spot_name};
 mod snapshot;
 mod steps;
 mod typed;

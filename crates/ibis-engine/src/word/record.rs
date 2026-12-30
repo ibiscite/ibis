@@ -20,7 +20,7 @@ fn text(value: String) -> Text {
     }
 }
 
-fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
+pub(crate) fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
     use unicode_normalization::UnicodeNormalization;
     let words = words.replace("\r\n", "\n").replace('\r', "\n");
     let raw = serde_json::to_string(&(code, &words, note)).map_err(|_| Problem::Engine)?;
@@ -298,7 +298,7 @@ impl Plan {
             edits: changes,
             mark,
             relies: vec![],
-            created: None,
+            created: before.marks.first().filter(|_| app == FieldsApp::Word).cloned(),
             staged: None,
         };
         let to_text = moves
@@ -343,8 +343,12 @@ impl Plan {
 
         let book = Logbook::beside(&settings);
         let files = Proposals::beside(&settings).lock().map_err(|_| Problem::Engine)?;
-        book.reconnect(&self.before, Some(&files))
-            .map_err(|_| Problem::Changed)?;
+        if book
+            .reconnect(&self.before, Some(&files))
+            .map_err(|_| Problem::Changed)?
+        {
+            return Err(Problem::Halfway);
+        }
         let change =
             Change::by_person("fields", self.step.document.place(), vec![self.step]).map_err(|_| Problem::Engine)?;
         // The connection checks the captured selection and the complete

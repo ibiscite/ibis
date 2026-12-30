@@ -136,7 +136,7 @@ pub(crate) struct Step {
     /// document keeps it in the same write, or shows it: a `.bib` is a person's
     /// own and gets no mark, so it is the print of the whole file as written.
     pub mark: Fingerprint,
-    /// Which file Ibis created or which bibliography it last wrote.
+    /// Which file Ibis created, bibliography it last wrote, or Word mark it started from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) created: Option<Fingerprint>,
     /// Replayed from the open record until the write is settled.
@@ -237,6 +237,8 @@ pub(crate) enum State {
     NotDone,
     /// Look there: nobody can tell.
     Unknown,
+    /// Only one half of a Word field was written. True for the visible result.
+    Interrupted(bool),
     /// Undo is at it.
     TakingBack,
     /// Only what Ibis took back itself.
@@ -263,6 +265,7 @@ pub(crate) enum Why {
 pub(crate) enum Now {
     Before,
     After,
+    Split(bool),
     /// Someone else's.
     Changed,
 }
@@ -499,7 +502,9 @@ impl State {
             Self::Left(Why::Changed) => (Became::Changed, None),
             Self::Left(Why::Used(by)) => (Became::Used, Some(by.clone())),
             Self::Left(Why::CantTell(by)) => (Became::CantTell, by.clone()),
-            Self::Planned | Self::Started | Self::TakingBack | Self::Unknown => (Became::Unknown, None),
+            Self::Planned | Self::Started | Self::TakingBack | Self::Unknown | Self::Interrupted(_) => {
+                (Became::Unknown, None)
+            }
         };
         Claim {
             spot: if matches!(document, Document::App { .. }) {
@@ -519,7 +524,7 @@ impl State {
 
     /// Whether something of ours stands there, as far as the record knows.
     fn stands(&self) -> bool {
-        matches!(self, Self::Done | Self::Left(_))
+        matches!(self, Self::Done | Self::Left(_) | Self::Interrupted(_))
     }
 }
 
@@ -963,6 +968,8 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
         (State::Planned, _) | (State::Started, Now::Before) => State::NotDone,
         // The words alone can be someone else's.
         (State::Started, Now::After) if all(Now::After) && written => State::Done,
+        (State::Started | State::TakingBack, Now::Split(result)) if !written => State::Interrupted(*result),
+        (State::TakingBack, Now::Split(_)) => State::Left(Why::Changed),
         (State::Started, _) => State::Unknown,
         (state, _) => state.clone(),
     });

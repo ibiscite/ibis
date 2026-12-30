@@ -44,6 +44,27 @@ impl Page {
                 } else if seen.as_ref() == edit.after.as_ref().map(|side| &side.print) {
                     Now::After
                 } else {
+                    // Word writes the mark last. While the old mark still stands,
+                    // either the instruction or its result may have gone in first.
+                    let parts = |side: &Option<Text>| {
+                        serde_json::from_str::<(String, String, bool)>(side.as_ref()?.text.as_ref()?).ok()
+                    };
+                    if let Some(seen) = seen
+                        && matches!(self.document, Document::App { app, .. } if app == crate::FieldsApp::Word)
+                        && step.created.as_ref().is_some_and(|mark| self.marks.contains(mark))
+                        && let Some((code, text, _)) = parts(&edit.before)
+                        && let Some((new_code, new_text, note)) = parts(&edit.after)
+                    {
+                        let stands = |code: &str, text: &str| {
+                            crate::word::field(code, text, note).is_ok_and(|field| field.print == seen)
+                        };
+                        if stands(&code, &new_text) {
+                            return Now::Split(true);
+                        }
+                        if stands(&new_code, &text) {
+                            return Now::Split(false);
+                        }
+                    }
                     Now::Changed
                 }
             })
@@ -152,7 +173,9 @@ impl Pending {
             return Err(WriteProblem::Changed.into());
         }
         let alone = alone(settings, page)?;
-        book.reconnect(page, alone.as_ref())?;
+        if book.reconnect(page, alone.as_ref())? {
+            return Err(WriteProblem::Changed.into());
+        }
         let change = Change::by_person(action, step.document.place(), vec![step])?;
         let id = book.begin(change)?;
         let permit = book.start(&id, 0)?;
@@ -288,10 +311,12 @@ impl Logbook {
     /// must wait. Once it expires only a new reading can settle the step.
     /// In Writer whoever has the lock knows that the Ibis before it is gone,
     /// and Writer reads only after it took back what that Ibis had begun.
-    pub fn reconnect(&self, page: &Page, alone: Option<&Locked>) -> Result<(), WriteError> {
+    /// Return true if a Word field still stands halfway through its write.
+    pub fn reconnect(&self, page: &Page, alone: Option<&Locked>) -> Result<bool, WriteError> {
         let ended = alone.is_some() && page.in_writer();
         let _turn = self.turn()?;
-        for (id, record) in self.scan()?.open {
+        let mut inventory = self.scan()?;
+        for (id, record) in inventory.open {
             let [step] = record.change.steps.as_slice() else {
                 continue;
             };
@@ -306,9 +331,23 @@ impl Logbook {
             making::finish_line(&path, &bytes).map_err(|_| WriteProblem::NotSaved)?;
             let step = record.asked(0);
             let states = came(&step, &record.states[0], &page.look(&step)?);
+            if states.iter().any(|s| matches!(s, State::Interrupted(_))) {
+                inventory.interrupted.push(id.clone());
+            }
             self.add(&id, &said(0, states), true)?;
             self.close(&id);
         }
-        Ok(())
+        Ok(inventory.interrupted.iter().any(|id| {
+            let Some(record) = self.record(id) else { return false };
+            let [step] = record.change.steps.as_slice() else {
+                return false;
+            };
+            page.look(step).is_ok_and(|seen| {
+                seen.now
+                    .iter()
+                    .zip(&record.states[0])
+                    .any(|(now, state)| matches!((now, state), (Now::Split(a), State::Interrupted(b)) if a == b))
+            })
+        }))
     }
 }

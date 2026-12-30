@@ -477,7 +477,7 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
     let (own, put, here, there) = match now {
         Now::Before => (before, after, at.was, at.became),
         Now::After => (after, before, at.became, at.was),
-        Now::Changed => return None,
+        Now::Changed | Now::Split(_) => return None,
     };
     let range = start..start.checked_add(own.len())?;
     (text.get(range.clone())? == own).then_some(Found {
