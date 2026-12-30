@@ -1929,6 +1929,7 @@ impl Session {
         if !practice && self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none()
         {
             self.commands(&screen, &mut scene, &mut bindings);
+            self.open_on_return(&screen, &mut scene, &bindings);
             if self.menu.is_some() {
                 // They speak of the search behind the menu.
                 scene.count = None;

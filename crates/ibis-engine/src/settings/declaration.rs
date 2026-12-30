@@ -903,6 +903,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         row(Preference::DoubleClickSends),
                         row(Preference::CommandsInSearch),
                         row(Preference::AlwaysAddPage),
+                        row(Preference::ReturnOpensInZotero),
                         row(Preference::PreviewPanel),
                     ],
                 ),

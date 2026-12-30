@@ -2990,6 +2990,37 @@ fn remembered_search_is_selected_and_never_replaces_new_typing() {
 }
 
 #[test]
+fn over_zotero_return_opens_the_paper_only_when_chosen() {
+    let app = match crate::SYSTEM {
+        ibis_core::destination::System::Macos => "org.zotero.zotero",
+        ibis_core::destination::System::Windows => "zotero.exe",
+        _ => "zotero",
+    };
+    let returns = |scene: &PickerScene, id: &str| {
+        let button = scene.buttons.iter().find(|b| b.id == id).unwrap();
+        button.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty())
+    };
+    for (on, app, opens) in [
+        (true, app, true),
+        (false, app, false),
+        (true, "org.example.editor", false),
+    ] {
+        let rig = Switching::new();
+        rig.file("settings.json", &json!({"return_opens_in_zotero": on}).to_string());
+        let mut p = books(&rig);
+        let opening = p.open_with(json!({"language":"en-US","app":app}));
+        let found = p.search(opening, 1, "atlas");
+        let main = if opens { "cmd-OpenReference" } else { "cite" };
+        assert_eq!(found.main.as_deref(), Some(main));
+        assert!(returns(&found, main) && returns(&found, "cite") != opens);
+        // Citing stays one key away, and what is gathered is always cited.
+        let added = p.touch(&found, button("add"), 0);
+        assert_eq!(added.main.as_deref(), Some("cite"));
+        assert!(returns(&added, "cite"));
+    }
+}
+
+#[test]
 fn a_paper_named_like_a_command_keeps_return_and_commands_match_synonyms() {
     let rig = Switching::new();
     let mut p = rig.picker();

@@ -488,6 +488,8 @@ pub struct PickerChoices {
     pub commands_in_search: bool,
     /// Offer "add page" in every citation without a page, not only where one is likely wanted.
     pub always_add_page: bool,
+    /// Over Zotero, Return opens the paper and the key that opens it cites.
+    pub return_opens_in_zotero: bool,
     pub remember_search: bool,
     pub citation_locale: Option<String>,
     /// A copied reference leaves its italics behind.
@@ -505,6 +507,7 @@ impl Default for PickerChoices {
             details: RowDetails::default(),
             commands_in_search: settings::DEFAULTS.commands_in_search,
             always_add_page: settings::DEFAULTS.always_add_page,
+            return_opens_in_zotero: settings::DEFAULTS.return_opens_in_zotero,
             remember_search: settings::DEFAULTS.remember_search,
             citation_locale: None,
             plain_references: false,

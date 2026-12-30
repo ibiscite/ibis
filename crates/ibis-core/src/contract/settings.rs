@@ -163,6 +163,9 @@ macro_rules! preference_table {
             AlwaysAddPage always_add_page: bool(false) {
                 "settings-always-add-page", "settings-always-add-page-line",
                 ["settings-always-add-page-words"], Always },
+            ReturnOpensInZotero return_opens_in_zotero: bool(false) {
+                "settings-return-in-zotero", "settings-return-in-zotero-line",
+                ["settings-return-in-zotero-words"], Always },
             ShowItemType show_item_type: bool(true) {
                 "settings-item-type", "settings-item-type-line",
                 ["settings-item-type-words"], Always; quiet },

@@ -1,11 +1,38 @@
 //! Keyboard help for this screen, after menus and questions have hidden other actions.
-use super::{Press, Session, wire::Binding};
+use super::{Press, Session, commands, view::Screen, wire::Binding};
 use ibis_core::contract::{
-    picker::{KeyModifier, PickerKeyChord},
+    picker::{KeyModifier, PickerActionId, PickerKeyChord},
     picking::{PickerPanel, PickerScene, PickerShortcut, PickerShortcutGroup},
 };
+use ibis_core::destination::finds_in_app;
 
 impl Session {
+    /// Over Zotero a person may want Return to open the marked paper. The two
+    /// buttons then trade keys. Papers already gathered are always cited.
+    pub(super) fn open_on_return(&self, screen: &Screen, scene: &mut PickerScene, bindings: &[Binding]) {
+        if !self.controls.return_opens_in_zotero
+            || !self.known.front.app.as_ref().is_some_and(finds_in_app)
+            || scene.panel.is_some()
+            || screen.searching
+            || !self.person.draft.is_empty()
+            || scene.main.as_deref() != Some("cite")
+        {
+            return;
+        }
+        let open = commands::command(PickerActionId::OpenReference).button_id();
+        let at = |id: &str| scene.buttons.iter().position(|b| b.id == id && b.off.is_none());
+        let (Some(cite), Some(opens)) = (at("cite"), at(&open)) else {
+            return;
+        };
+        if !bindings.iter().any(|b| b.0 == open && matches!(b.2, Press::Open(..))) {
+            return;
+        }
+        let keys = std::mem::take(&mut scene.buttons[cite].keys);
+        scene.buttons[cite].keys = std::mem::replace(&mut scene.buttons[opens].keys, keys);
+        scene.main = Some(open);
+        scene.footer.push("cite".into());
+    }
+
     pub(super) fn shortcuts(&self, scene: &mut PickerScene, bindings: &[Binding], pastes: bool) {
         let say = |id: &str| crate::catalogue::say(self.language, id, &[]);
         let mut navigation = vec![];
