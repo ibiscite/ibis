@@ -3202,6 +3202,7 @@ picker-key-previous-control = Previous Control
 picker-key-remove-last = Remove Last Reference
 picker-key-deliver-by-number = Deliver by Number
 picker-key-move-token = Move Between Tokens
+picker-key-reorder-token = Move This Part
 picker-copy-instead = Copy instead ({ $key })
 picker-key-close = Clear Search or Close
 picker-reopen-last = Reuse Last Citation

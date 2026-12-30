@@ -283,6 +283,9 @@ macro_rules! settings_rows {
             KeyHomeAdd,
             KeyHomeDetails,
             KeyHomeRefresh,
+            KeyHomeSelectAll,
+            KeyHomeUndo,
+            KeyHomePaste,
             $($($row,)?)*
         });
     };

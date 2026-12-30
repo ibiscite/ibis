@@ -64,10 +64,10 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let licence = s.request::<SettingsLicences>(json!({"operation":"project"})).unwrap();
     assert!(!licence["text"].as_str().unwrap().is_empty());
     for (entry, notice) in [
-        ("export-settings", "Settings exported."),
-        ("import-settings", "Settings imported."),
+        (json!({"kind":"export-settings","replace":false}), "Settings exported."),
+        (json!({"kind":"import-settings"}), "Settings imported."),
     ] {
-        let request = json!({"operation":"enter","entry":{"kind":entry},"text":root.join("backup.json")});
+        let request = json!({"operation":"enter","entry":entry,"text":root.join("backup.json")});
         assert_eq!(s.run(ShellMethod::SettingsChange, request)["notice"], notice);
     }
     let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));

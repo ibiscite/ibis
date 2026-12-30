@@ -1106,7 +1106,9 @@ fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
     let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
     // Neither found in the open library nor called missing, and no key to change to.
     assert!(report.findings.is_empty(), "{:?}", report.findings.len());
-    assert!(report.actions.is_empty() && report.batch.is_none());
+    // The table of authorities reads the document's own words, so it needs no list.
+    let of_the_words = |action: &HomeAction| action.label_id == "table-of-authorities-title";
+    assert!(report.actions.iter().all(of_the_words) && report.batch.is_none());
     assert!(report.citations.iter().all(|cited| cited.items.is_empty()));
     assert!(report.tools.as_ref().is_none_or(|tools| tools.items.is_empty()));
     assert!(report.note.as_ref().unwrap().contains("chapter.bib"));

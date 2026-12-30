@@ -129,6 +129,8 @@ public sealed partial class PickerWindow
             return true;
         }
         if (referencesOpen && pressed == "Return") return true;
+        if (focused is Button part && PanelContent.Children.IndexOf(part) is >= 0 and var place && MovePart(place, pressed, repeat))
+            return true;
         // The menu is on its way. Return must not cite from the list it covers.
         if (heldForMenu is not null && shown.Panel is not PickerPanelMenu && pressed is "Return" or "Up" or "Down")
             return true;
@@ -202,6 +204,8 @@ public sealed partial class PickerWindow
                 return true;
             case "PageUp" or "PageDown":
                 Press(new PickerTouchMove(pressed == "PageUp" ? -PageRows : PageRows));
+                return true;
+            case "Left" when Search is { SelectionStart: 0, SelectionLength: 0 } && FocusLastPart():
                 return true;
             case "Backspace" when Search.Text.Length == 0:
                 if (!repeat)
