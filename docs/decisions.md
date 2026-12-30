@@ -47,6 +47,10 @@ If it stays, it comes to the other two before a release. If not, it is taken out
 New features share one standard look: a card or form declared in the engine, so they appear on
 all three systems at once. The picker, the PDF window and the Library are made by hand.
 
+The first release comes with the integrations for writing apps, Obsidian, Google Docs and AI
+apps. Citation formats, searches and recipes shared as files, and then people's own commands,
+come after it.
+
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
 [archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.
