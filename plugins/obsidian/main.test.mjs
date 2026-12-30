@@ -1009,6 +1009,9 @@ test("a note's csl and lang properties choose its style, as Pandoc reads them", 
 test("Markdown keeps a reference's own asterisks and brackets as text", () => {
   const runs = [{ text: "Vale, A. (2026). " }, { text: "On *stars* [and] _wind_ ", italic: true }, { text: "Press." }];
   assert.equal(IbisPlugin.markdown(runs), "Vale, A. (2026). *On \\*stars\\* \\[and\\] \\_wind\\_* Press.");
+  // Between two prices Obsidian would set a formula, and it hides what %% encloses.
+  assert.equal(IbisPlugin.markdown([{ text: "US$5–US$10, ~~old~~, ==new== and %%kept%%, 5% = 1/20" }]),
+    "US\\$5–US\\$10, \\~~old\\~~, \\==new\\== and \\%%kept\\%%, 5% = 1/20");
   // Nature raises its citation numbers; H2O lowers its 2.
   assert.equal(IbisPlugin.markdown([{ text: "Waves" }, { text: "3", script: "superscript" }]), "Waves<sup>3</sup>");
   assert.equal(IbisPlugin.markdown([{ text: "H" }, { text: "2", script: "subscript" }, { text: "O" }]), "H<sub>2</sub>O");
