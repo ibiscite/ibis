@@ -208,6 +208,21 @@ fn receipt(desk: &mut Desk, outcome: Outcome) -> Arc<Screen> {
 }
 
 #[test]
+fn cite_hints_at_the_current_copy_key_only_when_pasting() {
+    let mut desk = Desk::new(LIBRARY);
+    for pastes in [true, false] {
+        over_an_app(&mut desk, |front| front.pastes = pastes);
+        desk.search("atlas");
+        let scene = desk.session.scene(None, false, "APA", &[]);
+        let cite = scene.buttons.iter().find(|b| b.id == "cite").unwrap();
+        let copy = scene.buttons.iter().find(|b| b.id == "copy").unwrap();
+        let key = crate::keys::Binding::from(&copy.keys[0]).label(crate::SYSTEM);
+        let hint = crate::catalogue::say(Language::English, "picker-copy-instead", &[("key", &key)]);
+        assert_eq!(cite.description.as_ref().is_some_and(|d| d.contains(&hint)), pastes);
+    }
+}
+
+#[test]
 fn return_sends_the_citation_its_screen_offered_once() {
     let mut desk = Desk::new(LIBRARY);
     over_an_app(&mut desk, |_| {});

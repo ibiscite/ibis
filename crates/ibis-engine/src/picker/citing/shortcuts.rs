@@ -91,8 +91,7 @@ impl Session {
                 scene.shortcuts.push(PickerShortcutGroup { title: say(id), items });
             }
         }
-        if crate::SYSTEM == System::Windows
-            && pastes
+        if pastes
             && scene.main.as_deref() == Some("cite")
             && let Some(key) = scene
                 .buttons
