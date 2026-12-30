@@ -1449,6 +1449,8 @@ impl Connection<'_> {
             locale: choices.citation_locale.clone(),
         };
         let mut session = citing::Session::new(result.revision, opening.language, recent);
+        session.copy_file = presentation.copy_file || crate::SYSTEM == ibis_core::destination::System::Macos;
+        session.share_file = presentation.share_file || crate::SYSTEM == ibis_core::destination::System::Macos;
         session.practice_words = opening.practice_words.clone();
         session.choose = opening.choose;
         session.step(Input::Front(front));
