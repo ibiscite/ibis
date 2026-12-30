@@ -509,7 +509,7 @@ case fails to build until all three show it.
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
 | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
-| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against what the apps can do. Native CI exercises picker command handlers. |
+| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` compares the ledger with the three native picker dispatchers. Native CI exercises picker command handlers. |
 | What only a window can do, and no command | `tests/command_line.rs` in the engine | The test names every window action once, beside its command; the list may only shrink |
 
 When a second app needs something the first app built by hand, move it into
@@ -525,10 +525,15 @@ a declaration before copying it.
 - `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
   deletes its line. While a part is rebuilt, what a system lacks gets a line;
   none is left before a release.
-- An app never offers a command it does nothing with. The commands it cannot
-  run yet sit in one arm under the line `// Not built on this system yet`, and
-  `tests/parity.rs` checks that `keys::available` keeps each of them off that
-  system, so they show as gaps rather than as dead buttons.
+- Offer a command only where the app can run it. For example, Windows and
+  GNOME declare PDF copy and share separately in `PickerPresentation`.
+  The picker test reads the handlers in `SceneDriver.swift`, `PickerTasks.cs`,
+  `PickerWindow.Tasks.cs` and GNOME's `picker/tasks.rs`. It compares the task,
+  capture and permission cases they handle with the contract. Both a new
+  refusal and a stale line fail the test. The ledger includes refusals of
+  platform-specific requests, even when the engine never sends them there.
+  The test also checks the listed gaps in document capture, correction and
+  sample layout. It cannot prove a handler succeeds on a device.
 - One feature is one piece of work across all three systems. Work for a
   single system is for what only that system has: its integration (Spotlight,
   Windows Search, the portal) and its polish.
