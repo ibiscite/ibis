@@ -32,11 +32,12 @@ const element = (tag, text) => {
   el.textContent = text;
   return el;
 };
-let token, picked, stopPicking, busy = false, currentStyle;
+let key, token, picked, stopPicking, busy = false, currentStyle;
 
-// Ibis keeps this connection until someone disconnects it. The key stays in
-// this browser: Apps Script properties would send it to Google. A browser
-// that blocks storage asks again each time.
+// Ibis keeps this connection until someone disconnects it. The key never leaves
+// this browser: Apps Script properties would send it to Google, and another
+// program can listen where Ibis does while Ibis is closed. `token` is a pass
+// for the Ibis that runs now. A browser that blocks storage asks again each time.
 const stored = {
   get(name) { try { return localStorage.getItem(name); } catch { return null; } },
   set(name, value) {
@@ -107,7 +108,7 @@ function throughBridge(path, { headers, body, signal }) {
 }
 
 function disconnect() {
-  token = currentStyle = null;
+  key = token = currentStyle = null;
   keepPicked(null);
   for (const id of ["citations", "entry-editor", "adopt", "plain", "unlink-ask", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
@@ -144,32 +145,55 @@ async function perform(work) {
   finally { busy = false; document.body.removeAttribute("aria-busy"); }
 }
 
+const hash = async text => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
+  .map(byte => byte.toString(16).padStart(2, "0")).join("");
+// Only Ibis can prove that it knows the key's hash. The pass comes from the same
+// numbers, and means nothing to the Ibis that starts next.
+async function greet(signal) {
+  const grant = key, nonce = await hash(crypto.randomUUID() + crypto.randomUUID());
+  const forgotten = () => {
+    if (remembered.key === grant) remembered.key = null;
+    return Error("connect");
+  };
+  const response = await send("/hello", { nonce }, {}, signal);
+  if (response.status === 401) throw forgotten();
+  if (!response.ok) throw Error("unavailable");
+  const { salt, proof } = (await response.json()).data;
+  const made = `${nonce}${salt}${await hash(grant)}`;
+  if (proof !== await hash("ibis app " + made)) throw forgotten();
+  const pass = await hash("ibis sidebar " + made);
+  if (grant !== key) throw Error("connect");
+  token = pass;
+}
+async function send(path, body, headers, signal) {
+  const options = { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal };
+  try { return await (bridge ? throughBridge(path, options) : fetch(ibis + path, { ...options, credentials: "omit", redirect: "error" })); }
+  catch (error) { throw error.name === "TypeError" && !signal?.aborted ? Error("unreachable") : error; }
+}
 async function post(path, body, signal) {
-  const grant = token;
-  const headers = { "Content-Type": "application/json" };
-  if (path === "/rpc") {
-    if (!token) throw Error("connect");
-    headers.Authorization = "Bearer " + token;
-  }
+  const grant = key;
+  const ask = () => send(path, body, path === "/rpc" ? { Authorization: "Bearer " + token } : {}, signal);
+  if (path === "/rpc" && !token) throw Error("connect");
   try {
-    const options = { method: "POST", headers, body: JSON.stringify(body), signal };
-    const response = await (bridge ? throughBridge(path, options)
-      : fetch(ibis + path, { ...options, credentials: "omit", redirect: "error" }));
-    // Only this answer means that Ibis no longer knows the key.
-    if (response.status === 401 && remembered.key === grant) remembered.key = null;
-    if (grant !== token || response.status === 401 || response.status === 403) throw Error("connect");
+    let response = await ask();
+    // Ibis did nothing yet. It may have started again since the last pass.
+    if (path === "/rpc" && response.status === 401 && grant === key) {
+      await greet(signal);
+      response = await ask();
+    }
+    if (grant !== key || response.status === 401 || response.status === 403) throw Error("connect");
     return response;
   } catch (error) {
-    if (!signal?.aborted && grant === token) disconnect();
-    throw error.name === "TypeError" && !signal?.aborted ? Error("unreachable") : error;
+    if (!signal?.aborted && grant === key) disconnect();
+    throw error;
   }
 }
 async function rpc(method, params, budget) {
-  const grant = token;
+  const grant = key;
   if (!token) throw Error("connect");
   const { answer } = await engineCall(method, params,
     signal => post("/rpc", { method, params }, signal), words.unavailable, budget);
-  if (grant !== token) throw Error("connect");
+  if (grant !== key) throw Error("connect");
   if (answer.error === "timed-out") throw new TimedOut(words.unavailable);
   if (!answer.ok) throw Object.assign(Error(answer.error === "library" ? "noLibrary" : answer.error), { kind: answer.error });
   return answer.data;
@@ -330,7 +354,9 @@ async function command(name, options, shown) {
 
 // Only Ibis can see the library. This document's script receives a single
 // choice from its own frame, never search terms, rows, presses or settings.
-function pick() {
+async function pick() {
+  // Nothing opens at that address before it proves again that it is Ibis.
+  try { await greet(); } catch (error) { disconnect(); throw error; }
   const host = get("picker");
   const popup = bridge;
   const frame = popup ? null : document.createElement("iframe");
@@ -352,10 +378,7 @@ function pick() {
       host.replaceChildren();
       get("cancel").hidden = true;
       stopPicking = null;
-      if (error === "connect") {
-        remembered.key = null;
-        disconnect();
-      }
+      if (error === "connect") disconnect();
       if (error) reject(Error(error));
       else resolve(citation);
     }
@@ -560,8 +583,8 @@ async function openSidebar() {
 }
 // Use the connection Ibis remembers. Ask only when it knows none.
 async function connectToIbis() {
-  if (token = remembered.key) {
-    try { return await openSidebar(); }
+  if (key = remembered.key) {
+    try { await greet(); return await openSidebar(); }
     catch (error) { disconnect(); if (remembered.key) throw error; }
   }
   // Ibis shows the same number, so nobody allows another page by mistake.
@@ -572,7 +595,8 @@ async function connectToIbis() {
     const answer = await post("/pair", { code }).catch(error => { throw error.message === "connect" ? Error("denied") : error; });
     const reply = await answer.json();
     if (!reply.ok) throw Error("denied");
-    remembered.key = token = reply.data.token;
+    remembered.key = key = reply.data.token;
+    await greet();
     await openSidebar();
   } catch (error) {
     disconnect();

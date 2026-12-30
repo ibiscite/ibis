@@ -9,7 +9,7 @@ addEventListener("message", async ({ source, origin, data }) => {
   if (!sidebar || source !== sidebar || !/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(origin)) return;
   const { id, path, body, authorization, stop } = data ?? {};
   if (stop) return running.get(id)?.abort();
-  if (path !== "/pair" && path !== "/rpc") return;
+  if (!["/pair", "/hello", "/rpc"].includes(path)) return;
   const tell = part => sidebar.postMessage({ ibis: id, ...part }, origin);
   const work = new AbortController();
   running.set(id, work);

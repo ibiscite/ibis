@@ -3,6 +3,10 @@
 //! a hash of its random key, so reading the file does not give access, and a
 //! Disconnect in Settings reaches the running listener at its next request.
 //!
+//! Any program can listen at our port while Ibis is closed. So the sidebar never
+//! sends the key: this app proves first that it knows its hash, and both derive
+//! a pass from it that ends with this process.
+//!
 //! Google serves every script's pages from an address of its own, so nobody can
 //! know the sidebar's in advance. Any script's page may ask; the notice shows
 //! the number the sidebar shows, and an address keeps only its own key.
@@ -11,7 +15,9 @@ use crate::{
     settings::{self, SettingsError},
 };
 use ibis_core::contract::Fingerprint;
+use ibis_os::sync::MutexExt;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -39,14 +45,17 @@ pub struct Grant {
     key: Fingerprint,
 }
 
-impl Grant {
-    fn accepts(&self, origin: &str, header: Option<&[u8]>) -> bool {
-        self.origin == origin
-            && header
-                .and_then(|header| header.strip_prefix(b"Bearer "))
-                .is_some_and(|key| Fingerprint::of_bytes(key) == self.key)
-    }
+/// What this app answers a sidebar that asks whether it is Ibis.
+#[derive(Serialize)]
+pub struct Greeting {
+    salt: String,
+    proof: Fingerprint,
 }
+
+/// A pass, and the hash of the key it came from.
+type Pass = (Fingerprint, Fingerprint);
+/// The oldest pass goes; its sidebar asks for another by itself.
+const MOST_PASSES: usize = 64;
 
 #[cfg(test)]
 #[test]
@@ -138,6 +147,7 @@ pub struct Pairing {
     pending: Mutex<Option<(String, mpsc::Sender<bool>)>>,
     /// Refusals in a row, and the last one's time.
     refused: Mutex<(u8, Option<Instant>)>,
+    passes: Mutex<VecDeque<Pass>>,
 }
 
 /// After this many refusals in a row, a page can't ask again for a while.
@@ -152,7 +162,46 @@ impl Pairing {
             settings,
             pending: Mutex::default(),
             refused: Mutex::default(),
+            passes: Mutex::default(),
         }
+    }
+
+    /// Proves to the connected sidebar that this is Ibis, and lets it in.
+    /// Nothing for any other address.
+    pub fn greet(&self, origin: &str, nonce: &str) -> Result<Option<Greeting>, SettingsError> {
+        let Some(Grant { key, .. }) = self.grant()?.filter(|grant| grant.origin == origin) else {
+            return Ok(None);
+        };
+        let Some(salt) = random_key().filter(|salt| nonce.len() == salt.len()) else {
+            return Ok(None);
+        };
+        // Both sides hold the key's hash. Neither value leads back to it.
+        let made = |role| Fingerprint::of_bytes(format!("ibis {role} {nonce}{salt}{}", key.as_str()).as_bytes());
+        let (proof, pass) = (made("app"), made("sidebar"));
+        let mut passes = self.passes.recover_lock();
+        passes.truncate(MOST_PASSES - 1);
+        passes.push_front((pass, key));
+        Ok(Some(Greeting { salt, proof }))
+    }
+
+    fn grant(&self) -> Result<Option<Grant>, SettingsError> {
+        let loaded = settings::load(&self.settings);
+        match loaded.problem {
+            Some(problem) => Err(problem),
+            None => Ok(loaded.settings.device.google_docs.and_then(|docs| docs.grant)),
+        }
+    }
+
+    /// The connection a request's pass came from, while it stands.
+    fn passed(&self, origin: &str, header: Option<&[u8]>) -> impl Fn(&Grant) -> bool {
+        let key = header
+            .and_then(|header| header.strip_prefix(b"Bearer "))
+            .and_then(|pass| {
+                let passes = self.passes.recover_lock();
+                let (_, key) = passes.iter().find(|(known, _)| known.as_str().as_bytes() == pass)?;
+                Some(key.clone())
+            });
+        move |grant| grant.origin == origin && Some(&grant.key) == key.as_ref()
     }
 
     pub fn answer(&self, answer: Answer) {
@@ -270,20 +319,21 @@ impl Pairing {
         Ok(key)
     }
 
-    /// Only the current key can disconnect its own sessions.
+    /// Only the current connection can end itself.
     pub fn disconnect(
         &self,
         origin: &str,
         header: Option<&[u8]>,
         revoke: impl FnOnce(),
     ) -> Result<bool, SettingsError> {
+        let passed = self.passed(origin, header);
         let (_, ended) = settings::transaction(&self.settings, |saved| {
             Ok::<_, SettingsError>(
                 saved
                     .device
                     .google_docs
                     .as_mut()
-                    .and_then(|docs| docs.grant.take_if(|grant| grant.accepts(origin, header)))
+                    .and_then(|docs| docs.grant.take_if(|grant| passed(grant)))
                     .is_some(),
             )
         })?;
@@ -296,16 +346,7 @@ impl Pairing {
     /// Settings that cannot be read are an error, not a refusal: the sidebar
     /// forgets a refused key.
     pub fn accepts(&self, origin: &str, header: Option<&[u8]>) -> Result<bool, SettingsError> {
-        let loaded = settings::load(&self.settings);
-        match loaded.problem {
-            Some(problem) => Err(problem),
-            None => Ok(loaded
-                .settings
-                .device
-                .google_docs
-                .and_then(|docs| docs.grant)
-                .is_some_and(|grant| grant.accepts(origin, header))),
-        }
+        Ok(self.grant()?.is_some_and(|grant| self.passed(origin, header)(&grant)))
     }
 
     /// Turned on and connected to nothing, Google Docs is off again once the
@@ -321,6 +362,19 @@ impl Pairing {
     pub fn turned_on(&self) -> bool {
         let loaded = settings::load(&self.settings);
         loaded.problem.is_some() || loaded.settings.device.google_docs.is_some()
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Pairing {
+    /// The header of a sidebar that holds this key.
+    #[doc(hidden)]
+    pub fn pass_for(&self, origin: &str, key: &str) -> String {
+        let nonce = "0".repeat(64);
+        let salt = self.greet(origin, &nonce).ok().flatten().map(|greeting| greeting.salt);
+        let hash = Fingerprint::of_bytes(key.as_bytes());
+        let made = format!("ibis sidebar {nonce}{}{}", salt.unwrap_or_default(), hash.as_str());
+        format!("Bearer {}", Fingerprint::of_bytes(made.as_bytes()).as_str())
     }
 }
 
@@ -382,9 +436,14 @@ fn a_connection_outlives_the_app_until_either_side_disconnects() {
     };
     let accepts = |origin: &str, key: &str| {
         // Each check starts from the file, as a restarted app does.
-        Pairing::new(path.clone())
-            .accepts(origin, Some(format!("Bearer {key}").as_bytes()))
-            .unwrap()
+        let pairing = Pairing::new(path.clone());
+        let pass = pairing.pass_for(origin, key);
+        assert!(
+            !pairing
+                .accepts(origin, Some(format!("Bearer {key}").as_bytes()))
+                .unwrap()
+        );
+        pairing.accepts(origin, Some(pass.as_bytes())).unwrap()
     };
     let key = grant(true).unwrap();
     assert!(accepts(origin, &key));
@@ -407,9 +466,8 @@ fn a_connection_outlives_the_app_until_either_side_disconnects() {
 
     let replaced = grant(true).unwrap();
     let end = |key: &str| {
-        pairing
-            .disconnect(origin, Some(format!("Bearer {key}").as_bytes()), || {})
-            .unwrap()
+        let pass = pairing.pass_for(origin, key);
+        pairing.disconnect(origin, Some(pass.as_bytes()), || {}).unwrap()
     };
     assert!(!end(&key));
     assert!(accepts(origin, &replaced));
