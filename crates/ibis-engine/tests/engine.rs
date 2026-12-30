@@ -16,6 +16,7 @@ mod natbib_sources;
 mod outputs;
 mod parity;
 mod prepared;
+mod privacy;
 mod records;
 mod resting;
 mod search_quality;
