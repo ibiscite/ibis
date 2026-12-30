@@ -306,7 +306,7 @@ cli-loss-something = part of the citation
 cli-doctor-about = Check your libraries and settings offline, without writing or sending anything
 cli-feedback-about = Report a problem or suggest an idea on the public issue page
 cli-feedback-idea = Suggest an idea instead of reporting a problem
-cli-feedback-link = Open this page to write it. It fills in only the Ibis version and your system, and nothing is sent until you submit it.
+cli-feedback-link = Open this page to write it. Opening it already gives GitHub your Ibis version and, for a problem, your system. Everything else is sent only when you submit it.
     { $url }
 cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods } engine methods, { $outputs } key outputs, { $styles } citation styles
 cli-spelling-match = (spelling match)
@@ -733,7 +733,7 @@ settings-online-service-court-listener-line = Sends the volume, reporter and pag
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = Sends a link to the Wayback Machine to find a snapshot. It saves a public snapshot only when you ask.
 settings-online-service-websites = Linked websites
-settings-online-service-websites-line = Asks the website a reference links to whether the link still works.
+settings-online-service-websites-line = Asks the websites your references and documents link to whether the links still work.
 settings-online-service-unpaywall = Unpaywall
 settings-online-service-unpaywall-line = Sends a DOI and your email to Unpaywall to find a free copy.
 settings-online-service-orcid = ORCID
@@ -1991,8 +1991,8 @@ home-checked =
         [one] {" · "}1 needs attention
        *[other] {" · "}{ $findings } need attention
     }
-home-local-check = Checked offline. Turn on Online actions to check DOIs too.
-home-local-first = Checked offline. Choose { home-check-document } to check DOIs too.
+home-local-check = Checked offline. Turn on Online actions to check DOIs and web links too.
+home-local-first = Checked offline. Choose { home-check-document } to check DOIs and web links too.
 home-incomplete-check = Part of the document couldn’t be checked.
 check-nocite-left = Works that only \nocite{ "{*}" } cites were left out, because this document names no bibliography that Ibis could read.
 home-check-bibliography = Checked against { $files }.
@@ -3859,6 +3859,8 @@ cli-bib-finding = { $code ->
 cli-bib-needs = bib { $action } needs { $option }. See: ibis bib --help
 cli-bib-pattern-invalid = --find isn’t a regular expression Ibis can use. Escape characters such as ( [ . with a backslash to match them as written.
 cli-bib-preview = Nothing was written. Run again with --yes to write this change.
+# Beside the question whether to save a reference that has a DOI.
+cli-add-checks = After saving, Ibis asks Crossref whether { $doi } was retracted.
 cli-bib-ask = Write this change to { $name }? [y/N]
 cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
@@ -4656,6 +4658,8 @@ intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your library changed. Ibis read it again. Review the updated list before saving.
 intake-pending = Not looked up yet
+# The identifier stands in the PDF's text, so it may belong to another work it cites.
+intake-printed = { picker-online-lookup } asks about { $id }, printed in this PDF
 intake-no-title = This reference doesn’t have a title.
 intake-pdf-untitled = Ibis found no title in this PDF. Type its title to save it.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.

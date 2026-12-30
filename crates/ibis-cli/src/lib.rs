@@ -786,7 +786,7 @@ enum Response {
 }
 type DispatchResult = ibis_engine::DispatchResult<Response>;
 /// The public page for a problem or an idea, filled with the version and
-/// system only; the person reads it in the browser before sending anything.
+/// system only. Opening it gives GitHub those two.
 fn feedback(args: &ArgMatches) -> ibis_engine::DispatchResult {
     use ibis_core::contract::diagnostics::FeedbackKind;
     let kind = if args.get_flag("idea") {

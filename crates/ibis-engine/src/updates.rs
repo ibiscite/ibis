@@ -481,6 +481,11 @@ pub fn download(release: &Release, package: Package, folder: &Path) -> Result<Pa
     save(body, release, package, folder)
 }
 
+/// Whether Ibis may ask GitHub without a press: not before the person chose, or was through Welcome.
+fn by_itself(settings: &crate::settings::Settings) -> bool {
+    settings.device.update_checks.unwrap_or(!settings.first_run())
+}
+
 fn due(request: &UpdatesRequest, memory: &Memory, checks: bool, time: u64) -> bool {
     let fresh = memory
         .checked_at
@@ -557,6 +562,10 @@ impl Scheduler {
                     {
                         continue;
                     }
+                    if owner.read().cites().is_ok_and(crate::settings::Settings::first_run) {
+                        // Look again soon: Welcome can end at any time.
+                        delay = Duration::from_secs(120);
+                    }
                     let mut result = match answer(UpdatesRequest::Check { now: false }, &owner) {
                         Ok(result) => result,
                         Err(_) => {
@@ -599,7 +608,7 @@ pub fn answer(
         owner
             .read()
             .cites()
-            .map(|settings| settings.device.clone())
+            .map(Clone::clone)
             .map_err(crate::settings::SettingsError::code)
     };
     let change = |edit: &dyn Fn(&mut crate::settings::Settings)| {
@@ -618,7 +627,8 @@ pub fn answer(
         })?,
         _ => {}
     }
-    let device = saved(owner)?;
+    let settings = saved(owner)?;
+    let device = &settings.device;
     // A test profile checks only when a test asks.
     let checks = device.update_checks.unwrap_or(!crate::settings::test_profile());
     let channel = device.update_channel.unwrap_or_else(built_channel);
@@ -650,7 +660,7 @@ pub fn answer(
         // What the other channel offered is not this one's.
         memory = Memory::default();
     }
-    let check = due(&request, &memory, checks, now());
+    let check = due(&request, &memory, checks && by_itself(&settings), now());
     let mut problem = None;
     if check {
         match fetch(channel, package) {
@@ -777,6 +787,20 @@ mod tests {
         assert!(!due(&scheduled, &memory, false, 42 + FRESH_SECONDS));
         assert!(due(&UpdatesRequest::Check { now: true }, &memory, false, 43));
         assert!(due(&scheduled, &memory, true, 41));
+    }
+
+    #[test]
+    fn no_check_runs_by_itself_before_welcome_is_answered() {
+        let mut settings = crate::settings::Settings::default();
+        assert!(!by_itself(&settings));
+        settings.device.picker_notices.welcome_practiced = Some(false);
+        assert!(by_itself(&settings));
+        settings = crate::settings::Settings::default();
+        settings.device.update_checks = Some(true);
+        assert!(by_itself(&settings));
+        settings.device.update_checks = Some(false);
+        settings.device.picker_notices.welcome_practiced = Some(true);
+        assert!(!by_itself(&settings));
     }
 
     #[test]
