@@ -116,6 +116,8 @@ public sealed partial class IbisWindow
             ClearLibraryReport();
 
         LibraryTitle.Text = overview.Kind.Length == 0 ? SettingsDeclaration.Text("home-library") : overview.Name;
+        // What was said about another library's references no longer applies.
+        if (previous is not null && (previous.Path != overview.Path || previous.Name != overview.Name)) Problem.IsOpen = false;
         if (overview.Problem is { } problem) ShowProblem(problem);
         else if (previous?.Problem == Problem.Title) Problem.IsOpen = false;
         DrawSelection();

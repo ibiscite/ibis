@@ -25,6 +25,10 @@ impl Destination for Module {
         use crate::obsidian;
         let profile = obsidian::profile();
         let profile = profile.as_deref();
+        let failed = |folder: &Path| {
+            let vault = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
+            crate::catalogue::say(language, "settings-obsidian-failed", &[("vault", &vault)])
+        };
         let mut problem = None;
         let mut reopen = None;
         if let SetUpVault { path } | RemoveVault { path } = &request.action {
@@ -41,7 +45,7 @@ impl Destination for Module {
             match obsidian::change(profile, folder, setup) {
                 Ok(_) if setup => reopen = Some(folder),
                 Ok(_) => (),
-                Err(_) => problem = Some(text("settings-obsidian-failed")),
+                Err(_) => problem = Some(failed(folder)),
             }
         } else if let UpdateVault { path } = &request.action {
             let folder = Path::new(path);
@@ -53,7 +57,7 @@ impl Destination for Module {
                 return Err(ErrorCode::BadInput.into());
             }
             if obsidian::bring_up_to_date(folder).is_err() {
-                problem = Some(text("settings-obsidian-failed"));
+                problem = Some(failed(folder));
             } else {
                 reopen = Some(folder);
             }

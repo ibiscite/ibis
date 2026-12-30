@@ -51,6 +51,7 @@ struct RecordFields: View {
                     if let name = destination?.name { Text(name).lineLimit(1) }
                 }
                 Form {
+                    if let problem = form.problem { Text(problem).foregroundStyle(.red) }
                     Section {
                         if !form.types.isEmpty {
                             Picker(SettingsDeclaration.text("peek-type"), selection: Binding(get: { form.itemType }, set: { type in
@@ -60,7 +61,6 @@ struct RecordFields: View {
                                 ForEach(form.types, id: \.id) { Text($0.label).tag($0.id) }
                             }
                         }
-                        if let problem = form.problem { Text(problem).foregroundStyle(.red) }
                     }
                     if !form.roles.isEmpty { creators(form) }
                     fields(form, longer: false)

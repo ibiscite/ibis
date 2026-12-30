@@ -50,6 +50,7 @@ impl LoadError {
                 (Some(ErrorReason::ZoteroNotFound), _) => "app-library-zotero-not-found",
                 (Some(ErrorReason::ZoteroNoSpace), _) => "app-library-zotero-no-space",
                 (Some(ErrorReason::OnlineOnlyFile), _) => "app-library-zotero-online-only",
+                (Some(ErrorReason::ZoteroSilent), _) => "app-library-zotero-silent",
                 (_, ErrorCode::Cancelled) => "app-library-zotero-cancelled",
                 (_, ErrorCode::ResourceLimit) => "app-library-zotero-work-limit",
                 (_, ErrorCode::NewerFormat) => "app-library-zotero-newer",

@@ -98,6 +98,8 @@ public sealed partial class IbisWindow
             // Nothing was read. What the person typed can be tried again.
             failure.Text = Problem.Title;
             failure.Visibility = Visibility.Visible;
+            // The dialog says it, so the window behind it doesn't as well.
+            Problem.IsOpen = false;
         }
     }
 }

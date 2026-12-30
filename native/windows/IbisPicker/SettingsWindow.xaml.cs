@@ -206,6 +206,7 @@ public sealed partial class SettingsWindow : Window
             if (group.Footer != null) panel.Children.Add(new TextBlock { Text = group.Footer, TextWrapping = TextWrapping.Wrap });
         }
         drawing = false;
+        if (before != null && before.Open != next.Open) Rows.LeavePage();
         if (before?.Open != next.Open) DiscoveryPageChanged?.Invoke();
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -281,6 +282,16 @@ public sealed partial class SettingsWindow : Window
     {
         string label = line.Label;
         string description = line.Description;
+        // The apps listed below it: a name for the group, not a setting of its own.
+        if (line.Origin == SettingsRowId.AiApps && line.Parts.Length == 0)
+        {
+            parent.Children.Add(Themed.Heading(label));
+            var about = Themed.SecondaryText();
+            about.Text = description;
+            about.TextWrapping = TextWrapping.Wrap;
+            parent.Children.Add(about);
+            return null;
+        }
         if (line.Timestamp is { } time) description += "\n" + DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture);
         var card = new PressCard { Header = label, Description = description, IsEnabled = !line.Disabled };
         SettingsRows.Describe(card, label, line.Help ?? description, line.Key);

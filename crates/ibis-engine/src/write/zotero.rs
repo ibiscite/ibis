@@ -225,10 +225,11 @@ fn agent() -> &'static Agent {
 }
 
 pub(crate) fn server_id(root: &str) -> Result<String, WriteError> {
-    let response = agent()
-        .get(root)
-        .call()
-        .map_err(|_| WriteProblem::ZoteroAuthorization)?;
+    let response = agent().get(root).call().map_err(|error| match error {
+        // Open but silent. Asking for permission would not help.
+        ureq::Error::Timeout(_) => WriteProblem::ZoteroWrite,
+        _ => WriteProblem::ZoteroAuthorization,
+    })?;
     if !response.status().is_success() || header(&response, "Zotero-API-Version") != Some("3") {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }

@@ -341,7 +341,7 @@ them all:
 
 | On | Why |
 |---|---|
-| Online actions, with the basic lookups | Sends only the identifier or title you add, and a new reference's DOI for a retraction check |
+| Online actions, with the basic lookups | Sends only the identifier, link or title you add or the words you look up, and a new reference's DOI for a retraction check |
 | Citation history | Brings back what you cited lately; kept on this computer |
 | Learn from what I cite | Puts the papers you cite often higher; nothing is sent |
 | Open at Login | The shortcut works as soon as you sign in |

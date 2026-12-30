@@ -1850,6 +1850,21 @@ impl Session {
             bindings.retain(|b| b.0 != "cite");
             main = Some(cite.id.clone());
         }
+        // A finished search without a match has nothing to add, so the button says so.
+        // Its key stays, for a press before the next words' results arrive.
+        if !screen.searching
+            && self.known.rows_now(&self.person).is_some()
+            && screen.citation.iter().all(|cite| matches!(cite.token, Token::Added(_)))
+            && let Some(add) = buttons.iter_mut().find(|b| b.id == "add")
+        {
+            let mut held = add.clone();
+            held.id = "add-next".into();
+            add.keys.clear();
+            add.off = Some(say("picker-native-no-citation"));
+            bindings.retain(|b| b.0 != "add");
+            bindings.push(Binding(held.id.clone(), None, Press::QuickAdd));
+            buttons.push(held);
+        }
         let mut scene = PickerScene {
             pane: if !front.pane {
                 None

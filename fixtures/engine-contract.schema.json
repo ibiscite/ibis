@@ -1610,6 +1610,11 @@
           "const": "zotero-web-unfinished"
         },
         {
+          "description": "Zotero is open but didn't answer in time.",
+          "type": "string",
+          "const": "zotero-silent"
+        },
+        {
           "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
           "type": "string",
           "const": "settings-invalid"

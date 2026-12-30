@@ -407,19 +407,37 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
 }
 
 #[test]
+fn a_search_without_a_match_turns_add_off_and_keeps_its_key_for_the_next_words() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    let none = p.search(opening, 1, "zzzz");
+    let named = |scene: &PickerScene, id: &str| scene.buttons.iter().find(|b| b.id == id).cloned();
+    let add = named(&none, "add").unwrap();
+    assert!(add.off.is_some() && add.keys.is_empty());
+    let held = named(&none, "add-next").unwrap();
+    assert!(held.off.is_none() && !held.keys.is_empty());
+    p.type_in(opening, 2, "atlas");
+    let added = p.touch(&none, button("add-next"), 2);
+    assert_eq!(cited(&added).len(), 1);
+    let found = p.search(opening, 3, "tide");
+    assert!(named(&found, "add").unwrap().off.is_none() && named(&found, "add-next").is_none());
+}
+
+#[test]
 fn shift_return_adds_one_clear_match_pages_stay_with_the_work_and_undo_removes_only_the_last() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
     let empty = p.scene();
     p.type_in(opening, 1, "vale");
-    let many = p.touch(&empty, button("add"), 1);
+    let many = p.touch(&empty, button("add-next"), 1);
     assert!(!many.says.is_empty() && many.field.set.is_none());
     p.type_in(opening, 2, "atlas, p. 7");
     let first = p.touch(&many, button("add"), 2);
     assert_eq!(first.field.set.as_ref().unwrap().after, 2);
     p.type_in(opening, 3, "tide");
-    let both = p.touch(&first, button("add"), 3);
+    let both = p.touch(&first, button("add-next"), 3);
     assert_eq!(cited(&both).len(), 2);
     let one = p.touch(&both, button("undo"), 4);
     let refs = cited(&one);
@@ -438,7 +456,7 @@ fn retry_saves_the_latest_draft_after_a_write_failure() {
     let path = rig.settings.with_file_name("picker-draft.json");
     std::fs::create_dir(&path).unwrap();
     p.type_in(opening, 1, "atlas");
-    let first = p.touch(&empty, button("add"), 1);
+    let first = p.touch(&empty, button("add-next"), 1);
     assert!(
         first
             .says
@@ -446,7 +464,7 @@ fn retry_saves_the_latest_draft_after_a_write_failure() {
             .any(|line| line.buttons.iter().any(|b| b == "retry-save"))
     );
     p.type_in(opening, 2, "tide");
-    let both = p.touch(&first, button("add"), 2);
+    let both = p.touch(&first, button("add-next"), 2);
     assert_eq!(cited(&both).len(), 2);
     std::fs::remove_dir(&path).unwrap();
     p.press(&both, button("retry-save"), 3);
@@ -562,7 +580,7 @@ fn changing_the_text_or_starting_composition_releases_a_waiting_key() {
     let opening = p.open(false);
     let empty = p.scene();
     p.type_in(opening, 1, "atlas");
-    p.press(&empty, button("add"), 1);
+    p.press(&empty, button("add-next"), 1);
     let tide = p.search(opening, 2, "tide");
     assert!(!cited(&tide)[0].added);
     p.type_in(opening, 3, "tide, p. 4");
@@ -1719,7 +1737,7 @@ fn shell_observations_do_not_consume_a_held_press_or_its_clipboard_guard() {
     let opening = p.open(false);
     let empty = p.scene();
     p.type_in(opening, 1, "atlas");
-    p.press(&empty, button("add"), 7);
+    p.press(&empty, button("add-next"), 7);
     p.press(&empty, json!({"touch":"shown","say":1}), 8);
     let added = p.touch(&empty, json!({"touch":"used","button":"add","mouse":false}), 9);
     assert!(cited(&added)[0].added);

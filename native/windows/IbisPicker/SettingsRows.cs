@@ -249,7 +249,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 Offer(source);
                 if (source.Id == SettingsLibrarySourceId.File)
-                    AddCard(Text("intake-folder"), "", Symbol.Folder, ChooseFolder);
+                    AddCard(Text("intake-folder"), Text("choice-folder-line"), Symbol.Folder, ChooseFolder);
             }
             foreach (var file in found.Skip(limit).Where(file => !Matches(file)))
                 AddMore(file.Name, file.File, () => Use(file));
@@ -257,7 +257,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 AddMore(source.Label, source.Line, ActionFor(source));
                 if (source.Id == SettingsLibrarySourceId.File)
-                    AddMore(Text("intake-folder"), source.Line, ChooseFolder);
+                    AddMore(Text("intake-folder"), Text("choice-folder-line"), ChooseFolder);
             }
             if (moreSources.Items.Count > 0)
             {
@@ -526,6 +526,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         status.IsOpen = false;
         status.Message = problem ?? "";
         status.IsOpen = !string.IsNullOrEmpty(problem);
+    }
+
+    /// <summary>A warning belongs to the page where it came up. An offered Undo stays.</summary>
+    internal void LeavePage()
+    {
+        if (status.ActionButton is null && status.Severity == InfoBarSeverity.Warning)
+            ShowProblem(null);
     }
 
     internal void ShowUndo(SettingsUndo undo)

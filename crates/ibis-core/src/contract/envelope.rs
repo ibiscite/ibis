@@ -339,6 +339,8 @@ pub enum ErrorReason {
     /// zotero.org was still sending the library when Ibis stopped for now;
     /// the next sync carries on from there.
     ZoteroWebUnfinished,
+    /// Zotero is open but didn't answer in time.
+    ZoteroSilent,
     /// The app's settings file isn't valid JSON or isn't a settings file
     /// this version reads; Settings shows it and can reset it.
     SettingsInvalid,

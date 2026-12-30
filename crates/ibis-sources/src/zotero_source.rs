@@ -86,6 +86,7 @@ impl ZoteroError {
                 Some(ErrorReason::ZoteroUpdateNeeded)
             }
             Self::Live(LiveError::NotAllowed) => Some(ErrorReason::ZoteroSharingOff),
+            Self::Live(LiveError::Transport(TransportError::TimedOut)) => Some(ErrorReason::ZoteroSilent),
             Self::ProfileNeeded => Some(ErrorReason::ZoteroProfileNeeded),
             Self::NotPermitted => Some(ErrorReason::ShortcutsPermission),
             Self::Closed(closed::ClosedError::NotFound) => Some(ErrorReason::ZoteroNotFound),

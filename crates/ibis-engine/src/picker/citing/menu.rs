@@ -351,7 +351,10 @@ impl Session {
             }
             .map(str::to_owned);
             if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == key) {
-                button.keys = keys;
+                // Add's key moves to its waiting twin while there is nothing to add.
+                if id != Toggle || button.off.is_none() {
+                    button.keys = keys;
+                }
                 button.symbol = symbol;
                 button.checked = checked;
             } else {
@@ -360,6 +363,7 @@ impl Session {
                         ReopenLast | ReferenceList if !shown.added.is_empty() || !shown.words.is_empty() => {
                             "picker-empty-first"
                         }
+                        Undo if self.known.front.writer => "picker-undo-in-writer",
                         DeliverBibliography if ready => "picker-peek-no-entry",
                         _ => spec.off.unwrap_or("picker-native-no-citation"),
                     })
@@ -638,7 +642,7 @@ impl Session {
                         say("picker-why-in-use"),
                         self.why_format(scope, &scene.format)
                     )];
-                    if let Some(q) = self.sample_asked() {
+                    if let Some(q) = self.sample_asked().filter(|_| !self.blocked()) {
                         if !self.known.sampling(&q) && self.known.sample(&q).is_none() {
                             lines.push(say("picker-native-format-preview-unavailable"));
                         } else {

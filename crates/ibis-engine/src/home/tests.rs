@@ -4753,18 +4753,13 @@ fn missing_pdfs_stand_in_one_line_that_counts_for_nothing() {
     let with_one = entry("lamps", ", file={lamps.pdf}") + &entry("harbour", "") + &entry("kites", "");
     fs::write(&bib, with_one).unwrap();
     let report = fixture.report(HomeWork::CheckDocument { path });
-    let [finding] = report.findings.as_slice() else {
-        panic!("{}", report.message)
-    };
-    assert_eq!(
-        finding.text.replace(['\u{2068}', '\u{2069}'], ""),
-        "No PDF for 2 references: harbour, kites"
-    );
-    assert!(finding.place.is_none() && finding.action.is_none());
+    assert!(report.findings.is_empty(), "{}", report.message);
+    let note = report.note.unwrap().replace(['\u{2068}', '\u{2069}'], "");
+    assert!(note.ends_with("No PDF for 2 references: harbour, kites"), "{note}");
     assert!(!report.message.contains("attention"), "{}", report.message);
     let review = report.tools.unwrap().review;
     assert!(!matches!(review.primary.kind, ReviewKind::ReviewNext));
-    assert_eq!(review.evidence.len(), 1);
+    assert!(review.evidence.is_empty());
 }
 
 #[test]

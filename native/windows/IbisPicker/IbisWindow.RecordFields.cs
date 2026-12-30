@@ -45,6 +45,7 @@ public sealed partial class IbisWindow
                         break;
                     default:
                         ShowError(Problem.Title ?? SettingsDeclaration.Text("requestFailed"));
+                        Problem.IsOpen = false;
                         break;
                 }
             }

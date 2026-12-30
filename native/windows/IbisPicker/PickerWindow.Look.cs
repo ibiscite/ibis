@@ -98,13 +98,15 @@ public sealed partial class PickerWindow
         };
     }
 
-    // Reserve both lines even for a short citation, and room for three footer controls side by side.
+    // Reserve both lines even for a short citation. A long format name leaves room for the main
+    // button, which takes the width it needs and moves to its own row when there is none.
     private void FitCitation()
     {
         double width = CitationFooter.ActualWidth - CitationFooter.Padding.Left - CitationFooter.Padding.Right;
         if (width <= 0)
             return;
-        FormatAction.MaxWidth = FormatLabel.MaxWidth = MainButton.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
+        FormatAction.MaxWidth = FormatLabel.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
+        MainButton.MaxWidth = width;
         CitationPreviewButton.MinHeight = BodyLine * 2 * ReadingScale + DesignTokens.GapRelated;
         CitationLine.MinHeight = CitationPreviewButton.MinHeight;
     }

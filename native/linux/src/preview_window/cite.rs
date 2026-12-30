@@ -20,11 +20,13 @@ pub(super) struct Pages {
 impl Pages {
     pub(super) fn new(cite: &gtk::Button) -> Self {
         let label = word("reader-printed-page");
+        // GTK counts average letters, so a hint of wide ones needs a little more.
+        let hint = label.chars().count() as i32 + 3;
         let entry = gtk::Entry::builder()
             .placeholder_text(&label)
             .max_length(128)
-            .width_chars(label.chars().count() as i32)
-            .max_width_chars(16)
+            .width_chars(hint)
+            .max_width_chars(hint.max(16))
             .build();
         entry.update_property(&[gtk::accessible::Property::Label(&label)]);
         let since = gtk::Button::builder()

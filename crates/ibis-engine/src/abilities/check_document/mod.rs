@@ -341,16 +341,17 @@ impl Work {
                 .as_ref()
                 .map_or((true, usize::MAX, 0), |p| (p.aside, p.line, p.column))
         });
-        // A missing PDF is no fault of the document: it stands last and counts for nothing.
-        let faults = findings.len();
-        findings.extend(self.without_pdf(&document, &checked.without_pdf));
+        // A missing PDF is no fault of the document: a note below the summary says it.
+        let find_pdfs = self.without_pdf(&checked.without_pdf).and_then(|(note, action)| {
+            notes.push(note);
+            action
+        });
         let tools = HomeDocumentTools {
             pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),
             review: self.words.review(
                 &findings,
-                faults,
                 read.complete && !read.cites_everything && !items.is_empty(),
             ),
             path: document.path.clone(),
@@ -365,7 +366,7 @@ impl Work {
         };
         let summary = self
             .words
-            .counted("home-checked", &[("citations", read.citations), ("findings", faults)]);
+            .counted("home-checked", &[("citations", read.citations), ("findings", findings.len())]);
         let snapshot = match checked_snapshot {
             Some(snapshot) => snapshot,
             None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
@@ -415,6 +416,7 @@ impl Work {
                 .into_iter()
                 .map(|request| self.action(Target::Ability { request, shown: None })),
         );
+        report.actions.extend(find_pdfs);
         report.actions.extend(carry.map(|target| self.action(target)));
         report
             .actions
@@ -429,7 +431,7 @@ impl Work {
 
     /// One line for the cited references without a PDF: found in Zotero in one
     /// press, or looked for online when they come from one `.bib`.
-    fn without_pdf(&self, document: &HomeDocument, missing: &[crate::service::WithoutPdf]) -> Option<HomeFinding> {
+    fn without_pdf(&self, missing: &[crate::service::WithoutPdf]) -> Option<(String, Option<HomeAction>)> {
         const NAMED: usize = 5;
         let library = &missing.first()?.item.library;
         let mut keys = (missing.iter().take(NAMED))
@@ -457,8 +459,7 @@ impl Work {
                 .zotero_links(missing.iter().map(|work| &work.item), &self.cancel)
                 .map(|url| Target::OpenLink { url })
         };
-        let mut finding = self.finding(document, text, None, HomeFindingKind::Document);
-        finding.action = target.map(|target| {
+        let action = target.map(|target| {
             let zotero = matches!(target, Target::OpenLink { .. });
             let mut action = self.action(target);
             if zotero {
@@ -466,7 +467,7 @@ impl Work {
             }
             action
         });
-        Some(finding)
+        Some((text, action))
     }
 }
 impl Words {

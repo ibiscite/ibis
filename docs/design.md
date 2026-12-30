@@ -80,7 +80,7 @@ windows.
 A single change is reviewed under its finding, with **Apply** and **Cancel**.
 **Review Changes** is the one sheet for every larger add, edit or delete to a
 library: a summary line, each entry with an added, removed or changed badge
-and its fields before and after, a **Show Diff** switch for the unified diff,
+and its fields before and after, a **Show File Changes** switch for the unified diff,
 and a button that names the change, such as **Apply 3 Changes**. After it
 applies, the window offers Undo.
 

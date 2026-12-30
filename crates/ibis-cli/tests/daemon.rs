@@ -3721,7 +3721,11 @@ fn integration_vault_switches_are_localized_validated_and_refreshed() {
     let failed = engine.call(method, remove.clone());
     assert_eq!(
         failed["problem"],
-        ibis_engine::catalogue::say(ibis_core::contract::Language::Spanish, "settings-obsidian-failed", &[])
+        ibis_engine::catalogue::say(
+            ibis_core::contract::Language::Spanish,
+            "settings-obsidian-failed",
+            &[("vault", &vault.file_name().unwrap().to_string_lossy())]
+        )
     );
     assert_eq!(failed["vaults"][0]["installed"], true);
     assert_eq!(failed["vaults"][0]["toggle"], remove["action"]);

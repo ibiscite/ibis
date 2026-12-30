@@ -321,7 +321,7 @@ impl EngineError {
                 | ErrorReason::StoreDenied
                 | ErrorReason::StoreAmbiguous
                 | ErrorReason::StoreFailed => R::ReviewSettings,
-                ErrorReason::ZoteroWebUnfinished => R::Retry,
+                ErrorReason::ZoteroWebUnfinished | ErrorReason::ZoteroSilent => R::Retry,
                 ErrorReason::SettingsInvalid => R::ReviewSettings,
                 ErrorReason::SettingsUnavailable | ErrorReason::SharedBibUnread => R::Retry,
                 ErrorReason::SharedBibAddress | ErrorReason::LabCatalogueAddress => R::EditInput,
