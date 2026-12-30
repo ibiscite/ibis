@@ -14,7 +14,7 @@
 //!   page was on its way into it.
 //!
 //! The copy lies in a private temporary folder, removed after the read.
-use super::scratch::{Scratch, remove_left_behind};
+use super::scratch::{COPIES, Scratch, remove_left_behind};
 use super::{ClosedError, ClosedWarning, Control, platform};
 use ibis_os::atomic_file::create_private;
 use rusqlite::{Connection, OpenFlags};
@@ -181,7 +181,7 @@ fn copied(folder: &Path, root: &Path, control: &Control) -> Result<Source, Close
         return Err(ClosedError::TooLarge);
     }
     refuse_hot_journal(folder)?;
-    let copy = Scratch::new(root).map_err(copying)?;
+    let copy = COPIES.create(root).map_err(copying)?;
     let (database_copy, log_copy) = (copy.path().join(DATABASE), copy.path().join(LOG));
     let logged = log.is_some();
     if let Some((log, _)) = log {

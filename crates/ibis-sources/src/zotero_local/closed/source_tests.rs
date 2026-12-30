@@ -486,7 +486,7 @@ fn cleanup_retries_before_the_next_reader() {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
     let root = tempfile::tempdir().unwrap();
-    let copy = Scratch::new(root.path()).unwrap();
+    let copy = COPIES.create(root.path()).unwrap();
     let path = copy.path().to_owned();
     let scanner = File::options()
         .read(true)
@@ -522,7 +522,7 @@ fn a_read_leaves_no_copy_behind() {
 
 /// A killed reader loses its lock without removing its temporary folder.
 fn abandoned(root: &Path) -> PathBuf {
-    let copy = Scratch::new(root).unwrap();
+    let copy = COPIES.create(root).unwrap();
     fs::write(copy.path().join(DATABASE), "invented").unwrap();
     let path = copy.path().to_owned();
     // An unexpected file keeps the guard from removing the fixture.
@@ -607,4 +607,34 @@ fn links_and_devices_in_the_folder_are_never_opened() {
         nix::unistd::mkfifo(&dir.path().join(name), Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
         assert!(read(dir.path(), &control(), title).is_err());
     }
+}
+
+#[test]
+fn a_link_inside_a_private_tree_never_redirects_cleanup() {
+    // Use the real junction fixture even without Windows symlink privileges.
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("unrelated");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("draft"), "keep").unwrap();
+    let area = ibis_os::scratch::Area::tree("ibis-test-tree-");
+    let owned = area.create(root.path()).unwrap();
+    let path = owned.path().to_owned();
+    let folder = path.join("nested");
+    fs::create_dir(&folder).unwrap();
+    let link = folder.join("redirect");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    #[cfg(windows)]
+    platform::windows::tests::junction(&link, &outside);
+    drop(owned);
+    area.recover(root.path());
+    assert_eq!(fs::read(outside.join("draft")).unwrap(), b"keep");
+    assert!(path.with_extension("owner").exists());
+    #[cfg(unix)]
+    fs::remove_file(link).unwrap();
+    #[cfg(windows)]
+    fs::remove_dir(link).unwrap();
+    area.recover(root.path());
+    assert!(!path.exists());
+    assert!(!path.with_extension("owner").exists());
 }
