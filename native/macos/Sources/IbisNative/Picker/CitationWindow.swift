@@ -79,6 +79,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private var moving = false
     private let announcer = PickerAnnouncer()
     private var opening = false
+    private var openedAt = ContinuousClock.now
     private var activation: AnyCancellable?
     private var outsidePress: Any?
     private var wordFocus = WordFocus()
@@ -189,6 +190,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         announcer.cancel()
         companion = nil
         opening = true
+        openedAt = .now
         changedTarget = false
         suspended = false
         lastSize = nil
@@ -287,18 +289,30 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private var needsNewPlace: Bool {
         guard attachedSheet == nil else { return false }
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased() == "com.microsoft.word" {
-            return word == nil || wordFocus.summon(key: isKeyWindow)
+            return wordFocus.summon(key: isKeyWindow)
         }
         return isVisible && !opening && !isKeyWindow && target?.isActive == true
     }
 
+    /// The picker shows after Word's first answer. Pressing again meanwhile
+    /// must not start over, or it never shows. The reader gives up after 15 seconds.
+    static func stillOpening(_ opening: Bool, for waited: Duration, sameApp: Bool) -> Bool {
+        opening && sameApp && waited < .seconds(15)
+    }
+
+    private var stillOpening: Bool {
+        Self.stillOpening(opening, for: openedAt.duration(to: .now),
+                          sameApp: target != nil && target == NSWorkspace.shared.frontmostApplication)
+    }
+
     func shortcutPressed(writerToken: String?, shortcut: Bool) {
+        if stillOpening && writerToken == nil { return }
         if isKeyWindow && !needsNewPlace && writerToken == nil { dismiss() }
         else { summon(writerToken: writerToken, shortcut: shortcut) }
     }
 
     func summonFromSystem(_ query: String?) {
-        if !pickerIsOpen || needsNewPlace { summon() }
+        if !pickerIsOpen || needsNewPlace && !stillOpening { summon() }
         else if query == nil, isKeyWindow { focusSearch() }
         if let query { store.type(query) }
     }

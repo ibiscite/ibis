@@ -478,7 +478,7 @@ if [[ "$mode" == shots ]]; then
         rm -f -- "$picture"
         local scenarios=''
         if [[ "$bundle" == "$app" ]]; then scenarios="$review_scenarios"; fi
-        IBIS_CONFIG_DIR="$profile" IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        IBIS_CONFIG_DIR="$profile" IBIS_TEST_PROFILE=1 IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
         pid=$!
         for _ in $(seq 450); do
           grep -q '^ready ' "$profile/run.log" && break

@@ -207,7 +207,7 @@ enum ReviewState: String, CaseIterable {
     }
 
     var capturesKeyWindow: Bool {
-        settingsPane != nil || showsWelcome || surface == .home
+        settingsPane != nil || showsWelcome || surface == .home || self == .previewLink
             || (surface == .demo && self != .demoPicker && self != .demoReveal)
     }
     private var capture: Capture { capturesKeyWindow ? .window : .rect }
@@ -606,7 +606,7 @@ enum ReviewState: String, CaseIterable {
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
-        report("\(panel.windowNumber)")
+        report(area(captureFrame(of: [panel])))
     }
 
     private func press(_ button: String, in store: SceneDriver) async {
@@ -1091,7 +1091,7 @@ enum ReviewState: String, CaseIterable {
                                                    width: rect.width, height: rect.height),
                                  in: captureWindow, capture: captureWindow.frame)
         }
-        report(self == .demoReveal ? area(captureFrame(of: [captureWindow])) : "\(captureWindow.windowNumber)")
+        report(capture == .rect ? area(captureFrame(of: [captureWindow])) : "\(captureWindow.windowNumber)")
     }
 
     private func trace(_ step: String) {

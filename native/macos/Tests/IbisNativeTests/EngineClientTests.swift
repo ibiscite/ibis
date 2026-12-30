@@ -478,7 +478,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(connected())
         window.summon()
         XCTAssertFalse(connected())
-        XCTAssertTrue(store.previewConnection())
+        // Over Word the picker steps aside until its reader has the new place.
+        try await eventually { store.previewConnection() }
         window.dismiss()
         await store.dismissal?.value
     }

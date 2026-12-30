@@ -20,6 +20,14 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testPressingAgainWhileThePickerOpensDoesNotStartOver() {
+        XCTAssertTrue(CitationWindow.stillOpening(true, for: .seconds(1), sameApp: true))
+        XCTAssertFalse(CitationWindow.stillOpening(false, for: .seconds(1), sameApp: true))
+        XCTAssertFalse(CitationWindow.stillOpening(true, for: .seconds(1), sameApp: false))
+        XCTAssertFalse(CitationWindow.stillOpening(true, for: .seconds(15), sameApp: true))
+    }
+
+    @MainActor
     func testPickerSafetyRequiresTheSameDocumentAndCommittedInput() {
         typealias Document = SceneDriver.DocumentIdentity
         let first = Document(file: URL(filePath: "/Invented/one.txt"), title: nil)
