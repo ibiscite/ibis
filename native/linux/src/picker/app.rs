@@ -244,6 +244,9 @@ impl PickerApplication {
                     .is_some_and(|window| window.saving())
             };
             let quit = |state: &Self, app: &adw::Application| {
+                if !settings::updates::may_quit() {
+                    return;
+                }
                 state.close();
                 state.hold.take();
                 app.quit();
@@ -267,7 +270,9 @@ impl PickerApplication {
                     .borrow()
                     .as_ref()
                     .is_some_and(|window| window.form_open());
-                if !kept {
+                if kept {
+                    settings::updates::stay();
+                } else {
                     quit(&state, &app);
                 }
             });

@@ -14,6 +14,8 @@ pub(crate) fn when(at: &glib::DateTime) -> String {
 
 thread_local! {
     static READY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// The update goes in when Ibis quits.
+    static INSTALLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub(crate) fn ready() -> Option<String> {
@@ -41,15 +43,38 @@ fn only_an_unmanaged_download_can_be_relaunched() {
     assert_eq!(version(UpdatesState::Ready, false, build.clone()), build);
 }
 
-pub(crate) fn relaunch() -> Option<gio::Application> {
-    let app = gio::Application::default()?;
-    let exe = std::env::current_exe().ok()?;
-    std::process::Command::new(exe.with_file_name("ibis"))
-        .arg("__apply_update")
-        .arg(std::process::id().to_string())
-        .spawn()
-        .ok()?;
-    Some(app)
+/// Quit as the menu does, which waits for a save, and install the update then.
+pub(crate) fn relaunch(app: &impl IsA<gio::Application>) {
+    INSTALLS.set(true);
+    app.as_ref().activate_action("quit", None);
+}
+
+/// Ibis stays open after all, so the update waits for another press.
+pub(crate) fn stay() {
+    INSTALLS.set(false);
+}
+
+/// Ibis quits now. Whether it may: not when the asked update can't start.
+pub(crate) fn may_quit() -> bool {
+    !INSTALLS.take()
+        || std::env::current_exe().is_ok_and(|exe| {
+            std::process::Command::new(exe.with_file_name("ibis"))
+                .arg("__apply_update")
+                .arg(std::process::id().to_string())
+                .spawn()
+                .is_ok()
+        })
+}
+
+#[test]
+fn an_update_belongs_to_the_quit_that_was_asked_for_it() {
+    // A save was refused, so Ibis stayed open. The next Quit is only that.
+    INSTALLS.set(true);
+    stay();
+    assert!(may_quit());
+    // No updater lies beside this test: Ibis stays open, and the next Quit works.
+    INSTALLS.set(true);
+    assert!(!may_quit() && may_quit());
 }
 
 /// The engine owns the schedule. Activation opens the native settings action.
@@ -62,9 +87,8 @@ pub fn changed(app: &adw::Application, result: &UpdatesResult, told: &mut Option
     crate::tray::set_update(result.menu_label.clone());
     if result.restart
         && !app.windows().iter().any(|window| window.is_visible())
-        && let Some(app) = relaunch()
     {
-        app.quit();
+        relaunch(app);
         return;
     }
     if result.checks

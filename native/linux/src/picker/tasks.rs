@@ -281,9 +281,9 @@ impl Picker {
                         .borrow()
                         .as_ref()
                         .is_some_and(|scene| scene.citation.is_none())
-                    && let Some(app) = settings::updates::relaunch()
+                    && let Some(app) = window.application()
                 {
-                    app.quit();
+                    settings::updates::relaunch(&app);
                     true
                 } else {
                     false
