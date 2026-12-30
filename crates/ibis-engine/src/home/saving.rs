@@ -171,7 +171,7 @@ impl Session {
                 staged,
             ))
         });
-        let save = || -> Result<(), String> {
+        let save = || -> Result<Option<String>, String> {
             let changed = || words.get("home-report-changed");
             let (doc, library_file, original_library, original, staged) = review.ok_or_else(changed)?;
             let error = |e| words.error(e);
@@ -184,7 +184,25 @@ impl Session {
                 .ok_or_else(bad)?;
             staged::check_directory(stage).map_err(|_| changed())?;
             // Remember what the person agreed to replace before checking the manuscript.
-            let target = if let Some(destination) = request.destination.as_deref() {
+            let target = if let Some(parent) = request.folder.as_deref() {
+                if request.destination.is_some() || request.replace {
+                    return Err(bad());
+                }
+                let name = source.file_name().and_then(|n| n.to_str()).ok_or_else(bad)?;
+                let (stem, suffix) = if staged.is_folder() {
+                    (name, "")
+                } else {
+                    name.split_at(name.rfind('.').unwrap_or(name.len()))
+                };
+                let mut path = Path::new(parent).join(name);
+                for number in 2..=1000 {
+                    if path.symlink_metadata().is_err() || Instant::now() >= until {
+                        break;
+                    }
+                    path = Path::new(parent).join(format!("{stem} ({number}){suffix}"));
+                }
+                Some((destination_path(&path).map_err(error)?, None))
+            } else if let Some(destination) = request.destination.as_deref() {
                 if staged.is_folder() && request.replace {
                     return Err(bad());
                 }
@@ -247,9 +265,10 @@ impl Session {
             if staged.is_folder()
                 && let Some((path, _)) = &target
             {
-                return staged
+                staged
                     .save_folder(source, path, || Instant::now() >= until)
-                    .map_err(|e| error(not_created(e)));
+                    .map_err(|e| error(not_created(e)))?;
+                return Ok(Some(path.to_string_lossy().into_owned()));
             }
             // Only the bytes verified here can reach Save As. Native delivery checks
             // the same contents as late as possible before returning the path.
@@ -266,9 +285,16 @@ impl Session {
                     Instant::now() < until
                 })
                 .map_err(error)?;
+                return Ok(Some(path.to_string_lossy().into_owned()));
             }
-            Ok(())
+            Ok(None)
         };
-        HomeSaveShareResult { problem: save().err() }
+        match save() {
+            Ok(saved) => HomeSaveShareResult { saved, problem: None },
+            Err(problem) => HomeSaveShareResult {
+                saved: None,
+                problem: Some(problem),
+            },
+        }
     }
 }

@@ -245,6 +245,7 @@ mod tests {
                         language: Language::English,
                         library_file: None,
                         path: path.to_string_lossy().into_owned(),
+                        folder: None,
                         destination: destination.map(|p| p.to_string_lossy().into_owned()),
                         replace: false,
                     },

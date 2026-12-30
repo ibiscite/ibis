@@ -870,6 +870,7 @@ mod card_tests {
                 HomeSaveShareRequest {
                     language: Default::default(),
                     path: file.path.clone(),
+                    folder: None,
                     destination: Some(f.path(destination)),
                     replace: false,
                     library_file: None,
