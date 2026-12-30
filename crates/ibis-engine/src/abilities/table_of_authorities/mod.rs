@@ -24,7 +24,8 @@ pub(super) static ABILITY: Ability = Ability {
 };
 
 fn offer(checked: &mut Checked) -> Result<(), String> {
-    if checked.read.kind != crate::service::ManuscriptKind::Comments {
+    // Without the paper's own list, the keys could name other works.
+    if checked.read.kind != crate::service::ManuscriptKind::Comments && checked.read.unread_bibliography.is_empty() {
         let path = checked.document.path.clone();
         let words = checked.work.words;
         checked.actions.push(Target::Prepared(Prepared {
