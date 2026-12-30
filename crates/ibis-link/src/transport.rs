@@ -162,6 +162,7 @@ pub struct Endpoint {
     address: Address,
     program: PathBuf,
     config: PathBuf,
+    #[cfg(unix)]
     root: Option<PathBuf>,
     explicit: bool,
     private: bool,
@@ -175,6 +176,7 @@ impl Endpoint {
             address: Address::new(&namespace, runtime_root)?,
             config,
             program: program.into(),
+            #[cfg(unix)]
             root: runtime_root.map(Path::to_owned),
             explicit: true,
             private: false,
@@ -237,6 +239,7 @@ impl Endpoint {
                 address: Address::new(&name, Some(base))?,
                 config,
                 program: program.into(),
+                #[cfg(unix)]
                 root,
                 explicit,
                 private,

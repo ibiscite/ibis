@@ -19,21 +19,21 @@ struct Person<'a> {
     home: &'a Home,
     file: &'a Path,
     name: usize,
-    mode: &'a str,
-    window: PrivateEngine,
+    warm: bool,
+    window: Box<dyn PickerSession>,
     kept: Kept,
     /// The Undo of this person's last change.
     own: Value,
 }
 
 impl<'a> Person<'a> {
-    fn new(home: &'a Home, file: &'a Path, name: usize, mode: &'a str) -> Self {
-        let window = open(home, mode);
+    fn new(home: &'a Home, file: &'a Path, name: usize, warm: bool) -> Self {
+        let window = open(home, warm);
         Self {
             home,
             file,
             name,
-            mode,
+            warm,
             window,
             kept: Kept::new(),
             own: Value::Null,
@@ -69,7 +69,7 @@ impl<'a> Person<'a> {
                 Some(false) => {}
                 // Nobody heard whether it was saved, so either is right.
                 None => {
-                    self.window = open(self.home, self.mode);
+                    self.window = open(self.home, self.warm);
                     let now = shown(self.file, self.name);
                     let differs: Vec<_> = now.symmetric_difference(&self.kept).collect();
                     assert!(
@@ -86,7 +86,9 @@ impl<'a> Person<'a> {
     /// Whether the change was saved, or nothing when Ibis ended before it said so.
     fn change(&mut self, change: &Value) -> Option<bool> {
         let work = json!({"action":"library-change","change":change});
-        let mut frame = ask(&mut self.window, "home/start", &json!({"language":"en-US","work":work}))?;
+        let mut frame = self
+            .window
+            .ask("home/start", &json!({"language":"en-US","work":work}))?;
         let id = frame["result"]["id"].clone();
         loop {
             assert!(!frame["error"].is_object(), "{frame}");
@@ -95,7 +97,7 @@ impl<'a> Person<'a> {
                 self.own = done["result"]["undo"]["change"].clone();
                 return Some(done["result"]["outcome"] == "library-changed");
             }
-            frame = read_response_frame(&mut self.window.output).ok()??;
+            frame = self.window.notice()?;
         }
     }
 
@@ -103,8 +105,8 @@ impl<'a> Person<'a> {
     /// process also share its last change, which can be the other person's.
     fn undo(&mut self) -> Option<Value> {
         let browse = json!({"language":"en-US","query":{"query":"","offset":0}});
-        let Some(reply) = ask(&mut self.window, "home/browse", &browse) else {
-            self.window = open(self.home, self.mode);
+        let Some(reply) = self.window.ask("home/browse", &browse) else {
+            self.window = open(self.home, self.warm);
             return None;
         };
         (reply["result"]["undo"].get("change"))
@@ -128,29 +130,19 @@ fn shown(file: &Path, name: usize) -> Kept {
 }
 
 /// Opens a window, again and again while the background process is away.
-fn open(home: &Home, mode: &str) -> PrivateEngine {
+fn open(home: &Home, warm: bool) -> Box<dyn PickerSession> {
     wait_for("a window to open", READINESS_TIMEOUT, || {
-        let mut window = PrivateEngine::spawn(home.command().arg(mode).stderr(Stdio::null()));
-        match ask(&mut window, "changes/subscribe", &json!({})) {
-            Some(_) => Ok(window),
-            None => Err("it ended"),
+        // Wait for the engine the crash thread owns, including after a kill.
+        if warm {
+            home.endpoint().connect(Path::new(IBIS)).map_err(|_| "starting")?;
         }
+        let mut window = window(home, warm).map_err(|_| "unavailable")?;
+        window
+            .ask("changes/subscribe", &json!({}))
+            .map(|_| window)
+            .ok_or("it ended")
     })
     .unwrap()
-}
-
-/// The reply, or nothing when the engine ended before it.
-fn ask(window: &mut PrivateEngine, method: &str, params: &Value) -> Option<Value> {
-    let id = window.next;
-    window.next += 1;
-    let ask = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
-    write_frame(&mut window.input, &ask).ok()?;
-    loop {
-        let frame = read_response_frame(&mut window.output).ok()??;
-        if frame["id"] == id {
-            return Some(frame);
-        }
-    }
 }
 
 fn draft(title: &str) -> Value {
@@ -164,7 +156,7 @@ fn people_at_once_keep_each_others_work() {
     let home = Home::new();
     let file = home.library();
     let chosen = json!({"operation":"choose-file","file":file});
-    ask(&mut open(&home, "__picker_stdio"), "settings/change", &chosen).unwrap();
+    open(&home, false).ask("settings/change", &chosen).unwrap();
     let done = AtomicBool::new(false);
     let kept = std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -180,16 +172,16 @@ fn people_at_once_keep_each_others_work() {
                 daemon.0.kill().unwrap();
             }
         });
-        let people = ["__picker_stdio", "__picker_daemon", "__picker_stdio", "__picker_daemon"];
+        let people = [false, true, false, true];
         let people: Vec<_> = (0..)
             .zip(people)
-            .map(|(name, mode)| {
+            .map(|(name, warm)| {
                 (
                     name,
-                    mode,
+                    warm,
                     scope.spawn({
                         let (home, file) = (&home, &file);
-                        move || Person::new(home, file, name, mode).work()
+                        move || Person::new(home, file, name, warm).work()
                     }),
                 )
             })

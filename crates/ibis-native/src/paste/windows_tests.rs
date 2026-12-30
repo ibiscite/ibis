@@ -285,20 +285,18 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
         desk.fronts.replace(vec![7, 7, 42]);
         let captured = writer(id);
         assert_eq!(captured.window, None, "Windows keeps its HWND in the ticket");
-        assert!(intended_paste(
-            Some(&captured),
-            PastePermission {
-                enabled: true,
-                granted: true,
-                app: None,
-            }
-        ));
         assert_eq!(
-            deliver(&desk, Some(&captured), consent(true)),
-            Delivered::Pasted {
-                app: Some("Writer".into())
-            }
+            delivery_decision(
+                &captured,
+                PastePermission {
+                    enabled: true,
+                    granted: true,
+                    app: None
+                }
+            ),
+            ibis_core::destination::Decision::Paste
         );
+        assert_eq!(deliver(&desk, Some(&captured), consent(true)), Delivered::Pasted);
         assert_eq!(*desk.restores.borrow(), [(100, 42)]);
         assert_eq!(*desk.posts.borrow(), [42]);
     }
@@ -316,7 +314,7 @@ fn the_original_control_can_take_focus_after_its_window_returns() {
         });
         assert!(matches!(
             deliver_ticket(&desk, &ticket(), consent(true)),
-            Delivered::Pasted { .. }
+            Delivered::Pasted
         ));
         assert_eq!(desk.input_requests.borrow().len(), 1);
     }
@@ -343,14 +341,17 @@ fn password_fields_and_apps_with_more_rights_copy_with_a_reason() {
     };
     assert_eq!(
         deliver(&desk, Some(&writer("winword.exe")), consent(true)),
-        copied("secure-field")
+        Delivered::Copied(CopyReason::SecureField)
     );
     assert!(desk.posts.borrow().is_empty());
 
     let desk = Fake::new("[@synthetic]");
     let mut admin = writer("winword.exe");
     admin.target.elevated = true;
-    assert_eq!(deliver(&desk, Some(&admin), consent(true)), copied("elevated-app"));
+    assert_eq!(
+        deliver(&desk, Some(&admin), consent(true)),
+        Delivered::Copied(CopyReason::ElevatedApp)
+    );
     assert!(desk.posts.borrow().is_empty());
 }
 
@@ -406,9 +407,13 @@ fn partial_send_input_releases_every_key_left_down_by_the_inserted_prefix() {
         let delivered = deliver_ticket(&desk, &ticket(), consent(true));
         // V went down with Ctrl from two events on: the app has the paste.
         if inserted >= 2 {
-            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {inserted}");
+            assert!(matches!(delivered, Delivered::Pasted), "prefix {inserted}");
         } else {
-            assert_eq!(delivered, copied("paste-unavailable"), "prefix {inserted}");
+            assert_eq!(
+                delivered,
+                Delivered::Copied(CopyReason::PasteUnavailable),
+                "prefix {inserted}"
+            );
         }
         assert_eq!(*desk.events.borrow(), expected, "prefix {inserted}");
         assert!(!desk.control_down.get(), "Control left down by prefix {inserted}");
@@ -429,9 +434,9 @@ fn blocked_key_ups_are_retained_and_recovered_before_any_later_paste() {
         // Once V went down the app has the paste: it is reported as pasted, never
         // as copied with a prompt to paste again, and the keys stay pending.
         if prefix >= 2 {
-            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {prefix}");
+            assert!(matches!(delivered, Delivered::Pasted), "prefix {prefix}");
         } else {
-            assert_eq!(delivered, copied("key-release-failed"));
+            assert_eq!(delivered, Delivered::KeyReleaseFailed);
         }
         assert!(desk.control_down.get());
         assert_eq!(desk.v_down.get(), prefix == 2);
@@ -445,20 +450,23 @@ fn blocked_key_ups_are_retained_and_recovered_before_any_later_paste() {
             .extend(std::iter::repeat_n(0, 3 * releases));
         assert_eq!(
             deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("key-release-failed")
+            Delivered::KeyReleaseFailed
         );
         assert_eq!(desk.posts.borrow().len(), 1);
         assert_eq!(desk.input_requests.borrow().len() - requests, 3 * releases);
 
         // The next copy-only delivery still releases the retained keys.
-        assert_eq!(deliver_ticket(&desk, &ticket(), consent(false)), copied("paste-off"));
+        assert_eq!(
+            deliver_ticket(&desk, &ticket(), consent(false)),
+            Delivered::Copied(CopyReason::PasteOff)
+        );
         assert!(!desk.keys_unreleased());
         assert!(!desk.control_down.get());
         assert!(!desk.v_down.get());
         assert_eq!(desk.posts.borrow().len(), 1);
         assert!(matches!(
             deliver_ticket(&desk, &ticket(), consent(true)),
-            Delivered::Pasted { .. }
+            Delivered::Pasted
         ));
     }
 }
@@ -475,7 +483,7 @@ fn a_clipboard_replaced_during_the_last_front_probe_is_caught_before_the_keys() 
     });
     assert_eq!(
         deliver_ticket(&desk, &ticket(), consent(true)),
-        copied("clipboard-changed")
+        Delivered::Copied(CopyReason::ClipboardChanged)
     );
     assert!(desk.events.borrow().is_empty());
 }

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
 
 await CheckPickerMessages();
 if (args is ["--picker-messages"]) return;
@@ -45,7 +47,7 @@ snip["code"] = 499;
 if (SnipResult.Token(snip, "current") is not null)
     throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
-await CheckPickerReplies();
+CheckPickerReplies();
 CheckHighContrastEvents();
 await CheckReaderSelection();
 await CheckReaderSave();
@@ -56,48 +58,55 @@ if (args is ["--reader-share"])
 CheckPreviewReplies();
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
+NativeLibrary.SetDllImportResolver(typeof(PickerEngine).Assembly, (name, _, _) =>
+    name == "ibis_native_ffi" ? NativeLibrary.Load(Path.Combine(Path.GetDirectoryName(binary)!, "ibis_native_ffi.dll")) : 0);
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
 Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
 foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
     Environment.SetEnvironmentVariable(variable, home.FullName);
+File.Create(Path.Combine(home.FullName, ".ibis-test-profile")).Dispose();
+Process StartEngine()
+{
+    // Only this test knows the fresh profile. Ask for the PID after the handshake
+    // so startup cannot race a second engine launched by the first window.
+    using var status = Process.Start(new ProcessStartInfo(binary, "__daemon_status")
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+    using var answer = JsonDocument.Parse(status.StandardOutput.ReadToEnd());
+    status.WaitForExit();
+    return Process.GetProcessById(answer.RootElement.GetProperty("pid").GetInt32());
+}
+using var daemon = StartEngine();
 try
 {
-    File.Create(Path.Combine(home.FullName, ".ibis-test-profile")).Dispose();
     string file = Path.Combine(home.FullName, "invented.bib");
     File.WriteAllText(file, "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},url={https://example.net/invented}}");
-    using var engine = new PickerEngine(binary, useDaemon: false);
+    using var engine = new PickerEngine(binary);
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
     var token = deadline.Token;
     if (await engine.SystemActionAsync(new SystemActionPickerLink(cold.Target), token)
         is not SystemActionResultText { Text: "Invented Book" })
         throw new Exception("The URL did not seed the picker.");
-    using (var daemon = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "daemon")
-           { UseShellExecute = false, CreateNoWindow = true })!)
-    {
-        try
-        {
-            using var picker = new PickerEngine(binary, useDaemon: true);
-            using var watcher = new PickerEngine(binary, useDaemon: true);
-            await picker.EnsureSubscribedAsync(token);
-            await watcher.EnsureSubscribedAsync(token);
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var wait = watcher.SettingsReadAsync(new SettingsReadRequestDiscover(), cancel.Token);
-            var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
-            cancel.Cancel();
-            try { await wait; throw new Exception("A read survived cancellation."); }
-            catch (OperationCanceledException) { }
-            await settings;
-            if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed channels.");
-            picker.Quotes.Update(new(Label: "Show quote", Offer: "invented"));
-            picker.Dispose();
-            if (picker.Quotes.Current is not null) throw new Exception("A quote survived a disconnected channel.");
-        }
-        finally
-        {
-            if (!daemon.HasExited) daemon.Kill();
-            await daemon.WaitForExitAsync();
-        }
-    }
+    using var picker = new PickerEngine(binary);
+    using var watcher = new PickerEngine(binary);
+    await picker.EnsureSubscribedAsync(token);
+    await watcher.EnsureSubscribedAsync(token);
+    using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+    var wait = watcher.SettingsReadAsync(new SettingsReadRequestRead(), cancel.Token);
+    var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
+    cancel.Cancel();
+    try { await wait; throw new Exception("A read survived cancellation."); }
+    catch (OperationCanceledException) { }
+    await settings;
+    if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed sessions.");
+    using var observer = new PickerEngine(binary);
+    observer.SettingsChanged += () => throw new InvalidOperationException("Invented observer failure");
+    try { await observer.EnsureSubscribedAsync(token); }
+    catch (IOException) { }
+    await observer.Disconnected.WaitAsync(token);
+    if (observer.Running || !picker.Running) throw new Exception("A failing observer affected another session.");
+    picker.Quotes.Update(new(Label: "Show quote", Offer: "invented"));
+    picker.Dispose();
+    if (picker.Quotes.Current is not null) throw new Exception("A quote survived a disconnected session.");
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
     await engine.EnsureSubscribedAsync(token);
@@ -124,7 +133,7 @@ try
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
     await engine.SystemSpotlightChangeAsync(new SpotlightChangeRequest(true, desktopLibrary), token);
-    using var provider = new PickerEngine(binary, useDaemon: false);
+    using var provider = new PickerEngine(binary);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
     if (resolved.Text.Length == 0)
@@ -235,16 +244,35 @@ try
         || await LibraryJob(new HomeLibraryChangeUndo(mergeUndo.Change)) is not HomeResultLibraryChanged
         || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
         throw new Exception("The Library receipt must undo the chosen changes.");
-    engine.Dispose();
+    var unfinished = engine.PreviewCompletion(ulong.MaxValue);
+    daemon.Kill();
+    await daemon.WaitForExitAsync(token);
+    await engine.Disconnected.WaitAsync(token);
+    if (engine.Running) throw new Exception("A dead engine still allowed a paste.");
+    try { await unfinished.WaitAsync(token); throw new Exception("A preview survived its session."); }
+    catch (IOException) { }
+    using (var replacement = StartEngine())
+    {
+        try
+        {
+            using var fresh = new PickerEngine(binary);
+            await fresh.EnsureSubscribedAsync(token);
+            await fresh.SettingsReadAsync(new SettingsReadRequestRead(), token);
+            if (!fresh.Running || engine.Running) throw new Exception("Reopening reused the previous session.");
+        }
+        finally
+        {
+            if (!replacement.HasExited) replacement.Kill();
+            await replacement.WaitForExitAsync();
+        }
+    }
     if (File.ReadAllBytes(file0.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
 {
-    // PickerEngine.Dispose requests process termination. Windows can still hold
-    // the test profile's files until the private engine has actually exited.
-    // A background Ibis the picker started itself, before the one above listened,
-    // works in there too and ends after its 60 idle seconds.
+    if (!daemon.HasExited) daemon.Kill();
+    await daemon.WaitForExitAsync();
     for (int attempt = 0; ; attempt++)
     {
         try { home.Delete(recursive: true); break; }
@@ -695,7 +723,7 @@ static async Task CheckPickerMessages()
         throw new Exception("A delayed citation borrowed another gesture's clipboard or target.");
 }
 
-static async Task CheckPickerReplies()
+static void CheckPickerReplies()
 {
     static T Read<T>(string json) => JsonSerializer.Deserialize(json, (JsonTypeInfo<T>)EngineContractJson.Default.GetTypeInfo(typeof(T))!) ?? throw new JsonException();
     static void Reject<T>(string json)
@@ -726,13 +754,6 @@ static async Task CheckPickerReplies()
     foreach (var key in Enum.GetValues<SettingsPreference>())
         if (!saved.Contains(SettingsPreferenceConverter.Wire(key)))
             throw new Exception($"No saved value for the {key} setting.");
-
-    foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
-    {
-        try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(frame))); }
-        catch (IOException) { continue; }
-        throw new Exception("Accepted an invalid or truncated response.");
-    }
 }
 
 static void CheckDesktopQuotes()
@@ -957,7 +978,7 @@ namespace IbisPicker
         internal static string Text(string id) => id;
     }
 
-    // Nor the native library, and it never changes what Windows keeps for a person's own Ibis.
+    // Never change what Windows keeps for the installed app.
     internal static class NativeLanguage
     {
         internal static bool MayTouchOwn => false;

@@ -40,8 +40,8 @@ public sealed partial class PickerWindow
         try
         {
             var request = (target, libraryFile);
-            // Quote claims use Reader's own subscribed channel on the shared daemon.
-            // They must never borrow the draft's channel or enter the recent PDF list.
+            // Quote claims use Reader's own subscribed session on the shared daemon.
+            // They must never borrow the draft's session or enter the recent PDF list.
             bool reusable = target.Quote is null;
             bool usesPicker = reusable && (fromPicker || AppWindow.IsVisible && previewRequests.TryGetValue(request, out var current) &&
                 ReferenceEquals(current, pickerPreview));
