@@ -756,7 +756,6 @@ impl Session {
                         .map(|term| ibis_core::contract::picker::PickerLocator {
                             term,
                             name: say(&crate::catalogue::id("locator", term)),
-                            short_name: say(&crate::catalogue::id("locator-short", term)),
                         })
                         .collect(),
                     tab_order: {

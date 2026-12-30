@@ -342,7 +342,6 @@ impl Runner {
                             .into_iter()
                             .flatten()
                             .collect(),
-                            menu: vec![],
                             pending: false,
                             sentence: row.sentence,
                             citation: None,
@@ -479,16 +478,10 @@ impl Runner {
                         let current = self.session.current_style();
                         let menu = crate::picker::format_scope::menu(
                             cx.language,
-                            &PickerFormatMenuRequest {
-                                revision: self.session.opening,
-                                query: query.clone(),
-                                selection: None,
-                            },
+                            &query,
                             cx.format_choices(saved),
                             &self.scope,
                             current,
-                            saved,
-                            false,
                         );
                         let effects = self.session.show_formats(menu, query);
                         self.run(cx, effects);
@@ -1069,8 +1062,7 @@ impl Runner {
                 },
                 shares_references: order.shares,
                 language: cx.language,
-                editor: cx.editor.as_ref().map(|_| PickerEditorDelivery { copy: false }),
-                for_docs: front.editor == Some(true),
+                editor: cx.editor.as_ref().map(|editor| editor.docs),
                 bibliography: citation.and_then(|c| c.bibliography.as_ref()),
                 project: self.project.as_ref(),
                 word_pane: front.pane,

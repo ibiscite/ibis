@@ -39,8 +39,8 @@ test("GTK takes both types from the engine row and rejects unknown turns", () =>
 test("preview requests wait for the scoped completion on each desktop", () => {
   const row = { ...method("preview/page", { ...empty, title: "PreviewWireReply" }), rust: "PreviewPage" };
   assert.match(gtkRequests([row]), /impl crate::preview_client::Client/);
-  assert.match(swiftBindings([row], {}, [], []), /extension PreviewClient/);
-  assert.match(csharpBindings([row], [], []), /abstract class PreviewRequests/);
+  assert.match(swiftBindings([row], {}, []), /extension PreviewClient/);
+  assert.match(csharpBindings([row], []), /abstract class PreviewRequests/);
 });
 
 const tagged = (kind, field) => ({
@@ -50,13 +50,13 @@ const tagged = (kind, field) => ({
 test("an app can read the news it subscribes to", () => {
   const news = { title: "News", oneOf: [tagged("job", "state"), tagged("search", "text")] };
   const rows = [{ ...method("sample/subscribe"), news }];
-  assert.match(swiftBindings(rows, {}, [], []), /enum News: Codable/);
-  assert.match(csharpBindings(rows, [], []), /JsonSerializable\(typeof\(News\)\)/);
+  assert.match(swiftBindings(rows, {}, []), /enum News: Codable/);
+  assert.match(csharpBindings(rows, []), /JsonSerializable\(typeof\(News\)\)/);
 });
 
 for (const [language, emit] of [
-  ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids)],
-  ["C#", (rows, ids) => csharpBindings(rows, [], ids)],
+  ["Swift", (rows, ids) => swiftBindings(rows, {}, ids)],
+  ["C#", (rows, ids) => csharpBindings(rows, ids)],
 ]) {
   test(language + " keeps changes out of the reconnectable reads", () => {
     assert.throws(() => emit([{ ...method("sample/grant"), turn: "held" }], []), /needs a turn/);
@@ -96,8 +96,8 @@ test("generated type names cannot shadow contract types", () => {
   const schema = (title) => method("sample/read", {
     title, type: "object", properties: {}, $defs: { Mode: { type: "string", enum: ["one"] } },
   });
-  assert.throws(() => csharpBindings([schema("ModeConverter")], [], []), /ModeConverter/);
-  assert.throws(() => swiftBindings([schema("SampleReadMethod")], {}, [], []), /SampleReadMethod/);
+  assert.throws(() => csharpBindings([schema("ModeConverter")], []), /ModeConverter/);
+  assert.throws(() => swiftBindings([schema("SampleReadMethod")], {}, []), /SampleReadMethod/);
 });
 
 test("settings declarations reject duplicate field, case and page accessor names", () => {

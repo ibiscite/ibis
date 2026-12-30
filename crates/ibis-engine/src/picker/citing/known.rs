@@ -1079,8 +1079,6 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
             }),
             text: result.text.clone(),
             display: result.display.clone(),
-            html: None,
-            rtf: None,
         }),
         entry: crate::picker::render_bibliography(
             engine,
@@ -1105,8 +1103,6 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
         hanging_indent: preview.entry.is_some() && resolved.is_some_and(|s| s.hangs_entries()),
     });
     for line in [&mut preview.citation, &mut preview.entry].into_iter().flatten() {
-        line.html = None;
-        line.rtf = None;
         bound_format_preview(line);
     }
     Some(preview)

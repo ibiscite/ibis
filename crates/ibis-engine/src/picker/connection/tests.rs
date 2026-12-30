@@ -2780,7 +2780,8 @@ fn a_failed_project_append_names_the_work_and_retries_only_once() {
     std::fs::write(&project, "% Back\n").unwrap();
     p.press(&problem, button("project-0"), 1);
     let until = Instant::now() + Duration::from_secs(10);
-    while !std::fs::read_to_string(&project).unwrap().contains("@book{atlas,") {
+    // ReplaceFileW can briefly leave the name absent while the worker swaps the file.
+    while !std::fs::read_to_string(&project).is_ok_and(|text| text.contains("@book{atlas,")) {
         assert!(Instant::now() < until, "no retry");
         std::thread::sleep(Duration::from_millis(5));
     }

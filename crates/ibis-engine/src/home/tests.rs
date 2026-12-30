@@ -1221,7 +1221,6 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
             sentence: None,
-            menu: vec![],
             publication: vec![],
             pending: false,
             heading: String::new(),
