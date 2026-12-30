@@ -1300,17 +1300,11 @@ fn reviewed_packs_are_kept_for_a_day() {
     };
     let older = pack(&mut fixture);
     let recent = pack(&mut fixture);
-    let stage = older.parent().unwrap();
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.write(true).custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
-    }
-    options
-        .open(stage)
-        .and_then(|dir| dir.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
+    // Its age is that of the record beside it.
+    fs::OpenOptions::new()
+        .write(true)
+        .open(older.parent().unwrap().with_extension("owner"))
+        .and_then(|owner| owner.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
         .unwrap();
     Fixture::engine().unwrap();
     assert!(!older.exists());

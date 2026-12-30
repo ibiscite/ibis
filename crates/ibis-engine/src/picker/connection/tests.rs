@@ -2241,7 +2241,8 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
     assert_eq!(returns, ["Run Command"]);
     // The key that opened the commands closes them.
     let back = p.touch(&menu, button("cmd-Actions"), 0);
-    assert!(back.panel.is_none() && back.citation.is_some());
+    assert!(back.panel.is_none(), "{:?}", serde_json::json!(back.panel).to_string().chars().take(300).collect::<String>());
+    assert!(back.citation.is_some(), "no citation");
 }
 
 #[test]

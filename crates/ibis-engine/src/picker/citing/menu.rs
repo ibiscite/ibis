@@ -660,8 +660,11 @@ impl Session {
                 .find(|id| scene.buttons.iter().any(|b| &b.id == *id && b.off.is_none()))
                 .cloned();
         }
-        // A menu owns Return. No row or citation behind it can be pressed.
-        let visible = |id: &str| id == "escape" || groups.iter().any(|g| g.buttons.iter().any(|b| b == id));
+        // A menu owns Return. No row or citation behind it can be pressed. The key of the commands closes them again.
+        let closes = matches!(menu, Menu::Commands(..)).then(|| command(Actions).button_id());
+        let visible = |id: &str| {
+            id == "escape" || closes.as_deref() == Some(id) || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
+        };
         scene.buttons.retain(|button| visible(&button.id));
         bindings.retain(|binding| binding.1.is_none() && visible(&binding.0));
         scene.row_menus.clear();

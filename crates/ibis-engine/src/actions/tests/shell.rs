@@ -44,7 +44,7 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let path = s.request::<SettingsFile>(json!({})).unwrap();
     assert_eq!(path["path"], json!(root.join("settings.json")));
     let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
-    assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library"}));
+    assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library","title":"Reload Library"}));
     let links = s
         .request::<SettingsDetail>(json!({"target":{"kind":"about-links"}}))
         .unwrap();

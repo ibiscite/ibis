@@ -101,7 +101,7 @@ impl<'a> Page<'a> {
     fn reading<T>(&mut self, read: impl FnOnce(&Self, bool) -> Result<T, RenderError>) -> Result<T, RenderError> {
         let shown = self.info.rotation;
         let upright = self.upright()?.unwrap_or(shown);
-        let sideways = (shown + 360 - upright) % 180 != 0;
+        let sideways = !(shown + 360 - upright).is_multiple_of(180);
         if upright == shown {
             return read(self, sideways);
         }

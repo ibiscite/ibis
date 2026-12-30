@@ -725,6 +725,7 @@ palette-added = أُضيف المرجع.
 palette-open-reference = افتح المرجع
 palette-open-at-page = افتح عند الصفحة
 palette-reveal-in-zotero = اكشف في Zotero
+palette-search-formats = ابحث في التنسيقات
 palette-no-formats = لا تنسيقات مطابقة
 
 ## Settings
@@ -1728,6 +1729,7 @@ home-export-html = HTML…
 home-export-markdown = Markdown…
 home-export-text = نص عادي…
 home-export-rich-text = نص منسّق…
+home-save-bibliography = احفظ قائمة المراجع
 home-citation-style = نمط الاستشهاد
 home-open-with = افتح باستخدام…
 home-pack-unresolved = استُبعد استشهاد لم يُعثر عليه — { $key }
@@ -2629,6 +2631,8 @@ libreoffice-addon-format-plain = لا يدعم تنسيق الملف هذا ال
 
 home-check-library = افحص المكتبة
 home-pack-numbered = مرقّم
+home-share-link = شارك كرابط
+home-share-link-help = يحفظ Ibis الحزمة في هذا المجلد السحابي ويفتح قائمة المشاركة. تنشئ الخدمة السحابية رابطًا يتيح لكل من يملكه فتح الحزمة بما فيها ملفات PDF.
 home-checking-free-copies = جارٍ البحث عن نسخ مجانية…
 home-twice = «{ $title }» موجود أكثر من مرة في هذه المكتبة
 send-status = جارٍ رفع الحزمة…

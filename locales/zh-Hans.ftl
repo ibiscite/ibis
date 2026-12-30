@@ -677,6 +677,7 @@ palette-added = 已添加参考文献。
 palette-open-reference = 打开参考文献
 palette-open-at-page = 在指定页打开
 palette-reveal-in-zotero = 在 Zotero 中显示
+palette-search-formats = 搜索格式
 palette-no-formats = 没有匹配的格式
 
 ## Settings
@@ -1594,6 +1595,7 @@ home-export-html = HTML…
 home-export-markdown = Markdown…
 home-export-text = 纯文本…
 home-export-rich-text = 富文本…
+home-save-bibliography = 保存参考文献表
 home-citation-style = 引用样式
 home-open-with = 打开方式…
 home-pack-unresolved = 已略过未解析的引文 — { $key }
@@ -2356,6 +2358,8 @@ libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用�
 
 home-check-library = 检查文献库
 home-pack-numbered = 编号
+home-share-link = 以链接共享
+home-share-link-help = Ibis 会将包保存到此云端文件夹并打开共享菜单。云服务会生成链接。任何获得链接的人都能打开包及其中的 PDF。
 home-checking-free-copies = 正在查找免费副本…
 home-twice = “{ $title }”在此文献库中不止一条
 send-status = 正在上传包…
