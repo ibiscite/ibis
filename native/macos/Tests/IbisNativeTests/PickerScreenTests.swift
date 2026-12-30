@@ -4,6 +4,45 @@ import XCTest
 
 @MainActor
 final class PickerScreenTests: XCTestCase {
+    private func menu(_ number: UInt64, _ filter: String, marked: String = "send",
+                      label: String = "Send", opening: UInt64 = 1) -> PickerScene {
+        let button = PickerButton(checked: nil, description: nil, id: marked, keys: [], label: label,
+                                  off: nil, repeats: false, short: nil, symbol: nil)
+        let group = PickerButtonGroup(buttons: [marked], label: nil)
+        return PickerScene(announcement: nil, buttons: [button], citation: nil, clue: nil, count: nil,
+                           empty: nil, field: .init(prompt: "", set: nil, typed: 0), filters: [], footer: [],
+                           format: "", formatButton: nil, hint: nil, library: nil, main: marked, marked: nil,
+                           number: number, opening: opening, pane: nil,
+                           panel: .menu(about: nil, filter: filter, groups: [group], marked: marked,
+                                        preview: nil, title: "Commands"),
+                           rowMenus: [], says: [], searchTools: [], searching: false, sections: [],
+                           shortcuts: nil, size: .standard, stays: false, textSize: .default, tourStep: nil)
+    }
+
+    func testMenuReturnWaitsForTheExactFilterAndUsesItsDrawingOnce() {
+        var key = MenuReturn()
+        key.remember(menu(1, "se"), generation: 4, text: "send", clipboardGuard: 17)
+        XCTAssertNil(key.drawn(menu(2, "sen"), generation: 4, text: "send", composing: false))
+        XCTAssertEqual(key.drawn(menu(3, "send"), generation: 4, text: "send", composing: false),
+                       PickerPress(clipboardGuard: 17, opening: 1, scene: 3, what: .button(id: "send", on: nil)))
+        XCTAssertNil(key.drawn(menu(4, "send"), generation: 4, text: "send", composing: false))
+    }
+
+    func testMenuReturnNeverTransfersToAnotherChoiceOrOpening() {
+        func refused(_ scene: PickerScene, generation: UInt64 = 4, text: String = "send", composing: Bool = false) {
+            var key = MenuReturn()
+            key.remember(menu(1, "se"), generation: 4, text: "send", clipboardGuard: nil)
+            XCTAssertNil(key.drawn(scene, generation: generation, text: text, composing: composing))
+            XCTAssertNil(key.drawn(menu(3, "send"), generation: 4, text: "send", composing: false))
+        }
+        refused(menu(2, "send", marked: "keep"))
+        refused(menu(2, "send", label: "Send another file"))
+        refused(menu(2, "send", opening: 2))
+        refused(menu(2, "send"), generation: 5)
+        refused(menu(2, "send"), text: "sender")
+        refused(menu(2, "send"), composing: true)
+    }
+
     func testFormatMenuUsesItsOwnSearchAndUndoRestoresTheOriginal() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
