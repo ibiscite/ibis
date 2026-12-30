@@ -166,9 +166,9 @@ The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
 The private engine listens on a separate address and shares the same lifetime
-lease. Sessions can join it until the last one closes. The standard-stream
-command `ibis __picker_stdio` still serves isolated test and screenshot fixtures.
-The engine keeps the search and
+lease. Sessions can join it until the last one closes. Isolated test tools can
+run `ibis __picker_stdio` to exchange the same picker turns over standard
+streams. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Citation history on, picker
 connections save added references and their details to `picker-draft.json`
