@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { refuseFixedText } from "./gen.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
 import { swiftBindings } from "./gen-swift.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { checkActions, contractShapes, gtkRequests } from "./gen-contract.mjs";
+
+test("words typed into an app instead of the shared texts are refused on every system", () => {
+  const root = join(import.meta.dirname, "..");
+  for (const [file, line] of [
+    ["AddReference.swift", 'Text("Choose a file")'],
+    ["PickerResults.cs", 'button.Content = "Try again";'],
+    ["PreviewWindow.xaml", '<TextBlock Text="Nothing here"/>'],
+    ["adding.rs", 'row.set_tooltip_text(Some("Try again"));'],
+  ]) {
+    const read = (path) => readFileSync(join(root, path), "utf8") + (path.endsWith(file) ? `\n${line}\n` : "");
+    assert.throws(() => refuseFixedText(read), new RegExp(`en-US\\.ftl:\n.*${file}.*$`));
+  }
+});
 
 test("each action needs exactly one handler on its own route", () => {
   const shell = { method: "sample/run", action: "sample/run" };

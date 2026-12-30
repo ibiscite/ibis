@@ -187,6 +187,9 @@ impl Budget {
     fn exhausted(&self) -> bool {
         self.0.get().is_none()
     }
+    pub(crate) fn left(&self) -> usize {
+        self.0.get().unwrap_or(0)
+    }
 }
 
 /// Parse BibTeX/BibLaTeX text. `source` identifies where the text came from

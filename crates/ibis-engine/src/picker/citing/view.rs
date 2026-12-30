@@ -239,8 +239,23 @@ impl Session {
         for (at, part) in parts.iter().enumerate() {
             let found = rows.part(at).unwrap_or(&nothing);
             if let Some(list) = &found.list {
-                for pick in list.iter().filter(|pick| !part.removed.contains(&pick.row.id)) {
-                    typed(&mut cites, pick, found, true, reading);
+                // The copy a person points at stands in for the one listed first.
+                let copy = part.choice.as_ref().and_then(|choice| {
+                    let item = &choice.pick().row.id;
+                    let first = found.copies.get(item)?;
+                    Some((first, rows.picks.iter().find(|pick| pick.row.id == *item)?))
+                });
+                for listed in list {
+                    let item = &listed.row.id;
+                    let copy = copy.filter(|(first, _)| *first == item).map(|(_, pick)| pick);
+                    let gone = |id: &ItemRef| id == item || found.copies.get(id) == Some(item);
+                    let gone = match copy {
+                        Some(copy) => part.removed.contains(&copy.row.id),
+                        None => part.removed.iter().any(gone),
+                    };
+                    if !gone {
+                        typed(&mut cites, copy.unwrap_or(listed), found, true, reading);
+                    }
                 }
                 continue;
             }
@@ -256,9 +271,9 @@ impl Session {
             };
             if let Some(pick) = pick.filter(|pick| !part.removed.contains(&pick.row.id)) {
                 let own = part.page_for.as_ref().is_none_or(|owner| *owner == pick.row.id)
-                    && !cites.iter().any(|c| {
-                        c.row.id == pick.row.id && c.occurrence().is_some_and(|id| person.edited.contains(&id))
-                    });
+                    && !cites
+                        .iter()
+                        .any(|c| c.row.id == pick.row.id && c.occurrence().is_some_and(|id| part.edited.contains(&id)));
                 typed(&mut cites, pick, found, own, reading);
             }
         }

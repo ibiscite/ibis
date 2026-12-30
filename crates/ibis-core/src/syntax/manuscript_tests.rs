@@ -595,6 +595,7 @@ fn a_percent_sign_in_a_latex_address_hides_no_citation() {
         // Nothing inside an address cites.
         r"\path{notes%20archive\cite{ghost}}",
         r"\path|\cite{ghost}|",
+        r"\path-a\cite{ghost}-",
     ] {
         let text = format!("See {address} and \\cite{{vale}}. % \\cite{{fen}}");
         let found = keys(TextKind::Latex, &text);
@@ -606,6 +607,7 @@ fn a_percent_sign_in_a_latex_address_hides_no_citation() {
         r"\href{https://example.org/a%20b}{as \cite{vale} says}",
         r"\path (0,0) -- (1,1) node {\cite{vale}};",
         r"Use \url. See \cite{vale}. Then stop.",
+        r"A \path-based way \cite{vale} is well-known.",
         r"\newcommand{\link}{\url} \cite{vale} {}",
     ] {
         assert_eq!(keys(TextKind::Latex, text).len(), 1, "{text}");

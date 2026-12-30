@@ -157,7 +157,7 @@ fn settings_offers_claude_code_repair_and_replacement_and_shows_command_failure(
         assert_eq!(action.label, label);
         assert!(app.preview.is_some());
         let result = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
-        assert!(result.outcome.unwrap().contains("did not succeed"));
+        assert!(result.outcome.unwrap().contains("didn’t succeed"));
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
         assert!(
             saved_copies(&home).is_empty(),
@@ -706,13 +706,13 @@ fn a_client_cannot_echo_private_arguments_to_the_terminal_or_settings() {
         .remove(0)
         .connect(&home, true, false, false);
     assert_eq!(change.outcome, Outcome::Failed);
-    assert!(change.detail.contains("did not succeed") && !change.detail.contains("invented: no room"));
+    assert!(change.detail.contains("didn’t succeed") && !change.detail.contains("invented: no room"));
     let action = claude_code(&home).action.unwrap();
     let shown = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request)
         .unwrap()
         .outcome
         .unwrap();
-    assert!(shown.contains("did not succeed"), "{shown}");
+    assert!(shown.contains("didn’t succeed"), "{shown}");
     assert!(!shown.contains("invented: no room"), "{shown}");
 }
 
@@ -730,7 +730,7 @@ fn a_read_only_settings_file_says_so_and_is_left_alone() {
     assert!(
         change
             .detail
-            .starts_with("the file could not be written (the file is read-only)"),
+            .starts_with("the file couldn’t be written (the file is read-only)"),
         "{}",
         change.detail
     );
@@ -742,11 +742,11 @@ fn reasons_name_the_kind_of_failure_and_never_a_path() {
     use std::io::{Error, ErrorKind};
     assert_eq!(
         because(
-            "the file could not be written",
+            &why("ai-apps-why-unwritten", &[]),
             None,
             &ErrorKind::PermissionDenied.into()
         ),
-        "the file could not be written (permission denied)"
+        "the file couldn’t be written (permission denied)"
     );
     assert_eq!(
         cause(None, &ErrorKind::WouldBlock.into()).as_deref(),
@@ -1028,4 +1028,33 @@ fn claude_config_dir_controls_settings_and_plugins() {
             assert!(plugin_installed(&home));
         }
     }
+}
+
+/// Every reason an app can't be connected is shown in Settings.
+#[test]
+fn settings_shows_no_text_that_skipped_the_catalogue() {
+    crate::catalogue::accent();
+    crate::resting::wake();
+    let mut shown = Vec::new();
+    for text in [
+        "not json",
+        "{} // note",
+        r#"{"mcpServers":[]}"#,
+        r#"{"mcpServers":{},"mcpServers":{}}"#,
+    ] {
+        let home = AgentHome::new().unwrap();
+        for id in ["claude-desktop", "cursor", "zed"] {
+            let client = CLIENTS.iter().find(|client| client.id == id).unwrap();
+            let path = client.location(&home).unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+        }
+        let reasons: Vec<_> = plan(&home, &[])
+            .iter()
+            .map(|app| settings_app(&home, app).status)
+            .collect();
+        shown.push(json!(reasons));
+    }
+    let skipped = crate::catalogue::unspoken(&json!(shown), &[]);
+    assert!(skipped.is_empty(), "not in the catalogue: {skipped:#?}");
 }

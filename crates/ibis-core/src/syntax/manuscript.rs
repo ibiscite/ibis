@@ -1005,10 +1005,15 @@ fn tex_address(rest: &str, work: &mut Work<'_>) -> Option<usize> {
     }
     let delimiter = rest[name..].chars().next()?;
     // Except in `\href`, a pair of other signs works too, as in `\verb`. Signs that
-    // follow the bare name in a sentence or a drawing are left out.
-    if command != "href" && delimiter.is_ascii_punctuation() && !r"{}[]()\%#.,;:-".contains(delimiter) {
+    // follow the bare name in a sentence or a drawing are left out, and a hyphen, which
+    // can do both, closes only an address without a space.
+    if command != "href" && delimiter.is_ascii_punctuation() && !r"{}[]()\%#.,;:".contains(delimiter) {
         let body = name + delimiter.len_utf8();
-        let close = body + work.find(&rest[body..], |c| c == delimiter || c == '\n')?;
+        let hyphen = delimiter == '-';
+        let close = body
+            + work.find(&rest[body..], |c| {
+                c == delimiter || c == '\n' || hyphen && c.is_whitespace()
+            })?;
         return rest[close..]
             .starts_with(delimiter)
             .then(|| close + delimiter.len_utf8());
