@@ -802,7 +802,15 @@ impl Progress {
                     .collect(),
             );
         }
-        screen.draft = share.choice.clone();
+        // Rendering clears choices that do not apply to this way of sharing.
+        // Keep the person's draft for when those controls reappear.
+        screen.draft.way = share.choice.way;
+        if share.has_style {
+            screen.draft.style.clone_from(&share.choice.style);
+        }
+        if share.choice.format.is_some() {
+            screen.draft.format = share.choice.format;
+        }
         screen.shown = Some(Arc::new(share));
         let result = screen.draw(words).map_err(|e| words.error(e));
         self.update(|job, _| job.screen = Some(screen));
