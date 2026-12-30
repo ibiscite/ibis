@@ -360,6 +360,35 @@ fn an_addition_that_could_not_be_written_still_waits() {
 }
 
 #[test]
+fn no_copy_of_a_list_stays_while_citation_history_is_off() {
+    let fixture = Fixture::new();
+    let folder = fixture.settings.with_file_name("library-backups");
+    let add = |title| {
+        let id = fixture.add("codex", title).unwrap().id;
+        fixture.decide(AiAdditionDecision::Add { id }).unwrap();
+    };
+    let copies = || {
+        let folders = fs::read_dir(&folder).into_iter().flatten().flatten();
+        let ours = folders.filter(|entry| entry.path().is_dir() && entry.file_name() != "Mine");
+        ours.flat_map(|entry| fs::read_dir(entry.path()).unwrap()).count()
+    };
+    add("Quiet signals");
+    assert_eq!(copies(), 1);
+    // What a person put there is not Ibis's to remove.
+    let mine = folder.join("Mine/notes.ibis-backup-1");
+    fs::create_dir(mine.parent().unwrap()).unwrap();
+    fs::write(&mine, "Invented").unwrap();
+    fs::write(folder.join("refs.bib.ibis-backup-2"), "Invented").unwrap();
+    fs::write(&fixture.settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    crate::recents::clear_disabled(&fixture.settings).unwrap();
+    assert_eq!(copies(), 0);
+    add("Loud signals");
+    assert_eq!(copies(), 0);
+    assert!(mine.exists() && folder.join("refs.bib.ibis-backup-2").exists());
+    assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Loud signals"));
+}
+
+#[test]
 fn an_addition_stopped_before_it_was_written_still_waits() {
     let fixture = Fixture::new();
     let mut proposal = fixture.add("codex", "Quiet signals").unwrap();

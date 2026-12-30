@@ -1217,8 +1217,7 @@ impl Merged {
                 .iter()
                 .find(|text| text.path == target.path)
                 .map_or(before, |text| &text.before);
-            let backup = files.back_up(target, original)?;
-            super::super::requests::prune_backups(&backup);
+            files.back_up(target, original)?;
         }
         let action = if paper.is_some() { "carry" } else { "merge" };
         let mut plan = logbook::Change::by_person(action, title, steps)?;

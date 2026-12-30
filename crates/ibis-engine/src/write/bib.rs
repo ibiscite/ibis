@@ -122,8 +122,7 @@ pub(super) fn publish(
         check()?;
         check_write(target, before, cancel)?;
         if !backed_up.replace(true) {
-            let backup = store.back_up(target, before)?;
-            super::requests::prune_backups(&backup);
+            store.back_up(target, before)?;
         }
         Ok(())
     };

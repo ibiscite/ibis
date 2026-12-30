@@ -265,10 +265,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   gone when the command ends. Ibis then no longer offers that Undo. It can
   still take out what was added to a `.bib`, because its key and fingerprint
   find it in the file.
-  The safety copies of a `.bib`, made before Ibis changes it, still hold the
-  earlier text, also while Citation history is off. They lie in the
-  `library-backups` folder beside `settings.json`, and you can delete that folder
-  at any time.
+- **Copies of your `.bib`:** while Citation history is on, Ibis copies a `.bib`
+  before it changes it, and keeps the last 20 copies of each file in the
+  `library-backups` folder beside `settings.json`. You can delete that folder at
+  any time. Turning Citation history off removes these copies, and Ibis makes no
+  more while it is off.
   A record that Ibis can no longer read stays in the folder as it is, until you
   delete it. The folder never leaves this computer and is not part of a settings
   backup.

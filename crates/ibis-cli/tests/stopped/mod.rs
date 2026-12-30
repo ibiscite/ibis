@@ -837,14 +837,10 @@ fn turning_citation_history_off() {
     assert!(stops > 3);
 }
 
-/// Whether any file below `folder` holds `words`. The safety copies of a `.bib`
-/// file are the person's own file as it was, and stay.
+/// Whether any file below `folder` holds `words`.
 fn words_kept(folder: &Path, words: &str) -> bool {
     std::fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
         let path = entry.path();
-        if path.ends_with("library-backups") {
-            return false;
-        }
         if path.is_dir() {
             return words_kept(&path, words);
         }

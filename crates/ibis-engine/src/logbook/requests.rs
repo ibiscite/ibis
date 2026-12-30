@@ -356,7 +356,8 @@ impl Proposals {
 
     pub(crate) fn forget_history(&self) -> Result<(), WriteError> {
         let book = self.logbook();
-        if !self.dir.exists() && !book.dir().exists() {
+        let backups = self.backup_folder();
+        if !self.dir.exists() && !book.dir().exists() && !backups.exists() {
             return Ok(());
         }
         let _lock = self.lock()?;
@@ -368,6 +369,7 @@ impl Proposals {
         if book.dir().exists() {
             book.drop_let_go().map_err(|_| WriteProblem::NotSaved)?;
         }
+        drop_backups(&backups).map_err(|_| WriteProblem::NotSaved)?;
         let mut changed = Vec::new();
         for (id, path, open) in book.places() {
             if !open && let Some(mut record) = book.record(&id) {
@@ -469,12 +471,20 @@ impl Proposals {
         (!messages.is_empty()).then(|| messages.join("\n"))
     }
 
-    /// Keep what the file `target` holds, for its Undo and for the person: in
-    /// Ibis's data folder, apart for each file.
-    pub(crate) fn back_up(&self, target: &Target, before: &str) -> Result<PathBuf, WriteError> {
+    fn backup_folder(&self) -> PathBuf {
+        self.dir.with_file_name("library-backups")
+    }
+
+    /// Keep what the file `target` holds, for the person: in Ibis's data
+    /// folder, apart for each file. With Citation history off nothing is kept.
+    /// The save itself is a swap, which needs no copy to survive a stop.
+    pub(crate) fn back_up(&self, target: &Target, before: &str) -> Result<(), WriteError> {
+        if self.logbook().history_off() {
+            return Ok(());
+        }
         let failed = |_| WriteProblem::BackupFailed;
         let identity = Fingerprint::of_bytes(target.resolved.as_os_str().as_encoded_bytes());
-        let dir = self.dir.with_file_name("library-backups").join(identity.as_str());
+        let dir = self.backup_folder().join(identity.as_str());
         private_folder(&dir).map_err(failed)?;
         let newest = backups(&dir)?.last().map_or(0, |(number, _)| *number);
         let next = newest.checked_add(1).ok_or(WriteProblem::BackupFailed)?;
@@ -488,7 +498,8 @@ impl Proposals {
         AtomicFile::new(&backup, before.as_bytes())
             .and_then(AtomicFile::create)
             .map_err(failed)?;
-        Ok(backup)
+        prune_backups(&backup);
+        Ok(())
     }
 
     /// Insert within the journal's bounds while holding its writer lock.
@@ -667,8 +678,34 @@ fn valid_id(id: &str) -> bool {
 /// Earlier texts kept of each file: as many changes as Undo steps back through.
 pub const MAX_BACKUPS: usize = 20;
 
+/// Remove every copy that `back_up` made, and nothing else.
+fn drop_backups(folder: &Path) -> std::io::Result<()> {
+    if !fs::symlink_metadata(folder).is_ok_and(|about| about.is_dir()) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(folder)? {
+        let dir = entry?;
+        let ours = dir
+            .file_name()
+            .to_str()
+            .is_some_and(|name| serde_json::from_value::<Fingerprint>(name.into()).is_ok());
+        if !ours || !dir.file_type()?.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(dir.path())? {
+            let path = entry?.path();
+            if backup_number(&path).is_some() {
+                fs::remove_file(path)?;
+            }
+        }
+        // Not when something else lies in it.
+        let _ = fs::remove_dir(dir.path());
+    }
+    Ok(())
+}
+
 /// Returns how many it removed.
-pub(crate) fn prune_backups(newest: &Path) -> usize {
+fn prune_backups(newest: &Path) -> usize {
     let Some(Ok(backups)) = newest.parent().map(backups) else {
         ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
         return 0;
