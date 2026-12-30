@@ -209,6 +209,10 @@ pub(crate) struct Text {
     /// Kept only while Undo is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The white space around an entry added to a `.bib`. It stands in for the
+    /// text while Citation history is off: the file still has the words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub around: Option<(String, String)>,
 }
 
 /// What became of an edit. The edits of a step are written together, but Undo
@@ -370,13 +374,14 @@ pub(crate) trait Carrier {
 impl Edit {
     fn has_way_back(&self) -> bool {
         let mut sides = self.before.iter().chain(&self.after);
-        sides.all(|text| text.text.is_some())
+        sides.all(|text| text.text.is_some() || text.around.is_some())
     }
 
     fn drop_text(&mut self) {
         self.at = None;
         for text in self.before.iter_mut().chain(&mut self.after) {
             text.text = None;
+            text.around = None;
         }
     }
 }
@@ -705,6 +710,25 @@ impl Record {
     /// A draft or a later edit can stand in the way for a while.
     pub fn undoable(&self) -> bool {
         self.edits().any(|(edit, state)| state.stands() && edit.has_way_back())
+    }
+
+    /// Keep no text. What was only added to a `.bib` can still be taken out:
+    /// its key and fingerprint find it in the file.
+    fn quiet(&mut self) {
+        let added = |step: &Step| {
+            matches!(step.document, Document::Bib { .. }) && step.edits.iter().all(|edit| edit.before.is_none())
+        };
+        if !self.change.renamed.is_empty() || !self.change.steps.iter().all(added) {
+            return self.forget();
+        }
+        self.drop_text(|state| *state != State::NotDone);
+        self.change.title.clear();
+        if !matches!(self.change.undo, Undo::List { .. }) {
+            self.change.undo = Undo::Here;
+        }
+        for edit in self.change.steps.iter_mut().flat_map(|step| &mut step.edits) {
+            bib::leave_words(edit);
+        }
     }
 
     fn forget(&mut self) {

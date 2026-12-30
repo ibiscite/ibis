@@ -120,11 +120,13 @@ fn build(path: &Path, before: Option<Fingerprint>, mark: Fingerprint, data: Cont
         before: before.map(|print| Text {
             print,
             text: None,
+            around: None,
             bytes: None,
         }),
         after: Some(Text {
             print: mark.clone(),
             text: None,
+            around: None,
             bytes: Some(Ready(Arc::new(Mutex::new(Some(data))))),
         }),
         at,

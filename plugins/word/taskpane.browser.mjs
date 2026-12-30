@@ -131,15 +131,18 @@ test("Office colours survive a system change", { skip }, async () => {
 
 test("one Return on a match that stands there cites it once, however early", { skip }, async () => {
   const page = await pane();
+  // The pane has told Ibis the document's style by then, which would end the wait.
+  await search(page, "vale");
   // Pressed in the drawing itself, before the citation is prepared.
   await page.evaluate(() => {
     const list = document.querySelector("#results");
     window.early = [];
     new MutationObserver((_, watch) => {
-      if (!list.querySelector(".choice")?.textContent.includes("Clouds")) return;
+      const found = [...list.querySelectorAll(".choice")];
+      if (found.length !== 1 || !found[0].textContent.includes("Clouds")) return;
       watch.disconnect();
       early.push(document.querySelector("#preview").getAttribute("aria-busy"));
-      document.querySelector("#query input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      document.querySelector("#query").control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     }).observe(list, { childList: true });
   });
   await page.locator("#query input").fill("clouds");

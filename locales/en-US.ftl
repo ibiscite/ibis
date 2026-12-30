@@ -1454,7 +1454,7 @@ demo-step-format = Change the format
 demo-step-format-hint = Choose another; Ibis remembers it for this tab.
 demo-step-peek = Peek at a reference
 demo-step-peek-hint = See the whole reference before you cite it.
-demo-step-bibliography = Paste a bibliography entry
+demo-step-bibliography = Deliver a bibliography entry
 demo-step-bibliography-hint = Press this key, then choose { picker-deliver-entry } in the list.
 demo-step-commands = Open Commands
 demo-step-commands-hint = Every command in one list you can search.
@@ -3514,6 +3514,8 @@ google-docs-update-detail =
     }
 google-docs-update-more = and { $count } more
 google-docs-style-comments = Changing the style detaches comments from citations, but you can still read them in All comments.
+google-docs-use-style = Use This Style
+google-docs-style-waits = The document hasn’t changed yet. To change it, choose { google-docs-use-style }.
 google-docs-cite = Cite
 google-docs-again = Insert the Picked Citation
 google-docs-picking = Choose the paper in the Ibis window.

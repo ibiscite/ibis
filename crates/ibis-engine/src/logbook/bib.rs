@@ -42,6 +42,40 @@ fn kept(text: &str) -> Text {
         bytes: None,
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
+        around: None,
+    }
+}
+
+/// Drop the words of an added entry, which the file has, but not the space around them.
+pub(super) fn leave_words(edit: &mut Edit) {
+    let Some(after) = edit.after.as_mut() else { return };
+    if let Some(text) = after.text.take() {
+        let lead = text.len() - text.trim_start().len();
+        let tail = text.trim_end().len().max(lead);
+        after.around = Some(match edit.spot.as_str() {
+            WHOLE => Default::default(),
+            _ => (text[..lead].into(), text[tail..].into()),
+        });
+    }
+}
+
+/// Read the words that [`leave_words`] dropped back from the file, where they are still the same.
+pub(crate) fn find_words(step: &mut Step) {
+    let left = |edit: &Edit| edit.after.as_ref().is_some_and(|after| after.around.is_some());
+    let Document::Bib { path } = &step.document else { return };
+    if !step.edits.iter().any(left) {
+        return;
+    }
+    let Ok(text) = write::bib::read(path) else { return };
+    let Ok(list) = List::read(&text) else { return };
+    for edit in &mut step.edits {
+        let Some(after) = &mut edit.after else { continue };
+        let Some((lead, tail)) = &after.around else { continue };
+        if let Ok(Some((words, _))) = list.at(&edit.spot)
+            && print(words) == after.print
+        {
+            after.text = Some(format!("{lead}{words}{tail}"));
+        }
     }
 }
 
@@ -76,6 +110,7 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         bytes: None,
         print: print(text),
         text: Some(text.into()),
+        around: None,
     };
     let mut step = Step {
         document: Document::Bib { path: path.into() },
@@ -347,6 +382,9 @@ impl<'a> List<'a> {
             return (print(self.text) == from.as_ref()?.print).then_some(0..self.text.len());
         }
         let name = |side: &Text| {
+            if side.around.is_some() && side.text.is_none() {
+                return Some(edit.spot.clone());
+            }
             let file = BibFile::for_adding(side.text.as_deref()?).ok()?;
             Some(spot(file.pieces().first()?))
         };
@@ -647,6 +685,12 @@ impl Carrier for Bib<'_> {
             names.extend(extra);
             names
         };
+        // Nobody can say who needs an entry whose words are missing.
+        for m in moves {
+            if sides(m.edit, m.back).0.is_some() {
+                words(sides(m.edit, m.back).0)?;
+            }
+        }
         let gone: Vec<_> = moves
             .iter()
             .map(|m| {

@@ -431,6 +431,8 @@ fn print(text: &str) -> Fingerprint {
 /// A request's Undo covers exactly the reviewed file. Later entries may
 /// follow an append, but the same words pasted elsewhere are not that append.
 fn reviewed(step: &crate::logbook::Step) -> Result<bool, WriteError> {
+    let mut step = step.clone();
+    crate::logbook::bib::find_words(&mut step);
     let list = bib::read(step.document.file().ok_or(WriteProblem::Invalid)?)?;
     if print(&list) == step.mark {
         return Ok(true);

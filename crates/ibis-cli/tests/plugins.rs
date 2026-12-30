@@ -25,6 +25,12 @@ fn word_pane() {
 }
 
 #[test]
+#[ignore = "needs Chromium, and PLAYWRIGHT set to playwright-core's folder"]
+fn google_docs_sidebar() {
+    node_tests("google-docs", "sidebar.browser.mjs", &[], false);
+}
+
+#[test]
 fn google_docs() {
     node_tests("google-docs", "*.test.mjs", &[], false);
 }
