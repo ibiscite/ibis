@@ -1009,7 +1009,7 @@ fn projects(saved: &SettingsResult) -> Page {
         .projects
         .iter()
         .map(|project| {
-            let mut row = Row::new(&project.name, &project.name).button(
+            let mut row = Row::new(&format!("project/{}", project.name), &project.name).button(
                 "settings-connection-open",
                 navigate(Target::Project {
                     name: project.name.clone(),
