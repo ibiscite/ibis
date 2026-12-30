@@ -492,6 +492,42 @@ fn start_over_remembers_what_the_search_gave_the_shelf() {
 }
 
 #[test]
+#[cfg(target_os = "windows")]
+fn arrows_move_the_same_added_reference_only_outside_text_editing() {
+    use ibis_core::contract::picking::{PickerScene, PickerTouch};
+    let arrow = |scene: &PickerScene, name: &str| {
+        scene
+            .buttons
+            .iter()
+            .find(|b| b.keys.iter().any(|k| k.key == name && k.modifiers.is_empty()))
+            .map(|b| PickerTouch::Button {
+                id: b.id.clone(),
+                on: None,
+            })
+    };
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas; census");
+    desk.press(Press::Add);
+    let shelf = desk.press(Press::KeepOrder(true));
+    let before = keys(&shelf.citation);
+    let first = desk.session.scene(None, false, "APA", &[]);
+    let left = desk.session.resolve(first.number, arrow(&first, "Left").unwrap());
+    desk.press_on(first.number, left);
+    let moved = desk.settle();
+    assert_eq!(keys(&moved.citation), [before[1], before[0]]);
+    let second = desk.session.scene(None, false, "APA", &[]);
+    let right = desk.session.resolve(second.number, arrow(&second, "Right").unwrap());
+    desk.press_on(second.number, right);
+    assert_eq!(keys(&desk.settle().citation), before);
+    desk.search("tide");
+    let editing = desk.session.scene(None, false, "APA", &[]);
+    assert!(arrow(&editing, "Left").is_none() && arrow(&editing, "Right").is_none());
+    let stale = desk.session.resolve(first.number, arrow(&first, "Left").unwrap());
+    desk.press_on(first.number, stale);
+    assert_eq!(desk.session.person.draft.order(), shelf.shown.added);
+}
+
+#[test]
 fn focus_follows_one_occurrence_and_backspace_follows_the_style() {
     let mut desk = Desk::new(LIBRARY);
     desk.press(Press::Style(Some("apa".into())));

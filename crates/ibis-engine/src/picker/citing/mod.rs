@@ -1687,9 +1687,11 @@ impl Session {
                 }
             }
             Press::Reorder(occurrence, steps) => {
-                if screen.added == self.person.draft.order()
+                if screen.typing == self.person.field.number()
+                    && screen.added == self.person.draft.order()
                     && let Some(order) = screen.moved(occurrence, steps)
                 {
+                    self.person.focus = Some(Token::Added(occurrence));
                     self.edit(Edit::Order { order, keep: true }, out);
                 }
             }

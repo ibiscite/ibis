@@ -1778,6 +1778,25 @@ impl Session {
         let clue = self.clue(&screen, &mut controls);
         let (empty, filters, search_tools) = self.search_tools(&screen, &mut controls, !status.is_empty());
         let panel = self.review_panel(&mut controls, &escape, panel);
+        // Windows dispatches the scene's keys before the search box edits its text.
+        // Only an empty field can give its arrows to the focused (or last) part.
+        if crate::SYSTEM == ibis_core::destination::System::Windows
+            && desktop
+            && panel.is_none()
+            && self.unobstructed()
+            && self.person.field.is_empty()
+            && self.sent().is_none()
+            && let Some(Token::Added(id)) = s.target
+        {
+            for (name, label, steps) in [
+                ("Left", "picker-native-move-earlier", -1),
+                ("Right", "picker-native-move-later", 1),
+            ] {
+                if s.moved(id, steps).is_some() {
+                    controls.bind(label, say(label), key(name, vec![]), None, Press::Reorder(id, steps));
+                }
+            }
+        }
         let peek = if panel.is_none() {
             self.peek(&screen, &mut controls, &escape)
         } else {
