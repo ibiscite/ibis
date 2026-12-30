@@ -543,7 +543,9 @@ a declaration before copying it.
 ### Adding an ability
 
 Something new a person can ask for goes in one folder, `crates/ibis-engine/src/abilities/<name>`.
-The build finds it; no list names it, and deleting the folder takes it out again.
+The build finds it, and deleting the folder takes it out again. Two test lists name its command,
+`crates/ibis-cli/tests/commands.json` and `fixtures/command-windows.txt`, and `docs/cli.md` is
+generated.
 
 - `mod.rs` declares its name, what it takes (a project, references, a document), what else it asks
   a person, when to offer it, which services it sends to, and whether AI apps may ask for it. It holds one function:

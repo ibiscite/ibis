@@ -250,7 +250,9 @@ impl Cited {
                 Some(Kind::Text(kind)) => {
                     let earlier = pending.len();
                     let read = text(kind, &bytes, &path, &root, &mut pending, &stop);
-                    own = elsewhere(pending[earlier..].iter().map(|(file, _)| file), list, &keys);
+                    let whole = read.as_ref().is_some_and(|(.., whole)| *whole);
+                    let alone = whole && kind != TextKind::Latex && !in_a_book(&path);
+                    own = elsewhere(pending[earlier..].iter().map(|(file, _)| file), list, &keys, alone);
                     read
                 }
                 Some(Kind::Office) => office(&bytes, &stop),
@@ -294,9 +296,22 @@ fn bib(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }
 
+/// Whether a project beside the text can give it more lists than it names.
+fn in_a_book(text: &Path) -> bool {
+    const PROJECTS: [&str; 4] = ["_quarto.yml", "_quarto.yaml", "_metadata.yml", "_bookdown.yml"];
+    let mut folders = text.ancestors().skip(1);
+    folders.any(|folder| PROJECTS.iter().any(|name| folder.join(name).exists()))
+}
+
 /// The keys a text finds in the lists it names itself, when `list` is not one
-/// of them: what it cites by them is not the entry in `list`.
-fn elsewhere<'a>(named: impl Iterator<Item = &'a PathBuf>, list: &Path, keys: &BTreeSet<String>) -> BTreeSet<String> {
+/// of them: what it cites by them is not the entry in `list`. A text that
+/// stands `alone` has no other lists, so a key missing there is missing.
+fn elsewhere<'a>(
+    named: impl Iterator<Item = &'a PathBuf>,
+    list: &Path,
+    keys: &BTreeSet<String>,
+    alone: bool,
+) -> BTreeSet<String> {
     let lists: Vec<_> = named.filter(|file| bib(file)).collect();
     if lists
         .iter()
@@ -306,6 +321,9 @@ fn elsewhere<'a>(named: impl Iterator<Item = &'a PathBuf>, list: &Path, keys: &B
     }
     let texts: Vec<_> = lists.iter().filter_map(|file| write::bib::read(file).ok()).collect();
     let files: Vec<_> = texts.iter().filter_map(|text| BibFile::read(text).ok()).collect();
+    if alone && !lists.is_empty() && files.len() == lists.len() {
+        return keys.clone();
+    }
     let found = |key: &&String| files.iter().any(|file| file.defines(key));
     keys.iter().filter(found).cloned().collect()
 }
