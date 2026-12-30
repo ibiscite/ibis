@@ -518,9 +518,9 @@ a declaration before copying it.
 
 - A feature lands on the Mac, Windows and GNOME in the same change. Its
   logic lives in the engine: what to show, when it is allowed and what each
-  click does. Each app draws it with a few native building blocks (a list of
-  rows, a finding with its buttons, a before/after view, a settings row, a
-  menu item) and forwards the click.
+  click does. Each app already draws the shared card and form with its
+  own native controls and forwards the click, so a new feature adds no window.
+  Only the picker, the PDF window and the Library are made by hand.
 - An idea may start hidden on one system, with a line in
   `fixtures/parity-gaps.txt`. It is on all three before it is shown.
 - `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
