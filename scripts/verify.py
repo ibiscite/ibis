@@ -4,6 +4,7 @@
     scripts/dev.sh verify [BASE] [--quick] [--dry-run]
     scripts/verify.py BASE --needs-macos      whether GitHub should ask for a Mac
     scripts/verify.py BASE --needs-swift      whether it must not merge without one
+    scripts/verify.py BASE --needs-tests      whether it holds more than pages nothing reads
 
 BASE defaults to origin/main. Uncommitted changes count. Formatting and
 generated files are put right rather than reported. Each check prints one line,
@@ -142,7 +143,7 @@ def tests(paths, quick):
     slow = [AREAS[name][0] for name, touched in areas.items() if not touched and not everything]
     chosen = [near(path) for path in rust if path.endswith(".rs") and path.count("/") > 2]
     chosen += [AREAS[name][0] for name, touched in areas.items() if touched]
-    if any(path.startswith(("crates/", "native/", "plugins/", "brand/", "locales/", "docs/", "fixtures/")) for path in paths):
+    if any(path.startswith(("crates/", "native/", "plugins/", "brand/", "locales/", "docs/cli.md", "fixtures/")) for path in paths):
         chosen.append(LISTS)
     if everything or any(path.startswith("fixtures/") for path in paths):
         chosen.append("all()" if not quick else LISTS)
@@ -163,6 +164,16 @@ def tests(paths, quick):
     if chosen == [LISTS]:
         return LISTS  # None of the slow tests are in these lists.
     return f"({' + '.join(chosen)})" + (f" - ({' + '.join(slow)})" if slow else "")
+
+
+# Pages that no build, test, package or website takes in. The guide to the commands is
+# generated, the website prints the page on AI apps, and the packages carry NOTICE.md.
+PAGES = re.compile(r"(docs/(?!(cli|connect-assistants)\.md$)|\.agents/|(?!NOTICE\.md$)[^/]+$).*(?<=\.md)$")
+
+
+def tests_needed(paths):
+    """Whether GitHub tests a pull request at all. Main always tests everything."""
+    return not paths or not all(map(PAGES.match, paths))
 
 
 APPS = {"macos": ("native/macos/", "scripts/native-macos.sh"), "windows": ("native/windows/",), "linux": ("native/linux/",)}
@@ -379,7 +390,7 @@ def still_needs(devices):
 
 def main(argv):
     options = {arg for arg in argv if arg.startswith("--")}
-    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos", "--needs-swift"}:
+    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos", "--needs-swift", "--needs-tests"}:
         sys.exit(f"Unknown option: {' '.join(unknown)}")
     push = "--push" in options
     quick = push or "--quick" in options
@@ -401,6 +412,9 @@ def main(argv):
         return 0
     if "--needs-swift" in options:
         print(str(swift_needs(paths, start)).lower())
+        return 0
+    if "--needs-tests" in options:
+        print(str(tests_needed(paths)).lower())
         return 0
     if not paths:
         print("Nothing changed since", base)

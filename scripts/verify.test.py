@@ -188,8 +188,19 @@ class Selection(unittest.TestCase):
         self.assertIn(verify.LISTS, verify.tests(["native/macos/Sources/IbisNative/App.swift"], quick=True))
         self.assertIsNone(verify.tests(["GUIDE.md"], quick=False))
 
+    def test_only_pages_nothing_reads_go_in_without_tests(self):
+        for path in ("docs/patterns.md", "docs/design/macos.md", "AGENTS.md", ".agents/skills/one-change/SKILL.md"):
+            self.assertFalse(verify.tests_needed([path]), path)
+            self.assertTrue(verify.tests_needed([path, "crates/ibis-core/src/lib.rs"]), path)
+            self.assertIsNone(verify.tests([path], quick=False), path)
+        for path in ("docs/cli.md", "docs/connect-assistants.md", "NOTICE.md", "docs/dmg.swift", "brand/README.md",
+                     "plugins/word/README.md", "crates/ibis-engine/src/abilities/upload/help.md", "scripts/verify.py",
+                     ".github/workflows/ci.yml", "Cargo.toml", "fixtures/paper/text.md", "website/README.md"):
+            self.assertTrue(verify.tests_needed([path]), path)
+        self.assertTrue(verify.tests_needed([]))
+
     def test_lists_alone_build_libraries_and_the_engine_integration_tests(self):
-        for path, quick in (("native/linux/src/main.rs", False), ("docs/guide.md", True),
+        for path, quick in (("native/linux/src/main.rs", False), ("docs/cli.md", True),
                             ("fixtures/changes.json", True), ("Cargo.lock", True)):
             with self.subTest(path=path, quick=quick):
                 _, steps, _ = verify.plan([path], "linux", quick)
