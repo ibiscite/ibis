@@ -2182,7 +2182,7 @@ later-citation-indirect = { $finding } Ibis found no citation of { $cited } in y
 home-back-to-check = Back to Document Check
 home-back-to-check-help = Check the document again on this computer.
 # Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
-carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
+carry-none = No copied line with a citation was found. It has to read the same in both documents and have at least four words beside the citation. Copy the paragraph first, and leave it as it was.
 carry-right = { $count ->
     [one] The copied line cites the right papers in { $file }.
    *[other] All { $count } copied lines cite the right papers in { $file }.
@@ -2388,6 +2388,9 @@ claim-addition =
        *[none] { $spots } is in { $library }.
     }
 claim-whole-file = the whole file
+claim-document-settings = the document’s citation settings
+claim-bibliography = the bibliography
+claim-citation = a citation
 claim-done =
     { $count ->
         [one] { $spots } is in the document.
@@ -4751,6 +4754,8 @@ home-pack-ris-date-shortened = References.ris shortened or omitted the publicati
 cli-share-ris-dates-shortened = RIS shortened or omitted the publication date for { $keys }.
 
 home-check-open-library = Checked against the open library.
+# $file is the only .bib in the document's folder. The document cites from it without naming it.
+home-check-unnamed-bibliography = { $file } in the same folder has keys that are missing here, but the document doesn’t name it. Name it in the document to use it.
 
 check-unread-bibliography = Didn’t check { $files }. Missing keys may be there.
 home-bib-unopened = Your document names { $files }, but Ibis couldn’t open it. Nothing was shared or exported, because another list could have other papers under the same keys. Put the file back or correct its name in the document, then try again.
@@ -4975,7 +4980,7 @@ picker-reading-unavailable = Ibis couldn’t read the text of this file.
 picker-row-highlights = Highlights
 picker-highlights-empty = This reference has no saved highlights in Zotero.
 picker-highlights-unavailable = Ibis couldn’t read this reference’s highlights from Zotero.
-picker-row-open-pdf = Open PDF
+picker-row-open-pdf = Open PDF in Another App
 picker-row-open-pdf-in-zotero = Open PDF in Zotero
 picker-row-reveal-pdf = Show PDF in Finder
 picker-row-reveal-pdf-windows = Show PDF in File Explorer

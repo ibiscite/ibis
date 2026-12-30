@@ -4442,6 +4442,65 @@ fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads()
 }
 
 #[test]
+fn a_missing_key_in_the_bibliography_beside_says_that_the_document_does_not_name_it() {
+    let mut f = Fixture::new();
+    fs::create_dir(f.path("study")).unwrap();
+    let paper = f.path("study/paper.md");
+    fs::write(&paper, "As shown [@shells].\n").unwrap();
+    let note = |f: &mut Fixture| {
+        let report = f.report(HomeWork::CheckDocumentLocal { path: paper.clone() });
+        report.note.unwrap_or_default()
+    };
+    assert!(!note(&mut f).contains("Study.bib"));
+    fs::write(
+        f.path("study/Study.bib"),
+        "@book{shells,title={Invented shells},year={2020}}\n",
+    )
+    .unwrap();
+    let said = note(&mut f);
+    assert!(said.contains("Study.bib"), "{said}");
+    fs::write(&paper, "---\nbibliography: Study.bib\n---\nAs shown [@shells].\n").unwrap();
+    assert!(!note(&mut f).contains("name it"));
+}
+
+/// The open library can hold the same entry: the list still comes from the file the report read.
+#[test]
+fn a_report_copies_from_the_bibliography_its_document_names() {
+    let mut f = Fixture::new();
+    let (paper, own) = (f.path("paper.md"), f.path("own.bib"));
+    fs::write(&own, LIBRARY).unwrap();
+    fs::write(&paper, "---\nbibliography: own.bib\n---\nAs shown [@lantern2026].\n").unwrap();
+    let items = |f: &mut Fixture| {
+        let report = f.report(HomeWork::CheckDocumentLocal { path: paper.clone() });
+        report.tools.unwrap().items
+    };
+    let list = |items: &[ItemRef]| HomeWork::ReviewBibliography {
+        items: items.to_vec(),
+        style: None,
+        view: None,
+    };
+    let cited = items(&mut f);
+    let copied = f.run(list(&cited));
+    assert!(
+        matches!(copied.result, Some(HomeResult::Bibliography { .. })),
+        "{}",
+        copied.status
+    );
+    let one = f.run(HomeWork::CopyCitation {
+        items: cited.clone(),
+        app: None,
+    });
+    assert!(matches!(one.result, Some(HomeResult::Copied { .. })), "{}", one.status);
+    // Another work under the key is still refused.
+    fs::write(
+        &own,
+        "@book{lantern2026,title={Quiet orchards},author={Vale, Bo},year={1999}}\n",
+    )
+    .unwrap();
+    assert!(f.run(list(&cited)).result.is_none());
+}
+
+#[test]
 fn export_protects_the_bibliography_named_in_an_include() {
     let mut f = Fixture::new();
     let path = f.path("paper.tex");

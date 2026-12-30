@@ -202,6 +202,16 @@ test("Ibis Undo removes the bibliography with its own heading and spacing", asyn
   assert.equal((await doc.adapter().read()).fields.length, 1);
 });
 
+test("Undo of a style change names what it took back in a person's words", async () => {
+  const doc = await Doc.cited("Atlas");
+  await doc.command("bibliography");
+  await doc.command("refresh", { style: "ieee", defaultStyle: false });
+  const { warning } = await doc.command("undo");
+  assert.match(warning, /the bibliography/);
+  assert.match(warning, /the document’s citation settings/);
+  assert.doesNotMatch(warning, /preferences/);
+});
+
 test("Undo leaves a heading the author rewrote", async () => {
   const doc = await Doc.cited("Atlas");
   await doc.command("bibliography");
@@ -1248,6 +1258,32 @@ test("a repair is refused when the words moved since the person saw them", async
   await assert.rejects(run("refresh", { style: "apa", defaultStyle: true }, googleDocument(call, engine.call, plain), edit), /changed/);
   assert.equal(doc.line.value, "More " + said);
   assert.deepEqual(doc.data.names, {});
+});
+
+test("the list follows what a person changed in the text, but keeps a page being typed", async () => {
+  const doc = await Doc.cited("Maps");
+  const { elements, document } = await openedSidebar(doc);
+  const page = () => elements.citations.children[0].children[1].children[1].children[0];
+  const said = doc.line.value;
+  assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
+  page().oninput();
+  doc.edit(1, 1 + said.length, "My own words");
+  await document.documentElement.onmouseenter();
+  assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
+  const again = await openedSidebar(await Doc.cited("Maps"));
+  const other = again.elements.citations;
+  assert.equal(other.children.length, 1);
+  await again.document.documentElement.onmouseenter();
+  assert.equal(other.children[0].children[0].textContent, "(Vale, 2024)");
+});
+
+test("a citation replaced by hand leaves the list when the person comes back to it", async () => {
+  const doc = await Doc.cited("Maps");
+  const { elements, document, words } = await openedSidebar(doc);
+  doc.edit(1, 1 + doc.line.value.length, "My own words");
+  await document.documentElement.onmouseenter();
+  assert.equal(elements.citations.children[0].textContent, words.nothingCited);
+  assert.equal(elements.status.textContent, "");
 });
 
 test("the sidebar repairs, leaves and unlinks", async () => {

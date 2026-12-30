@@ -954,6 +954,9 @@ impl Work {
                 }
                 Card { revision, .. } => self.page_path(*revision).as_deref().is_some_and(names_own),
                 UndoRename { .. } => true,
+                CopyCitation { items, .. } | ReviewBibliography { items, .. } => {
+                    (self.checked.as_ref()).is_some_and(|doc| doc.has(items) && names_own(&doc.path))
+                }
                 _ => false,
             };
             if let Err(error) = self

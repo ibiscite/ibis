@@ -67,6 +67,14 @@ impl Checked {
     pub fn items(&self) -> Vec<ItemRef> {
         self.works.iter().map(|(item, _)| item.clone()).collect()
     }
+
+    /// Whether all of `items` are works this document cites.
+    pub fn has(&self, items: &[ItemRef]) -> bool {
+        !items.is_empty()
+            && items
+                .iter()
+                .all(|item| self.works.iter().any(|(cited, _)| cited == item))
+    }
 }
 
 impl Work {
@@ -169,10 +177,20 @@ impl Work {
             cited.clone_from(&doc.works);
             own = self.named_bibliography(Path::new(&doc.path))?;
         }
+        // What a report lists comes from the bibliography its document names, which need not be open.
+        let report = self.checked.as_ref().filter(|doc| doc.has(items));
+        if let Some(doc) = report
+            && let Some(theirs) = self.named_bibliography(Path::new(&doc.path))?
+        {
+            self.engine = theirs;
+        }
         let engine = own.as_ref().unwrap_or(&self.engine);
         let snapshot = engine.snapshot().map_err(|e| self.words.error(e))?;
         for id in items {
-            let known = if from_picker {
+            let seen = |doc: &Checked| Some(doc.works.iter().find(|(item, _)| item == id)?.1.clone());
+            let known = if let Some(doc) = report {
+                seen(doc)
+            } else if from_picker {
                 self.picked.work(id, source).or_else(|| self.shown.work(id, source))
             } else {
                 self.shown.work(id, source).or_else(|| self.picked.work(id, source))

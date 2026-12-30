@@ -214,7 +214,7 @@ impl Screen {
 
     /// Sends every page the window shows with an old number or range, whatever changed it.
     pub(super) fn relabel(&mut self, mut reply: Reply) -> Reply {
-        if let Reply::Effect { relabeled, .. } = &mut reply
+        if let Reply::Effect { relabeled, .. } | Reply::Citation { relabeled, .. } = &mut reply
             && std::mem::take(&mut self.renumbered)
             && let Some(count) = self.info.as_ref().map(|info| info.pages)
         {
