@@ -5,7 +5,45 @@ fn is_return(key: gdk::Key) -> bool {
     matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
 }
 
+// GTK can already show the last keystroke while the marked command still
+// belongs to a shorter filter. Save the target, never a generic Return.
+pub(super) struct MenuReturn {
+    at: Drawn,
+    button: PickerButton,
+    filter: String,
+}
+
 impl Picker {
+    pub(super) fn finish_menu_return(&self, scene: &PickerScene) {
+        let Some(pressed) = self.menu_return.take() else { return };
+        let Some(PickerPanel::Menu { filter, .. }) = &scene.panel else {
+            return;
+        };
+        let now = Drawn::new(scene, self);
+        if now.connection != pressed.at.connection
+            || now.opening != pressed.at.opening
+            || self.filter.text().as_str() != pressed.filter
+            || self.composing.get()
+        {
+            return;
+        }
+        if *filter != pressed.filter {
+            self.menu_return.replace(Some(pressed));
+        } else if scene.buttons.contains(&pressed.button) && scene.main.as_ref() == Some(&pressed.button.id) {
+            // Preserve the clipboard guard at key-down. Only the scene has caught up.
+            self.press(
+                Drawn {
+                    scene: scene.number,
+                    ..pressed.at
+                },
+                PickerTouch::Button {
+                    id: pressed.button.id,
+                    on: None,
+                },
+            );
+        }
+    }
+
     pub(super) fn install_keys(self: &Rc<Self>, window: &adw::ApplicationWindow) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -124,12 +162,9 @@ impl Picker {
         }) = &scene.panel
             && mods.is_empty()
         {
-            if matches!(
-                key,
-                gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Up | gdk::Key::Down
-            ) && self.filter.text().as_str() != filter.as_str()
-            {
-                return Stop;
+            let waiting = self.filter.text().as_str() != filter.as_str();
+            if !repeat {
+                self.menu_return.take();
             }
             let focused = focus
                 .as_ref()
@@ -137,6 +172,16 @@ impl Picker {
                 .map(|f| f.widget_name());
             if is_return(key) {
                 if !repeat && let Some(id) = focused.as_deref().or(scene.main.as_deref()) {
+                    if waiting {
+                        if let Some(button) = scene.buttons.iter().find(|button| button.id == id) {
+                            self.menu_return.replace(Some(MenuReturn {
+                                at,
+                                button: button.clone(),
+                                filter: self.filter.text().into(),
+                            }));
+                        }
+                        return Stop;
+                    }
                     self.press(
                         at,
                         PickerTouch::Button {
@@ -148,6 +193,9 @@ impl Picker {
                 return Stop;
             }
             if matches!(key, gdk::Key::Up | gdk::Key::Down) {
+                if waiting {
+                    return Stop;
+                }
                 let mut choices = groups.iter().flat_map(|g| &g.buttons);
                 let current = focused.as_deref().or(marked.as_deref());
                 let id = if key == gdk::Key::Down {

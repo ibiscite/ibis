@@ -162,6 +162,7 @@ impl Picker {
                 self.search.grab_focus_without_selecting();
             }
         }
+        self.finish_menu_return(&scene);
         if let Some(change) = scene.announcement.as_ref() {
             self.announce_change(&self.search.text(), change);
         }

@@ -410,6 +410,7 @@ impl Picker {
     }
 
     pub(super) fn begin_opening(&self, opening: u64, request: Request) {
+        self.menu_return.take();
         self.opening.set(Some(opening));
         self.reader_page.replace(match request {
             Request::Open(page) => page,
