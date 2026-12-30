@@ -1935,6 +1935,26 @@ fn only_a_pdf_that_is_there_is_attached() {
 }
 
 #[test]
+fn the_list_filters_on_a_whole_tag_across_references() {
+    let mut page = Page::new(
+        "@book{reeds,title={Reeds},keywords={sea ice,sea ice}}\n@article{shore,title={Shore},keywords={Sea Ice;reef}}\n@book{tide,title={Tide},keywords={ice}}\n",
+    );
+    let all = page.all();
+    let tag = all
+        .lists
+        .iter()
+        .find(|list| matches!(&list.id, HomeLibraryListId::Tag { name } if name == "sea ice"))
+        .unwrap();
+    assert_eq!(tag.count, 2);
+    let view = page.read(HomeLibraryQuery {
+        list: Some(tag.id.clone()),
+        ..Default::default()
+    });
+    assert_eq!(view.rows.len(), 2);
+    assert!(view.rows.iter().all(|row| row.key != "tide"));
+}
+
+#[test]
 fn the_list_shows_one_kind_of_reference_alone() {
     let mut page = Page::new(
         "@book{reeds, title={Invented Reeds}}\n@article{shore, title={Invented Shore}}\n@book{tide, title={Invented Tide}}\n",

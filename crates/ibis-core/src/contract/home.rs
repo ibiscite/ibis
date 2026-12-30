@@ -504,6 +504,10 @@ pub enum HomeLibraryListId {
     Collection {
         item: ItemRef,
     },
+    /// A tag across the open libraries.
+    Tag {
+        name: String,
+    },
     /// One CSL type, such as `book`.
     Kind {
         kind: String,
