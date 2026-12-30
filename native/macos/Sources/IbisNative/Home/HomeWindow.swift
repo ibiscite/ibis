@@ -136,7 +136,7 @@ private struct HomeRoot: View {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
         }
         .sheet(isPresented: $addingRecord) {
-            if let model = store.model { RecordFields(store: store, cancel: model.words.cancel) }
+            if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")) }
         }
     }
 
@@ -169,7 +169,6 @@ private struct HomeRoot: View {
     /// The same items on every page from the first moment, and only their state changes. Items that come and go
     /// while the window is on screen can send AppKit's layout round in circles until it stops Ibis.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        let words = store.model?.words
         // A bridged searchable field has no independent disabled state in Documents.
         ToolbarItem(placement: .principal) {
             NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
@@ -188,7 +187,7 @@ private struct HomeRoot: View {
         }
         .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
-            let filter = store.library?.words.filter ?? ""
+            let filter = SettingsDeclaration.text("home-local-filter")
             Menu {
                 if let library = store.library { LibraryFiltersMenu(store: store, library: library) }
             } label: {
@@ -201,11 +200,11 @@ private struct HomeRoot: View {
         }
         ToolbarItem(placement: .primaryAction) {
             Menu {
-                if let library = store.library, let words {
-                    Button(words.addReference) { addingRecord = true }.disabled(!library.canAdd)
-                    Button(words.startReferences) { store.startReferences?(NSApp.keyWindow) }
-                    Button(words.pasteToAdd) { store.openAddReference() }.disabled(!library.canAdd)
-                    Button(library.words.importFiles, action: store.chooseLibraryFiles).disabled(!library.canAdd)
+                if let library = store.library, store.model != nil {
+                    Button(SettingsDeclaration.text("home-add-reference")) { addingRecord = true }.disabled(!library.canAdd)
+                    Button(SettingsDeclaration.text("home-start-references")) { store.startReferences?(NSApp.keyWindow) }
+                    Button(SettingsDeclaration.text("home-paste-to-add")) { store.openAddReference() }.disabled(!library.canAdd)
+                    Button(SettingsDeclaration.text("home-local-import"), action: store.chooseLibraryFiles).disabled(!library.canAdd)
                 }
             } label: {
                 Label(PickerWords.text(.verifyAdd), systemImage: "plus")
@@ -217,29 +216,29 @@ private struct HomeRoot: View {
         .visibilityPriority(.high)
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
-                .help(words?.share ?? "")
+            Button(SettingsDeclaration.text("home-share-action"), systemImage: "square.and.arrow.up", action: store.shareShown)
+                .help(SettingsDeclaration.text("home-share-action"))
                 .disabled(store.section != .library || store.libraryRows.isEmpty || store.libraryLoading
                           || store.busy || store.libraryReadError != nil)
         }
         ToolbarItem(placement: .primaryAction) {
-            let cite = store.library?.words.cite ?? ""
+            let cite = SettingsDeclaration.text("home-local-cite")
             Button(cite, systemImage: "document.on.document") { store.copy(store.selectedItems, app: store.listApp) }
                 .help(cite)
                 .disabled(store.section != .library || store.chosen.isEmpty || store.busy || store.libraryLoading)
         }
         ToolbarItem(placement: .primaryAction) {
-            Button(store.library?.words.details ?? "", systemImage: "sidebar.right", action: store.toggleReferencePane)
+            Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
                 .symbolVariant(store.libraryPane == nil ? .none : .fill)
-                .help(store.library?.words.details ?? "")
+                .help(SettingsDeclaration.text("home-local-details"))
                 .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
         }
         .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
             Menu {
-                if let document, let words {
-                    HomeListActions(store: store, words: words, choosingStyle: $choosingStyle)
-                    HomeDocumentActions(store: store, document: document, words: words)
+                if let document, store.model != nil {
+                    HomeListActions(store: store, choosingStyle: $choosingStyle)
+                    HomeDocumentActions(store: store, document: document)
                     if let check = document.checkAction {
                         Divider()
                         HomeActionButton(store: store, action: check)
@@ -252,8 +251,8 @@ private struct HomeRoot: View {
             }
             .menuIndicator(.hidden)
             .popover(isPresented: $choosingStyle) {
-                if let words {
-                    CitationStyleSearch(prompt: words.searchStyles, defaultLabel: words.defaultStyle,
+                if store.model != nil {
+                    CitationStyleSearch(prompt: SettingsDeclaration.text("palette-search-formats"), defaultLabel: SettingsDeclaration.text("settings-format-default"),
                                         selection: $store.style, search: store.citationStyles, choosing: $choosingStyle)
                 }
             }
@@ -266,21 +265,20 @@ private struct HomeRoot: View {
 
 struct HomeListActions: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
     @Binding var choosingStyle: Bool
 
     var body: some View {
         let library = store.section == .library
         let empty = library ? store.libraryRows.isEmpty || store.libraryLoading : store.shownItems.isEmpty
-        Button(words.copyBibliography, action: store.copyBibliography)
+        Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
             .disabled(empty || (!library && store.bibliography == nil))
-        Button([words.citationStyle, store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
+        Button([SettingsDeclaration.text("home-citation-style"), store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
             choosingStyle = true
         }
-        Button(words.share, action: store.shareShown)
+        Button(SettingsDeclaration.text("home-share-action"), action: store.shareShown)
             .disabled(library ? empty || store.libraryReadError != nil : store.reports[.thisDocument]?.tools?.pack == nil)
         if library {
-            Menu(words.exportReferences) {
+            Menu(SettingsDeclaration.text("home-export-references")) {
                 HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(store.selectedItems, choice: $0) }
             }.disabled(empty)
         }
@@ -290,16 +288,15 @@ struct HomeListActions: View {
 private struct HomeDocumentActions: View {
     @ObservedObject var store: HomeStore
     let document: HomeDocument
-    let words: HomeWords
 
     var body: some View {
         if let tools = store.reports[.thisDocument]?.tools, !tools.exports.isEmpty {
-            Menu(words.exportReferences) {
+            Menu(SettingsDeclaration.text("home-export-references")) {
                 Text(tools.summary)
                 HomeExportOptions(choices: tools.exports, export: store.exportDocument)
             }
             if let finish = tools.finish {
-                Button(words.finishDocument) { store.finishDocument(finish) }
+                Button(SettingsDeclaration.text("home-finish-document")) { store.finishDocument(finish) }
             }
         }
         let actions = document.actions.filter { $0 != document.checkAction }

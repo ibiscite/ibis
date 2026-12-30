@@ -1,10 +1,23 @@
 import AppKit
 import Carbon
+import SwiftUI
 @testable import IbisNative
 import XCTest
 
 @MainActor
 final class SettingsSearchTests: XCTestCase {
+    func testOutsideRefreshKeepsTheActiveEditorAndItsDraft() {
+        var edit = SettingsFieldEdit(text: "before")
+        edit.refresh("outside", focused: true)
+        XCTAssertEqual(edit.text, "before")
+        edit.refresh("outside", focused: false)
+        XCTAssertEqual(edit.text, "outside")
+        edit = SettingsFieldEdit(text: "unsent", dirty: true)
+        edit.refresh("another change", focused: true)
+        edit.refresh("another change", focused: false)
+        XCTAssertEqual(edit.text, "unsent")
+    }
+
     func testBackupRetryAndPageChangeClearFeedback() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -13,9 +26,9 @@ final class SettingsSearchTests: XCTestCase {
         _ = try await client.setPreference(.density, .string("small"))
         let model = SettingsModel(engine: client) { _ in }
         let file = fixture.root.appendingPathComponent("Invented settings.json")
-        model.enter(.importSettings, file.path)
+        model.apply(.enter(entry: .importSettings, text: file.path))
         try await eventually { !model.busy && model.problem != nil }
-        model.enter(.exportSettings, file.path)
+        model.apply(.enter(entry: .exportSettings(replace: false), text: file.path))
         try await eventually(observed: model.problem) { !model.busy && model.notice != nil }
         XCTAssertNil(model.problem)
         model.choose(.shortcuts)
@@ -23,34 +36,60 @@ final class SettingsSearchTests: XCTestCase {
         withExtendedLifetime(fixture) {}
     }
 
-    func testEmailSubmittedDuringReadSavesTheLatestEdit() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let model = SettingsModel(engine: fixture.client()) { _ in }
-        model.read()
-        model.enter(.unpaywallEmail, "earlier@example.org")
-        model.enter(.unpaywallEmail, "latest@example.org")
-        try await eventually { !model.busy && model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text == "latest@example.org" }
-    }
-
-    func testRejectedEmailKeepsSettingsAndShowsTheReason() async throws {
+    func testExportRequiresConfirmationToReplaceAnExistingFile() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        let model = SettingsModel(engine: engine) { _ in }
-        model.read()
-        try await eventually { !model.busy && model.saved != nil }
-        let before = model.saved
-        let invalid = "invented address"
+        _ = try await engine.setPreference(.density, .string("small"))
+        let file = fixture.root.appendingPathComponent("Invented.json")
+        let earlier = Data("An earlier file".utf8)
+        try earlier.write(to: file)
         do {
-            _ = try await engine.changeSettings(.enter(entry: .unpaywallEmail, text: invalid))
-            XCTFail("Invalid address accepted")
-        } catch let error as EngineClient.Rejected {
-            model.enter(.unpaywallEmail, invalid)
-            try await eventually { !model.busy }
-            XCTAssertEqual(model.saved, before)
-            XCTAssertEqual(model.problem, error.data.text)
-        }
+            _ = try await engine.changeSettings(.enter(entry: .exportSettings(replace: false), text: file.path))
+            XCTFail("Replaced a file without confirmation")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: file), earlier)
+        _ = try await engine.changeSettings(.enter(entry: .exportSettings(replace: true), text: file.path))
+        XCTAssertNotEqual(try Data(contentsOf: file), earlier)
+    }
+
+    func testAClosedSecretFieldFinishesWithoutSubmitting() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        var writes = 0
+        let model = SettingsModel(engine: fixture.client()) { _ in writes += 1 }
+        model.choose(.libraries, detail: .sharedBib)
+        try await eventually { !model.busy }
+        let parts = try XCTUnwrap(model.screen?.body.flatMap(\.rows).flatMap(\.parts))
+        guard case let .field(id, _, _, .secret, value) = parts.first else { return XCTFail("Missing secure field") }
+        XCTAssertTrue(value.isEmpty)
+        var requests = 0
+        model.turn(.enter(id: id, text: ""), secret: { requests += 1; return nil })
+        try await eventually { !model.busy }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(model.screen?.working, false)
+        model.turn(.back(screen: try XCTUnwrap(model.screen?.number)))
+        try await eventually { !model.busy && model.screen?.back == false }
+    }
+
+    func testFieldEditsStayOrderedAndRejectionFinishesTheEffect() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.onlineActions, .boolean(true))
+        let model = SettingsModel(engine: engine) { _ in }
+        model.choose(.libraries)
+        try await eventually { !model.busy && model.screen?.open == .libraries }
+        let row = try XCTUnwrap(model.screen?.body.flatMap(\.rows).first { $0.origin == .unpaywallEmail })
+        guard case let .field(id, _, _, _, _) = row.parts.first else { return XCTFail("Missing email field") }
+        model.turn(.enter(id: id, text: "invented address"))
+        try await eventually { !model.busy && model.problem != nil }
+        XCTAssertEqual(model.screen?.working, false)
+        model.turn(.enter(id: id, text: "earlier@example.org"))
+        model.turn(.enter(id: id, text: "latest@example.org"))
+        try await eventually { !model.busy }
+        XCTAssertEqual(model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text, "latest@example.org")
     }
 
     func testLatestEngineSearchLeadsToItsSetting() async throws {
@@ -58,15 +97,14 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let model = SettingsModel(engine: fixture.client()) { _ in }
         model.query = "paste"
-        model.query = try XCTUnwrap(SettingsDeclaration.density.settingsKey)
+        model.query = "density"
         try await eventually { !model.searching }
-        XCTAssertEqual(model.matches.first?.id, SettingsDeclaration.density.id)
+        XCTAssertEqual(model.matches.first?.id, .density)
         model.revealHighlighted()
-        // The Mac keeps the picker's look on the page the declaration gives it.
-        let page = SettingsDeclaration.pages.first { $0.groups.contains { $0.rows.contains { $0.id == SettingsDeclaration.density.id } } }
-        XCTAssertEqual(model.pane, page?.id)
-        XCTAssertEqual(model.revealed?.row, SettingsDeclaration.density.id)
-        XCTAssertEqual(model.query, SettingsDeclaration.density.settingsKey)
+        try await eventually { !model.busy && model.screen != nil }
+        XCTAssertEqual(model.pane, model.matches.first?.pane)
+        XCTAssertEqual(model.revealed?.row, .density)
+        XCTAssertEqual(model.query, "density")
     }
 
     func testTheCopyReceiptReplyControlsCopiedTextAvailability() async throws {
@@ -74,11 +112,75 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let model = SettingsModel(engine: engine) { _ in }
+        model.choose(.citing)
+        try await eventually { !model.busy }
         for on in [false, true] {
-            model.apply(.set(key: .showCopyReceipt, value: .boolean(on)))
+            let rows = try XCTUnwrap(model.screen?.body.flatMap(\.rows))
+            let toggle = try XCTUnwrap(rows.first { $0.origin == .showCopyReceipt })
+            guard case let .switch(_, id, _) = toggle.parts.first else { return XCTFail("Missing switch") }
+            model.turn(.set(id: id, on: on))
             try await eventually { !model.busy && model.saved?.preferences.showCopyReceipt == on }
-            XCTAssertEqual(model.dependencyMet(for: SettingsDeclaration.showCopiedText), on)
+            XCTAssertEqual(model.screen?.body.flatMap(\.rows).first { $0.origin == .showCopiedText }?.disabled, !on)
         }
+    }
+
+    func testResetAndStalePressUseTheScreenThatOfferedThem() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.density, .string("small"))
+        var changes = 0
+        let model = SettingsModel(engine: engine) { _ in changes += 1 }
+        model.choose(.general)
+        try await eventually { !model.busy }
+        let screen = try XCTUnwrap(model.screen)
+        let line = try XCTUnwrap(screen.body.flatMap(\.rows).first { $0.origin == .density })
+        guard case let .button(id, _, _) = line.reset else { return XCTFail("Missing reset") }
+        model.turn(.press(id: id, screen: screen.number))
+        model.turn(.press(id: id, screen: screen.number))
+        try await eventually { !model.busy }
+        XCTAssertEqual(changes, 1)
+        XCTAssertNil(model.screen?.body.flatMap(\.rows).first { $0.origin == .density }?.reset)
+        model.choose(.about, detail: .aboutLinks)
+        try await eventually { !model.busy && model.screen?.back == true }
+        model.turn(.back(screen: try XCTUnwrap(model.screen?.number)))
+        try await eventually { !model.busy && model.screen?.back == false }
+        XCTAssertEqual(model.pane, .about)
+    }
+
+    func testOutsideChangeKeepsTheFieldEditorAndSelection() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.onlineActions, .boolean(true))
+        let libraries = LibrarySources()
+        let model = SettingsModel(engine: engine.separateConnection(), libraries: libraries, pasteAccess: { true }) { _ in }
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        let host = NSHostingController(rootView: SettingsRoot(model: model, shortcuts: shortcuts,
+            loginItem: LoginItem(), libraries: libraries, aiAdditions: nil))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        model.hostWindow = window
+        window.setContentSize(NSSize(width: CGFloat(LayoutTokens.settingsWidth), height: CGFloat(LayoutTokens.settingsHeight)))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        model.choose(.libraries, reveal: .unpaywallEmail)
+        try await eventually { !model.busy && (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let draft = "draft@example.org"
+        editor.insertText(draft, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        let range = NSRange(location: 1, length: 3)
+        editor.setSelectedRange(range)
+        let changed = try await engine.changeSettings(.enter(entry: .unpaywallEmail, text: "outside@example.org"))
+        model.settingsChanged(changed)
+        try await eventually { !model.busy && model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text == "outside@example.org" }
+        await Task.yield()
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertEqual(editor.string, draft)
+        XCTAssertEqual(editor.selectedRange(), range)
+        withExtendedLifetime(fixture) {}
     }
 
     func testReturnInSidebarSearchRevealsTheSelectedSetting() async throws {
@@ -106,7 +208,7 @@ final class SettingsSearchTests: XCTestCase {
             settings.showWindow(nil)
             defer { settings.close() }
             try await eventually(observed: window.focusSnapshot) {
-                settings.reviewTextSize != nil && window.title == SettingsPane.general.title
+                settings.reviewTextSize != nil && window.title == settings.pageTitle && settings.pane == .general
             }
 
             if larger {
@@ -139,7 +241,7 @@ final class SettingsSearchTests: XCTestCase {
             XCTAssertTrue(window.performKeyEquivalent(with: accept))
             try await eventually(details: "Return scrolls Citing to the selected switch at \(size).",
                                  observed: window.focusSnapshot) {
-                window.title == SettingsPane.citing.title && !field.hasFocus
+                window.title == settings.pageTitle && settings.pane == .citing && !field.hasFocus
                     && window.contentView.map(revealedBelowTheFold) == true
             }
             if size == opening {
@@ -157,18 +259,18 @@ final class SettingsSearchTests: XCTestCase {
         let client = fixture.client()
         let file = fixture.root.appendingPathComponent("Invented settings.json")
         _ = try await client.setPreference(.density, .string("small"))
-        _ = try await client.changeSettings(.enter(entry: .exportSettings, text: file.path))
+        _ = try await client.changeSettings(.enter(entry: .exportSettings(replace: false), text: file.path))
         _ = try await client.setPreference(.density, .string("medium"))
         let model = SettingsModel(engine: client) { _ in }
 
-        model.enter(.importSettings, file.path)
+        model.apply(.enter(entry: .importSettings, text: file.path))
         try await eventually { !model.busy && model.resetUndo != nil }
         XCTAssertEqual(model.saved?.preferences.density, .small)
         model.undoReset()
         try await eventually { !model.busy && model.saved?.preferences.density == .medium }
         XCTAssertNil(model.resetUndo)
 
-        model.enter(.importSettings, file.path)
+        model.apply(.enter(entry: .importSettings, text: file.path))
         try await eventually { !model.busy && model.resetUndo != nil }
         let undo = try XCTUnwrap(model.resetUndo)
         _ = try await client.setPreference(.textSize, .string("larger"))

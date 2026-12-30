@@ -181,6 +181,7 @@ impl Row {
         };
         let more = !self.details.is_empty() || !self.comparison.is_empty();
         CardRow {
+            preview: None,
             id: index.to_string(),
             heading: said(&self.heading),
             tick: Some(CardTick {
