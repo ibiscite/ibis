@@ -1612,7 +1612,10 @@ impl Session {
                     .chain(file.iter().map(|p| p.display().to_string()))
                     .chain(preview.attachment.clone())
                     .collect(),
-                changes: Some(preview.changes.clone()),
+                changes: Some(ibis_core::contract::change::ChangeSet {
+                    diff: few_names(&preview.changes.diff, language),
+                    ..preview.changes.clone()
+                }),
                 sends: None,
                 buttons: actions,
             });
@@ -2005,7 +2008,8 @@ impl Session {
 fn few_names(contents: &str, language: Language) -> String {
     const SHOWN: usize = 5;
     let lines = contents.lines().map(|line| {
-        let field = line.split('=').next().unwrap_or_default().trim();
+        let field = line.split('=').next().unwrap_or_default();
+        let field = field.trim_start_matches(['+', '-']).trim();
         let (between, end) = if matches!(field, "author" | "editor") {
             (" and ", '}')
         } else {
@@ -2036,6 +2040,10 @@ fn a_long_list_of_authors_is_cut_short_on_the_save_card() {
     assert_eq!(
         few(&bib),
         "@article{reed,\n  author = {Reed1, Ana and Reed2, Ana and Reed3, Ana and Reed4, Ana and Reed5, Ana and 295 more},\n  title = {Tide}\n}"
+    );
+    assert_eq!(
+        few(&format!("+  author = {{{}}},", names.join(" and "))),
+        "+  author = {Reed1, Ana and Reed2, Ana and Reed3, Ana and Reed4, Ana and Reed5, Ana and 295 more},"
     );
     assert_eq!(
         few(&format!("Tide\n{} · 2023\n10.5555/tide", names.join("; "))),
