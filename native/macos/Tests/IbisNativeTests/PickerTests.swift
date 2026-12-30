@@ -7,12 +7,16 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
-    func testSummoningOverWordTakesANewPlaceEvenIfTheReviewStillHasTheKeyboard() {
-        for key in [false, true] {
-            XCTAssertTrue(CitationWindow.takeNewPlace(key: key, activeTarget: true, wordReview: true))
-        }
-        XCTAssertFalse(CitationWindow.takeNewPlace(key: true, activeTarget: true, wordReview: false))
-        XCTAssertFalse(CitationWindow.takeNewPlace(key: true, activeTarget: false, wordReview: true))
+    func testWordShortcutClosesUntilFocusLossThenRetakesTheBaseline() {
+        var focus = CitationWindow.WordFocus()
+        focus.becameKey { XCTFail("The initial offer already took the baseline") }
+        XCTAssertFalse(focus.summon(key: true))
+        XCTAssertTrue(focus.summon(key: false))
+        focus.interrupted = true
+        XCTAssertTrue(focus.summon(key: true))
+        var requests = 0
+        focus.becameKey { requests += 1 }
+        XCTAssertEqual(requests, 1)
     }
 
     @MainActor

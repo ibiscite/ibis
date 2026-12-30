@@ -161,7 +161,9 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         .mut_subcommand("bibliography", bound)
         .subcommand(bound(refresh))
         .subcommand(bound(
-            Command::new("undo").about("Undo the last Ibis change in the front Word document"),
+            Command::new("undo")
+                .about("Undo the last Ibis change in the front Word document")
+                .arg(Arg::new("change").long("change").hide(true)),
         ))
         .subcommand(
             Command::new("steps")
@@ -406,22 +408,15 @@ fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl 
 
 /// One line before preview. The citation is opaque to the app, the style is a CSL id.
 #[cfg(any(target_os = "macos", windows))]
-fn offer(
-    here: Option<&ibis_engine::Asked>,
-    style: Option<String>,
-    read_failed: bool,
-    output: &mut impl Write,
-) -> Result<(), Failure> {
-    let citation = here.and_then(|asked| serde_json::to_string(asked).ok());
-    let mut line = json!({});
-    if read_failed {
-        line["unavailable"] = json!(true);
-    }
-    if let Some(citation) = citation {
-        line["citation"] = json!(citation);
-    }
-    if let Some(style) = style {
-        line["style"] = json!(style);
+fn offer(preview: &desktop::Offer, failed: bool, output: &mut impl Write) -> Result<(), Failure> {
+    let mut line = json!({
+        "undo": preview.undo,
+        "style": preview.style,
+        "citation": preview.here.as_ref().and_then(|asked| serde_json::to_string(asked).ok()),
+        "unavailable": failed.then_some(true),
+    });
+    if let Some(fields) = line.as_object_mut() {
+        fields.retain(|_, v| !v.is_null());
     }
     writeln!(output, "{line}")
         .and_then(|()| output.flush())
@@ -432,10 +427,14 @@ fn offer(
 #[test]
 fn preview_distinguishes_a_style_at_an_empty_caret_from_a_failed_read() {
     let mut line = Vec::new();
-    assert!(offer(None, Some("ieee".into()), false, &mut line).is_ok());
+    let preview = desktop::Offer {
+        style: Some("ieee".into()),
+        ..Default::default()
+    };
+    assert!(offer(&preview, false, &mut line).is_ok());
     assert_eq!(line.as_slice(), b"{\"style\":\"ieee\"}\n");
     line.clear();
-    assert!(offer(None, None, true, &mut line).is_ok());
+    assert!(offer(&desktop::Offer::default(), true, &mut line).is_ok());
     assert_eq!(line.as_slice(), b"{\"unavailable\":true}\n");
 }
 
@@ -518,55 +517,43 @@ fn edit(
         .then(|| action.get_one::<PathBuf>("style-window"))
         .flatten();
     #[cfg(target_os = "macos")]
-    let mut word = desktop::Word::front(
-        target.map(PathBuf::as_path),
-        action.get_one::<String>("window-title").map(String::as_str),
-    );
-    // Capture once, before reading the picker's reply. A failed opening must
-    // never be retried against wherever the cursor happens to be on Return.
-    #[cfg(target_os = "macos")]
-    if name == "insert" {
-        word = word.and_then(|mut word| {
+    let front = || {
+        let title = action.get_one::<String>("window-title").map(String::as_str);
+        let mut word = desktop::Word::front(target.map(PathBuf::as_path), title)?;
+        if name == "insert" {
             word.read_ahead(offered)?;
-            Ok(word)
-        });
-    }
-    // Kept for the same reason: this Word took the place, and only it may write there.
+        }
+        Ok(word)
+    };
     #[cfg(windows)]
+    let front = || {
+        let window = action.get_one::<i32>("window-handle").copied();
+        if target.is_some() || window == Some(0) || with_app && window.is_none() {
+            return Err(Problem::NoDocument);
+        }
+        desktop::Word::front(window, action.get_one::<String>("document-digest").cloned())
+    };
     let mut opened = None;
+    let mut offer_made = None;
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
-            #[cfg(windows)]
-            let mut offer_made = None;
             if offered {
-                #[cfg(target_os = "macos")]
-                let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
-                #[cfg(windows)]
-                let (here, document_style) = {
-                    let window = action.get_one::<i32>("window-handle").copied();
-                    let digest = action.get_one::<String>("document-digest").cloned();
-                    let read = window
-                        .filter(|window| *window != 0)
-                        .ok_or(Problem::NoDocument)
-                        .and_then(|window| desktop::Word::front(Some(window), digest))
-                        .and_then(|mut word| Ok((word.offer()?, word)));
-                    let (offer, word) = match read {
-                        Ok((offer, word)) => (offer, Ok(word)),
-                        Err(problem) => ((None, None), Err(problem)),
-                    };
-                    opened = Some(word);
-                    offer
+                let (preview, mut reader) = match front().and_then(|mut w| Ok((w.offer()?, w))) {
+                    Ok((preview, word)) => (preview, Ok(word)),
+                    Err(problem) => (desktop::Offer::default(), Err(problem)),
                 };
-                #[cfg(target_os = "macos")]
-                let unavailable = word.is_err();
-                #[cfg(windows)]
-                let unavailable = false;
-                offer(here.as_ref(), document_style, unavailable, output)?;
-                #[cfg(windows)]
-                {
-                    offer_made = here;
+                offer(&preview, reader.is_err(), output)?;
+                offer_made = preview.here;
+                // Focus changes and the citation share one ordered pipe.
+                while let Ok([b'B', ..]) = input.fill_buf() {
+                    input.consume(1);
+                    reader = reader.and_then(|mut w| {
+                        w.baseline()?;
+                        Ok(w)
+                    });
                 }
+                opened = Some(reader);
             }
             input
                 .read_to_string(&mut text)
@@ -575,20 +562,9 @@ fn edit(
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
             match citation.change {
+                Some(_) if !offered => return Err(EngineError::new(ErrorCode::Usage).into()),
                 Some(change) => {
-                    let change: ibis_engine::Corrected =
-                        serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?;
-                    #[cfg(target_os = "macos")]
-                    if let Ok(opened) = &word
-                        && opened.offer().0.as_ref() != Some(&change.asked)
-                    {
-                        word = Err(Problem::Changed);
-                    }
-                    #[cfg(windows)]
-                    if offered && offer_made.as_ref() != Some(&change.asked) {
-                        opened = Some(Err(Problem::Changed));
-                    }
-                    Command::Correct(change)
+                    Command::Correct(serde_json::from_str(&change).map_err(|_| EngineError::new(ErrorCode::Usage))?)
                 }
                 None => Command::InsertResolved(citation.references),
             }
@@ -619,7 +595,12 @@ fn edit(
             )
         }
         "bibliography" => Command::Bibliography,
-        "undo" => Command::Undo,
+        "undo" => match action.get_one::<String>("change") {
+            Some(id) => {
+                Command::UndoOffered(serde_json::from_value(json!(id)).map_err(|_| EngineError::new(ErrorCode::Usage))?)
+            }
+            None => Command::Undo,
+        },
         _ => refresh_command(matches),
     };
     // An Ibis format id, as the picker sends it, names its CSL style.
@@ -648,22 +629,7 @@ fn edit(
         libraries.check_keys(&keys)?;
     }
     let mut fields = |request: &ibis_engine::FieldsRequest, options| libraries.fields(request, options, &mut |_, _| ());
-    #[cfg(windows)]
-    let word = if let Some(word) = opened {
-        word
-    } else if target.is_none() {
-        let handle = action.get_one::<i32>("window-handle").copied();
-        match handle {
-            Some(0) => Err(Problem::NoDocument),
-            None if with_app => Err(Problem::NoDocument),
-            expected => {
-                let digest = action.get_one::<String>("document-digest");
-                desktop::Word::front(expected, digest.cloned())
-            }
-        }
-    } else {
-        Err(Problem::NoDocument)
-    };
+    let word = opened.unwrap_or_else(front);
     #[cfg(target_os = "macos")]
     let mut dismissed = false;
     let outcome = match word.and_then(|mut word| {
@@ -687,6 +653,10 @@ fn edit(
                 dismissed = true;
             }
             return Ok(outcome);
+        }
+        if offered {
+            let live = word.at_return()?;
+            command.check_picker_target(offer_made.as_ref(), live.as_ref())?;
         }
         let look = Look::new(style.as_deref(), restyle);
         let run =

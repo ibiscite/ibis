@@ -1,5 +1,5 @@
 //! Stable names and the two readings of a writing app's fields.
-use super::{DocField, Problem, Snapshot};
+use super::{DocField, Problem, Snapshot, UndoTarget};
 use crate::logbook::{
     Change, Document, Edit, Logbook, Step, Text,
     app::{self, Page, Pending},
@@ -637,15 +637,30 @@ fn formatting_copy(now: &Snapshot, original: &[Edit]) -> Snapshot {
     copy
 }
 
+impl Snapshot {
+    pub fn undo_offer(&self, settings: &Path) -> Option<Fingerprint> {
+        read(FieldsApp::Word, self, None).ok()?.undo_offer(settings)
+    }
+}
+
 pub(super) fn back(
     settings: &Path,
     app: FieldsApp,
     now: &Snapshot,
     tab: Option<&Fingerprint>,
-    named: Option<&Fingerprint>,
+    target: UndoTarget<'_>,
     fields: &mut Fields<'_>,
 ) -> Result<app::Reversal<Back>, Problem> {
     let page = read(app, now, tab)?;
+    let named = match target {
+        UndoTarget::Last => None,
+        UndoTarget::Style(id) | UndoTarget::Picker(id) => Some(id),
+    };
+    if let UndoTarget::Picker(id) = target
+        && page.undo_offer(settings).as_ref() != Some(id)
+    {
+        return Err(Problem::Changed);
+    }
     Pending::back(settings, &page, named, |step, original| {
         let Document::App { id, .. } = &step.document else {
             return None;
@@ -704,7 +719,7 @@ pub(super) fn back(
         let (prefs, _) = stamp(app, prefs, Some(&mark))?;
         let mut back = Back { prefs, edits, moves };
         // The named Restore Style offer already checked that every run is plain.
-        if named.is_none() {
+        if !matches!(target, UndoTarget::Style(_)) {
             if app == FieldsApp::GoogleDocs && original.len() != step.edits.len() {
                 back.format(app, &formatting_copy(now, original), fields);
             } else {
@@ -833,7 +848,7 @@ impl StyleUndo {
 
     pub fn apply(self, doc: &mut impl StyleDocument, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         let now = self.check(doc, fields, true)?;
-        doc.take_back(&now, Some(&self.0), fields).map_err(|e| {
+        doc.take_back(&now, UndoTarget::Style(&self.0), fields).map_err(|e| {
             if matches!(e, Problem::Word(_) | Problem::ChangeUnconfirmed) {
                 Problem::Halfway
             } else {

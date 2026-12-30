@@ -410,7 +410,7 @@ impl Document for Remote<'_> {
     fn take_back(
         &mut self,
         snapshot: &Snapshot,
-        named: Option<&ibis_core::contract::Fingerprint>,
+        named: super::UndoTarget<'_>,
         fields: &mut Fields<'_>,
     ) -> Result<Outcome, Problem> {
         if self.back.is_none() {

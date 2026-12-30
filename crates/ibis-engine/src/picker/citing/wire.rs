@@ -324,6 +324,7 @@ impl Session {
         let mut message = |text: String, buttons: Vec<String>| {
             let mut line = notice(PickerSayKind::Problem, notice_id(&text), text, buttons);
             if [
+                "claim-word-unknown",
                 "picker-delivery-no-answer",
                 "picker-delivery-stopped",
                 "picker-delivery-sent-copy-failed",

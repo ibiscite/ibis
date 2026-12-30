@@ -339,7 +339,7 @@ public sealed partial class PickerWindow
         if (scene?.Stays is true)
         {
             // Returning to the same HWND can still switch documents or tabs.
-            if (!captureSuperseded)
+            if (!captureSuperseded && (wordReader is null || foreground != targetWindow))
             {
                 captureSuperseded = true;
                 ReportFront(false);
@@ -551,7 +551,12 @@ public sealed partial class PickerWindow
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
-            if (demoHost?.Summon() is not true)
+            if (wordReader is { } reader && GetForegroundWindow() == Handle)
+            {
+                if (reader.Refreshed && !captureSuperseded) OpenForTarget();
+                else DismissPopup(returnFocus: true);
+            }
+            else if (demoHost?.Summon() is not true)
                 Summon(fromShortcut: true);
             return 0;
         }

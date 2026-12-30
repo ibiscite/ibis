@@ -751,7 +751,7 @@ fn a_word_document_with_a_style_can_be_restyled_from_the_picker() {
     assert!(desk.session.restyles());
     desk.press(Press::Style(Some("ieee".into())));
     assert!(
-        matches!(&desk.tasks[..], [PickerTask::Word { command: WordRestyle, format: Some(style) }] if style == "ieee")
+        matches!(&desk.tasks[..], [PickerTask::Word { change: None, command: WordRestyle, format: Some(style) }] if style == "ieee")
     );
     assert_eq!(desk.session.current_style(), Some("apa"));
     // A format that is no CSL style can't be a document's.

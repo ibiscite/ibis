@@ -106,6 +106,7 @@ pub(crate) struct Session {
     pub(in crate::picker) removed: Option<(u64, String)>,
     feedback: Vec<String>,
     pub(in crate::picker) library_undo: Option<u64>,
+    pub(in crate::picker) word_undo: Option<ibis_core::contract::Fingerprint>,
     pub(in crate::picker) entry_undo: Option<String>,
     pub(in crate::picker) copied: bool,
     pub(in crate::picker) receipt_fix: Option<ibis_core::contract::picker::PickerFix>,
@@ -1375,6 +1376,11 @@ impl Session {
             Press::Word(command, format, front) => {
                 if self.known.front == *front && self.word_format(command) == Some(format.clone()) {
                     out.push(Out::Task(ibis_core::contract::picking::PickerTask::Word {
+                        change: if command == ibis_core::contract::picker::PickerActionId::Undo {
+                            self.word_undo.take()
+                        } else {
+                            None
+                        },
                         command,
                         format,
                     }));
@@ -1713,6 +1719,7 @@ impl Session {
                         .is_some_and(|f| matches!(f.output, ibis_core::contract::OutputSpec::Csl { .. }))
                 {
                     out.push(Out::Task(ibis_core::contract::picking::PickerTask::Word {
+                        change: None,
                         command: ibis_core::contract::picker::PickerActionId::WordRestyle,
                         format: Some(style),
                     }));

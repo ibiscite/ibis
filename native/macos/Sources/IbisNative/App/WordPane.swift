@@ -200,9 +200,10 @@ final class WordPane {
     /// A picker command on the front Word document, as on Windows. A bibliography in a
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
-    func document(_ command: PickerActionId, format: String?, destination: AccessibilityWindow.WordDestination?,
+    func document(_ command: PickerActionId, change: String?, format: String?, destination: AccessibilityWindow.WordDestination?,
                   finished: @escaping @MainActor (Bool) -> Void) {
-        guard [.wordBibliography, .wordRefresh, .wordRestyle].contains(command),
+        guard [.wordBibliography, .wordRefresh, .wordRestyle, .undo].contains(command),
+              (command == .undo) == (change != nil),
               command != .wordRestyle || format != nil,
               let binding = destination?.active, binding.path != nil || binding.title != nil else {
             NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
@@ -215,15 +216,16 @@ final class WordPane {
             finished(false)
             return
         }
-        var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
+        var arguments = ["word", command == .wordBibliography ? "bibliography" : command == .undo ? "undo" : "refresh"]
+        if let change { arguments += ["--change", change] }
         if let path = binding.path { arguments += ["--document", path] }
         if let title = binding.title { arguments += ["--window-title", title] }
         if command != .wordRefresh, let format { arguments += ["--style", format] }
         let restore = command == .wordRestyle && format != nil && destination?.savedPath != nil ? destination : nil
         if let path = restore?.savedPath { arguments += ["--style-window", path] }
         run(process, binary: binary, arguments: arguments, restore: restore, finished: finished) { outcome in
-            if outcome.status != 0 {
-                NoticeHUD.shared.show(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
+            if !Self.confirmed(outcome.status, outcome.output) {
+                NoticeHUD.shared.show(Self.message(outcome.errors) ?? SettingsDeclaration.text("claim-word-unknown"))
                 return
             }
             let said = String(decoding: outcome.output, as: UTF8.self)
@@ -260,6 +262,12 @@ final class WordPane {
             try? request.close()
             hud.dismiss(receipt)
         }
+    }
+
+    // A successful command prints its report. A restore offer is
+    // acknowledged separately, before the helper waits on its pipe.
+    nonisolated static func confirmed(_ status: Int32, _ output: Data) -> Bool {
+        status == 0 && String(data: output, encoding: .utf8)?.contains(where: { !$0.isWhitespace }) == true
     }
 
     /// Runs the bundled command off the main thread and answers on it.
@@ -305,7 +313,7 @@ final class WordPane {
             DispatchQueue.main.async {
                 let owned = Self.writer.finish(process) || Self.writer.dismiss(process)
                 // The restore marker already confirmed the initial change.
-                if !confirmed { finished(outcome.status == 0) }
+                if !confirmed { finished(Self.confirmed(outcome.status, outcome.output)) }
                 guard owned, !confirmed || outcome.status != 0 || !outcome.output.isEmpty else { return }
                 answer(outcome)
             }
@@ -385,6 +393,7 @@ final class WordReader: @unchecked Sendable {
 
     private struct Offer: Decodable {
         let unavailable: Bool?
+        let undo: String?
         let style: String?
         let citation: String?
     }
@@ -423,7 +432,7 @@ final class WordReader: @unchecked Sendable {
                             return
                         }
                         offered = true
-                        reply.resume(returning: .word(citation: offer.citation, style: offer.style))
+                        reply.resume(returning: .word(citation: offer.citation, style: offer.style, undo: offer.undo))
                     }
                 }
             }
@@ -440,13 +449,22 @@ final class WordReader: @unchecked Sendable {
         }
     }
 
+    /// Ordered before take(), with no reply on the picker side.
+    func baseline() {
+        queue.async { [self] in
+            guard !ended, let running else { return }
+            do { try running.request.fileHandleForWriting.write(contentsOf: Data("B".utf8)) }
+            catch { ended = true; stop() }
+        }
+    }
+
     /// The waiting helper, once.
     func take() -> Running? {
         queue.sync {
-            let endedBeforeTake = ended
+            guard offered, !ended, let running, running.process.isRunning else { return nil }
             ended = true
-            defer { running = nil }
-            return offered && !endedBeforeTake && running?.process.isRunning == true ? running : nil
+            self.running = nil
+            return running
         }
     }
 

@@ -595,6 +595,18 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
         cites: vec![crate::CorrectedCite::New(marsh)],
         unsorted: false,
     };
+    let offered = Some(&change.asked);
+    let other = snapshot.asked(FieldsApp::Word, &snapshot.fields[1]).unwrap();
+    let correct = Command::Correct(change.clone());
+    assert_eq!(correct.check_picker_target(offered, offered), Ok(()));
+    assert_eq!(correct.check_picker_target(offered, None), Err(Problem::Changed));
+    assert_eq!(
+        correct.check_picker_target(offered, Some(&other)),
+        Err(Problem::Changed)
+    );
+    let new = Command::InsertResolved(vec![]);
+    assert_eq!(new.check_picker_target(offered, None), Ok(()));
+    assert_eq!(new.check_picker_target(None, offered), Err(Problem::Changed));
     let before = paper.clone();
     insert(&mut paper, Command::Correct(change.clone())).unwrap();
     assert_eq!(paper.fields.len(), 2);
@@ -982,7 +994,7 @@ fn undo_returns_a_citation_to_the_text_only_while_its_note_is_bare() {
     let now = paper.read().unwrap();
     let another = ibis_core::contract::Fingerprint::of_bytes(b"another change");
     assert_eq!(
-        paper.take_back(&now, Some(&another), &mut ask(&engine)),
+        paper.take_back(&now, UndoTarget::Style(&another), &mut ask(&engine)),
         Err(Problem::Changed)
     );
     assert_eq!(paper.read().unwrap(), now);
@@ -1867,4 +1879,191 @@ fn an_app_hears_why_nothing_or_only_a_part_was_written() {
     // An answer to a question nobody asked, as after a restart, is no answer.
     let stray = serde_json::from_value(json!({ "said": [7, { "did": null }] })).unwrap();
     assert!(Exchanges::default().turn(stray, &mut ask(&engine)).is_none());
+}
+
+#[test]
+fn word_typing_after_return_stays_after_the_opening_in_body_and_notes() {
+    for story in ["", "n1", "e2"] {
+        let edge = |prefix: &str| word_edge(story, prefix);
+        let start = edge("An ");
+        let end = edge("An atlas");
+        let insert = |text: &str, left| {
+            let mut text = text.to_owned();
+            let at = end.locate(left, |p| {
+                let i = p.position as usize;
+                Ok((edge(text.get(..i).ok_or(Problem::Changed)?), i))
+            })?;
+            text.insert_str(at, "[1]");
+            Ok::<_, Problem>(text)
+        };
+        assert_eq!(insert("An atlas", None).unwrap(), "An atlas[1]");
+        assert_eq!(insert("An atlas typed here.", None).unwrap(), "An atlas[1] typed here.");
+        assert_eq!(
+            insert("An atlas remains.", Some(&start)).unwrap(),
+            "An atlas[1] remains."
+        );
+        assert_eq!(insert("An replacement.", Some(&start)).unwrap(), "An [1]replacement.");
+        assert_eq!(insert("No atlas", Some(&start)), Err(Problem::Changed));
+        for now in [
+            InsertionPoint {
+                enclosing: 1,
+                ..end.clone()
+            },
+            InsertionPoint {
+                story: "n9".into(),
+                ..end.clone()
+            },
+            InsertionPoint {
+                prior: 1,
+                ..end.clone()
+            },
+        ] {
+            assert_eq!(end.locate(None, |_| Ok((now.clone(), ()))), Err(Problem::Changed));
+        }
+        assert_eq!(
+            end.locate(Some(&start), |_| Err::<(_, ()), _>(Problem::Switched)),
+            Err(Problem::Switched)
+        );
+    }
+}
+
+#[test]
+fn word_typing_in_a_note_never_creates_a_nested_note() {
+    let mut page = Snapshot::new("Rain".into(), vec![], vec![]);
+    page.notes = 1;
+    page.fields = ["b1", "n1.1", "n1.2", "b2"]
+        .into_iter()
+        .zip([1, 7, 7, 12])
+        .map(|(id, at)| DocField {
+            id: id.into(),
+            at,
+            ..Default::default()
+        })
+        .collect();
+    for footnote in [true, false] {
+        let mut insert = Insertion::Citation {
+            code: PLACEHOLDER.into(),
+            footnote,
+            raised: false,
+        };
+        let (next, id) = page.project_insertion(&mut insert, 44, 0, Some(("n1", 7, 1))).unwrap();
+        assert!(matches!(insert, Insertion::Citation { footnote: false, .. }));
+        assert_eq!(next.notes, 1);
+        assert_eq!(next.fields[2].id, id);
+        assert_eq!(next.fields[2].note, 1);
+    }
+}
+
+#[test]
+fn word_picker_undo_is_bound_to_one_unchanged_logbook_entry() {
+    let engine = engine();
+    let mut ask = ask(&engine);
+    let mut paper = Paper::new();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let settings = paper.settings().unwrap();
+    let offer = |p: &mut Paper| p.read().unwrap().undo_offer(&settings);
+    assert_eq!(offer(&mut paper), None);
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask,
+    )
+    .unwrap();
+    let offered = offer(&mut paper).unwrap();
+    let undo = || Command::UndoOffered(offered.clone());
+    let mut other = Paper::new();
+    other.book = paper.book.clone();
+    other.name = "Other.docx".into();
+    run(
+        &mut other,
+        Command::Insert(cite("muller2019")),
+        Some("apa"),
+        false,
+        &mut ask,
+    )
+    .unwrap();
+    for mut changed in [other, paper.clone()] {
+        if changed.name == paper.name {
+            changed.fields[0].1.push_str(" by hand");
+            assert_eq!(offer(&mut changed), None);
+        }
+        let kept = changed.fields.clone();
+        assert_eq!(run(&mut changed, undo(), None, false, &mut ask), Err(Problem::Changed));
+        assert_eq!(changed.fields, kept);
+    }
+    let result = run(&mut paper, undo(), None, false, &mut ask).unwrap();
+    assert!(result.written > 0);
+    assert!(result.warning.unwrap().contains("Took back"));
+    assert!(paper.fields.is_empty());
+    assert_eq!(offer(&mut paper), None);
+
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask,
+    )
+    .unwrap();
+    let first = offer(&mut paper).unwrap();
+    run(&mut paper, Command::Insert(cite("muller2019")), None, false, &mut ask).unwrap();
+    let latest = offer(&mut paper).unwrap();
+    assert_ne!(first, latest);
+    let kept = paper.fields.clone();
+    assert_eq!(
+        run(&mut paper, Command::UndoOffered(first), None, false, &mut ask),
+        Err(Problem::Changed)
+    );
+    assert_eq!(paper.fields, kept);
+    assert_eq!(offer(&mut paper), Some(latest));
+}
+
+fn word_edge(story: &str, prefix: &str) -> InsertionPoint {
+    InsertionPoint {
+        story: story.into(),
+        position: prefix.len() as i64,
+        before: prefix.into(),
+        enclosing: 0,
+        prior: 0,
+    }
+}
+
+#[test]
+fn word_return_distinguishes_typing_from_a_move() {
+    let cursor = |prefix, length, selected: bool| {
+        let point = word_edge("", prefix);
+        let left = selected.then(|| word_edge("", "ab"));
+        let start = left.as_ref().map_or(point.position, |p| p.position);
+        WordCursor {
+            start,
+            point,
+            left,
+            length,
+        }
+    };
+    for (before, length, expected) in [
+        ("ab", 8, Some(2)),
+        ("ax", 8, None),
+        ("abXY", 10, Some(2)),
+        ("axXY", 10, None),
+        ("abcde", 8, Some(5)),
+        ("abcXY", 10, None),
+        ("a", 7, None),
+    ] {
+        let live = cursor(before, length, false);
+        let chosen = cursor("ab", 8, false).resolve(live);
+        assert_eq!(chosen.ok().map(|c| c.point.position), expected, "{before}");
+    }
+    let collapsed = cursor("abcde", 8, true).resolve(cursor("abcde", 8, false)).unwrap();
+    assert_eq!(collapsed.point.position, 5);
+    for replacement in ["abX", "abXYZ", "ablonger"] {
+        let live = cursor(replacement, replacement.len() as i64 + 3, false);
+        let chosen = cursor("abcde", 8, true).resolve(live).unwrap();
+        assert_eq!(chosen.point.position, 2);
+    }
+    let mut note = cursor("ab", 8, false);
+    note.point.story = "n1".into();
+    assert!(cursor("ab", 8, false).resolve(note).is_err());
 }

@@ -188,6 +188,7 @@ impl Session {
         match id {
             Id::WordBibliography => Some(style),
             Id::WordRefresh => Some(None),
+            Id::Undo if self.word_undo.is_some() && self.person.undo.is_empty() => Some(None),
             Id::WordRestyle => style.map(Some),
             _ => None,
         }
@@ -313,6 +314,9 @@ impl Session {
                 && let Some(page) = page_number
             {
                 label.push_str(&format!(" {page}"));
+            }
+            if matches!(&press, Some(Press::Word(Undo, ..))) {
+                label = say("word-pane-undo-change");
             }
             if let Some(Press::Word(WordRestyle, Some(style), _)) = &press
                 && let Some(output) = crate::outputs::find(style)

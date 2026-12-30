@@ -17,9 +17,12 @@ pub use typed::{Dialog, repair};
 
 pub use exchange::{Answer, Exchange, Exchanges, Failure, Message, Refusal, Said, Start, Step, Stopped, Turn};
 pub use problem::Problem;
-pub use snapshot::{BIBLIOGRAPHY, DocField, Edit, HeldBy, PLACEHOLDER, PREF, Snapshot, pref_pieces};
+pub use snapshot::{
+    BIBLIOGRAPHY, DocField, Edit, HeldBy, InsertionPoint, PLACEHOLDER, PREF, Snapshot, WordCursor, pref_pieces,
+};
 pub use steps::{
-    Command, Document, Entry, Fields, Left, Look, Options, Outcome, answered, carry, entries, run, run_shown, store,
+    Command, Document, Entry, Fields, Left, Look, Options, Outcome, UndoTarget, answered, carry, entries, run,
+    run_shown, store,
 };
 
 #[cfg(all(test, any(target_os = "macos", windows)))]

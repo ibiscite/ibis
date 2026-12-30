@@ -16,6 +16,20 @@ internal static class WordPane
     private static Process? server;
     private static Task started = Task.CompletedTask;
 
+    private static Process? Start(string[] arguments, bool readErrors = false)
+    {
+        var start = new ProcessStartInfo(Program)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = readErrors,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        return Process.Start(start);
+    }
+
     internal static void StartServer()
     {
         lock (Gate)
@@ -24,21 +38,8 @@ internal static class WordPane
                 return;
             try
             {
-                var start = new ProcessStartInfo(Program)
-                {
-                    RedirectStandardInput = true,
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                start.ArgumentList.Add("word");
-                start.ArgumentList.Add("serve");
-                start.ArgumentList.Add("--with-app");
-                // The pane speaks the app's interface language.
-                start.ArgumentList.Add("--language");
-                start.ArgumentList.Add(LanguageConverter.Wire(SettingsDeclaration.Language));
                 // The redirected input stays open while the app runs.
-                server = Process.Start(start);
+                server = Start(["word", "serve", "--with-app", "--language", LanguageConverter.Wire(SettingsDeclaration.Language)]);
                 if (server is { } child)
                 {
                     var startup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -133,9 +134,7 @@ internal static class WordPane
     }
 
     /// <summary>
-    /// The helper that cites in Word, started when the picker opens. It keeps the place of the cursor,
-    /// so a citation never follows someone who types on after Return. Without a citation it ends, and
-    /// Word was only read.
+    /// The offering helper keeps its document while focus changes refresh its baseline.
     /// </summary>
     internal sealed class Reader(Process process) : IDisposable
     {
@@ -150,11 +149,23 @@ internal static class WordPane
             return true;
         }
 
+        private Task? pending;
+        internal bool Refreshed => pending is not null;
+        internal void Baseline() => pending = RefreshAsync(pending);
+
+        private async Task RefreshAsync(Task? previous)
+        {
+            if (previous is not null) await previous;
+            await process.StandardInput.WriteAsync("B");
+            await process.StandardInput.FlushAsync();
+        }
+
         /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
         internal async Task<WordInsertion> InsertAsync(PickerWordCitation citation, CancellationToken cancellation)
         {
             try
             {
+                if (pending is not null) await pending;
                 string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
                 using var abort = cancellation.Register(Dispose);
                 await process.StandardInput.WriteAsync(input.AsMemory(), cancellation);
@@ -189,16 +200,7 @@ internal static class WordPane
         Reader? reader = null;
         try
         {
-            var start = new ProcessStartInfo(Program)
-            {
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (string argument in WordArguments(window, digest, "--offer-citation"))
-                start.ArgumentList.Add(argument);
-            if (Process.Start(start) is not { } process) return null;
+            if (Start(WordArguments(window, digest, "--offer-citation")) is not { } process) return null;
             reader = new Reader(process);
             if (await reader.ReadAsync(limit.Token)) return reader;
         }
@@ -216,7 +218,8 @@ internal static class WordPane
             var root = reply.RootElement;
             if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("unavailable", out _))
                 return new PickerDocumentWord(root.TryGetProperty("citation", out var citation) ? citation.GetString() : null,
-                    root.TryGetProperty("style", out var style) ? style.GetString() : null);
+                    root.TryGetProperty("style", out var style) ? style.GetString() : null,
+                    root.TryGetProperty("undo", out var undo) ? undo.GetString() : null);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException) { }
         return new PickerDocumentUnavailable();
@@ -225,17 +228,19 @@ internal static class WordPane
     internal static async Task<(bool Ok, string Report)> DocumentAsync(PickerTaskWord request, nint window,
         string? digest, CancellationToken cancellation)
     {
-        if (request.Command is not (PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle) ||
+        if (request.Command is not (PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle or PickerActionId.Undo) ||
+            (request.Command == PickerActionId.Undo) != (request.Change is not null) ||
             request is { Command: PickerActionId.WordRestyle, Format: null })
             return (false, SettingsDeclaration.Text("picker-word-not-done"));
-        string action = request.Command == PickerActionId.WordBibliography ? "bibliography" : "refresh";
+        string action = request.Command == PickerActionId.WordBibliography ? "bibliography" : request.Command == PickerActionId.Undo ? "undo" : "refresh";
         string[] style = request.Command != PickerActionId.WordRefresh && request.Format is { } format ? ["--style", format] : [];
         var args = WordArguments(window, digest)[3..];
+        if (request.Change is { } change) args = [.. args, "--change", change];
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(PublicDeadlines.Fields);
         var (status, output, errors) = await RunAsync("", limit.Token, ["word", action, .. args, .. style]);
         string report = (status == 0 ? output : errors).Trim();
-        return (status == 0, report.Length > 0 ? report : SettingsDeclaration.Text(status == 0 ? "picker-word-done" : "picker-word-not-done"));
+        return (status == 0 && report.Length > 0, report.Length > 0 ? report : SettingsDeclaration.Text("claim-word-unknown"));
     }
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,
@@ -243,17 +248,7 @@ internal static class WordPane
     {
         try
         {
-            var start = new ProcessStartInfo(Program)
-            {
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (string argument in arguments)
-                start.ArgumentList.Add(argument);
-            using var process = Process.Start(start);
+            using var process = Start(arguments, readErrors: true);
             if (process is null)
                 return (-1, "", "");
             using var abort = cancellation.Register(() =>

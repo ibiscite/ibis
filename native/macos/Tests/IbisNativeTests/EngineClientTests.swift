@@ -685,6 +685,13 @@ final class EngineClientTests: XCTestCase {
         XCTAssertFalse(writer.writing)
     }
 
+    func testWordCommandNeedsItsReport() {
+        XCTAssertTrue(WordPane.confirmed(0, Data("Inserted the bibliography.\n".utf8)))
+        XCTAssertFalse(WordPane.confirmed(0, Data()))
+        XCTAssertFalse(WordPane.confirmed(0, Data([0xff])))
+        XCTAssertFalse(WordPane.confirmed(1, Data("partial".utf8)))
+    }
+
     @MainActor
     func testWordCommandDismissesRestoreAndIgnoresItsLateExit() {
         let writer = WordWriter()
@@ -728,11 +735,12 @@ final class EngineClientTests: XCTestCase {
         let prefix = ["word", "insert", "--with-app", "--offer-citation"]
         XCTAssertEqual(WordReader.arguments(Destination(path: "/Example.docx", title: "X")), prefix + ["--document", "/Example.docx"])
         XCTAssertEqual(WordReader.arguments(Destination(path: nil, title: "X")), prefix + ["--window-title", "X"])
-        for offer in [#"{"unavailable":true}"#, "broken", "{}", #"{"style":"apa","citation":"Asked"}"#] {
+        for offer in [#"{"unavailable":true}"#, "broken", "{}", #"{"style":"apa","citation":"Asked","undo":"change-id"}"#] {
             let running = WordReader.Running(process: Process())
             running.process.executableURL = URL(fileURLWithPath: "/bin/sh")
             running.process.arguments = ["-c", #"""
                 printf '%s\n' "$1"
+                [ "$(dd bs=1 count=2 2>/dev/null)" = BB ] || exit 1
                 input=$(cat)
                 case "$1:$input" in
                   '{}:'*'"change"'*) exit 1 ;;
@@ -753,9 +761,12 @@ final class EngineClientTests: XCTestCase {
                 XCTAssertNil(reader.take())
                 continue
             }
-            guard case let .word(citation, style) = result else { return XCTFail("Expected a Word offer") }
+            guard case let .word(citation, style, undo) = result else { return XCTFail("Expected a Word offer") }
             XCTAssertEqual(style, offer == "{}" ? nil : "apa")
             XCTAssertEqual(citation, offer == "{}" ? nil : "Asked")
+            XCTAssertEqual(undo, offer == "{}" ? nil : "change-id")
+            reader.baseline()
+            reader.baseline()
             let word = PickerWordCitation(change: citation.map { _ in "Corrected" }, references: [], style: style ?? "apa")
             let target = Destination(path: nil, title: "X", reader: reader)
             let answer = await Task.detached {

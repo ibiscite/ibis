@@ -300,24 +300,55 @@ function Read-Before($doc, $start, $end) {
   $text
 }
 
+function Read-Prefix($doc, $range, $begin, $limit) {
+  if ($range.StoryType -eq 1) { return Read-Before $doc $begin $limit }
+  $prefix = $range.Duplicate
+  $prefix.SetRange($begin, $limit)
+  [string]$prefix.Text
+}
+
+# Use the saved story, even if typing moved the live selection elsewhere.
+function At-Point($doc, $story, $at) {
+  if ($story -eq 1) { return $doc.Range($at, $at) }
+  $place = $doc.StoryRanges.Item($story).Duplicate
+  $place.SetRange($at, $at)
+  return $place
+}
+
 function Selection-Snapshot($doc, $range, $outline) {
-  if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
+  if ($range.StoryType -notin 1,2,3 -or ($outline -and $range.StoryType -ne 1)) { throw 'Unsupported story.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
-  $points = @{ start = $range.Start; end = $range.End; enclosing = 0; field = $null }
+  $points = @{ start = $range.Start; end = $range.End; enclosing = 0; field = $null; story = ""; fieldsBefore = 0 }
   $range.Collapse(0)
   $prefixEnd = $range.Start
   $paragraph = $range.Paragraphs.Item(1)
+  $bucket = $doc
+  if ($range.StoryType -ne 1) {
+    $foot = $range.StoryType -eq 2
+    $notes = if ($foot) { ,$doc.Footnotes } else { ,$doc.Endnotes }
+    for ($n = 1; $n -le $notes.Count; $n++) {
+      $note = $notes.Item($n)
+      $bucket = $note.Range
+      if ($bucket.Start -le $points.start -and $points.end -le $bucket.End) {
+        $points.story = if ($foot) { "n$n" } else { "e$n" }
+        $points.anchor = $note.Reference.Start
+        break
+      }
+    }
+    if (!$points.story) { throw 'No note at this place.' }
+  }
   $headings = @()
   if ($outline) {
     $headings = @(foreach ($item in $doc.Paragraphs) {
       if ($item.OutlineLevel -lt 10) { Paragraph-Snapshot $item }
     })
   }
-  foreach ($field in $doc.Fields) {
+  foreach ($field in $bucket.Fields) {
     if ($field.Code.Start -gt $points.end) { break }
+    if ($field.Result.End -lt $points.end) { $points.fieldsBefore++ }
     if ($points.end -le $field.Result.End) {
       $points.enclosing++
-      if (!$outline -and $field.Code.Start -gt $paragraph.Range.Start -and
+      if (!$points.story -and !$outline -and $field.Code.Start -gt $paragraph.Range.Start -and
           [string]$field.Code.Text -cmatch '^\s*(?:ADDIN )?ZOTERO_ITEM ') {
         $prefixEnd = $field.Code.Start - 1
         $after = $field.Result.End + 1
@@ -330,18 +361,21 @@ function Selection-Snapshot($doc, $range, $outline) {
       }
     }
   }
-  $points.notesBefore = $doc.Range(0, $points.end).Footnotes.Count
+  if ($points.start -lt $points.end -and $points.start -ge $paragraph.Range.Start -and !$points.enclosing) {
+    $points.left = Read-Prefix $doc $range $paragraph.Range.Start $points.start
+  }
+  $points.notesBefore = if ($points.story) { $points.anchor } else { $doc.Range(0, $points.end).Footnotes.Count }
   @($points, @{
     selection = $kind
     paragraph = Paragraph-Snapshot $paragraph
     previous = Paragraph-Snapshot ($paragraph.Previous(1))
     next = Paragraph-Snapshot ($paragraph.Next(1))
     outline = $headings
-    preceding = Read-Before $doc $paragraph.Range.Start $prefixEnd
+    preceding = Read-Prefix $doc $range $paragraph.Range.Start $prefixEnd
   })
 }
 
-function Add-Citation($doc, $range, $request, $edit) {
+function Add-Citation($doc, $range, $request, $edit, $pinned) {
   $inNote = $false
   $range.Collapse(0)
   if ($range.Start -ne $request.point) { $range.SetRange($request.point, $request.point) }
@@ -383,7 +417,9 @@ function Add-Citation($doc, $range, $request, $edit) {
     # is literal document text, never part of an instruction.
     $quoted = '"x"'
     $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
+    if ($field.Result.Text -cne 'x') { throw 'The new result changed.' }
     $field.Code.Text = $edit.code
+    if (!$edit.code.Equals([string]$field.Code.Text) -or $field.Result.Text -cne 'x') { throw 'The new field changed.' }
     $field.Result.Text = $edit.text
     if (!$edit.code.Equals([string]$field.Code.Text) -or !$edit.text.Equals([string]$field.Result.Text)) {
       throw 'Word did not keep the new field.'
@@ -407,9 +443,12 @@ function Add-Citation($doc, $range, $request, $edit) {
               (Test-Plain (Field-Range $field.Code $field.Result))) { $field.Delete() }
     throw
   }
-  $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
-  if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
-  $after.Select()
+  # Only a command without a picker opening can move the selection.
+  if (!$pinned) {
+    $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
+    if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
+    $after.Select()
+  }
   return $field
 }
 
@@ -696,6 +735,15 @@ function Place-State($places, $index) {
 
 # Include field positions so that a change in the order of notes and body
 # fields cannot pass unnoticed. This string never leaves the process.
+# Typing before later fields shifts offsets. Still require the same
+# document order, contents, notes, preferences and held ranges.
+function Insertion-State($snapshot) {
+  $fields = @(foreach ($field in ($snapshot.fields | Sort-Object at,id)) {
+    @($field.id, $field.note, $field.code, $field.text, $field.held, $field.cause)
+  })
+  ConvertTo-Json -InputObject @($snapshot.pieces, $fields, $snapshot.notes) -Depth 5 -Compress
+}
+
 function Document-State($snapshot) {
   ConvertTo-Json -InputObject @($snapshot.pieces, $snapshot.fields, $snapshot.notes) -Depth 5 -Compress
 }
@@ -900,17 +948,18 @@ function Test-InsertTarget($word, $doc, $request, $range = $null) {
   return $front.Hwnd -eq $request.window -and $name.Equals($front.Document.FullName)
 }
 
-# The citation belongs where the cursor was when the picker opened. Someone
+# The engine chose a point from the baseline and live selection. Someone
 # who types on after Return moves it, and the citation must not follow.
-function Selection-Mark($doc, $points) {
-  ConvertTo-Json -InputObject @($doc.Content.End, $points.start, $points.end, $points.enclosing, $points.notesBefore) -Compress
+function Selection-Mark($data) {
+  $points = $data[0]
+  ConvertTo-Json -InputObject @($points.story, $points.fieldsBefore, $points.start, $points.end, $points.enclosing, $points.notesBefore, $data[1].preceding) -Compress
 }
 
 # One request per line on standard input, one JSON answer per line on
 # standard output, so a citation costs one PowerShell start.
 $identity = $null
 $placement = $null
-$opened = $null
+$pinned = $false
 $undo = $null
 :requests while ($null -ne ($line = [Console]::In.ReadLine())) {
   $trackingOff = $writing = $keepIndex = $false
@@ -971,12 +1020,19 @@ $undo = $null
         $index = @{}
         $data = Read-Document $doc $request.pref $index
         $state = Document-State $data
+        $read = $data
         if (!$identity) { $identity = $doc.FullName }
         $keepIndex = $true
       }
       'placement' {
         $changes = Read-Revisions $doc 1 1
-        $range = $window.Selection.Range
+        $pinned = $null -ne $request.point
+        if ($pinned -and ($request.point -lt 0 -or ($cursorStory -eq 1 -and $request.point -ge $doc.Content.End))) {
+          [Console]::Out.WriteLine('{"changed":true}')
+          [Console]::Out.Flush()
+          continue requests
+        }
+        $range = if ($pinned) { At-Point $doc $cursorStory $request.point } else { $window.Selection.Range }
         if (!(Test-InsertTarget $word $doc $request $range)) {
           [Console]::Out.WriteLine('{"switched":true}')
           [Console]::Out.Flush()
@@ -984,18 +1040,23 @@ $undo = $null
         }
         $placement = @($window.Hwnd, $range.StoryType, $range.Start, $range.End)
         $data = Selection-Snapshot $doc $range $request.outline
-        if ($opened -and $opened -cne (Selection-Mark $doc $data[0])) {
-          [Console]::Out.WriteLine('{"changed":true}')
-          [Console]::Out.Flush()
-          continue requests
-        }
+        $proof = Selection-Mark $data
       }
-      # The picker is in front by now, so this asks Word only where its cursor is.
-      # The placement after Return must be the same.
       'cursor' {
         $changes = Read-Revisions $doc 1 1
-        $data = @(Selection-Snapshot $doc $window.Selection.Range $false)[0]
-        $opened = Selection-Mark $doc $data
+        $identity = $doc.FullName
+        for ($attempt = 0; $attempt -lt 5; $attempt++) {
+          $cursor = $window.Selection.Range
+          $cursorStory = $cursor.StoryType
+          $size = $cursor.StoryLength
+          $start = $cursor.Start
+          $end = $cursor.End
+          if ($size -eq $cursor.StoryLength) { break }
+        }
+        if ($attempt -eq 5) { throw 'Unstable selection.' }
+        $data = Selection-Snapshot $doc $cursor $false
+        if ($data[0].start -ne $start -or $data[0].end -ne $end) { throw 'Unstable selection.' }
+        $data[0]['length'] = $size
       }
       'places' {
         # Use the engine's original read. Convert checks it and these places
@@ -1010,7 +1071,10 @@ $undo = $null
         $index = @{}
         $survey = if ($request.action -ceq 'convert') { @{} }
         $current = Read-Document $doc $request.pref $index $survey
-        if (!$state.Equals((Document-State $current)) -or !(Test-EditsCurrent $index $request.edits)) {
+        $same = if ($request.insert -and $pinned) {
+          (Insertion-State $read).Equals((Insertion-State $current))
+        } else { $state.Equals((Document-State $current)) }
+        if (!$same -or !(Test-EditsCurrent $index $request.edits)) {
           [Console]::Out.WriteLine('{"changed":true}')
           [Console]::Out.Flush()
           continue requests
@@ -1039,17 +1103,19 @@ $undo = $null
           continue requests
         }
         if ($request.insert) {
-          $range = $window.Selection.Range
+          $range = if ($pinned) { At-Point $doc $placement[1] $placement[2] } else { $window.Selection.Range }
           $new = @($request.edits | Where-Object { $_.id -ceq 'pending' })
           if (!$placement -or $new.Count -ne 1 -or !$new[0].text -or
               ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',') -or
+              ($pinned -and ($request.insert.point -ne $placement[2] -or
+                $proof -cne (Selection-Mark (Selection-Snapshot $doc $range.Duplicate $false)))) -or
               !(Test-InsertTarget $word $doc $request $range)) {
             [Console]::Out.WriteLine('{"changed":true}')
             [Console]::Out.Flush()
             continue requests
           }
           $writing = $true
-          $field = Add-Citation $doc $range $request.insert $new[0]
+          $field = Add-Citation $doc $range $request.insert $new[0] $pinned
           $index['pending'] = @{ field = $field }
           $new[0].expect = $new[0].code
           $new[0].oldText = $new[0].text

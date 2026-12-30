@@ -11,6 +11,15 @@ use std::collections::{BTreeMap, HashSet};
 /// Asks the engine what to write.
 pub type Fields<'a> = dyn FnMut(&FieldsRequest, Option<DocumentOptions>) -> Result<FieldsResult, Problem> + 'a;
 
+/// Restore Style has already verified plain runs. Picker Undo, like the
+/// command line, restores formatting from the original document.
+#[derive(Clone, Copy)]
+pub enum UndoTarget<'a> {
+    Last,
+    Picker(&'a ibis_core::contract::Fingerprint),
+    Style(&'a ibis_core::contract::Fingerprint),
+}
+
 /// The front document in Word.
 pub trait Document {
     /// A direct connection. The pane records its permit on the outgoing turn.
@@ -39,7 +48,7 @@ pub trait Document {
     fn take_back(
         &mut self,
         snapshot: &Snapshot,
-        named: Option<&ibis_core::contract::Fingerprint>,
+        named: UndoTarget<'_>,
         fields: &mut Fields<'_>,
     ) -> Result<Outcome, Problem> {
         let app = self.host().ok_or(Problem::Changed)?;
@@ -132,10 +141,29 @@ pub enum Command {
         fields: Vec<DocField>,
     },
     Undo,
+    #[serde(skip)]
+    UndoOffered(ibis_core::contract::Fingerprint),
     /// From the records the document carries.
     Refresh,
     /// From the same references as the library has them now.
     RefreshFromLibrary,
+}
+
+impl Command {
+    /// The preview can authorize a correction, never a place to insert.
+    /// A correction needs the same field at Return. A new citation cannot
+    /// silently turn into a correction of a field the cursor has moved into.
+    pub fn check_picker_target(
+        &self,
+        preview: Option<&crate::Asked>,
+        at_return: Option<&crate::Asked>,
+    ) -> Result<(), Problem> {
+        match self {
+            Self::InsertResolved(_) if at_return.is_none() => Ok(()),
+            Self::Correct(change) if preview == Some(&change.asked) && at_return == preview => Ok(()),
+            _ => Err(Problem::Changed),
+        }
+    }
 }
 
 /// How a document is to look, as far as the command says.
@@ -508,7 +536,8 @@ impl Steps<'_, '_> {
                     ..Outcome::default()
                 })
             }
-            Command::Undo => self.document.take_back(&snapshot, None, self.fields),
+            Command::Undo => self.document.take_back(&snapshot, UndoTarget::Last, self.fields),
+            Command::UndoOffered(id) => self.document.take_back(&snapshot, UndoTarget::Picker(&id), self.fields),
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
                 let field = snapshot

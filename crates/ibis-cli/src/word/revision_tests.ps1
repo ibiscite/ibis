@@ -296,8 +296,11 @@ function Test-NewField {
   $range = [pscustomobject]@{ Start = 4; Fields = $fields }
   $range | Add-Member ScriptMethod Collapse { param($where) }
   $edit = @{ code = ' ADDIN A '; text = '(Vale, 2024)' }
-  $field = Add-Citation @{} $range @{ point = 4; steps = @() } $edit
+  $field = Add-Citation @{} $range @{ point = 4; steps = @() } $edit $false
   if ($field.Result.Text -cne $edit.text -or $field.Code.Text -cne $edit.code -or !$result.Selected) { throw 'New field' }
+  $result.Selected = $false
+  $field = Add-Citation @{} $range @{ point = 4; steps = @() } $edit $true
+  if ($result.Selected -or $field.Result.Text -cne $edit.text) { throw 'Moved the live cursor' }
 }
 Test-NewField
 
@@ -321,19 +324,19 @@ function Test-StoppedField {
 }
 Test-StoppedField
 
-# The mark taken when the picker opened must differ once someone typed on,
-# moved the cursor or chose text, and only then.
+# A probe at another range is different. Typing beyond the same range is safe.
 function Test-SelectionMark {
-  $doc = @{ Content = @{ End = 40 } }
-  $points = @{ start = 12; end = 12; enclosing = 0; field = $null; notesBefore = 0 }
-  $mark = Selection-Mark $doc $points
-  if ($mark -cne (Selection-Mark $doc $points.Clone())) { throw 'Same place' }
-  foreach ($change in @{ start = 11 }, @{ end = 13 }, @{ start = 20; end = 20 }, @{ enclosing = 1 }) {
+  $points = @{ start = 12; end = 12; enclosing = 0; notesBefore = 0 }
+  $mark = Selection-Mark @($points, @{ preceding = 'An atlas' })
+  if ($mark -cne (Selection-Mark @($points, @{ preceding = 'An atlas'; following = ' typed' }))) { throw 'Typed after' }
+  if ($mark -ceq (Selection-Mark @($points, @{ preceding = 'An Atlas' }))) { throw 'Changed before' }
+  foreach ($change in @{ start = 11 }, @{ end = 13 }, @{ start = 20; end = 20 }, @{ story = 'n1' }) {
     $moved = $points.Clone()
     foreach ($name in $change.Keys) { $moved[$name] = $change[$name] }
-    if ($mark -ceq (Selection-Mark $doc $moved)) { throw 'Moved place' }
+    if ($mark -ceq (Selection-Mark @($moved, @{ preceding = 'An atlas' }))) { throw 'Moved place' }
   }
-  if ($mark -ceq (Selection-Mark @{ Content = @{ End = 48 } } $points)) { throw 'Typed text' }
+  $points.enclosing++
+  if ($mark -ceq (Selection-Mark @($points, @{ preceding = 'An atlas' }))) { throw 'Inside a field' }
 }
 Test-SelectionMark
 

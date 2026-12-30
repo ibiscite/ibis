@@ -45,6 +45,7 @@ pub(super) struct Runner {
     guard: Option<u64>,
     pending: Option<(Order, Option<u64>)>,
     extra_copy: Option<DeliveryId>,
+    word_command: Option<DeliveryId>,
     actions: VecDeque<DeliveryId>,
     save: Option<files::Save>,
     exporting: Option<(DeliveryId, ibis_core::contract::Fingerprint)>,
@@ -1250,7 +1251,12 @@ impl Runner {
     }
 
     fn task(&mut self, id: DeliveryId, task: PickerTask) {
-        if !matches!(task, PickerTask::Deliver { .. } | PickerTask::Close {})
+        if matches!(task, PickerTask::Word { .. }) {
+            if self.word_command.is_some() {
+                return;
+            }
+            self.word_command = Some(id.clone());
+        } else if !matches!(task, PickerTask::Deliver { .. } | PickerTask::Close {})
             && self.extra_copy.as_ref() != Some(&id)
             && self.save.as_ref().is_none_or(|save| save.id != id)
         {
@@ -1359,6 +1365,7 @@ impl Connection<'_> {
                 ..
             } => Some((
                 PickerDocument::Word {
+                    undo: None,
                     style: asked.style.clone(),
                     citation: Some(serde_json::to_string(asked).unwrap_or_default()),
                 },
@@ -1610,6 +1617,7 @@ impl Connection<'_> {
             guard: None,
             pending: None,
             extra_copy: None,
+            word_command: None,
             actions: VecDeque::new(),
             save: None,
             exporting: None,
@@ -1947,6 +1955,7 @@ impl Connection<'_> {
                         selected: None,
                     }),
                     PickerTouch::CitationHere { citation } => Some(PickerDocument::Word {
+                        undo: None,
                         style: None,
                         citation: Some(citation.clone()),
                     }),
@@ -2068,6 +2077,19 @@ impl Connection<'_> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
         if let Some(save) = r.save.take_if(|save| save.id == done.id) {
             r.save_choice(self, save, done.outcome);
+        } else if r.word_command.as_ref() == Some(&done.id) {
+            // A document command has its own helper and no citation grant.
+            // Its exit acknowledges this opening only. A lost reply proves
+            // neither that Word refused the change nor that it is safe to retry.
+            r.word_command = None;
+            let written = matches!(done.outcome, PickerOutcome::Done {});
+            if !written {
+                r.session.notice = Some(crate::catalogue::say(self.language, "claim-word-unknown", &[]));
+            }
+            r.draw();
+            if written && let Ok(id) = task_id() {
+                r.task(id, PickerTask::Close {});
+            }
         } else if let Some(at) = r.actions.iter().position(|id| *id == done.id) {
             r.actions.remove(at);
             if let Some((_, id)) = r.exporting.take_if(|(id, _)| id == &done.id) {
@@ -2163,17 +2185,21 @@ impl Connection<'_> {
             }
         } else if let Some(mut sent) = r.sent.take_if(|sent| sent.id == done.id) {
             let (effect, word) = match done.outcome {
+                PickerOutcome::Delivered { word: Some(answer), .. } if sent.field => {
+                    let effect = match answer {
+                        WordInsertion::Written { .. } | WordInsertion::WrittenWithWarning { .. } => {
+                            DeliveryEffect::WordInserted {}
+                        }
+                        WordInsertion::Unconfirmed {} | WordInsertion::TrackingOff {} => DeliveryEffect::Unknown {
+                            uncertainty: PasteUncertainty::WordField,
+                        },
+                        WordInsertion::Damaged { .. } | WordInsertion::Refused { .. } => DeliveryEffect::WriteFailed {},
+                    };
+                    (effect, Some(answer))
+                }
                 PickerOutcome::Delivered { effect, word }
                     if match effect {
-                        DeliveryEffect::WordInserted {} => {
-                            sent.field
-                                && matches!(
-                                    &word,
-                                    None | Some(
-                                        WordInsertion::Written { .. } | WordInsertion::WrittenWithWarning { .. }
-                                    )
-                                )
-                        }
+                        DeliveryEffect::WordInserted {} => sent.field,
                         DeliveryEffect::PasteSent {} => {
                             !sent.field && (sent.action == DeliveryAction::Paste || r.session.embedded())
                         }

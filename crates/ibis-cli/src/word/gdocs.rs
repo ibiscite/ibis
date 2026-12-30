@@ -213,7 +213,7 @@ fn edit(
             }
             Some(Revise(_, set)) => !set.needs_library(),
             Some(Correct(change)) => !change.cites.iter().any(|cite| cite.needs_library()),
-            Some(Insert(_) | Link(_)) => false,
+            Some(Insert(_) | Link(_) | UndoOffered(_)) => false,
         };
         if !allowed {
             return Err(refuse(FORBIDDEN, "library-method"));

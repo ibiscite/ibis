@@ -70,7 +70,7 @@ public sealed partial class PickerWindow
             ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
             throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
 
-        if (WordPane.ReadOffer("""{"citation":"opaque","style":"apa"}""") != new PickerDocumentWord("opaque", "apa") ||
+        if (WordPane.ReadOffer("""{"citation":"opaque","style":"apa","undo":"change-id"}""") != new PickerDocumentWord("opaque", "apa", "change-id") ||
             WordPane.ReadOffer("{}") is not PickerDocumentWord { Citation: null } ||
             WordPane.ReadOffer("""{"unavailable":true}""") is not PickerDocumentUnavailable ||
             WordPane.ReadOffer("""{"citation":3}""") is not PickerDocumentUnavailable ||

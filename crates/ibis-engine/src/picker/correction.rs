@@ -131,7 +131,7 @@ impl Session {
         }
         match fact {
             PickerDocument::Unavailable {} => return Err(UNAVAILABLE),
-            PickerDocument::Word { style, citation } => {
+            PickerDocument::Word { style, citation, undo } => {
                 if !writer
                     && !front
                         .app
@@ -156,6 +156,9 @@ impl Session {
                     }
                     self.known.front.format = Some(style);
                     self.fixed_style = true;
+                }
+                if !writer {
+                    self.word_undo = undo;
                 }
                 let Some(asked) = asked else { return Ok(()) };
                 if asked.id.is_empty() || asked.document.is_empty() {

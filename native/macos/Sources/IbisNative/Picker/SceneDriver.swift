@@ -469,9 +469,13 @@ final class SceneDriver: ObservableObject {
         case .home("cited-since-opening"): outcome = run(showCited)
         case .home("check-library"): outcome = run(checkLibrary)
         case .home("add-reference"): outcome = run(addReference)
-        case let .word(command, format):
+        case let .word(change, command, format):
             guard let window, window.isVisible, !window.changedTarget, !window.suspended,
                   let target = window.target, let destination = window.word else { outcome = .failed; break }
+            // Resigning key while handing the document to Word must not
+            // dismiss the opening or invalidate its target before the reply.
+            writing = true
+            defer { writing = false }
             let generation = openingGeneration
             window.orderOut(nil)
             target.activate()
@@ -482,7 +486,7 @@ final class SceneDriver: ObservableObject {
                 break
             }
             outcome = await withCheckedContinuation { reply in
-                WordPane.shared.document(command, format: format, destination: destination) { ok in
+                WordPane.shared.document(command, change: change, format: format, destination: destination) { ok in
                     reply.resume(returning: ok ? .done : .failed)
                 }
             }
@@ -610,6 +614,7 @@ final class SceneDriver: ObservableObject {
         }
         if writeCitation != nil && grant.word == nil { return (.stopped, nil) }
         let target = window.target
+        let destination = window.word
         let paste = grant.action == .paste
         guard grant.action != .sendToEditor else { return (.stopped, nil) }
         if paste || grant.word != nil {
@@ -627,7 +632,7 @@ final class SceneDriver: ObservableObject {
             return (textTarget.replace(over, with: grant.text), nil)
         }
         if let word = grant.word {
-            guard let destination = window.word else { return (.stopped, nil) }
+            guard let destination else { return (.stopped, nil) }
             return await engine.insertCitation(word, into: destination)
         }
         guard guardCount == UInt64(NSPasteboard.general.changeCount) else { return (.stopped, nil) }

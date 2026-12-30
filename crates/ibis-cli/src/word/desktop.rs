@@ -4,9 +4,17 @@
 //! never in their source, and a failure names Word's error number only: its
 //! message can quote the document.
 #[cfg(any(target_os = "macos", windows))]
-use ibis_engine::word::{DocField, Document, Edit, Problem, Snapshot};
+use ibis_engine::word::{DocField, Document, Edit, InsertionPoint, Problem, Snapshot};
 #[cfg(any(target_os = "macos", windows))]
 use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
+
+#[cfg(any(target_os = "macos", windows))]
+#[derive(Default)]
+pub(super) struct Offer {
+    pub here: Option<ibis_engine::Asked>,
+    pub style: Option<String>,
+    pub undo: Option<ibis_core::contract::Fingerprint>,
+}
 
 #[derive(Clone, serde::Deserialize)]
 struct Selection {
@@ -47,6 +55,22 @@ impl Selection {
 
 #[cfg(any(target_os = "macos", windows, test))]
 impl Selection {
+    /// Word can report either visible edge just inside the field. Save
+    /// the outer edge before reading the document, so the later detached
+    /// probe never needs to accept a position inside a field.
+    fn outside_edge(&mut self, preceding: &mut String) {
+        let Some(field) = &self.field else { return };
+        if self.start != self.end || self.end != field.first && self.end != field.after - 1 {
+            return;
+        }
+        if let Some(at) = self.clone().point(preceding) {
+            self.start = at;
+            self.end = at;
+            self.field = None;
+            self.enclosing = 0;
+        }
+    }
+
     /// Where the citation begins that this stands in, or selects whole. At its edge a
     /// new one goes beside it, as after any other word.
     fn citation(&self) -> Option<i64> {
@@ -97,6 +121,33 @@ fn only_a_cursor_in_a_citation_or_one_selected_whole_opens_it() {
         field: None,
     };
     assert_eq!(none.citation(), None);
+}
+
+#[test]
+fn word_pins_only_visible_citation_edges_outside_the_field() {
+    for (caret, count, expected, before) in [
+        (80, 1, 10, "See "),
+        (93, 1, 94, "See (Vale)"),
+        (82, 1, 82, "See "),
+        (93, 2, 93, "See "),
+    ] {
+        let mut selection = Selection {
+            start: caret,
+            end: caret,
+            enclosing: count,
+            field: Some(Citation {
+                before: 10,
+                first: 80,
+                after: 94,
+                through: "See (Vale)".into(),
+            }),
+        };
+        let mut prefix = "See ".to_owned();
+        selection.outside_edge(&mut prefix);
+        assert_eq!((selection.start, selection.end), (expected, expected));
+        assert_eq!(selection.enclosing == 0, expected != caret);
+        assert_eq!(prefix, before);
+    }
 }
 
 #[test]
@@ -171,42 +222,6 @@ fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>,
 
 /// The host supplies a position for this reading only. Pending fields
 /// have no code or words on disk until the final result is ready.
-#[cfg(any(target_os = "macos", windows))]
-fn projected(
-    before: &Snapshot,
-    insert: &WordInsertion,
-    index: usize,
-    prior_notes: u32,
-    in_note: Option<u32>,
-) -> (Snapshot, String) {
-    let mut next = before.clone();
-    let (code, footnote) = match insert {
-        WordInsertion::Citation { code, footnote, .. } => (code, *footnote && in_note.is_none()),
-        WordInsertion::Bibliography { code, .. } => (code, false),
-    };
-    if footnote {
-        next.notes += 1;
-        for field in &mut next.fields[index..] {
-            if field.id.starts_with('n') {
-                field.note += 1;
-            }
-        }
-    }
-    let id = "pending".to_owned();
-    let note = in_note.unwrap_or(if footnote { prior_notes + 1 } else { 0 });
-    next.fields.insert(
-        index,
-        DocField {
-            id: id.clone(),
-            note,
-            new_note: footnote,
-            code: code.clone(),
-            ..Default::default()
-        },
-    );
-    (next, id)
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) use mac::Word;
 #[cfg(windows)]
@@ -519,7 +534,10 @@ mod mac {
         ahead: Option<read::Reading>,
         last: Option<read::Survey>,
         opening: Option<String>,
+        left: Option<InsertionPoint>,
+        pinned: bool,
         story: String,
+        story_length: Option<i64>,
         hit: Option<String>,
         preceding_fields: Option<i64>,
         offered: bool,
@@ -548,7 +566,10 @@ mod mac {
                 ahead: None,
                 last: None,
                 opening: None,
+                left: None,
+                pinned: false,
                 story: String::new(),
+                story_length: None,
                 hit: None,
                 preceding_fields: None,
                 offered: false,
@@ -937,8 +958,17 @@ end writePreferences"#;
     // the same), so the new one is found again where it was made: the first
     // field of a new footnote, or the field at the selection in the text.
     const PLACEMENT: &str = r#"
+on storySize(d, storyKind)
+  tell application "Microsoft Word"
+    if storyKind is main text story then return end of content of text object of d
+    if storyKind is footnotes story then return end of content of text object of last footnote of d
+    if storyKind is endnotes story then return end of content of text object of last endnote of d
+    error number 9001
+  end tell
+end storySize
+
 on locationData(argv)
-  set {docName, expectedPath, expectedWindow, includeOutline} to argv
+  set {docName, expectedPath, expectedWindow, includeOutline} to items 1 thru 4 of argv
   set unitSep to (string id 31) & "ibis" & (string id 31)
   set recordSep to (string id 30) & "ibis" & (string id 30)
   tell application "Microsoft Word"
@@ -946,12 +976,29 @@ on locationData(argv)
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
     if read only of d or protection type of d is not no document protection then error number 9002
-    set selectionStart to selection start of selection
-    set selectionEnd to selection end of selection
-    set storyKind to story type of selection
+    set pinned to (count of argv) is 6
+    if pinned then
+      set selectionEnd to item 6 of argv as integer
+      set selectionStart to selectionEnd
+      set savedStory to item 5 of argv
+      set storyKind to main text story
+      if savedStory starts with "n" then set storyKind to footnotes story
+      if savedStory starts with "e" then set storyKind to endnotes story
+    else
+      -- Do not pair a caret from one keystroke with the size after the next.
+      repeat with attemptNumber from 1 to 5
+        set storyKind to story type of selection
+        set storySizeBefore to my storySize(d, storyKind)
+        set selectionStart to selection start of selection
+        set selectionEnd to selection end of selection
+        if storySizeBefore is (my storySize(d, storyKind)) and storyKind is (story type of selection) then exit repeat
+        if attemptNumber is 5 then error number -128
+      end repeat
+    end if
     set storyID to ""
     set bucket to d
     if storyKind is main text story then
+      if selectionEnd ≥ (end of content of text object of d) then error number -128
       set here to paragraph 1 of (create range d start selectionEnd end selectionEnd)
       set hereStart to start of content of text object of here
       set hereEnd to end of content of text object of here
@@ -978,12 +1025,15 @@ on locationData(argv)
     end if
     set prefixEnd to selectionEnd
     set out to "T" & unitSep & storyID & recordSep
+    if not pinned then set out to out & "D" & unitSep & storySizeBefore & recordSep
     set enclosing to 0
     -- Closing positions are ordered only outside fields. Inside one,
     -- count every enclosing field, even across an earlier nested result.
-    set checking to text object of selection
-    if storyID is "" then set checking to create range d start selectionEnd end selectionEnd
-    set withinField to ((get range information checking information type in field code) as text) is "true" or ((get range information checking information type in field result) as text) is "true"
+    set withinField to true
+    if storyID is "" then
+      set checking to create range d start selectionEnd end selectionEnd
+      set withinField to ((get range information checking information type in field code) as text) is "true" or ((get range information checking information type in field result) as text) is "true"
+    end if
     set followingText to ""
     set totalFields to count of fields of bucket
     set lo to 1
@@ -1006,7 +1056,7 @@ on locationData(argv)
       end if
       if codeStart > selectionEnd then exit repeat
       set resultEnd to end of content of result range of f
-      if selectionEnd = resultEnd + 1 then set precedingFields to k
+      if selectionEnd ≥ resultEnd + 1 then set precedingFields to k
       if selectionEnd = resultEnd + 1 and selectionStart < selectionEnd and selectionStart ≥ codeStart - 1 and includeOutline is "0" and codeStart > hereStart then
         -- A citation selected whole, with its closing mark, is still that citation.
         set c to content of field code of f
@@ -1027,10 +1077,14 @@ on locationData(argv)
         end if
       end if
     end repeat
-    set out to out & "A" & unitSep & followingText & recordSep
+    if not pinned then set out to out & "A" & unitSep & followingText & recordSep
+    if selectionStart < selectionEnd and enclosing is 0 and selectionStart ≥ hereStart then
+      set out to out & "L" & unitSep & my beforePoint(d, bucket, storyID, hereStart, selectionStart) & recordSep
+    end if
     set out to out & "O" & unitSep & precedingFields & recordSep
     set out to out & "E" & unitSep & enclosing & recordSep
     set out to out & "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & my beforePoint(d, bucket, storyID, hereStart, prefixEnd) & recordSep
+    if pinned then return out
     if storyID is not "" then return out & "C" & unitSep & "0" & unitSep & unitSep & my shownText(content of bucket) & recordSep
     set out to out & "C" & unitSep & my paragraphData(here, unitSep, includeOutline) & recordSep
     if hereStart > 0 then
@@ -1118,7 +1172,9 @@ end paragraphData"#;
   set d to my editableDocument(argv)
   set p to pointText as integer
   set gapText to ""
-  if not my isSame(my locationData(items 1 thru 4 of argv), opening) then error number -128
+  set probe to items 1 thru 4 of argv
+  if includeOutline is "p" then set probe to {docName, expectedPath, expectedWindow, "0", storyID, pointText}
+  if not my isSame(my locationData(probe), opening) then error number -128
   tell application "Microsoft Word"
     repeat with i from (lastPref + 1) to (count of argv) by 3
       set op to item i of argv
@@ -1156,6 +1212,9 @@ end paragraphData"#;
             if (end of content of character k of body) is not p then error number -128
             insert text suffixGap at after character k of body
           end if
+        end if
+        if includeOutline is "p" then
+          if not my isSame(my locationData(probe), opening) then error number -128
         end if
         set placed to my insertField(d, p, storyID, arg1, arg2, gapText, readyText)
         if suffixGap is not "" and storyID is "" then
@@ -1293,10 +1352,12 @@ on putField(d, p, storyID, code, inNote, gapText, shown)
         end if
         if (start of content of field code of f) is not (p + 1) or field type of f is not field auto text list then error number -2700
         if not my isSame(my shownText(content of result range of f), initialText) then error number -2700
+        if (name of active document) is not (name of d) or (start of content of field code of f) is not (p + 1) then error number -2700
         set content of field code of f to code
         if not my isSame(content of field code of f, code) then error number -2700
         if initialText is "" and shown is not "" then
           if my shownText(content of result range of f) is not "" then error number -2700
+          if (start of content of field code of f) is not (p + 1) or not my isSame(content of field code of f, code) then error number -2700
           set content of result range of f to shown
         end if
         if not my isSame(my shownText(content of result range of f), shown) then error number -2700
@@ -2100,6 +2161,48 @@ on run argv
             Some(selection.end)
         }
 
+        fn point(&self) -> Result<InsertionPoint, Problem> {
+            let (selection, at) = self.selection.as_ref().ok_or(Problem::Selection)?;
+            Ok(InsertionPoint {
+                story: self.story.clone(),
+                position: selection.end,
+                before: at.preceding.clone(),
+                enclosing: selection.enclosing,
+                prior: self.preceding_fields.ok_or(Problem::Changed)?,
+            })
+        }
+
+        fn pin(&mut self) -> Result<(), Problem> {
+            let opened = self.point()?;
+            if opened.enclosing != 0 {
+                return Ok(());
+            }
+            let source = format!(
+                "{PLAIN}{BOUND_DOCUMENT}{MOVE_HELPERS}{PLACEMENT}\non run argv\n  return my locationData(argv)\nend run"
+            );
+            let mut checked = opened.locate(self.left.as_ref(), |edge| {
+                let reply = self.on_document(
+                    SCRIPT_TIMEOUT,
+                    &source,
+                    &["0".into(), edge.story.clone(), edge.position.to_string()],
+                    ScriptKind::Read,
+                )?;
+                let mut now = Self::front(None, None)?;
+                now.remember(reply)?;
+                Ok((now.point()?, now))
+            })?;
+            let (original, at) = self.selection.as_mut().ok_or(Problem::Selection)?;
+            let (selection, fresh) = checked.selection.take().ok_or(Problem::Changed)?;
+            if selection.end != opened.position {
+                at.following.clear();
+            }
+            at.preceding = fresh.preceding;
+            *original = selection;
+            self.opening = checked.opening;
+            self.pinned = true;
+            Ok(())
+        }
+
         fn put(&mut self, insert: WordInsertion, ready: &str, prefs: &[(String, String)]) -> Result<String, Problem> {
             self.check_foreground()?;
             let bibliography = matches!(&insert, WordInsertion::Bibliography { .. });
@@ -2111,12 +2214,6 @@ on run argv
                 .point(&mut at.preceding)
                 .ok_or(Problem::Selection)?
                 .to_string();
-            let mut insert = insert;
-            if !self.story.is_empty()
-                && let WordInsertion::Citation { footnote, .. } = &mut insert
-            {
-                *footnote = false;
-            }
             let steps = placement(&at, insert)?;
             let arguments = steps
                 .into_iter()
@@ -2134,7 +2231,11 @@ on run argv
                 name.to_owned(),
                 self.expected_path.clone(),
                 window.to_owned(),
-                u8::from(bibliography).to_string(),
+                if self.pinned {
+                    "p".into()
+                } else {
+                    u8::from(bibliography).to_string()
+                },
                 opening,
                 self.story.clone(),
                 point,
@@ -2184,6 +2285,10 @@ on run argv
                 preceding: String::new(),
                 following: String::new(),
             };
+            self.hit = None;
+            self.preceding_fields = None;
+            self.story_length = None;
+            let mut left = None;
             let mut enclosing = None;
             let mut coordinates = None;
             let mut field = None;
@@ -2191,9 +2296,11 @@ on run argv
             for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
                 let mut parts = record.splitn(4, moves::UNIT);
                 match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                    (Some("L"), Some(text), None, None) => left = Some(text.to_owned()),
                     (Some("A"), Some(text), None, None) => at.following = text.into(),
                     (Some("O"), Some(n), None, None) => self.preceding_fields = Some(position(n)?),
                     (Some("I"), Some(id), None, None) => self.hit = Some(id.into()),
+                    (Some("D"), Some(size), None, None) => self.story_length = Some(position(size)?),
                     (Some("T"), Some(story), None, None) => self.story = story.into(),
                     (Some("E"), Some(count), None, None) => {
                         enclosing = count.parse().ok();
@@ -2233,16 +2340,30 @@ on run argv
             }
             let (start, end) = coordinates.ok_or(Problem::Word(None))?;
             let enclosing = enclosing.ok_or(Problem::Word(None))?;
+            self.left = left.map(|before| InsertionPoint {
+                story: self.story.clone(),
+                position: start,
+                before,
+                enclosing,
+                prior: self.preceding_fields.unwrap_or_default(),
+            });
             self.opening = Some(reply);
-            self.selection = Some((
-                Selection {
-                    start,
-                    end,
-                    enclosing,
-                    field,
-                },
-                at,
-            ));
+            let mut selection = Selection {
+                start,
+                end,
+                enclosing,
+                field,
+            };
+            if self.offered {
+                selection.outside_edge(&mut at.preceding);
+                if selection.end > end {
+                    self.preceding_fields = self.preceding_fields.map(|n| n + 1);
+                }
+                if selection.enclosing != 0 && selection.citation().is_none() {
+                    return Err(Problem::Selection);
+                }
+            }
+            self.selection = Some((selection, at));
             Ok(())
         }
     }
@@ -2257,6 +2378,9 @@ on run argv
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
             if self.selection.is_none() {
+                if self.offered {
+                    return Err(Problem::Changed);
+                }
                 self.capture(bibliography)?;
             }
             Ok(())
@@ -2280,32 +2404,35 @@ on run argv
             field.map(|f| Some(f.id.clone())).ok_or(Problem::Changed)
         }
 
-        fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
+        fn project(&mut self, before: &Snapshot, mut insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
+            if self.offered && matches!(insert, WordInsertion::Citation { .. }) {
+                self.pin()?;
+            }
             let (selection, at) = self.selection.as_ref().ok_or(Problem::Selection)?;
             let point = selection
                 .clone()
                 .point(&mut at.preceding.clone())
                 .ok_or(Problem::Selection)?;
-            let (index, notes, in_note) = if self.story.is_empty() {
-                let at = self.body_point().unwrap_or(point);
-                let index = before.fields.partition_point(|field| field.at <= at);
-                let notes = self.last.as_ref().map_or(0, |s| s.notes_before(point));
-                (index, notes, None)
+            let note = if self.story.is_empty() {
+                None
             } else {
-                let number = self.story[1..].parse().map_err(|_| Problem::Selection)?;
-                let survey = self.last.as_ref().ok_or(Problem::Selection)?;
-                let anchor = survey.anchor(&self.story).ok_or(Problem::Selection)?;
-                let count = self.preceding_fields.unwrap_or(0);
-                let index = before.fields.partition_point(|field| {
-                    field.at < anchor
-                        || field.at == anchor
-                            && field.id.split_once('.').is_some_and(|(note, k)| {
-                                note == self.story && k.parse::<i64>().is_ok_and(|k| k <= count)
-                            })
-                });
-                (index, 0, Some(number))
+                let anchor = self
+                    .last
+                    .as_ref()
+                    .and_then(|s| s.anchor(&self.story))
+                    .ok_or(Problem::Selection)?;
+                Some((
+                    self.story.as_str(),
+                    anchor,
+                    self.preceding_fields.ok_or(Problem::Selection)?,
+                ))
             };
-            let next = projected(before, &insert, index, notes, in_note);
+            let next = before.project_insertion(
+                &mut insert,
+                self.body_point().unwrap_or(point),
+                self.last.as_ref().map_or(0, |s| s.notes_before(point)),
+                note,
+            )?;
             self.pending = Some((before.clone(), insert));
             Ok(next)
         }
@@ -2797,6 +2924,20 @@ end run"#
         assert!(!guard.contains("make new variable"));
         assert!(!TRACK.contains("field code"));
         assert!(!TRACK.contains("footnote"));
+    }
+
+    #[test]
+    fn word_pinned_probe_ignores_the_moving_selection_and_checks_before_field_creation() {
+        let (u, r) = (moves::UNIT, moves::RECORD);
+        let mut word = Word::front(None, None).unwrap();
+        word.remember(format!("T{u}n1{r}O{u}0{r}E{u}0{r}L{u}An {r}S{u}3{u}8{u}An atlas{r}"))
+            .unwrap();
+        assert_eq!(word.point().unwrap().position, 8);
+        assert_eq!(word.left.unwrap().before, "An ");
+        let (before, _) = INSERT.split_once("set placed to my insertField").unwrap();
+        assert!(before.contains("storyID, pointText}"));
+        assert_eq!(before.matches("my locationData(probe)").count(), 2);
+        assert!(PLACEMENT.contains("if pinned then return out"));
     }
 
     #[test]
@@ -3352,6 +3493,7 @@ mod revision_tests;
 mod windows {
     use super::*;
     use ibis_engine::word::PREF;
+    use ibis_engine::word::WordCursor;
     use serde_json::{Value, json};
     use std::io::{BufRead, BufReader, Write as _};
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -3375,6 +3517,8 @@ mod windows {
         output: BufReader<ChildStdout>,
         pending: Option<Value>,
         notes_before: u32,
+        note: Option<(String, i64, i64)>,
+        opened: Option<WordCursor>,
         placement: Option<(Selection, WordPlacement)>,
         window: Option<i32>,
         document_digest: Option<String>,
@@ -3415,20 +3559,69 @@ mod windows {
                 output,
                 pending: None,
                 notes_before: 0,
+                note: None,
+                opened: None,
                 placement: None,
                 window,
                 document_digest,
             })
         }
 
-        /// Which citation the cursor is in, and the document's style, which the
-        /// picker must show. The place is kept: after Return the same helper
-        /// writes there, or not at all once the cursor has moved.
-        pub(crate) fn offer(&mut self) -> Result<(Option<ibis_engine::Asked>, Option<String>), Problem> {
+        pub(in crate::word) fn offer(&mut self) -> Result<Offer, Problem> {
+            let citation = self.baseline()?;
             let snapshot = self.read()?;
-            let cursor = self.ask("cursor", json!({}))?;
-            let cursor: Selection = serde_json::from_value(cursor).map_err(|_| Problem::Word(None))?;
-            Ok(snapshot.offer(cursor.citation().map(|before| before + 1)))
+            let (here, style) = snapshot.offer(citation);
+            Ok(Offer {
+                here,
+                style,
+                undo: self.settings().and_then(|path| snapshot.undo_offer(&path)),
+            })
+        }
+
+        pub(in crate::word) fn baseline(&mut self) -> Result<Option<i64>, Problem> {
+            let data = self.ask("cursor", json!({}))?;
+            let mut point = Self::location(&data)?;
+            let mut cursor: Selection = serde_json::from_value(data[0].clone()).map_err(|_| Problem::Word(None))?;
+            cursor.outside_edge(&mut point.before);
+            point.position = cursor.end;
+            point.enclosing = cursor.enclosing;
+            let left = data[0]["left"].as_str().map(|before| InsertionPoint {
+                before: before.to_owned(),
+                position: cursor.start,
+                ..point.clone()
+            });
+            self.opened = Some(WordCursor {
+                start: cursor.start,
+                point,
+                left,
+                length: data[0]["length"].as_i64().ok_or(Problem::Changed)?,
+            });
+            Ok(cursor.citation().map(|before| before + 1))
+        }
+
+        pub(in crate::word) fn at_return(&mut self) -> Result<Option<ibis_engine::Asked>, Problem> {
+            let base = self.opened.take().ok_or(Problem::Changed)?;
+            let citation = self.baseline()?;
+            let place = base.resolve(self.opened.take().ok_or(Problem::Changed)?)?;
+            if place.point.enclosing != 0 {
+                let at = citation
+                    .filter(|_| place.point.story.is_empty())
+                    .ok_or(Problem::Selection)?;
+                return self.read()?.citation_at(at).map(Some).ok_or(Problem::Changed);
+            }
+            self.opened = Some(place);
+            Ok(None)
+        }
+
+        fn location(data: &Value) -> Result<InsertionPoint, Problem> {
+            let points = &data[0];
+            Ok(InsertionPoint {
+                story: points["story"].as_str().ok_or(Problem::Changed)?.to_owned(),
+                position: points["end"].as_i64().ok_or(Problem::Changed)?,
+                before: data[1]["preceding"].as_str().ok_or(Problem::Changed)?.to_owned(),
+                enclosing: points["enclosing"].as_u64().ok_or(Problem::Changed)? as usize,
+                prior: points["notesBefore"].as_i64().ok_or(Problem::Changed)?,
+            })
         }
 
         fn ask(&mut self, action: &'static str, data: Value) -> Result<Value, Problem> {
@@ -3564,7 +3757,22 @@ mod windows {
         }
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
-            let data = self.ask("placement", json!({ "outline": bibliography }))?;
+            let data = if let Some(WordCursor { point, left, .. }) = self.opened.take() {
+                point.locate(left.as_ref(), |edge| {
+                    let data = self.ask("placement", json!({"outline": false, "point": edge.position}))?;
+                    Ok((Self::location(&data)?, data))
+                })?
+            } else {
+                self.ask("placement", json!({ "outline": bibliography }))?
+            };
+            let story = data[0]["story"].as_str().ok_or(Problem::Changed)?;
+            if !story.is_empty() {
+                self.note = Some((
+                    story.into(),
+                    data[0]["anchor"].as_i64().ok_or(Problem::Changed)?,
+                    data[0]["fieldsBefore"].as_i64().ok_or(Problem::Changed)?,
+                ));
+            }
             self.notes_before = data[0]["notesBefore"].as_u64().unwrap_or_default() as u32;
             self.placement = Some(serde_json::from_value(data).map_err(|_| Problem::Word(None))?);
             Ok(())
@@ -3579,11 +3787,14 @@ mod windows {
             field.map(|f| Some(f.id.clone())).ok_or(Problem::Changed)
         }
 
-        fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
+        fn project(&mut self, before: &Snapshot, mut insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
             let (selection, mut at) = self.placement.take().ok_or(Problem::NoDocument)?;
             let point = selection.point(&mut at.preceding).ok_or(Problem::Selection)?;
-            let index = before.fields.partition_point(|field| field.at <= point);
-            let next = projected(before, &insert, index, self.notes_before, None);
+            let note = self
+                .note
+                .as_ref()
+                .map(|(name, anchor, count)| (name.as_str(), *anchor, *count));
+            let next = before.project_insertion(&mut insert, point, self.notes_before, note)?;
             self.pending = Some(json!({"steps":placement(&at, insert)?, "point":point}));
             Ok(next)
         }

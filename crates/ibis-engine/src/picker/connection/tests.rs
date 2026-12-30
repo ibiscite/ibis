@@ -3369,3 +3369,104 @@ fn the_picker_shows_no_text_that_skipped_the_catalogue() {
     let skipped = crate::catalogue::unspoken(&json!(shown), &own);
     assert!(skipped.is_empty(), "not in the catalogue: {skipped:#?}");
 }
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn word_bibliography_closes_only_on_its_own_confirmed_receipt() {
+    for confirmed in [true, false] {
+        let rig = Switching::new();
+        let mut p = editing(&rig);
+        let word = if cfg!(windows) {
+            "winword.exe"
+        } else {
+            "com.microsoft.Word"
+        };
+        p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+            "document":{"kind":"word","style":"apa"}}}));
+        let scene = p.scene();
+        let commands = p.touch(&scene, button("cmd-Actions"), 0);
+        let (_, task) = p.task(&commands, button("cmd-WordBibliography"), 0);
+        assert!(matches!(&task.task, PickerTask::Word { format: Some(f), .. } if f == "apa"));
+        p.done(&task, json!({"outcome":if confirmed {"done"} else {"failed"}}));
+        let (scene, tasks) = p.settle();
+        if confirmed {
+            assert_eq!(tasks.len(), 1);
+            assert!(matches!(tasks[0].task, PickerTask::Close {}));
+        } else {
+            assert!(tasks.is_empty());
+            assert!(
+                scene
+                    .says
+                    .iter()
+                    .any(|s| s.text.contains("Check the document") && s.outside.is_some())
+            );
+        }
+        assert!(!json!(scene.says).to_string().contains("Nothing was written"));
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn word_unconfirmed_receipt_never_claims_nothing_was_written() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(windows) {
+        "winword.exe"
+    } else {
+        "com.microsoft.Word"
+    };
+    let opening = p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+        "document":{"kind":"word","style":"apa"}}}));
+    let scene = p.search(opening, 1, "atlas");
+    let (_, task) = p.task(&scene, button("cite"), 7);
+    p.done(
+        &task,
+        json!({"outcome":"delivered","effect":DeliveryEffect::Stopped{},
+        "word":{"outcome":"unconfirmed"}}),
+    );
+    let scene = p.scene();
+    assert!(scene.says.iter().any(|s| s.text.contains("Check the document")));
+    assert!(!json!(scene.says).to_string().contains("Nothing was written"));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn word_commands_offer_the_documents_undo_only_when_the_draft_has_none() {
+    use crate::word::{Document, Paper};
+    use ibis_core::contract::picker::PickerActionId;
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let mut paper = Paper::for_picker("Charts.docx");
+    let word = if cfg!(windows) {
+        "winword.exe"
+    } else {
+        "com.microsoft.Word"
+    };
+    let open = |p: &mut Switcher<'_>, paper: &mut Paper| {
+        let page = paper.read().unwrap();
+        let undo = page.undo_offer(&paper.settings().unwrap());
+        p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+            "document":{"kind":"word","style":"apa","undo":undo}}}))
+    };
+    let opening = open(&mut p, &mut paper);
+    let atlas = p.search(opening, 1, "atlas");
+    assert!(atlas.buttons.iter().any(|b| b.id == "undo" && b.off.is_some()));
+    let (_, task) = p.task(&atlas, button("cite"), 1);
+    paper.insert_from_picker(handover(&task).word.as_ref().unwrap());
+    p.done(
+        &task,
+        json!({"outcome":"delivered","effect":DeliveryEffect::WordInserted{},
+        "word":{"outcome":"written","edited":0}}),
+    );
+    p.scene();
+    let opening = open(&mut p, &mut paper);
+    let atlas = p.search(opening, 1, "atlas");
+    let added = p.touch(&atlas, button("add"), 0);
+    let local = p.touch(&added, button("undo"), 0);
+    let commands = p.touch(&local, button("cmd-Actions"), 0);
+    let (_, task) = p.task(&commands, button("undo"), 0);
+    let expected = paper.read().unwrap().undo_offer(&paper.settings().unwrap()).unwrap();
+    assert!(matches!(&task.task, PickerTask::Word {
+        command: PickerActionId::Undo, change: Some(id), format: None,
+    } if *id == expected));
+}

@@ -521,6 +521,8 @@ pub enum PickerTask {
     CheckDocument {},
     /// A command for the Word document the picker opened over.
     Word {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<super::Fingerprint>,
         command: super::picker::PickerActionId,
         format: Option<String>,
     },

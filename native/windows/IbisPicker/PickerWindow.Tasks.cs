@@ -481,7 +481,7 @@ public sealed partial class PickerWindow
             await Task.Delay(40);
             return await WordHistory.ReadAsync(target.Window) == document;
         }
-        if (target?.Target is null || !await SameDocument(checkedByHelper: delivery.Word is not null) || !CanWrite())
+        if (target?.Target is null || delivery.Word is null && !await SameDocument() || !CanWrite())
             return Said(new DeliveryEffectStopped());
 
         PickerOutcomeDelivered outcome;
@@ -501,13 +501,10 @@ public sealed partial class PickerWindow
             if (citation.Change is not null && (offeredWord?.Citation is null || wordReader is null ||
                 !WordHistory.CanRead(target, targetWindow, savedSettings?.Preferences.WordFields == true, null)))
                 return Said(new DeliveryEffectStopped());
-            // A picker that stayed open has no reader any more. The place is taken before the picker leaves.
-            var reader = wordReader;
-            wordReader = null;
-            reader ??= await WordPane.ReadAsync(target.Window, document?.Identity, closing.Token);
-            using var ends = reader;
-            if (reader is null || !CanWrite() || capture != target || captureSuperseded || !Matches(guard))
+            if (wordReader is null || !CanWrite() || capture != target || captureSuperseded || !Matches(guard))
                 return Said(new DeliveryEffectStopped());
+            using var reader = wordReader;
+            wordReader = null;
             HidePopup(returnFocus: true, forDelivery: true);
             var word = await InsertInWord(citation, target, reader, Current, () => SameDocument(checkedByHelper: true));
             outcome = new(word switch
@@ -532,7 +529,15 @@ public sealed partial class PickerWindow
                 ? NativePaste.Paste(receipt.Value, Current) : new DeliveryEffectStopped()));
         }
         if ((delivery.Reopen || outcome.Effect is DeliveryEffectStopped or DeliveryEffectWriteFailed) && Current())
-            ReopenPinnedPicker();
+        {
+            if (delivery.Word is not null && GetForegroundWindow() == target.Window)
+            {
+                var next = await WordPane.ReadAsync(target.Window, document?.Identity, closing.Token);
+                if (Current()) wordReader = next;
+                else next?.Dispose();
+            }
+            if (Current()) ReopenPinnedPicker();
+        }
         return outcome;
     }
 

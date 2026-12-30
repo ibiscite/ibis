@@ -12,6 +12,20 @@ pub(crate) struct Page {
 }
 
 impl Page {
+    fn last(&self, book: &Logbook) -> Option<(Fingerprint, Record)> {
+        book.undoable()
+            .into_iter()
+            .rev()
+            .find(|(_, record)| matches!(record.change.steps.as_slice(), [step] if step.document == self.document))
+    }
+
+    /// Read-only. Never skip a blocked change and offer an older one.
+    pub fn undo_offer(&self, settings: &Path) -> Option<Fingerprint> {
+        let (id, record) = self.last(&Logbook::beside(settings))?;
+        let seen = self.look(&record.change.steps[0]).ok()?;
+        seen.now.iter().all(|state| *state == Now::After).then_some(id)
+    }
+
     pub fn add(&mut self, name: String, text: Option<Text>) {
         self.fields.entry(name).and_modify(|held| *held = None).or_insert(text);
     }
@@ -196,11 +210,8 @@ impl Pending {
         let book = Logbook::beside(settings);
         let alone = alone(settings, page)?;
         book.reconnect(page, alone.as_ref())?;
-        let (id, mut record) = book
-            .undoable()
-            .into_iter()
-            .rev()
-            .find(|(_, record)| matches!(record.change.steps.as_slice(), [step] if step.document == page.document))
+        let (id, mut record) = page
+            .last(&book)
             .filter(|(id, _)| named.is_none_or(|name| name == id))
             .ok_or(WriteProblem::Changed)?;
         let was = record.states.clone();

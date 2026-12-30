@@ -80,6 +80,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private let announcer = PickerAnnouncer()
     private var opening = false
     private var activation: AnyCancellable?
+    private var outsidePress: Any?
+    private var wordFocus = WordFocus()
     private(set) var changedTarget = false
     private(set) var suspended = false
     private var lastSize: PickerSize?
@@ -198,6 +200,14 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
         if let essay, target != essay { opening = false; return }
         word?.stopReading()
+        // capture_front deliberately keeps the previous native target
+        // while an Ibis window is key. Release it before either reader
+        // asks Word which document is in front.
+        if target?.bundleIdentifier?.lowercased() == "com.microsoft.word" {
+            menuReturn.cancel()
+            if isVisible || isKeyWindow { orderOut(nil) }
+        }
+        wordFocus = WordFocus()
         word = target.flatMap { AccessibilityWindow.WordDestination($0) }
         if let word { store.engine.readAhead(word) }
         assign("", selected: false)
@@ -264,16 +274,22 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         placement.saveSize(frame.size, on: .init(screen, visible: screen.visibleFrame))
     }
 
-    // This nonactivating panel can stay key while Word moves the selection, even
-    // into another document. A new summons must replace the review's reader.
-    static func takeNewPlace(key: Bool, activeTarget: Bool, wordReview: Bool) -> Bool {
-        activeTarget && (!key || wordReview)
+    struct WordFocus {
+        var interrupted = false
+
+        func summon(key: Bool) -> Bool { !key || interrupted }
+
+        func becameKey(_ baseline: () -> Void) {
+            if interrupted { baseline() }
+        }
     }
 
     private var needsNewPlace: Bool {
-        isVisible && !opening && attachedSheet == nil &&
-            Self.takeNewPlace(key: isKeyWindow, activeTarget: target?.isActive == true,
-                              wordReview: word != nil && store.scene?.citation?.replaces != nil)
+        guard attachedSheet == nil else { return false }
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased() == "com.microsoft.word" {
+            return word == nil || wordFocus.summon(key: isKeyWindow)
+        }
+        return isVisible && !opening && !isKeyWindow && target?.isActive == true
     }
 
     func shortcutPressed(writerToken: String?, shortcut: Bool) {
@@ -319,9 +335,21 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         word?.stopReading()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { bodyView.rootView.active = true }
+    func windowDidBecomeKey(_ notification: Notification) {
+        bodyView.rootView.active = true
+        guard let word else { return }
+        wordFocus.becameKey { word.baseline() }
+        // A click in Word need not take key status from a nonactivating panel.
+        outsidePress = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            guard let self, isKeyWindow, isVisible, !store.isDelivering else { return }
+            wordFocus.interrupted = true
+            word.baseline()
+        }
+    }
 
     func windowDidResignKey(_ notification: Notification) {
+        if let outsidePress { NSEvent.removeMonitor(outsidePress); self.outsidePress = nil }
+        wordFocus.interrupted = true
         menuReturn.cancel()
         bodyView.rootView.active = false
         if let companion {
@@ -338,9 +366,9 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     private func dismissAfterResigning() {
         store.numbering = false
-        guard !snipping, quickLookPanel == nil else { return }
+        guard !opening, !snipping, quickLookPanel == nil else { return }
         if isVisible, !store.handingOver, !checkingLibrary, !choosingLibrary,
-           attachedSheet == nil, store.scene?.stays == true, target != nil {
+           attachedSheet == nil, store.scene?.stays == true, target != nil, word == nil {
             changedTarget = true
             if let scene = store.scene { updateTarget(scene) }
         }

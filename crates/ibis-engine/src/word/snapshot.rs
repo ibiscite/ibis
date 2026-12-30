@@ -4,6 +4,82 @@ use ibis_core::contract::{DisplayRun, Script};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+/// A position in Word's own units, never an index into displayed text.
+/// The native reader checks the window and document around every probe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InsertionPoint {
+    pub story: String,
+    pub position: i64,
+    pub before: String,
+    pub enclosing: usize,
+    pub prior: i64,
+}
+
+/// Both reads must come from the same bound document and window.
+/// Positions and story length are in Word units, including hidden codes.
+#[derive(Debug)]
+pub struct WordCursor {
+    pub start: i64,
+    pub point: InsertionPoint,
+    pub left: Option<InsertionPoint>,
+    pub length: i64,
+}
+
+impl WordCursor {
+    /// Separate a move before Return from typing after it. The writer
+    /// still probes the chosen edge again immediately before insertion.
+    pub fn resolve(mut self, live: Self) -> Result<Self, Problem> {
+        let (end, now) = (self.point.position, live.point.position);
+        let valid = |c: &Self| c.start >= 0 && (c.start..=c.length).contains(&c.point.position);
+        if self.point.story != live.point.story || !valid(&self) || !valid(&live) {
+            return Err(Problem::Changed);
+        }
+        if self.start == live.start && end == now {
+            return (self.point == live.point && self.left == live.left)
+                .then_some(self)
+                .ok_or(Problem::Changed);
+        }
+        // A replacement first removes the selection. Compare the suffix
+        // lengths rather than adding the number of characters typed.
+        if live.start == now && now > self.start && self.point != live.point && self.length - end == live.length - now {
+            if self.start != end {
+                self.point = self.left.take().ok_or(Problem::Changed)?;
+            }
+            // The trailing raised-mark flag is metadata, not a character.
+            let prefix = self.point.before.trim_end_matches('\u{2}');
+            if self.point.enclosing != 0 || live.point.enclosing != 0 || !live.point.before.starts_with(prefix) {
+                return Err(Problem::Changed);
+            }
+            return Ok(self);
+        }
+        (self.length == live.length).then_some(live).ok_or(Problem::Changed)
+    }
+}
+
+impl InsertionPoint {
+    /// Probe detached ranges, never the moving selection. A range normally
+    /// cites after the selected word. If typing replaced that word, only
+    /// its original left edge can still be used. Never search for a match.
+    pub fn locate<T>(
+        &self,
+        left: Option<&Self>,
+        mut probe: impl FnMut(&Self) -> Result<(Self, T), Problem>,
+    ) -> Result<T, Problem> {
+        for edge in std::iter::once(self).chain(left) {
+            if edge.story != self.story || edge.position > self.position || edge.enclosing != 0 {
+                return Err(Problem::Changed);
+            }
+            match probe(edge) {
+                Ok((now, value)) if now == *edge => return Ok(value),
+                Ok((now, _)) if now.story != edge.story || now.enclosing != 0 => return Err(Problem::Changed),
+                Ok(_) | Err(Problem::Changed) => {}
+                Err(problem) => return Err(problem),
+            }
+        }
+        Err(Problem::Changed)
+    }
+}
+
 /// The code of a citation field before the engine fills it in.
 pub const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 pub const BIBLIOGRAPHY: &str = " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[],\"custom\":[]} CSL_BIBLIOGRAPHY ";
@@ -77,6 +153,66 @@ fn endnote(id: &str) -> bool {
 }
 
 impl Snapshot {
+    /// Place the pending field in reading order. The note anchor is in
+    /// body coordinates, while the field count is local to that note.
+    pub fn project_insertion(
+        &self,
+        insert: &mut crate::WordInsertion,
+        body_point: i64,
+        prior_notes: u32,
+        note: Option<(&str, i64, i64)>,
+    ) -> Result<(Self, String), Problem> {
+        use crate::WordInsertion;
+        let (index, in_note) = if let Some((story, anchor, count)) = note {
+            let number = story
+                .strip_prefix(['n', 'e'])
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|n| *n > 0)
+                .ok_or(Problem::Selection)?;
+            let WordInsertion::Citation { footnote, .. } = insert else {
+                return Err(Problem::Selection);
+            };
+            *footnote = false;
+            let index = self.fields.partition_point(|field| {
+                field.at < anchor
+                    || field.at == anchor
+                        && field
+                            .id
+                            .split_once('.')
+                            .is_some_and(|(name, k)| name == story && k.parse::<i64>().is_ok_and(|k| k <= count))
+            });
+            (index, Some(number))
+        } else {
+            (self.fields.partition_point(|field| field.at <= body_point), None)
+        };
+        let mut next = self.clone();
+        let (code, footnote) = match &*insert {
+            WordInsertion::Citation { code, footnote, .. } => (code, *footnote && in_note.is_none()),
+            WordInsertion::Bibliography { code, .. } => (code, false),
+        };
+        if footnote {
+            next.notes += 1;
+            for field in &mut next.fields[index..] {
+                if field.id.starts_with('n') {
+                    field.note += 1;
+                }
+            }
+        }
+        let id = "pending".to_owned();
+        let note = in_note.unwrap_or(if footnote { prior_notes + 1 } else { 0 });
+        next.fields.insert(
+            index,
+            DocField {
+                id: id.clone(),
+                note,
+                new_note: footnote,
+                code: code.clone(),
+                ..Default::default()
+            },
+        );
+        Ok((next, id))
+    }
+
     pub fn style(&self, app: FieldsApp) -> Option<String> {
         Field::document_style(app, self.prefs.as_deref(), self.fields.iter().map(|f| f.code.as_str()))
     }

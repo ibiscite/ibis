@@ -109,6 +109,7 @@ public sealed partial class PickerWindow : Window
 
     private void ActivationChanged(bool activated, bool ownWindow = false)
     {
+        if (activated && !active) wordReader?.Baseline();
         active = activated;
         if (!active) ShowNumbers(false);
         // ReturnFocus can deactivate synchronously or after Hide. A pinned picker may never hide.
