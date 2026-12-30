@@ -183,7 +183,8 @@ struct Side {
     bytes: usize,
     print: Fingerprint,
     edge: bool,
-    words: bool,
+    /// How many words stand between the edge of the paragraph and the citation.
+    words: usize,
     /// Up to and with the next edit of the same paragraph, as it was before
     /// and after the change.
     next: Option<[(usize, Fingerprint); 2]>,
@@ -385,8 +386,7 @@ pub(crate) fn following(
             words: words
                 .split(|c: char| !c.is_alphanumeric())
                 .filter(|w| !w.is_empty())
-                .nth(1)
-                .is_some(),
+                .count(),
             next,
         };
         let earlier = (from > bom && lo == from)
@@ -512,17 +512,25 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
             let part = end.checked_add(bytes).and_then(|i| text.get(end..i));
             part.is_some_and(|s| print(s) == seen)
         });
-        // One intact side needs words of its own, and a paragraph beside it that
-        // still is: the same words can begin another paragraph. A short piece can
-        // also stand in the entire original file with new material outside it.
+        // One intact side needs words of its own, and both paragraphs beside it as
+        // they were: the same words can begin a paragraph typed next to one of
+        // them. Two intact sides without a word need one of them too, and the edge
+        // of the file is none. A short piece can also stand in the entire
+        // original file with new material outside it.
         let was = &at.beside[usize::from(now == Now::After)];
         let here = neighbours(text, start..end);
-        let placed = was[0] == here[0] || was[1] == here[1];
+        let between = *was == here;
+        let beside = between
+            || was
+                .iter()
+                .zip(&here)
+                .any(|(was, here)| was == here && *was != print(""));
+        let words = left && at.left.words > 1 || right && at.right.words > 1;
         let expected = if now == Now::Before { at.original } else { at.written };
-        if !(left && right
+        if !(left && right && (at.left.words + at.right.words > 0 || beside)
             || earlier
             || later
-            || placed && (left && at.left.words || right && at.right.words)
+            || words && between
             || lo.and_then(|i| text.get(i..hi)).is_some_and(|s| print(s) == expected))
         {
             return None;
@@ -847,11 +855,38 @@ mod tests {
             t.put(&changed);
             assert!(t.undo(&id).is_err() && t.read() == changed, "{}", t.read());
         }
-        // Still between its neighbours, or beside one of them, it is the same one.
+        // At the edge of the file, or beside a paragraph that stayed.
+        let typed = "The north shore [@bay] is where we began.";
+        for (original, changed) in [
+            ("Intro.\n\nP", format!("Intro.\n\nRewritten.\n\n{typed}")),
+            ("P\n\nEnd.", format!("{typed}\n\nRewritten.\n\nEnd.")),
+            ("P", format!("Rewritten.\n\n{typed}")),
+            (
+                "Intro.\n\nP\n\nEnd.",
+                format!("Intro.\n\n{typed}\n\nRewritten.\n\nEnd."),
+            ),
+            ("Intro.\n\n[@lake]", "Intro.\n\nRewritten.\n\n[@bay]".into()),
+        ] {
+            let t = Trial::new(
+                "paper.md",
+                &original.replace('P', "The north shore [@lake] was very cold."),
+            );
+            let id = t.rename(if original.starts_with('P') { 1 } else { 3 }, "lake", "bay");
+            t.put(&changed);
+            assert!(t.undo(&id).is_err() && t.read() == changed, "{}", t.read());
+        }
+        // The only paragraph, as it was written or with other words after it.
+        for changed in ["The north shore [@bay] was very cold.", typed] {
+            let t = Trial::new("paper.md", "The north shore [@lake] was very cold.");
+            let id = t.rename(1, "lake", "bay");
+            t.put(changed);
+            t.undo(&id).unwrap();
+            assert_eq!(t.read(), changed.replace("bay", "lake"));
+        }
+        // Still between its neighbours, or with all its words, it is the same one.
         for changed in [
             "Intro of the paper.\n\nThe north shore [@bay] froze.\n\nEast.\n\nWest.",
-            "New.\n\nThe north shore [@bay] froze.\n\nEast.\n\nWest.",
-            "Intro of the paper.\n\nThe north shore [@bay] froze.\n\nNew.\n\nWest.",
+            "New.\n\nThe north shore [@bay] was very cold.\n\nNew.\n\nWest.",
             "East.\n\nWest.\n\nThe north shore [@bay] was very cold.",
         ] {
             let t = Trial::new("paper.md", original);
@@ -924,6 +959,18 @@ mod tests {
         t.put(&t.read().replace("End", elsewhere));
         t.undo(&id).unwrap();
         assert_eq!(t.read(), original.replace("End", elsewhere));
+
+        // The same citation typed later, at the end of the file, is the person's own.
+        let t = Trial::new("paper.typ", "The shore was cold [cite: Maps] then.");
+        let place = ibis_core::contract::Place {
+            column: 20,
+            ..fill.place
+        };
+        let fill = manuscript::Fill { place, ..fill };
+        let id = manuscript::fill(&t.files, &t.path, &fill, &print(&t.read()), &Default::default()).unwrap();
+        let typed = "Rewritten.\n\nThe shore was cold @lake @bay before.";
+        t.put(typed);
+        assert!(t.undo(&id).is_err() && t.read() == typed, "{}", t.read());
     }
 
     #[test]
