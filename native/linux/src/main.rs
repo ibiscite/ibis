@@ -20,6 +20,7 @@ mod portal;
 mod preview_client;
 mod preview_page;
 mod preview_window;
+mod redraw;
 mod review;
 mod screen_text;
 mod settings;
