@@ -51,14 +51,13 @@ url = "2.5.8"
 tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32.0", default-features = false, features = ["dir", "fs", "poll", "resource", "signal", "user"] }
+nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", "resource", "signal", "user"] }
 
 [target.'cfg(windows)'.dependencies]
 # Already locked through the desktop: safe mount/placeholder metadata queries.
 winsafe = { version = "0.0.29", default-features = false, features = ["kernel"] }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Security",
-    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",

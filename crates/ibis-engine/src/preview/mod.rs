@@ -278,7 +278,7 @@ pub enum PreviewResult {
     Text(PageText),
     Objects(Vec<ObjectBounds>),
     /// Closed, because Windows refuses to print a file that is still open for writing.
-    Print(tempfile::TempPath),
+    Print(ibis_os::scratch::Scratch),
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
@@ -671,18 +671,25 @@ impl Document {
     }
 }
 
+const PRINTS: ibis_os::scratch::Area = ibis_os::scratch::Area::files("ibis-print-", |name| name == PRINT_FILE);
+const PRINT_FILE: &str = "print.pdf";
+
+pub(crate) fn recover() {
+    cache::TILES.recover(&cache::root());
+    PRINTS.recover(&std::env::temp_dir());
+}
+
 fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
     use std::io::Write as _;
-    let mut file = tempfile::Builder::new()
-        .prefix("ibis-print-")
-        .suffix(".pdf")
-        .tempfile()
-        .map_err(|_| PreviewError::Cache)?;
+    let owner = PRINTS.create(&std::env::temp_dir()).map_err(|_| PreviewError::Cache)?;
+    let mut file =
+        ibis_os::atomic_file::create_private(&owner.path().join(PRINT_FILE)).map_err(|_| PreviewError::Cache)?;
     for chunk in bytes.chunks(64 * 1024) {
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }
-    Ok(PreviewResult::Print(file.into_temp_path()))
+    drop(file);
+    Ok(PreviewResult::Print(owner))
 }
 
 // Only the first line can be a running head. Keep a chapter of the same name.

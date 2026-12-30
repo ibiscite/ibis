@@ -4371,6 +4371,23 @@ mod merge {
 }
 
 #[test]
+fn save_as_passes_the_destination_to_the_writer_and_preserves_a_later_edit() {
+    let fixture = Fixture::new();
+    let path = fixture.path("references.bib");
+    fs::write(&path, "before").unwrap();
+    let work = Work::local(&fixture.settings, Words(Language::English), Engine::new().unwrap());
+    let result = work.save(path.clone(), true, None, None, |to, there| {
+        assert_eq!(Path::new(&to), ibis_sources::real_path(Path::new(&path)).unwrap());
+        assert!(there.is_some());
+        fs::write(&path, "a later edit").unwrap();
+        work.write_references(&to, there, b"export")?;
+        panic!("replaced a later save")
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"a later edit");
+}
+
+#[test]
 fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads() {
     let mut f = Fixture::new();
     let item = f.rows().rows[0].item.clone();

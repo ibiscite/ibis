@@ -4,8 +4,8 @@
 //! libraries and every problem named before anything is written; one
 //! formatting pass gives the whole document its numbers, year letters and
 //! first citations. Only the document child reads or writes the file's
-//! contents; the original is never changed and an existing file is never
-//! replaced. Re-running on the original with another style restyles it.
+//! contents. The original never changes. Only Save As can authorize
+//! replacement of an existing output.
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error};
@@ -160,6 +160,15 @@ impl Engine {
     /// `ibis format`: write `request.output`, a copy of `request.document`
     /// with its markers cited and its reference list, or refuse with every reason.
     pub fn format_document(&self, request: &FormatRequest, cancel: &Cancellation) -> Result<FormatResult, EngineError> {
+        self.format_document_to(request, cancel, None)
+    }
+
+    pub(crate) fn format_document_to(
+        &self,
+        request: &FormatRequest,
+        cancel: &Cancellation,
+        there: Option<crate::service::SeenFile>,
+    ) -> Result<FormatResult, EngineError> {
         cancel.check()?;
         let refused = |refusal| Ok(FormatResult::Refused(refusal));
         let Some(reader) = &self.documents else {
@@ -178,7 +187,7 @@ impl Engine {
         if resolved.writes_notes() {
             return refused(FormatRefusal::NoteStyle);
         }
-        let (document, output) = match paths.read(cancel) {
+        let (document, output) = match paths.read_for_save(cancel, there) {
             Ok(copy) => copy,
             Err(reason) => return copy_refusal(reason, cancel),
         };

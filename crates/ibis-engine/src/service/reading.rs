@@ -22,7 +22,7 @@ mod preview;
 mod staged_files;
 pub(crate) use owner::{Because, Said};
 pub(crate) use preview::pdf_changed;
-pub(crate) use staged_files::{stage_export, stage_share};
+pub(crate) use staged_files::{recover_shares, stage_export, stage_share};
 mod quote;
 pub use quote::{QuoteLocation, QuoteResult};
 mod image;
