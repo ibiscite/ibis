@@ -2445,7 +2445,6 @@ claim-whole-file = the whole file
 claim-document-settings = the document’s citation settings
 claim-bibliography = the bibliography
 claim-citation = a citation
-word-heading-stays = Its heading stays. Delete it if you don’t need it.
 claim-done =
     { $count ->
         [one] { $spots } is in the document.

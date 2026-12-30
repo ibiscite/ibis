@@ -466,6 +466,22 @@ class WriterLiveTest(unittest.TestCase):
 
     # A command with the cursor in a field.
 
+    def test_the_heading_ibis_wrote_follows_its_list(self):
+        for own in (None, "Sources"):
+            with self.subTest(own=own):
+                self.body.setString("")
+                self.type("Claim.")
+                self.cite(VALE)
+                self.assertEqual(self.restyle("APA"), [])
+                self.command("add_bibliography")
+                self.assertIn("\nReferences\n", self.body.getString())
+                if own:
+                    text = self.document.createSearchDescriptor()
+                    text.SearchString = "References"
+                    self.document.findFirst(text).setString(own)
+                self.assertEqual(self.restyle("MLA"), [])
+                self.assertIn("\n%s\n" % (own or "Works Cited"), self.body.getString())
+
     def test_a_second_bibliography_leaves_the_first_alive(self):
         self.type("Claim.")
         self.cite(VALE)

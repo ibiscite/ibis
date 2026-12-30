@@ -1,10 +1,11 @@
 //! Zotero field envelopes and document preferences. Preserve opaque data
 //! when the same manuscript moves between hosts.
-use super::{EngineError, ErrorCode, FieldsApp, Map, Value, error, random_id};
+use super::{EngineError, ErrorCode, FieldsApp, HeadingEdit, Map, Value, error, random_id};
 use crate::settings::custom_styles;
 use ibis_csl::DocumentOptions;
 use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 const IBIS_PREFIX: &str = "https://ibiscite.org/styles/";
 const STYLE_PREFIX: &str = "http://www.zotero.org/styles/";
@@ -247,6 +248,49 @@ pub(super) fn first_json(text: &str) -> Option<(Value, &str)> {
 pub(super) fn citation_code(app: FieldsApp, json: &Map<String, Value>, suffix: &str) -> Result<String, EngineError> {
     let json = serde_json::to_string(json).map_err(|_| error(ErrorCode::Internal))?;
     Ok(app.wrap(format!("{CITATION}{json}"), suffix))
+}
+
+/// The heading Ibis wrote over a list, which the list itself remembers.
+const HEADING: &str = "ibisHeading";
+
+/// The code of a list whose heading Ibis writes with it.
+pub(crate) fn with_heading(code: &str, heading: &str) -> String {
+    if heading_of(code).is_some() {
+        return code.to_owned();
+    }
+    code.replacen('{', &format!("{{\"{HEADING}\":{},", json!(heading.trim())), 1)
+}
+
+/// An empty list in the field that was made for it.
+pub(super) fn new_list(code: &str) -> Value {
+    let mut json = json!({"uncited": [], "omitted": [], "custom": []});
+    if let Some(heading) = heading_of(code) {
+        json[HEADING] = json!(heading);
+    }
+    json
+}
+
+fn heading_of(code: &str) -> Option<String> {
+    let Read::Bibliography { json, .. } = Read::parse(code)? else {
+        return None;
+    };
+    json.get(HEADING)?.as_str().map(str::to_owned)
+}
+
+/// The list's new heading, if Ibis wrote the one it has.
+pub(super) fn rename_heading(json: &mut Value, heading: &str) {
+    if json.get(HEADING).is_some() && !heading.is_empty() {
+        json[HEADING] = json!(heading);
+    }
+}
+
+impl HeadingEdit {
+    /// What a change from one code to the other does to the heading Ibis wrote.
+    pub(crate) fn between(expect: &str, code: &str) -> Option<Self> {
+        let was = heading_of(expect)?;
+        let now = heading_of(code).unwrap_or_default();
+        (now != was).then_some(Self { was, now })
+    }
 }
 
 pub(super) fn bibliography_code(app: FieldsApp, json: &Value, suffix: &str) -> Result<String, EngineError> {

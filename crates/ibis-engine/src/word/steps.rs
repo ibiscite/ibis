@@ -56,10 +56,10 @@ pub trait Document {
         use crate::logbook::app::Reversal;
         let (pending, mut back) = match super::record::back(&settings, app, snapshot, None, named, fields)? {
             Reversal::Ready(pending, back) => (pending, back),
-            Reversal::Left(claims) => return Outcome::back(claims, false),
+            Reversal::Left(claims) => return Outcome::back(claims),
         };
         match back.place(self, app, snapshot) {
-            Err(Problem::Changed) => return Outcome::back(pending.left().map_err(|_| Problem::Changed)?, false),
+            Err(Problem::Changed) => return Outcome::back(pending.left().map_err(|_| Problem::Changed)?),
             result => result?,
         }
         let reply = self.write(Some(&pref_pieces(&back.prefs)), &back.edits);
@@ -70,7 +70,7 @@ pub trait Document {
         if now.fields.len() + back.edits.iter().filter(|e| e.code.is_empty()).count() != snapshot.fields.len() {
             return Err(Problem::ChangeUnconfirmed);
         }
-        Outcome::back(claims, back.takes_list())
+        Outcome::back(claims)
     }
 
     fn linking(&self) -> bool {
@@ -267,9 +267,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// `list` is a new bibliography that is gone again. Its heading may be the
-    /// person's own by now, so Ibis leaves it and says so.
-    pub(super) fn back(claims: Vec<ibis_core::contract::write::Claim>, list: bool) -> Result<Self, Problem> {
+    pub(super) fn back(claims: Vec<ibis_core::contract::write::Claim>) -> Result<Self, Problem> {
         use ibis_core::contract::write::Became;
         let written = claims.iter().filter(|c| c.is == Became::TakenBack).count();
         if claims
@@ -281,13 +279,7 @@ impl Outcome {
         Ok(Self {
             written,
             kept: claims.len() - written,
-            warning: crate::catalogue::left(None, &[], &claims).map(|said| {
-                if list && written > 0 {
-                    format!("{said} {}", crate::catalogue::say(None, "word-heading-stays", &[]))
-                } else {
-                    said
-                }
-            }),
+            warning: crate::catalogue::left(None, &[], &claims),
             claims,
             ..Self::default()
         })
@@ -679,13 +671,21 @@ impl Steps<'_, '_> {
         let consent = self.app == FieldsApp::Libreoffice && matches!(set, FieldSet::ResolvedCitation(_));
         let existing = next.fields.iter().filter(|f| f.id != id);
         let new = next.fields.iter().find(|f| f.id == id).ok_or(Problem::Changed)?;
+        // The document says whether it needs the heading.
+        let headed = match &insert {
+            Insertion::Bibliography { heading, .. } => Some(crate::service::document::with_heading(code, heading)),
+            Insertion::Citation { .. } => None,
+        };
+        let placed = |code: &str| {
+            new.code == code
+                || self.app == FieldsApp::Libreoffice && super::snapshot::writer_suffix(&new.code, code).is_some()
+        };
         if next.name != snapshot.name
             || next.prefs != snapshot.prefs
             || next.fields.len() != snapshot.fields.len() + 1
             || !new.text.is_empty()
             || new.held
-            || new.code != code
-                && (self.app != FieldsApp::Libreoffice || super::snapshot::writer_suffix(&new.code, code).is_none())
+            || !placed(code) && !headed.as_deref().is_some_and(placed)
             || existing.zip(&snapshot.fields).any(|(now, old)| {
                 now.code != old.code
                     || now.text != old.text

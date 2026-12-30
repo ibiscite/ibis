@@ -3063,11 +3063,6 @@
           "description": "Replacing one hard link would leave the other names behind.",
           "type": "string",
           "const": "hard-link"
-        },
-        {
-          "description": "Another program has the file open and lets nobody else read or replace it. Windows only.",
-          "type": "string",
-          "const": "open-elsewhere"
         }
       ]
     },

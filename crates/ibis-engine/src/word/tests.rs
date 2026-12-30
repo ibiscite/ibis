@@ -83,6 +83,7 @@ impl Paper {
                 (code, footnote)
             }
             Insertion::Bibliography { code, heading } => {
+                let code = crate::service::document::with_heading(&code, &heading);
                 self.headings.push(heading);
                 (code, false)
             }
@@ -284,6 +285,12 @@ impl Document for Paper {
         }
         for edit in edits {
             self.change()?;
+            if let Some(heading) = &edit.source.heading
+                && self.headings.pop_if(|above| *above == heading.was).is_some()
+                && !heading.now.is_empty()
+            {
+                self.headings.push(heading.now.clone());
+            }
             let index = self.index(&edit.id);
             if edit.code.is_empty() && edit.text.is_empty() {
                 self.fields.remove(index);
@@ -1114,7 +1121,7 @@ fn a_citation_taken_back_leaves_no_words_in_the_record() {
 }
 
 #[test]
-fn taking_back_a_bibliography_says_that_its_heading_stays() {
+fn the_heading_ibis_wrote_follows_its_list() {
     let engine = engine();
     let mut paper = Paper::new();
     paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
@@ -1128,11 +1135,34 @@ fn taking_back_a_bibliography_says_that_its_heading_stays() {
     )
     .unwrap();
     run(&mut paper, Command::Bibliography, None, false, &mut ask).unwrap();
-    let heading = crate::catalogue::say(None, "word-heading-stays", &[]);
-    let list = run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
-    assert!(list.warning.unwrap().ends_with(&heading));
-    let citation = run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
-    assert!(!citation.warning.unwrap().contains(&heading));
+    assert_eq!(paper.headings, ["References"]);
+    run(
+        &mut paper,
+        Command::Refresh,
+        Some("modern-language-association"),
+        true,
+        &mut ask,
+    )
+    .unwrap();
+    assert_eq!(paper.headings, ["Works Cited"]);
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert_eq!(paper.headings, ["References"]);
+    // Words the person put there are theirs.
+    paper.headings = vec!["Sources".into()];
+    run(
+        &mut paper,
+        Command::Refresh,
+        Some("modern-language-association"),
+        true,
+        &mut ask,
+    )
+    .unwrap();
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert_eq!(paper.headings, ["Sources"]);
+    paper.headings = vec!["References".into()];
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert!(paper.headings.is_empty());
+    assert_eq!(paper.fields.len(), 1);
 }
 
 #[test]
@@ -1582,6 +1612,7 @@ fn spans_count_word_positions_across_paragraphs() {
         underline: false,
     };
     let edit = FieldEdit {
+        heading: None,
         remove_note: false,
         id: "b1".to_owned(),
         expect: String::new(),

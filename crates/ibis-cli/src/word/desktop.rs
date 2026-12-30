@@ -216,6 +216,18 @@ fn word_keeps_the_selection_end_outside_citations() {
 }
 
 #[cfg(any(target_os = "macos", windows))]
+/// A list's code remembers the heading that comes with it.
+fn headed(at: &WordPlacement, insert: &mut WordInsertion) -> Result<(), Problem> {
+    if matches!(insert, WordInsertion::Bibliography { .. })
+        && let Some(WordStep::InsertField { code: placed, .. }) = placement(at, insert.clone())?.pop()
+        && let WordInsertion::Bibliography { code, .. } = insert
+    {
+        *code = placed;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
 fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>, Problem> {
     plan_word_placement(at, insert).ok_or(Problem::NoDocument)
 }
@@ -1611,20 +1623,20 @@ on applyFields(argv)
   set expectedPrefs to item (prefEnd + 1) of argv
   set fieldTotal to item (prefEnd + 2) of argv as integer
   set d to my editableDocument(argv)
-  set checkCaret to (count of argv) > (prefEnd + 2 + fieldTotal * 11)
+  set checkCaret to (count of argv) > (prefEnd + 2 + fieldTotal * 13)
   if checkCaret then my checkOpening(argv)
   if fieldTotal > 1 or checkCaret or expectedPrefs is not "" then
     repeat with k from 1 to fieldTotal
-      set dataAt to prefEnd + 3 + (k - 1) * 11
-      my verifyField(argv, d, k, items dataAt thru (dataAt + 10) of argv)
+      set dataAt to prefEnd + 3 + (k - 1) * 13
+      my verifyField(argv, d, k, items dataAt thru (dataAt + 12) of argv)
     end repeat
   end if
   my verifyStory(argv, d, fieldTotal, expectedPrefs)
   set beganWriting to false
   try
     repeat with k from 1 to fieldTotal
-      set dataAt to prefEnd + 3 + (k - 1) * 11
-      set parts to items dataAt thru (dataAt + 10) of argv
+      set dataAt to prefEnd + 3 + (k - 1) * 13
+      set parts to items dataAt thru (dataAt + 12) of argv
       set f to my verifyField(argv, d, k, parts)
       set beganWriting to true
       my writeField(argv, d, f, k, parts)
@@ -2012,8 +2024,26 @@ on verifyField(argv, d, k, parts)
   return f
 end verifyField
 
+on writeHeading(d, f, oldHeading, newHeading)
+  tell application "Microsoft Word"
+    set p to (start of content of field code of f) - 1
+    set p to start of content of text object of paragraph 1 of (create range d start p end p)
+    if p is 0 then return
+    set r to text object of paragraph 1 of (create range d start (p - 1) end (p - 1))
+    if not my isSame(my shownText(content of r), oldHeading & return) then return
+    if not my plainRange(r) or (count of fields of r) is not 0 then return
+    if newHeading is "" then
+      delete r
+    else
+      set content of (create range d start (start of content of r) end ((end of content of r) - 1)) to newHeading
+    end if
+  end tell
+end writeHeading
+
 on writeField(argv, d, f, k, parts)
-  set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly} to items 4 thru 11 of parts
+  set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly, oldHeading, newHeading} to items 4 thru 13 of parts
+  -- What stands above the list moves neither the field nor its number.
+  if oldHeading is not "" then my writeHeading(d, f, oldHeading, newHeading)
   tell application "Microsoft Word"
     if code is "" then
       if codeOnly is "note" then
@@ -2122,7 +2152,9 @@ on run argv
         Ok(input)
     }
 
-    fn edit_arguments(edit: &Edit) -> [String; 8] {
+    fn edit_arguments(edit: &Edit) -> [String; 10] {
+        let heading =
+            |words: fn(&ibis_engine::HeadingEdit) -> &String| edit.source.heading.as_ref().map(words).cloned();
         let spans = edit
             .spans
             .iter()
@@ -2146,6 +2178,8 @@ on run argv
                 flag(edit.code_only)
             }
             .into(),
+            heading(|heading| &heading.was).unwrap_or_default(),
+            heading(|heading| &heading.now).unwrap_or_default(),
         ]
     }
 
@@ -2427,6 +2461,7 @@ on run argv
                     self.preceding_fields.ok_or(Problem::Selection)?,
                 ))
             };
+            headed(at, &mut insert)?;
             let next = before.project_insertion(
                 &mut insert,
                 self.body_point().unwrap_or(point),
@@ -2651,6 +2686,7 @@ on run argv
                 code_only,
                 source: FieldEdit {
                     remove_note: false,
+                    heading: None,
                     id: id.into(),
                     expect: expect.into(),
                     code: expect.into(),
@@ -3794,6 +3830,7 @@ mod windows {
                 .note
                 .as_ref()
                 .map(|(name, anchor, count)| (name.as_str(), *anchor, *count));
+            headed(&at, &mut insert)?;
             let next = before.project_insertion(&mut insert, point, self.notes_before, note)?;
             self.pending = Some(json!({"steps":placement(&at, insert)?, "point":point}));
             Ok(next)
@@ -3818,6 +3855,7 @@ mod windows {
                         "indent": edit.indent,
                         "codeOnly": edit.code_only,
                         "removeNote": edit.source.remove_note,
+                        "heading": edit.source.heading,
                     })
                 })
                 .collect();

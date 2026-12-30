@@ -2243,7 +2243,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::{bibliography_heading, field_record, instruction, spot, stamp, with_id};
+pub(crate) use fields::{bibliography_heading, field_record, instruction, spot, stamp, with_heading, with_id};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,
@@ -2255,7 +2255,7 @@ mod pages;
 pub(crate) use fields::Cited as CitedInField;
 pub use fields::{
     CorrectedCite, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
-    FieldsRequest, FieldsResult, KeptField, KeptReason, ReviewRequest,
+    FieldsRequest, FieldsResult, HeadingEdit, KeptField, KeptReason, ReviewRequest,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub(crate) use marks::OpenMark;

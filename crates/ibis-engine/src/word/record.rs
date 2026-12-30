@@ -5,7 +5,7 @@ use crate::logbook::{
     app::{self, Page, Pending},
 };
 use crate::service::document::{spot, stamp};
-use crate::{FieldEdit, FieldsApp, MoveStep};
+use crate::{FieldEdit, FieldsApp, HeadingEdit, MoveStep};
 use ibis_core::contract::Fingerprint;
 use std::path::Path;
 
@@ -471,12 +471,6 @@ pub(super) struct Back {
 }
 
 impl Back {
-    /// Whether it takes out a bibliography the change put in.
-    pub fn takes_list(&self) -> bool {
-        let mut edits = self.edits.iter();
-        edits.any(|edit| edit.code.is_empty() && edit.expect.contains("ZOTERO_BIBL "))
-    }
-
     pub fn place(
         &mut self,
         doc: &mut (impl super::Document + ?Sized),
@@ -708,6 +702,7 @@ pub(super) fn back(
             edits.push(super::Edit::new(
                 &FieldEdit {
                     id: field.id.clone(),
+                    heading: HeadingEdit::between(&field.code, &code),
                     remove_note: change.before.is_none() && change.at.as_deref() == Some("") && field.note != 0,
                     expect: field.code.clone(),
                     code,

@@ -522,6 +522,18 @@ function Test-NotePrefix([string]$text) {
   !$text.Length -or $text.Equals(' ') -or $text.Equals($mark) -or $text.Equals($mark + ' ')
 }
 
+# The heading Ibis wrote right above a list, while it still says so.
+function Write-Heading($doc, $field, $heading) {
+  $start = $doc.Range($field.Code.Start, $field.Code.Start).Paragraphs.Item(1).Range.Start
+  if ($start -eq 0) { return }
+  $range = $doc.Range($start - 1, $start - 1).Paragraphs.Item(1).Range
+  if (!([string]$range.Text).Equals($heading.was + "`r") -or !(Test-Plain $range) -or $range.Fields.Count) { return }
+  if ($heading.now) {
+    $range.SetRange($range.Start, $range.End - 1)
+    $range.Text = $heading.now
+  } else { [void]$range.Delete() }
+}
+
 function Write-Edits($doc, $index, $edits) {
   foreach ($edit in $edits) {
     $field = $index[$edit.id].field
@@ -532,6 +544,7 @@ function Write-Edits($doc, $index, $edits) {
       $result = $field.Result
       Assert-EditableResult $code $result $edit.oldText
     }
+    if ($edit.heading) { Write-Heading $doc $field $edit.heading }
     if ($edit.code -ceq '') {
       $owner = $index[$edit.id].owner
       if ($edit.removeNote -and $owner) {

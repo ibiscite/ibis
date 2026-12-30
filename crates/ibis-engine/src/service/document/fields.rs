@@ -16,7 +16,7 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
-pub(crate) use codec::{instruction, spot, stamp, with_id};
+pub(crate) use codec::{instruction, spot, stamp, with_heading, with_id};
 mod works;
 
 use super::super::formatting::formatter_error;
@@ -344,6 +344,7 @@ impl Field {
             text: self.text.clone(),
             indent: None,
             code_only: true,
+            heading: None,
         }
     }
 
@@ -566,6 +567,17 @@ pub struct FieldEdit {
     /// and `paragraphs` is empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code_only: bool,
+    /// Only a list has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<HeadingEdit>,
+}
+
+/// The paragraph right above a list, while it still says `was` and nothing
+/// hangs on it, becomes `now`, or goes when `now` is empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HeadingEdit {
+    pub was: String,
+    pub now: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -920,7 +932,7 @@ fn refresh(
         }
         let mut read = match &field.set {
             Some(FieldSet::Bibliography) => Read::Bibliography {
-                json: json!({"uncited": [], "omitted": [], "custom": []}),
+                json: new_list(&field.code),
                 suffix: String::new(),
             },
             Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) if field.code.trim().is_empty() => {
@@ -1294,6 +1306,12 @@ fn refresh(
     let mut kept = Vec::new();
     let mut stale = Vec::new();
     let mut entries = Vec::new();
+    let language = prefs
+        .written
+        .locale
+        .as_deref()
+        .map(ibis_core::contract::Language::of_document);
+    let bibliography_heading = bibliography_heading(Some(&prefs.written.style), notes, language);
     for (((field, read), cited), note) in request.fields.iter().zip(reads).zip(cited).zip(numbers) {
         cancel.check()?;
         if warning.is_some() && field.set.is_none() {
@@ -1411,6 +1429,7 @@ fn refresh(
                         text: plain,
                         indent: None,
                         code_only: same,
+                        heading: None,
                     });
                 }
             }
@@ -1516,11 +1535,15 @@ fn refresh(
                     .map(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() + "\n")
                     .collect();
                 json["ibisText"] = bibliography_digest(&text);
+                if restyled {
+                    rename_heading(&mut json, &bibliography_heading);
+                }
                 let code = bibliography_code(request.app, &json, &suffix)?;
                 if field.set.is_some() || normalized(&field.text) != normalized(&text) || code != field.code {
                     edits.push(FieldEdit {
                         remove_note: false,
                         id: field.id.clone(),
+                        heading: HeadingEdit::between(&field.code, &code),
                         expect: field.code.clone(),
                         code,
                         paragraphs,
@@ -1544,11 +1567,6 @@ fn refresh(
             }
         }
     }
-    let language = prefs
-        .written
-        .locale
-        .as_deref()
-        .map(ibis_core::contract::Language::of_document);
     let style_back = style.and_then(|_| {
         let previous = Prefs::read(&xml, request.app, None)?.written.style;
         if previous == prefs.written.style {
@@ -1573,7 +1591,7 @@ fn refresh(
     Ok(Ok(FieldsAnswer {
         style_back,
         lost,
-        bibliography_heading: bibliography_heading(Some(&prefs.written.style), notes, language),
+        bibliography_heading,
         // Refreshing doesn't take away what tells that they were lost.
         prefs: match &request.prefs {
             Some(unchanged) if lost && request.style.is_none() => unchanged.clone(),
