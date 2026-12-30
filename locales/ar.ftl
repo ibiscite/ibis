@@ -2412,6 +2412,38 @@ bib-change-apply = { $count ->
         [many] طبّق { $count } تغييرًا
        *[other] طبّق { $count } تغيير
     }
+bib-change-to-change = { $count ->
+        [zero] لا مدخلات للتغيير
+        [one] مدخل واحد للتغيير
+        [two] مدخلان للتغيير
+        [few] { $count } مدخلات للتغيير
+        [many] { $count } مدخلًا للتغيير
+       *[other] { $count } مدخل للتغيير
+    }
+bib-change-to-add = { $count ->
+        [zero] لا مدخلات للإضافة
+        [one] مدخل واحد للإضافة
+        [two] مدخلان للإضافة
+        [few] { $count } مدخلات للإضافة
+        [many] { $count } مدخلًا للإضافة
+       *[other] { $count } مدخل للإضافة
+    }
+bib-change-to-remove = { $count ->
+        [zero] لا مدخلات للإزالة
+        [one] مدخل واحد للإزالة
+        [two] مدخلان للإزالة
+        [few] { $count } مدخلات للإزالة
+        [many] { $count } مدخلًا للإزالة
+       *[other] { $count } مدخل للإزالة
+    }
+bib-change-to-move = { $count ->
+        [zero] لا مدخلات للنقل
+        [one] مدخل واحد للنقل
+        [two] مدخلان للنقل
+        [few] { $count } مدخلات للنقل
+        [many] { $count } مدخلًا للنقل
+       *[other] { $count } مدخل للنقل
+    }
 bib-change-changed = { $count ->
         [zero] لم يتغيّر أي مدخل
         [one] تغيّر مدخل واحد

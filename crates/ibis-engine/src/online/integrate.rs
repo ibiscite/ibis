@@ -52,7 +52,7 @@ pub struct AdditionPreview {
     /// The change, in the one change-set shape. Send `changes.confirm` back
     /// as `confirm` to make it.
     pub changes: ChangeSet,
-    /// What is written: the new entry's text, or the item Zotero receives.
+    /// What is written: the new entry's text, or the reference in words for Zotero.
     pub contents: String,
     /// The PDF attached with it.
     pub attachment: Option<String>,
@@ -220,6 +220,7 @@ pub(crate) fn add_checked(
     }
     let title = pdf.as_ref().map(|pdf| pdf.title.clone());
     let with_pdf = pdf.is_some();
+    let zotero = matches!(target, write::Destination::Zotero { .. });
     let outcome = engine
         .add(
             &settings,
@@ -231,9 +232,11 @@ pub(crate) fn add_checked(
         .map_err(EngineError::from)?;
     let (proposal, record, attachment_saved) = match outcome {
         write::AddOutcome::Preview(preview) => {
+            // A .bib file gets this text. What Zotero gets is no text a person reads.
+            let contents = if zotero { in_words(&projected) } else { preview.contents };
             return review(AdditionPreview {
                 changes: preview.changes,
-                contents: preview.contents,
+                contents,
                 attachment: title,
                 sends: None,
             });
@@ -269,6 +272,42 @@ pub(crate) fn add_checked(
     };
     let text = crate::catalogue::addition(None, &result).ok_or(write::WriteProblem::NotWritten)?;
     answer(result, text, attachment_saved == Some(false))
+}
+
+/// A found reference for a person to check: its title, who and when, where, and its DOI.
+fn in_words(record: &Value) -> String {
+    let text = |field: &str| record[field].as_str().unwrap_or_default().trim().to_owned();
+    let name = |name: &Value| {
+        let name = ["literal", "family", "given"].map(|part| name[part].as_str().unwrap_or_default());
+        let parts: Vec<_> = name.into_iter().filter(|part| !part.is_empty()).collect();
+        parts.join(", ")
+    };
+    let names: Vec<_> = record["author"].as_array().into_iter().flatten().map(name).collect();
+    let year = &record["issued"]["date-parts"][0][0];
+    let year = year
+        .as_str()
+        .map_or_else(|| year.as_i64().map(|year| year.to_string()), |year| Some(year.into()));
+    let who = [names.join("; "), year.unwrap_or_default()];
+    let who: Vec<_> = who.into_iter().filter(|part| !part.is_empty()).collect();
+    let lines = [text("title"), who.join(" · "), text("container-title"), text("DOI")];
+    lines
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+#[test]
+fn a_reference_to_save_to_zotero_is_shown_in_words() {
+    let record = json!({
+        "title":"An invented tide","type":"article-journal","DOI":"10.5555/tide","container-title":"Invented Letters",
+        "author":[{"family":"Reed","given":"Ana"},{"literal":"Tide Group"}],"issued":{"date-parts":[[2023,4]]},
+    });
+    assert_eq!(
+        in_words(&record),
+        "An invented tide\nReed, Ana; Tide Group · 2023\nInvented Letters\n10.5555/tide"
+    );
 }
 
 fn existing(record: Box<Record>, with_pdf: bool) -> Answer<Added> {

@@ -2125,6 +2125,26 @@ settings-library-include = Incluir en la búsqueda del selector
 settings-library-include-line = Busca en esta biblioteca guardada al abrir Ibis.
 
 ## .bib tools: one line summing up a change before it is made.
+bib-change-to-change = { $count ->
+        [one] 1 entrada por cambiar
+        [many] { $count } entradas por cambiar
+       *[other] { $count } entradas por cambiar
+    }
+bib-change-to-add = { $count ->
+        [one] 1 entrada por añadir
+        [many] { $count } entradas por añadir
+       *[other] { $count } entradas por añadir
+    }
+bib-change-to-remove = { $count ->
+        [one] 1 entrada por eliminar
+        [many] { $count } entradas por eliminar
+       *[other] { $count } entradas por eliminar
+    }
+bib-change-to-move = { $count ->
+        [one] 1 entrada por mover
+        [many] { $count } entradas por mover
+       *[other] { $count } entradas por mover
+    }
 bib-change-changed = { $count ->
         [one] 1 entrada cambiada
         [many] { $count } entradas cambiadas

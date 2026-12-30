@@ -151,6 +151,14 @@ pub struct BibChange {
 }
 
 impl BibChange {
+    /// It is in the file, so it is told as done.
+    fn made(mut self, undo: Option<Fingerprint>) -> BibResult {
+        if !self.changes.entries.is_empty() {
+            self.changes.summary = summary(&self.changes.entries, false, true);
+        }
+        self.undo = undo;
+        BibResult::Applied(self)
+    }
     pub fn changes_text(&self) -> bool {
         self.review
             .as_ref()
@@ -376,7 +384,7 @@ pub(crate) fn change_set(
     ChangeSet {
         presentation: ChangePresentation::for_file(entries.len(), !diff.is_empty()),
         file: file.to_owned(),
-        summary: summary(&entries, diff.is_empty()),
+        summary: summary(&entries, diff.is_empty(), false),
         apply: crate::catalogue::counted("bib-change-apply", &[], &[("count", count)]).unwrap_or_default(),
         destructive: entries.iter().any(|entry| entry.change == EntryChangeKind::Removed),
         entries,
@@ -434,15 +442,17 @@ pub(super) fn field_changes(
     changes
 }
 
-fn summary(entries: &[EntryChange], same: bool) -> String {
+/// What a change does to a file, or once it is `made`, what it did.
+fn summary(entries: &[EntryChange], same: bool, made: bool) -> String {
     let parts: Vec<String> = [
-        (EntryChangeKind::Changed, "bib-change-changed"),
-        (EntryChangeKind::Added, "bib-change-added"),
-        (EntryChangeKind::Removed, "bib-change-removed"),
-        (EntryChangeKind::Moved, "bib-change-moved"),
+        (EntryChangeKind::Changed, "bib-change-to-change", "bib-change-changed"),
+        (EntryChangeKind::Added, "bib-change-to-add", "bib-change-added"),
+        (EntryChangeKind::Removed, "bib-change-to-remove", "bib-change-removed"),
+        (EntryChangeKind::Moved, "bib-change-to-move", "bib-change-moved"),
     ]
     .into_iter()
-    .filter_map(|(kind, id)| {
+    .filter_map(|(kind, before, after)| {
+        let id = if made { after } else { before };
         let count = entries.iter().filter(|entry| entry.change == kind).count();
         (count > 0).then(|| crate::catalogue::counted(id, &[], &[("count", count)]))?
     })
@@ -1321,10 +1331,7 @@ impl Engine {
             let written = self
                 .project_store()
                 .and_then(|store| merge::write(&store, path, before, merged, cancel));
-            return Ok(written.map_or_else(refused, |undo| {
-                change.undo = Some(undo);
-                BibResult::Applied(change)
-            }));
+            return Ok(written.map_or_else(refused, |undo| change.made(Some(undo))));
         }
         if let Some(action) = plan.entries {
             let written = self.project_store().and_then(|store| {
@@ -1367,10 +1374,7 @@ impl Engine {
                     bib::publish(&store, &target, before, plan, cancel, || Ok(()))
                 }
             });
-            return Ok(written.map_or_else(refused, |undo| {
-                change.undo = Some(undo);
-                BibResult::Applied(change)
-            }));
+            return Ok(written.map_or_else(refused, |undo| change.made(Some(undo))));
         }
         let mut after = plan.after;
         let alongside = if !change.free_pdfs.is_empty() {
@@ -1398,10 +1402,7 @@ impl Engine {
             .project_store()
             .and_then(|store| write(&store, path, before, &after, alongside, cancel));
         match written {
-            Ok(undo) => {
-                change.undo = undo;
-                Ok(BibResult::Applied(change))
-            }
+            Ok(undo) => Ok(change.made(undo)),
             Err(error) => Ok(refused(error)),
         }
     }
@@ -2243,7 +2244,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{error:?}")),
         );
         let changes = &preview.changes;
-        assert_eq!(changes.summary, "1 entry changed, 1 entry moved");
+        assert_eq!(changes.summary, "1 entry to change, 1 entry to move");
         assert!(changes.diff.starts_with("--- a/refs.bib\n+++ b/refs.bib\n@@ "));
         assert!(changes.diff.contains("+  title = {Paper lanterns and {DNA}},\n"));
         assert_eq!(
@@ -2383,7 +2384,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{error:?}")),
         );
         assert_eq!(preview.missing, ["absent2020"]);
-        assert_eq!(preview.changes.summary, "1 entry added");
+        assert_eq!(preview.changes.summary, "1 entry to add");
         // Empty and absent have different ownership even though both read as zero bytes.
         std::fs::write(&to, "").unwrap();
         assert!(matches!(

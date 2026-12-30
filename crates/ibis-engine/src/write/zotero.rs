@@ -5,7 +5,7 @@ use super::{AddedTo, Destination, MARKER, WriteError, WriteProblem};
 use crate::Cancellation;
 use crate::logbook::{self, Logbook, Permit};
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
@@ -96,7 +96,7 @@ impl Plan {
             ))
             .unwrap_or_default(),
         );
-        item_change_set(name, &self.item, confirm)
+        item_change_set(name, confirm)
     }
 
     // Draw the key locally. Ask Zotero if it is free only after the yes.
@@ -172,35 +172,16 @@ impl Plan {
 }
 
 /// A new Zotero item as one added entry, each field it sets as an addition.
-fn item_change_set(name: &str, item: &Value, confirm: Fingerprint) -> ChangeSet {
-    let fields = item
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(field, value)| {
-            let text = match value {
-                Value::String(text) if !text.is_empty() => text.clone(),
-                Value::String(_) | Value::Null => return None,
-                Value::Array(list) if list.is_empty() => return None,
-                other => other.to_string(),
-            };
-            Some(FieldChange::new(field.clone(), None, Some(text)))
-        })
-        .collect();
+/// The new item is shown in words beside this, never as the fields Zotero gets.
+fn item_change_set(name: &str, confirm: Fingerprint) -> ChangeSet {
     let words = |id: &str| crate::catalogue::counted(id, &[], &[("count", 1)]).unwrap_or_default();
     ChangeSet {
         presentation: ChangePresentation::Inline,
         file: name.to_owned(),
-        summary: words("bib-change-added"),
+        summary: words("bib-change-to-add"),
         apply: words("bib-change-apply"),
         destructive: false,
-        entries: vec![EntryChange::new(
-            EntryChangeKind::Added,
-            item["title"].as_str().unwrap_or_default().to_owned(),
-            None,
-            None,
-            fields,
-        )],
+        entries: vec![],
         diff: String::new(),
         confirm,
     }

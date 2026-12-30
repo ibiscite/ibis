@@ -11,7 +11,8 @@ pub struct ChangeSet {
     pub presentation: ChangePresentation,
     /// The file's name, as the diff headers give it.
     pub file: String,
-    /// One line, such as “3 entries changed, 1 entry removed”.
+    /// One line, such as “3 entries to change, 1 entry to remove”, and once it is
+    /// made “3 entries changed, 1 entry removed”.
     pub summary: String,
     /// The words of the button that makes the change, such as “Apply 3 Changes”.
     pub apply: String,

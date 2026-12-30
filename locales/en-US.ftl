@@ -3890,6 +3890,22 @@ settings-library-include = Include in picker search
 settings-library-include-line = Search this saved library when opening Ibis.
 
 ## .bib tools: one line summing up a change before it is made.
+bib-change-to-change = { $count ->
+        [one] 1 entry to change
+       *[other] { $count } entries to change
+    }
+bib-change-to-add = { $count ->
+        [one] 1 entry to add
+       *[other] { $count } entries to add
+    }
+bib-change-to-remove = { $count ->
+        [one] 1 entry to remove
+       *[other] { $count } entries to remove
+    }
+bib-change-to-move = { $count ->
+        [one] 1 entry to move
+       *[other] { $count } entries to move
+    }
 bib-change-changed = { $count ->
         [one] 1 entry changed
        *[other] { $count } entries changed

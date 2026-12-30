@@ -2160,6 +2160,18 @@ choice-library-file = 选择文献库文件…
 bib-change-apply = { $count ->
    *[other] 应用 { $count } 处更改
 }
+bib-change-to-change = { $count ->
+       *[other] 将更改 { $count } 个条目
+    }
+bib-change-to-add = { $count ->
+       *[other] 将添加 { $count } 个条目
+    }
+bib-change-to-remove = { $count ->
+       *[other] 将移除 { $count } 个条目
+    }
+bib-change-to-move = { $count ->
+       *[other] 将移动 { $count } 个条目
+    }
 bib-change-changed = { $count ->
    *[other] 已更改 { $count } 个条目
 }

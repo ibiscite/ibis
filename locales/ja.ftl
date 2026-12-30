@@ -2063,6 +2063,18 @@ settings-library-include = ピッカーの検索対象に含める
 settings-library-include-line = Ibisを開いたときに、この保存済みのライブラリも検索します。
 
 ## .bib tools: one line summing up a change before it is made.
+bib-change-to-change = { $count ->
+       *[other] 項目 { $count } 件を変更
+    }
+bib-change-to-add = { $count ->
+       *[other] 項目 { $count } 件を追加
+    }
+bib-change-to-remove = { $count ->
+       *[other] 項目 { $count } 件を削除
+    }
+bib-change-to-move = { $count ->
+       *[other] 項目 { $count } 件を移動
+    }
 bib-change-changed = { $count ->
        *[other] 項目 { $count } 件を変更
     }
