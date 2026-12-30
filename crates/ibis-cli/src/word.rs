@@ -467,6 +467,30 @@ fn refreshed(written: usize, restyle: bool, from_library: bool) -> &'static str 
     }
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn held_words(left: &[document::Left]) -> Vec<String> {
+    use document::HeldBy;
+    let mut counts = std::collections::BTreeMap::new();
+    for field in left {
+        if field.kept.reason != ibis_engine::KeptReason::Held {
+            continue;
+        }
+        let key = match field.cause {
+            Some(HeldBy::Comment) => "word-pane-kept-comment",
+            Some(HeldBy::Revision) => "word-pane-kept-revision",
+            Some(HeldBy::Picture) => "word-pane-kept-picture",
+            Some(HeldBy::Note) => "word-pane-kept-note",
+            Some(HeldBy::Unplaced) => continue, // Named by Word::notice.
+            None => "word-pane-kept-held",
+        };
+        *counts.entry(key).or_insert(0usize) += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(key, count)| ibis_engine::catalogue::say(None, key, &[("count", &count.to_string())]))
+        .collect()
+}
+
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
 /// with the resolved citation it granted.
@@ -667,6 +691,15 @@ fn edit(
     }) {
         // The app puts what happened, unread, in the picker's receipt.
         result if with_app => {
+            let result = result.map(|mut outcome| {
+                for message in held_words(&outcome.left) {
+                    outcome.warning = Some(match outcome.warning {
+                        Some(old) => format!("{old} {message}"),
+                        None => message,
+                    });
+                }
+                outcome
+            });
             let (insertion, code) = match result {
                 Ok(Outcome {
                     warning: Some(warning),
@@ -710,6 +743,7 @@ fn edit(
             kept,
             style_back,
             held,
+            left,
             unresolved,
             outdated,
             tracked,
@@ -742,11 +776,8 @@ fn edit(
             if restyle && tracked {
                 writeln!(output, "Track Changes doesn't show this.")?;
             }
-            if held > 0 {
-                writeln!(
-                    output,
-                    "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
-                )?;
+            for message in held_words(&left) {
+                writeln!(output, "{message}")?;
             }
             let kept = kept - held;
             if kept > 0 {

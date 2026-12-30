@@ -1791,6 +1791,7 @@ picker-word-inserted-edited =
     }
 # $stale: a sentence that names the citations and what they would be now.
 picker-word-inserted-stale = { picker-word-inserted } { $stale }
+word-unplaced-comment = Word couldn’t show where a comment belongs. Ibis left the fields it might cover in place.
 word-write-interrupted = An earlier Ibis write stopped in Word—check Track Changes and the last citation, or use Undo in Word.
 word-tracking-resumed = Ibis turned Track Changes back on.
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
@@ -2377,6 +2378,13 @@ word-open-document = Open a document in Word first.
 word-document-switched = Another document came to the front. Check which document is open.
 claim-word-error = Word reported an error. Check the document.
 claim-word-error-code = Word reported error { $code }. Check the document.
+claim-word-interrupted =
+    { $prefs ->
+        [before] Word stopped with the original settings.
+        [after] Word stopped with the new settings.
+       *[unknown] Word stopped with different settings.
+    }
+    Notes: { $notes }. Original fields: { $old }. Updated fields: { $new }. Other fields: { $other }. Check these before continuing (b for body, n for footnote, e for endnote).
 claim-word-unknown = Word didn’t confirm the change. Check the document before retrying.
 claim-in = { $file } — { $what }
 claim-undo-in = Undo in { $file } — { $what }
@@ -4220,7 +4228,7 @@ word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
 word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
-word-pane-held = Holds a tracked change to accept or reject
+word-pane-held = Ibis can’t safely replace this text
 word-pane-keep = Keep
 word-pane-restore = Restore
 word-pane-citation-copied = Citation copied.
@@ -4358,7 +4366,7 @@ word-pane-refusal-another-work = This document already cites another work that h
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-kept-edited = You changed this citation’s text by hand, so Ibis can’t put another paper under it. Restore the citation first, then try again.
-word-pane-refusal-kept-held = This citation’s text holds a change to accept or reject, a note or a picture. Deal with that first, then try again.
+word-pane-refusal-kept-held = This citation contains a comment, a tracked change, a note or a picture. Deal with that first, then try again.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
 word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
 word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
@@ -4389,7 +4397,11 @@ word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
 claim-citations-stayed = { $count } stayed in place to protect edits, links or other content.
-word-pane-kept-held = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
+word-pane-kept-held = { $count } left as is because Ibis couldn’t safely replace the text.
+word-pane-kept-comment = { $count } left as is to keep a comment in place.
+word-pane-kept-revision = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
+word-pane-kept-picture = { $count } left as is to keep a picture in place.
+word-pane-kept-note = { $count } left as is to keep a note in place.
 word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
 word-pane-other-citations =
