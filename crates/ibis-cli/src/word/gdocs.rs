@@ -43,6 +43,15 @@ use google_docs::{Pairing, sidebar};
 
 const BRIDGE: &str = "http://127.0.0.1:37478";
 const BRIDGE_SCRIPT: &str = include_str!("gdocs/bridge.js");
+/// The picker inside Google's sidebar, in the sidebar's own look.
+const FRAME: &str = r#"<!doctype html><meta charset="utf-8"><title>Ibis</title><style>
+:root { color-scheme: light; background: #fff; color: #1f1f1f; font: 14px/20px "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+  --ibis-accent: #0b57d0; --ibis-on-accent: #fff; --ibis-quiet: #444746; --ibis-line: #c4c7c5; --ibis-raised: #f0f4f9;
+  --ibis-chosen: #d3e3fd; --ibis-corner: 8px; --ibis-button-corner: 20px; --ibis-height: 100% }
+html, body { height: 100% } body { margin: 0; padding: 2px; box-sizing: border-box; display: flex; flex-direction: column }
+main { flex: 1; min-height: 0 } main[hidden] { display: none }
+[role=alert]:not(:empty) { margin-block: 8px; padding: 10px 12px; border-radius: 8px; background: #fce8e6 }
+</style><main></main><div role="alert"></div><script src="/scene.js"></script>"#;
 const INSTALL_SCRIPT: &str = include_str!("gdocs/install.js");
 
 pub(crate) fn run(
@@ -309,9 +318,7 @@ fn handle(
         return Err(refuse(FORBIDDEN, "host"));
     }
     if request.method == Some("GET") && request.path == Some("/scene") {
-        return Ok(Reply::Picker(page(
-            r#"<main></main><div role="alert"></div><script src="/scene.js"></script>"#,
-        )));
+        return Ok(Reply::Picker(FRAME.to_owned()));
     }
     if request.method == Some("GET") {
         let (kind, text) = request

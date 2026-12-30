@@ -120,6 +120,9 @@ fn main() -> std::process::ExitCode {
         _ => None,
     };
     if let Some(result) = picker {
+        if let Err(error) = &result {
+            eprintln!("ibis: {}", error.kind());
+        }
         let status = if result.is_ok() { 0 } else { 5 };
         #[cfg(unix)]
         termination.exit(status);

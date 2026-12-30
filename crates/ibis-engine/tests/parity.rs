@@ -114,6 +114,11 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "native/linux/src/picker/window.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
+        // The fonts of Google's own sidebar.
+        "plugins/google-docs/sidebar.html" => &["Google Sans", "Google Sans Text"],
+        // What a failed check of the code says.
+        "native/linux/src/settings.rs" => &["Linux declares a library"],
+        "native/linux/src/settings/welcome.rs" => &["Welcome is open"],
         // The app's name before a title the catalogue gives.
         "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
         // Automation ids of two menus, whose titles the catalogue gives.
@@ -587,7 +592,13 @@ fn windows_draws_every_settings_control_and_runs_every_action() {
     ));
     assert!(sent.len() > 10, "{sent:?}");
     assert_eq!(
-        sent.into_iter().filter(|name| !handled(name)).collect::<Vec<_>>(),
+        // The engine takes these three steps itself and answers with a screen.
+        (sent.into_iter())
+            .filter(|name| !["Navigate", "Page", "Refresh"]
+                .iter()
+                .any(|own| *name == format!("SettingsDetailAction{own}")))
+            .filter(|name| !handled(name))
+            .collect::<Vec<_>>(),
         [""; 0]
     );
 }

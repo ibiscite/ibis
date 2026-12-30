@@ -381,7 +381,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             change.Completion.TrySetResult(problem == null);
             applying = null;
         }
-        if (request is SettingsChangeRequestFinishWelcome) WelcomeSaved?.Invoke(problem == null);
+        if (request is SettingsChangeRequestFinishWelcome)
+        {
+            // A refused save leaves Done available. Nothing about the library changed.
+            pending = false;
+            WelcomeSaved?.Invoke(problem == null);
+            if (!closed) ShowProblem(problem);
+            return;
+        }
         FinishLibraryChoice(request is SettingsChangeRequestSetKey ? problem ?? saved?.KeyRefusal : problem);
     }
 

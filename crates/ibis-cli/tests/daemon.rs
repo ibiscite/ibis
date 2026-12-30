@@ -518,6 +518,8 @@ fn stalled_turn(quit: bool) {
         }
         assert!(!link.is_open());
     });
+    // Windows lets go of the pipe only here.
+    link.close();
     peer.join().unwrap();
 }
 
