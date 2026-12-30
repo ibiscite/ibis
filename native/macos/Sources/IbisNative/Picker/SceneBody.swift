@@ -333,7 +333,7 @@ struct SceneBody: View {
                 let sentenceOnly = page.heading == nil && page.noteMark == nil
                 ScrollView {
                     PickerSamplePage(sample: page, citation: citation, entry: preview?.entry)
-                }.frame(maxHeight: sentenceOnly ? 3 * scale.bodyPoints + scale.spacing : 176)
+                }.frame(maxHeight: sentenceOnly ? 3 * scale.bodyPoints + scale.spacing : MacLayout.samplePageHeight)
             } else if let preview {
                 if let citation = preview.citation { Text(verbatim: citation.text) }
                 if let entry = preview.entry { Text(verbatim: entry.text) }

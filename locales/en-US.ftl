@@ -1971,6 +1971,8 @@ home-reveal-file = Reveal File
 home-edit-there = Edit this reference in { $library }.
 home-copy-pack = Copy
 home-share-link = Share as Link
+# The folder Ibis makes in the cloud folder for shared packs.
+home-packs-folder = Ibis Packs
 home-share-link-help = Ibis saves the pack in this cloud folder and opens the share menu. The cloud service makes the link, and anyone with the link can open the pack, PDFs included.
 home-list-copied = Reading list copied. Paste it into any chat or email.
 home-open-reference = Open Reference

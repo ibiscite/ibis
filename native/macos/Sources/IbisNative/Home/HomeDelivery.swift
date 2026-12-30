@@ -105,7 +105,7 @@ extension HomeStore {
 
     func shareLink(_ preview: CardPreview, in cloud: HomeCloudFolder, revision: UInt64) async throws -> URL {
         let file = try await reviewedFile(preview, revision: revision)
-        let folder = URL(fileURLWithPath: cloud.path, isDirectory: true).appendingPathComponent("Ibis Packs", isDirectory: true)
+        let folder = URL(fileURLWithPath: cloud.path, isDirectory: true).appendingPathComponent(SettingsDeclaration.text("home-packs-folder"), isDirectory: true)
         let manager = FileManager.default
         if !manager.fileExists(atPath: folder.path) {
             try manager.createDirectory(at: folder, withIntermediateDirectories: false)

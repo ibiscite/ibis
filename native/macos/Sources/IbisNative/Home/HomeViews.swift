@@ -424,34 +424,6 @@ struct HomeExportOptions: View {
     }
 }
 
-struct CitationFormatChoice: View {
-    let label: String
-    let prompt: String
-    let defaultLabel: String?
-    @Binding var selection: SettingsCatalogueOption?
-    let search: (String) async throws -> [SettingsCatalogueOption]
-    @State private var choosing = false
-    var body: some View {
-        LabeledContent(label) { chooser.fixedSize() }
-            .popover(isPresented: $choosing) {
-                CitationStyleSearch(prompt: prompt, defaultLabel: defaultLabel, selection: $selection,
-                                    search: search, choosing: $choosing)
-            }
-    }
-
-    private var chooser: some View {
-        Button {
-            choosing = true
-        } label: {
-            // A pop-up button's shape: the choice, then its chevrons.
-            HStack(spacing: DesignTokens.gapTight) {
-                Text(selection?.label ?? defaultLabel ?? PickerWords.text(.choose)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 struct CitationStyleSearch: View {
     let prompt: String
     let defaultLabel: String?
