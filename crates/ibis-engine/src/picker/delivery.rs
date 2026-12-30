@@ -1044,12 +1044,15 @@ mod tests {
         let mut request = request(preview, intent, "a".repeat(32).try_into().unwrap());
         request.refusal = refusal;
         let mut received = None;
+        // Only the requested delay counts, even if another test holds the settings writer.
+        let now = Instant::now();
         deliver(
             &engine,
             &settings_path,
             request,
             Context {
-                until: Instant::now() + crate::Deadline::Delivery.duration() - waited,
+                until: now + crate::Deadline::Delivery.duration() - waited,
+                now: &|| now,
                 system,
                 destination: Some((&app, None)),
                 ..Context::default()
