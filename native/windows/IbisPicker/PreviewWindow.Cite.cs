@@ -11,6 +11,7 @@ public sealed partial class PreviewWindow
 {
     private int citationTurn;
     private string? citationProblem;
+    private uint citationProblemPage;
     private string? citationRevision, announcedCitation;
     private Task formatting = Task.CompletedTask;
     private bool fillingPages;
@@ -140,8 +141,14 @@ public sealed partial class PreviewWindow
     private void ShowCitationProblem(string text)
     {
         Citation.Text = " ";
-        citationProblem = text;
-        SetNotice(text, InfoBarSeverity.Warning);
+        if (Notice.IsOpen && Notice.Message == citationProblem && citationProblemPage == place.Page &&
+            citationProblem.EndsWith(text, StringComparison.Ordinal))
+            return;
+        // Why this page opened stays readable above it.
+        citationProblem = Notice is { IsOpen: true, Severity: InfoBarSeverity.Informational, Message: { Length: > 0 } said }
+            ? said + Environment.NewLine + text : text;
+        citationProblemPage = place.Page;
+        SetNotice(citationProblem, InfoBarSeverity.Warning);
     }
 
     private void DrawFooter(PreviewWireScreen next, PreviewWireScreen? old)

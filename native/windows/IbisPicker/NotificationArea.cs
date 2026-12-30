@@ -164,6 +164,8 @@ internal sealed partial class NotificationArea : IDisposable
             return id;
         }
         string Text(string id) => SettingsDeclaration.Text(id, language);
+        // A menu draws the marks that keep a name's direction as boxes, and takes a single & for a key.
+        static string Label(string text) => text.Replace("\u2068", "").Replace("\u2069", "").Replace("&", "&&");
         // The menu as the engine declares it for every system: each place in its order, with a
         // separator before each group that shows anything.
         bool any = false, separated = false;
@@ -171,13 +173,13 @@ internal sealed partial class NotificationArea : IDisposable
             DesktopQuotes.Choice? quote = null)
         {
             var selection = new Selection(id, id == Command.UndoProjectAppend ? ProjectAppend : null, copy, library, Quote: quote);
-            AppendMenu(menu, 0, Bind(selection), label.Replace("&", "&&"));
+            AppendMenu(menu, 0, Bind(selection), Label(label));
             any = true;
             separated = false;
         }
         void Summary(string label)
         {
-            AppendMenu(menu, MF_GRAYED, 0, label.Replace("&", "&&"));
+            AppendMenu(menu, MF_GRAYED, 0, Label(label));
             any = true;
             separated = false;
         }
@@ -229,7 +231,7 @@ internal sealed partial class NotificationArea : IDisposable
                     foreach (var preview in Previews)
                     {
                         string title = preview.Title.Length > 48 ? preview.Title[..48] + "…" : preview.Title;
-                        AppendMenu(previews, 0, Bind(new(Command.Preview, Preview: preview)), title.Replace("&", "&&"));
+                        AppendMenu(previews, 0, Bind(new(Command.Preview, Preview: preview)), Label(title));
                     }
                     any = true;
                     separated = false;
@@ -268,7 +270,7 @@ internal sealed partial class NotificationArea : IDisposable
                         HelpItem entry = SettingsDeclaration.Help[index];
                         if (entry.GroupStart && index > 0)
                             AppendMenu(help, MF_SEPARATOR, 0, default(PCWSTR));
-                        AppendMenu(help, 0, Bind(new(Command.Help, Help: entry)), Text(entry.Label).Replace("&", "&&"));
+                        AppendMenu(help, 0, Bind(new(Command.Help, Help: entry)), Label(Text(entry.Label)));
                     }
                     any = true;
                     separated = false;
@@ -289,11 +291,11 @@ internal sealed partial class NotificationArea : IDisposable
                 case StatusCommand.OpenProjectReferences:
                     foreach (var reference in ProjectReferences)
                     {
-                        HMENU decisions = Submenu(reference.Title.Replace("&", "&&"));
+                        HMENU decisions = Submenu(Label(reference.Title));
                         if (decisions.IsNull) break;
-                        AppendMenu(decisions, MF_GRAYED, 0, reference.Text.Replace("&", "&&"));
+                        AppendMenu(decisions, MF_GRAYED, 0, Label(reference.Text));
                         foreach (var choice in reference.Actions)
-                            AppendMenu(decisions, 0, Bind(new(Command.DecideProject, Decide: new(choice.Decision, reference.Id))), choice.Label);
+                            AppendMenu(decisions, 0, Bind(new(Command.DecideProject, Decide: new(choice.Decision, reference.Id))), Label(choice.Label));
                         any = true;
                         separated = false;
                     }
