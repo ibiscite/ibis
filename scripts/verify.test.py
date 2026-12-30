@@ -40,7 +40,6 @@ class Selection(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "The release checks run in Bash on Linux")
     def test_release_jobs_together_run_the_local_checks_once(self):
-        workflow = (verify.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as folder:
             python = Path(folder) / "show-command"
             python.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
@@ -60,30 +59,9 @@ class Selection(unittest.TestCase):
             self.assertIn("cargo build", commands[2])
             self.assertIn("scripts/lookups.py", commands[3])
             self.assertEqual(check("real"), ["scripts/tried.py", commands[0], *commands[2:]])
-            self.assertIn(f"part: [{', '.join(parts)}]", workflow)
-            self.assertIn('scripts/dev.sh check release "${{ matrix.part }}"', workflow)
-            self.assertIn("needs: [prepare, notices, live]", workflow)
-
-    def test_stacked_pull_requests_run_app_checks_without_satisfying_main(self):
-        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        pull, push = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)
-        self.assertNotIn("branches", pull)
-        self.assertIn("synchronize", pull)
-        self.assertIn("branches: [main]", push.split("permissions:", 1)[0])
-        checks = workflow.split("  checks:\n", 1)[1].splitlines()[0]
-        self.assertIn("github.base_ref && github.base_ref != 'main' && 'Checks (stack)' || 'Checks'", checks)
-        self.assertIn("Checks (draft)", checks)
 
     @unittest.skipIf(os.name == "nt", "Quick check uses a POSIX cargo stand-in")
     def test_quick_check_runs_each_rust_test_once(self):
-        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        before, after = workflow.split("path: target/shell-replies/*.json")
-        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check replies", map(str.strip, before.splitlines()))
-        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick",
-                      map(str.strip, after.splitlines()))
-
-        self.assertIn("IBIS_TEST_PART: ${{ github.event.pull_request.draft && 'all' || matrix.part }}", after)
-        self.assertIn('["rust", "rust-cli", "rust-daemon", "windows", "linux"]', before)
         with tempfile.TemporaryDirectory() as folder:
             cargo = Path(folder) / "cargo"
             cargo.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")

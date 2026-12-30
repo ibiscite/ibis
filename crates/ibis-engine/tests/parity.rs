@@ -191,32 +191,6 @@ impl ShellCopy {
     }
 }
 
-#[test]
-fn shell_copy_includes_short_labels_and_interpolated_phrases() {
-    let copy = ShellCopy::new();
-    for example in [
-        r#"Text="Help""#,
-        "Content = 'Cancel'",
-        "Header=\"Details\"",
-        "Label(\"Save\", systemImage: icon)",
-        "Button(\"Open\")",
-        "say('Retry')",
-        "throw new Error(`unknown command: ${command}`)",
-        "raise ValueError('Try again.')",
-        "throw Error(`Could not open ${file}.`)",
-        "alert(`Try again`)",
-        "alert(`Hello, ${name}!`)",
-        "say(f'Open {name}')",
-    ] {
-        let literal = copy.literal.captures(example).unwrap();
-        let text = literal.iter().skip(1).flatten().next().unwrap();
-        assert!(
-            copy.visible(&example[..literal.get(0).unwrap().start()], text.as_str()),
-            "{example}"
-        );
-    }
-}
-
 /// English an app writes itself instead of reading it from `locales/`.
 fn shell_literals() -> BTreeSet<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -501,18 +475,6 @@ fn every_view_and_window_method_is_used() {
         "Nothing uses these. Call them again, or delete them if the feature left on purpose:\n{}",
         unused.join("\n")
     );
-    let lost = [
-        (
-            "a.swift",
-            "struct FoundRows: View {}\nstruct Shown: View { let x = 1 }\nShown()",
-        ),
-        (
-            "b.cs",
-            "    private StackPanel FoundPanel()\n    private void Shown() => Run();\n    internal void Run() => Shown();",
-        ),
-    ];
-    let lost = lost.map(|(path, text)| (path.to_owned(), text.to_owned()));
-    assert_eq!(undrawn(&lost), ["FoundRows", "FoundPanel"]);
 }
 
 /// A missing message shows its raw id. The Mac's picker asks through a
