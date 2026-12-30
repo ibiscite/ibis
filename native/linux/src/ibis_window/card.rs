@@ -591,6 +591,9 @@ impl Sheet {
                 if let Some(runs) = styled.into_iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
                     line.set_markup(&runs_markup(runs.iter()));
                 }
+                if row.preview.as_ref().is_some_and(|preview| preview.monospaced) {
+                    line.add_css_class("monospace");
+                }
                 part.append(&line);
             }
         }
