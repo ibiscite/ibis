@@ -985,6 +985,10 @@ fn a_path_is_never_sent_whichever_system_it_is_from() {
         "open /home/ada/secret now",
         "open file:///home/ada/secret now",
         "secret plan\n/home/ada/secret plan",
+        "secret.pdf",
+        "secret plan.PDF",
+        "\"secret plan.docx\"",
+        "refs.bib",
     ] {
         assert_eq!(ask(path), super::path(), "{path}");
     }
@@ -994,6 +998,8 @@ fn a_path_is_never_sent_whichever_system_it_is_from() {
         "Lanterns and/or tides, 1931/32",
         "A history of the .bib and .pdf file",
         "10.1234/secret.pdf",
+        "Vale, A. (2020). Lanterns. doi:10.1234/secret.pdf",
+        "Invented lanterns, vol. 2.",
         "https://example.org/home/ada/lanterns.pdf",
         "C: a language for lanterns",
     ] {

@@ -336,6 +336,11 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>, answers: Answers) -> Request {
             "",
             r#"{"ISBN:9780000000422":{"title":"Invented Lantern Atlas","authors":[{"name":"Rui Fen"}],"publishers":[{"name":"Invented Press"}],"publish_date":"2025"}}"#,
         ),
+        "/api/books" if target.contains("ISBN%3A9780306406157") => (
+            "200 OK",
+            "",
+            r#"{"ISBN:9780306406157":{"title":"Invented Tide Tables","authors":[{"name":"Rui Fen"}],"by_statement":"Rui Fen, Ada Vale."}}"#,
+        ),
         "/works/W42" => (
             "200 OK",
             "",
@@ -890,6 +895,35 @@ fn an_ai_app_never_hears_an_address_that_is_not_public() {
         links == 1 && !said.contains("secret") && !said.contains("localhost") && said.contains("public: 1"),
         "{said}"
     );
+}
+
+/// A catalogue can lack an author that it names itself. Whoever cites is told.
+#[test]
+fn a_book_that_may_lack_an_author_says_so() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let warned = |isbn: &str| {
+        let request = json!({"identifier":isbn});
+        let action = Method::Lookup.action().unwrap();
+        let answer = engine
+            .run_action(
+                ibis_core::contract::actions::Surface::Public,
+                action,
+                &request,
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let text = answer.text.unwrap_or_default();
+        let fields = json!({"type":"book","ISBN":isbn}).as_object().unwrap().clone();
+        let (_, unverified) = crate::write::resolve(&engine, fields, None, &Cancellation::default())
+            .ok()
+            .unwrap();
+        assert_eq!(unverified.is_some(), text.contains("Check"), "{text}");
+        text.contains("Check")
+    };
+    assert!(warned("9780306406157"));
+    assert!(!warned("9780000000422"));
 }
 
 /// Pause All AI Access ends a check that is already running.

@@ -95,6 +95,9 @@ enum Kind {
 /// texts, an editor's older copy, pictures and packed files.
 const NO_TEXT: &[&str] = &[
     "bib",
+    "ris",
+    "enw",
+    "nbib",
     "aux",
     "bbl",
     "bcf",
@@ -256,7 +259,7 @@ impl Cited {
                     read
                 }
                 Some(Kind::Office) => office(&bytes, &stop),
-                Some(Kind::Other) => other(&bytes),
+                Some(Kind::Other) => other(&bytes, plain(&path)),
                 None => None,
             };
             let Some((cites, rest, whole)) = read else {
@@ -486,8 +489,16 @@ fn read(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static))
     .ok()??
 }
 
-/// A text of a kind Ibis can't scan: a key in it can be a citation or not.
-fn other(bytes: &[u8]) -> Option<Said> {
+/// Notes, tables and what a program printed, which have no citations of their
+/// own. Someone can still write Markdown or LaTeX in one.
+fn plain(path: &Path) -> bool {
+    let kind = path.extension().map(|kind| kind.to_string_lossy().to_lowercase());
+    kind.is_some_and(|kind| ["txt", "text", "csv", "tsv", "out", "err"].contains(&&*kind))
+}
+
+/// A text of a kind Ibis can't scan: a key in it can be a citation or not. In
+/// a `plain` one it is none unless something in the text looks like one.
+fn other(bytes: &[u8], plain: bool) -> Option<Said> {
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
     let said = if !marked && bytes.contains(&0) {
         // Alternating zeros alone are common in binary data. A letter
@@ -501,6 +512,11 @@ fn other(bytes: &[u8]) -> Option<Said> {
         String::new()
     } else {
         words(bytes)?.to_lowercase()
+    };
+    let said = if plain && !said.contains('@') && !said.contains("cite") {
+        String::new()
+    } else {
+        said
     };
     Some((HashSet::new(), said, true))
 }
