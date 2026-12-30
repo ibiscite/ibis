@@ -830,7 +830,7 @@ internal sealed partial class DemoWindow : Window
         if (!Path.IsPathFullyQualified(folder) || !Path.GetFileName(folder).StartsWith("IbisDemo-", StringComparison.Ordinal)
             || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
             throw new IOException();
-        string path = Path.Combine(folder, $"Ibis Demo Essay {Guid.NewGuid():N}.rtf");
+        string path = Path.Combine(folder, $"IbisDemo-{Guid.NewGuid():N}.rtf");
         using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         output.Write(Encoding.Latin1.GetBytes(rtf));
         return path;
