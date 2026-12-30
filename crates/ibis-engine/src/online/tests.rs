@@ -766,7 +766,8 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
     text.push_str(&also);
     std::fs::write(&path, text).unwrap();
     let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
-    assert_eq!(undone["pdf"], format!("PDFs/{}", first[0]));
+    let kept = std::path::Path::new("PDFs").join(&first[0]);
+    assert_eq!(undone["pdf"], kept.to_str().unwrap());
     assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), also.trim());
     assert_eq!(copies(), first);
     // Once more: the copy that stayed may be that entry's, so this gets its own.

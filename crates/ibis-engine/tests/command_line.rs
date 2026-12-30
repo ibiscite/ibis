@@ -108,11 +108,12 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 /// `picker/pick` is the Google Docs connection asking for the window's picker. `ibis cite` picks by name.
 /// `document:ability` runs an ability, and each is a command by itself. `document:send` is the yes to one that sends a pack.
 /// `document:card` is a press on a card the window shows. Each card belongs to a command, such as `ibis bib merge`.
+/// `document:share-card` is the Share card. `ibis pack`, `bib export` and `share` do what it offers.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     deliver-by-number open-pdf reveal-pdf copy-path save-pdf copy-file share-file bib-desk \
     read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions allow-paste allow-file-access library \
-    document:choose-document document:card document:acknowledge-share document:library-change document:ability document:send \
+    document:choose-document document:card document:share-card document:acknowledge-share document:library-change document:ability document:send \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open \
     picker/practice-paper welcome/step picker/typed picker/press picker/done picker/pick write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
