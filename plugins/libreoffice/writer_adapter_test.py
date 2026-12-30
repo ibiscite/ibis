@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
+from zipfile import ZipFile
 
 python = Path(__file__).parent / "extension" / "python"
 sys.path.insert(0, str(python / "pythonpath"))
@@ -437,6 +438,51 @@ def island_style(styles):
     file = styles / ("custom-" + hashlib.sha256(xml.encode()).hexdigest()[:32] + ".csl")
     file.write_text(xml)
     return file
+
+
+class WordFileTest(unittest.TestCase):
+    def setUp(self):
+        build = SimpleNamespace(IBIS="ibis", WORDS={"word-plain": "plain", "word-held": "held"}, MAX_FRAME=64 << 20,
+                                FORMATS={"MS Word 2007 XML": "word"})
+        with patch.dict(sys.modules, ibis_build=build):
+            self.files = runpy.run_path(str(python / "ibis_files.py"))
+        self.saved = self.files["saved"]
+        self.told = Mock()
+        self.saved.__globals__["message_box"] = self.told
+        self.folder = Path(self.enterContext(TemporaryDirectory()))
+
+    def save(self, name, content, codes):
+        """What the person is told of a saved file, and whether closing still asks to save."""
+        path = self.folder / name
+        if name.endswith(".docx") and isinstance(content, str):
+            with ZipFile(path, "w") as file:
+                file.writestr("word/document.xml", content)
+        else:
+            path.write_bytes(content)
+        document = Mock(RuntimeUID=name)
+        document.getURL.return_value = path.as_uri()
+        lent = [Mock(Parameters=Mock(getByName=Mock(return_value=f" ADDIN {code}"))) for code in codes]
+        held = SimpleNamespace(failed=None, left=[], beside=None, writer=SimpleNamespace(lent=lent),
+                               give_back=Mock(side_effect=lambda modified: modified))
+        self.files["lent"][name] = held
+        self.told.reset_mock()
+        self.saved(Mock(), document)
+        return [call.args[2] for call in self.told.call_args_list], held.give_back.call_args.args[0]
+
+    def test_a_citation_that_came_out_as_plain_text_is_said_after_the_save(self):
+        one, two = ('ZOTERO_ITEM CSL_CITATION {"citationID":"%s"}' % name for name in ("one", "two"))
+        # Word cuts a long code into pieces.
+        live = ('<w:instrText>ADDIN ZOTERO_ITEM CSL_CITATION {"citation</w:instrText><w:instrText>ID":"one"}</w:instrText>'
+                '<w:instrText>ADDIN ZOTERO_BIBL</w:instrText>')
+        codes = [one, "ZOTERO_BIBL {} CSL_BIBLIOGRAPHY"]
+        self.assertEqual(self.save("whole.docx", live, codes), ([], False))
+        self.assertEqual(self.save("lost.docx", live, [*codes, two]), (["plain"], True))
+        self.assertEqual(self.save("list.docx", live.replace("ZOTERO_BIBL", ""), codes), (["plain"], True))
+        rich = rb'{\rtf1 {\*\fldinst ADDIN ZOTERO_ITEM CSL_CITATION \{"citati' + b'\r\nonID":"one"\\}}}'
+        self.assertEqual(self.save("whole.rtf", rich, [one]), ([], False))
+        self.assertEqual(self.save("lost.rtf", rich, [one, two]), (["plain"], True))
+        # Nobody can look into a file with a password, so nothing is said of it.
+        self.assertEqual(self.save("locked.docx", b"\xd0\xcf\x11\xe0", [one]), ([], False))
 
 
 class HelperTest(unittest.TestCase):
