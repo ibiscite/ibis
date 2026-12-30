@@ -164,6 +164,7 @@ impl Window {
         let mut screen = SettingsScreen {
             number: self.number,
             open,
+            detail: self.path.last().cloned(),
             back: !self.path.is_empty(),
             title: words(pane.title),
             pages: pages
@@ -590,6 +591,13 @@ mod tests {
                 ))
             })
         };
+        let target = SettingsDetailTarget::ZoteroWeb {};
+        let detail = turn(SettingsAct::Show {
+            page: SettingsPageId::Libraries,
+            detail: Some(target.clone()),
+        })
+        .unwrap();
+        assert_eq!(detail.detail, Some(target));
         for page in d::platform_pages(d::Platform::HERE) {
             let screen = turn(SettingsAct::Show {
                 page: page.id,

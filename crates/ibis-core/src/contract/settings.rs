@@ -485,6 +485,9 @@ pub struct SettingsScreen {
     pub title: String,
     pub pages: Vec<SettingsTab>,
     pub open: SettingsPageId,
+    /// Reopen the visible destination after disconnecting without replaying a press.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<SettingsDetailTarget>,
     pub back: bool,
     pub search: Option<String>,
     pub body: Vec<SettingsSection>,
@@ -866,7 +869,7 @@ pub enum SettingsChangeRequest {
 }
 
 /// An engine-declared destination within the Settings window.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsDetailTarget {
     Library {},
