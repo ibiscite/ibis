@@ -365,6 +365,9 @@ impl Proposals {
             return Ok(());
         }
         // Every start does this again, so one that was stopped is finished then.
+        if book.dir().exists() {
+            book.drop_let_go().map_err(|_| WriteProblem::NotSaved)?;
+        }
         let mut changed = Vec::new();
         for (id, path, open) in book.places() {
             if !open && let Some(mut record) = book.record(&id) {

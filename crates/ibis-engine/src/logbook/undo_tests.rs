@@ -493,6 +493,26 @@ fn an_unknown_document_holds_all_writes_until_acknowledged() {
     assert!(p.book.begin(other).is_ok());
 }
 
+#[test]
+fn an_unreadable_record_let_go_leaves_with_the_history() {
+    for off_first in [false, true] {
+        let p = Project::new();
+        p.history(true);
+        let id = p.add();
+        fs::write(p.book.place(&id), b"{ Invented").unwrap();
+        if off_first {
+            p.history(false);
+        }
+        let held = p.book.waiting_files();
+        p.book.let_go(&held[0].1, Some(&id)).unwrap();
+        if !off_first {
+            assert!(p.kept());
+            p.history(false);
+        }
+        assert!(!p.kept(), "turned off first: {off_first}");
+    }
+}
+
 impl Project {
     fn history(&self, on: bool) {
         let settings = self.path.with_file_name("settings.json");

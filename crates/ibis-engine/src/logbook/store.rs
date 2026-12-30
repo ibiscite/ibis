@@ -76,6 +76,8 @@ pub(crate) struct Link {
 }
 
 const LINKS: &str = "reader-links";
+/// The end of the name of a record that nobody can read and the person let go.
+const LET_GO: &str = "acknowledged";
 const LINK_LIMIT: u64 = 8 * 1024 * 1024;
 
 impl Logbook {
@@ -162,6 +164,17 @@ impl Logbook {
         places
     }
 
+    /// Records nobody can read and the person let go. They can hold words of references.
+    pub(super) fn drop_let_go(&self) -> io::Result<()> {
+        for entry in fs::read_dir(&self.dir)?.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|end| end == LET_GO) {
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
+
     fn entries(&self) -> io::Result<Vec<(Fingerprint, PathBuf, bool)>> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
@@ -235,8 +248,11 @@ impl Logbook {
         let waiting = inventory.waiting();
         for held in &inventory.blocked {
             if held.place() == path && named.is_none_or(|id| id == &held.id) {
-                let keep = held.path.with_extension("acknowledged");
+                let keep = held.path.with_extension(LET_GO);
                 ibis_os::atomic_file::rename_free(&held.path, &keep).map_err(|_| WriteProblem::NotSaved)?;
+                if self.history_off() {
+                    let _ = fs::remove_file(keep);
+                }
                 left.push(path.to_owned());
             }
         }
