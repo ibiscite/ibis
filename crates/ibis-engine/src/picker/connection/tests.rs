@@ -301,6 +301,60 @@ fn button(id: &str) -> Value {
 }
 
 #[test]
+fn copied_text_is_only_in_the_requested_live_receipt() {
+    for (receipt, text) in [(true, true), (true, false), (false, true)] {
+        for paste in [false, true] {
+            let rig = Switching::new();
+            std::fs::write(
+                &rig.settings,
+                json!({"show_copy_receipt":receipt, "show_copied_text":text, "paste":true}).to_string(),
+            )
+            .unwrap();
+            let mut p = books(&rig);
+            p.picker.access = Access::Private { paste: true };
+            let opening = p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit",
+                "presentation":{"paste_ready":true}}));
+            let shown = p.search(opening, 1, "atlas, p. 41");
+            let expected = citation_text(&shown).unwrap();
+            let (_, task) = p.task(&shown, button(if paste { "cite" } else { "copy" }), 37);
+            let grant = handover(&task);
+            assert_eq!(grant.text, expected);
+            assert_eq!(
+                grant.action,
+                if paste {
+                    DeliveryAction::Paste
+                } else {
+                    DeliveryAction::Copy
+                }
+            );
+            assert_eq!(task.clipboard_guard, Some(37));
+            let effect = if paste {
+                DeliveryEffect::PasteSent {}
+            } else {
+                DeliveryEffect::Copied { reason: None }
+            };
+            p.done(&task, json!({"outcome":"delivered","effect":effect}));
+            let after = p.scene();
+            let done = after
+                .says
+                .iter()
+                .find(|s| s.kind == ibis_core::contract::picking::PickerSayKind::Done);
+            assert_eq!(done.is_some(), paste || receipt);
+            assert_eq!(
+                done.is_some_and(|s| s.text.ends_with(expected)),
+                !paste && receipt && text
+            );
+            assert!(
+                after
+                    .says
+                    .iter()
+                    .all(|s| s.outside.as_ref().is_none_or(|s| !s.contains(expected)))
+            );
+        }
+    }
+}
+
+#[test]
 fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_count() {
     let rig = Switching::new();
     let mut p = books(&rig);

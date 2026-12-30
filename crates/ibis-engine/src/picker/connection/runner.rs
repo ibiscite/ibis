@@ -57,6 +57,8 @@ pub(super) struct Runner {
 }
 
 struct Sent {
+    /// The exact grant, kept only until this opening hears the result.
+    receipt_text: Option<String>,
     id: DeliveryId,
     order: u64,
     until: Option<Instant>,
@@ -1244,6 +1246,8 @@ impl Runner {
                 })
                 .flatten();
         self.sent = Some(Sent {
+            receipt_text: (order.placeholder.is_none() && owner.view().settings.portable.show_copied_text())
+                .then(|| delivery.text.clone()),
             fence,
             id: id.clone(),
             order: order.id,
@@ -2256,7 +2260,9 @@ impl Connection<'_> {
                         if !sent.retired {
                             r.session.receipt_fix = fix;
                             r.session.copied = matches!(effect, DeliveryEffect::Copied { .. });
-                            r.session.confirmation = Some(text);
+                            let preferences = &self.owner().view().settings.portable;
+                            r.session.confirmation =
+                                delivery::live_receipt(effect, text, sent.receipt_text, preferences);
                         }
                         self.record_delivery(sent.delivered);
                         if !sent.retired && !r.session.embedded() {
