@@ -238,6 +238,16 @@ pub(super) fn replace_if(
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
         Err(_) => return Err(WriteProblem::NotWritten.into()),
     }
+    // macOS counts a reader as a possible writer too. Give a brief read
+    // time to finish before the last comparison. The trade still checks
+    // the handle on the file that actually came out.
+    #[cfg(target_os = "macos")]
+    {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while !ibis_os::atomic_file::idle(path) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
     match staged.replace_only(&aside, |file| seen(file) && check(file), ours) {
         Ok(Replaced::Yes) => Ok(()),
         Ok(Replaced::No) => Err(WriteProblem::Changed.into()),

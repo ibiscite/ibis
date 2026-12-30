@@ -1354,6 +1354,8 @@ home-pack-summary = { $references ->
     [many] { $attachments } adjuntos
    *[other] { $attachments } adjuntos
     }
+home-current-draft = Borrador actual
+home-choose-references = Elegir en el selector
 home-start-references = Iniciar un archivo de referencias…
 home-paste-to-add = Pegar para añadir…
 home-reference-input = Introduce un identificador, referencia o título.

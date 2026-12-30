@@ -19,7 +19,12 @@ impl Screen {
                 return problem(word(key, &[("page", &label)]));
             }
         };
-        if selection.region.is_none() && selection.text.trim().is_empty() {
+        if select
+            .expected
+            .as_ref()
+            .is_some_and(|text| text.is_empty() || text != &selection.text)
+            || selection.region.is_none() && selection.text.trim().is_empty()
+        {
             return failed_action("pdf-selection-required");
         }
         if !selection.text.trim().is_empty() {

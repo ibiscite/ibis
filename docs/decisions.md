@@ -26,9 +26,8 @@ the maintainer chose. In this order:
 1. Finish the features in the [open issues](https://github.com/ibiscite/ibis/issues/3373).
    The list is closed: a new idea is written down for later.
 2. Try everything by hand once, on one Nightly, by the
-   [release checklist](https://github.com/ibiscite/ibis/issues/3367). The Mac and Linux come
-   first. Windows waits for a real Windows computer; until then its app must build and
-   follow the engine.
+   [release checklist](https://github.com/ibiscite/ibis/issues/3367). It is tried on
+   a real Mac, a real Windows computer and a real Ubuntu computer.
 3. The maintainer tries it.
 4. Go over the design of each screen with what they said.
 

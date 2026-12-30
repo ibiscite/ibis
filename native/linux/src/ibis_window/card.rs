@@ -130,9 +130,9 @@ impl Home {
             sheet.message.set_label(message);
             sheet.error.set_visible(false);
             if let Some(link) = link
-                && let Some(label) = self.words(|w| w.open_sent.clone())
+                && self.model.borrow().is_some()
             {
-                let open = gtk::LinkButton::with_label(link, &label);
+                let open = gtk::LinkButton::with_label(link, &word("send-open"));
                 sheet.actions.append(&open);
                 sheet.dialog.set_focus(Some(&open));
             } else {

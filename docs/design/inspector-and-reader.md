@@ -118,38 +118,7 @@ no PDF, a file that is missing or not on this computer, a password, damage, a fi
 too large, or one that took too long. A single page that fails says so and the
 rest stay.
 
-### Where each part of the window went
-
-| Part | Where it is now |
-| --- | --- |
-| Corners, traffic lights and title bar | Native window, with the unified Mac toolbar |
-| Sidebar button and divider | Split view, with the existing widths |
-| Back and forward chevrons and surround | Navigation group, disabled at the ends of history |
-| Reference title | Window title |
-| Author and year | Secondary byline |
-| Find magnifier | Toolbar |
-| Zoom magnifier and disclosure | Zoom menu, in Actions at narrow Mac widths |
-| Ellipsis and disclosure | Actions, including Go to Page |
-| Contents, Pages, Matches and selected segment | Leading segmented control or native menu on the Mac, Matches during search |
-| Inferred heading | Quiet “Contents found from headings” at the foot of guessed contents |
-| Repeated Tidal Notebook title | One destination for the running head |
-| Measuring the shoreline, The edge of the harbour, The last marker | Three separate chapter destinations |
-| Sidebar background, selection and empty space | Plain Mac rows over sidebar material with native selection |
-| Thumbnails, placeholders, page labels and snippets | Pages and Matches, snippets now include the page |
-| Paper, title, byline, rule, heading, sentences and margins | Original rendered sheet, independent of library metadata |
-| Black gutter and sheet edge | System window surround and sheet separator |
-| Scroll track and thumb | System scrolling |
-| Passage, search marks, selection and Zotero marks | Marks on the page, separate text when marking fails |
-| Find field, progress, count, previous, next and close | Find bar |
-| Bottom strip | Citation footer under the paper |
-| Printed number and physical count | Formatted citation below, position above, details in Go to Page |
-| Number field and border | Visible Page field |
-| Copy Citation, or Cite with a picker | Prominent primary button |
-| Range link, Link to Reference and status | Contextual actions and feedback, with Copy Quotation for selected words |
-| Go to Page field, button, explanation and choices | Mac popover or native page prompt |
-| Loading, failure, recovery and failed sheet | Local progress, opening recovery and per-sheet errors |
-
-No command was removed. GNOME keeps Copy, Cite Selection and Share beside
+GNOME keeps Copy, Cite Selection and Share beside
 a selection as well as in the actions and context menus. The reader announces
 the settled page, search result, selection, citation and outcome. Returning
 to an unchanged window leaves the citation quiet.

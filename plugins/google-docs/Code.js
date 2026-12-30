@@ -341,6 +341,14 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
     let start = f.segment ? f.from : shifted(f.from);
     let prefix = "", suffix = "", gone = width;
     const heads = [];
+    if (!value && f.layout === "note" && f.segment && f.from === 1 &&
+        ctx.notes[f.segment].plain === " " + f.text + "\n" && !ctx.notes[f.segment].suggested.length &&
+        !ctx.main.suggested.some(e => e.startIndex <= f.at && f.at < e.endIndex)) {
+      // Only the note created with this citation, still otherwise empty.
+      const startIndex = shifted(f.at);
+      changes.push({ deleteContentRange: { range: { tabId, startIndex, endIndex: startIndex + 1 } } });
+      continue;
+    }
     if (enters(f)) {
       const index = entry(f);
       create.push({ createFootnote: { location: { tabId, index } } });
@@ -400,7 +408,7 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
     if (prefix && !bibl) styleRuns_(changes, target, start, [[{ text: prefix }]]);
     styleRuns_(changes, target, from, paragraphs);
     if (suffix && !bibl) styleRuns_(changes, target, to, [[{ text: suffix }]]);
-    const layout = fresh && (prefix || suffix) ? [prefix, suffix] : f.layout;
+    const layout = fresh && enters(f) ? "note" : fresh && (prefix || suffix) ? [prefix, suffix] : f.layout;
     anchor_(changes, target, { id: f.id, layout, code: edit?.code ?? f.code, from, to }, prefs, source);
     anchored++;
   }
@@ -478,7 +486,7 @@ function settled_(ctx, create, requests, ids, batch) {
 // is now: every citation, its note's number and the text before it. The write itself is refused if anything moves after this.
 function stands_(now, before) {
   const seen = ({ prefs, source, fields, notes }) => ordered_([prefs, source, notes,
-    fields.map(({ id, code, text, segment, before, lead, held }) => [id, code, text, segment, before, lead, held])]);
+    fields.map(({ id, code, text, segment, before, lead, held, layout }) => [id, code, text, segment, before, lead, held, layout])]);
   return seen(now) === seen(before);
 }
 

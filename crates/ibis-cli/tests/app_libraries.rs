@@ -97,7 +97,7 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
 /// Refreshes from the library as the Writer add-on does, answering for the document.
 fn refresh(child: &mut std::process::Child, prefs: &str, fields: &Value) -> (Value, Value) {
     use ibis_engine::protocol::{read_response_frame, write_frame};
-    let properties: Vec<_> = prefs
+    let mut properties: Vec<_> = prefs
         .as_bytes()
         .chunks(255)
         .enumerate()
@@ -106,6 +106,7 @@ fn refresh(child: &mut std::process::Child, prefs: &str, fields: &Value) -> (Val
     let input = child.stdin.as_mut().unwrap();
     let mut output = std::io::BufReader::new(child.stdout.as_mut().unwrap());
     write_frame(input, &json!({"command": "refresh-library"})).unwrap();
+    let mut fields = fields.clone();
     let mut written = json!([]);
     loop {
         let asked = read_response_frame(&mut output).unwrap().unwrap();
@@ -115,7 +116,25 @@ fn refresh(child: &mut std::process::Child, prefs: &str, fields: &Value) -> (Val
         let result = match asked["action"].as_str() {
             Some("read") => json!({"properties": properties, "fields": fields}),
             Some("write") => {
+                // Like Writer, return the fields and preferences just written
+                // when the logbook reads back the result.
+                if let Some(prefs) = asked["prefs"].as_array() {
+                    properties.clone_from(prefs);
+                }
                 written = asked["edits"].clone();
+                for edit in written.as_array().unwrap() {
+                    let field = fields
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|f| f["id"] == edit["id"])
+                        .unwrap();
+                    assert_eq!(field["code"], edit["expect"]);
+                    field["code"] = edit["code"].clone();
+                    if edit["code_only"] != true {
+                        field["text"] = edit["text"].clone();
+                    }
+                }
                 json!([])
             }
             Some(other) => panic!("unexpected {other}"),

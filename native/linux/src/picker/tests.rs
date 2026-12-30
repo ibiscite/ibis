@@ -186,6 +186,7 @@ fn scene(number: u64, count: usize) -> PickerScene {
         search_tools: vec![],
         says: vec![],
         panel: None,
+        peek: None,
         buttons: vec![
             button("Send", vec![]),
             button("Keep", vec![Shift]),
@@ -776,6 +777,47 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         locator_kind: LocatorTerm::Page,
         menu: vec![],
     };
+    window.present();
+    let show = |n, ids: [&str; 2]| {
+        let mut next = scene(n, 1);
+        next.citation.as_mut().unwrap().references = ids.map(occurrence).into();
+        picker.draw(Arc::new(next));
+    };
+    show(1, ["a", "b"]);
+    let strip = picker.citation_strip().unwrap();
+    assert!(strip.first_child().unwrap().grab_focus());
+    let down = || picker.key(gdk::Key::Down, 116, gdk::ModifierType::empty());
+    let right = || picker.key(gdk::Key::Right, 114, gdk::ModifierType::empty());
+    assert!(
+        !right().is_stop() && rx.try_recv().is_err(),
+        "Right only goes to the next part"
+    );
+    assert!(down().is_stop());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 1,
+            what: PickerTouch::Reorder { reference: 0, steps: 1 },
+            ..
+        }))
+    ));
+    let before = picker.scene.borrow().clone().unwrap();
+    show(2, ["b", "a"]);
+    assert_eq!(strip.focus_child(), strip.last_child());
+    let after = picker.scene.borrow().clone().unwrap();
+    assert!(citation::new_order(before.citation.as_ref().unwrap(), after.citation.as_ref().unwrap()).is_some());
+    assert!(picker.key(gdk::Key::Up, 111, gdk::ModifierType::empty()).is_stop());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            scene: 2,
+            what: PickerTouch::Reorder {
+                reference: 1,
+                steps: -1
+            },
+            ..
+        }))
+    ));
     let draw = |n, reference, refs| {
         let mut next = scene(n, 1);
         next.citation.as_mut().unwrap().references = refs;
@@ -784,7 +826,6 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
             locators: vec![PickerLocator {
                 term: LocatorTerm::Page,
                 name: "Page".into(),
-                short_name: "p.".into(),
             }],
             tab_order: vec![
                 PickerDetailControl::LocatorValue,
@@ -797,8 +838,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         });
         picker.draw(Arc::new(next));
     };
-    window.present();
-    draw(1, 0, vec![occurrence("a"), occurrence("b")]);
+    draw(3, 0, vec![occurrence("a"), occurrence("b")]);
     let focus = || gtk::prelude::GtkWindowExt::focus(&window).unwrap();
     let field = focus();
     let entry = field
@@ -808,13 +848,14 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     entry.set_text("14");
     entry.set_position(1);
     let _ = rx.try_recv().unwrap();
-    draw(2, 1, vec![occurrence("b"), occurrence("a")]);
+    assert!(!down().is_stop());
+    draw(4, 1, vec![occurrence("b"), occurrence("a")]);
     assert_eq!(entry.text(), "14");
     assert_eq!(entry.position(), 1);
     assert_eq!(focus(), field);
     entry.insert_text("1", &mut 1);
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
-        opening:8,scene:2,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
+        opening:8,scene:4,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
     })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
     window.destroy();
 }
@@ -830,7 +871,7 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
         let show = |number| {
             let mut next = scene(number, 2);
             next.searching = number == start;
-            next.panel = Some(if start == 1 {
+            if start == 1 {
                 let mut buttons = Vec::new();
                 for i in 0..24 {
                     let mut button = next.buttons[1].clone();
@@ -842,22 +883,21 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                 if number > start {
                     buttons.remove(1);
                 }
-                PickerPanel::Menu {
+                next.panel = Some(PickerPanel::Menu {
                     filter: String::new(),
                     title: "Lanterns".into(),
                     about: None,
                     groups: vec![PickerButtonGroup { label: None, buttons }],
                     marked: None,
                     preview: None,
-                }
+                });
             } else {
-                PickerPanel::Paper {
+                next.peek = Some(PickerPeekPanel {
                     item: next.sections[0].rows[0].id.clone(),
                     close: "Keep".into(),
                     buttons: vec![],
                     paper: Box::new(PickerPeek {
                         sentence: None,
-                        menu: vec![],
                         publication: vec!["Lanterns".into(); 30],
                         pending: number == start,
                         heading: "Gardens".into(),
@@ -867,8 +907,8 @@ fn a_menu_and_a_paper_keep_focus_and_scroll_when_news_arrives() {
                         file_uri: None,
                         history: None,
                     }),
-                }
-            });
+                });
+            }
             picker.draw(Arc::new(next));
             settle();
         };
@@ -958,6 +998,46 @@ fn a_pinned_picker_cannot_paste_after_a_tab_switch() {
             }),
         },
     };
+    // Escape may only fold a panel or clear the field. Test both a late
+    // grant and one already waiting for the clipboard writer.
+    let mut task = task;
+    for (index, id) in ["d", "e"].into_iter().enumerate() {
+        task.id = DeliveryId::try_from(id.repeat(32)).unwrap();
+        task.clipboard_guard = Some(picker.press_guard());
+        let before = picker.clipboard_changes.get();
+        glib::MainContext::default().block_on(async {
+            let lock = picker.delivery.clipboard.write.lock().await;
+            let escape = || {
+                let _ = picker.key(gdk::Key::Escape, 9, gdk::ModifierType::empty());
+                picker.held.borrow_mut().remove(&9);
+            };
+            if index == 0 {
+                escape();
+                drop(lock);
+                picker.task(&task).await;
+            } else {
+                let withdraw = async {
+                    escape();
+                    drop(lock);
+                };
+                futures_util::join!(picker.task(&task), withdraw);
+            }
+        });
+        assert!(window.is_visible());
+        assert_eq!(picker.clipboard_changes.get(), before);
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|message| matches!(
+            message,
+            Message::Done(PickerDone {
+                outcome: PickerOutcome::Delivered {
+                    effect: DeliveryEffect::Stopped {},
+                    ..
+                },
+                ..
+            })
+        )));
+    }
+    task.id = DeliveryId::try_from("c".repeat(32)).unwrap();
+    task.clipboard_guard = Some(picker.press_guard());
     focus_x11(&editor);
     tabs.set_current_page(Some(1));
     second.grab_focus();
@@ -1021,4 +1101,45 @@ fn unicode_return_and_escape_belong_to_the_input_method() {
     window.destroy();
     assert_eq!(buttons, 0);
     assert_eq!(text, "AbaraB");
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn choosing_for_share_returns_only_the_answer_and_only_once() {
+    let (window, picker, mut rx) = recording("ChooseForShare");
+    picker.choose.set(Some(PickerChoose::Many));
+    picker.open(true, false);
+    let Ok(Message::Native(Turn::Open { choose, .. }, request)) = rx.try_recv() else {
+        panic!("expected a picker opening");
+    };
+    assert_eq!(choose, Some(PickerChoose::Many));
+    picker.begin_opening(8, request);
+    picker.draw(Arc::new(scene(1, 1)));
+    let returned = Rc::new(RefCell::new(Vec::new()));
+    let seen = returned.clone();
+    assert!(
+        picker
+            .share
+            .set(Box::new(move |items| seen.borrow_mut().push(items)))
+            .is_ok()
+    );
+    let item = invented_row("2026").id;
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard: None,
+        task: PickerTask::Chosen {
+            works: vec![PickedWork {
+                item: item.clone(),
+                cite: ibis_core::contract::Fingerprint::of_bytes(b"shore"),
+            }],
+        },
+    };
+    window.present();
+    for _ in 0..2 {
+        glib::MainContext::default().block_on(picker.task(&task));
+    }
+    assert_eq!(*returned.borrow(), [vec![item]]);
+    assert!(!window.is_visible());
+    window.destroy();
 }

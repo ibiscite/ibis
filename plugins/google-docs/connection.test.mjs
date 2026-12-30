@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// An isolated app and the actual Chrome-side RPC sequence. Needs port 37478 free.
+// An isolated app and the actual Chrome-side RPC sequence.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -23,16 +23,17 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   // The Word-only preference must not turn Google Docs fields into plain text.
   writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib }, word_fields: false, google_docs: {} }));
   const origin = "https://n-invented" + crypto.randomUUID().slice(0, 8) + "-0lu-script.googleusercontent.com";
-  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", USERPROFILE: root, LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
+  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", IBIS_TEST_DOCS: "1", USERPROFILE: root, LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
   const ibis = process.env.IBIS;
   assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
   // Own the test daemon so its locks are released before removing the
   // temporary profile on Windows, without waiting for the idle timeout.
   const daemon = spawn(ibis, ["daemon"], { env, stdio: "ignore" });
-  let child, lines;
+  let child, lines, listeningAt;
   const serve = () => {
     child = spawn(ibis, ["gdocs", "serve"], { env, stdio: ["pipe", "pipe", "inherit"] });
     lines = createInterface({ input: child.stdout });
+    listeningAt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
   };
   const stop = async () => {
     lines.close();
@@ -52,20 +53,18 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   });
   const base = "http://127.0.0.1:37478";
-  const http = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(15000), ...options });
+  // The sidebar and bridge still see their normal origins. Send the
+  // stand-in browser's requests only to the process we just started.
+  let address;
+  const http = (path, options) => fetch(address + path, { signal: AbortSignal.timeout(15000), ...options });
   const listening = async () => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const page = await http("/bridge");
-        assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
-        assert.equal(page.headers.get("Access-Control-Allow-Origin"), null);
-        assert.match(await page.text(), /Keep this window open/);
-        return;
-      } catch (error) {
-        if (child.exitCode != null || attempt > 60 || error.name !== "TypeError") throw error;
-        await pause(100);
-      }
-    }
+    const [port] = await listeningAt;
+    assert.match(port, /^[1-9]\d{0,4}$/);
+    address = "http://127.0.0.1:" + port;
+    const page = await http("/bridge");
+    assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
+    assert.equal(page.headers.get("Access-Control-Allow-Origin"), null);
+    assert.match(await page.text(), /Keep this window open/);
   };
   await listening();
   const headers = { Origin: origin, "Content-Type": "application/json" };
@@ -132,15 +131,23 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   }, kept, choose);
   const { elements, main, document } = await mount();
   const { connect, cite, status, citations, bibliography, refresh, style } = elements;
-  async function answerPairing(start, allow) {
+  async function askedTo(what, start, allow) {
     const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-    const paired = start();
-    const notice = JSON.parse((await prompt)[0]);
-    const [number] = /\d{4}/.exec(notice.detail);
-    if (start === elements.connect.onclick) assert.ok(elements.status.textContent.includes(number));
+    const result = start();
+    const [line] = await Promise.race([prompt, result.then(() => assert.fail(
+      what + " finished without asking. " + status.textContent,
+    ))]).catch(error => {
+      throw new Error(what + " did not ask. " + status.textContent, { cause: error });
+    });
+    const notice = JSON.parse(line);
+    if (start === elements.connect.onclick) {
+      const [number] = /\d{4}/.exec(notice.detail);
+      assert.ok(elements.status.textContent.includes(number));
+    }
     child.stdin.write(JSON.stringify({ id: notice.id, allow }) + "\n");
-    return paired;
+    return result;
   }
+  const answerPairing = (start, allow) => askedTo("Pairing", start, allow);
   await answerPairing(connect.onclick, false);
   assert.equal(authorization, undefined);
   assert.equal(document.activeElement, connect);
@@ -190,10 +197,7 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   assert.equal(doc.line.value, "(Vale 2024, 7)", status.textContent);
   // The library's current details need a yes in Ibis each time.
   const { "refresh-library": update } = elements;
-  const asked = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-  const updating = update.onclick();
-  child.stdin.write(JSON.stringify({ id: JSON.parse((await asked)[0]).id, allow: false }) + "\n");
-  await updating;
+  await askedTo("Library update", update.onclick, false);
   assert.match(status.textContent, /wasn’t allowed/);
   // Closing the picker leaves the document as it is.
   const before = doc.line.value;

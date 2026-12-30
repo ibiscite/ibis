@@ -16,7 +16,6 @@ use ibis_core::contract::system_actions::{
     AiAdditionState, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction, SystemAction,
     SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange, SystemReferenceChanged,
 };
-use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -61,6 +60,7 @@ impl Process {
             saved: None,
             subscribed: !picker,
             id: 0,
+            choose: None,
             editor: None,
             writer_token: None,
             zotero: None,
@@ -102,6 +102,7 @@ pub struct Stream {
     /// Taken once by the window that listens.
     pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
     id: u64,
+    choose: Option<ibis_core::contract::picking::PickerChoose>,
     editor: Option<String>,
     writer_token: Option<String>,
     zotero: Option<ZoteroPresence>,
@@ -112,13 +113,13 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
-        foreground_document: Option<String>,
+        choose: Option<ibis_core::contract::picking::PickerChoose>,
+        presentation: Box<PickerPresentation>,
         writer_token: Option<String>,
         editor: Option<String>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
-        paste_ready: bool,
         /// The app the picker was summoned over, when Linux can name it.
         app: Option<crate::desktop_focus::App>,
     },
@@ -169,18 +170,19 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
-                foreground_document,
+                choose,
+                presentation,
                 writer_token,
                 editor,
                 file,
                 reload,
                 summoned,
-                paste_ready,
                 app,
             } => {
+                self.choose = choose;
                 self.app = app;
                 self.writer_token = writer_token;
-                self.open(editor, file, reload, summoned, paste_ready, foreground_document)
+                self.open(editor, file, reload, summoned, *presentation)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
             Turn::Practice(practice) => {
@@ -251,8 +253,17 @@ impl Stream {
                     _ => unreachable!(),
                 };
                 let saved = self.request_settings_change(&request)?;
-                self.open(self.editor.clone(), None, false, false, false, None)
-                    .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
+                self.open(
+                    self.editor.clone(),
+                    None,
+                    false,
+                    false,
+                    PickerPresentation {
+                        copy: Some(ibis_core::destination::CopyReason::PasteUnavailable),
+                        ..Default::default()
+                    },
+                )
+                .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Diagnostics(facts) => self
                 .request_diagnostics_report(&DiagnosticsRequest { shell: Some(facts) })
@@ -266,26 +277,20 @@ impl Stream {
         file: Option<String>,
         reload: bool,
         summoned: bool,
-        paste_ready: bool,
-        foreground_document: Option<String>,
+        facts: PickerPresentation,
     ) -> io::Result<PickerOpenResult> {
         let presentation = editor.is_none().then_some(PickerPresentation {
-            document: None,
-            foreground_document,
-            copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
-            paste_ready,
             target_name: self.app.as_ref().and_then(|app| app.name.clone()),
             zotero_presence: self.zotero,
             has_previous_zotero: self.previous_zotero,
-            word_pane: false,
-            ..Default::default()
+            ..facts
         });
         if !self.subscribed {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
             vault: None,
-            choose: None,
+            choose: self.choose,
             practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
@@ -301,7 +306,7 @@ impl Stream {
             language: catalogue::language(),
             presentation: presentation.clone(),
             reload,
-            resume: true,
+            resume: self.choose.is_none(),
             summoned: Some(summoned),
         })?;
         self.editor = editor;

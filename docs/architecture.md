@@ -193,12 +193,12 @@ A window alone cannot confirm a Writer document. When the add-on is
 outdated, the handoff has expired or the format has no editable fields,
 the picker offers Copy and leaves the paste to the person.
 The typed search lives in the warm session.
-The Mac PDF preview reports the page it shows and any printed page typed there
-through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
+The reader window reports the page it shows and any printed page typed there;
+`ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and
 Peek returns them with the PDF. Verified page labels win over an offset.
-Every Return carries a new
-`DeliveryId`. Before granting a delivery, `ibis_engine::logbook` claims it in
+Every delivery has a `DeliveryId`
+of its own. Before granting a delivery, `ibis_engine::logbook` claims it in
 the logbook under a lock all processes share. A repeat of a recorded ID
 returns `already-delivered`, even after a restart. That a collected citation
 leaves for a document is flushed to disk before it goes. After a power cut Ibis
@@ -324,7 +324,27 @@ mapping. An older local API or database prompts the person to update Zotero.
 
 Missing Zotero groups fail instead of falling back; several closed profiles require a named choice. Disagreeing citation keys stay visible and block key output.
 
-Readers accept a change after two identical reads; network and unknown mounts use manual refresh and report `live-refresh-off`. Cloud placeholders (the file system's own online-only flags, or an iCloud stub name) are refused before reading with `online-only-file`, the only reason whose words ask for a download; a file still being saved reports `file-changing`, a refused open `file-permission`, a moved file `missing-file`, and any other read failure no reason. Each file load shares two seconds of waiting on filesystem calls; its own work between calls (comparing reads, settling, parsing) does not count, and a library read that delivers at least 1 MiB every two seconds keeps going, so each read at the 64 MiB limit waits at most about 130 seconds, and a reload, which reads twice, about 260. A read that runs out of time reports `file-read-timeout`. Calls share eight slots and optional attachment batches can hold at most four slots and skip immediately when capacity is unavailable, leaving availability `unknown`. Desktop loads carry the request's cancellation token through every file open and have a two-minute deadline, four per source family. Decoding is pure: the source probes attachments in one batch under the load's deadline, capped at 256, and unchecked ones stay with `unknown` availability. A failed refresh keeps the previous snapshot and reports its health; stale results cannot publish.
+Readers accept a change after two identical reads; network and unknown mounts use manual refresh and say so (`WatchWarning::LiveRefreshOff`). Cloud placeholders (the file system's own online-only flags, or an iCloud stub name) are refused before reading with `online-only-file`, the only reason whose words ask for a download; a file still being saved reports `file-changing`, a refused open `file-permission`, a moved file `missing-file`, and any other read failure no reason. Each file load shares two seconds of waiting on filesystem calls; its own work between calls (comparing reads, settling, parsing) does not count, and a library read that delivers at least 1 MiB every two seconds keeps going, so each read at the 64 MiB limit waits at most about 130 seconds, and a reload, which reads twice, about 260. A read that runs out of time reports `file-read-timeout`. Calls share eight slots and optional attachment batches can hold at most four slots and skip immediately when capacity is unavailable, leaving availability `unknown`. Desktop loads carry the request's cancellation token through every file open and have a two-minute deadline, four per source family. Decoding is pure: the source probes attachments in one batch under the load's deadline, capped at 256, and unchecked ones stay with `unknown` availability. A failed refresh keeps the previous snapshot and reports its health; stale results cannot publish.
+
+## Changes and Undo
+
+`ibis_engine::logbook` is the one record of what Ibis did to a person's
+documents: a `.bib`, a manuscript, a Word, Writer or Google Docs document,
+Zotero, a file it made, or an upload. A change is written down whole, and is on
+the disk, before its first step starts. Each step is what one document does in
+one go, all of its edits or none. The start of a step reaches the disk before
+the write. After a stop, Ibis reads the document to see what stands there.
+
+Each kind of document has one carrier that knows how to read it, write it and
+recognise its own work. The words a person sees about a change, the end after a
+stop and Undo all come from the recorded steps, never from the feature that
+planned them. Undo asks what still stands and who still needs it before it takes
+anything back. A spot that someone changed since stays.
+
+A damaged record holds back changes to the documents its first line names until
+the person decides, or to every document when that line can't be read. When a
+newer Ibis wrote a record, this one changes nothing until it is updated.
+What the folder keeps, and for how long, is in [PRIVACY.md](../PRIVACY.md).
 
 ## Citations
 
@@ -368,7 +388,7 @@ One-shot RPC/MCP cite calls reserve independent operations and answer every
 accepted request; interactive preview supersession does not swallow their replies.
 Session failures carry a typed `Problem` with its catalogue message, recovery and
 focus. BibTeX and DOI links use the same preview and checked commit as citations;
-record exports pass through `ibis_core::citable::share_fields`
+record exports pass through `CitableFields::for_shared_file`
 (`crates/ibis-core/src/citable.rs`), which drops notes, annotations and device links.
 
 A pack of references (`Engine::share`, [#1953](https://github.com/ibiscite/ibis/issues/1953))
@@ -394,16 +414,16 @@ ambiguous keys and changed Zotero generations refuse it, including a changed
 record that would produce identical text. Checked content retains its session
 identity and the citable revision checked during commit; the app holds the engine's final freshness guard while writing the
 clipboard on the main thread. Clipboard and paste proof remain native-owned.
-Enter sends one `picker/deliver` with the shown ticket and content hash. The
-engine re-cites and commits the citation, checks it against the project keys it already knows, claims the
-delivery ID and returns one grant containing the text with its
+Return sends `picker/press`, naming the scene it was pressed on. The engine
+re-cites and commits the citation, checks it against the project keys it already knows, claims the
+delivery ID and gives the shell one task (`PickerHandOver`) with the text, its
 HTML and RTF, the plan (paste, or copy with its reason) and any Word field.
-The shell writes the clipboard, pastes when the plan says so and answers with
-one receipt.
+The shell writes the clipboard, pastes when the plan says so and answers once
+with `picker/done`.
 
 A Return never opens the project's `.bib`, which can be large or in a cloud
-folder. `ibis_engine::additions` writes a row per cited reference to
-`cited-references.json` before the grant; the row also reserves the key against
+folder. `ibis_engine::logbook::citations` writes a row per cited reference, in
+the same write that claims the delivery, before the grant; the row also reserves the key against
 another work. A confirmed citation makes its rows wanted, a declined one removes
 them, and one without an answer stays for the person to decide, also after a
 crash. One worker per file then reads it afresh, appends every wanted reference
@@ -425,7 +445,7 @@ and never combine with `--keep-order`.
 
 One locator parser serves search, the Page field and the CLI (all 29 CSL terms, ranges, quoted labels; a typed label overrides the default type).
 
-A project (stored under `writings` in `settings.json`) is an optional name, format and `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. The engine reads a project's `.bib` in the background when a picker opens on it, and a delivery asks only for the keys known by then. `ibis_engine::additions` appends the cited references afterwards; see [the grant](#desktop-app). Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
+A project (stored under `writings` in `settings.json`) is an optional name, format and `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. The engine reads a project's `.bib` in the background when a picker opens on it, and a delivery asks only for the keys known by then. The logbook appends the cited references [afterwards](#citations). Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
 
 ## Desktop app
 
@@ -475,7 +495,7 @@ newer choices. Formats per app live in `settings.json`; paste choices live in
 `apps.json`. Nothing polls while hidden. Storage and data flows are documented
 in [PRIVACY.md](../PRIVACY.md).
 
-The picker screen's `DeliveryPlan` names the action, target and any reason
+A scene's main button follows the `DeliveryPlan`, which names the action, target and any reason
 for Copy. Return sends `picker/press` with the opening and scene the person saw.
 The engine can revoke an offered paste before granting the checked write,
 and a shown Copy stays Copy. The shell answers a delivery task with
@@ -513,43 +533,28 @@ The daemon supplies result summaries, recent references, settings, formats
 and citation previews over JSON-RPC. `scripts/gen.mjs` generates the Swift
 request and reply types from the picker rows in `ibis-engine/src/method.rs`.
 
-The Mac format chooser sends its query and the shown revision to
-`picker/format-menu`. The engine returns matching formats grouped by
-suggestion, recent choices, pins and catalogue section. Pins are shared with
-Settings. Recent choices include formats selected for one citation during
-the daemon’s lifetime and remembered app formats. Choices that cannot be
-remembered go through
-`picker/act` with `{"intent":"use-format","id":…}`. The **Share references**
-group contains the record outputs, including DOI links, Reading list and
-BibTeX. They copy the current references and clear on successful delivery.
-Reading list uses the same share-safe fields and default APA bibliography
-formatter as the CLI share pack. To show a live preview, send
-`picker/format-preview` with the choice's `id` and the shown state's
-`revision`. The engine returns a bounded, styled citation and bibliography
-entry when the output has one. An empty draft previews the highlighted
-reference. The read is cached for the shown revision and leaves the delivery
-ticket alone. Shells discard replies when the highlight or revision changes.
+### The picker's scenes
 
-Return, the main button, a delivery command and a chosen row all send `enter`,
-with the shell's input count (`press`), the revision on screen (`shown`), the
-variant asked for and whether the keys that copy were down (`copy`). The engine remembers what its last screens showed, so
-it alone decides whether the press delivers: now, or with the library when the
-picker is still opening. It answers with `deliver`, the ticket and intent to
-send, and the shell has one rule: deliver if nothing was typed, moved, composed
-or closed since that press. Running a command the same way returns the query to
-display and feedback in `reads_as` or the notice; a chosen row sends its ID.
-After a refused search or move the engine also refuses what was typed ahead,
-until the shell reads `picker/format` and shows what was kept. That reply, and
-the reply to a press that ran a command, retire every press made on an earlier
-screen, so a second Return cannot act on what the first one uncovered.
-If the shell needs to do something, `effect` names it, once, after applying
-that reply: run a command as its key would, open a link or file (at a page),
-copy text, Quick Look, reveal a file, or save a copy. Row menus, the palette
-and Return all answer in this one vocabulary, so each shell has one executor.
+`ibis_core::contract::picking` is all that a picker and its window say to each
+other, the same on every system. The window sends each change of the search
+field (`picker/typed`) and each press (`picker/press`), in order and without
+waiting. The engine answers with news: a `scene`, which is the whole screen and
+replaces the one before, and a `task` for what only the system can do, such as
+writing the clipboard, opening a file or asking for a permission. The window
+answers each task once with `picker/done`.
 
-Citation Redo is a `picker/act` intent `{"intent":"redo"}`, with
-`state.can_redo` and the `redo` action's `enabled` and `keys` describing
-its availability and bindings. It repeats one edit restored by Undo.
+A scene lists every button with its words, its keys and whether it can be
+pressed. A press names a button and the scene it was pressed on, so it counts
+for what the person saw: Return never cites a match that was not on the screen.
+Commands, formats and files are one kind of panel over the list, and the format
+panel carries a live sample. The window keeps its text field, the focus and the
+last scene, and decides nothing about the citation.
+
+`ibis_engine::picker::citing` holds one open picker as one value and the one
+function that changes it. That function has no thread, clock, file or network.
+`picker::connection::runner` does what it asks for and brings the answers back.
+
+### The app's connection
 
 The bundled `ibis` finds or starts the daemon through its existing startup
 lock and build-skew policy. The app opens its own picker connection with the
@@ -558,17 +563,14 @@ its own library selection and preview, and shares the daemon's file and
 formatter caches. After a disconnect, reads restore that selection on a new
 connection. Enter always needs a preview from the current connection.
 
-Delivery begins with the shown preview's one-use ticket. The daemon recites
-it and keeps the checked preview, library publication lock and settings
-writer lease through the shell's acknowledgment. The shell holds a local
-file lock that keeps a replacement daemon from starting while the native
-effect is in flight. The initial acknowledgement is due within the delivery
-budget. A held Word insertion has its own deadline through the receipt reply. The C ABI writes the engine's plain text, HTML and RTF in the app
+The daemon keeps the checked citation, the library publication lock and the
+settings writer lease until the shell answers a delivery task. The shell holds a
+local file lock that keeps a replacement daemon from starting while the native
+effect is in flight. The answer is due within the delivery budget. A Word
+insertion has a deadline of its own. The C ABI writes the engine's plain text, HTML and RTF in the app
 with the Accessibility grant. It then uses the existing focus, clipboard and
-timing checks to paste after the panel hides. A lost delivery reply is never
-replayed. Nor is a picker intent:
-a reconnect starts a new, empty session, so the shell refuses the intent and
-opens again rather than change a citation the engine no longer holds.
+timing checks to paste after the panel hides. A lost answer is never replayed,
+and neither is a press: a reconnect starts a new, empty session.
 
 The native bundle has its own settings profile and Accessibility grant.
 The Reader draws PDF pages with each system's own views
