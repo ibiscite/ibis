@@ -147,15 +147,21 @@ final class LibrarySourcesTests: XCTestCase {
         var changes = 0
         let watch = libraries.changes.sink { changes += 1 }
         defer { watch.cancel() }
-        // The changes come together on the next turn of the main loop, which a busy Mac reaches late.
-        func settle() async throws { try await Task.sleep(for: .milliseconds(500)) }
+        // For a reading that should emit nothing, wait for the same run loop to deliver
+        // a marker scheduled after the library's zero-delay debounce.
+        func settle() async throws {
+            var delivered = false
+            let marker = Just(()).delay(for: .zero, scheduler: RunLoop.main).sink { delivered = true }
+            defer { marker.cancel() }
+            try await eventually { delivered }
+        }
 
         // Nothing is chosen yet.
         libraries.read(try await engine.readSettings())
         try await settle()
         XCTAssertEqual(changes, 0)
         _ = try await libraries.replace(with: .file(fixture.library), using: engine)
-        try await settle()
+        try await eventually { changes > 0 }
         XCTAssertEqual(changes, 1, "The first file chosen is another library too.")
         _ = try await libraries.replace(with: .file(fixture.library), using: engine)
         try await settle()

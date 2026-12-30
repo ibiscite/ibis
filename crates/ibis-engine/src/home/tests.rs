@@ -2770,7 +2770,7 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     let destination = f.path("out.bib");
     let ability = crate::abilities::ALL
         .iter()
-        .find(|ability| matches!(ability.takes, [crate::abilities::Takes::Works]));
+        .find(|ability| ability.takes.contains(&crate::abilities::Takes::Works));
     let ability = ability.map(|ability| HomeWork::Ability {
         id: ability.id.into(),
         items: items.clone(),

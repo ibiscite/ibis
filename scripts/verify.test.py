@@ -97,8 +97,8 @@ class Selection(unittest.TestCase):
             fmt = "fmt --all --check"
             lint = "clippy --all-targets --locked -- -D warnings"
             tests = "nextest run --locked --no-fail-fast"
-            replies = "test(=shell_replies_are_captured_for_the_shells)"
-            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
+            replies = "(binary_id(=ibis::daemon) and test(=shell_replies_are_captured_for_the_shells))"
+            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --test daemon --fail-fast -E {replies}"])
             self.assertEqual(check("after-replies", "--profile", "quick"),
                              [lint, f"{tests} -E !{replies} --profile quick"])
             for part, target, selection in (
@@ -243,6 +243,16 @@ class Selection(unittest.TestCase):
             self.assertEqual(sum("app: run scripts/dev.sh verify there" in line for line in devices), 2)
         _, steps, devices = verify.plan(["crates/ibis-sources/tests/file_sources.rs"], "macos")
         self.assertEqual(([name for name, _ in steps], devices), (["lint", "tests"], []))
+
+    def test_windows_tries_the_bundle_that_passed_the_native_checks(self):
+        for path in ("native/windows/IbisPicker/App.xaml.cs", "crates/ibis-engine/src/home/card.rs"):
+            _, steps, _ = verify.plan([path], "windows")
+            self.assertEqual(steps[-2:], [
+                ("windows app tests", ["bash", "scripts/dev.sh", "check", "native"]),
+                ("windows app", ["bash", "scripts/dev.sh", "try", "--built"]),
+            ])
+        _, steps, _ = verify.plan(["native/macos/Package.swift"], "macos")
+        self.assertEqual(steps[-1][1], ["bash", "scripts/dev.sh", "try"])
 
     def test_every_system_has_the_app_commands_verify_runs(self):
         script = (verify.ROOT / "scripts" / "dev.sh").read_text(encoding="utf-8")

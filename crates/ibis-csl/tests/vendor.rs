@@ -5,6 +5,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 // and nothing unpinned sits beside them.
 #[test]
 fn vendored_files_match_their_pins() {
+    let _guard = super::format_test();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor");
     let manifest: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
     let suffix = manifest["moduleSuffix"].as_str().unwrap().as_bytes();
