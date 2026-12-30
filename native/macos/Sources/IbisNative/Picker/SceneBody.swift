@@ -15,7 +15,7 @@ struct SceneBody: View {
         Group {
             if let scene = driver.scene {
                 VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-                    if let hint = scene.hint { Text(verbatim: hint).foregroundStyle(.secondary).lineLimit(3) }
+                    if let hint = scene.hint { Text(verbatim: hint).pickerHeading(scale).lineLimit(3) }
                     ForEach(scene.says.prefix(1), id: \.id) { notice in
                         HStack(spacing: scale.tightSpacing) {
                             Text(verbatim: notice.text).font(scale.labelFont).foregroundStyle(.secondary)
@@ -328,11 +328,12 @@ struct SceneBody: View {
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
         switch panel {
         case let .menu(about, _, groups, marked, preview, _):
-            if let about { Text(verbatim: about).foregroundStyle(.secondary) }
+            if let about { Text(verbatim: about).pickerHeading(scale) }
             if let page = preview?.sample, let citation = preview?.citation {
+                let sentenceOnly = page.heading == nil && page.noteMark == nil
                 ScrollView {
                     PickerSamplePage(sample: page, citation: citation, entry: preview?.entry)
-                }.frame(maxHeight: 176)
+                }.frame(maxHeight: sentenceOnly ? 3 * scale.bodyPoints + scale.spacing : 176)
             } else if let preview {
                 if let citation = preview.citation { Text(verbatim: citation.text) }
                 if let entry = preview.entry { Text(verbatim: entry.text) }
@@ -341,13 +342,17 @@ struct SceneBody: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: scale.tightSpacing) {
                         ForEach(groups.indices, id: \.self) { at in
-                            if let label = groups[at].label { Text(verbatim: label).pickerHeading(scale) }
+                            if let label = groups[at].label {
+                                Text(verbatim: label).pickerHeading(scale).padding(.vertical, scale.tightSpacing)
+                            }
                             ForEach(groups[at].buttons, id: \.self) { id in
                                 button(id, in: scene, marked: id == marked).buttonStyle(.plain).id(id)
                             }
                         }
                     }
-                }.onChange(of: marked) { _, id in if let id { proxy.scrollTo(id) } }
+                }
+                .padding(.bottom, scale.tightSpacing)
+                .onChange(of: marked) { _, id in if let id { proxy.scrollTo(id) } }
             }
         case let .details(close, examples, forms, locators, reference, order):
             if let refs = scene.citation?.references, reference < UInt64(refs.count) {
