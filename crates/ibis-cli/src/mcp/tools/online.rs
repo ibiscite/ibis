@@ -3,47 +3,7 @@ use super::*;
 use ibis_core::contract::settings::OnlineService;
 use std::path::PathBuf;
 
-pub(super) const TOOLS: &[Tool] = &[
-    Tool {
-        description: "Look up an identifier, public URL or search phrase, or read a pasted citation or reference. A search phrase answers with `choices`: ask the person which work they mean.",
-        input: lookup_input,
-        ..tool::<methods::Lookup>("lookup", "Look up a reference")
-    },
-    Tool {
-        description: "Check Crossref for retractions, corrections and expressions of concern: one DOI, a manuscript or .bib file, or a library.",
-        input: doi_input,
-        ..tool::<methods::RetractionCheck>("retraction_check", "Check Crossref for updates")
-    },
-    Tool {
-        description: "Check that web links still open and follow their redirects: one link, a manuscript or .bib file, or a library.",
-        input: link_input,
-        ..tool::<methods::DeadLinkCheck>("dead_link_check", "Check web links")
-    },
-    Tool {
-        description: "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
-        input: doi_input,
-        ..tool::<methods::OpenAccess>("open_access", "Find a free copy with Unpaywall")
-    },
-    Tool {
-        description: "Check every DOI and ISBN of a library or .bib file, and suggest fixes without writing them.",
-        input: records_input,
-        ..tool::<methods::CheckIdentifiers>("check_identifiers", "Check DOIs and ISBNs")
-    },
-    Tool {
-        description: "Suggest fuller author names from ORCID for a library or .bib file, without writing them.",
-        input: records_input,
-        ..tool::<methods::SuggestNames>("suggest_names", "Suggest author names from ORCID")
-    },
-];
-
-const fn tool<M: Row>(name: &'static str, title: &'static str) -> Tool {
-    Tool {
-        name,
-        ..action::<M>(title, None)
-    }
-}
-
-fn lookup_input() -> Value {
+pub(super) fn lookup_input() -> Value {
     let mut schema = restricted(Method::Lookup, &["identifier", "style"]);
     schema["required"] = json!(["identifier"]);
     schema["properties"]["identifier"] = json!({
@@ -52,46 +12,27 @@ fn lookup_input() -> Value {
     schema
 }
 
-/// The service a check can do nothing without. The others still check what
-/// they can on this computer, or ask several.
+use ibis_engine::actions::CheckInput;
+
 pub(super) fn service(method: Method) -> Option<OnlineService> {
-    match method {
-        Method::RetractionCheck => Some(OnlineService::Crossref),
-        Method::OpenAccess => Some(OnlineService::Unpaywall),
-        Method::SuggestNames => Some(OnlineService::Orcid),
-        Method::DeadLinkCheck => Some(OnlineService::Websites),
-        _ => None,
-    }
+    method.online_check()?.1
 }
 
-/// These review whole records, so without the library there is nothing to ask.
 pub(super) fn reads_only_libraries(method: Method) -> bool {
-    matches!(method, Method::CheckIdentifiers | Method::SuggestNames)
+    matches!(method.online_check(), Some((CheckInput::Library, _)))
 }
 
-/// The argument that holds one value to check.
 fn value_argument(method: Method) -> &'static str {
-    if method == Method::DeadLinkCheck {
+    if matches!(method.online_check(), Some((CheckInput::Url, _))) {
         "url"
     } else {
         "identifier"
     }
 }
 
-fn checks(method: Method) -> bool {
-    matches!(
-        method,
-        Method::RetractionCheck
-            | Method::DeadLinkCheck
-            | Method::OpenAccess
-            | Method::CheckIdentifiers
-            | Method::SuggestNames
-    )
-}
-
 /// An app that may not look in the library is offered only the value it sends.
 pub(super) fn value_only(method: Method, schema: &mut Value) {
-    if !checks(method) {
+    if method.online_check().is_none() {
         return;
     }
     let value = value_argument(method);
@@ -101,15 +42,15 @@ pub(super) fn value_only(method: Method, schema: &mut Value) {
     schema["required"] = json!([value]);
 }
 
-fn doi_input() -> Value {
+pub(super) fn doi_input() -> Value {
     target_input(Some(("identifier", "One DOI or doi.org link.")))
 }
 
-fn link_input() -> Value {
+pub(super) fn link_input() -> Value {
     target_input(Some(("url", "One public web link.")))
 }
 
-fn records_input() -> Value {
+pub(super) fn records_input() -> Value {
     target_input(None)
 }
 
@@ -136,7 +77,7 @@ fn target_input(value: Option<(&str, &str)>) -> Value {
 /// What a check works on, from its plain arguments: one value, a file by its
 /// path, one library, or every open library. `None` for any other tool.
 pub(super) fn target(method: Method, arguments: &Map<String, Value>) -> Result<Option<CheckScope>, Refusal> {
-    if !checks(method) {
+    if method.online_check().is_none() {
         return Ok(None);
     }
     let refused = || Refusal::bad(ToolProblem::Target, &[("value", value_argument(method))]);

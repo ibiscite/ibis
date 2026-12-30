@@ -399,6 +399,8 @@ pub struct Session {
     settings_client: Option<String>,
     search: std::sync::OnceLock<Box<SearchAccess>>,
     quotes: quotes::Quotes,
+    /// Set only by a successful, atomic Once decision in the current call.
+    spent: std::sync::OnceLock<()>,
 }
 
 #[derive(Debug, Clone)]

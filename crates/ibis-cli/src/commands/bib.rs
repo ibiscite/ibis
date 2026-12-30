@@ -1,4 +1,29 @@
 use super::*;
+use ibis_engine::abilities::bib::{self as jobs, Kind};
+
+fn arguments(verb: &str) -> impl Iterator<Item = Arg> {
+    jobs::command(verb)
+        .into_iter()
+        .flat_map(|(_, cmd)| cmd.arguments)
+        .map(|spec| {
+            let arg = || Arg::new(spec.name).value_name(spec.value).help(spec.help);
+            let flag = || arg().long(spec.name);
+            match spec.kind {
+                Kind::Text => flag().required(true),
+                Kind::Repeated => flag().required(true).action(ArgAction::Append),
+                Kind::Choice(values) => {
+                    flag().value_parser(clap::builder::PossibleValuesParser::new(values.iter().copied()))
+                }
+                Kind::Files => flag()
+                    .action(ArgAction::Append)
+                    .value_parser(clap::value_parser!(PathBuf)),
+                Kind::Source => flag()
+                    .value_parser(clap::value_parser!(PathBuf))
+                    .requires_all(["document", "to"]),
+                Kind::Entries(_) => arg().num_args(1..).required(true),
+            }
+        })
+}
 
 pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
     let yes = || {
@@ -13,6 +38,25 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
             .required(true)
             .value_parser(clap::value_parser!(PathBuf))
             .help(help)
+    };
+    let nested = |verb: &'static str| {
+        let (ability, spec) = jobs::command(verb)?;
+        let command = Command::new(spec.verb)
+            .about(spec.about.unwrap_or(ability.docs))
+            .arg(file(
+                if spec.arguments.iter().any(|a| matches!(a.kind, Kind::Entries(_))) {
+                    "The .bib file to add to"
+                } else {
+                    "The .bib file to change"
+                },
+            ))
+            .args(arguments(verb))
+            .arg(yes());
+        Some(if let Some(after) = spec.after {
+            command.after_help(after)
+        } else {
+            command
+        })
     };
     let keys_from = Arg::new("keys-from")
         .long("keys-from")
@@ -50,42 +94,14 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
         Command::new("fix")
             .about("Tidy a .bib file: capitals, journal spellings, key style and order")
             .arg(file("The .bib file to change"))
-            .arg(Arg::new("key-style").long("key-style").value_name("PATTERN")
-                .value_parser(["author-year-word", "author-year-title", "author-title-year", "author-year", "author-colon-year"])
-                .help("Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper)"))
-            .arg(Arg::new("document").long("document").value_name("MANUSCRIPT").action(ArgAction::Append)
-                .value_parser(clap::value_parser!(PathBuf))
-                .help("With --key-style, report which renamed keys this manuscript cites"))
-            .arg(Arg::new("journals").long("journals").action(ArgAction::SetTrue)
-                .help("Give each journal the spelling the file uses most"))
-            .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
-                .help("Put capitals a style would lowercase in braces, such as {DNA}"))
-            .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
-            .arg(Arg::new("rename-files").long("rename-files").action(ArgAction::SetTrue)
-                .conflicts_with("key-style")
-                .help("Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf"))
-            .arg(Arg::new("free-pdfs").long("free-pdfs").action(ArgAction::SetTrue)
-                .conflicts_with_all(["key-style", "rename-files"])
-                .help("Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)"))
-            .arg(Arg::new("missing-keys").long("missing-keys").action(ArgAction::SetTrue)
-                .conflicts_with("key-style")
-                .help("Give entries without a citation key one in the file's own pattern; until then no library has them"))
-            .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
-                .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
-            .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
-                .help("Write authors' full given names where ORCID has them (online)"))
+            .args(arguments("fix"))
+            .args(jobs::fixes().flat_map(|(_,fix)|fix.flags.iter()).map(|flag| {
+                Arg::new(flag.name).long(flag.name).action(ArgAction::SetTrue)
+                    .conflicts_with_all(flag.conflicts.iter().copied()).help(flag.help)
+            }))
             .arg(yes()),
     )
-    .subcommand(
-        Command::new("replace")
-            .about("Find and replace text in chosen fields")
-            .arg(file("The .bib file to change"))
-            .arg(Arg::new("find").long("find").value_name("REGEX").required(true).help("The regular expression to find"))
-            .arg(Arg::new("replace").long("replace").value_name("TEXT").required(true).help("The replacement; $1 names a group"))
-            .arg(Arg::new("field").long("field").value_name("FIELD").required(true).action(ArgAction::Append)
-                .help("A field to change, such as journal; repeat for more"))
-            .arg(yes()),
-    )
+    .subcommands(nested("replace"))
     .subcommand(
         Command::new("merge")
             .about(cli("cli-merge-about", &[]))
@@ -103,27 +119,7 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
                 .help(cli("cli-merge-change-text", &[])))
             .arg(yes().help(cli("cli-merge-yes", &[]))),
     )
-    .subcommand(
-        Command::new("add")
-            .about("Add library references under the keys a manuscript already cites")
-            .after_help(
-                "Each CITED=SOURCE writes the open libraries' reference SOURCE (its citation key) as a\n\
-                 new entry under CITED, the key the manuscript uses, so the citation resolves without\n\
-                 editing the manuscript. Existing entries are never changed; a key the file has is refused.\n\
-                 ibis check suggests SOURCE for each missing key.\n\n\
-                 Example:\n  \
-                 ibis bib add refs.bib lin2021lantern=lin-lanterns",
-            )
-            .arg(file("The .bib file to add to"))
-            .arg(
-                Arg::new("entries")
-                    .value_name("CITED=SOURCE")
-                    .num_args(1..)
-                    .required(true)
-                    .help("The key the manuscript cites, = and the library reference's citation key"),
-            )
-            .arg(yes()),
-    )
+    .subcommands(nested("add"))
     .subcommand(
         Command::new("export")
             .about("Write a .bib of chosen references, for Overleaf's Git or Dropbox sync")
@@ -167,14 +163,7 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
                     .value_parser(clap::value_parser!(PathBuf))
                     .help("Use the references this manuscript cites"),
             )
-            .arg(
-                Arg::new("from")
-                    .long("from")
-                    .value_name("BIB_FILE")
-                    .value_parser(clap::value_parser!(PathBuf))
-                    .requires_all(["document", "to"])
-                    .help("Take the references from this .bib file instead of the open libraries"),
-            )
+            .args(arguments("extract"))
             .arg(
                 Arg::new("to")
                     .long("to")
@@ -243,40 +232,38 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         )
     };
     let mut params = json!({"action": action, "path": path});
+    if let Some((_, command)) = jobs::command(action) {
+        for spec in command.arguments {
+            params[spec.field] = match spec.kind {
+                Kind::Text | Kind::Choice(_) => json!(args.get_one::<String>(spec.name)),
+                Kind::Repeated => json!(
+                    args.get_many::<String>(spec.name)
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                ),
+                Kind::Files => json!(documents),
+                Kind::Source => json!(path),
+                Kind::Entries(parse) => json!(
+                    args.get_many::<String>(spec.name)
+                        .ok_or_else(|| needs(spec.value))?
+                        .map(|pair| parse(pair))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| needs(spec.value))?
+                ),
+            }
+        }
+    }
     match action {
         "fix" => {
-            params["keys"] = json!(args.get_one::<String>("key-style"));
-            params["documents"] = json!(documents);
-            params["journals"] = json!(args.get_flag("journals"));
-            params["capitals"] = json!(args.get_flag("protect-capitals"));
-            params["sort"] = json!(args.get_flag("sort"));
-            params["files"] = json!(args.get_flag("rename-files"));
-            params["pdfs"] = json!(args.get_flag("free-pdfs"));
-            params["missing_keys"] = json!(args.get_flag("missing-keys"));
+            for (_, fix) in jobs::fixes() {
+                for flag in fix.flags {
+                    if let jobs::Set::Field(field, _) = flag.set {
+                        params[field] = json!(args.get_flag(flag.name));
+                    }
+                }
+            }
             params["set"] = json!(suggested_fixes(engine, &path, args, cancel)?);
-        }
-        "replace" => {
-            params["find"] = json!(args.get_one::<String>("find").ok_or_else(|| needs("--find"))?);
-            params["replace"] = json!(args.get_one::<String>("replace").ok_or_else(|| needs("--replace"))?);
-            params["fields"] = json!(
-                args.get_many::<String>("field")
-                    .ok_or_else(|| needs("--field"))?
-                    .collect::<Vec<_>>()
-            );
-        }
-        "add" => {
-            let entries = args
-                .get_many::<String>("entries")
-                .ok_or_else(|| needs("CITED=SOURCE"))?
-                .map(|pair| {
-                    let (key, source) = pair
-                        .split_once('=')
-                        .filter(|(key, source)| !key.trim().is_empty() && !source.trim().is_empty())?;
-                    Some(json!({"key": key.trim(), "item": {"by": "key", "value": source.trim()}}))
-                })
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| needs("CITED=SOURCE"))?;
-            params["entries"] = json!(entries);
         }
         "merge" => {
             params["documents"] = json!(documents);

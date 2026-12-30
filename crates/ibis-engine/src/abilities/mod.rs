@@ -23,8 +23,10 @@ use ibis_sources::project::other_doi;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub mod bib;
 pub mod changes;
 pub mod sending;
+pub(crate) mod window;
 
 include!(concat!(env!("OUT_DIR"), "/abilities.rs"));
 
@@ -48,9 +50,34 @@ pub struct Ability {
     pub online: Online,
     /// A read-only URL lookup, with no access to libraries or permission to publish.
     pub lookup: Option<Lookup>,
-    /// What an AI app can propose. A person says yes in Ibis.
-    pub for_apps: Option<&'static str>,
+    /// No implicit access, even for an ability with the same inputs.
+    pub for_apps: Option<AppTool>,
     pub(crate) run: Run,
+}
+
+#[derive(Clone, Copy)]
+pub enum AppTool {
+    /// Only the URL the caller supplies. Publishing stays with the person.
+    Lookup { name: &'static str },
+    /// A proposal for one library record, never a general library request.
+    Add {
+        name: &'static str,
+        title: &'static str,
+        description: &'static str,
+        input: fn() -> serde_json::Value,
+    },
+    /// One literal title or year, for the granted library.
+    Edit {
+        name: &'static str,
+        title: &'static str,
+        description: &'static str,
+        input: fn() -> serde_json::Value,
+    },
+    /// Only search handles and a saved project. Confirmation stays in Ibis.
+    Propose {
+        name: &'static str,
+        description: &'static str,
+    },
 }
 
 pub struct Lookup {
@@ -91,6 +118,27 @@ type FileCheck = fn(&Path, &Path, Language, &Cancellation) -> Result<(serde_json
 pub(crate) enum Run {
     /// Reads, then lists something or plans a change.
     Plan(fn(&Known) -> Result<Checked<Answer>, EngineError>),
+    /// A plan that can also supply exact, already cited keys to a bibliography review.
+    #[allow(dead_code, reason = "the project folder can be removed")]
+    Project {
+        plan: fn(&Known) -> Result<Checked<Answer>, EngineError>,
+        missing: fn(&Path, &str, &[crate::Finding]) -> Option<bib::Missing>,
+        command: &'static bib::Command,
+    },
+    /// Review the complete read, including links and open marks.
+    Manuscript(fn(&crate::home::Work, window::Manuscript) -> Result<ibis_core::contract::home::HomeResult, String>),
+    /// An operation invoked directly by a system control.
+    Window(window::Task),
+    /// A typed library form, file selection or drop. Undo belongs to the logbook.
+    Library(window::Library),
+    /// Adds buttons to the checked document or to particular findings.
+    Document(fn(&mut window::Checked) -> Result<(), String>),
+    /// Options that take values in a bibliography command.
+    Bib(&'static bib::Command),
+    /// Read a batch of PDFs into the folder's own bibliography.
+    Folder(bib::Keep),
+    /// One or more options of the combined bibliography command.
+    Fix(&'static bib::Fix),
     /// An option of an existing check. The window keeps its files with the offer.
     #[allow(dead_code, reason = "any review folder may be removed")]
     Review {
@@ -170,6 +218,10 @@ pub(crate) fn sends() -> impl Iterator<Item = &'static sending::Sends> {
 pub enum Takes {
     /// The library named by a window offer.
     Library,
+    /// An existing entry, verified against what the person selected.
+    Entry,
+    /// A local PDF chosen by the person.
+    Pdf,
     /// One project's `.bib`.
     Project,
     /// References from the open libraries.
@@ -454,8 +506,8 @@ impl Ability {
 
     pub fn sends(&self) -> Option<&'static sending::Sends> {
         match self.run {
-            Run::Plan(_) | Run::Review { .. } | Run::WithFile { .. } | Run::LibraryReport { .. } => None,
             Run::Send(sends) => Some(sends),
+            _ => None,
         }
     }
 
@@ -537,7 +589,7 @@ impl Engine {
         url: &str,
         cancel: &Cancellation,
     ) -> Result<(serde_json::Value, String), EngineError> {
-        if ability.lookup.is_none() || ability.reads != Reads::Nothing || ability.takes != [Takes::Link] {
+        if !matches!(ability.for_apps, Some(AppTool::Lookup { .. })) || ability.reads != Reads::Nothing {
             return Err(ErrorCode::Usage.into());
         }
         let request = AbilityRequest::link(ability, url.to_owned());
@@ -628,9 +680,32 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Checked<Answer>, EngineError> {
         let ability = find(&request.id).ok_or(ErrorCode::Usage)?;
-        let Run::Plan(run) = ability.run else {
+        let (Run::Plan(run) | Run::Project { plan: run, .. }) = ability.run else {
             return Err(ErrorCode::BadInput.into());
         };
+        if matches!(origin, Origin::App) {
+            let valid = match ability.for_apps {
+                Some(AppTool::Lookup { .. }) => {
+                    request.url.is_some() && request.project.is_none() && request.items.is_empty()
+                }
+                Some(AppTool::Propose { .. }) => {
+                    request.url.is_none() && request.project.is_some() && !request.items.is_empty()
+                }
+                // Library proposals have their own restricted adapters. They
+                // can never be made through the general ability entry point.
+                Some(AppTool::Add { .. } | AppTool::Edit { .. }) | None => false,
+            };
+            if !valid
+                || request.publish
+                || request.yes.is_some()
+                || request.second.is_some()
+                || request.quotation.is_some()
+                || request.document.is_some()
+                || !request.answers.is_empty()
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+        }
         let takes = |what| ability.takes.contains(&what);
         if takes(Takes::Project) != request.project.is_some()
             || takes(Takes::Works) == request.items.is_empty()
@@ -754,7 +829,17 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
         if ability.lookup.is_some() {
             assert_eq!(ability.takes, [Takes::Link]);
             assert_eq!(ability.reads, Reads::Nothing);
-            assert!(ability.for_apps.is_none());
+        }
+        if let Some(tool) = ability.for_apps {
+            match tool {
+                AppTool::Add { .. } => assert!(matches!(ability.run, Run::Library(_))),
+                AppTool::Edit { .. } => assert!(matches!(ability.run, Run::Fix(_))),
+                AppTool::Lookup { .. } => assert!(ability.lookup.is_some()),
+                AppTool::Propose { .. } => {
+                    assert_eq!(ability.takes, [Takes::Project, Takes::Works]);
+                    assert_eq!(ability.online, Online::Never);
+                }
+            }
         }
         let sends = ability.sends().is_some();
         assert_eq!(sends, ability.takes == [Takes::Pack], "{} sends a pack", ability.id);
@@ -764,7 +849,7 @@ fn an_ability_keeps_everything_about_it_in_its_folder() {
                 || !ability
                     .takes
                     .iter()
-                    .any(|what| matches!(what, Takes::Document | Takes::Quotation | Takes::Library)),
+                    .any(|what| matches!(what, Takes::Document | Takes::Quotation)),
             "{} would give an app a file",
             ability.id
         );

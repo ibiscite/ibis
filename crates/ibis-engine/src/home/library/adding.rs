@@ -1,6 +1,6 @@
 //! New references, saved where the library keeps its own: Zotero or the `.bib`.
 use super::*;
-use crate::write::{self, WriteProblem, undo};
+use crate::write::{self, undo};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::write::Became;
 
@@ -24,11 +24,7 @@ fn newest(settings: &Path, engine: Option<&crate::Engine>) -> Option<undo::Offer
         && engine.and_then(crate::Engine::library_print) == Some(libraries)
         && undo::still_undoes(&store, &last.file, &last.change)
         && crate::settings::load(settings).cites().is_ok_and(|saved| {
-            saved
-                .device
-                .writings
-                .iter()
-                .any(|writing| writing.appends() && writing.bibliography.as_ref() == Some(&last.file))
+            crate::abilities::changes::project_takes(saved, &last.file, crate::chosen::Chosen::saved)
         })
     {
         return offers.pop();
@@ -84,71 +80,14 @@ fn label(words: Words, engine: Option<&crate::Engine>, offer: &undo::Offer) -> S
 
 impl Work {
     pub(in crate::home) fn change_library(&self, change: HomeLibraryChange) -> Result<HomeResult, String> {
-        use HomeLibraryChange::*;
-        let read = |inputs| {
-            self.read_intake(inputs, None, Default::default())
-                .map_err(|error| self.words.error(error))
-        };
-        match change {
-            DropFiles { paths } => {
-                if let [path] = paths.as_slice()
-                    && merge::bibliography(Path::new(path))
-                    && Path::new(path).is_file()
-                    && self.merge_library().is_ok()
-                {
-                    return self.read_merge(path.into());
-                }
-                let inputs = intake::Inputs::given(paths, String::new()).map_err(|error| self.words.error(error))?;
-                read(inputs)
-            }
-            ReadMerge { path } => self.read_merge(path.into()),
-            ReadIntake { paths, text } => {
-                let inputs = intake::Inputs::given(paths, text).map_err(|error| self.words.error(error))?;
-                read(inputs)
-            }
-            Save { draft, library } => self.save_new(draft, library),
-            AttachPdf {
-                item,
-                title,
-                author,
-                year,
-                path,
-            } => self.attach_pdf(item, (title, author, year), Path::new(&path)),
-            Undo { change } => self.take_back(&change),
+        if let HomeLibraryChange::Undo { change } = change {
+            return self.take_back(&change);
         }
-    }
-
-    fn save_new(&self, draft: RecordDraft, library: Option<LibraryId>) -> Result<HomeResult, String> {
-        let mut form = fields::form(self.words, Some(draft));
-        if library.is_none() || library != self.engine.add_library() {
-            form.problem = Some(self.words.get("intake-changed"));
-            return Ok(HomeResult::RecordProblems { form: Box::new(form) });
-        }
-        let Some((csl, key)) = fields::checked(&mut form, self.words) else {
-            return Ok(HomeResult::RecordProblems { form: Box::new(form) });
-        };
-        let added = self
-            .engine
-            .add_destination(&self.settings, library.as_ref())
-            .and_then(|to| self.engine.add_new(&self.settings, to, csl.to_map(), key, &self.cancel));
-        match added {
-            Ok(added) => Ok(self.added(added)),
-            Err(error) => {
-                let text = self.words.problem(error.clone().into());
-                let key = form.fields.iter_mut().find(|field| field.id == fields::KEY);
-                match (error.kind(), key) {
-                    (WriteProblem::KeyTaken, Some(field)) if !field.value.trim().is_empty() => {
-                        field.problem = Some(self.words.get("record-duplicate-key"));
-                    }
-                    _ => form.problem = Some(text),
-                }
-                Ok(HomeResult::RecordProblems { form: Box::new(form) })
-            }
-        }
+        crate::abilities::window::library(self, &change)
     }
 
     /// What was added, and its Undo.
-    pub(super) fn added(&self, batch: write::Batch) -> HomeResult {
+    pub(crate) fn added(&self, batch: write::Batch) -> HomeResult {
         let mut message = vec![self.words.counted("intake-saved", &[("count", batch.added)])];
         if batch.without_pdf > 0 {
             message.push(self.words.counted("intake-no-pdf", &[("count", batch.without_pdf)]));
@@ -168,35 +107,8 @@ impl Work {
         }
     }
 
-    fn attach_pdf(&self, item: ItemRef, shown: (String, String, String), path: &Path) -> Result<HomeResult, String> {
-        // The list shows a long title or author shortened.
-        let is_it = |record: &Record| {
-            let (title, author, year) = summary(record);
-            (shown.0 == title || shown.0 == row_title(&title, self.words))
-                && (shown.1 == author || shown.1 == capped(&author, 240))
-                && shown.2 == year
-        };
-        let undo = self
-            .engine
-            .attach_pdf(&self.settings, &item, &is_it, path, &self.cancel)
-            .map_err(|error| self.words.problem(error.into()))?;
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let id = if undo.is_some() {
-            "home-pdf-attached"
-        } else {
-            "home-pdf-attached-already"
-        };
-        let message = self.words.with(id, &[("file", &name)]);
-        Ok(HomeResult::LibraryChanged {
-            problem: false,
-            message,
-            undo: undo.and_then(|undo| self.undoable(&undo)),
-            items: vec![item],
-        })
-    }
-
     /// The Undo of the change just made.
-    pub(in crate::home) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
+    pub(crate) fn undoable(&self, change: &Fingerprint) -> Option<UndoOffer> {
         let offer = undo::offer(&write::Proposals::beside(&self.settings), change)?;
         Some(UndoOffer {
             change: change.clone(),

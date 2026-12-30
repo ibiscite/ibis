@@ -105,14 +105,8 @@ impl Work {
             && let Ok(real) = Chosen::file(file)
         {
             let path = PathBuf::from(real);
-            if self.merge_library().is_ok() {
-                tools.push(Target::Merge);
-            }
-            tools.push(Target::TidyFile { path: path.clone() });
-            tools.push(Target::RenameFiles { path: path.clone() });
-            if self.engine.online_actions_enabled() {
-                tools.push(Target::FreePdfs { path });
-            }
+            tools.extend(crate::abilities::window::library_buttons(self));
+            tools.extend(crate::abilities::bib::menu(&path, self.engine.online_actions_enabled()));
         }
         tools
     }
@@ -397,9 +391,10 @@ impl Browse {
                 show_key,
                 has_pdf,
                 to_review: to_review.get(&record.id).cloned(),
-                can_attach: engine
-                    .as_ref()
-                    .is_some_and(|engine| engine.proposal_path(&record.id.library).is_some()),
+                can_attach: crate::abilities::window::attachment().is_some()
+                    && engine
+                        .as_ref()
+                        .is_some_and(|engine| engine.proposal_path(&record.id.library).is_some()),
                 edit: home.filter(|_| full).and_then(|home| edit(home, record, zotero, words)),
             }
         };
@@ -576,7 +571,7 @@ fn field<'a>(record: &'a Record, name: &str) -> &'a str {
 }
 
 /// A title as a row of the list shows it.
-fn row_title(title: &str, words: Words) -> String {
+pub(crate) fn row_title(title: &str, words: Words) -> String {
     if title.is_empty() {
         words.get("picker-native-untitled")
     } else {
@@ -584,7 +579,7 @@ fn row_title(title: &str, words: Words) -> String {
     }
 }
 
-fn summary(record: &Record) -> (String, String, String) {
+pub(crate) fn summary(record: &Record) -> (String, String, String) {
     let summary = record.summary();
     (
         summary.title.unwrap_or_default(),
@@ -619,7 +614,9 @@ fn library_words(words: Words, settings: &Path, zotero: bool) -> HomeLibraryWord
         import_files: get("home-local-import"),
         back: get("home-local-back"),
         pdf: get("home-local-pdf"),
-        attach_pdf: get("home-attach-pdf"),
+        attach_pdf: crate::abilities::window::attachment()
+            .map(|a| a.offer(words).title)
+            .unwrap_or_default(),
         details: get("home-local-details"),
         check_results: get("home-check-results"),
         abilities: crate::abilities::ALL
@@ -644,9 +641,9 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
 
 mod adding;
 mod lists;
-pub(super) mod merge;
+pub(crate) mod merge;
 pub(crate) use lists::Beside;
-mod fields;
+pub(crate) mod fields;
 
 pub use fields::record_form;
 
@@ -657,7 +654,7 @@ fn stale() -> EngineError {
 #[cfg(test)]
 mod tests;
 
-pub(super) mod intake;
+pub(crate) mod intake;
 
 pub(super) struct List {
     snapshot: Arc<Snapshot>,
