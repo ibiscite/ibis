@@ -2381,6 +2381,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({
                 "message": message, "findings": findings, "files": [], "saved": null,
                 "tools": {"path": path, "summary": "", "items": [], "exports": [],
+                          "basis": {"library": "0".repeat(64), "check": 1},
                           "review": {"primary": {"kind": "recheck", "label": "Check Again"}, "evidence": evidence}},
             }))
             .unwrap()
