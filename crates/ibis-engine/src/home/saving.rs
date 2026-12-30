@@ -171,6 +171,7 @@ impl Session {
                 staged,
             ))
         });
+        let mut filename = None;
         let save = || -> Result<(), String> {
             let changed = || words.get("home-report-changed");
             let (doc, library_file, original_library, original, staged) = review.ok_or_else(changed)?;
@@ -184,8 +185,16 @@ impl Session {
                 .ok_or_else(bad)?;
             staged::check_directory(stage).map_err(|_| changed())?;
             // Remember what the person agreed to replace before checking the manuscript.
-            let target = if let Some(destination) = request.destination.as_deref() {
-                if staged.is_folder() {
+            let target = if let Some(folder) = request.folder.as_deref() {
+                if request.replace || request.destination.is_some() {
+                    return Err(bad());
+                }
+                let path =
+                    super::share::free_path(Path::new(folder), source, staged.is_folder(), until).ok_or_else(bad)?;
+                filename = path.file_name().and_then(|name| name.to_str()).map(str::to_owned);
+                Some((destination_path(&path).map_err(error)?, None))
+            } else if let Some(destination) = request.destination.as_deref() {
+                if staged.is_folder() && request.replace {
                     return Err(bad());
                 }
                 let destination = Path::new(destination);
@@ -244,6 +253,13 @@ impl Session {
                     .ok_or_else(|| error(ErrorCode::TimedOut.into()))
             };
             in_time()?;
+            if staged.is_folder()
+                && let Some((path, _)) = &target
+            {
+                return staged
+                    .save_folder(source, path, || Instant::now() >= until)
+                    .map_err(|e| error(not_created(e)));
+            }
             // Only the bytes verified here can reach Save As. Native delivery checks
             // the same contents as late as possible before returning the path.
             let checked = staged.verify(source, target.is_some(), || Instant::now() >= until);
@@ -262,6 +278,15 @@ impl Session {
             }
             Ok(())
         };
-        HomeSaveShareResult { problem: save().err() }
+        match save() {
+            Ok(()) => HomeSaveShareResult {
+                filename,
+                problem: None,
+            },
+            Err(problem) => HomeSaveShareResult {
+                filename: None,
+                problem: Some(problem),
+            },
+        }
     }
 }

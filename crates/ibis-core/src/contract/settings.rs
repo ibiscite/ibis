@@ -98,7 +98,8 @@ impl OnlineService {
 /// Each row gives the wire variant, saved field, type and switch default
 /// or choice style, then the label, help line (optionally a longer tooltip),
 /// search words, capability, optional systems, optional enabling switch and
-/// `quiet` where the label says enough without the help line.
+/// `quiet` where the label says enough without the help line. Use `general`
+/// for automatic placement in the startup group, in declaration order.
 #[macro_export]
 macro_rules! preference_table {
     ($then:ident $($first:tt)*) => {
@@ -176,7 +177,7 @@ macro_rules! preference_table {
                 ["settings-search-icon-words"], Always },
             PickerPlacement picker_placement: OpeningPlacement(Menu) {
                 "general-placement", "general-placement-description",
-                ["general-placement-words"], PickerPlacement },
+                ["general-placement-words"], PickerPlacement; general },
             PreviewPanel preview_panel: bool(false) {
                 "settings-preview-panel", "settings-preview-panel-line",
                 ["settings-preview-panel-words"], PreviewPanel },
@@ -433,11 +434,136 @@ declared_choice! {
     BottomRight => ("bottom-right", "general-placement-bottom-right"),
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsReadRequest {
     Read {},
     Discover {},
+    Act { input: SettingsAct },
+}
+
+/// Only a press requires the exact screen. An edit names its control and desired value.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SettingsAct {
+    Show {
+        page: SettingsPageId,
+        detail: Option<SettingsDetailTarget>,
+    },
+    Refresh {},
+    Back {
+        screen: u64,
+    },
+    Filter {
+        query: String,
+    },
+    Press {
+        screen: u64,
+        id: String,
+    },
+    Choose {
+        id: String,
+        option: String,
+    },
+    Set {
+        id: String,
+        on: bool,
+    },
+    Enter {
+        id: String,
+        text: String,
+    },
+    Finished {
+        screen: u64,
+        success: bool,
+    },
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsScreen {
+    pub number: u64,
+    pub title: String,
+    pub pages: Vec<SettingsTab>,
+    pub open: SettingsPageId,
+    pub back: bool,
+    pub search: Option<String>,
+    pub body: Vec<SettingsSection>,
+    pub working: bool,
+    pub effect: Option<SettingsDetailAction>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsTab {
+    pub id: SettingsPageId,
+    pub title: String,
+    pub symbol: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsSection {
+    pub title: Option<String>,
+    pub footer: Option<String>,
+    pub collapsed: bool,
+    pub rows: Vec<SettingsLine>,
+}
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLine {
+    pub origin: Option<SettingsRowId>,
+    pub label: String,
+    pub description: String,
+    pub help: Option<String>,
+    pub timestamp: Option<u64>,
+    pub key: Option<String>,
+    pub parts: Vec<SettingsPart>,
+    pub disabled: bool,
+    pub link: bool,
+    pub trailing: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SettingsPart {
+    Button {
+        id: String,
+        label: String,
+        main: bool,
+    },
+    Switch {
+        id: String,
+        on: bool,
+        enabled: bool,
+    },
+    Choice {
+        id: String,
+        selected: String,
+        options: Vec<SettingsCatalogueOption>,
+        segmented: bool,
+    },
+    Field {
+        id: String,
+        value: String,
+        placeholder: String,
+        typed: SettingsTextKind,
+        submit: Option<String>,
+    },
+    Native {
+        slot: SettingsSlot,
+    },
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsSlot {
+    Shortcut,
+    Library,
+    Login,
+    Integration,
+    System,
+    Palette,
+    Sample,
+    Brand,
+    Additions,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -934,6 +1060,9 @@ pub struct SettingsDetailChoice {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SettingsDetailAction {
+    Command {
+        row: SettingsRowId,
+    },
     Navigate {
         target: SettingsDetailTarget,
     },
@@ -1279,6 +1408,8 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<SettingsScreen>,
     /// Whether an explicit shortcut may name the local manuscript in front.
     pub can_suggest_manuscript: bool,
     /// A private announcement after a native copy without a delivery ticket.

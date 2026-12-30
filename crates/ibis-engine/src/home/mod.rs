@@ -228,6 +228,7 @@ struct State {
 
 struct Job {
     prepared: Option<(card::Pending, Box<library::intake::Proposal>)>,
+    screen: Option<share::Screen>,
     withheld: Option<HomeResult>,
     sending: Option<crate::abilities::sending::SendPlan>,
     reviewed: Option<Arc<crate::service::PackedDocument>>,
@@ -265,6 +266,7 @@ impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool, writes: bool) -> Self {
         Self {
             prepared: None,
+            screen: None,
             withheld: None,
             sending: None,
             reviewed: None,
@@ -416,6 +418,10 @@ impl Session {
                 CheckDocumentLocal { path }
             };
         }
+        let mut screen = None;
+        if let Some(reply) = share::begin(state.last.as_mut(), &mut request, &mut screen)? {
+            return Ok(reply);
+        }
         let file_button = match &request.work {
             Answered { offer, .. } => state
                 .memory
@@ -483,6 +489,10 @@ impl Session {
             library_offer.is_none() && writes(&request.work),
         );
         job.share = share;
+        job.screen = screen;
+        if let Some(screen) = &job.screen {
+            Arc::make_mut(&mut job.state).result = screen.preparing();
+        }
         let acknowledged = if let AcknowledgeShare { revision } = &request.work {
             state
                 .last
@@ -501,12 +511,13 @@ impl Session {
                 .last
                 .as_mut()
                 .filter(|prior| {
-                    matches!(
-                        prior.state.result,
-                        Some(HomeResult::Share {
-                            share: HomeShare { handoff: Some(_), .. }
-                        })
-                    )
+                    prior.screen.is_some()
+                        || matches!(
+                            prior.state.result,
+                            Some(HomeResult::Share {
+                                share: HomeShare { handoff: Some(_), .. }
+                            })
+                        )
                 })
                 .and_then(|prior| prior.sending.take())
         } else {
@@ -638,6 +649,7 @@ impl Session {
                     Ok(HomeResult::Share { share }) => share.choice.format,
                     _ => None,
                 };
+                let result = progress.share_card(result, words);
                 progress.finish(result, library_offer, |result, memory| {
                     if let Some(buttons) = selected {
                         memory.files = buttons;
@@ -1075,7 +1087,7 @@ impl Work {
             }
             UndoRename { change } => self.undo_rename(&change),
             PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
-            AcknowledgeShare { .. } | Send { .. } => Err(self.words.get("send-changed")),
+            ShareCard { .. } | AcknowledgeShare { .. } | Send { .. } => Err(self.words.get("send-changed")),
             SaveRevision { destination, .. } => {
                 let Some(Target::SaveRevision { key, confirm, .. }) = target else {
                     return Err(self.words.get("revision-unavailable-now"));

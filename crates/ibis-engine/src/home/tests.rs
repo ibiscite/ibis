@@ -2768,7 +2768,9 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     assert!(matches!(f.run(copy.clone()).result, Some(HomeResult::Copied { .. })));
     fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
     let destination = f.path("out.bib");
-    let ability = crate::abilities::ALL.iter().find(|ability| !ability.takes.is_empty());
+    let ability = crate::abilities::ALL
+        .iter()
+        .find(|ability| matches!(ability.takes, [crate::abilities::Takes::Works]));
     let ability = ability.map(|ability| HomeWork::Ability {
         id: ability.id.into(),
         items: items.clone(),
@@ -2931,6 +2933,7 @@ fn share_protects_the_document_and_its_bibliographies() {
                     language: Language::English,
                     library_file: None,
                     path: file.path.clone(),
+                    folder: None,
                     destination: to.map(str::to_owned),
                     replace: to.is_some(),
                 },
@@ -3034,6 +3037,7 @@ fn share_reference_file_keeps_explicit_citations_alongside_nocite_all() {
             language: Language::English,
             library_file: None,
             path: file.path.clone(),
+            folder: None,
             destination: None,
             replace: false,
         },
