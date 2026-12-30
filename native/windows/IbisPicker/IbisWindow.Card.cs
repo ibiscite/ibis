@@ -184,6 +184,7 @@ public sealed partial class IbisWindow
             choose.Click += (_, _) => next.TrySetResult(null);
             content.Children.Add(choose);
         }
+        FileHandoff? handoff = null;
         bool waiting = false;
         bool preparing = false, dismiss = false;
         void Edit(CardAct act)
@@ -236,6 +237,12 @@ public sealed partial class IbisWindow
                 AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
                 panel.Children.Add(text);
             }
+            if (row.Preview is { Folder: var folder, Filename: { } filename, Save: { } save } preview)
+                AddFileActions(panel, folder, preview.Cloud, chosen =>
+                {
+                    // The card's own Save button prepares the file. Only what follows differs.
+                    if (!waiting && next.TrySetResult(new CardActPress(save))) handoff = new(filename, chosen);
+                });
             if (row.Input is { } input)
             {
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
@@ -344,6 +351,8 @@ public sealed partial class IbisWindow
                 waiting = true;
                 choose.IsEnabled = extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
+                var following = handoff;
+                handoff = null;
                 if (source != libraryGeneration) break;
                 next = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 // A new scope needs a new preview and fresh confirmation, in this same dialog.
@@ -398,7 +407,9 @@ public sealed partial class IbisWindow
                     waiting = true;
                     try
                     {
-                        if (await DeliverAsync(client, delivery, Button(deliver.Button)!.Label, source)) break;
+                        if (await (following is null
+                            ? DeliverAsync(client, delivery, Button(deliver.Button)!.Label, source)
+                            : HandOffAsync(client, delivery, following, source))) break;
                         Draw(null);
                     }
                     catch (Exception error) when (PickerWindow.IsShellError(error))

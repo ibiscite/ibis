@@ -10,7 +10,7 @@ namespace IbisPicker;
 
 internal static partial class LibraryFilePicker
 {
-    private const int Cancelled = unchecked((int)0x800704C7);
+    internal const int Cancelled = unchecked((int)0x800704C7);
 
     private sealed record NewFile(string Title, string Name, string Format, HomeShareFile[]? Types = null)
     {
