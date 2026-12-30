@@ -1780,6 +1780,49 @@ def x11_paste(binary, wm):
                 wait(lambda: clipboard().startswith(b"@book{Example2026,"), "Return did not copy the BibTeX export")
                 assert editor_text() == cited, "the share preset pasted into the editor"
                 print("Return copied BibTeX with automatic paste enabled.")
+
+                # Use the same invented reference and editor for Share from the draft.
+                frame = open_for_paste()
+                key("shift+Return")
+                wait(lambda: query(frame) == "" and preview(frame, expected), "Share had no staged reference")
+                key("ctrl+k")
+                share = say("home-share-references")
+                filter_menu(frame, "picker-commands", share.lower())
+                wait(lambda: marked(frame, share), "the draft did not offer Share")
+                key("Return")
+
+                def focused_as():
+                    return next((node for node in walk(desktop) if plain(node.name) == say("home-share-as")
+                                 and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+                row = wait(focused_as, "Share did not focus As")
+                card = row
+                while card.getRole() not in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_FRAME):
+                    card = card.parent
+                assert named(card, say("intent-style")), "the style choice has no accessible name"
+                key("space")
+                wait(lambda: named(card, say("picker-peek-citation")), "As did not open from the keyboard")
+                key("Down", "Return")
+                wait(lambda: focused_as() and named(card, expected, pyatspi.ROLE_LABEL),
+                     "choosing Citation lost focus or did not update the preview")
+                click(card, say("preview-save-as"))
+                click(desktop, say("home-export-rich-text"))
+                title = say("preview-save-as")
+                dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                              "the file dialog did not open for Rich Text")
+                output("xdotool", "windowactivate", "--sync", dialog)
+                key("Escape")
+                wait(lambda: named(card, expected, pyatspi.ROLE_LABEL)
+                     and (save := named(card, title, pyatspi.ROLE_PUSH_BUTTON))
+                     and save.getState().contains(pyatspi.STATE_SENSITIVE),
+                     "cancelling Save As lost the preview or left the buttons disabled")
+                assert clipboard().startswith(b"@book{Example2026,"), "choosing a format changed the clipboard"
+                tab_until(named(card, say("home-copy-pack"), pyatspi.ROLE_PUSH_BUTTON), "Copy")
+                key("space")
+                wait(lambda: clipboard("UTF8_STRING") == expected.encode(), "Share copied a different citation")
+                for target in ("text/html", "text/rtf"):
+                    assert b"Taylor" in clipboard(target), f"Share omitted the citation from {target}"
+                assert editor_text() == cited, "Share pasted into the editor"
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

@@ -201,7 +201,6 @@ impl Home {
             .set(self.library.source_generation.get() + 1);
         self.library.pending.take();
         self.dismiss_card();
-        self.dismiss_library_share();
         if let Some(dialog) = self.library.intake.take() {
             dialog.force_close();
         }
@@ -1518,7 +1517,7 @@ impl Home {
             },
         );
         rest.append_submenu(Some(&model.words.citation_style), &styles);
-        let share = move |home: &Rc<Self>| home.share_sheet(source.clone(), Some(section));
+        let share = move |home: &Rc<Self>| home.share_card(source.clone(), Some(section));
         command(&rest, "share", &model.words.share, Box::new(share));
         let exports = gio::Menu::new();
         for (index, export) in model.exports.iter().enumerate() {
