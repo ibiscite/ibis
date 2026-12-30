@@ -526,7 +526,7 @@ impl Sheet {
     }
 
     /// Give the keyboard to the first row that has a control.
-    fn enter(&self) {
+    fn enter(self: &Rc<Self>) {
         let first = (0..self.rows.n_items()).find_map(|place| {
             let data = self.rows.item(place).and_downcast::<glib::BoxedAnyObject>()?;
             let row = data.borrow::<CardRow>();
@@ -534,14 +534,18 @@ impl Sheet {
         });
         let Some((place, id)) = first else { return };
         self.list.scroll_to(place, gtk::ListScrollFlags::NONE, None);
-        let control = self.controls.borrow().get(&id).and_then(glib::WeakRef::upgrade);
-        match control.filter(|control| control.is_mapped()) {
-            Some(control) => {
+        // The list draws the row in one of its next frames.
+        let sheet = Rc::downgrade(self);
+        self.scroll.add_tick_callback(move |scroll, _| {
+            let Some(sheet) = sheet.upgrade().filter(|_| scroll.is_focus()) else {
+                return glib::ControlFlow::Break;
+            };
+            let control = sheet.controls.borrow().get(&id).and_then(glib::WeakRef::upgrade);
+            if let Some(control) = control.filter(|control| control.is_mapped()) {
                 control.grab_focus();
             }
-            // Drawing the row gives it the keyboard.
-            None => drop(self.focus.replace(Some(id))),
-        }
+            glib::ControlFlow::Continue
+        });
     }
 
     /// Give `widget` the keyboard if this row is to have it.
@@ -837,6 +841,15 @@ impl Sheet {
                 crate::redraw::choices(combo, &names, choice.selected as u32);
                 last.choice.clone_from(&next.choice);
             }
+            // The press already drew this tick. A new box would lose the keyboard.
+            if let Some(check) = widget.downcast_ref::<gtk::CheckButton>()
+                && let (Some(was), Some(tick)) = (last.tick, next.tick)
+                && self.sharing
+                && was.enabled == tick.enabled
+                && check.is_active() == tick.on
+            {
+                last.tick = next.tick;
+            }
             if *last == *next {
                 drop(last);
                 self.focus.take();
@@ -999,18 +1012,16 @@ mod tests {
         rows.extend((0..30).map(|i| ticked(&format!("tick-{i}"))));
         rows.push(told("end"));
         let ids: Vec<_> = rows.iter().map(|row| row.id.clone()).collect();
-        home.show_card(
-            HomeCard {
-                base: 1,
-                revision: 1,
-                heading: "Share".into(),
-                message: None,
-                focus: Some("as".into()),
-                rows,
-                buttons: vec![],
-            },
-            true,
-        );
+        let card = HomeCard {
+            base: 1,
+            revision: 1,
+            heading: "Share".into(),
+            message: None,
+            focus: Some("as".into()),
+            rows,
+            buttons: vec![],
+        };
+        home.show_card(card.clone(), true);
         let sheet = home.library.card.borrow().clone().unwrap();
         let active = || {
             let controls = sheet.controls.borrow();
@@ -1066,6 +1077,27 @@ mod tests {
             context.iteration(false);
         }
         assert_eq!(walk(gtk::DirectionType::TabForward), wanted);
+        // A ticked box stays the same box, and keeps the keyboard.
+        let check = sheet.controls.borrow()["tick-0"].upgrade().unwrap();
+        let check = check.downcast::<gtk::CheckButton>().unwrap();
+        check.grab_focus();
+        check.set_active(false);
+        let mut card = card;
+        card.revision = 2;
+        card.focus = Some("tick-0".into());
+        for row in &mut card.rows {
+            match row.id.as_str() {
+                "tick-0" => row.tick.as_mut().unwrap().on = false,
+                "end" => row.details = vec!["Other words".into()],
+                _ => {}
+            }
+        }
+        home.show_card(card, true);
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < until {
+            context.iteration(false);
+        }
+        assert!(crate::redraw::active(&check) && !check.is_active());
         home.window.destroy();
     }
 
