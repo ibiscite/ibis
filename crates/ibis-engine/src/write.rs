@@ -381,6 +381,8 @@ pub struct WriteError {
     /// The line of the library file that is in the way.
     line: Option<NonZeroU32>,
     named: Option<Box<Named>>,
+    /// Zotero is open but didn't answer.
+    silent: bool,
 }
 
 /// The files a refusal names, as a person can read them.
@@ -416,11 +418,20 @@ impl From<WriteProblem> for WriteError {
             credential: None,
             line: None,
             named: None,
+            silent: false,
         }
     }
 }
 
 impl WriteError {
+    /// Zotero on this computer took the request or not, and never said.
+    fn silent() -> Self {
+        Self {
+            silent: true,
+            ..WriteProblem::ZoteroWrite.into()
+        }
+    }
+
     pub(crate) fn about(field: &str) -> Self {
         Self {
             kind: WriteProblem::Invalid,
@@ -428,6 +439,7 @@ impl WriteError {
             credential: None,
             line: None,
             named: None,
+            silent: false,
         }
     }
 
@@ -440,6 +452,7 @@ impl WriteError {
             credential: None,
             line,
             named: None,
+            silent: false,
         }
     }
 
@@ -508,6 +521,7 @@ impl From<WriteError> for EngineError {
             WriteProblem::AddingDisabled => ErrorReason::AiAddingDisabled,
             WriteProblem::ZoteroAuthorization => ErrorReason::ZoteroAddAuthorization,
             WriteProblem::ZoteroKey => ErrorReason::ZoteroWebKeyRefused,
+            WriteProblem::ZoteroWrite if error.silent => ErrorReason::ZoteroSilent,
             WriteProblem::ZoteroWrite => ErrorReason::OnlineZotero,
             WriteProblem::LookupOff => ErrorReason::OnlineActionsOff,
             WriteProblem::LookupNotFound => ErrorReason::OnlineNotFound,

@@ -208,8 +208,8 @@ fn agent() -> &'static Agent {
 pub(crate) fn server_id(root: &str) -> Result<String, WriteError> {
     let response = agent().get(root).call().map_err(|error| match error {
         // Open but silent. Asking for permission would not help.
-        ureq::Error::Timeout(_) => WriteProblem::ZoteroWrite,
-        _ => WriteProblem::ZoteroAuthorization,
+        ureq::Error::Timeout(_) => WriteError::silent(),
+        _ => WriteProblem::ZoteroAuthorization.into(),
     })?;
     if !response.status().is_success() || header(&response, "Zotero-API-Version") != Some("3") {
         return Err(WriteProblem::ZoteroAuthorization.into());
@@ -722,7 +722,7 @@ impl Client {
             .header("If-None-Match", "*")
             .header("Content-Type", "application/x-www-form-urlencoded")
             .send(form.as_bytes())
-            .map_err(|_| WriteProblem::ZoteroWrite.into())
+            .map_err(|error| self.unanswered(&error))
     }
 
     /// This is callable only by the journal's undo of its own receipt. The
@@ -806,7 +806,7 @@ impl Client {
             .header(VERSION, version.to_string())
             .header("Content-Type", "application/json")
             .send(change.to_string().as_bytes())
-            .map_err(|_| WriteProblem::ZoteroWrite)?;
+            .map_err(|error| self.unanswered(&error))?;
         match response.status().as_u16() {
             204 if self.pinned(&response) => Ok(()),
             404 if self.pinned(&response) => Err(WriteProblem::UnknownReference.into()),
@@ -830,7 +830,7 @@ impl Client {
             .header(VERSION, version.to_string())
             .header("Content-Type", "application/json")
             .send(bytes.as_slice())
-            .map_err(|_| WriteProblem::ZoteroWrite)?;
+            .map_err(|error| self.unanswered(&error))?;
         if !self.pinned(&response) {
             return Err(WriteProblem::ZoteroWrite.into());
         }
@@ -975,11 +975,18 @@ impl Client {
             .headers(self.agent().get(format!("{}{path}", self.root)), false)
             .header("Accept", "application/json")
             .call()
-            .map_err(|_| WriteProblem::ZoteroWrite)?;
+            .map_err(|error| self.unanswered(&error))?;
         if !self.pinned(&response) || !matches!(response.status().as_u16(), 200 | 404) {
             return Err(self.status(&response).into());
         }
         Ok(response)
+    }
+
+    fn unanswered(&self, error: &ureq::Error) -> WriteError {
+        match (error, &self.route) {
+            (ureq::Error::Timeout(_), Route::Local { .. }) => WriteError::silent(),
+            _ => WriteProblem::ZoteroWrite.into(),
+        }
     }
 
     fn status(&self, response: &Response<Body>) -> WriteProblem {
@@ -2517,6 +2524,37 @@ pub(super) mod tests {
         ] {
             assert!(!storage_url(url));
         }
+    }
+
+    #[test]
+    fn a_zotero_that_never_answers_is_not_called_closed() {
+        use ibis_core::contract::ErrorReason;
+        let reason = |route, error: &ureq::Error| {
+            let client = Client {
+                permit: None,
+                root: String::new(),
+                route,
+                key: String::new(),
+            };
+            let error = client.unanswered(error);
+            // It may have come through all the same, so it stays as doubtful as any lost answer.
+            assert_eq!(error.kind(), WriteProblem::ZoteroWrite);
+            ibis_core::contract::EngineError::from(error).reason
+        };
+        let local = || Route::Local {
+            server: "invented".into(),
+            profile: LibraryId::digest(b"invented"),
+        };
+        let late = ureq::Error::Timeout(ureq::Timeout::Global);
+        assert_eq!(reason(local(), &late), Some(ErrorReason::ZoteroSilent));
+        assert_eq!(
+            reason(local(), &ureq::Error::ConnectionFailed),
+            Some(ErrorReason::OnlineZotero)
+        );
+        assert_eq!(
+            reason(Route::Web { account: 1 }, &late),
+            Some(ErrorReason::OnlineZotero)
+        );
     }
 
     #[test]
