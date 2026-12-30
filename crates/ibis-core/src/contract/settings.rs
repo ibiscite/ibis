@@ -1065,6 +1065,8 @@ pub struct SettingsDetailChoice {
 pub enum SettingsDetailAction {
     Command {
         row: SettingsRowId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        update: Option<SettingsUpdate>,
     },
     Navigate {
         target: SettingsDetailTarget,
@@ -1104,6 +1106,13 @@ pub enum SettingsDetailAction {
 pub enum UpdateChannel {
     Stable,
     Nightly,
+}
+
+/// An update command for a displayed control. A staged build needs only a relaunch.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsUpdate {
+    pub request: Option<UpdatesRequest>,
+    pub waiting: Option<String>,
 }
 
 /// The desktop updater, asked by the app.

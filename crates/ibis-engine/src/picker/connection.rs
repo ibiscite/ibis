@@ -545,6 +545,21 @@ impl<'a> Connection<'a> {
                     return self.read_settings(request);
                 };
                 let mut saved = self.read_settings(SettingsReadRequest::Read {})?;
+                use ibis_core::contract::settings::{SettingsAct, SettingsPageId, UpdatesRequest};
+                // Read the local update cache on entry, including reconnects directly into a detail.
+                if cfg!(target_os = "linux")
+                    && (self.settings_window.updates.is_none()
+                        || matches!(
+                            input,
+                            SettingsAct::Show {
+                                page: SettingsPageId::General,
+                                detail: None
+                            }
+                        ))
+                    && let Ok(status) = crate::updates::answer(UpdatesRequest::Read {}, &self.owner())
+                {
+                    self.settings_window.updates = Some(status);
+                }
                 let mut window = std::mem::take(&mut self.settings_window);
                 let recent = self
                     .history()
@@ -739,9 +754,19 @@ impl<'a> Connection<'a> {
             ShellMethod::ShortcutsChange => answer::<shell_methods::ShortcutsChange>(params, |request| {
                 crate::system_actions::change_shortcuts(request, &self.owner(), self.services.engine)
             }),
-            ShellMethod::Updates => {
-                answer::<shell_methods::Updates>(params, |request| crate::updates::answer(request, &self.owner()))
-            }
+            ShellMethod::Updates => answer::<shell_methods::Updates>(params, |request| {
+                let result = crate::updates::answer(request, &self.owner());
+                if self.settings_window.updates.is_some() {
+                    // Recover the saved switches after a refusal. Never repeat the request.
+                    if let Some(saved) = result.as_ref().ok().cloned().or_else(|| {
+                        crate::updates::answer(ibis_core::contract::settings::UpdatesRequest::Read {}, &self.owner())
+                            .ok()
+                    }) {
+                        self.settings_window.updates = Some(saved);
+                    }
+                }
+                result
+            }),
             ShellMethod::SettingsFile => {
                 answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
             }

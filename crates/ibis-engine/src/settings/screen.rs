@@ -15,6 +15,7 @@ pub(crate) struct Window {
     query: String,
     controls: HashMap<String, Answer>,
     pending: Option<bool>,
+    pub(crate) updates: Option<UpdatesResult>,
 }
 
 enum Answer {
@@ -241,6 +242,14 @@ impl Window {
                         }
                         continue;
                     }
+                    if row.capability == d::Capability::Updates
+                        && let Some(updates) = &self.updates
+                    {
+                        if let Some(line) = view.update(row, updates)? {
+                            rows.push(line);
+                        }
+                        continue;
+                    }
                     rows.push(view.row(row, saved)?);
                     if row.id == SettingsRowId::SearchLibrary && matches!(d::Platform::HERE, d::Platform::Windows) {
                         rows.push(native(SettingsSlot::Palette));
@@ -362,6 +371,91 @@ impl View {
         groups
     }
 
+    fn update(&mut self, row: &d::Row, saved: &UpdatesResult) -> Result<Option<SettingsLine>, EngineError> {
+        use UpdatesRequest::*;
+        use d::StatusEffect;
+        let command = |request| {
+            let waiting = match request {
+                Some(Install {}) => saved.version.as_ref().map(|version| {
+                    crate::catalogue::say(None, d::update_state("downloading").text, &[("value", version)])
+                }),
+                Some(Check { .. } | SetChannel { .. }) => Some(words(d::update_state("checking").text)),
+                _ => None,
+            };
+            Effect::Command {
+                row: row.id,
+                update: Some(SettingsUpdate { request, waiting }),
+            }
+        };
+        let id = format!("{:?}", row.id);
+        let mut line = SettingsLine {
+            origin: Some(row.id),
+            label: words(row.label),
+            description: words(row.help_line),
+            help: Some(words(row.help)),
+            key: row.settings_key.as_deref().map(str::to_owned),
+            ..Default::default()
+        };
+        match &row.control {
+            d::Control::Status { .. } if saved.available || saved.managed_by.is_some() => {
+                line.description.clone_from(&saved.text);
+                line.timestamp = saved.checked_at;
+                if let Some(url) = &saved.notes {
+                    line.parts.push(self.button(
+                        format!("{id}/notes"),
+                        words("settings-updates-whats-new"),
+                        false,
+                        Effect::OpenLink { url: url.clone() },
+                    ));
+                }
+                if saved.available
+                    && let Some(action) = &d::update_state(saved.state.id()).action
+                {
+                    let request = match action.id {
+                        StatusEffect::InstallUpdate => Some(Install {}),
+                        StatusEffect::RestartToUpdate => None,
+                        StatusEffect::CheckForUpdates => Some(Check { now: true }),
+                        _ => return Err(bad()),
+                    };
+                    line.parts.push(self.button(
+                        id,
+                        words(action.label),
+                        action.id != StatusEffect::CheckForUpdates,
+                        command(request),
+                    ));
+                }
+            }
+            _ if !saved.available => return Ok(None),
+            d::Control::Toggle { .. } => {
+                line.parts
+                    .push(self.toggle(id, saved.checks, Some(command(Some(SetChecks { on: !saved.checks })))))
+            }
+            d::Control::Choice { options, style, .. } => {
+                let mut selected = String::new();
+                let mut choices = Vec::new();
+                for option in *options {
+                    let channel = match option.id {
+                        "stable" => UpdateChannel::Stable,
+                        "nightly" => UpdateChannel::Nightly,
+                        _ => return Err(bad()),
+                    };
+                    if channel == saved.channel {
+                        selected = option.id.into();
+                    }
+                    choices.push(SettingsDetailChoice {
+                        id: option.id.into(),
+                        label: words(option.label),
+                        action: command(Some(SetChannel { channel })),
+                    });
+                }
+                line.parts
+                    .push(self.choice(id, selected, choices, matches!(style, d::ChoiceStyle::Segmented)));
+            }
+            _ => return Err(bad()),
+        }
+        Ok(Some(line))
+    }
+
     fn row(&mut self, row: &d::Row, saved: &SettingsResult) -> Result<SettingsLine, EngineError> {
         use d::{Binding as B, Control as C};
         let id = format!("{:?}", row.id);
@@ -478,7 +572,15 @@ impl View {
             (C::Shortcut { .. }, _) => slot(SettingsSlot::Shortcut),
             (C::Library { .. }, _) => slot(SettingsSlot::Library),
             (C::Integration { .. }, _) => slot(SettingsSlot::Integration),
-            (C::Action { button }, _) => self.button(id, words(button), false, Effect::Command { row: row.id }),
+            (C::Action { button }, _) => self.button(
+                id,
+                words(button),
+                false,
+                Effect::Command {
+                    row: row.id,
+                    update: None,
+                },
+            ),
             (
                 _,
                 B::Native {
