@@ -699,7 +699,10 @@ pub fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outcome, Pro
     let (prefs, edits) = Field::carry(app, snapshot.prefs.as_deref(), &fields);
     let prefs = prefs.filter(|prefs| Some(prefs) != snapshot.prefs.as_ref());
     let edits: Vec<_> = edits.iter().map(|edit| Edit::new(edit, &edit.text)).collect();
-    apply(document, &snapshot, prefs.as_deref(), &edits)?;
+    // The fields change only their form, so this is no change of the paper to record.
+    if !edits.is_empty() || prefs.is_some() {
+        document.write(prefs.as_deref().map(pref_pieces).as_deref(), &edits)?;
+    }
     Ok(Outcome {
         written: edits.len(),
         tracked: snapshot.tracked,
