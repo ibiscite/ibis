@@ -214,7 +214,15 @@ impl Window {
                             query: None,
                         })?;
                         let mut inline = view.details(&format!("{:?}", row.id), page);
-                        if let Some(item) = inline
+                        if matches!(row.id, SettingsRowId::OnlineServices | SettingsRowId::AiApps) {
+                            rows.push(SettingsLine {
+                                origin: Some(row.id),
+                                label: words(row.label),
+                                description: words(row.help_line),
+                                help: Some(words(row.help)),
+                                ..Default::default()
+                            });
+                        } else if let Some(item) = inline
                             .iter_mut()
                             .flat_map(|g| &mut g.rows)
                             .find(|line| !line.label.is_empty())
@@ -222,6 +230,12 @@ impl Window {
                             item.origin = Some(row.id);
                         }
                         for section in inline {
+                            if let Some(label) = section.title {
+                                rows.push(SettingsLine {
+                                    label,
+                                    ..Default::default()
+                                });
+                            }
                             rows.extend(section.rows);
                         }
                         continue;
