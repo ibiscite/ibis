@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import socket
 import sqlite3
@@ -22,7 +21,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, left_library, refused_undo, say, say_one, say_variant, until
+from native_check import Try, left_library, library_edits, refused_undo, say, say_variant, until
 
 
 def plain(name):
@@ -1009,13 +1008,7 @@ def library_page(_frame, _citation, reopen, app):
 
 def check_library(app, step):
     """The shared Library journey with the current picker's switch and citation steps."""
-    title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
-    add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
     shelf = app.folder / "Invented empty shelf.bib"
-
-    def save_count(n):
-        return say("intake-save-count", count=str(n))
-
     with step("library-switch") as look:
         shelf.write_text("", encoding="utf-8")
         app.switch(shelf)
@@ -1025,143 +1018,7 @@ def check_library(app, step):
         look(app.picture)
         key("Escape")
         wait(lambda: query(app.frame) == "", "Escape did not clear Search")
-    with step("library-add") as look:
-        app.to_library()
-        app.menu(add, say("home-add-reference"))
-        app.typing(titles)  # Nothing is clicked first: the keyboard must already be there.
-        app.type(title)
-        app.press(say("record-add-person"))
-        app.fill(family, "Vale")
-        app.fill(given, "Avery")
-        app.fill(say("record-date"), "2031")
-        app.save(say("picker-online-confirm-save"))
-        app.row(title, "Vale", "2031")
-        assert title in shelf.read_text(encoding="utf-8"), "The new reference is not in the chosen file"
-        look(app.picture)
-    with step("library-import") as look:
-        # A real file has accents written two ways, a key used twice and an entry somebody broke.
-        file = app.folder / "Invented import.bib"
-        file.write_text(f"@article{{tide, title = {{{tide}}}, author = {{Okoro, Sam}}, year = {{2030}}, keywords = {{harbour}}, "
-                        "file = {tide.pdf}}\n"
-                        "@book{cafe, title = {Invented caf{\\'e} ledger}, author = {Ångström, Zo{\\\"e}}, year = {2029}, keywords = {harbour}}\n"
-                        "@book{twice, title = {Invented first twin}, year = {2028}}\n"
-                        "@book{twice, title = {Invented second twin}, year = {2027}}\n"
-                        "@book{broken, title = {Invented gap, year = {2026}\n", encoding="utf-8")
-        shutil.copy(ROOT / "fixtures" / "native-macos" / "tidal-notebook.pdf", app.folder / "tide.pdf")
-        before = file.read_bytes()
-        app.to_library()
-        app.menu(add, say("home-local-import"))
-        app.pick(file)
-        app.reviewed(tide)
-        app.reviewed(cafe)
-        for twin in ("Invented first twin", "Invented second twin"):
-            app.reviewed(twin)
-        app.noted(say("intake-key"))
-        app.noted(say("intake-unreadable"))
-        app.save(save_count(4))
-        app.row(tide, "Okoro", "2030")
-        app.row(cafe, "Ångström", "2029")
-        app.row("Invented first twin", "2028")
-        app.row("Invented second twin", "2027")
-        app.gone("Invented gap")
-        assert file.read_bytes() == before, "The import changed the person's file"
-        look(app.picture)
-        imported = shelf.read_text(encoding="utf-8")
-        app.sort(titles)
-        app.order(cafe, title, tide)
-        app.sort(say("home-local-author"))
-        app.order(cafe, tide, title)
-        app.search("#harbour has:pdf")
-        app.gone(cafe)
-        app.gone(title)
-        app.row(tide)
-        app.search("")
-        app.row(title)
-    with step("reader-text", alone=True) as look:
-        app.page_text(tide, "invented notebook")
-        look(app.picture)
-        app.leave_reader()
-    with step("library-undo-import") as look:
-        # Undo takes the whole import back out of the file, and only that.
-        app.undo(say("home-local-undo", action=say("home-local-import").rstrip("…") + " · " + shelf.stem))
-        app.gone(tide)
-        app.gone(cafe)
-        app.row(title, "Vale", "2031")
-        kept = shelf.read_text(encoding="utf-8")
-        assert title in kept and tide not in kept and len(kept) < len(imported), "Undo did not take back the import"
-        look(app.picture)
-    with step("library-attach", alone=True) as look:
-        # The PDF stays where it is, and the reference in the .bib file names it.
-        attach = say("home-attach-pdf")
-        app.choose(title)
-        app.press(attach)
-        app.pick(app.folder / "tide.pdf", attach)
-        app.said(say("home-pdf-attached", file="tide.pdf"))
-        app.search("has:pdf")
-        app.row(title)
-        look(app.picture)
-        app.undo(say("home-local-undo", action=attach.rstrip("…") + " · " + shelf.stem))
-        app.gone(title)
-        app.search("")
-        app.row(title)
-    with step("library-found") as look:
-        file = app.folder / "Invented matches.bib"
-        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}, keywords = {mineral}}\n"
-                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}, keywords = {mineral}}\n"
-                        "@book{east, title = {Basalt notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
-                        "@book{west, title = {Basalt notes, west}, author = {Fen, Oriel}, year = {2021}}\n", encoding="utf-8")
-        app.menu(add, say("home-local-import"))
-        app.pick(file)
-        app.reviewed("A quartz census")
-        app.save(save_count(4))
-        app.row("A quartz census", "Vale", "2020")
-        app.found("lamp survey", title)
-        look(app.picture)
-    with step("library-many", alone=True) as look:
-        # The list first draws 300 references. Select All takes the ones below them too, so a click must let go of those.
-        parcels = [f"Invented parcel {n}" for n in range(1000, 1320)]
-        app.to_library()
-        file = app.folder / "Invented parcels.bib"
-        file.write_text("".join(f"@book{{p{n}, title = {{{title}}}, year = {{2025}}}}\n" for n, title in enumerate(parcels)),
-                        encoding="utf-8")
-        app.menu(add, say("home-local-import"))
-        app.pick(file)
-        app.reviewed(parcels[0])
-        app.save(save_count(len(parcels)))
-        app.said(say("intake-saved", count=str(len(parcels))))
-        app.sort(titles)
-        app.search("parcel")
-        app.gone(title)
-        app.order(*parcels[:3])
-        app.select_all()
-        app.counted(len(parcels))
-        app.choose(parcels[1])
-        app.counted(1)
-        look(app.picture)
-        # A click while Select All still loads is the newer wish.
-        with app.engine_held():
-            app.select_all()
-            app.choose(parcels[2])
-        time.sleep(3)  # The answer that was held arrives, and must change nothing.
-        app.counted(1)
-        app.search("")
-        app.row("A quartz census")
-    with step("library-large", alone=True) as look:
-        # A whole library in one file. The review offers all of it, and all of it is saved.
-        ledgers = [f"Invented ledger {n}" for n in range(1000, 3600)]
-        file = app.folder / "Invented ledgers.bib"
-        file.write_text("".join(f"@book{{l{n}, title = {{{title}}}, year = {{2024}}}}\n" for n, title in enumerate(ledgers)),
-                        encoding="utf-8")
-        app.to_library()
-        app.menu(add, say("home-local-import"))
-        app.pick(file)
-        app.reviewed(ledgers[0])
-        look(app.picture)
-        app.save(save_count(len(ledgers)))
-        app.said(say("intake-saved", count=str(len(ledgers))))
-        app.search(ledgers[-1])
-        app.row(ledgers[-1])
-        app.search("")
+    library_edits(app, step, shelf)
     with step("matches", alone=True) as look:
         check_matches(app, look)
     with step("library-left", alone=True) as look:

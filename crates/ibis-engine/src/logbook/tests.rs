@@ -21,7 +21,7 @@ struct Tried {
 fn a_bib() -> Tried {
     use ibis_sources::bibtex_edit::BibFile;
     let dir = crate::test_support::scratch().unwrap();
-    let path = std::fs::canonicalize(dir.path()).unwrap().join("project.bib");
+    let path = ibis_sources::real_path(dir.path()).unwrap().join("project.bib");
     let before = "@book{old,title={Invented Harbor}}";
     std::fs::write(&path, before).unwrap();
     let entries = ["lantern", "bridge"].map(|key| (key.to_owned(), format!("@book{{{key},title={{Invented}}}}")));

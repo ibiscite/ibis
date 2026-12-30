@@ -51,7 +51,6 @@ internal sealed class SettingsUpdates
         card.Description = new StackPanel { Spacing = DesignTokens.GapTight, Children = { help, state } };
         card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { notes, press } };
         statuses.Add(new StatusRow(card, state, press, notes));
-        // Settings builds its pages once, so the state is read each time the page shows.
         if (managed)
             card.Visibility = Visibility.Collapsed;
         else
@@ -92,7 +91,11 @@ internal sealed class SettingsUpdates
 
         var segments = new Segmented();
         foreach (var option in choice.Options)
-            segments.Items.Add(new SegmentedItem { Content = Text(option.Label), Tag = option.Id });
+        {
+            var item = new SegmentedItem { Content = Text(option.Label), Tag = option.Id };
+            AutomationProperties.SetName(item, $"{label} · {item.Content}");
+            segments.Items.Add(item);
+        }
         segments.SelectionChanged += (_, _) =>
         {
             if (segments.SelectedItem is SegmentedItem { Tag: string id })

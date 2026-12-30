@@ -162,7 +162,7 @@ public sealed partial class IbisWindow
         shownFinding = index;
         ClearPreview();
         ReviewControls.Children.Clear();
-        AttentionTitle.Text = report.Findings.Any(finding => finding.Kind != HomeFindingKind.NewWork) ? model!.Words.NeedsAttention : "";
+        AttentionTitle.Text = report.Findings.Any(finding => finding.Kind != HomeFindingKind.NewWork) ? SettingsDeclaration.Text("home-needs-attention") : "";
         var plan = report.Tools?.Review;
         var step = index is int i ? plan?.Evidence[i] : null;
         var primary = step?.Primary ?? plan?.Primary;

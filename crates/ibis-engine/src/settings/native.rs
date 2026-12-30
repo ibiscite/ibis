@@ -313,22 +313,16 @@ pub fn change_settings(
                 })?;
                 return result(&saved, owner.path(), opened);
             }
-            SettingsChangeRequest::SetAiQueryLog { enabled } => {
-                let saved = save(owner, |settings| {
-                    settings.device.ai_log_queries = enabled;
-                })?;
+            request @ (SettingsChangeRequest::SetAiQueryLog { .. }
+            | SettingsChangeRequest::PauseAi { .. }
+            | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
+            | SettingsChangeRequest::SetOutsideFiles { .. }) => {
+                let saved = save(owner, |settings| super::device::set(&mut settings.device, &request))?;
                 return result(&saved, owner.path(), opened);
             }
             SettingsChangeRequest::ClearAiActivity { app } => {
                 super::agent_access::clear(owner.path(), &app)?;
                 return read_settings(SettingsReadRequest::Read {}, owner, opened);
-            }
-            SettingsChangeRequest::PauseAi { paused } => {
-                let saved = save(owner, |settings| {
-                    settings.device.edit_ai_access();
-                    settings.device.pause_ai = paused;
-                })?;
-                return result(&saved, owner.path(), opened);
             }
             SettingsChangeRequest::ClearHistory {} => {
                 let saved = save(owner, |settings| settings.device.document_libraries.clear())?;
@@ -440,19 +434,6 @@ pub fn change_settings(
                     return Err(ErrorCode::BadInput.into());
                 }
                 let saved = save(owner, |settings| settings.device.zotero_profile = profile)?;
-                return result(&saved, owner.path(), opened);
-            }
-            SettingsChangeRequest::SetZoteroBetterBibtex { enabled } => {
-                let saved = save(owner, |settings| {
-                    settings.device.zotero_better_bibtex = (!enabled).then_some(enabled);
-                })?;
-                return result(&saved, owner.path(), opened);
-            }
-            SettingsChangeRequest::SetOutsideFiles { enabled } => {
-                let saved = save(owner, |settings| {
-                    settings.device.edit_ai_access();
-                    settings.device.attachment_text_outside_library = enabled;
-                })?;
                 return result(&saved, owner.path(), opened);
             }
             SettingsChangeRequest::SetZoteroLibrary { group, include } => {
@@ -1036,7 +1017,7 @@ fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Ro
 }
 
 /// A value one row keeps, as nothing until the person chooses.
-trait Kept {
+pub(super) trait Kept {
     fn is_kept(&self) -> bool;
     fn clear(&mut self);
 }
@@ -1067,9 +1048,7 @@ fn kept<'a>(portable: &'a mut Portable, device: &'a mut Device, row: SettingsRow
         R::DefaultKeyFormat => &mut portable.key_output,
         R::CitationLocale => &mut portable.citation_locale,
         R::PinnedStyles => &mut portable.pinned_styles,
-        R::ZoteroProfile => &mut device.zotero_profile,
-        R::EditorEndpoint => &mut device.editor_endpoint,
-        _ => return None,
+        _ => return super::device::kept(device, row),
     })
 }
 
@@ -1352,6 +1331,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
     let source = libraries.first();
     let language = catalogue::language();
     Ok(SettingsResult {
+        screen: None,
         can_suggest_manuscript: portable.recent_citations(),
         copy_confirmation: crate::picker::delivery::copy_confirmation(language, portable.show_copy_receipt()),
         appearance_sample: appearance_sample(portable).ok_or(ErrorCode::Internal)?,
@@ -1519,6 +1499,9 @@ pub fn get_key(owner: &Owner, key: &str) -> Result<serde_json::Value, EngineErro
             .map_err(|_| ErrorCode::Internal.into());
     }
     let pages = declaration::platform_pages(Platform::HERE);
+    if let Some(setting) = super::device::find(key) {
+        return Ok((setting.read)(&saved.device));
+    }
     if !structured_key(key)
         && !pages
             .iter()
@@ -1526,30 +1509,6 @@ pub fn get_key(owner: &Owner, key: &str) -> Result<serde_json::Value, EngineErro
             .any(|row| row.settings_key.as_deref() == Some(key))
     {
         return Err(ErrorCode::BadInput.into());
-    }
-    match key {
-        "university_library" => {
-            let library = crate::online::university::Library::offered(&saved.device);
-            let off = saved.device.university_library.as_deref() == Some("off");
-            return Ok(serde_json::json!({
-                "off": off,
-                "suggestion": library.as_ref().map(|library| library.label()),
-                "confirmed": library.as_ref().is_some_and(|library| library.confirmed(&saved.device)),
-                "confirm": library.map(|library| library.token),
-            }));
-        }
-        "editor_endpoint" => return Ok(serde_json::Value::Bool(saved.device.editor_endpoint.is_some())),
-        "pause_ai" => return Ok(serde_json::Value::Bool(saved.device.pause_ai)),
-        "zotero_better_bibtex" => {
-            return Ok(serde_json::Value::Bool(
-                saved.device.zotero_better_bibtex.unwrap_or(true),
-            ));
-        }
-        "ai_log_queries" => return Ok(serde_json::Value::Bool(saved.device.ai_log_queries)),
-        "attachment_text_outside_library" => {
-            return Ok(serde_json::Value::Bool(saved.device.attachment_text_outside_library));
-        }
-        _ => {}
     }
     let saved = serde_json::to_value(saved).map_err(|_| ErrorCode::Internal)?;
     let pointer = format!("/{}", key.replace('.', "/"));
@@ -1575,8 +1534,13 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
         _ => Err(ErrorCode::BadInput),
     };
     let entered = |entry| Ok::<_, ErrorCode>(SettingsChangeRequest::Enter { entry, text: choice()? });
-    let boolean = || value.as_bool().ok_or(ErrorCode::BadInput);
-    let request = if let Some(preference) = Preference::ALL.iter().find(|preference| preference.file_key() == key) {
+    let request = if let Some(setting) = super::device::find(key) {
+        match setting.change {
+            super::device::Write::Switch(make) => make(super::device::flag(value)?),
+            super::device::Write::Request(make) => make(value)?,
+            super::device::Write::Catalogue(write) => return write(owner, value),
+        }
+    } else if let Some(preference) = Preference::ALL.iter().find(|preference| preference.file_key() == key) {
         let value = serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
         SettingsChangeRequest::Set {
             key: *preference,
@@ -1587,45 +1551,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "output" => SettingsChangeRequest::SetDefaultFormat { format: choice()? },
             "key_output" => SettingsChangeRequest::SetDefaultKeyFormat { format: choice()? },
             "citation_locale" => SettingsChangeRequest::SetCitationLocale { locale: choice()? },
-            "zotero_profile" => SettingsChangeRequest::SetZoteroProfile { profile: choice()? },
-            "zotero_better_bibtex" => SettingsChangeRequest::SetZoteroBetterBibtex { enabled: boolean()? },
-            "attachment_text_outside_library" => SettingsChangeRequest::SetOutsideFiles { enabled: boolean()? },
-            "pause_ai" => SettingsChangeRequest::PauseAi { paused: boolean()? },
-            "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
-            "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
-            // Only null clears it here: a blank is more likely an empty variable in a script.
-            "university_domain" if value.as_str().is_some_and(|text| text.trim().is_empty()) => {
-                return Err(ErrorCode::BadInput.into());
-            }
-            "university_domain" => entered(SettingsEntry::UniversityDomain {})?,
-            "university_library" => SettingsChangeRequest::SetUniversityLibrary { decision: choice()? },
             "unpaywall_email" => entered(SettingsEntry::UnpaywallEmail {})?,
-            "backup_folder" => entered(SettingsEntry::BackupFolder {})?,
-            "lab_catalogue" => {
-                let lab: Option<crate::online::catalogue_search::LabCatalogue> =
-                    serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
-                if let Some(catalogue) = &lab {
-                    catalogue.validate()?;
-                }
-                return change_device(owner, |settings| {
-                    if settings.device.lab_catalogue != lab {
-                        settings.portable.edit_online_services().remove(&OnlineService::Lab);
-                        settings.device.lab_catalogue = lab;
-                    }
-                });
-            }
-            "bnf_endpoint" => {
-                let address = choice()?;
-                if let Some(url) = &address {
-                    crate::online::catalogue_search::validate_endpoint(url, OnlineService::Bnf)?;
-                }
-                return change_device(owner, |settings| {
-                    if settings.device.bnf_endpoint != address {
-                        settings.portable.edit_online_services().remove(&OnlineService::Bnf);
-                        settings.device.bnf_endpoint = address;
-                    }
-                });
-            }
             "online_services" => {
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1733,7 +1659,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
     Ok(())
 }
 
-fn change_device(owner: &Owner, edit: impl FnOnce(&mut Settings)) -> Result<(), EngineError> {
+pub(super) fn change_device(owner: &Owner, edit: impl FnOnce(&mut Settings)) -> Result<(), EngineError> {
     save(owner, edit).map(drop)
 }
 
@@ -1762,16 +1688,9 @@ fn structured_key(key: &str) -> bool {
         "pinned_styles"
             | "app_outputs"
             | "library.zotero"
-            | "zotero_better_bibtex"
-            | "attachment_text_outside_library"
-            | "ai_log_queries"
             | "attachment_text"
             | "attachment_text_once"
-            | "lab_catalogue"
-            | "bnf_endpoint"
             | "online_services"
-            | "university_library"
-            | "university_domain"
             | "unpaywall_email"
     ) || attachment_key(key).is_some()
 }
@@ -2461,7 +2380,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let owner = Owner::open(directory.path().join("settings.json"));
             let mutations = count_mutations(&owner);
-            drop(read_settings(request, &owner, None).unwrap()); // First connection lost its reply.
+            drop(read_settings(request.clone(), &owner, None).unwrap()); // First connection lost its reply.
             let retried = read_settings(request, &owner, None).unwrap();
             assert_eq!(
                 retried.preferences.paste,

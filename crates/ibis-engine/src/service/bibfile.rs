@@ -168,7 +168,7 @@ impl Engine {
         }
         let destination = request.destination.as_deref().map(keep_path).transpose()?;
         let (state, selectors): (_, Cow<[ItemSelector]>) = if let Some(document) = &request.document {
-            let scanned = self.share_manuscript(document, cancel)?;
+            let scanned = self.scan_for_share(document, cancel, None, true)?;
             let selectors = scanned
                 .found()
                 .into_iter()
@@ -255,15 +255,9 @@ impl Engine {
                 ErrorReason::ZoteroNeedsOpening,
             ));
         }
-        let mut source_health = health::SourceHealth::of(state.libraries.values());
-        if !picks.is_empty() {
-            source_health = health::SourceHealth::of(
-                state
-                    .libraries
-                    .values()
-                    .filter(|library| picks.iter().any(|(_, _, pick)| pick.object.id().library == library.id)),
-            );
-        }
+        let source_health = health::SourceHealth::of(state.libraries.values().filter(|library| {
+            picks.is_empty() || picks.iter().any(|(_, _, pick)| pick.object.id().library == library.id)
+        }));
         // Each part is no larger than one citation request, and each entry is
         // checked as cite checks it.
         let mut keys = Vec::new();
@@ -436,7 +430,7 @@ impl Engine {
         }
         if document
             .and_then(|path| crate::write::bib::read(path).ok())
-            .is_some_and(|text| loads_biblatex(&text))
+            .is_some_and(|text| ibis_core::syntax::manuscript::latex(&text).biblatex)
         {
             return BibDialect::Biblatex;
         }
@@ -459,28 +453,6 @@ pub(crate) fn name_dialect(output: &mut OutputSpec, dialect: impl FnOnce() -> Bi
     if matches!(output, OutputSpec::Key { syntax, command: None } if syntax == "bibtex") {
         *output = dialect().output();
     }
-}
-
-/// A LaTeX manuscript that loads biblatex, or a style package built on it,
-/// or adds a resource as biblatex does.
-fn loads_biblatex(text: &str) -> bool {
-    text.lines()
-        .map(|line| line.split('%').next().unwrap_or_default())
-        .any(|line| {
-            line.contains("\\addbibresource")
-                || ["\\usepackage", "\\RequirePackage"].iter().any(|command| {
-                    line.split(command).skip(1).any(|rest| {
-                        rest.split_once('{')
-                            .and_then(|(_, names)| names.split_once('}'))
-                            .is_some_and(|(names, _)| {
-                                names.split(',').any(|name| {
-                                    let name = name.trim();
-                                    name == "biblatex" || name.starts_with("biblatex-")
-                                })
-                            })
-                    })
-                })
-        })
 }
 
 /// The dialect a `.bib` with entries is written in: biblatex by its
@@ -516,6 +488,7 @@ pub(crate) fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
         .parent()
         .ok_or_else(invalid)?
         .canonicalize()
+        .map(|real| ibis_sources::disk_path(&real))
         .map_err(|_| invalid())?;
     Ok(parent.join(name))
 }

@@ -564,7 +564,7 @@ struct Trial {
 }
 fn trial<R: Rig>() -> Trial {
     let dir = crate::test_support::scratch().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = ibis_sources::real_path(dir.path()).unwrap();
     disk::new();
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
@@ -971,7 +971,7 @@ fn retry_an_extraction_undo_at_each_record_prefix() {
     for lines in 0..=2 {
         for edit in [false, true] {
             let dir = crate::test_support::scratch().unwrap();
-            let root = dir.path().canonicalize().unwrap();
+            let root = ibis_sources::real_path(dir.path()).unwrap();
             let settings = root.join("settings.json");
             let book = Proposals::beside(&settings).logbook();
             let engine = crate::Engine::new()

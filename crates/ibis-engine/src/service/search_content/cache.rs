@@ -34,9 +34,9 @@ fn locked(root: &Path) -> io::Result<(FileLock, u64)> {
 pub(super) fn open(libraries: &[(PathBuf, LibraryId)]) -> Option<Session> {
     let root = cache_dir()?;
     private_folder(&root).ok()?;
-    let root = root.canonicalize().ok()?;
+    let root = ibis_sources::real_path(&root).ok()?;
     for (path, _) in libraries {
-        let file = path.canonicalize().ok()?;
+        let file = ibis_sources::real_path(path).ok()?;
         if root.starts_with(file.parent()?) || file.starts_with(root.join("pdf-words")) {
             return None;
         }

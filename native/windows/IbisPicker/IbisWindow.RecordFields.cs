@@ -13,9 +13,9 @@ public sealed partial class IbisWindow
         var form = await client.HomeRecordAsync(new(client.InterfaceLanguage), closing.Token);
         if (generation != libraryGeneration) return;
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
-        var dialog = ReferenceDialog(destination is { } source ? $"{form.Words.Heading} · {source.Name}" : form.Words.Heading, panel);
-        dialog.PrimaryButtonText = form.Words.Save;
-        dialog.CloseButtonText = form.Words.Cancel;
+        var dialog = ReferenceDialog(destination is { } source ? $"{SettingsDeclaration.Text("home-add-reference")} · {source.Name}" : SettingsDeclaration.Text("home-add-reference"), panel);
+        dialog.PrimaryButtonText = SettingsDeclaration.Text("picker-online-confirm-save");
+        dialog.CloseButtonText = SettingsDeclaration.Text("home-cancel");
         dialog.DefaultButton = ContentDialogButton.Primary;
         var error = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
         HomeResultLibraryChanged? saved = null;
@@ -66,14 +66,13 @@ public sealed partial class IbisWindow
 
         Func<RecordDraft> Draw(RecordForm current)
         {
-            var words = current.Words;
             bool opening = panel.Children.Count == 0;
             panel.Children.Clear();
             panel.Children.Add(error);
             ShowError(current.Problem);
             var type = new ComboBox
             {
-                Header = words.Kind, ItemsSource = current.Types.Select(t => t.Label).ToArray(),
+                Header = SettingsDeclaration.Text("peek-type"), ItemsSource = current.Types.Select(t => t.Label).ToArray(),
                 SelectedIndex = Array.FindIndex(current.Types, t => t.Id == current.ItemType),
             };
             if (current.Types.Length > 0)
@@ -84,14 +83,14 @@ public sealed partial class IbisWindow
                 CanDragItems = true, CanReorderItems = true, AllowDrop = true,
                 SelectionMode = ListViewSelectionMode.None, MaxHeight = 360,
             };
-            AutomationProperties.SetName(people, words.People);
+            AutomationProperties.SetName(people, SettingsDeclaration.Text("record-people"));
             if (current.Roles.Length > 0)
             {
-                Heading(words.People);
+                Heading(SettingsDeclaration.Text("record-people"));
                 panel.Children.Add(people);
                 foreach (var creator in current.People)
                     AddPerson(creator);
-                var add = new Button { Content = words.AddPerson };
+                var add = new Button { Content = SettingsDeclaration.Text("record-add-person") };
                 add.Click += (_, _) => AddPerson(null);
                 panel.Children.Add(add);
             }
@@ -101,7 +100,7 @@ public sealed partial class IbisWindow
             {
                 var fields = current.Fields.Where(f => f.Visible && (f.Control == RecordControl.Multiline) == longer).ToArray();
                 if (fields.Length == 0) continue;
-                Heading(longer ? words.Longer : words.Details);
+                Heading(longer ? SettingsDeclaration.Text("record-longer") : SettingsDeclaration.Text("picker-details"));
                 foreach (var field in fields)
                 {
                     var box = new TextBox
@@ -164,17 +163,17 @@ public sealed partial class IbisWindow
                 var person = creator?.Person;
                 var role = new ComboBox
                 {
-                    Header = words.Role, ItemsSource = current.Roles.Select(r => r.Label).ToArray(),
+                    Header = SettingsDeclaration.Text("record-role"), ItemsSource = current.Roles.Select(r => r.Label).ToArray(),
                     SelectedIndex = person is null ? 0 : Array.FindIndex(current.Roles, r => r.Role == person.Role),
                 };
                 var kind = new ComboBox
                 {
-                    Header = words.Kind, ItemsSource = new[] { words.Person, words.Organization },
+                    Header = SettingsDeclaration.Text("peek-type"), ItemsSource = new[] { SettingsDeclaration.Text("record-person"), SettingsDeclaration.Text("record-organization") },
                     SelectedIndex = person?.Name is RecordNameOrganization ? 1 : 0,
                 };
-                var family = new TextBox { Header = words.Family, Text = (person?.Name as RecordNamePerson)?.Family ?? "" };
-                var given = new TextBox { Header = words.Given, Text = (person?.Name as RecordNamePerson)?.Given ?? "" };
-                var name = new TextBox { Header = words.Name, Text = (person?.Name as RecordNameOrganization)?.Name ?? "" };
+                var family = new TextBox { Header = SettingsDeclaration.Text("record-family"), Text = (person?.Name as RecordNamePerson)?.Family ?? "" };
+                var given = new TextBox { Header = SettingsDeclaration.Text("record-given"), Text = (person?.Name as RecordNamePerson)?.Given ?? "" };
+                var name = new TextBox { Header = SettingsDeclaration.Text("home-local-name"), Text = (person?.Name as RecordNameOrganization)?.Name ?? "" };
                 void ShowName()
                 {
                     family.Visibility = given.Visibility = kind.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -189,7 +188,7 @@ public sealed partial class IbisWindow
                     kind.SelectedIndex == 1 ? new RecordNameOrganization(name.Text) : new RecordNamePerson(family.Text, given.Text),
                     current.Roles[role.SelectedIndex].Role));
                 var menu = new MenuFlyout();
-                foreach (var (label, delta) in new[] { (words.Up, -1), (words.Down, 1), (words.Remove, 0) })
+                foreach (var (label, delta) in new[] { (SettingsDeclaration.Text("record-up"), -1), (SettingsDeclaration.Text("record-down"), 1), (SettingsDeclaration.Text("session-remove"), 0) })
                 {
                     var command = new MenuFlyoutItem { Text = label };
                     command.Click += (_, _) =>
@@ -206,7 +205,7 @@ public sealed partial class IbisWindow
                 }
                 row.ContextFlyout = menu;
                 var more = new Button { Content = new SymbolIcon(Symbol.More), Flyout = menu };
-                AutomationProperties.SetName(more, words.People);
+                AutomationProperties.SetName(more, SettingsDeclaration.Text("record-people"));
                 content.Children.Add(more);
                 people.Items.Add(row);
                 if (creator is null)

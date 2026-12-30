@@ -157,7 +157,7 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { p
     "settings/file", "settings/catalogue", "settings/licences", "welcome/lookup", "diagnostics/report",
     "home/start", "home/cancel", "preview/open", "preview/release", "preview/close", "preview/cancel",
   ]);
-  const wrappers = methods.filter(({ method, turn }) => !direct.has(method) && ["read", "change"].includes(turn));
+  const wrappers = methods.filter(({ method }) => !direct.has(method));
   const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => {
     const name = methodName(method);
     return [

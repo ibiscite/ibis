@@ -30,7 +30,7 @@ struct Desk {
 impl Desk {
     fn new() -> Self {
         let dir = crate::test_support::scratch().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = ibis_sources::real_path(dir.path()).unwrap();
         let (project, library, settings) = (
             root.join("thesis.bib"),
             root.join("library.bib"),

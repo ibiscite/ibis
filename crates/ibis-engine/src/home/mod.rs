@@ -8,12 +8,11 @@ mod carry;
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
-mod library;
+pub(crate) mod library;
 mod live;
-mod marks;
 mod offers;
 mod pack_scope;
-mod references;
+pub(crate) mod references;
 mod review;
 mod saving;
 mod share;
@@ -24,7 +23,7 @@ pub(crate) use checked_documents::CheckedDocuments;
 pub(crate) use library::Beside;
 pub use library::record_form;
 use offers::{Change, Memory, Offers};
-pub(crate) use offers::{Displayed, Mark, Rename, Target};
+pub(crate) use offers::{Displayed, Target};
 
 pub(crate) use references::clear_old_packs;
 
@@ -48,7 +47,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     let words = Words(request.language);
     use HomeSection::*;
     HomeModel {
-        share: share::model(words),
         sections: [(Library, "home-library"), (ThisDocument, "home-document")]
             .map(|(section, id)| HomeSectionRow {
                 section,
@@ -67,57 +65,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             .map(str::to_owned)
             .collect(),
         cloud_folders: cloud::folders(),
-        words: HomeWords {
-            choose_document: words.get("home-choose-document"),
-            drop_document: words.get("home-drop-document"),
-            finish_document: words.get("home-finish-document"),
-            export_references: words.get("home-export-references"),
-            export_text: words.get("home-export-text"),
-            export_rich_text: words.get(document::RICH_TEXT.0),
-            save_bibliography: words.get("home-save-bibliography"),
-            citation_style: words.get("home-citation-style"),
-            default_style: words.get("settings-format-default"),
-            search_styles: words.get("palette-search-formats"),
-            change_selection: words.get("home-change-selection"),
-            open_with: words.get("home-open-with"),
-            share_pack: words.get("home-share-pack"),
-            open_sent: words.get("send-open"),
-            open_document: words.get("home-open-document"),
-            reveal_file: words.get("home-reveal-file"),
-            copy_pack: words.get("home-copy-pack"),
-            share_link: words.get("home-share-link"),
-            share_link_help: words.get("home-share-link-help"),
-            list_copied: words.get("home-list-copied"),
-            open_reference: words.get("home-open-reference"),
-            refresh: words.get("home-refresh"),
-            current_draft: words.get("home-current-draft"),
-            chosen_references: words.get("home-chosen-references"),
-            choose_references: words.get("home-choose-references"),
-            start_references: words.get("home-start-references"),
-            review_intake: words.get("intake-review"),
-            choose_folder: words.get("intake-folder"),
-            paste_to_add: words.get("home-paste-to-add"),
-            reference_input: words.get("home-reference-input"),
-            add_reference: words.get("home-add-reference"),
-            references_filename: words.get("home-references-filename"),
-            cancel: words.get("home-cancel"),
-            documents: words.get("home-documents"),
-            library: words.get("home-library"),
-            needs_attention: words.get("home-needs-attention"),
-            citations: words.get("home-citations"),
-            bibliography: words.get("settings-project-bibliography"),
-            copy_bibliography: words.get("session-copy"),
-            share: words.get("home-share-action"),
-            no_citations: words.get("home-document-no-citations"),
-            review_changes: words.get("home-review-changes"),
-            show_diff: words.get("home-show-diff"),
-            change_added: words.get("home-change-added"),
-            change_removed: words.get("home-change-removed"),
-            change_changed: words.get("home-change-changed"),
-            change_moved: words.get("home-change-moved"),
-            applied: words.get("home-applied"),
-            undo: words.get("picker-undo"),
-        },
     }
 }
 
@@ -229,6 +176,7 @@ struct State {
 
 struct Job {
     prepared: Option<(card::Pending, Box<library::intake::Proposal>)>,
+    screen: Option<share::Screen>,
     withheld: Option<HomeResult>,
     sending: Option<crate::abilities::sending::SendPlan>,
     reviewed: Option<Arc<crate::service::PackedDocument>>,
@@ -255,33 +203,10 @@ struct Job {
 fn writes(work: &HomeWork) -> bool {
     use HomeWork::*;
     match work {
-        LibraryChange { change } => !matches!(
-            change,
-            HomeLibraryChange::ReadIntake { .. }
-                | HomeLibraryChange::DropFiles { .. }
-                | HomeLibraryChange::ReadMerge { .. }
-        ),
+        LibraryChange { change } => crate::abilities::window::writes(change),
         Card { act, .. } => card::writes(act),
-        UndoRename { .. }
-        | ExportDocument { .. }
-        | FinishDocument { .. }
-        | SaveRevision { .. }
-        | ExportReferences { .. }
-        | Send { .. }
-        | Offered { .. } => true,
-        ChooseDocument { .. }
-        | OpenDocument { .. }
-        | CheckDocument { .. }
-        | CheckDocumentLocal { .. }
-        | RecheckDocument { .. }
-        | CheckDocumentForShortcut { .. }
-        | CopyCitation { .. }
-        | ReviewBibliography { .. }
-        | OpenReference { .. }
-        | PrepareShare { .. }
-        | AcknowledgeShare { .. }
-        | Answered { .. }
-        | Ability { .. } => false,
+        UndoRename { .. } | SaveRevision { .. } | Send { .. } | Offered { .. } => true,
+        _ => crate::abilities::window::task(work).is_some_and(|task| task.writes),
     }
 }
 
@@ -289,6 +214,7 @@ impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool, writes: bool) -> Self {
         Self {
             prepared: None,
+            screen: None,
             withheld: None,
             sending: None,
             reviewed: None,
@@ -440,6 +366,10 @@ impl Session {
                 CheckDocumentLocal { path }
             };
         }
+        let mut screen = None;
+        if let Some(reply) = share::begin(state.last.as_mut(), &mut request, &mut screen)? {
+            return Ok(reply);
+        }
         let file_button = match &request.work {
             Answered { offer, .. } => state
                 .memory
@@ -484,15 +414,12 @@ impl Session {
         let offered = match &request.work {
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
-            Answered { .. } => matches!(
-                target,
-                Some(
-                    Target::Ability { shown: Some(_), .. }
-                        | Target::WithFile { .. }
-                        | Target::Carry { .. }
-                        | Target::ChooseMark(_)
-                )
-            ),
+            Answered { .. } => {
+                matches!(
+                    target,
+                    Some(Target::Ability { shown: Some(_), .. } | Target::WithFile { .. } | Target::Carry { .. })
+                ) || matches!(&target,Some(Target::Prepared(job)) if job.form)
+            }
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
@@ -510,6 +437,10 @@ impl Session {
             library_offer.is_none() && writes(&request.work),
         );
         job.share = share;
+        job.screen = screen;
+        if let Some(screen) = &job.screen {
+            Arc::make_mut(&mut job.state).result = screen.preparing();
+        }
         let acknowledged = if let AcknowledgeShare { revision } = &request.work {
             state
                 .last
@@ -528,12 +459,13 @@ impl Session {
                 .last
                 .as_mut()
                 .filter(|prior| {
-                    matches!(
-                        prior.state.result,
-                        Some(HomeResult::Share {
-                            share: HomeShare { handoff: Some(_), .. }
-                        })
-                    )
+                    prior.screen.is_some()
+                        || matches!(
+                            prior.state.result,
+                            Some(HomeResult::Share {
+                                share: HomeShare { handoff: Some(_), .. }
+                            })
+                        )
                 })
                 .and_then(|prior| prior.sending.take())
         } else {
@@ -555,7 +487,7 @@ impl Session {
         }
         let reviewed = job.reviewed.clone();
         let reviewed_library = job.library_file.clone();
-        if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
+        if matches!(&target, Some(Target::Prepared(job)) if !job.cancellable) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
         let engine = engine()?.with_online_settings(settings.clone());
@@ -583,7 +515,6 @@ impl Session {
             targets: Default::default(),
             checked_path: Default::default(),
             sources: Default::default(),
-            manuscript: Default::default(),
             // Verification and output must read one publication.
             engine: engine.without_file_watches(),
             settings,
@@ -666,6 +597,7 @@ impl Session {
                     Ok(HomeResult::Share { share }) => share.choice.format,
                     _ => None,
                 };
+                let result = progress.share_card(result, words);
                 progress.finish(result, library_offer, |result, memory| {
                     if let Some(buttons) = selected {
                         memory.files = buttons;
@@ -758,9 +690,6 @@ impl Session {
     }
 }
 
-/// The text, its fingerprint, and the places of the keys it cites.
-type Manuscript = (String, Fingerprint, crate::write::manuscript::Keys);
-
 pub(crate) struct Work {
     /// The whole list a query showed, when that is what is shared.
     list: Option<library::List>,
@@ -781,8 +710,6 @@ pub(crate) struct Work {
     recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
     sources: std::cell::Cell<Option<live::Sources>>,
-    // All rename previews use the same bytes. Only the fingerprint survives the job.
-    manuscript: std::cell::OnceCell<Option<Manuscript>>,
     revision: u64,
     /// The revision and, by number, the targets of what this work offers.
     offers: u64,
@@ -814,7 +741,6 @@ impl Work {
             targets: Default::default(),
             checked_path: Default::default(),
             sources: Default::default(),
-            manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
             words,
@@ -966,10 +892,12 @@ impl Work {
         // A library switch must never turn a request for the local Zotero into an online read.
         if let Ability { id, .. } = &work
             && !crate::abilities::find(id).is_some_and(|ability| {
-                !ability.takes.contains(&crate::abilities::Takes::Library)
-                    && ability
-                        .reads
-                        .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
+                matches!(
+                    ability.run,
+                    crate::abilities::Run::Plan(_) | crate::abilities::Run::Project { .. }
+                ) && ability
+                    .reads
+                    .allows(matches!(source, Some(settings::LibrarySetting::Zotero(_))))
             })
         {
             return Err(self.words.get("home-report-changed"));
@@ -1018,10 +946,9 @@ impl Work {
                         Some(
                             Target::BackToCheck { path }
                                 | Target::Carry { path, .. }
-                                | Target::ChooseMark(Mark { path, .. })
-                                | Target::FillMark(Mark { path, .. }, _)
                         ) if names_own(path)
-                    ) || matches!(&target, Some(Target::Ability { request, .. })
+                    ) || matches!(&target,Some(Target::Prepared(job)) if job.optional.as_deref().is_some_and(names_own))
+                        || matches!(&target, Some(Target::Ability { request, .. })
                     if request.document.as_deref().and_then(Path::to_str).is_some_and(names_own))
                 }
                 Card { revision, .. } => self.page_path(*revision).as_deref().is_some_and(names_own),
@@ -1086,12 +1013,7 @@ impl Work {
                         &displayed,
                     )
                 }
-                Some(Target::ZoteroCollection {
-                    path, library, confirm, ..
-                }) => self.collection(path, library, confirm),
-                Some(Target::Rename(rename)) => self.rename_key(rename),
-                Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
-                Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
+                Some(Target::Prepared(job)) => (job.run)(self, None),
                 Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
                 Some(Target::Ability { request, .. }) => self.run_on_document(request, None),
                 Some(Target::Carry { path, from, confirm }) => self.carry(path, from, confirm),
@@ -1103,7 +1025,7 @@ impl Work {
                     shown: Some(shown),
                 }) => self.answer_form(request, shown, values),
                 Some(Target::Carry { path, .. }) => self.carry_from(path, &values),
-                Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
+                Some(Target::Prepared(job)) if job.form => (job.run)(self, Some(&values)),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(self.document(path)?, true),
@@ -1112,38 +1034,8 @@ impl Work {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }
             UndoRename { change } => self.undo_rename(&change),
-            ExportDocument {
-                path,
-                format,
-                destination,
-                style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                self.export_document(path.clone(), format, to, style, saved)
-            }),
-            FinishDocument {
-                path,
-                destination,
-                style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                self.finish(path.clone(), to, style, saved)
-            }),
-            CopyCitation { items, app } => self.copy(items, app, saved),
-            ReviewBibliography { items, style, .. } => self.bibliography(items, style, saved),
-            OpenReference { item } => self.open_reference(item),
-            ExportReferences {
-                items,
-                format,
-                destination,
-                style,
-                replace,
-                ..
-            } => self.save(destination, replace, source.as_ref(), None, |to| {
-                self.export_references(items, format, to, style, saved)
-            }),
             PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
-            AcknowledgeShare { .. } | Send { .. } => Err(self.words.get("send-changed")),
+            ShareCard { .. } | AcknowledgeShare { .. } | Send { .. } => Err(self.words.get("send-changed")),
             SaveRevision { destination, .. } => {
                 let Some(Target::SaveRevision { key, confirm, .. }) = target else {
                     return Err(self.words.get("revision-unavailable-now"));
@@ -1168,6 +1060,11 @@ impl Work {
                     _ => Err(self.words.get("revision-unavailable-now")),
                 }
             }
+            input => {
+                let task =
+                    crate::abilities::window::task(&input).ok_or_else(|| self.words.get("home-report-changed"))?;
+                (task.run)(self, input, saved, source.as_ref())
+            }
         }
     }
 }
@@ -1188,12 +1085,18 @@ impl Words {
         catalogue::counted_in(self.0, id, &[], counts).unwrap_or_else(|| id.to_owned())
     }
 
-    fn problem(self, problem: Problem) -> String {
+    pub(crate) fn problem(self, problem: Problem) -> String {
         catalogue::message_in(self.0, &problem.info.message, Audience::App)
     }
 
     /// Why a `.bib` was left alone, with the line to mend in a damaged one.
-    fn refused(self, refusal: WriteProblem, line: Option<usize>, files: &[String], pdfs: &[String]) -> String {
+    pub(crate) fn refused(
+        self,
+        refusal: WriteProblem,
+        line: Option<usize>,
+        files: &[String],
+        pdfs: &[String],
+    ) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
             _ => self.problem(refusal.told(files, pdfs)),

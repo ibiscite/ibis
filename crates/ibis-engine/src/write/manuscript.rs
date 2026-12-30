@@ -286,7 +286,7 @@ fn make(
     let change = logbook::Change::by_person(action, title, vec![step])?;
     let check = || {
         super::cancelled(cancel)?;
-        if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
+        if ibis_sources::real_path(&target.path).ok().as_ref() != Some(&target.resolved) {
             return Err(WriteProblem::LinkMoved.into());
         }
         Ok(())

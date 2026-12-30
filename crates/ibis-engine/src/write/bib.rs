@@ -55,7 +55,7 @@ pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) ->
 /// [`check_write`] by what the text's fingerprint is.
 pub(crate) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellation) -> Result<(), WriteProblem> {
     ours(&target.resolved)?;
-    if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
+    if ibis_sources::real_path(&target.path).ok().as_ref() != Some(&target.resolved) {
         return Err(WriteProblem::LinkMoved);
     }
     if !read(&target.path).is_ok_and(|latest| Fingerprint::of_bytes(latest.as_bytes()) == *text) {

@@ -1158,7 +1158,7 @@ impl Merged {
         let check = || {
             super::super::cancelled(cancel)?;
             for target in &targets {
-                if target.path.canonicalize().ok().as_ref() != Some(&target.resolved) {
+                if ibis_sources::real_path(&target.path).ok().as_ref() != Some(&target.resolved) {
                     return Err(WriteProblem::LinkMoved.into());
                 }
             }

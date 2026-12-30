@@ -110,7 +110,7 @@ if [[ $command == check ]]; then
   shift || true
   case "$suite" in
     rust|replies|after-replies|tests)
-      replies='test(=shell_replies_are_captured_for_the_shells)'
+      replies='(binary_id(=ibis::daemon) and test(=shell_replies_are_captured_for_the_shells))'
       if [[ $suite == rust || $suite == replies ]]; then
         cargo fmt --all --check
       fi
@@ -135,7 +135,9 @@ if [[ $command == check ]]; then
           *) serial cargo clippy --all-targets --locked -- -D warnings ;;
         esac
       elif [[ $suite == replies ]]; then
-        set -- --fail-fast -E "$replies"
+        # Publish replies before compiling unrelated test programs. The
+        # after-replies filter excludes this exact test in this binary only.
+        set -- --test daemon --fail-fast -E "$replies"
       elif [[ $suite == rust ]]; then
         serial cargo clippy --all-targets --locked -- -D warnings
       fi

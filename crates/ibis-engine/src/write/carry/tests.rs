@@ -34,7 +34,7 @@ impl Two {
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.folder.path().canonicalize().unwrap().join(name)
+        ibis_sources::real_path(self.folder.path()).unwrap().join(name)
     }
 
     fn ask(&self, confirm: Option<Fingerprint>) -> Result<CarryResult, EngineError> {

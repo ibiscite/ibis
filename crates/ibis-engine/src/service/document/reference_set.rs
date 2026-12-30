@@ -141,7 +141,7 @@ fn set_extension(path: &Path) -> bool {
 // case-insensitive volumes. Never redirect a write through a symlink.
 fn on_disk(path: PathBuf) -> PathBuf {
     if path.symlink_metadata().is_ok_and(|info| info.is_file())
-        && let Ok(actual) = path.canonicalize()
+        && let Ok(actual) = ibis_sources::real_path(&path)
         && let (Some(name), Some(requested)) = (actual.file_name(), path.file_name())
         && name.eq_ignore_ascii_case(requested)
     {
@@ -158,6 +158,7 @@ fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
         .parent()
         .ok_or_else(unavailable)?
         .canonicalize()
+        .map(|real| ibis_sources::disk_path(&real))
         .map_err(|_| unavailable())?;
     let destination = on_disk(parent.join(path.file_name().ok_or_else(unavailable)?));
     let scope = Fingerprint::of_bytes(destination.as_os_str().as_encoded_bytes());
@@ -824,7 +825,9 @@ impl Engine {
 fn project_pins_stay_private_on_creation_and_replacement() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().canonicalize().unwrap().join("project-keys.json");
+    let path = ibis_sources::real_path(&folder.path())
+        .unwrap()
+        .join("project-keys.json");
     let files = crate::write::Proposals::beside(&path).lock().unwrap();
     for (before, after) in [(None, b"{}".as_slice()), (Some(b"{}".as_slice()), b"{ }".as_slice())] {
         let step = output::step(&path, before, after, true);
@@ -837,7 +840,7 @@ fn project_pins_stay_private_on_creation_and_replacement() {
 #[test]
 fn a_native_key_also_has_to_belong_to_the_work_in_the_project() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().canonicalize().unwrap();
+    let dir = ibis_sources::real_path(temp.path()).unwrap();
     let engine = Engine::new().unwrap().with_online_settings(dir.join("settings.json"));
     let library = dir.join("library.bib");
     let project = dir.join("project.bib");
@@ -869,7 +872,7 @@ fn a_native_key_also_has_to_belong_to_the_work_in_the_project() {
 #[test]
 fn a_pinned_key_is_checked_again_in_the_project() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().canonicalize().unwrap();
+    let dir = ibis_sources::real_path(temp.path()).unwrap();
     let engine = Engine::new().unwrap().with_online_settings(dir.join("settings.json"));
     let library = dir.join("library.json");
     let project = dir.join("project.bib");

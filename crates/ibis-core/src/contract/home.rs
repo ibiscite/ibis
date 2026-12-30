@@ -22,14 +22,12 @@ pub struct HomeReadRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeModel {
-    pub share: HomeShareModel,
     pub sections: Vec<HomeSectionRow>,
     /// How chosen references can be saved. A manuscript supplies its own filenames after checking.
     pub exports: Vec<HomeExport>,
     pub styles: Vec<super::settings::SettingsCatalogueOption>,
     pub document_extensions: Vec<String>,
     pub library_import_extensions: Vec<String>,
-    pub words: HomeWords,
     /// Synced cloud folders on this computer. A pack saved in one can be
     /// shared as a link by that service, from the system share menu.
     pub cloud_folders: Vec<HomeCloudFolder>,
@@ -86,64 +84,6 @@ pub struct HomeSectionRow {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
-pub struct HomeWords {
-    pub choose_document: String,
-    pub drop_document: String,
-    pub finish_document: String,
-    pub export_references: String,
-    pub export_text: String,
-    pub export_rich_text: String,
-    pub save_bibliography: String,
-    pub citation_style: String,
-    pub default_style: String,
-    pub search_styles: String,
-    pub change_selection: String,
-    pub open_with: String,
-    pub share_pack: String,
-    pub open_sent: String,
-    pub open_document: String,
-    pub reveal_file: String,
-    pub copy_pack: String,
-    /// The menu title for saving the pack in a cloud folder to share a link.
-    pub share_link: String,
-    /// What a link from a cloud folder means for privacy.
-    pub share_link_help: String,
-    pub list_copied: String,
-    pub open_reference: String,
-    pub refresh: String,
-    pub current_draft: String,
-    pub chosen_references: String,
-    pub choose_references: String,
-    pub start_references: String,
-    pub review_intake: String,
-    pub choose_folder: String,
-    pub paste_to_add: String,
-    pub reference_input: String,
-    pub add_reference: String,
-    pub references_filename: String,
-    pub cancel: String,
-    /// The sidebar's headings: the documents opened here, then the library's lists.
-    pub documents: String,
-    pub library: String,
-    /// The document view's sections, in order.
-    pub needs_attention: String,
-    pub citations: String,
-    pub bibliography: String,
-    pub copy_bibliography: String,
-    pub share: String,
-    pub no_citations: String,
-    /// Review Changes: one view for every change to a library file.
-    pub review_changes: String,
-    pub show_diff: String,
-    pub change_added: String,
-    pub change_removed: String,
-    pub change_changed: String,
-    pub change_moved: String,
-    pub applied: String,
-    pub undo: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeStartRequest {
     pub language: Language,
@@ -162,12 +102,17 @@ pub struct HomeSaveShareRequest {
     pub path: String,
     /// Without a destination, check the review before a native handoff.
     pub destination: Option<String>,
+    /// Choose a free name in this folder instead of specifying a destination.
+    pub folder: Option<String>,
     /// The system asked, and the person chose to replace the file there.
     pub replace: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeSaveShareResult {
+    /// The name chosen in the requested folder, only on success.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
     /// Why nothing was saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
@@ -240,6 +185,10 @@ pub enum HomeWork {
         style: Option<String>,
         /// The system asked, and the person chose to replace the file there.
         replace: bool,
+    },
+    ShareCard {
+        source: HomePackSource,
+        style: Option<String>,
     },
     /// Fill the Share sheet: the preview, and the same rendering ready to copy or save. A later
     /// choice replaces one that is still being prepared.
@@ -374,30 +323,6 @@ pub struct HomeShare {
     pub handoff: Option<HomeShareHandoff>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct HomeShareModel {
-    pub words: HomeShareWords,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeShareWords {
-    pub title: String,
-    pub as_label: String,
-    pub style: String,
-    pub file_format: String,
-    pub copy: String,
-    pub save_as: String,
-    pub open_with: String,
-    pub share: String,
-    pub cancel: String,
-    pub copied: String,
-    pub pdfs: String,
-    pub reference_files: String,
-    pub numbered: String,
-    pub folder: String,
-    pub continue_without: String,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HomeExportFormat {
@@ -468,6 +393,11 @@ pub enum HomeResult {
     /// A card beside the Library list.
     Page {
         card: Box<HomeCard>,
+    },
+    Delivery {
+        action: CardDelivery,
+        title: String,
+        payload: HomeShareHandoff,
     },
     Share {
         share: HomeShare,
@@ -613,6 +543,12 @@ pub struct UndoOffer {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryView {
+    /// Title of the attachment action, empty when unavailable.
+    pub attach_pdf: String,
+    /// What can be done with this library, in the menu's order.
+    pub abilities: Vec<AbilityOffer>,
+    /// What can be done with the chosen references, in each of their menus.
+    pub on_references: Vec<AbilityOffer>,
     pub scope: String,
     /// Replace %n with the size of the live selection.
     pub selection_label: String,
@@ -645,7 +581,6 @@ pub struct HomeLibraryView {
     pub rows: Vec<HomeLibraryRow>,
     pub selected: Option<HomeLibraryRow>,
     pub matches: String,
-    pub words: HomeLibraryWords,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -677,38 +612,6 @@ pub struct HomeLibraryReview {
     pub id: String,
     /// Which app added it, and whether Ibis could check it.
     pub detail: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct HomeLibraryWords {
-    pub filter: String,
-    /// The filter that shows a list of its own.
-    pub show: String,
-    pub add_menu: String,
-    pub source: String,
-    pub files: String,
-    pub clear_filters: String,
-    pub select_all: String,
-    pub search: String,
-    pub title: String,
-    pub year: String,
-    pub cite: String,
-    pub all: String,
-    pub sort: String,
-    pub with_pdf: String,
-    pub without_pdf: String,
-    pub import_files: String,
-    pub back: String,
-    pub pdf: String,
-    pub attach_pdf: String,
-    /// Opens and closes one reference's details.
-    pub details: String,
-    /// Shows again what the last Check Library found.
-    pub check_results: String,
-    /// What can be done with this library, in the menu's order.
-    pub abilities: Vec<AbilityOffer>,
-    /// What can be done with the chosen references, in each of their menus.
-    pub on_references: Vec<AbilityOffer>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -807,28 +710,6 @@ pub struct RecordForm {
     pub people: Vec<RecordCreator>,
     pub fields: Vec<RecordField>,
     pub problem: Option<String>,
-    pub words: RecordWords,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct RecordWords {
-    pub kind: String,
-    pub people: String,
-    pub details: String,
-    pub longer: String,
-    pub person: String,
-    pub organization: String,
-    pub role: String,
-    pub family: String,
-    pub given: String,
-    pub name: String,
-    pub add_person: String,
-    pub remove: String,
-    pub up: String,
-    pub down: String,
-    pub save: String,
-    pub cancel: String,
-    pub heading: String,
 }
 
 /// A result that asks for a choice. The engine says what is on it and an app
@@ -904,12 +785,25 @@ pub struct CardMore {
 /// At most one of each on a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+pub enum CardDelivery {
+    Copy,
+    Save,
+    SaveFolder,
+    ShareText,
+    ShareFiles,
+    ShareFolder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum CardRole {
     /// Return presses it.
     Main,
     Back,
     /// Another way on, beside the main one.
     More,
+    /// A further button in the body, above the dialog buttons.
+    Extra,
     /// Escape presses it. It only closes the card, or stops what runs.
     Cancel,
 }

@@ -2730,7 +2730,7 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-tile", "preview/tile", json!({"doc":doc,"page":1,"scale":1000})),
         ("preview-release", "preview/release", json!({"doc":doc,"lease":1})),
         ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
-        ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
+        ("preview-find", "preview/find", json!({"doc":doc,"question":1})),
         ("preview-go-to", "preview/go-to", json!({"doc":doc,"printed":"xiv"})),
         ("preview-highlights", "preview/highlights", json!({"doc":doc})),
         (
@@ -2742,14 +2742,18 @@ fn shell_replies_are_captured_for_the_shells() {
         (
             "preview-act",
             "preview/act",
-            json!({"doc":doc,"action":"cite","page":1}),
+            json!({"doc":doc,"action":"cite","page":1,"screen":0}),
         ),
         (
             "preview-link",
             "preview/link",
             json!({"doc":doc,"turn":1,"command":{"kind":"confirm"}}),
         ),
-        ("preview-place", "preview/place", json!({"doc":doc,"page":1})),
+        (
+            "preview-place",
+            "preview/place",
+            json!({"doc":doc,"input":{"kind":"show"}}),
+        ),
     ] {
         transcripts.push((name, shell_turn(engine, method, params)));
     }
@@ -3305,7 +3309,10 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
     let mut reader = PrivateEngine::start(&home);
     reader.call("changes/subscribe", json!({}));
     let mut run = |method, params| {
-        let job = reader.call(method, params)["job"].as_u64().unwrap();
+        let reply = reader.call(method, params);
+        let Some(job) = reply["job"].as_u64() else {
+            return reply["value"].clone();
+        };
         loop {
             let notice = read_response_frame(&mut reader.output).unwrap().unwrap();
             let event = &notice["params"];
@@ -3324,12 +3331,14 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
             .as_u64()
             .unwrap();
         for query in ["harbour", "lantern"] {
-            let batch = run("preview/find", json!({"doc":doc,"query":query}));
-            assert!(batch["notice"].is_null());
-            let last = run(
-                "preview/find",
-                json!({"doc":doc,"query":query,"from":batch["searched_pages"]}),
+            let start = run(
+                "preview/place",
+                json!({"doc":doc,"input":{"kind":"find","query":query,"anchored":false}}),
             );
+            let batch = run("preview/find", json!({"doc":doc,"question":start["more"]}));
+            assert!(batch["notice"].is_null());
+            let next = run("preview/place", json!({"doc":doc,"input":{"kind":"show"}}));
+            let last = run("preview/find", json!({"doc":doc,"question":next["more"]}));
             assert_eq!(last["done"], true);
             if first.is_empty() {
                 assert_eq!(last["notice"], format!("This PDF has no text to search. {expected}"));

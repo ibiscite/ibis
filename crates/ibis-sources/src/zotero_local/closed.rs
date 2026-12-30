@@ -22,9 +22,9 @@ mod links;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mounts;
 mod platform;
-pub use platform::disk_path;
 #[cfg(windows)]
 pub(crate) use platform::windows::{canonicalize_without_recall, path_attributes};
+pub use platform::{disk_path, real_path};
 mod source;
 pub(crate) use source::Stamp;
 

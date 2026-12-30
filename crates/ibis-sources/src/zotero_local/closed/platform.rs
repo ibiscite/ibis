@@ -23,22 +23,24 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     }
 }
 
-/// Use the spelling returned by canonicalize without looking at the disk.
-/// Only ordinary drive paths can change spelling without changing meaning.
+/// The one spelling of a place on a drive, without looking at the disk:
+/// `C:\x`, never the `\\?\C:\x` that Windows gives for a resolved path. A name
+/// that only the long form can say, such as one ending in a dot, keeps it.
 pub fn disk_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
         let wide: Vec<_> = path.as_os_str().encode_wide().collect();
-        if windows_drive_path(&wide) == Some(0) {
-            let mut full = PathBuf::from(format!(r"\\?\{}:\", char::from(wide[0] as u8).to_ascii_uppercase()));
-            for part in path.components().skip(2) {
-                full.push(part.as_os_str());
-            }
-            return full;
+        if windows_drive_path(&wide).is_some() {
+            return crate::file::plain_disk(path).components().collect();
         }
     }
     path.to_owned()
+}
+
+/// `canonicalize` in the one spelling, so that two paths to one file are equal.
+pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize().map(|real| disk_path(&real))
 }
 
 /// Where a file a person chose really is, with every link in its path followed.
@@ -292,7 +294,7 @@ mod path_tests {
     #[test]
     fn both_spellings_of_a_chosen_document_reach_the_same_record() {
         use std::path::Path;
-        let path = Path::new(r"\\?\C:\Invented\refs.bib");
+        let path = Path::new(r"C:\Invented\refs.bib");
         for given in [
             r"C:\Invented\refs.bib",
             "C:/Invented/refs.bib",
