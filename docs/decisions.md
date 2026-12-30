@@ -44,8 +44,6 @@ translated once, after the design, and hold up nothing before it.
 An idea the maintainer wants to try may start on one system, hidden from everyone else.
 If it stays, it comes to the other two before a release. If not, it is taken out.
 
-An idea may start hidden on one system. If it is kept, it comes to all three before a release.
-
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
 [archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.
@@ -121,6 +119,12 @@ A browser connector, a hosted service, a merge queue on GitHub, services one has
 as a requirement, code under the AGPL beyond what is in Ibis today without asking first, and
 the source of Zotero's own add-in as a model for ours.
 
-Looked at and dropped: the core inside each app, a database for small files, replacing the
-`.bib` parser, the installer on Windows or the protocol layer for AI apps with a package
-(each did worse in a trial), and rereading a whole document after each write.
+Looked at and dropped: a database for small files, replacing the `.bib` parser, the
+installer on Windows or the protocol layer for AI apps with a package (each did worse in a
+trial), and rereading a whole document after each write.
+
+The engine inside each app was looked at twice and dropped. The panes in Word and Google
+Docs would still need the [background engine](architecture.md#warm-local-engine), so there
+would be two ways instead of one, and each command would read the library afresh. Look
+again only if two faults in a row come from starting the engine, handing over to a new one
+or a lost answer.
