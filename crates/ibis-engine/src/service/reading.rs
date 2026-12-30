@@ -921,7 +921,12 @@ impl Engine {
         if revision != library_revision(&*self.state()?, library)? {
             return Err(error(ErrorCode::NotFound));
         }
-        let current = attachment_id(&parent, &listed, &revision, Some(&text), pdf.as_ref()) == attachment;
+        let named = |text: &TextState, pdf| attachment_id(&parent, &listed, &revision, Some(text), pdf) == attachment;
+        // An id given before the file could be read binds no words, so it still names it once it can.
+        let current = named(&text, pdf.as_ref())
+            || UNREAD
+                .iter()
+                .any(|unread| named(unread, pdf.as_ref()) || named(unread, None));
         Ok(FoundAttachment {
             state,
             parent,
@@ -1006,6 +1011,19 @@ pub(super) struct FoundAttachment {
     pdf: Option<PdfRevision>,
     current: bool,
 }
+
+/// What an outline says of a file it could not read at that moment, as when the
+/// computer is busy or another program holds the file.
+const UNREAD: [TextState; 8] = [
+    TextState::NotIndexed,
+    TextState::NotYet,
+    TextState::Refused(Refusal::Missing),
+    TextState::Refused(Refusal::NotLocal),
+    TextState::Refused(Refusal::CloudOnly),
+    TextState::Refused(Refusal::Indexing),
+    TextState::Refused(Refusal::TimedOut),
+    TextState::Refused(Refusal::Unavailable),
+];
 
 /// Why an attachment's text cannot be given. A file that cannot be read now
 /// says so, even under an id given while it could: a timeout is not a stale id.

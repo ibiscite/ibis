@@ -347,6 +347,33 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
 }
 
 #[cfg(unix)]
+#[test]
+fn an_id_given_while_the_pdf_could_not_be_read_quotes_it_once_it_can() {
+    let (engine, directory, whole) = quoting(r#"["7"]"#, &["Invented lantern."]);
+    let (program, away) = (directory.path().join("invented-ibis"), directory.path().join("away"));
+    let pdf = directory.path().join("atlas.pdf");
+    for (from, to) in [(&program, &away), (&pdf, &directory.path().join("other.pdf"))] {
+        std::fs::rename(from, to).unwrap();
+        let listed = outline(&engine, "atlas").unwrap().attachments.remove(0);
+        assert_ne!(listed.text, TextAvailability::Available);
+        assert_ne!(listed.id, whole);
+        std::fs::rename(to, from).unwrap();
+        let ask = QuoteRequest {
+            attachment: listed.id,
+            quote: "Invented lantern".into(),
+            pdf_page: None,
+            last_pdf_page: None,
+            page: None,
+            last_page: None,
+            style: None,
+            expected_cite: None,
+        };
+        let quoted = engine.quote(&ask, &Cancellation::default()).unwrap().value;
+        assert_eq!(quoted.quote, "Invented lantern");
+    }
+}
+
+#[cfg(unix)]
 fn swap_during_extraction() -> (Engine, tempfile::TempDir, String) {
     use std::fs;
     let (engine, directory, attachment) = quoting(r#"["7"]"#, &["Invented lantern."]);
