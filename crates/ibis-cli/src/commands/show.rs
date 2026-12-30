@@ -149,8 +149,11 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         result.data = Response::Local(json!({"uri":uri}));
         result.text = Some(uri);
     }
-    Ok(Step::Done(Box::new(Execution::Result(
-        human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
-        None,
-    ))))
+    let result = human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out);
+    let repeated = engine.repeated(key.into_iter().collect(), None);
+    Ok(Step::Done(Box::new(if repeated.is_empty() {
+        Execution::Result(result, None)
+    } else {
+        Execution::Noted(result, repeated)
+    })))
 }

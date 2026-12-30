@@ -117,7 +117,8 @@ pub(super) fn share<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     } else {
         share.value.document_keys.iter().map(String::as_str).collect()
     };
-    let (text, notes) = human::share_report(&share.value, &labels, destination.as_deref());
+    let (text, mut notes) = human::share_report(&share.value, &labels, destination.as_deref());
+    notes.extend(engine.repeated(labels.into_iter().map(str::to_owned).collect(), None));
     let mut result = result;
     if !matches.get_flag("json") {
         result.text = Some(text);

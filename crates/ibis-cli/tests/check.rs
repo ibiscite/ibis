@@ -641,11 +641,67 @@ fn citing_searching_and_checking_all_name_a_repeated_key() {
         let (_, _, said) = project.run(&["search", words]);
         assert!(said.contains(named), "{words}: {said}");
     }
+    for args in [
+        &["show", "fen2020"][..],
+        &["pack", "fen2020", "--to", "pack", "--folder"],
+    ] {
+        let (_, _, said) = project.run(args);
+        assert!(said.contains(named), "{args:?}: {said}");
+    }
     let (_, checked, _) = project.run(&["check", "draft.md"]);
     assert!(checked.contains("(lines 1, 3)"), "{checked}");
     // Nothing is said of a key that one entry has.
-    for args in [["cite", "lee2021"], ["search", "salt"]] {
+    for args in [["cite", "lee2021"], ["show", "lee2021"], ["search", "salt"]] {
         let (_, _, said) = project.run(&args);
         assert!(!said.contains("LaTeX"), "{said}");
+    }
+}
+
+/// One key for two works in two libraries is a question, never a choice Ibis
+/// makes alone. Keys that differ in their capitals alone are two keys.
+#[test]
+fn a_key_that_two_libraries_give_to_two_works_is_never_cited() {
+    let project = Project::new();
+    project.write(
+        "refs.bib",
+        "@article{fen2020, title = {Harbour Lamps}, author = {Fen, Ada}, year = {2020}, journal = {Alpha Notes}}\n\
+         @article{Fen2020, title = {Harbour Lamps}, author = {Fen, Ada}, year = {2020}, journal = {Bravo Notes}}\n",
+    );
+    project.write(
+        "other.bib",
+        "@article{fen2020, title = {Harbour Lamps}, author = {Moor, Bo}, year = {2020}, journal = {Charlie Notes}}\n",
+    );
+    project.write("draft.md", "As shown [@fen2020].\n");
+    for args in [
+        &["cite", "fen2020"][..],
+        &["cite", "fen2020", "--style", "apa"],
+        &["show", "fen2020"],
+        &["entry", "fen2020"],
+        &["pack", "fen2020", "--to", "pack", "--folder"],
+        &["check", "draft.md"],
+    ] {
+        let (code, stdout, stderr) = project.run(&[args, &["--file", "other.bib"]].concat());
+        assert_ne!(code, 0, "{args:?}: {stdout}");
+        assert!(
+            !stdout.contains("Notes") && !stdout.contains("(Fen"),
+            "{args:?}: {stdout}"
+        );
+        let said = format!("{stdout}{stderr}");
+        assert!(
+            said.contains("different references use the citation key 'fen2020'") || said.contains("Several references"),
+            "{args:?}: {said}"
+        );
+    }
+    for (key, journal) in [("fen2020", "Alpha Notes"), ("Fen2020", "Bravo Notes")] {
+        let (_, listed, _) = project.run(&["cite", key, "--style", "apa", "--bibliography"]);
+        assert!(listed.contains(journal), "{key}: {listed}");
+        for (format, wanted) in [
+            ("pandoc", format!("[@{key}]")),
+            ("cite", format!("\\cite{{{key}}}")),
+            ("typst", format!("@{key}")),
+        ] {
+            let (_, cited, _) = project.run(&["cite", key, "--format", format]);
+            assert_eq!(cited.trim(), wanted);
+        }
     }
 }
