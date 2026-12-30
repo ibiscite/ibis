@@ -100,6 +100,7 @@ pub(super) struct Change<'a> {
     pub(super) style: Option<&'a str>,
     pub(super) locale: Option<&'a str>,
     pub(super) options: Option<DocumentOptions>,
+    pub(super) deferred: bool,
 }
 
 /// The preferences the document's citations are written in: those stored,
@@ -118,6 +119,7 @@ pub(super) fn settled<'a>(
         style: Some(&written.style),
         locale: Some(written.locale.as_deref().unwrap_or_default()),
         options: None,
+        deferred: false,
     };
     let Some(xml) = stored else {
         let new = Prefs::fresh(&written.style, app, &written.session);
@@ -589,7 +591,7 @@ impl Prefs {
             }
         }
         let signed = Written::note(&result.written.style, result.written.locale.as_deref());
-        if change.is_some() && noted.as_ref().is_none_or(|(_, old)| *old != signed) {
+        if change.is_some_and(|c| !c.deferred) && noted.as_ref().is_none_or(|(_, old)| *old != signed) {
             let pref = format!(
                 r#"<pref name="{WRITTEN}" value="{}"/>"#,
                 quick_xml::escape::escape(&signed)

@@ -55,6 +55,36 @@ impl Project {
 }
 
 #[test]
+fn a_slow_save_offers_undo_as_soon_as_the_written_file_is_confirmed() {
+    let p = Project::new();
+    let change = p.change();
+    let id = p.book.begin(change.clone()).unwrap();
+    let mut permit = p.book.start(&id, 0).unwrap();
+    let step = &change.steps[0];
+    let order = step.order(&permit, &[State::Started]);
+    step.document
+        .carrier()
+        .unwrap()
+        .carry_out(&order, &|written| {
+            p.book.add(
+                &id,
+                &Line::Staged {
+                    step: 0,
+                    staged: written.unwrap(),
+                },
+                true,
+            )
+        })
+        .unwrap();
+    drop(order);
+    // The disk took the rest of the permit after the last check.
+    permit.until = 0;
+    p.book.ended(&permit, State::Done).unwrap();
+    assert_eq!(p.book.undoable()[0].0, id);
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+}
+
+#[test]
 fn stopping_before_publication_never_claims_an_identical_save() {
     let p = Project::new();
     let id = p.book.begin(p.change()).unwrap();
@@ -230,6 +260,23 @@ fn a_draft_saved_created_or_removed_at_the_last_check_stops_undo() {
         assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::Changed);
         assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn undo_waits_for_a_slow_read_of_the_list() {
+    let p = Project::new();
+    let id = p.add();
+    laws::when(&p.path, "checked", |path| {
+        let reader = fs::File::open(path).unwrap();
+        assert!(!ibis_os::atomic_file::idle(path));
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            drop(reader);
+        });
+    });
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
 }
 
 #[test]

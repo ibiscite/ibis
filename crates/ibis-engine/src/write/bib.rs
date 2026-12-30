@@ -288,8 +288,12 @@ mod tests {
                 let after = file.append(&entry(&file, "tides", work.as_object().unwrap()).unwrap());
                 let library = ibis_core::contract::LibraryId::new("bib").unwrap();
                 let read = ibis_sources::load_text(library, "library.bib", &after).unwrap();
-                let record = read.snapshot.objects().iter().filter_map(|row| row.object.as_record());
-                assert_eq!(record.last().unwrap().csl.get("issued"), work.get("issued"), "{after}");
+                let mut record = read.snapshot.objects().iter().filter_map(|row| row.object.as_record());
+                assert_eq!(
+                    record.next_back().unwrap().csl.get("issued"),
+                    work.get("issued"),
+                    "{after}"
+                );
             }
         }
     }

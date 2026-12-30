@@ -1824,6 +1824,31 @@ test("under Track Changes a deleted citation stays deleted, and an inserted one 
   assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
 });
 
+test("the chosen style waits for a held citation and survives the decision", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "fen2023" });
+  const [fen] = citedFields(word);
+  fen.partly = { Current: "(Fen, 2023)", Original: "(Fen, draft 2023)" };
+  await restyle(word, "ieee");
+  assert.equal(fen.result.text, "(Fen, 2023)");
+  delete fen.partly;
+  await run("refresh", {}, document(word.context), edit);
+  assert.equal(fen.result.text, "[1]");
+});
+
+test("a citation held after the write proves the result but cannot be overwritten", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "fen2023" });
+  const [fen] = citedFields(word);
+  const doc = document(word.context);
+  await run("refresh", { style: "ieee" }, { ...doc, async apply(...args) {
+    await doc.apply(...args);
+    fen.partly = { Current: "[1]", Original: "draft" };
+  } }, edit);
+  await restyle(word, "apa");
+  assert.equal(fen.result.text, "[1]");
+});
+
 test("a citation with a tracked change inside is left alone and named until the change is decided", async () => {
   const word = await trackedPaper();
   const [fen, vale] = citedFields(word);

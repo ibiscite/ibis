@@ -31,11 +31,15 @@ fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
     Ok(held)
 }
 
-pub(super) fn same_field(a: &DocField, b: &DocField) -> Result<bool, Problem> {
-    if a.code == b.code && a.text == b.text {
-        return Ok(true);
+impl DocField {
+    /// The live field can supply the exact code to guard the next write.
+    pub fn shows(&self, code: &str, words: &str) -> bool {
+        if self.code == code && self.text == words {
+            return true;
+        }
+        matches!((field(&self.code,&self.text,false),field(code,words,false)),
+            (Ok(a),Ok(b)) if a.print==b.print)
     }
-    Ok(field(&a.code, &a.text, false)?.print == field(&b.code, &b.text, false)?.print)
 }
 
 pub(crate) fn spot_name(edit: &Edit) -> String {
@@ -47,7 +51,10 @@ pub(crate) fn spot_name(edit: &Edit) -> String {
         .flatten()
         .filter_map(|side| serde_json::from_str::<(String, String, bool)>(side.text.as_ref()?).ok())
         .find(|(_, words, _)| !words.trim().is_empty())
-        .map_or_else(|| "citation".into(), |(_, words, _)| super::steps::clipped(&words))
+        .map_or_else(
+            || "citation".into(),
+            |(_, words, _)| super::steps::clipped(words.trim_end().trim_end_matches('.')),
+        )
 }
 
 fn parts(value: &str) -> Option<(Fingerprint, Fingerprint)> {
@@ -345,29 +352,33 @@ impl Plan {
     }
 }
 
-// Unlink removes the identity too. Only the open app can take it back.
-// A lost reply can never be proved by the absence of fields.
-pub(super) fn unlink(
+// Unlink and file conversion have no mark of their own. Only the open
+// app can reverse them. Require both its reply and the new reading.
+pub(super) fn one_way(
     settings: &Path,
     app: FieldsApp,
     now: &Snapshot,
     tab: Option<&Fingerprint>,
+    converted: Option<&Snapshot>,
 ) -> Result<Pending, Problem> {
     let mut page = read(app, now, tab)?;
     let spot = page.document.place();
-    let evidence = Text {
-        bytes: None,
-        text: None,
-        print: Fingerprint::of_bytes(&serde_json::to_vec(&(&now.prefs, &now.fields)).map_err(|_| Problem::Engine)?),
+    let evidence = |s: &Snapshot| -> Result<Text, Problem> {
+        let bytes = serde_json::to_vec(&(&s.prefs, &s.fields)).map_err(|_| Problem::Engine)?;
+        Ok(Text {
+            bytes: None,
+            text: None,
+            print: Fingerprint::of_bytes(&bytes),
+        })
     };
-    page.fields.clear();
-    page.add(spot.clone(), Some(evidence.clone()));
+    let before = evidence(now)?;
+    page.add(spot.clone(), Some(before.clone()));
     let step = Step {
         document: page.document.clone(),
         edits: vec![Edit {
             spot,
-            before: Some(evidence),
-            after: None,
+            before: Some(before),
+            after: converted.map(evidence).transpose()?,
             at: None,
             needs: vec![],
         }],
@@ -376,7 +387,13 @@ pub(super) fn unlink(
         created: None,
         staged: None,
     };
-    Pending::start(settings, &page, step, "unlink").map_err(|_| Problem::Changed)
+    Pending::start(
+        settings,
+        &page,
+        step,
+        if converted.is_some() { "convert" } else { "unlink" },
+    )
+    .map_err(|_| Problem::Changed)
 }
 
 fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem> {
@@ -474,16 +491,8 @@ impl Back {
     // The logbook keeps the exact words, but not the styled runs. Format
     // the previous document using only its embedded records. Never let a
     // new rendering change the text or code that Undo has permission to write.
-    fn format_bibliography(&mut self, now: &Snapshot, fields: &mut Fields<'_>) {
-        let Some(index) = self
-            .edits
-            .iter()
-            .position(|e| !e.code_only && e.code.contains("ZOTERO_BIBL "))
-        else {
-            return;
-        };
-        let list = &self.edits[index];
-        let changes: std::collections::HashMap<_, _> = self.edits.iter().map(|e| (&e.id, e)).collect();
+    fn format(&mut self, app: FieldsApp, now: &Snapshot, fields: &mut Fields<'_>) {
+        let mut changes: std::collections::HashMap<_, _> = self.edits.iter_mut().map(|e| (e.id.clone(), e)).collect();
         let mut prior = Vec::new();
         for mut field in now.fields() {
             if let Some(edit) = changes.get(&field.id) {
@@ -491,15 +500,18 @@ impl Back {
                     continue;
                 }
                 field.code.clone_from(&edit.code);
-                field.text.clone_from(&edit.source.text);
-                if field.id == list.id {
+                if !edit.code_only {
+                    field.text.clear();
                     field.set = Some(crate::FieldSet::Restore);
                 }
             }
             prior.push(field);
         }
+        if prior.iter().all(|f| f.set.is_none()) {
+            return;
+        }
         let request = FieldsRequest {
-            app: FieldsApp::Word,
+            app,
             prefs: Some(self.prefs.clone()),
             fields: prior,
             style: None,
@@ -509,15 +521,21 @@ impl Back {
             adopt_zotero: false,
             current_library: false,
         };
-        if let Ok(answer) = fields(&request, None).and_then(answered)
-            && let Some(rendered) = answer.edits.into_iter().find(|e| e.id == list.id && !e.code_only)
-        {
-            let mut source = list.source.clone();
-            source.paragraphs = rendered.paragraphs;
-            source.indent = rendered.indent;
-            let formatted = super::Edit::new(&source, &list.old_text);
-            if formatted.text == list.text {
-                self.edits[index] = formatted;
+        let Ok(answer) = fields(&request, None).and_then(answered) else {
+            return;
+        };
+        for rendered in answer.edits {
+            let Some(edit) = changes.get_mut(&rendered.id) else {
+                continue;
+            };
+            if !edit.code_only && !rendered.code_only {
+                let mut source = edit.source.clone();
+                source.paragraphs = rendered.paragraphs;
+                source.indent = rendered.indent;
+                let formatted = super::Edit::new(&source, &edit.old_text);
+                if formatted.text == edit.text {
+                    **edit = formatted;
+                }
             }
         }
     }
@@ -588,8 +606,9 @@ pub(super) fn back(
         }
         let (prefs, _) = stamp(app, prefs, Some(&mark))?;
         let mut back = Back { prefs, edits, moves };
-        if app == FieldsApp::Word {
-            back.format_bibliography(now, fields);
+        // The named Restore Style offer already checked that every run is plain.
+        if named.is_none() {
+            back.format(app, now, fields);
         }
         Some(back)
     })

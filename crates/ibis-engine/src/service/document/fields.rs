@@ -100,11 +100,31 @@ pub struct FieldsRequest {
 impl FieldsRequest {
     pub fn needs_library(&self) -> bool {
         self.current_library
-            || self.fields.iter().any(|field| {
-                matches!(field.set, Some(FieldSet::Citation(_)))
-                    || matches!(&field.set, Some(FieldSet::Correct { cites, .. })
-                    if cites.iter().any(|cite| matches!(cite, CorrectedCite::Cite(_))))
-            })
+            || self
+                .fields
+                .iter()
+                .any(|field| field.set.as_ref().is_some_and(FieldSet::needs_library))
+    }
+}
+
+impl FieldSet {
+    pub fn needs_library(&self) -> bool {
+        match self {
+            Self::Citation(_) => true,
+            Self::Correct { cites, .. } => cites.iter().any(CorrectedCite::needs_library),
+            Self::Keep | Self::Restore | Self::EditBibliography(_) | Self::Bibliography | Self::ResolvedCitation(_) => {
+                false
+            }
+        }
+    }
+}
+
+impl CorrectedCite {
+    pub fn needs_library(&self) -> bool {
+        match self {
+            Self::Cite(_) => true,
+            Self::Kept { .. } | Self::New(_) => false,
+        }
     }
 }
 
@@ -803,7 +823,24 @@ fn refresh(
     };
     let restyled = style.is_some();
     let locale = request.locale.as_deref();
-    let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale, options })) else {
+    // Only sign the style as written when a citation could take it.
+    // Otherwise the old fields would look like a native Undo, even
+    // on the first refresh after the person accepts a revision.
+    let deferred = request.fields.iter().any(|f| f.held)
+        && !request
+            .fields
+            .iter()
+            .any(|f| !f.held && f.code.contains("ZOTERO_ITEM "));
+    let Some(prefs) = Prefs::read(
+        &xml,
+        request.app,
+        Some(Change {
+            style,
+            locale,
+            options,
+            deferred,
+        }),
+    ) else {
         return Ok(Err(FieldsRefusal::UnreadablePrefs));
     };
     let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;

@@ -79,6 +79,9 @@ fn entry(text: &str, number: Option<u32>) -> Option<Listed<'_>> {
         .strip_suffix(" (Eds.)")
         .or_else(|| head.strip_suffix(" (Ed.)"))
         .unwrap_or(head);
+    // In Chicago the stop after the last surname ends the byline.
+    // In APA the stop after a given initial belongs to the name.
+    let initial = by == head && by.contains(',') && by.split_whitespace().next_back().is_some_and(super::initials);
     // "Fen, R., … Vale, A." leaves authors out, like "et al.".
     let authors = if by.ends_with(" et al") || by.contains('…') || by.contains("...") || by.contains(". . .") {
         Part::Unreadable
@@ -88,7 +91,7 @@ fn entry(text: &str, number: Option<u32>) -> Option<Listed<'_>> {
             spelling: spelling(by),
             ..Person::default()
         }])
-    } else if let Some(people) = byline(if by == head && by.contains(',') { before } else { by }) {
+    } else if let Some(people) = byline(if initial { before } else { by }) {
         Part::Read(people)
     } else {
         Part::Unreadable

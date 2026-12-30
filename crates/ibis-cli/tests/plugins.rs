@@ -4,9 +4,18 @@ use ibis_engine::test_support::TestHome;
 use std::path::Path;
 use std::process::Command;
 
+// Give restyles and revisions their own paper history and time budget.
+// The complementary filters include new tests automatically.
+const REVISIONS: &str = "[Rr]estyle|[Cc]hange|[Rr]evis|[Tt]rack";
+
 #[test]
 fn word() {
-    node_tests("word", "*.test.mjs", &[], false);
+    node_tests("word", "*.test.mjs", &["--test-skip-pattern", REVISIONS], false);
+}
+
+#[test]
+fn word_revisions() {
+    node_tests("word", "*.test.mjs", &["--test-name-pattern", REVISIONS], false);
 }
 
 #[test]

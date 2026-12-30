@@ -117,10 +117,27 @@ impl Logbook {
         if remote && expired {
             states.fill(State::Unknown);
         }
-        if remote || !expired {
-            self.add(id, &said(permit.step, states.clone()), remote)?;
-            record.states[permit.step] = states;
+        // A slow exchange may outlive the permit. The reply proves nothing
+        // then. Read the file as after a stop before offering Undo.
+        let _again;
+        if expired && !remote {
+            let step = record.asked(permit.step);
+            if step.staged.is_none() {
+                return Ok(());
+            }
+            drop(_turn);
+            let seen = step.document.carrier()?.look(&step)?;
+            if came(&step, &record.states[permit.step], &seen) != states {
+                return Ok(());
+            }
+            _again = self.turn()?;
+            let current = self.record(id).ok_or(WriteProblem::Changed)?;
+            if current.states != record.states || current.asked(permit.step) != step {
+                return Err(WriteProblem::Changed.into());
+            }
         }
+        self.add(id, &said(permit.step, states.clone()), remote)?;
+        record.states[permit.step] = states;
         for at in permit.step + 1..steps.len() {
             let missing = |(on, edit): &(usize, usize)| match record.states[*on][*edit] {
                 State::Done => false,

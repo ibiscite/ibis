@@ -312,7 +312,14 @@ struct Holds {
 impl Remote<'_> {
     fn result(&mut self) -> Result<(Result<Value, Problem>, Vec<ibis_core::contract::write::Claim>), Problem> {
         let reply = self.ask(|| unreachable!());
-        let after = self.read().map_err(|_| Problem::ChangeUnconfirmed)?;
+        let mut after = self.read().map_err(|_| Problem::ChangeUnconfirmed)?;
+        // After a confirmed write a newly protected result can still prove
+        // what was written. A later change reads its protections afresh.
+        if reply.is_ok() {
+            for field in &mut after.fields {
+                field.held = false;
+            }
+        }
         let (pending, _) = self.writing.take().ok_or(Problem::ChangeUnconfirmed)?;
         let mut seen = super::record::read(self.app, &after, self.tab.as_ref())?;
         seen.marks.append(&mut self.marks);
@@ -371,11 +378,12 @@ impl Document for Remote<'_> {
 
     fn unlink(&mut self, snapshot: &Snapshot) -> Result<(), Problem> {
         if self.said.len() == 0 {
-            let pending = super::record::unlink(
+            let pending = super::record::one_way(
                 self.settings.ok_or(Problem::Engine)?,
                 self.app,
                 snapshot,
                 self.tab.as_ref(),
+                None,
             )?;
             let until = pending.until();
             *self.writing = Some((pending, String::new()));
@@ -388,7 +396,7 @@ impl Document for Remote<'_> {
             return Err(Problem::Engine);
         }
         let (pending, _) = self.writing.take().ok_or(Problem::ChangeUnconfirmed)?;
-        let result = pending.unlinked(done);
+        let result = pending.confirmed(done);
         answer?;
         result.map_err(|_| Problem::ChangeUnconfirmed)
     }
