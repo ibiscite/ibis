@@ -825,7 +825,7 @@ impl Engine {
 fn project_pins_stay_private_on_creation_and_replacement() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
-    let path = ibis_sources::real_path(&folder.path())
+    let path = ibis_sources::real_path(folder.path())
         .unwrap()
         .join("project-keys.json");
     let files = crate::write::Proposals::beside(&path).lock().unwrap();

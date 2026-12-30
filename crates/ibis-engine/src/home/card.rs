@@ -254,7 +254,7 @@ impl Work {
                 let Export::Pages(path) = path else {
                     let text = card.message.clone().ok_or_else(|| self.card_ended())?;
                     drop(pages);
-                    self.write_new(destination, text.as_bytes())?;
+                    self.write_references(destination, None, text.as_bytes())?;
                     return Ok(document::report(
                         self.words.get("home-done"),
                         vec![],
