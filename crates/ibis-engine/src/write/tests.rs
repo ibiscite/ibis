@@ -1709,7 +1709,7 @@ fn interrupted_edit_undo_recovers_on_either_side_of_publication() {
 }
 
 #[test]
-fn an_interrupted_edit_does_not_offer_to_replace_a_later_change() {
+fn an_interrupted_edit_can_only_be_undone_when_the_reviewed_file_is_back() {
     let work = Fixture::edits();
     let id = work.edit("fen", "year", "1998").unwrap();
     work.decide(work.approve_edit(&id)).unwrap();
@@ -1721,9 +1721,22 @@ fn an_interrupted_edit_does_not_offer_to_replace_a_later_change() {
         .unwrap()
         .replace("Private note", "Later note");
     fs::write(&work.bib, &later).unwrap();
-    assert_eq!(work.state().count, 0);
-    assert_eq!(store.get(&id).unwrap().status, ReviewState::Kept);
+    let state = work.state();
+    let undo = state.confirmations[0]
+        .choices
+        .iter()
+        .find(|c| matches!(&c.decision, AiAdditionDecision::UndoEdit {id: key} if key==&id))
+        .unwrap();
+    assert_eq!(
+        work.decide(undo.decision.clone()).unwrap_err().kind(),
+        WriteProblem::Changed
+    );
+    assert_eq!(store.get(&id).unwrap().status, ReviewState::Applied);
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), later);
+    fs::write(&work.bib, later.replace("Later note", "Private note")).unwrap();
+    work.decide(undo.decision.clone()).unwrap();
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    assert_eq!(work.state().count, 0);
 }
 
 #[test]

@@ -301,6 +301,8 @@ pub(in crate::picker) struct Found {
     pub prefix: Option<String>,
     /// A pasted list of keys cites every paper it names.
     pub list: Option<Vec<Arc<Pick>>>,
+    /// Further copies of a listed paper, by the one each can stand for.
+    pub copies: HashMap<ItemRef, ItemRef>,
     /// It names something the library doesn't have.
     pub unresolved: bool,
 }
@@ -351,6 +353,7 @@ impl Rows {
                             .list
                             .as_ref()
                             .map(|rows| rows.iter().map(|row| pick(row, None)).collect()),
+                        copies: segment.copies.iter().cloned().collect(),
                         unresolved: segment.unresolved,
                     },
                     None => Found::default(),

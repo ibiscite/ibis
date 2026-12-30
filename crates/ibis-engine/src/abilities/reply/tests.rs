@@ -33,6 +33,8 @@ fn a_quotation_that_was_not_compared_is_never_called_checked() {
         "第9行「別の文」",
         "Line 9: ‘Another sentence.’",
         "Line 9: 'Another sentence.'",
+        "Line 9:'Another sentence.'",
+        "Line 9.'Seen from the quay.'",
         "Line 9: “   ”",
     ] {
         let report = check(
@@ -55,7 +57,7 @@ fn a_quotation_that_was_not_compared_is_never_called_checked() {
 #[test]
 fn an_apostrophe_or_a_quotation_within_one_starts_none() {
     let paper = "The keeper’s ‘brass’ lanterns lit the quay.";
-    let reply = "The authors' view and the reviewers’ notes, as in the '90s.\nLine 1: “The keeper’s ‘brass’ lanterns lit the quay.”";
+    let reply = "The authors' view and the reviewers’ notes, as in the '90s.\nVale et al.'s claim meets the editors' own.\nLine 1: “The keeper’s ‘brass’ lanterns lit the quay.”";
     assert_eq!(
         rows(paper, reply).iter().map(|row| row.status).collect::<Vec<_>>(),
         [Status::Current]

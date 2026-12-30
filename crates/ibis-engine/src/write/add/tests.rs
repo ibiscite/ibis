@@ -1,4 +1,6 @@
 use super::*;
+use ibis_core::contract::LibraryObject;
+use ibis_core::contract::Snapshot;
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -191,6 +193,75 @@ fn an_addition_that_broke_off_is_tried_again_under_its_key_and_never_made_twice(
     items.lock().unwrap().iter_mut().for_each(|item| item.3 = true);
     add("Invented Late", false).unwrap();
     assert_eq!(there(&items), ["Invented Late"]);
+}
+
+/// Zotero is only asked for a DOI, so a paper without one is found among what
+/// this library shows. A doubt adds it: a second copy costs less than a lost work.
+#[test]
+fn a_paper_without_a_doi_that_zotero_has_is_not_added_again() {
+    let dir = crate::test_support::scratch().unwrap();
+    let held = json!({"id":"ABCD2345","type":"article-journal","title":"Tides of an Invented Coast",
+        "author":[{"family":"Vale","given":"Mira"},{"family":"Fen","given":"Tavi"}],
+        "issued":{"date-parts":[[2021]]},"container-title":"Invented Shores","volume":"4","page":"10-19"});
+    let file = dir.path().join("invented.csljson");
+    std::fs::write(&file, json!([held]).to_string()).unwrap();
+    let engine = Engine::new().unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file_id(&file, &cancel).unwrap();
+    // As Zotero keys it.
+    let mut record = engine.snapshot().unwrap().objects()[0]
+        .object
+        .as_record()
+        .unwrap()
+        .clone();
+    record.id.key = "ABCD2345".into();
+    let id = record.id.clone();
+    let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).unwrap();
+    let engine = Engine::from_snapshot(Arc::new(snapshot));
+    let (items, mut destination) = zotero("");
+    if let Destination::Zotero { library, .. } = &mut destination {
+        *library = id.library;
+    }
+    // Each with a journal of its own, so that nothing is known of the last try.
+    let adds = |n: usize, change: &Value, deleted: bool| {
+        *items.lock().unwrap() = vec![(id.key.clone(), "Tides".to_owned(), 7, deleted)];
+        let mut fields = held.as_object().unwrap().clone();
+        fields.remove("id");
+        for (name, value) in change.as_object().unwrap() {
+            fields.insert(name.clone(), value.clone());
+        }
+        let mut works = works(&["Tides"]);
+        works[0].fields = fields;
+        let home = dir.path().join(format!("{n}-{deleted}"));
+        std::fs::create_dir(&home).unwrap();
+        let settings = home.join("settings.json");
+        let result = engine.add_works(&settings, &destination, |_| Ok(works), &cancel);
+        let added = items.lock().unwrap().len() == 2;
+        assert_eq!(added, result.is_ok(), "{:?}", result.err());
+        added
+    };
+    let people = |given: [&str; 2]| json!([{"family":"Vale","given":given[0]},{"family":"Fen","given":given[1]}]);
+    let same = [
+        json!({}),
+        json!({"title":"Tides of an invented coast.","author":people(["M.", "T."])}),
+    ];
+    let others = [
+        json!({"title":"Tides of an Invented Coast: Part Two"}),
+        json!({"issued":{"date-parts":[[2022]]}}),
+        json!({"issued":null}),
+        json!({"author":[{"family":"Vale","given":"Mira"}]}),
+        json!({"author":people(["Mira", "Ana"])}),
+        json!({"page":"20-29"}),
+        json!({"page":null}),
+        json!({"volume":"5"}),
+        json!({"container-title":"Another Invented Journal"}),
+        json!({"type":"paper-conference"}),
+    ];
+    for (n, change) in same.iter().chain(&others).enumerate() {
+        assert_eq!(adds(n, change, false), n >= same.len(), "{change}");
+    }
+    // What was thrown away in Zotero since can come back.
+    assert!(adds(0, &same[0], true));
 }
 
 #[test]

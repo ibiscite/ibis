@@ -3214,3 +3214,55 @@ fn locating_a_file_is_offered_only_while_the_last_check_says_it_is_missing() {
         assert_eq!(scene.main.is_some(), number == 2);
     }
 }
+
+/// Text typed into the code instead of the catalogue can never be translated.
+/// In `en-XA` everything the catalogue says is accented, so such text stands out.
+#[test]
+fn the_picker_shows_no_text_that_skipped_the_catalogue() {
+    crate::catalogue::accent();
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let mut shown = Vec::new();
+    let opening = p.open(false);
+    for (number, text) in [
+        "",
+        "tide",
+        "colour:tide",
+        "author:",
+        "sort:sideways",
+        "\"tide",
+        "nothing here",
+        // The marker itself, as it is copied.
+        "[cite: author:]",
+        "10.1234/tide",
+        ">",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        shown.push(json!(&*p.search(opening, number as u64 + 1, text)));
+    }
+    let tide = p.search(opening, 20, "tide");
+    for menu in ["cmd-Peek", "cmd-Actions"] {
+        if tide.buttons.iter().any(|button| button.id == menu) {
+            shown.push(json!(&*p.touch(&tide, button(menu), 1)));
+        }
+    }
+    let tide = p.search(opening, 21, "tide");
+    let added = p.touch(&tide, button("add"), 1);
+    shown.push(json!(&*p.touch(&added, reference_button("details", 0), 1)));
+    shown.push(json!(&*added));
+    let own = [
+        "Island Atlas",
+        "Tide Tables",
+        "Ann Vale",
+        "Tim Vale",
+        "Vale, Ann",
+        "Vale, Tim",
+        "nothing here",
+        // The marker itself, as it is copied.
+        "[cite: author:]",
+    ];
+    let skipped = crate::catalogue::unspoken(&json!(shown), &own);
+    assert!(skipped.is_empty(), "not in the catalogue: {skipped:#?}");
+}

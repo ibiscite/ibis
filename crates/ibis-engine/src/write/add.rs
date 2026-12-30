@@ -1,6 +1,7 @@
 //! Add one reference or import several, with one duplicate rule and one choice of keys.
 use super::*;
 use ibis_core::contract::SnapshotObject;
+use ibis_core::same_paper::Description;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -238,6 +239,24 @@ impl Engine {
                         .and_then(|row| row.object.as_record())
                         .ok_or(WriteProblem::AlreadyInLibrary)?;
                     return Ok(Planned::Existing(Box::new(record.clone())));
+                }
+                // Zotero can only be asked for a DOI. Without one, a paper this
+                // library surely has, and Zotero still has, is not added again.
+                if let Some(identity) = identity
+                    && !identity.has_doi()
+                    && let Ok(snapshot) = self.snapshot()
+                {
+                    let wanted = Description::of(&proposal.fields.clone().into_iter().collect());
+                    let mut records = snapshot.objects().iter().filter_map(|row| row.object.as_record());
+                    let held = records.find(|record| {
+                        record.id.library == *library
+                            && identity.surely(&Identity::of(record))
+                            && wanted.surely(&Description::of(&record.csl))
+                            && matches!(client.item_version(*zotero, &record.id.key), Ok(Some(_)))
+                    });
+                    if let Some(record) = held {
+                        return Ok(Planned::Existing(Box::new(record.clone())));
+                    }
                 }
                 let mut plan = client.prepare(
                     *zotero,

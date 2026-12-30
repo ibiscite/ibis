@@ -482,8 +482,7 @@ private struct SettingsControls: View {
                         .modifier(revealFocus(id) { press(id) }).disabled(model.busy)
                     if main { button.buttonStyle(.borderedProminent) } else { button }
                 case let .switch(enabled, id, on):
-                    Toggle(line.label, isOn: Binding(get: { on }, set: { model.turn(.set(id: id, on: $0)) }))
-                        .toggleStyle(.switch).labelsHidden()
+                    BareSwitch(line.label, isOn: Binding(get: { on }, set: { model.turn(.set(id: id, on: $0)) }))
                         .modifier(revealFocus(id) { model.turn(.set(id: id, on: !on)) })
                         .disabled(!enabled || model.busy)
                 case let .choice(id, options, segmented, selected):
