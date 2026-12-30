@@ -81,11 +81,14 @@ public partial class App : Application
         }
     }
 
-    private App(bool startup, string? activationPipe = null, PickerLaunch? launch = null)
+    private App(bool startup, string? activationPipe = null, PickerLaunch? launch = null, Appearance appearance = Appearance.System)
     {
         this.startup = startup;
         this.activationPipe = activationPipe;
         this.launch = launch;
+        // Demo runs in its own process and reads theme brushes when it builds the tour.
+        if (appearance == Appearance.Light) RequestedTheme = ApplicationTheme.Light;
+        if (appearance == Appearance.Dark) RequestedTheme = ApplicationTheme.Dark;
         if (WindowsLoginItem.TestProfile)
             UnhandledException += (_, args) => File.AppendAllText(
                 Path.Combine(Path.GetTempPath(), $"ibis-crash-{Environment.ProcessId}.txt"), $"{args.Message}\n{args.Exception}\n");
@@ -207,9 +210,9 @@ public partial class App : Application
             return;
         }
         // The Demo is a second Ibis on its own settings folder, so it never answers for the running one.
-        if (args is [DemoHost.Argument, var shortcut])
+        if (args is [DemoHost.Argument, var shortcut, var theme] && Enum.TryParse<Appearance>(theme, out var appearance))
         {
-            RunApp(() => new App(false) { DemoShortcut = shortcut });
+            RunApp(() => new App(false, appearance: appearance) { DemoShortcut = shortcut });
             return;
         }
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);

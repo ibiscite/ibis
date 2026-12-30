@@ -90,7 +90,7 @@ public sealed partial class PickerWindow
 
     private void OpenDemo()
     {
-        demoHost ??= new DemoHost(() => OpeningLabel, problem => notificationArea?.Notify(problem));
+        demoHost ??= new DemoHost(() => OpeningLabel, () => appearanceChoice, problem => notificationArea?.Notify(problem));
         demoHost.Open();
     }
 
