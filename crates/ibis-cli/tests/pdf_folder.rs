@@ -90,6 +90,8 @@ fn a_kept_folder_cites_what_its_pdfs_said_and_nothing_else() {
     let (status, stdout, stderr) = folder.run(&["sources", "keep", "--file", &papers]);
     assert_eq!(status, 0, "{stdout}{stderr}");
     assert!(stdout.contains("kept 3 PDFs"), "{stdout}");
+    // One was no PDF, one opened and named neither a title nor an author.
+    assert!(stdout.contains("2 with no details"), "{stdout}");
     let bib = folder.bib();
     assert!(bib.contains("file = {:./atlas.pdf:application/pdf}"), "{bib}");
     assert!(
