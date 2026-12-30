@@ -28,16 +28,21 @@ the maintainer chose. In this order:
 2. Try everything by hand once, on one Nightly, by the
    [release checklist](https://github.com/ibiscite/ibis/issues/3367). It is tried on
    a real Mac, a real Windows computer and a real Ubuntu computer.
-3. The maintainer tries it.
-4. Go over the design of each screen with what they said.
+3. Review the whole of Ibis section by section, the engine and the apps. Every section
+   scores at least 8.5 out of 10; one below that is repaired and scored again.
+4. The maintainer tries it.
+5. Go over the design of each screen with what they said.
 
 Nothing is released before their yes, and not before Ibis has passed on a real Windows
 computer.
 
 Features not offered yet are hidden in one place, `crates/ibis-core/src/contract/resting.rs`,
 and no app hides anything by itself. All of them join the first release: each leaves that
-list when it is finished. New words are written in English only, and the languages are
-translated once, at the end.
+list when it is finished. New words are written in English only. The languages are
+translated once, after the design, and hold up nothing before it.
+
+An idea the maintainer wants to try may start on one system, hidden from everyone else.
+If it stays, it comes to the other two before a release. If not, it is taken out.
 
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
