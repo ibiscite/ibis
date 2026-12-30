@@ -465,6 +465,17 @@ impl Additions {
         }
     }
 
+    /// Say what a write found out after its own answer, also one by another program.
+    pub(crate) fn tell(&self) {
+        let mut state = self.0.state.recover_lock();
+        if state.desktops.iter().any(|desktop| desktop.strong_count() > 0)
+            && let Some(message) = Proposals::beside(&self.0.settings).news(state.language)
+        {
+            state.say(message);
+            state.publish();
+        }
+    }
+
     pub fn close(&self) {
         let until = Instant::now() + QUIT_WAIT;
         loop {

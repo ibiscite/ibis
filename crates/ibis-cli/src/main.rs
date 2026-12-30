@@ -155,7 +155,9 @@ fn main() -> std::process::ExitCode {
                 code
             }
         } else {
-            ibis::run(arguments, io::stdin().lock(), output, io::stderr(), mode)
+            let status = ibis::run(arguments, io::stdin().lock(), output, io::stderr(), mode);
+            ibis::tell_news(&mut io::stderr(), mode);
+            status
         }
     });
     #[cfg(unix)]

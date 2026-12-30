@@ -892,6 +892,9 @@ impl<'a> Connection<'a> {
     }
 
     fn read_additions(&self) {
+        if self.ai_files.is_some() {
+            self.owner().additions.tell();
+        }
         if let Ok((state, waiting)) = crate::write::state_with_pending(&self.settings, self.language, 0) {
             self.owner().additions.set_awaiting_confirmation(waiting);
             if self.ai_files.is_some()

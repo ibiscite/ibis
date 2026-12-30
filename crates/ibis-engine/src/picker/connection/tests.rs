@@ -842,6 +842,35 @@ fn run_home_job(
     }
 }
 
+/// A save that reached a replaced file can come to light long after the change.
+#[test]
+fn an_open_app_is_told_at_once_of_another_programs_save() {
+    use ibis_core::contract::events::Event;
+    let rig = Switching::new();
+    let mut desktop = rig.picker();
+    desktop.call(ShellMethod::ChangesSubscribe, json!({"desktop": true}));
+    let store = crate::write::Proposals::beside(&rig.settings);
+    std::fs::create_dir_all(store.dir()).unwrap();
+    desktop.picker.drain_changes();
+    let kept = "weather (other save 1).bib";
+    let notice = crate::catalogue::Notice::OtherSave {
+        file: "weather.bib".into(),
+        kept: kept.into(),
+    };
+    store.report(notice).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let told = |events: Vec<Event>| {
+        events.iter().any(
+            |event| matches!(event, Event::ProjectAdditions { notice: Some(notice), .. } if notice.text.contains(kept)),
+        )
+    };
+    while !told(desktop.picker.drain_changes().into_iter().collect()) {
+        assert!(std::time::Instant::now() < until, "nobody was told");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(store.news(Language::English).is_none());
+}
+
 #[test]
 fn paused_ai_access_can_always_be_resumed_from_the_menu() {
     use ibis_core::contract::system_actions::{SystemActionRequest, SystemActionResult};

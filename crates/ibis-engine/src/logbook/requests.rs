@@ -448,8 +448,8 @@ impl Proposals {
         }
     }
 
-    /// Tell the person at the next start: a review or a new write may settle a
-    /// change before a desktop listens.
+    /// Tell the person as soon as a desktop listens or someone uses the command
+    /// line. A review or a new write may settle a change before either does.
     pub(crate) fn report(&self, notice: Notice) -> Result<(), WriteError> {
         self.put_note(RECOVERED, &Self::new_id(), &notice)
     }
@@ -460,6 +460,11 @@ impl Proposals {
         }
         self.logbook().tell_losses(&self.lock().ok()?);
         let _lock = self.lock().ok()?;
+        self.news(language)
+    }
+
+    /// What [`Self::report`] kept, said once.
+    pub fn news(&self, language: Language) -> Option<String> {
         let mut messages = Vec::new();
         for id in self.notes(RECOVERED) {
             if let Some(notice) = self.read_note::<Notice>(RECOVERED, &id) {

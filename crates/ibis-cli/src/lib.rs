@@ -2323,6 +2323,20 @@ fn emit(
     code
 }
 
+/// Tell a person at a terminal what Ibis found out after an earlier command had
+/// ended. A script is told nothing, so the next person still is.
+pub fn tell_news(errors: &mut impl Write, mode: OutputMode) {
+    if mode.stderr_terminal()
+        && let Ok((_, settings)) = settings_backup::settings_file()
+        && let Some(news) = ibis_engine::write::Proposals::beside(&settings).news(Language::English)
+    {
+        let _ = write_stream(
+            errors,
+            format!("ibis: {}\n", terminal_display(&news).replace('\n', "\n  ")).as_bytes(),
+        );
+    }
+}
+
 fn write_stream(stream: &mut impl Write, bytes: &[u8]) -> std::io::Result<()> {
     stream.write_all(bytes).and_then(|()| stream.flush())
 }
