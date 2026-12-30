@@ -592,7 +592,11 @@ impl Screen {
             let save = matches!(share.main, HomeShareMain::Save);
             buttons.push(card::button(
                 CardRole::Main,
-                if save { labels.save_as.clone() } else { labels.copy },
+                if save {
+                    labels.save_as.clone()
+                } else {
+                    labels.copy.clone()
+                },
                 if save {
                     !payload.files.is_empty()
                 } else {
@@ -602,7 +606,14 @@ impl Screen {
             if !save && !payload.files.is_empty() {
                 buttons.push(card::button(CardRole::More, labels.save_as, true));
             }
-            if matches!(current.way, Some(ReferenceFile | Pack)) || payload.text.is_some() {
+            // The Linux dialog can show both auxiliary buttons alongside the
+            // system chooser. More remains reserved for a reviewed upload.
+            if save && payload.text.is_some() && cfg!(target_os = "linux") {
+                buttons.push(card::button(CardRole::Back, labels.copy, true));
+            }
+            if cfg!(target_os = "linux") && !payload.files.is_empty() {
+                buttons.push(card::button(CardRole::Extra, labels.open_with, true));
+            } else if matches!(current.way, Some(ReferenceFile | Pack)) || payload.text.is_some() {
                 buttons.push(card::button(CardRole::Extra, labels.share, true));
             }
             if let Some(offer) = payload.sends.get(self.destination) {
@@ -723,6 +734,7 @@ pub(super) fn begin(
             let payload = share.handoff.as_ref().ok_or_else(bad)?;
             let action = match button {
                 CardRole::Main if matches!(share.main, HomeShareMain::Copy) => CardDelivery::Copy,
+                CardRole::Back => CardDelivery::Copy,
                 CardRole::More if !payload.sends.is_empty() => {
                     let confirmation = payload
                         .sends
@@ -741,8 +753,11 @@ pub(super) fn begin(
             };
             let mut payload = payload.clone();
             payload.sends.clear();
-            if matches!(action, CardDelivery::Copy | CardDelivery::ShareText) {
-                payload.files.clear()
+            // The OpenURI portal takes one file, even for formatted text.
+            if action == CardDelivery::ShareText && cfg!(target_os = "linux") {
+                payload.files.truncate(1);
+            } else if matches!(action, CardDelivery::Copy | CardDelivery::ShareText) {
+                payload.files.clear();
             }
             job.released = payload.files.iter().map(|f| f.path.clone()).collect();
             let mut reply = (*job.state).clone();
