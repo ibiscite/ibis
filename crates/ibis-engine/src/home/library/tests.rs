@@ -674,7 +674,8 @@ fn undo_leaves_what_was_edited_since() {
     let undo = page.all().undo.unwrap();
     let edited = page.text().replace("Invented reeds", "Invented sedges");
     std::fs::write(page.path("library.bib"), &edited).unwrap();
-    assert!(page.all().undo.is_none());
+    // Still offered, so the person can read why it doesn't work.
+    assert_eq!(page.all().undo.unwrap().change, undo.change);
     assert!(page.try_change(Undo { change: undo.change }).is_err());
     assert_eq!(page.text(), edited);
 }
@@ -741,11 +742,14 @@ fn a_changed_entry_no_longer_hides_the_previous_undo() {
     let edited = page.text().replace("Invented shore", "Invented coast");
     std::fs::write(page.path("library.bib"), &edited).unwrap();
     assert_eq!(page.all().undo.unwrap().change, first.change);
-    assert!(page.try_change(Undo { change: last.change }).is_err());
+    let refused = Undo {
+        change: last.change.clone(),
+    };
+    assert!(page.try_change(refused).is_err());
     assert_eq!(page.text(), edited);
     page.take_back();
     assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
-    assert!(page.all().undo.is_none());
+    assert_eq!(page.all().undo.unwrap().change, last.change);
 }
 
 #[test]
@@ -755,8 +759,8 @@ fn a_refused_undo_works_once_the_text_is_back() {
     let saved = page.text();
     let change = page.all().undo.unwrap().change;
     std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
-    assert!(page.all().undo.is_none());
-    assert!(page.try_change(Undo { change }).is_err());
+    assert!(page.try_change(Undo { change: change.clone() }).is_err());
+    assert_eq!(page.all().undo.unwrap().change, change);
     std::fs::write(page.path("library.bib"), saved).unwrap();
     page.take_back();
     assert_eq!(page.text(), "");
