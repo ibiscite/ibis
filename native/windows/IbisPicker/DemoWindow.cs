@@ -826,6 +826,17 @@ internal sealed partial class DemoWindow : Window
             Draw();
     }
 
+    internal static string EssayCopy(string folder, string rtf)
+    {
+        if (!Path.IsPathFullyQualified(folder) || !Path.GetFileName(folder).StartsWith("IbisDemo-", StringComparison.Ordinal)
+            || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException();
+        string path = Path.Combine(folder, $"IbisDemo-{Guid.NewGuid():N}.rtf");
+        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        output.Write(Encoding.Latin1.GetBytes(rtf));
+        return path;
+    }
+
     private async void RunScene()
     {
         if (working)
@@ -835,7 +846,29 @@ internal sealed partial class DemoWindow : Window
         var tab = Tab;
         int started = revision;
         string? problem = null;
-        if (tab.Manuscript is { } name)
+        if (tab.Id == DemoTabId.Word)
+        {
+            try
+            {
+                documents[tab.Id].Document.GetText(TextGetOptions.FormatRtf, out string rtf);
+                var path = EssayCopy(folder, rtf);
+                await Task.Run(() =>
+                {
+                    var type = Type.GetTypeFromProgID("Word.Application", throwOnError: true)!;
+                    dynamic word = Activator.CreateInstance(type)!;
+                    word.Documents.Open(FileName: path, AddToRecentFiles: false);
+                    word.Visible = true;
+                    word.Activate();
+                });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                System.Runtime.InteropServices.COMException or System.Reflection.TargetInvocationException or
+                Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TypeLoadException)
+            {
+                problem = Words.WordUnavailable;
+            }
+        }
+        else if (tab.Manuscript is { } name)
         {
             string path = Path.Combine(folder, name);
             var result = await RunHome(tab.Id == DemoTabId.Check ? new HomeWorkCheckDocumentLocal(path)

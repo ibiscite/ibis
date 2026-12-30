@@ -13,10 +13,8 @@ gnome picker restart
 gnome picker restart-update
 gnome picker share-file
 gnome picker word
-windows picker copy-file
 windows picker permission-automation
 windows picker restart
-windows picker share-file
 
 # Other differences within a handler or at opening.
 gnome picker browser-clue
@@ -25,5 +23,3 @@ gnome picker correct-at-caret
 gnome picker document-history
 gnome picker sample-hanging-indent
 gnome picker selected-text
-windows picker correct-at-caret
-windows picker correct-in-word

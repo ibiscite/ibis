@@ -139,7 +139,8 @@ public sealed partial class PickerWindow
         {
             editorRequest = null;
             nint foreground = GetForegroundWindow();
-            TakeTarget(foreground, pressedIn);
+            if (shareChoice is null) TakeTarget(foreground, pressedIn);
+            else capture = null;
             var shortcut = fromShortcut && pressedIn is { } pressed && pressed != 0 && capture?.Window == foreground &&
                 MainWindow(foreground) == pressed && !OwnWindowActive(pressed) ? capture : null;
             PresentPopup(foreground, openLibrary: openLibrary, frame: frame, writerToken: writerToken, shortcut: shortcut);
@@ -163,6 +164,8 @@ public sealed partial class PickerWindow
             capture is { Target: not null } taken && MainWindow(taken.Window) != window)
             capture = taken with { Target = null };
         captureSuperseded = false;
+        capturedEdit = capture is { Target.Refusal: null, Selection: null } && capture.Window == foreground
+            ? FocusedField(foreground) : 0;
     }
 
     private void PresentPopup(nint foreground, bool openLibrary = true,
@@ -447,6 +450,13 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
     {
+        capturedEdit = 0;
+        citationField = null;
+        offeredWord = null;
+        // A chooser has no paste destination. Never reactivate an earlier editor.
+        if (shareChoice is not null) returnFocus = false;
+        shareChoice?.TrySetResult(null);
+        shareChoice = null;
         pickerReview?.Hide();
         checkingLibrary = false;
         handingOff = forDelivery;
