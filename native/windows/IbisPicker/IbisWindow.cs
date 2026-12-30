@@ -15,7 +15,7 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
-    private Func<PickerEngine, HomeWords, Task>? pendingCommand;
+    private Func<PickerEngine, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     internal Action<string>? LookUpPdf { get; set; }
     internal Action? ShowSettings { get; set; }
@@ -83,15 +83,14 @@ public sealed partial class IbisWindow : Window
         var loaded = await client.HomeModelAsync(new(client.InterfaceLanguage), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         model = loaded;
-        var words = loaded.Words;
-        DocumentsItem.Content = DocumentsTitle.Text = words.Documents;
-        ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
-        DropHint.Text = words.DropDocument;
-        CancelButton.Content = words.Cancel;
+        DocumentsItem.Content = DocumentsTitle.Text = SettingsDeclaration.Text("home-documents");
+        ChooseItem.Content = HomeChooseDocument.Content = SettingsDeclaration.Text("home-choose-document");
+        DropHint.Text = SettingsDeclaration.Text("home-drop-document");
+        CancelButton.Content = SettingsDeclaration.Text("home-cancel");
         LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
         DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
-        DocumentShare.Label = words.Share;
-        AutomationProperties.SetName(DocumentStyle, words.CitationStyle);
+        DocumentShare.Label = SettingsDeclaration.Text("home-share-action");
+        AutomationProperties.SetName(DocumentStyle, SettingsDeclaration.Text("home-citation-style"));
         DocumentStyle.DisplayMemberPath = nameof(SettingsCatalogueOption.Label);
         DocumentStyle.ItemsSource = StyleChoices(loaded);
         DocumentStyle.SelectedIndex = 0;
@@ -99,13 +98,13 @@ public sealed partial class IbisWindow : Window
         {
             if (!busy) await RunAsync(DocumentBibliographyAsync);
         };
-        UndoChange.Content = words.Undo;
+        UndoChange.Content = SettingsDeclaration.Text("picker-undo");
         Navigation.SelectedItem = LibraryItem;
         await ReadLibraryAsync(client);
     });
 
     private static SettingsCatalogueOption[] StyleChoices(HomeModel loaded) =>
-        loaded.Styles.Prepend(new("", loaded.Words.DefaultStyle)).ToArray();
+        loaded.Styles.Prepend(new("", SettingsDeclaration.Text("settings-format-default"))).ToArray();
 
     private async void RetryClicked(object sender, RoutedEventArgs args)
     {
@@ -148,7 +147,7 @@ public sealed partial class IbisWindow : Window
             await JobAsync(client, new HomeWorkReviewBibliography(items, style)) is not HomeResultBibliography bibliography)
             return null;
         panel.Children.Clear();
-        var heading = ReviewText(model.Words.Bibliography);
+        var heading = ReviewText(SettingsDeclaration.Text("settings-project-bibliography"));
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
         panel.Children.Add(heading);
         var list = ReviewText(bibliography.Text);
@@ -183,7 +182,7 @@ public sealed partial class IbisWindow : Window
         if (source != libraryGeneration) return;
         if (result is HomeChangeResultRefused refused)
             ShowProblem(refused.Message);
-        if (result is not HomeChangeResultPreview preview || model is not { Words: var words })
+        if (result is not HomeChangeResultPreview preview || model is null)
             return;
         closing.Token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(section, Navigation.SelectedItem))
@@ -197,13 +196,13 @@ public sealed partial class IbisWindow : Window
         };
         rows.Children.Add(new ContentControl
         {
-            Content = new ChangeReview(changes, words),
+            Content = new ChangeReview(changes),
             ContentTemplate = (DataTemplate)Root.Resources["ChangeReview"],
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         });
         if (changes.Presentation == ChangePresentation.Batch && confirmed is not null)
         {
-            var review = ReferenceDialog(words.ReviewChanges, rows);
+            var review = ReferenceDialog(SettingsDeclaration.Text("home-review-changes"), rows);
             review.PrimaryButtonText = changes.Apply;
             review.DefaultButton = changes.Destructive ? ContentDialogButton.Close : ContentDialogButton.Primary;
             review.Opened += (_, _) =>
@@ -242,7 +241,7 @@ public sealed partial class IbisWindow : Window
             };
             actions.Children.Add(apply);
         }
-        var cancel = new Button { Content = words.Cancel };
+        var cancel = new Button { Content = SettingsDeclaration.Text("home-cancel") };
         cancel.Click += (_, _) =>
         {
             if (!ReferenceEquals(inlinePreview, rows)) return;
@@ -267,7 +266,7 @@ public sealed partial class IbisWindow : Window
             ShowProblem(refused.Message);
         if (result is not HomeChangeResultApplied applied || model is null)
             return;
-        var message = $"{model.Words.Applied} {applied.Changes.Summary}";
+        var message = $"{SettingsDeclaration.Text("home-applied")} {applied.Changes.Summary}";
         if (recheck is null)
         {
             await ReadLibraryAsync(client);
@@ -283,11 +282,10 @@ public sealed partial class IbisWindow : Window
 
     private DropDownButton FileActions(string path)
     {
-        var words = model!.Words;
         var menu = new MenuFlyout();
-        var open = new MenuFlyoutItem { Text = words.OpenDocument };
+        var open = new MenuFlyoutItem { Text = SettingsDeclaration.Text("home-open-document") };
         open.Click += async (_, _) => await OpenDocumentAsync(path);
-        var reveal = new MenuFlyoutItem { Text = words.RevealFile };
+        var reveal = new MenuFlyoutItem { Text = SettingsDeclaration.Text("home-reveal-file") };
         reveal.Click += (_, _) => Reveal(path);
         menu.Items.Add(open);
         menu.Items.Add(reveal);
@@ -510,7 +508,7 @@ public sealed partial class IbisWindow : Window
             return;
         try
         {
-            if (LibraryFilePicker.Pick(this, loaded.DocumentExtensions, null, button: loaded.Words.OpenDocument) is { } file)
+            if (LibraryFilePicker.Pick(this, loaded.DocumentExtensions, null, button: SettingsDeclaration.Text("home-open-document")) is { } file)
                 await OpenPathAsync(file);
         }
         catch (Exception error) when (PickerWindow.IsShellError(error))
@@ -814,7 +812,7 @@ public sealed partial class IbisWindow : Window
 
     private void DrawReport(HomeResult? result)
     {
-        if (result is not HomeResultReport checkedDocument || model is not { Words: var words })
+        if (result is not HomeResultReport checkedDocument || model is null)
             return;
         ClearPreview();
         var report = checkedDocument.Report;
@@ -827,12 +825,12 @@ public sealed partial class IbisWindow : Window
                 DocumentStyle.Visibility = Visibility.Visible;
                 var menu = new MenuFlyout();
                 AddExports(menu.Items, controls.Exports, null);
-                DocumentActions.SecondaryCommands.Add(new AppBarButton { Label = words.ExportReferences, Flyout = menu });
+                DocumentActions.SecondaryCommands.Add(new AppBarButton { Label = SettingsDeclaration.Text("home-export-references"), Flyout = menu });
             }
             if (controls.Finish is { } file)
             {
-                var finish = new AppBarButton { Label = words.FinishDocument };
-                finish.Click += async (_, _) => await SaveAsync(file, words.FinishDocument,
+                var finish = new AppBarButton { Label = SettingsDeclaration.Text("home-finish-document") };
+                finish.Click += async (_, _) => await SaveAsync(file, SettingsDeclaration.Text("home-finish-document"),
                     (path, replace) => new HomeWorkFinishDocument(path, controls.Path, Replace: replace, Style: StyleId(DocumentStyle)));
                 DocumentActions.SecondaryCommands.Add(finish);
             }
@@ -852,7 +850,7 @@ public sealed partial class IbisWindow : Window
         }
         if (report.Citations is { Length: > 0 } citations)
         {
-            var title = ReviewText(words.Citations);
+            var title = ReviewText(SettingsDeclaration.Text("home-citations"));
             AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
             Citations.Children.Add(title);
             foreach (var citation in citations)
@@ -863,7 +861,7 @@ public sealed partial class IbisWindow : Window
                 Citations.Children.Add(row);
                 if (citation.Items is [var single])
                 {
-                    var open = new Button { Content = words.OpenReference };
+                    var open = new Button { Content = SettingsDeclaration.Text("home-open-reference") };
                     open.Click += async (_, _) => await OpenReferenceAsync(single);
                     Citations.Children.Add(open);
                 }
@@ -876,7 +874,7 @@ public sealed partial class IbisWindow : Window
                         open.Click += async (_, _) => await OpenReferenceAsync(item);
                         menu.Items.Add(open);
                     }
-                    Citations.Children.Add(new DropDownButton { Content = words.OpenReference, Flyout = menu });
+                    Citations.Children.Add(new DropDownButton { Content = SettingsDeclaration.Text("home-open-reference"), Flyout = menu });
                 }
             }
         }
@@ -954,7 +952,7 @@ public sealed partial class IbisWindow : Window
             return;
         Problem.Title = text;
         RetryButton.Visibility = model is null || ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? Visibility.Visible : Visibility.Collapsed;
-        if (model is not null) RetryButton.Content = model.Words.Refresh;
+        if (model is not null) RetryButton.Content = SettingsDeclaration.Text("home-refresh");
         Present(Problem, 0);
     }
 

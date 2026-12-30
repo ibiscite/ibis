@@ -386,7 +386,7 @@ public sealed partial class IbisWindow
                     list.Visibility = Visibility.Collapsed;
                     if (report.Link is { } link)
                     {
-                        var open = new HyperlinkButton { Content = model!.Words.OpenSent };
+                        var open = new HyperlinkButton { Content = SettingsDeclaration.Text("send-open") };
                         open.Click += async (_, _) => await OpenLinkAsync(link);
                         content.Children.Add(open);
                         open.Focus(FocusState.Keyboard);

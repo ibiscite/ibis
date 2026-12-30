@@ -115,7 +115,7 @@ public sealed partial class IbisWindow
         if (previous?.Path != overview.Path || previous?.Name != overview.Name || overview.Problem is not null)
             ClearLibraryReport();
 
-        LibraryTitle.Text = overview.Kind.Length == 0 ? model!.Words.Library : overview.Name;
+        LibraryTitle.Text = overview.Kind.Length == 0 ? SettingsDeclaration.Text("home-library") : overview.Name;
         if (overview.Problem is { } problem) ShowProblem(problem);
         else if (previous?.Problem == Problem.Title) Problem.IsOpen = false;
         DrawSelection();
@@ -124,7 +124,7 @@ public sealed partial class IbisWindow
     }
 
     /// <summary>The check belongs to the library as it is now, so it is offered by a fresh overview.</summary>
-    internal void CheckFromPicker() => RunWhenReady(async (client, _) =>
+    internal void CheckFromPicker() => RunWhenReady(async client =>
     {
         await ReadOverviewAsync(client);
         var check = overview?.Actions.FirstOrDefault(action => action.Target is HomeTargetLibraryReport);

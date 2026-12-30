@@ -49,6 +49,11 @@ const MAX_QUERY_CHARS: usize = 200;
 const ID_MARK: &str = "att:";
 const SLOT_LENGTH: usize = 16;
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ZoteroLinkResult {
+    pub uri: String,
+}
+
 /// A reference's attachments, in its library's order.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct OutlineResult {

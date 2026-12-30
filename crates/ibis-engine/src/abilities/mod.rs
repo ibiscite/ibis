@@ -740,7 +740,7 @@ impl Engine {
         let project = project
             .map(|name| self.project_named(name, matches!(origin, Origin::App)))
             .transpose()?;
-        let works = request.items.iter().map(|item| self.record_of(item));
+        let works = request.items.iter().map(|item| self.library_record(item));
         run(&Known {
             engine: self,
             words: Words(language),
@@ -757,7 +757,7 @@ impl Engine {
     }
 
     fn libraries_of(&self, items: &[ItemSelector]) -> Result<BTreeSet<LibraryId>, EngineError> {
-        let records = items.iter().map(|item| Ok(self.record_of(item)?.id.library));
+        let records = items.iter().map(|item| Ok(self.library_record(item)?.id.library));
         records.collect()
     }
 

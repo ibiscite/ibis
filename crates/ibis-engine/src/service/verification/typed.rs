@@ -1,15 +1,17 @@
 //! The author-and-year citations a document has only as text, as after a trip
 //! through another word processor, and the work each one means. The document's
 //! own reference list settles that, never the library alone.
+mod entry;
 use super::{
     BTreeSet, Deserialize, Engine, EngineError, Evidence, Identifier, JsonSchema, Metadata, Part, Record, Serialize,
-    Year, author_name, identifiers_in, normalize, numbered, of_record, record_doi, within_pages, year_in,
+    Year, author_name, normalize, numbered, of_record, record_doi, within_pages, year_in,
 };
 use crate::service::{
     Cancellation, State,
     clues::{self, Clue, ClueCandidate},
     error,
 };
+pub(super) use entry::{definition, read, split_number};
 use ibis_core::contract::{ErrorCode, Locator, LocatorTerm};
 use ibis_core::locator::read_alone;
 use ibis_core::model::{names_a_group, strip_markup};
@@ -344,98 +346,6 @@ fn starts_byline(line: &str) -> bool {
     let line = numbered(line).map_or(line, |(_, rest)| rest);
     line.split_once(',').is_some_and(|(name, tail)| {
         author_name(name).is_some() && !line.starts_with('(') && tail.split_whitespace().next().is_some_and(initials)
-    })
-}
-
-/// `text` as an entry of a reference list, with or without a number.
-pub(super) fn read(text: &str) -> Option<Listed<'_>> {
-    let text = text.trim();
-    let numbered = numbered(text);
-    let text = numbered.map_or(text, |(_, rest)| rest);
-    // A second date can belong to the same entry. "Reprinted in 2001."
-    // otherwise looks like a surname followed by a year.
-    if text.starts_with(['(', '[', '‘', '“', '\'', '"'])
-        || text.split_whitespace().next().is_some_and(|word| {
-            matches!(
-                word.to_ascii_lowercase().as_str(),
-                "reprint" | "reprinted" | "edition" | "vol." | "volume"
-            )
-        })
-    {
-        return None;
-    }
-    let (before, mut evidence, publication, simple_date) = if let Some(parts) = super::description(text) {
-        parts
-    } else {
-        // Vancouver puts the year after the journal or publisher.
-        let (number, _) = numbered?;
-        let (before, rest) = text.split_once(". ")?;
-        let year = year_in(rest)?;
-        let (title, _) = rest.split_once(". ")?;
-        if year.from <= title.len() {
-            return None;
-        }
-        (
-            before,
-            Evidence {
-                year: Some(year.year),
-                letter: year.letter,
-                title: Some(title),
-                shown: rest,
-                number: Some(number),
-                ..Evidence::identified(identifiers_in(text))
-            },
-            Part::Unreadable,
-            false,
-        )
-    };
-    // In "Revised edition (2001). Other Press." the date belongs to
-    // the preceding work. Keep the label and publisher with that work.
-    if let Some((label, last)) = before.rsplit_once(char::is_whitespace)
-        && !label.trim_end().ends_with(',')
-        && matches!(
-            last.to_ascii_lowercase().as_str(),
-            "edition" | "edition." | "ed." | "translation" | "translation." | "trans."
-        )
-    {
-        return None;
-    }
-    let head = before.trim_end_matches('.');
-    let by = head
-        .strip_suffix(" (Eds.)")
-        .or_else(|| head.strip_suffix(" (Ed.)"))
-        .unwrap_or(head);
-    let authors = if by.ends_with(" et al") {
-        Part::Unreadable
-    } else if !by.contains(',') && names_a_group(by) {
-        Part::Read(vec![Person {
-            family: normalize(by),
-            spelling: spelling(by),
-            ..Person::default()
-        }])
-    } else if let Some(people) = byline(if by == head && by.contains(',') { before } else { by }) {
-        Part::Read(people)
-    } else {
-        Part::Unreadable
-    };
-    if let Part::Read(people) = &authors {
-        evidence.author = Some(people.first()?.family.clone());
-        evidence.coauthors = people.iter().skip(1).map(|name| name.family.clone()).collect();
-    } else {
-        // A damaged byline is still a rival, never an automatic choice.
-        evidence.author = Some(author_name(before).or_else(|| before.ends_with('.').then(|| normalize(head)))?);
-        evidence.unclear = true;
-    }
-    Some(Listed {
-        text,
-        head,
-        editors: by != head,
-        evidence,
-        authors,
-        publication,
-        simple_date,
-        works: Vec::new(),
-        rendered: Vec::new(),
     })
 }
 
@@ -1348,7 +1258,7 @@ fn place(tail: &str) -> Result<Option<Locator>, ()> {
 
 use ibis_core::citable::MONTHS;
 
-pub(super) fn month_number(name: &str) -> Option<u8> {
+fn month_number(name: &str) -> Option<u8> {
     MONTHS
         .iter()
         .position(|month| month.eq_ignore_ascii_case(name))

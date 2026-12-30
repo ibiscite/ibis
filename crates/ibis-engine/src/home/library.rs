@@ -535,7 +535,18 @@ impl Browse {
             lists: lists.into_iter().map(|list| list.row).collect(),
             selected,
             matches,
-            words: library_words(words, settings, zotero.is_some()),
+            attach_pdf: crate::abilities::window::attachment()
+                .map(|a| a.offer(words).title)
+                .unwrap_or_default(),
+            abilities: crate::abilities::ALL
+                .iter()
+                .filter(|ability| ability.takes.is_empty() && ability.reads.allows(zotero.is_some()))
+                .map(|ability| ability.offer(words))
+                .collect(),
+            on_references: crate::settings::load(settings)
+                .cites()
+                .map(|saved| super::ability::for_works(words, saved, zotero.is_some()))
+                .unwrap_or_default(),
         })
     }
 }
@@ -591,44 +602,6 @@ pub(crate) fn summary(record: &Record) -> (String, String, String) {
             .join("; "),
         summary.year.unwrap_or_default(),
     )
-}
-
-fn library_words(words: Words, settings: &Path, zotero: bool) -> HomeLibraryWords {
-    let get = |id: &str| words.get(id);
-    HomeLibraryWords {
-        filter: get("home-local-filter"),
-        show: get("home-local-show"),
-        add_menu: get("verify-add"),
-        source: get("local-origin"),
-        files: get("picker-row-files"),
-        clear_filters: get("home-local-clear-filters"),
-        select_all: get("home-local-select-all"),
-        search: get("picker-search-label"),
-        title: get("home-local-title"),
-        year: get("home-local-year"),
-        cite: get("home-local-cite"),
-        all: get("home-local-all"),
-        sort: get("home-local-sort"),
-        with_pdf: get("home-local-with-pdf"),
-        without_pdf: get("home-local-without-pdf"),
-        import_files: get("home-local-import"),
-        back: get("home-local-back"),
-        pdf: get("home-local-pdf"),
-        attach_pdf: crate::abilities::window::attachment()
-            .map(|a| a.offer(words).title)
-            .unwrap_or_default(),
-        details: get("home-local-details"),
-        check_results: get("home-check-results"),
-        abilities: crate::abilities::ALL
-            .iter()
-            .filter(|ability| ability.takes.is_empty() && ability.reads.allows(zotero))
-            .map(|ability| ability.offer(words))
-            .collect(),
-        on_references: crate::settings::load(settings)
-            .cites()
-            .map(|saved| super::ability::for_works(words, saved, zotero))
-            .unwrap_or_default(),
-    }
 }
 
 fn text(value: &str, limit: usize) -> Result<&str, EngineError> {

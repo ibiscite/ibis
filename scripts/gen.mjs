@@ -169,8 +169,8 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied", "app", "whatsNew",
   "search", "openIbisWindow", "nameTaken", "currentFormat", "pickerWindow", "settingsWindow", "searchResults"];
 
-/** Check literal native lookups after resolving the same words the shells receive. */
-function checkNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
+/** Bind and check literal native lookups before generating the shell dictionaries. */
+function bindNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
   const shells = [
     ["native/macos/Sources", ".swift", "text", macWords],
     ["native/windows/IbisPicker", ".cs", "Text", windowsWords],
@@ -194,6 +194,10 @@ function checkNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
       const source = read(path).replace(tokens, (token, comment) => comment ? token.replace(/[^\r\n]/g, " ") : token);
       for (const match of source.matchAll(calls)) {
         const id = match[1].slice(match[1].indexOf('"') + 1, match[1].lastIndexOf('"'));
+        // Bind literal catalogue ids directly, keeping platform overrides and aliases.
+        for (const language of languages) {
+          if (Object.hasOwn(gtkWords[language], id)) words[language][id] ??= gtkWords[language][id];
+        }
         const unresolved = languages.filter((language) =>
           typeof words[language]?.[id] !== "string" || words[language][id].trim() === ""
           || !Object.hasOwn(words["en-US"] ?? {}, id));
@@ -239,19 +243,8 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const settingsSchema = JSON.parse(made("settings-schema.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
-  for (const [language, words] of Object.entries(macWords)) {
-    const swiftNames = new Map(Object.entries(pickerWords[language]).map(([id, text]) => [fieldName(id), text]));
-    for (const [id, value] of Object.entries(words)) {
-      const name = fieldName(id);
-      if (swiftNames.has(name)) {
-        if (swiftNames.get(name) !== value) throw new Error(`different translations for picker word ${id}`);
-      } else {
-        pickerWords[language][id] = value;
-        swiftNames.set(name, value);
-      }
-    }
-  }
   const pickerSchema = JSON.parse(made("picker-schema.json"));
+  const minimum = pickerSchema.flatMap(({ minimum }) => minimum?.map(([, key]) => key) ?? []);
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     Object.assign(words, previewWords(language));
@@ -265,7 +258,19 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     }
   }
   const languages = JSON.parse(made("languages.json"));
-  checkNativeLookups(read, Object.keys(languages), macWords, windowsWords, gtkWords);
+  bindNativeLookups(read, Object.keys(languages), macWords, windowsWords, gtkWords);
+  for (const [language, words] of Object.entries(macWords)) {
+    const swiftNames = new Map(Object.entries(pickerWords[language]).map(([id, text]) => [fieldName(id), text]));
+    for (const [id, value] of Object.entries(words)) {
+      const name = fieldName(id);
+      if (swiftNames.has(name)) {
+        if (swiftNames.get(name) !== value) throw new Error(`different translations for picker word ${id}`);
+      } else {
+        pickerWords[language][id] = value;
+        swiftNames.set(name, value);
+      }
+    }
+  }
   // Settings declarations share a module with the contract, so they leave out
   // the types it already declares, such as the preference keys.
   const { types } = contractShapes(pickerSchema);

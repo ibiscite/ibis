@@ -21,7 +21,7 @@ public sealed partial class IbisWindow
     private ContentDialog? libraryShareDialog;
 
     private void ShowShare(HomePackSource source, string? file, string? style, int? generation = null) =>
-        RunWhenReady(async (client, _) =>
+        RunWhenReady(async client =>
         {
             if (generation is not null && generation != libraryGeneration) return;
             sharing = true;
@@ -52,7 +52,7 @@ public sealed partial class IbisWindow
         {
             case CardDelivery.Copy:
                 CopyShare(payload);
-                receipt = model!.Share.Words.Copied;
+                receipt = SettingsDeclaration.Text("picker-copied");
                 break;
             case CardDelivery.SaveFolder:
                 if (LibraryFilePicker.PickFolder(this, label) is not { } parent || !Current()) return false;
