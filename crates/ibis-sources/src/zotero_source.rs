@@ -1963,7 +1963,7 @@ impl ZoteroReading {
         let files = self.attachments(transport, &parent).ok()?;
         let file = files.iter().find(|file| file.key == key)?;
         let stored = self.file(transport, &parent, file, false).ok()??;
-        (stored.canonicalize().ok()? == path.canonicalize().ok()?).then_some(parent)
+        (crate::real_path(&stored).ok()? == crate::real_path(path).ok()?).then_some(parent)
     }
 
     /// Better BibTeX's own export of `citekeys` from `library`, with the

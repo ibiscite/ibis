@@ -168,7 +168,7 @@ impl Engine {
         }
         let destination = request.destination.as_deref().map(keep_path).transpose()?;
         let (state, selectors): (_, Cow<[ItemSelector]>) = if let Some(document) = &request.document {
-            let scanned = self.share_manuscript(document, cancel)?;
+            let scanned = self.scan_for_share(document, cancel, None, true)?;
             let selectors = scanned
                 .found()
                 .into_iter()
@@ -255,15 +255,9 @@ impl Engine {
                 ErrorReason::ZoteroNeedsOpening,
             ));
         }
-        let mut source_health = health::SourceHealth::of(state.libraries.values());
-        if !picks.is_empty() {
-            source_health = health::SourceHealth::of(
-                state
-                    .libraries
-                    .values()
-                    .filter(|library| picks.iter().any(|(_, _, pick)| pick.object.id().library == library.id)),
-            );
-        }
+        let source_health = health::SourceHealth::of(state.libraries.values().filter(|library| {
+            picks.is_empty() || picks.iter().any(|(_, _, pick)| pick.object.id().library == library.id)
+        }));
         // Each part is no larger than one citation request, and each entry is
         // checked as cite checks it.
         let mut keys = Vec::new();
@@ -494,6 +488,7 @@ pub(crate) fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
         .parent()
         .ok_or_else(invalid)?
         .canonicalize()
+        .map(|real| ibis_sources::disk_path(&real))
         .map_err(|_| invalid())?;
     Ok(parent.join(name))
 }

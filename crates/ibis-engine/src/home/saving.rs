@@ -31,7 +31,7 @@ impl Origin {
         let mut resolved = Vec::new();
         for file in files.iter().map(PathBuf::as_path).chain([document]) {
             cancel.check()?;
-            match file.canonicalize() {
+            match ibis_sources::real_path(file) {
                 Ok(path) if path != file => resolved.push(path),
                 Ok(_) => (),
                 Err(_) => unread = true,
@@ -51,7 +51,7 @@ pub(super) fn resolved_library(path: &Path) -> Result<PathBuf, EngineError> {
     let path = path.to_owned();
     ibis_sources::inspect_io(move || {
         let file = ibis_sources::folder::library_file(&path);
-        file.canonicalize().unwrap_or(file)
+        ibis_sources::real_path(&file).unwrap_or(file)
     })
     .ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }

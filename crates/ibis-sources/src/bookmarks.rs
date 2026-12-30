@@ -16,7 +16,7 @@ pub fn serve(input: impl Read, output: impl Write) -> u8 {
             crate::SourceError::Missing => AdapterRefusal::LibraryNotFound,
             _ => AdapterRefusal::Unreadable,
         })?;
-        let path = path.canonicalize().map_err(|_| AdapterRefusal::LibraryNotFound)?;
+        let path = crate::real_path(path).map_err(|_| AdapterRefusal::LibraryNotFound)?;
         let scope = Fingerprint::of_bytes(&[b"bookmarks\0", path.as_os_str().as_encoded_bytes()].concat());
         read(&text, scope)
     })

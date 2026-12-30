@@ -761,7 +761,7 @@ pub(super) fn pdf_error() -> EngineError {
 
 pub(super) fn local_pdf(path: &Path) -> Result<PathBuf, EngineError> {
     let path = path.to_owned();
-    ibis_sources::inspect_io(move || path.canonicalize())
+    ibis_sources::inspect_io(move || ibis_sources::real_path(&path))
         .and_then(Result::ok)
         .ok_or_else(pdf_error)
 }

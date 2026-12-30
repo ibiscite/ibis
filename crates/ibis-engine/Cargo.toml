@@ -72,6 +72,8 @@ rustix = { version = "1.1.6", features = ["fs"] }
 libc = "0.2.191"
 
 [target.'cfg(windows)'.dependencies]
+# Nonblocking LyXServer command and reply pipes.
+tokio = { version = "1.54.1", features = ["net", "rt-multi-thread"] }
 # Safe directory handles and file identity for keeping a folder's PDFs.
 winsafe = { version = "0.0.29", default-features = false, features = ["advapi", "shell"] }
 

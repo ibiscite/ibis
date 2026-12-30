@@ -547,7 +547,7 @@ mod tests {
     impl Trial {
         fn new(name: &str, text: &str) -> Self {
             let dir = crate::test_support::scratch().unwrap();
-            let root = dir.path().canonicalize().unwrap();
+            let root = ibis_sources::real_path(dir.path()).unwrap();
             let path = root.join(name);
             fs::write(&path, text).unwrap();
             Self {

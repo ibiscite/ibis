@@ -198,7 +198,7 @@ impl crate::Engine {
             return Err(WriteProblem::LibraryKind.into());
         };
         let is_pdf = pdf.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
-        let pdf = std::fs::canonicalize(pdf).ok().filter(|pdf| is_pdf && pdf.is_file());
+        let pdf = ibis_sources::real_path(pdf).ok().filter(|pdf| is_pdf && pdf.is_file());
         let pdf = pdf.ok_or(WriteProblem::Unreadable)?;
         let store = super::Proposals::beside(settings);
         let store = store.lock()?;
@@ -223,11 +223,11 @@ impl crate::Engine {
             // A hard link has a different canonical name. Follow a symlink
             // only when the name itself didn't give us a regular file.
             if let Some(id) = &identity {
-                let other =
-                    FileIdentity::of(&path, false).or_else(|| FileIdentity::of(&path.canonicalize().ok()?, false));
+                let other = FileIdentity::of(&path, false)
+                    .or_else(|| FileIdentity::of(&ibis_sources::real_path(&path).ok()?, false));
                 return other.as_ref() == Some(id);
             }
-            path.canonicalize().is_ok_and(|path| path == pdf)
+            ibis_sources::real_path(&path).is_ok_and(|path| path == pdf)
         };
         if existing.iter().any(chosen) {
             return Ok(None);
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn an_interrupted_batch_reports_the_copies_and_never_removes_them() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("islands.bib");
         let store = Proposals::beside(&base.join("settings.json"));
         let plain = |text: String| text.replace(['\u{2068}', '\u{2069}'], "");

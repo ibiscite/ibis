@@ -83,7 +83,7 @@ impl Engine {
         // swap inside the moment between that check and the rename is not
         // caught, as for an applied proposal (write::apply_proposal).
         let given = std::path::absolute(folder).map_err(|_| WriteProblem::Unreadable)?;
-        let resolved = std::fs::canonicalize(&given).map_err(|_| WriteProblem::Unreadable)?;
+        let resolved = ibis_sources::real_path(&given).map_err(|_| WriteProblem::Unreadable)?;
         let identity = FileIdentity::of(&resolved, true).ok_or(WriteProblem::Unreadable)?;
         let readable = ibis_sources::folder::readable(&given).map_err(|_| WriteProblem::Unreadable)?;
         let path = resolved.join(LIBRARY_FILE);
@@ -161,7 +161,7 @@ impl Engine {
                 .iter()
                 .any(|(path, original)| paper(path).as_ref() != Some(original))
                 || FileIdentity::of(&resolved, true).as_ref() != Some(&identity)
-                || std::fs::canonicalize(&given).ok().as_ref() != Some(&resolved)
+                || ibis_sources::real_path(&given).ok().as_ref() != Some(&resolved)
             {
                 return Err(WriteProblem::FolderChanged);
             }
@@ -179,7 +179,7 @@ impl Engine {
 
 fn paper(path: &Path) -> Option<(FileIdentity, u64, Option<std::time::SystemTime>)> {
     let meta = path.symlink_metadata().ok()?;
-    if path.canonicalize().ok()? != path {
+    if ibis_sources::real_path(path).ok()? != path {
         return None;
     }
     Some((FileIdentity::of(path, false)?, meta.len(), meta.modified().ok()))

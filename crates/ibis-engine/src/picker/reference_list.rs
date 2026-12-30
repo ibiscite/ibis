@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn a_work_whose_key_another_got_is_left_out_and_counted() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().canonicalize().unwrap().join("refs.bib");
+        let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
         let library = |text: &str| {
             std::fs::write(&path, text).unwrap();
             let engine = Engine::new().unwrap().without_file_watches();

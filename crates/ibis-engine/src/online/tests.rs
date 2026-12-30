@@ -858,7 +858,7 @@ fn checks_local_batches_and_keeps_the_verified_snapshot() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let document = folder.path().canonicalize().unwrap().join("invented.md");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
     std::fs::write(
         &document,
         format!(
@@ -1406,7 +1406,7 @@ fn citing_everything_sends_only_the_documents_own_bibliography() {
     );
     // Works that nobody looked at are never an all-clear.
     crate::resting::wake();
-    let draft = folder.path().canonicalize().unwrap().join("draft.tex");
+    let draft = ibis_sources::real_path(folder.path()).unwrap().join("draft.tex");
     std::fs::write(&draft, r"\nocite{*}").unwrap();
     let target = json!({"target":{"scope":"manuscript","document":draft}});
     let reply = engine
@@ -1428,7 +1428,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
         @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n\n\
         @article{own2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  bdsk-file-1 = {aW52ZW50ZWQ=},\n}\n\n\
         @article{part2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  crossref = {kai2021},\n}\n";
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     std::fs::write(&path, bib).unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();
     std::fs::write(folder.path().join("papers/kai.pdf"), "%PDF-1.4 kept").unwrap();
@@ -2018,7 +2018,7 @@ fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
     use std::os::unix::fs::PermissionsExt;
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
-    let home = folder.path().canonicalize().unwrap();
+    let home = ibis_sources::real_path(&folder.path()).unwrap();
     let program = home.join("invented-ibis");
     let engine = server
         .engine(&home, true)

@@ -341,25 +341,6 @@ pub(crate) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
             .into_iter()
             .map(|person| RecordCreator { person, problem: None })
             .collect(),
-        words: RecordWords {
-            kind: word("peek-type"),
-            people: word("record-people"),
-            details: word("picker-details"),
-            longer: word("record-longer"),
-            person: word("record-person"),
-            organization: word("record-organization"),
-            role: word("record-role"),
-            family: word("record-family"),
-            given: word("record-given"),
-            name: word("home-local-name"),
-            add_person: word("record-add-person"),
-            remove: word("session-remove"),
-            up: word("record-up"),
-            down: word("record-down"),
-            save: word("picker-online-confirm-save"),
-            cancel: word("home-cancel"),
-            heading: word("home-add-reference"),
-        },
     }
 }
 

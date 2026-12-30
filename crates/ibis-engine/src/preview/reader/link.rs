@@ -213,7 +213,7 @@ impl Task {
                 }
                 let reply = copy_citation(engine, &request, quote, notice, &act, cancel)?;
                 let _guard = delivery(engine, &binding.item)?;
-                check_snapshot(&doc.source)?;
+                check_snapshot(&doc)?;
                 return Ok(PreviewResult::Cited(Box::new(reply), made));
             }
             Operation::Save(expected, choice) => {
@@ -221,7 +221,7 @@ impl Task {
                     links::Choice::Existing { item, .. } => Some(delivery(engine, item)?),
                     links::Choice::Create(_) => None,
                 };
-                check_snapshot(&doc.source)?;
+                check_snapshot(&doc)?;
                 links::save(
                     &publication,
                     &self.settings,
@@ -288,7 +288,7 @@ fn delivery<'a>(engine: &'a Engine, item: &ItemRef) -> Result<std::sync::MutexGu
         .map_err(|_| links::changed())
 }
 
-impl View {
+impl Screen {
     pub(super) fn task(
         &self,
         info: &Arc<PreviewDocument>,
@@ -321,7 +321,6 @@ impl View {
             title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
             authors: source.authors.clone(),
             year: source.year.clone(),
-            menu: self.menu(),
             resume: self.after_link.is_some(),
         })
     }

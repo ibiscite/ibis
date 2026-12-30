@@ -9,7 +9,7 @@ use crate::google_docs::GoogleDocs;
 use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
 use ibis_core::contract::events::Event;
-use ibis_core::contract::picker::{PickerPickResult, PickerWordCitation};
+use ibis_core::contract::picker::{DeliveryId, PickerPickResult, PickerWordCitation};
 use ibis_core::contract::settings::SettingsEditorEndpoint;
 use ibis_core::contract::{CitationForm, EngineError, OutputSpec};
 use ibis_os::sync::MutexExt;
@@ -210,6 +210,7 @@ impl Editors {
     pub(super) fn answer(
         &self,
         id: &str,
+        delivery: &DeliveryId,
         text: String,
         live: Option<PickerWordCitation>,
         until: Instant,
@@ -221,6 +222,7 @@ impl Editors {
             let until = until.min(pending.until);
             let sender = pending.answer.take()?;
             let answer = http::Answer {
+                delivery: delivery.clone(),
                 text,
                 live,
                 written,

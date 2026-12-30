@@ -8,9 +8,9 @@ namespace IbisPicker;
 
 public sealed partial class IbisWindow
 {
-    internal void AddReference() => RunWhenReady((client, _) => AddAsync(client, [], ""));
+    internal void AddReference() => RunWhenReady(client => AddAsync(client, [], ""));
 
-    private void PasteIntake() => RunWhenReady(async (client, _) =>
+    private void PasteIntake() => RunWhenReady(async client =>
     {
         try
         {
@@ -43,11 +43,10 @@ public sealed partial class IbisWindow
             return;
         }
         Navigation.SelectedItem = LibraryItem;
-        var words = model!.Words;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
-        var dialog = ReferenceDialog(words.AddReference, content);
+        var dialog = ReferenceDialog(SettingsDeclaration.Text("home-add-reference"), content);
         dialog.Resources["ContentDialogMaxWidth"] = 760d;
-        dialog.CloseButtonText = words.Cancel;
+        dialog.CloseButtonText = SettingsDeclaration.Text("home-cancel");
         dialog.DefaultButton = ContentDialogButton.Primary;
         if (overview is { } current) content.Children.Add(ReviewText(current.Name));
         var failure = ReviewText("");
@@ -55,16 +54,16 @@ public sealed partial class IbisWindow
         content.Children.Add(failure);
         var input = new TextBox
         {
-            PlaceholderText = words.ReferenceInput, AcceptsReturn = true,
+            PlaceholderText = SettingsDeclaration.Text("home-reference-input"), AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, MinHeight = 112, MaxHeight = 240,
         };
-        AutomationProperties.SetName(input, words.ReferenceInput);
+        AutomationProperties.SetName(input, SettingsDeclaration.Text("home-reference-input"));
         content.Children.Add(input);
-        dialog.PrimaryButtonText = words.ReviewIntake;
+        dialog.PrimaryButtonText = SettingsDeclaration.Text("intake-review");
         dialog.IsPrimaryButtonEnabled = false;
         void Ready() => dialog.IsPrimaryButtonEnabled = paths.Length > 0 || !string.IsNullOrWhiteSpace(input.Text);
         input.TextChanged += (_, _) => Ready();
-        if (libraryView is { } library)
+        if (libraryView is not null)
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
             var files = ReviewText("");
@@ -72,7 +71,7 @@ public sealed partial class IbisWindow
             content.Children.Add(files);
             Task Choose(bool folder)
             {
-                if (PickIntakeFiles(library.Words, folder) is { Length: > 0 } chosen)
+                if (PickIntakeFiles(folder) is { Length: > 0 } chosen)
                 {
                     paths = chosen;
                     files.Text = string.Join(", ", paths.Select(p => Path.GetFileName(p)));
@@ -80,8 +79,8 @@ public sealed partial class IbisWindow
                 }
                 return Task.CompletedTask;
             }
-            AddLibraryButton(buttons, library.Words.ImportFiles, () => Choose(false));
-            AddLibraryButton(buttons, words.ChooseFolder, () => Choose(true));
+            AddLibraryButton(buttons, SettingsDeclaration.Text("home-local-import"), () => Choose(false));
+            AddLibraryButton(buttons, SettingsDeclaration.Text("intake-folder"), () => Choose(true));
         }
         dialog.StartIn(input);
         while (!closing.IsCancellationRequested && source == libraryGeneration)

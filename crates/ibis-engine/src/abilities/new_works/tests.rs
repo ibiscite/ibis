@@ -97,7 +97,7 @@ fn new_works_rank_by_shared_references_and_send_only_public_identifiers() {
     )
     .unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
-    let document = folder.path().canonicalize().unwrap().join("private-draft.md");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("private-draft.md");
     std::fs::write(
         &document,
         "Private words [@private-key].\n\nhttps://doi.org/10.5555/nw-two\n\nhttps://doi.org/10.5555/nw-unknown\n",
@@ -169,7 +169,7 @@ fn no_request_when_the_service_or_all_online_actions_are_off() {
     let server = openalex();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
-    let document = folder.path().canonicalize().unwrap().join("private.md");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("private.md");
     fs::write(&document, "https://doi.org/10.5555/nw-one").unwrap();
     let params = json!({"id":ABILITY.id,"document":document,"answers":{"since":"2026-01-31"}});
     for (settings, reason) in [

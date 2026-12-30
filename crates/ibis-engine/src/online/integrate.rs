@@ -367,7 +367,7 @@ fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {
     if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(write::WriteProblem::Unreadable.into());
     }
-    let path = path.canonicalize().map_err(|_| write::WriteProblem::Unreadable)?;
+    let path = ibis_sources::real_path(path).map_err(|_| write::WriteProblem::Unreadable)?;
     let before = write::bib::read(&path).map_err(EngineError::from)?;
     Ok((path, before))
 }
