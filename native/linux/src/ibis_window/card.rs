@@ -372,7 +372,8 @@ impl Sheet {
         let rows = gio::ListStore::new::<glib::BoxedAnyObject>();
         let factory = gtk::SignalListItemFactory::new();
         let list = gtk::ListView::new(Some(gtk::NoSelection::new(Some(rows.clone()))), Some(factory.clone()));
-        list.set_tab_behavior(gtk::ListTabBehavior::Item);
+        // Its rows take no focus themselves, so Tab goes from control to control through all of them.
+        list.set_tab_behavior(gtk::ListTabBehavior::All);
         let scroll = gtk::ScrolledWindow::builder()
             .vexpand(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -926,6 +927,103 @@ mod tests {
         show(3, vec!["List", "Citation", "Text"]);
         assert_eq!(model.n_items(), 3);
         assert!(open());
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn tab_reaches_every_control_of_a_card() {
+        let (_app, home) = super::super::tests::new_home("org.ibiscite.Test.CardTab");
+        home.window.present();
+        let tick = Some(CardTick { on: true, enabled: true });
+        let choice = |id: &str| CardRow {
+            id: id.into(),
+            title: Some(id.into()),
+            choice: Some(ibis_core::contract::home::CardChoice {
+                options: vec!["One".into(), "Two".into()],
+                selected: 0,
+            }),
+            ..Default::default()
+        };
+        let told = |id: &str| CardRow {
+            id: id.into(),
+            details: vec!["Only words".into()],
+            ..Default::default()
+        };
+        let ticked = |id: &str| CardRow {
+            id: id.into(),
+            title: Some(id.into()),
+            tick,
+            ..Default::default()
+        };
+        let mut rows = vec![told("intro"), choice("as"), told("note"), choice("style")];
+        rows.push(CardRow {
+            input: Some(CardInput {
+                label: "Title".into(),
+                value: String::new(),
+            }),
+            ..told("title")
+        });
+        // More rows than the card shows at once.
+        rows.extend((0..30).map(|i| ticked(&format!("tick-{i}"))));
+        rows.push(told("end"));
+        let ids: Vec<_> = rows.iter().map(|row| row.id.clone()).collect();
+        home.show_card(
+            HomeCard {
+                base: 1,
+                revision: 1,
+                heading: "Share".into(),
+                message: None,
+                focus: Some("as".into()),
+                rows,
+                buttons: vec![],
+            },
+            true,
+        );
+        let sheet = home.library.card.borrow().clone().unwrap();
+        let active = || {
+            let controls = sheet.controls.borrow();
+            let found = controls
+                .iter()
+                .find(|(_, weak)| weak.upgrade().is_some_and(|widget| crate::redraw::active(&widget)));
+            found.map(|(id, _)| id.clone())
+        };
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while active().is_none() {
+            assert!(std::time::Instant::now() < deadline, "the card did not take the keyboard");
+            context.iteration(false);
+        }
+        let walk = |direction| {
+            let (mut reached, mut steps) = (Vec::from_iter(active()), 0);
+            while sheet.list.child_focus(direction) {
+                // The list draws its next rows before the next press.
+                let drawn = Rc::new(Cell::new(0));
+                let frames = drawn.clone();
+                sheet.list.add_tick_callback(move |_, _| {
+                    frames.set(frames.get() + 1);
+                    if frames.get() < 3 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+                });
+                while drawn.get() < 3 {
+                    context.iteration(true);
+                }
+                steps += 1;
+                assert!(steps <= 3 * ids.len(), "{reached:?}");
+                // Words that can be selected are a stop of their own.
+                if let Some(now) = active().filter(|now| reached.last() != Some(now)) {
+                    reached.push(now);
+                }
+            }
+            reached
+        };
+        let mut wanted: Vec<_> = ids
+            .iter()
+            .filter(|id| !["intro", "note", "end"].contains(&id.as_str()))
+            .cloned()
+            .collect();
+        assert_eq!(walk(gtk::DirectionType::TabForward), wanted);
+        wanted.reverse();
+        assert_eq!(walk(gtk::DirectionType::TabBackward), wanted);
         home.window.destroy();
     }
 
