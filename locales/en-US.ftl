@@ -2086,7 +2086,6 @@ home-place-line = Line { $line }
 home-place-aside = In a note or text box
 home-review-changes = Review Changes
 home-merge = Merge Another List…
-home-merge-help = Choose which changes to take from another .bib file.
 home-merge-bib = Choose a .bib file to compare with yours.
 home-merge-same = That’s your list. Choose the other copy.
 home-merge-heading = Changes from { $other } to { $ours }

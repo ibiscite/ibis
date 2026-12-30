@@ -19,7 +19,6 @@ pub(super) static ABILITY: Ability = Ability {
         accepts: |change| matches!(change, AttachPdf { .. }),
         writes: |_| true,
         button: None,
-        attachment: true,
         run: |work, change| {
             let AttachPdf {
                 item,

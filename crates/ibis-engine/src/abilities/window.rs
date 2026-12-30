@@ -68,7 +68,6 @@ pub(crate) struct Library {
     pub accepts: fn(&HomeLibraryChange) -> bool,
     pub writes: fn(&HomeLibraryChange) -> bool,
     pub button: Option<fn(&Work) -> Option<Target>>,
-    pub attachment: bool,
     pub run: fn(&Work, &HomeLibraryChange) -> Option<Result<HomeResult, String>>,
 }
 
@@ -80,7 +79,10 @@ fn entries() -> impl Iterator<Item = (&'static super::Ability, &'static Library)
 }
 
 pub(crate) fn attachment() -> Option<&'static super::Ability> {
-    entries().find(|(_, entry)| entry.attachment).map(|(a, _)| a)
+    use super::Takes::{Entry, Pdf};
+    entries()
+        .find(|(ability, _)| ability.takes.contains(&Entry) && ability.takes.contains(&Pdf))
+        .map(|(ability, _)| ability)
 }
 
 pub(crate) fn library_buttons(work: &Work) -> impl Iterator<Item = Target> + '_ {

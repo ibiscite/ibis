@@ -34,7 +34,6 @@ pub(super) static ABILITY: Ability = Ability {
         accepts: |change| matches!(change, Save { .. } | ReadIntake { .. }),
         writes: |change| matches!(change, Save { .. }),
         button: None,
-        attachment: false,
         run: |work, change| match change {
             Save { draft, library } => Some(work.save_new(draft.clone(), library.clone())),
             ReadIntake { paths, text } => Some(

@@ -58,7 +58,7 @@ impl Words {
                     help: self.get(&format!("{id}-help")),
                 };
             }
-            Merge => ("home-merge", "home-merge-help"),
+            System(action) => return action.as_ref().clone(),
         };
         HomeAction {
             target: target.shape(offer),

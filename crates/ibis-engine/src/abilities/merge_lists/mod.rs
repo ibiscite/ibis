@@ -1,5 +1,5 @@
 use super::{Ability, Online, Reads, Run, Takes, window::Library};
-use ibis_core::contract::home::HomeLibraryChange::*;
+use ibis_core::contract::home::{HomeAction, HomeLibraryChange::*, HomeTarget};
 
 pub(super) static ABILITY: Ability = Ability {
     id: "merge-lists",
@@ -17,8 +17,20 @@ pub(super) static ABILITY: Ability = Ability {
     run: Run::Library(Library {
         accepts: |change| matches!(change, ReadMerge { .. } | DropFiles { .. }),
         writes: |_| false,
-        button: Some(|work| work.merge_library().ok().map(|_| Target::Merge)),
-        attachment: false,
+        button: Some(|work| {
+            work.merge_library().ok()?;
+            let offer = ABILITY.offer(work.words);
+            Some(Target::System(Box::new(HomeAction {
+                target: HomeTarget::Merge {
+                    extensions: vec!["bib".into()],
+                },
+                label_id: "home-merge".into(),
+                label: offer.title,
+                help: work.words.get("merge-lists-help"),
+                line: None,
+                batch: None,
+            })))
+        }),
         run: |work, change| match change {
             ReadMerge { path } => Some(work.read_merge(path.into())),
             DropFiles { paths } => {

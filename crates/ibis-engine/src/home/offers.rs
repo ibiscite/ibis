@@ -85,7 +85,8 @@ pub(crate) enum Target {
         confirm: Fingerprint,
         file: HomeSave,
     },
-    Merge,
+    /// A system control that needs no stored engine offer.
+    System(Box<HomeAction>),
     Prepared(crate::abilities::window::Prepared),
     BackToCheck {
         path: String,
@@ -119,9 +120,7 @@ impl Target {
             Self::OpenDocument { path } => HomeTarget::OpenDocument { path: path.clone() },
             Self::Reveal { path } => HomeTarget::Reveal { path: path.clone() },
             Self::OpenLink { url } => HomeTarget::OpenLink { url: url.clone() },
-            Self::Merge => HomeTarget::Merge {
-                extensions: vec!["bib".into()],
-            },
+            Self::System(action) => action.target.clone(),
             Self::SaveRevision { file, .. } => HomeTarget::SaveRevision {
                 offer,
                 file: file.clone(),
