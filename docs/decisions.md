@@ -39,6 +39,8 @@ and no app hides anything by itself. All of them join the first release: each le
 list when it is finished. New words are written in English only, and the languages are
 translated once, at the end.
 
+An idea may start hidden on one system. If it is kept, it comes to all three before a release.
+
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
 [archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.

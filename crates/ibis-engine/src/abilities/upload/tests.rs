@@ -470,6 +470,11 @@ fn a_public_gist_is_a_warning_of_its_own() {
 
 fn noted_library() -> (Server, Engine, tempfile::TempDir) {
     let server = Server::answering(answers);
+    let (engine, folder) = noted(&server);
+    (server, engine, folder)
+}
+
+fn noted(server: &Server) -> (Engine, tempfile::TempDir) {
     let folder = tempfile::tempdir().unwrap();
     let library = folder.path().join("refs.bib");
     std::fs::write(
@@ -480,7 +485,7 @@ fn noted_library() -> (Server, Engine, tempfile::TempDir) {
     .unwrap();
     let engine = server.engine(folder.path(), true);
     dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
-    (server, engine, folder)
+    (engine, folder)
 }
 
 fn review(engine: &Engine, to: &str, token: &str) -> crate::abilities::sending::SendReview {
@@ -502,4 +507,45 @@ fn send(
     review
         .send_with(engine, &Cancellation::default(), |_| Ok(Some(token.to_owned())))
         .unwrap()
+}
+
+/// Slow files, and someone who saves meanwhile.
+#[test]
+fn a_slow_upload_is_recorded_and_holds_up_no_other_change() {
+    use crate::logbook::{Document, LATER, State};
+    use std::sync::atomic::Ordering::Relaxed;
+    static SETTINGS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    static SAVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    fn upload() -> Vec<State> {
+        let book = crate::logbook::Logbook::beside(SETTINGS.get().unwrap());
+        let mut uploads = book.all();
+        uploads.retain(|record| matches!(record.change.steps[0].document, Document::Upload { .. }));
+        uploads.pop().unwrap().states.remove(0)
+    }
+    fn slow(path: &str, headers: &str, body: &[u8]) -> Option<Option<(&'static str, String)>> {
+        if path.starts_with("/api/files/") {
+            LATER.fetch_add(9 * 60, Relaxed);
+            // The lock of every save, which also puts right what stopped.
+            if crate::write::Proposals::beside(SETTINGS.get().unwrap()).lock().is_ok() && upload() == [State::Started] {
+                SAVED.fetch_add(1, Relaxed);
+            }
+        }
+        answers(path, headers, body)
+    }
+    let server = Server::answering(slow);
+    let (engine, folder) = noted(&server);
+    SETTINGS.set(folder.path().join("settings.json")).unwrap();
+    let asked = review(&engine, "zenodo", "invented-token");
+    let files = asked.preview.files.len();
+    assert!(files > 1);
+    let done = send(&engine, asked, "invented-token");
+    assert_eq!((done.state, done.files.len()), (SendState::Complete, files));
+    assert_eq!(SAVED.load(Relaxed), files);
+    assert_eq!(upload(), [State::Done]);
+    let left = std::fs::read_dir(folder.path().join("logbook")).unwrap();
+    assert!(
+        !left
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .any(|name| name.starts_with("uploading-"))
+    );
 }
