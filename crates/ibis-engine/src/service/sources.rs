@@ -346,6 +346,7 @@ impl Engine {
     ) -> Engine {
         Engine {
             shared: Arc::new(Shared::new(state)),
+            demo_profile: self.demo_profile.clone(),
             formatting: self.formatting.clone(),
             resources: Arc::new(Owners {
                 zotero: Mutex::new(source),
@@ -369,6 +370,7 @@ impl Engine {
             search_client: self.search_client.clone(),
             zotero_better_bibtex: self.zotero_better_bibtex,
             for_ai_app: self.for_ai_app,
+            ai_app: self.ai_app.clone(),
             granted: self.granted.clone(),
             #[cfg(test)]
             online_test_http: self.online_test_http.clone(),
@@ -809,7 +811,7 @@ impl Engine {
 
     /// Whether an open library is this file, by whatever path it was named.
     pub(crate) fn reads_from(&self, file: &Path) -> bool {
-        let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let real = |path: &Path| ibis_sources::real_path(path).unwrap_or_else(|_| path.to_owned());
         let open = self.shared.sources.recover_lock().file_paths();
         let file = real(file);
         open.iter().any(|(path, _)| real(path) == file)

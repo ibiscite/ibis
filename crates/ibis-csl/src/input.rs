@@ -378,6 +378,16 @@ pub(crate) fn prepare_with(
     for (index, pick) in request.items.iter().enumerate() {
         let form = pick.form.unwrap_or(request.form);
         let record = match checked[index] {
+            // Neither a document nor a list to send can show the warning.
+            Ok(record)
+                if record.parent_missing && (document || representations == CitationRepresentations::ReadingList) =>
+            {
+                outcomes.push(ItemOutcome::Refused {
+                    item: index,
+                    error: CitationError::MissingDetails,
+                });
+                continue;
+            }
             Ok(record) => record,
             Err(error) => {
                 outcomes.push(ItemOutcome::Refused { item: index, error });

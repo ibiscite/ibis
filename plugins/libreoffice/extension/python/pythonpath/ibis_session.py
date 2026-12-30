@@ -133,32 +133,12 @@ def remember_list(document, step=None):
     return False
 
 
-def save_plan(snapshot, command):
-    """Only data crosses the thread boundary. A late answer can never change Writer."""
-    ready = threading.Event()
-    plan = None
-
-    def read():
-        ready.set()
-        return snapshot
-
-    def prepare():
-        nonlocal plan
-        writes = []
-        done, failed = run(None, command, read=read, write=lambda **edit: writes.append(edit))
-        if command == "save" and failed == "delayed":
-            plan = []
-        elif done and not failed and len(writes) <= 1:
-            plan = writes
-
-    worker = threading.Thread(target=prepare, daemon=True)
-    worker.start()
-    begin, finish = SAVE_WAIT[command]
-    worker.join(begin)
-    if ready.is_set():
-        worker.join(finish - begin)
-    if not worker.is_alive():
-        return plan
+def save_plan(writer, command):
+    """The same bounded exchange as a menu command, including the read after writing."""
+    title = WORDS["step-refresh"] if command == "save" else writer.lending
+    done, failed = run(writer, command, title=title)
+    if done and not failed or command == "save" and failed == "delayed":
+        return True
 
 
 def list_action(writer, before, current):
@@ -189,31 +169,12 @@ def update_list(document):
         action = list_action(writer, before, current)
         if action != "refresh":
             return action
-        if save_fields(writer, "save", WORDS["step-refresh"]):
+        if not save_plan(writer, "save"):
             return "save-stale"
         # An already correct list needs no write or Undo to confirm it.
         if listed.get(uid) == before:
             listed[uid] = current
     return None
-
-
-def save_fields(writer, command, title):
-    """A save can ask for one write. Only apply it here, after a complete reply."""
-    plan = save_plan(writer.read(), command)
-    if plan is None:
-        return "failed"
-    if not plan:
-        return None
-    step = Step(writer.document, title)
-    if not step.alone:
-        return step.end("failed")
-    try:
-        writer.apply(**plan[0])
-        if command == "save":
-            remember_list(writer.document, step)
-    except Exception:
-        return step.end("failed")
-    return step.end(None)
 
 
 def once(document, key):
@@ -395,20 +356,23 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     """The outcome, or the key or message that says what stopped the command.
     `moved` hears how much is written, out of how much; `asked` answers the
     questions a command from the menu may have."""
-    planning = writer is None
-    actions = asked if planning else {
+    saving = command in SAVE_WAIT
+    actions = {
         "read": writer.read,
         "selected": writer.selected,
         "places": writer.places,
         "convert": writer.convert,
         "beside": writer.beside,
-        "placeholder": writer.placeholder,
-        "remove": writer.remove,
+        "project": writer.project,
         "write": writer.apply,
         **asked,
     }
+    if saving:
+        actions = {"read": writer.read, "write": writer.apply}
+    if command == "unlink":
+        actions["unlink"] = writer.unlink
     if command == "typed":
-        actions.update(texts=writer.texts, locate=writer.locate, mark=writer.mark)
+        actions.update(texts=writer.texts, locate=writer.locate)
     ibis = ibis_command()
     if ibis is None:
         return None, "no-ibis"
@@ -431,8 +395,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
         borrow(None)
         return None, "no-ibis"
 
-    def wait():
-        timer = threading.Timer(SAVE_WAIT[command][1] if planning else DEADLINE, process.kill)
+    def wait(first=True):
+        timer = threading.Timer(SAVE_WAIT[command][0 if first else 1] if saving else DEADLINE, process.kill)
         timer.daemon = True
         timer.start()
         return timer
@@ -457,19 +421,23 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
             watchdog = wait()
             retried = True
             messages = begin()
+        if saving:
+            watchdog.cancel()
+            watchdog = wait(False)
         for message in messages:
-            if not planning:
-                watchdog.cancel()  # The person may take their time with a question.
+            # Only Ibis is on the clock, not the person with a question or Writer with a long paper.
+            pause = not saving or "action" in message
+            if pause:
+                watchdog.cancel()
             if "moved" in message:
                 if moved is not None:
                     moved(*message["moved"])
             elif "action" in message:
                 editing = message.pop("corrected", False)
-                if (not planning and step is None
-                        and message["action"] in ("placeholder", "convert", "mark", "write")):
+                if step is None and message["action"] in ("convert", "write", "unlink"):
                     # A late insert gets no actions and leaves Undo alone.
                     step = Step(writer.document, WORDS["step-change"] if editing else title)
-                    if command == "typed" and not step.alone:
+                    if (saving or command == "typed") and not step.alone:
                         failed = "failed"
                         break
                 name = message.pop("action")
@@ -482,7 +450,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 except Exception as error:
                     # UNO errors can quote the document; only their kind goes back.
                     reply = {"error": type(error).__name__}
-                if not planning and name in asked:
+                if name in asked:
                     writer.survey = None  # The document may be another by now.
                 send(process, reply)
             elif "failed" in message:
@@ -496,8 +464,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 if command == "change":
                     done["correction"] = message.get("correction")
                 break
-            if not planning:
-                watchdog = wait()
+            if pause:
+                watchdog = wait(False)
         else:
             failed = "failed"
     except Exception:
@@ -507,7 +475,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     finally:
         watchdog.cancel()
         if step:
-            if not failed:
+            if not failed and command != "to-word":
                 remember_list(writer.document, step)
             failed = step.end(failed)
         if done and command == "insert":
@@ -536,7 +504,7 @@ class Lent:
             if document.getUndoManager().isLocked():  # Undo is what puts the document back.
                 self.failed = "unfinished"
                 return
-            self.failed = save_fields(self.writer, "to-word", self.writer.lending)
+            self.failed = None if save_plan(self.writer, "to-word") else "failed"
             if self.failed:
                 self.writer.give_back()  # Plain text in the file, and no half of it.
         except Exception:

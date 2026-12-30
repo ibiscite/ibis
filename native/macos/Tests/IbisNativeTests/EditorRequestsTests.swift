@@ -10,7 +10,7 @@ final class EditorRequestsTests: XCTestCase {
         let (body, response) = try await withEditorRequest(fixture, query: "format=biblatex&command=textcite&clipboard=1") { engine, id, _ in
             let opened = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: id, file: nil,
                 historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil,
-                resume: false, site: nil, summoned: true, writerToken: nil))
+                resume: false, site: nil, summoned: true, vault: nil, writerToken: nil))
             let scene = try await engine.find("lanterns", in: opened.revision)
             try await engine.press(try XCTUnwrap(scene.main), in: scene)
             let task = try await engine.nextTask(in: opened.revision)
@@ -35,7 +35,7 @@ final class EditorRequestsTests: XCTestCase {
         let (body, response) = try await withEditorRequest(fixture, query: "format=biblatex&command=textcite") { engine, id, _ in
             let opened = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: id, file: nil,
                 historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil,
-                resume: false, site: nil, summoned: true, writerToken: nil))
+                resume: false, site: nil, summoned: true, vault: nil, writerToken: nil))
             let scene = try await engine.find("lanterns", in: opened.revision)
             let main = try XCTUnwrap(scene.main)
             XCTAssertEqual(scene.buttons.first { $0.id == main }?.label, "Send to Editor")

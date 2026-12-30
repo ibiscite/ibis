@@ -31,7 +31,7 @@ impl Fixture {
         }
     }
 
-    fn add(&self, app: &str, title: &str) -> Result<Proposal, WriteError> {
+    fn add(&self, app: &str, title: &str) -> Result<ReferenceRequest, WriteError> {
         let fields = json!({
             "type":"article-journal", "title":title, "author":[{"family":"Çelik","given":"Defne","suffix":"Jr."}],
             "issued":{"date-parts":[[2024,5]]},"keyword":"invented signals"
@@ -68,7 +68,7 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
     // `/proc` stands in for a network folder: it is no disk of this computer,
     // so a path there stays as typed, and `self` and `root` in it are links.
     let work = Fixture::new();
-    let real = work.bib.canonicalize().unwrap();
+    let real = ibis_sources::real_path(&work.bib).unwrap();
     let through = Path::new("/proc/self/root").join(real.strip_prefix("/").unwrap());
     let typed = Chosen::file(&through).unwrap();
     assert_eq!(*typed, *through);
@@ -81,7 +81,7 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
 fn a_library_reached_through_a_linked_folder_takes_additions() {
     use std::os::unix::fs::symlink;
     let work = Fixture::new();
-    let root = work.bib.parent().unwrap().canonicalize().unwrap();
+    let root = ibis_sources::real_path(work.bib.parent().unwrap()).unwrap();
     let (link, real, moved) = (root.join("Dropbox"), root.join("real"), root.join("CloudStorage"));
     fs::create_dir(&real).unwrap();
     fs::write(real.join("papers.bib"), BIB).unwrap();
@@ -124,7 +124,7 @@ fn a_library_reached_through_a_linked_folder_takes_additions() {
 #[cfg(unix)]
 fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let work = Fixture::new();
-    let root = work.settings.parent().unwrap().canonicalize().unwrap();
+    let root = ibis_sources::real_path(work.settings.parent().unwrap()).unwrap();
     let (folder, away, other) = (root.join("thesis"), root.join("away"), root.join("other"));
     for place in [&folder, &other] {
         fs::create_dir(place).unwrap();
@@ -247,19 +247,19 @@ fn two_ai_requests_can_be_reviewed_together_and_decided_out_of_order() {
             let row = state.confirmations.iter().find(|r| r.id == proposal.id).unwrap();
             assert!(row.explanation.contains("lanterns.bib"));
             assert!(row.explanation.contains(proposal.title()));
-            assert_eq!(status(&proposal.id), Status::Pending);
+            assert_eq!(status(&proposal.id), ReviewState::Pending);
         }
         assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
     }
 
     fixture.decide(DontAdd { id: second.id.clone() }).unwrap();
-    let saved = fs::read_to_string(store.dir().join(format!("{}.json", second.id))).unwrap();
+    let saved = fs::read_to_string(store.path(&second.id)).unwrap();
     assert!(!saved.contains(second.title()));
     let remaining = fixture.state();
     assert_eq!(remaining.confirmations.len(), 1);
     assert_eq!(remaining.confirmations[0].id, first.id);
-    assert_eq!(status(&second.id), Status::Rejected);
-    assert_eq!(status(&first.id), Status::Pending);
+    assert_eq!(status(&second.id), ReviewState::Rejected);
+    assert_eq!(status(&first.id), ReviewState::Pending);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 
     fixture.decide(Add { id: first.id.clone() }).unwrap();
@@ -270,8 +270,8 @@ fn two_ai_requests_can_be_reviewed_together_and_decided_out_of_order() {
     assert_eq!(state.unreviewed.len(), 1);
     assert_eq!(state.unreviewed[0].id, first.id);
     fixture.decide(Remove { id: first.id.clone() }).unwrap();
-    assert_eq!(status(&first.id), Status::Undone);
-    assert_eq!(status(&second.id), Status::Rejected);
+    assert_eq!(status(&first.id), ReviewState::Undone);
+    assert_eq!(status(&second.id), ReviewState::Rejected);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
@@ -304,14 +304,12 @@ fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
 #[test]
 fn a_yes_cannot_add_different_fields_under_the_same_request() {
     let fixture = Fixture::new();
-    let mut request = fixture.add("codex", "Quiet signals").unwrap();
+    let request = fixture.add("codex", "Quiet signals").unwrap();
     let store = Proposals::beside(&fixture.settings);
-    request.fields.insert("title".into(), "Another study".into());
-    fs::write(
-        store.dir().join(format!("{}.json", request.id)),
-        serde_json::to_vec(&request).unwrap(),
-    )
-    .unwrap();
+    let path = store.path(&request.id);
+    let mut saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    saved["change"]["fields"]["title"] = json!("Another study");
+    fs::write(path, serde_json::to_vec(&saved).unwrap()).unwrap();
     assert_eq!(
         fixture
             .decide(AiAdditionDecision::Add { id: request.id })
@@ -366,8 +364,8 @@ fn an_addition_stopped_before_it_was_written_still_waits() {
     let fixture = Fixture::new();
     let mut proposal = fixture.add("codex", "Quiet signals").unwrap();
     // What a crash leaves after the journal is told and before the library is.
-    proposal.status = Status::Writing;
-    proposal.receipt = Some(Receipt::Bibtex {
+    proposal.status = ReviewState::Writing;
+    proposal.receipt = Some(AddedTo::Bibtex {
         key: "celik2024".into(),
         pdf: None,
         change: Some(Fingerprint::of_bytes(b"invented")),
@@ -411,7 +409,7 @@ fn a_changed_addition_cannot_be_removed_and_keep_all_skips_unverified_entries() 
 fn verified_agent_retries_share_one_review_and_commit_only_once() {
     let fixture = Fixture::new();
     // Start with an already resolved catalogue record, without a network lookup.
-    let mut proposal = Proposal::by_person(
+    let mut proposal = ReferenceRequest::by_person(
         fixture.engine.add_destination(&fixture.settings, None).unwrap(),
         json!({"type":"book","title":"Verified signals","DOI":"10.5555/signals"})
             .as_object()
@@ -434,7 +432,7 @@ fn verified_agent_retries_share_one_review_and_commit_only_once() {
         (a.join().unwrap(), b)
     });
     assert_eq!(a.id, b.id);
-    assert_eq!(a.status, Status::Pending);
+    assert_eq!(a.status, ReviewState::Pending);
     assert_eq!(fixture.state().confirmations.into_iter().next().unwrap().id, a.id);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
     let confirm = || fixture.decide(AiAdditionDecision::Add { id: a.id.clone() });
@@ -504,12 +502,12 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     .unwrap()
     .clone();
     let target = Destination::Bibtex {
-        file: bib::target(Chosen::saved(&bib.canonicalize().unwrap())).unwrap(),
+        file: bib::target(Chosen::saved(&ibis_sources::real_path(&bib).unwrap())).unwrap(),
     };
     let add = |review| {
         engine.add(
             &settings,
-            Proposal::by_person(target.clone(), fields.clone()),
+            ReferenceRequest::by_person(target.clone(), fields.clone()),
             review,
             None,
             &Cancellation::default(),
@@ -613,7 +611,7 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
 }
 
 /// Its Undo, stopped before the file was replaced.
-fn begun_undo(store: &Proposals, proposal: &Proposal) -> crate::logbook::laws::Begun {
+fn begun_undo(store: &Proposals, proposal: &ReferenceRequest) -> crate::logbook::laws::Begun {
     crate::logbook::laws::begun_undo(&store.lock().unwrap(), proposal.change().unwrap())
 }
 
@@ -641,7 +639,7 @@ fn a_stopped_undo_waits_for_the_library_and_reports_the_result() {
     fs::write(bib, BIB).unwrap();
     assert!(store.interrupted(Language::English).unwrap().contains("Undo"));
     let done = recover();
-    assert_eq!(done.status, Status::Undone);
+    assert_eq!(done.status, ReviewState::Undone);
     assert!(done.change().is_none());
 }
 
@@ -660,7 +658,7 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
     let with = text();
     // Stopped just before the file is replaced: the same file takes the next try.
     let begun = begun_undo(&store, &first);
-    assert_eq!(undo(&first.id).unwrap().status, Status::Undone);
+    assert_eq!(undo(&first.id).unwrap().0.status, ReviewState::Undone);
     assert_eq!(text(), MESSY);
     // Stopped just after it, and the person pastes the entry back.
     begun.leave(&store);
@@ -676,7 +674,7 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
     assert_eq!(text(), with);
     assert_eq!(undo(&first.id).unwrap_err().kind(), WriteProblem::Decided);
     assert_eq!(text(), with);
-    assert_eq!(undo(&second.id).unwrap().status, Status::Undone);
+    assert_eq!(undo(&second.id).unwrap().0.status, ReviewState::Undone);
     assert_eq!(text(), MESSY);
 }
 
@@ -700,12 +698,12 @@ fn a_stopped_undo_of_an_absent_entry_spares_the_next_addition() {
     let retried = undo(&first.id);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
     assert_eq!(retried.unwrap_err().kind(), WriteProblem::Decided);
-    assert_eq!(undo(&second.id).unwrap().status, Status::Undone);
+    assert_eq!(undo(&second.id).unwrap().0.status, ReviewState::Undone);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
 /// A batch that adds the same key again, stopped before it replaced the library.
-fn stopped_batch(store: &Proposals, proposal: &Proposal, with: &str) {
+fn stopped_batch(store: &Proposals, proposal: &ReferenceRequest, with: &str) {
     let Destination::Bibtex { file, .. } = &proposal.target else {
         panic!("a library")
     };
@@ -752,7 +750,7 @@ fn reusing_a_key_retires_the_old_addition_even_if_the_write_stops() {
     };
     // A stop on either side of the replacement.
     stopped_batch(&store, &proposal, &with);
-    assert_eq!(get().status, Status::Undone);
+    assert_eq!(get().status, ReviewState::Undone);
     assert!(get().change().is_none());
     stopped_batch(&store, &proposal, &with);
     fs::write(&fixture.bib, &with).unwrap();
@@ -808,7 +806,7 @@ fn a_chosen_key_cannot_supply_a_missing_parent() {
     fs::write(&fixture.bib, text).unwrap();
     let target = fixture.engine.add_destination(&fixture.settings, None).unwrap();
     let fields = json!({"type":"book", "title":"Rocks"}).as_object().unwrap().clone();
-    let mut proposal = Proposal::by_person(target, fields);
+    let mut proposal = ReferenceRequest::by_person(target, fields);
     proposal.preferred_key = Some("Oak".into());
     let result = fixture.engine.add(
         &fixture.settings,
@@ -829,7 +827,7 @@ fn appending_a_cited_entry_also_retires_the_old_addition() {
     let key = "ValeInlet";
     for via_project in [true, false] {
         let fixture = Fixture::new();
-        let path = fixture.bib.canonicalize().unwrap();
+        let path = ibis_sources::real_path(&fixture.bib).unwrap();
         let source = path.with_file_name("source.bib");
         fs::write(&source, "@book{ValeInlet,title={An Invented Inlet}}\n").unwrap();
         let engine = Engine::new()
@@ -840,7 +838,7 @@ fn appending_a_cited_entry_also_retires_the_old_addition() {
         let item = ItemSelector::Key(key.into());
         let record = engine.library_record(&item).unwrap();
         let target = fixture.engine.add_destination(&fixture.settings, None).unwrap();
-        let mut first = Proposal::by_person(target, record.csl.to_map());
+        let mut first = ReferenceRequest::by_person(target, record.csl.to_map());
         first.preferred_key = Some(key.into());
         let Ok(AddOutcome::Added { proposal, .. }) =
             fixture
@@ -915,12 +913,12 @@ fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
         name: "Invented".into(),
     };
     assert!(proposal.outcome().is_none());
-    proposal.status = Status::Writing;
+    proposal.status = ReviewState::Writing;
     let uncertain = proposal.outcome().unwrap();
     assert_eq!(uncertain.target, WriteTarget::Zotero);
     assert_eq!(uncertain.status, WriteStatus::Unknown);
     assert_eq!(uncertain.undo, None);
-    proposal.status = Status::Kept;
+    proposal.status = ReviewState::Kept;
     assert_eq!(proposal.outcome().unwrap().undo, Some(proposal.id));
 }
 
@@ -991,7 +989,7 @@ fn messy(text: &str) -> Fixture {
 impl Fixture {
     fn add_by_person(&self, fields: Value) -> Result<AddOutcome, WriteError> {
         let target = self.engine.add_destination(&self.settings, None)?;
-        let proposal = Proposal::by_person(target, fields.as_object().unwrap().clone());
+        let proposal = ReferenceRequest::by_person(target, fields.as_object().unwrap().clone());
         self.engine
             .add(&self.settings, proposal, Review::None, None, &Cancellation::default())
     }
@@ -1178,14 +1176,14 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let cancel = &Cancellation::default();
     let target = engine.add_destination(settings, None).unwrap();
     let fields = json!({"type":"book", "title":"Invented Crossing"});
-    let proposal = Proposal::by_person(target, fields.as_object().unwrap().clone());
+    let proposal = ReferenceRequest::by_person(target, fields.as_object().unwrap().clone());
     let mut proposal = store.create(proposal, vec![]).unwrap();
     let original = b"%PDF-1.7 invented";
     let pdf = || Pdf {
         title: "Crossing".into(),
         bytes: original.to_vec(),
     };
-    let plan = |proposal: &Proposal| {
+    let plan = |proposal: &ReferenceRequest| {
         let Planned::New(plan) = engine.plan_add(settings, proposal, None, Some(pdf()), cancel).unwrap() else {
             panic!("new")
         };
@@ -1329,7 +1327,7 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
             }],
         });
         let first = crate::service::fields_file_name(&works[0].fields, Path::new("new.pdf"));
-        let pdf = root.canonicalize().unwrap().join("PDFs").join(first);
+        let pdf = ibis_sources::real_path(&root).unwrap().join("PDFs").join(first);
         crate::logbook::laws::when(&pdf, "check", |path| {
             fs::write(path.parent().unwrap().parent().unwrap().join("started"), "").unwrap();
             std::thread::sleep(std::time::Duration::from_secs(30));
@@ -1388,7 +1386,7 @@ fn stopped_undo_after_an_edit_retires_the_receipt_and_tells_the_desktop_once() {
         assert!(old.change().is_none());
         assert!(old.outcome().unwrap().undo.is_none());
         assert!(store.to_review(Language::English).is_empty());
-        assert_eq!(old.status, if paste { Status::Kept } else { Status::Undone });
+        assert_eq!(old.status, if paste { ReviewState::Kept } else { ReviewState::Undone });
         let refused = fixture
             .engine
             .undo_addition(&fixture.settings, &id, &Cancellation::default());
@@ -1407,7 +1405,7 @@ fn stopped_undo_after_an_edit_retires_the_receipt_and_tells_the_desktop_once() {
         let mut history = vec![newer; 200];
         history.push(old.clone());
         store
-            .create(Proposal::by_person(old.target, old.fields), history)
+            .create(ReferenceRequest::by_person(old.target, old.fields), history)
             .unwrap();
         assert_eq!(store.get(&id).unwrap_err().kind(), WriteProblem::UnknownProposal);
     }
@@ -1629,7 +1627,7 @@ fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
     work.decide(approval).unwrap();
     let store = Proposals::beside(&work.settings);
     let mut interrupted = store.get(&id).unwrap();
-    interrupted.status = Status::Writing;
+    interrupted.status = ReviewState::Writing;
     store.save(&interrupted).unwrap();
     let state = work.state();
     assert!(
@@ -1638,11 +1636,12 @@ fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
             .iter()
             .any(|c| matches!(c.decision, AiAdditionDecision::UndoEdit { .. }))
     );
-    assert_eq!(store.get(&id).unwrap().status, Status::Applied);
+    assert_eq!(store.get(&id).unwrap().status, ReviewState::Applied);
     work.decide(AiAdditionDecision::UndoEdit { id: id.clone() }).unwrap();
+    // A stale question cannot put an edit back on offer after Undo.
     store.save(&interrupted).unwrap();
     let _ = work.state();
-    assert_eq!(store.get(&id).unwrap().status, Status::Pending);
+    assert_eq!(store.get(&id).unwrap().status, ReviewState::Undone);
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
 }
 
@@ -1651,7 +1650,7 @@ fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
 #[test]
 fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
     let fixture = Fixture::new();
-    let path = fixture.bib.canonicalize().unwrap();
+    let path = ibis_sources::real_path(&fixture.bib).unwrap();
     let store = Proposals::beside(&fixture.settings);
     let before = fs::read_to_string(&path).unwrap();
     let after = format!("{before}\n@book{{ours,title={{Invented}}}}\n");
@@ -1694,7 +1693,7 @@ fn interrupted_edit_undo_recovers_on_either_side_of_publication() {
     let undo = begun_undo(&store, &begun);
     assert_eq!(work.state().count, 1);
     let ready = store.get(&id).unwrap();
-    assert_eq!(ready.status, Status::Applied);
+    assert_eq!(ready.status, ReviewState::Applied);
     assert_eq!(ready, begun);
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), changed);
     work.decide(AiAdditionDecision::UndoEdit { id: id.clone() }).unwrap();
@@ -1704,27 +1703,40 @@ fn interrupted_edit_undo_recovers_on_either_side_of_publication() {
     store.save(&begun).unwrap();
     assert_eq!(work.state().count, 0);
     let done = store.get(&id).unwrap();
-    assert_eq!(done.status, Status::Undone);
+    assert_eq!(done.status, ReviewState::Undone);
     assert!(done.change().is_none());
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
 }
 
 #[test]
-fn an_interrupted_edit_does_not_offer_to_replace_a_later_change() {
+fn an_interrupted_edit_can_only_be_undone_when_the_reviewed_file_is_back() {
     let work = Fixture::edits();
     let id = work.edit("fen", "year", "1998").unwrap();
     work.decide(work.approve_edit(&id)).unwrap();
     let store = Proposals::beside(&work.settings);
     let mut writing = store.get(&id).unwrap();
-    writing.status = Status::Writing;
+    writing.status = ReviewState::Writing;
     store.save(&writing).unwrap();
     let later = fs::read_to_string(&work.bib)
         .unwrap()
         .replace("Private note", "Later note");
     fs::write(&work.bib, &later).unwrap();
-    assert_eq!(work.state().count, 0);
-    assert_eq!(store.get(&id).unwrap().status, Status::Kept);
+    let state = work.state();
+    let undo = state.confirmations[0]
+        .choices
+        .iter()
+        .find(|c| matches!(&c.decision, AiAdditionDecision::UndoEdit {id: key} if key==&id))
+        .unwrap();
+    assert_eq!(
+        work.decide(undo.decision.clone()).unwrap_err().kind(),
+        WriteProblem::Changed
+    );
+    assert_eq!(store.get(&id).unwrap().status, ReviewState::Applied);
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), later);
+    fs::write(&work.bib, later.replace("Later note", "Private note")).unwrap();
+    work.decide(undo.decision.clone()).unwrap();
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    assert_eq!(work.state().count, 0);
 }
 
 #[test]

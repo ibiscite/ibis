@@ -1,12 +1,12 @@
 # Neutral Zotero mapping differential fixtures
 
-Every item, creator, key and field in `cases.json` is invented. Generation needs
+Every item, creator, key and field is invented. `cases.json` pins the count, SHA-256 and three examples. Tests run the full generator offline. Generation needs
 only Node 22+ and the pinned public upstream code in
 `crates/ibis-sources/vendor/zotero`; it never launches Zotero or accesses a user
 library. Regenerate or verify from the repository root:
 
 ```sh
-node fixtures/zotero/mapping/generate.mjs
+node fixtures/zotero/mapping/generate.mjs --update
 node fixtures/zotero/mapping/generate.mjs --check
 ```
 

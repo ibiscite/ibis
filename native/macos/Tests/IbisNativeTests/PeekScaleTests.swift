@@ -17,13 +17,14 @@ final class PeekScaleTests: XCTestCase {
             try await eventually { store.scene?.textSize == size }
             XCTAssertEqual(store.textSize, size)
             store.pressButton("cmd-Peek")
-            try await eventually { store.scene?.panel != nil }
-            guard case let .paper(_, close, paper, content) = store.scene?.panel else { return XCTFail("Expected paper") }
-            XCTAssertEqual(paper, item)
-            XCTAssertFalse(content.heading.isEmpty)
-            XCTAssertTrue(store.scene?.buttons.contains { $0.id == close && $0.off == nil } == true)
+            try await eventually { store.scene?.peek != nil }
+            let peek = try XCTUnwrap(store.scene?.peek)
+            XCTAssertNil(store.scene?.panel)
+            XCTAssertEqual(peek.item, item)
+            XCTAssertFalse(peek.paper.heading.isEmpty)
+            XCTAssertTrue(store.scene?.buttons.contains { $0.id == peek.close && $0.off == nil } == true)
             try send("\u{1b}", key: 53, to: panel)
-            try await eventually { store.scene?.panel == nil && store.scene?.main != nil }
+            try await eventually { store.scene?.peek == nil && store.scene?.main != nil }
             XCTAssertEqual(panel.field.stringValue, "north")
             XCTAssertEqual(store.citation.first?.item, item)
         }

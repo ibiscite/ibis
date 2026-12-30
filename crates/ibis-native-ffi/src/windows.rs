@@ -15,7 +15,7 @@ use ibis_core::contract::{
 };
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
 use ibis_native::paste::windows::{self, GiveBack, Host};
-use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
+use ibis_native::paste::{Captured, CopyAttempt, Delivered, LastTarget, capture};
 use ibis_native::site::{self, CapturedWindow, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -46,7 +46,9 @@ static BACK: GiveBack = GiveBack::new();
 struct Pending {
     request: u32,
     reader: windows::ReaderWait,
-    /// The clipboard mark at Return. A write leaves a newer one alone.
+    /// The low half of PickerGuard is the clipboard sequence at Return.
+    sequence: u32,
+    /// The full mark when the engine answered, before waiting for a reader.
     pressed: windows::ClipboardMark,
     attempt: Option<CopyAttempt>,
 }
@@ -214,6 +216,13 @@ pub extern "C" fn ibis_native_capture_choice(generation: u64, choice: u32) {
     }
 }
 
+/// The picker owns the clipboard and supplies the requesting process.
+// SAFETY: The ABI accepts only scalar values and never dereferences the window handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_clipboard_message(owner: usize, message: u32, format: u32, reader: i32) {
+    windows::clipboard_message(owner, message, format, reader);
+}
+
 /// The person pressed Return, or a button that delivers. What they copy from
 /// here on is theirs: the citation, however late, never replaces it.
 // SAFETY: This unique symbol records the owner and reads clipboard metadata.
@@ -247,6 +256,7 @@ pub extern "C" fn ibis_native_begin(generation: u64, press: u64) -> u32 {
             *pending = Some(Pending {
                 request,
                 reader: windows::ReaderWait::default(),
+                sequence: press as u32,
                 pressed,
                 attempt,
             });
@@ -302,10 +312,19 @@ pub unsafe extern "C" fn ibis_native_write(
         }
         Poll::Ready(Some(writing)) => writing,
     };
-    let Some(Pending { pressed, attempt, .. }) = pending.take() else {
+    let Some(Pending {
+        pressed,
+        sequence,
+        attempt,
+        ..
+    }) = pending.take()
+    else {
         return 0;
     };
     drop(pending);
+    if paste && !writing.matches_press(sequence, &pressed) {
+        return 0;
+    }
     let content = ClipboardContent { text, html, rtf };
     let attempt = attempt.filter(|_| paste);
     let transient = attempt.is_some();
@@ -386,7 +405,7 @@ fn paste_receipt(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) 
         peer: peer_open.map(|open| (open, context)),
     };
     match windows::deliver_copy(&picker, || picker.delivery_active().then_some(true), ticket) {
-        Delivered::Pasted { .. } => {
+        Delivered::Pasted => {
             BACK.landed(receipt, PICKER.load(Ordering::Acquire));
             match windows::keys_pending() {
                 (false, false) => DeliveryEffect::PasteSent {},
@@ -395,12 +414,8 @@ fn paste_receipt(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) 
                 (true, true) => unknown(PasteUncertainty::CtrlAndVHeld),
             }
         }
-        Delivered::Copied {
-            reason: CopiedReason::Decided(reason),
-        } => DeliveryEffect::Copied { reason: Some(reason) },
-        Delivered::Copied {
-            reason: CopiedReason::Delivery(_),
-        } => unknown(PasteUncertainty::PartialInput),
+        Delivered::Copied(reason) => DeliveryEffect::Copied { reason: Some(reason) },
+        Delivered::KeyReleaseFailed => unknown(PasteUncertainty::PartialInput),
     }
 }
 

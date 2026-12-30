@@ -7,7 +7,7 @@
 //! search. Each library has a citation of its own there, which is removed
 //! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
-use crate::delivered::{Deliveries, Whereabouts};
+use crate::logbook::{Logbook, delivery::Whereabouts};
 use crate::recents::DocumentScope;
 use crate::service::now_ms;
 use crate::service::verification::ConfirmedWork;
@@ -231,24 +231,19 @@ impl Drafts {
         AtomicFile::new(&self.path, &json)?.replace()
     }
 
-    /// The citation saved for `library` that may be offered again: not one that is in a document,
-    /// or went out without an answer. The last part is true when nobody can say where it is.
-    pub(super) fn unsent(
+    /// A draft may still be on disk after a handover without a receipt.
+    /// Let the picker warn about it without offering a second insertion.
+    pub(super) fn recover(
         &self,
         library: Option<&LibrarySetting>,
-        deliveries: &Deliveries,
-    ) -> Option<(PickerDraft, Duration, bool, Option<Fingerprint>)> {
+        deliveries: &Logbook,
+    ) -> Option<(PickerDraft, Duration, Whereabouts, Option<Fingerprint>)> {
         let (saved, age) = self.saved(library)?;
         // Reconstructing this from the age after a pause can put it after the handover.
         let since = SystemTime::UNIX_EPOCH + Duration::from_millis(saved.at_ms);
         let mark = saved.draft.fingerprint();
         let whereabouts = mark.map_or(Whereabouts::NotSent, |mark| deliveries.whereabouts(&mark, since));
-        (whereabouts != Whereabouts::Sent).then_some((
-            saved.draft,
-            age,
-            whereabouts == Whereabouts::Unknown,
-            saved.destination,
-        ))
+        Some((saved.draft, age, whereabouts, saved.destination))
     }
 
     /// Forget every library's citation.

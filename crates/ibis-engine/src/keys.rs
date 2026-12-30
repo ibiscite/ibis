@@ -352,9 +352,9 @@ pub static HOME: [WindowKey<HomeCommand>; 8] = {
         window_key(H::NewReference, "new-reference", "picker-add-reference", [&["Command+n"], &["Control+n"], &["Control+n"]], Some(Row::KeyHomeAdd)),
         window_key(H::ShowDetails, "show-details", "home-local-details", [&["Command+i"], &["Control+i"], &["Control+i"]], Some(Row::KeyHomeDetails)),
         window_key(H::RefreshLibrary, "refresh-library", "home-refresh", [&["Command+r"], &["Control+r", "F5"], &["Control+r", "F5"]], Some(Row::KeyHomeRefresh)),
-        window_key(H::SelectAll, "select-all", "home-local-select-all", [&["Command+a"], &["Control+a"], &["Control+a"]], None),
-        window_key(H::UndoChange, "undo-change", "picker-undo", [&["Command+z"], &["Control+z"], &["Control+z"]], None),
-        window_key(H::PasteReferences, "paste-references", "home-paste-to-add", [&["Command+v"], &["Control+v"], &["Control+v"]], None),
+        window_key(H::SelectAll, "select-all", "home-local-select-all", [&["Command+a"], &["Control+a"], &["Control+a"]], Some(Row::KeyHomeSelectAll)),
+        window_key(H::UndoChange, "undo-change", "picker-undo", [&["Command+z"], &["Control+z"], &["Control+z"]], Some(Row::KeyHomeUndo)),
+        window_key(H::PasteReferences, "paste-references", "home-paste-to-add", [&["Command+v"], &["Control+v"], &["Control+v"]], Some(Row::KeyHomePaste)),
         window_key(H::ShowPage, "show-page", "home-key-pages", [&["Command+1", "Command+2"], &["Control+1", "Control+2"], &["Control+1", "Control+2"]], None),
     ]
 };
@@ -567,7 +567,12 @@ pub fn check(
     if typed && !binding.is_function_key() {
         return Err(Refusal::NeedsModifier);
     }
-    if reserved(&binding, system) {
+    // The key a command comes with is always its own to take back.
+    let own = target
+        .defaults(system)
+        .iter()
+        .any(|key| Binding::parse(key).as_ref() == Some(&binding));
+    if reserved(&binding, system) && !own {
         return Err(Refusal::System);
     }
     if let Some((other, _)) = effective(system, open, custom)
@@ -761,6 +766,14 @@ mod tests {
             ),
             Err(Refusal::System)
         );
+    }
+
+    #[test]
+    fn the_library_takes_back_the_editing_key_it_came_with() {
+        let moved = BTreeMap::from([(HomeCommand::SelectAll.into(), "Control+Shift+a".to_owned())]);
+        let ask = |command: HomeCommand| check(command.into(), "Control+a", System::Windows, None, &moved);
+        assert_eq!(ask(HomeCommand::SelectAll), Ok("Control+a".into()));
+        assert_eq!(ask(HomeCommand::UndoChange), Err(Refusal::System));
     }
 
     #[test]

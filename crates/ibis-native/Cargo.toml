@@ -8,16 +8,11 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
-[features]
-# Test helpers for crates that test their own code against these proofs.
-fixtures = []
-
 [dependencies]
 ibis-core = { path = "../ibis-core" }
 ibis-os = { path = "../ibis-os" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-schemars = "=1.2.3"
 
 # Share the existing portal client with the GTK picker on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -55,8 +50,8 @@ windows = { version = "0.62.2", default-features = false, features = ["Win32_Sys
 
 # `forbid` cannot be narrowed by a module allowance. Match the workspace
 # policy, with unsafe allowed only in paste/macos/secure_input.rs, safety.rs,
-# paste/windows/give_back.rs, paste/windows/input.rs, focus/native.rs, site/macos.rs and the Windows
-# BSTR test.
+# paste/windows/{give_back,input,render}.rs, focus/native.rs, site/macos.rs
+# and the Windows BSTR test.
 [lints.rust]
 unsafe_code = "deny"
 

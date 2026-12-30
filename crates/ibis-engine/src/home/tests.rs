@@ -22,7 +22,7 @@ pub(crate) struct Fixture {
 impl Fixture {
     pub(crate) fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let path = ibis_sources::plain_disk(&folder.path().canonicalize().unwrap());
+        let path = ibis_sources::plain_disk(&ibis_sources::real_path(folder.path()).unwrap());
         let settings = path.join("settings.json");
         let library = path.join("test.bib");
         fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
@@ -1106,7 +1106,9 @@ fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
     let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
     // Neither found in the open library nor called missing, and no key to change to.
     assert!(report.findings.is_empty(), "{:?}", report.findings.len());
-    assert!(report.actions.is_empty() && report.batch.is_none());
+    // The table of authorities reads the document's own words, so it needs no list.
+    let of_the_words = |action: &HomeAction| action.label_id == "table-of-authorities-title";
+    assert!(report.actions.iter().all(of_the_words) && report.batch.is_none());
     assert!(report.citations.iter().all(|cited| cited.items.is_empty()));
     assert!(report.tools.as_ref().is_none_or(|tools| tools.items.is_empty()));
     assert!(report.note.as_ref().unwrap().contains("chapter.bib"));
@@ -1221,7 +1223,6 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
             sentence: None,
-            menu: vec![],
             publication: vec![],
             pending: false,
             heading: String::new(),
@@ -1301,17 +1302,11 @@ fn reviewed_packs_are_kept_for_a_day() {
     };
     let older = pack(&mut fixture);
     let recent = pack(&mut fixture);
-    let stage = older.parent().unwrap();
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.write(true).custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
-    }
-    options
-        .open(stage)
-        .and_then(|dir| dir.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
+    // Its age is that of the record beside it.
+    fs::OpenOptions::new()
+        .write(true)
+        .open(older.parent().unwrap().with_extension("owner"))
+        .and_then(|owner| owner.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
         .unwrap();
     Fixture::engine().unwrap();
     assert!(!older.exists());
@@ -1958,7 +1953,10 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     fs::write(&refs, "").unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     let batch = report.batch.unwrap();
-    let Target::Add { entries, .. } = fixture.target(&batch) else {
+    let Target::Bib(review) = fixture.target(&batch) else {
+        panic!("no batch")
+    };
+    let BibRequest::Add { entries, .. } = review.request else {
         panic!("no batch")
     };
     let shown = batch.batch.as_ref().unwrap();
@@ -2150,7 +2148,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         "draft.md now cites lantern2026."
     );
 
-    // Opened again, the document still offers it, unless it changed since.
+    // A change to the document can keep Undo waiting until its words are back.
     let again = |fixture: &mut Fixture| {
         let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
         report.undo.map(|undo| undo.change)
@@ -2158,7 +2156,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     assert_eq!(again(&mut fixture), Some(undo.change.clone()));
     let repaired = fs::read(&path).unwrap();
     fs::write(&path, "Another text [@lantern2026].\n").unwrap();
-    assert_eq!(again(&mut fixture), None);
+    assert_eq!(again(&mut fixture), Some(undo.change.clone()));
     fs::write(&path, repaired).unwrap();
 
     let undone = fixture.report(HomeWork::UndoRename {
@@ -2166,7 +2164,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
-    assert!(matches!(fixture.target(fix(&undone)), Target::Rename(_)));
+    assert!(matches!(fixture.target(fix(&undone)), Target::Prepared(job) if job.line.is_some()));
     // The undo is spent once the file is back.
     let job = fixture.run(HomeWork::UndoRename { change: undo.change });
     assert!(job.result.is_none(), "{}", job.status);
@@ -2215,7 +2213,7 @@ fn a_document_and_library_chosen_through_links_change_where_they_really_are() {
             .actions
             .iter()
             .filter(|action| matches!(action.target, HomeTarget::Change { .. }))
-            .any(|action| matches!(fixture.target(action), Target::TidyFile { path } if path == library)),
+            .any(|action| matches!(fixture.target(action), Target::Bib(review) if matches!(review.request, BibRequest::Fix { ref path, journals:true, capitals:true,..} if *path == library))),
         "{overview:?}"
     );
     for link in ["linked.bib", "current", "thesis/link.md"] {
@@ -2765,7 +2763,9 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     assert!(matches!(f.run(copy.clone()).result, Some(HomeResult::Copied { .. })));
     fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
     let destination = f.path("out.bib");
-    let ability = crate::abilities::ALL.iter().find(|ability| !ability.takes.is_empty());
+    let ability = crate::abilities::ALL
+        .iter()
+        .find(|ability| ability.takes.contains(&crate::abilities::Takes::Works));
     let ability = ability.map(|ability| HomeWork::Ability {
         id: ability.id.into(),
         items: items.clone(),
@@ -2928,6 +2928,7 @@ fn share_protects_the_document_and_its_bibliographies() {
                     language: Language::English,
                     library_file: None,
                     path: file.path.clone(),
+                    folder: None,
                     destination: to.map(str::to_owned),
                     replace: to.is_some(),
                 },
@@ -3031,6 +3032,7 @@ fn share_reference_file_keeps_explicit_citations_alongside_nocite_all() {
             language: Language::English,
             library_file: None,
             path: file.path.clone(),
+            folder: None,
             destination: None,
             replace: false,
         },
@@ -4365,6 +4367,23 @@ mod merge {
 }
 
 #[test]
+fn save_as_passes_the_destination_to_the_writer_and_preserves_a_later_edit() {
+    let fixture = Fixture::new();
+    let path = fixture.path("references.bib");
+    fs::write(&path, "before").unwrap();
+    let work = Work::local(&fixture.settings, Words(Language::English), Engine::new().unwrap());
+    let result = work.save(path.clone(), true, None, None, |to, there| {
+        assert_eq!(Path::new(&to), ibis_sources::real_path(Path::new(&path)).unwrap());
+        assert!(there.is_some());
+        fs::write(&path, "a later edit").unwrap();
+        work.write_references(&to, there, b"export")?;
+        panic!("replaced a later save")
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"a later edit");
+}
+
+#[test]
 fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads() {
     let mut f = Fixture::new();
     let item = f.rows().rows[0].item.clone();
@@ -4420,6 +4439,65 @@ fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads()
         );
         assert_eq!(&fs::read(kept).unwrap(), &was);
     }
+}
+
+#[test]
+fn a_missing_key_in_the_bibliography_beside_says_that_the_document_does_not_name_it() {
+    let mut f = Fixture::new();
+    fs::create_dir(f.path("study")).unwrap();
+    let paper = f.path("study/paper.md");
+    fs::write(&paper, "As shown [@shells].\n").unwrap();
+    let note = |f: &mut Fixture| {
+        let report = f.report(HomeWork::CheckDocumentLocal { path: paper.clone() });
+        report.note.unwrap_or_default()
+    };
+    assert!(!note(&mut f).contains("Study.bib"));
+    fs::write(
+        f.path("study/Study.bib"),
+        "@book{shells,title={Invented shells},year={2020}}\n",
+    )
+    .unwrap();
+    let said = note(&mut f);
+    assert!(said.contains("Study.bib"), "{said}");
+    fs::write(&paper, "---\nbibliography: Study.bib\n---\nAs shown [@shells].\n").unwrap();
+    assert!(!note(&mut f).contains("name it"));
+}
+
+/// The open library can hold the same entry: the list still comes from the file the report read.
+#[test]
+fn a_report_copies_from_the_bibliography_its_document_names() {
+    let mut f = Fixture::new();
+    let (paper, own) = (f.path("paper.md"), f.path("own.bib"));
+    fs::write(&own, LIBRARY).unwrap();
+    fs::write(&paper, "---\nbibliography: own.bib\n---\nAs shown [@lantern2026].\n").unwrap();
+    let items = |f: &mut Fixture| {
+        let report = f.report(HomeWork::CheckDocumentLocal { path: paper.clone() });
+        report.tools.unwrap().items
+    };
+    let list = |items: &[ItemRef]| HomeWork::ReviewBibliography {
+        items: items.to_vec(),
+        style: None,
+        view: None,
+    };
+    let cited = items(&mut f);
+    let copied = f.run(list(&cited));
+    assert!(
+        matches!(copied.result, Some(HomeResult::Bibliography { .. })),
+        "{}",
+        copied.status
+    );
+    let one = f.run(HomeWork::CopyCitation {
+        items: cited.clone(),
+        app: None,
+    });
+    assert!(matches!(one.result, Some(HomeResult::Copied { .. })), "{}", one.status);
+    // Another work under the key is still refused.
+    fs::write(
+        &own,
+        "@book{lantern2026,title={Quiet orchards},author={Vale, Bo},year={1999}}\n",
+    )
+    .unwrap();
+    assert!(f.run(list(&cited)).result.is_none());
 }
 
 #[test]
@@ -4803,5 +4881,7 @@ fn a_mark_can_name_a_reference_the_documents_file_lacks() {
         offer: offer(fix(&report)),
     });
     assert!(fs::read_to_string(&path).unwrap().ends_with("One [@rivera2024].\n"));
-    assert!(matches!(fixture.target(fix(&filled)), Target::Add { .. }));
+    assert!(
+        matches!(fixture.target(fix(&filled)), Target::Bib(review) if matches!(review.request,BibRequest::Add{..}))
+    );
 }

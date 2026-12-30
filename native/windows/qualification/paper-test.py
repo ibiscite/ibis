@@ -409,43 +409,51 @@ class WordApp:
         until(lambda: self.picker() and self.driver.foreground() == self.picker() and self.state().get("focused"), "the picker did not open")
 
     def pick(self, cite, queries, early):
-        """Summon the picker, find each work with its page, and press Return. `early` waits for nothing in between."""
+        """Summon the picker, find each work with its page, and press Return. `early` presses it right after the last letter."""
         self.ask(f"[Windows.Forms.Clipboard]::SetText({quoted(KEPT)})")
         self.summon()
         for number, ref in enumerate(cite.refs, 1):
             self.type(cite.typed(ref, queries))
-            if not early:
+            last = number == len(cite.refs)
+            if not (early and last):  # A work is added only once it is on screen.
                 def found():
                     state = self.state()
                     assert "closed" not in state, f"the picker closed while {TITLES[ref.key]} was looked up: {state['closed']}"
                     return TITLES[ref.key] in (state.get("chosen") or [])
                 until(found, lambda: f"{TITLES[ref.key]} was not found: {self.state()}")
-            if number < len(cite.refs):
+            if not last:
                 self.press(SHIFT, ENTER)
-                if not early:
-                    until(lambda: self.state().get("query") == "", "Shift+Return added nothing")
+                until(lambda: self.state().get("query") == "", "Shift+Return added nothing")
         if not early:
             until(lambda: (self.state().get("offer") or "").startswith("Insert"), lambda: f"the picker did not offer to insert: {self.state()}")
         self.press(ENTER)
+        if early:
+            # Return cites only what was already on screen. Otherwise the picker shows it first, and the next Return cites it.
+            def next_step():
+                if not self.picker():
+                    return "gone"
+                state = self.state()
+                return (state.get("offer") or "").startswith("Insert") and TITLES[cite.refs[-1].key] in (state.get("chosen") or [])
+            time.sleep(1.5)
+            if until(next_step, lambda: f"the picker neither cited nor offered to: {self.state()}") != "gone":
+                self.press(ENTER)
 
     def command(self, words, style=None):
-        """A command of the picker, by its name. With a style, the picker shows that one first."""
+        """A command of the picker, by its name. With a style, the command asks for it."""
         self.summon()
+        self.press(CTRL, 0x4B)
+        self.type(words)
+        until(lambda: any(words.lower() in name.lower() for name in self.state().get("chosen") or []), lambda: f"no command {words!r}: {self.state()}")
+        before = self.everything()
         if style:
+            self.press(ENTER)
             find = lambda id: (f"$x = $null; foreach ($w in @($a::FromHandle([IntPtr]{self.picker()})) + @($a::RootElement.FindAll([Windows.Automation.TreeScope]::Children, "
                                f"[Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, {self.ibis.pid})))) {{ if ($x = By '{id}' $w) {{ break }} }}; ")
-            self.press(CTRL, SHIFT, 0x46)
             until(lambda: self.ask(find("MenuFilter") + "[bool]($x -and -not $x.Current.IsOffscreen)"), "the list of styles did not open")
             self.type(self.FORMATS[style])
             until(lambda: self.ask(find(f"style-{style}") + "[bool]($x -and $x.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)"),
                   f"{style} was not found")
             self.picture(f"restyle-{style}")
-            self.press(ENTER)
-            until(lambda: self.state().get("focused"), "the picker did not come back from its styles")
-        self.press(CTRL, 0x4B)
-        self.type(words)
-        until(lambda: any(words.lower() in name.lower() for name in self.state().get("chosen") or []), lambda: f"no command {words!r}: {self.state()}")
-        before = self.everything()
         self.press(ENTER, runs=True)
         self.settled(before)
 

@@ -1,5 +1,5 @@
 //! The Ibis window uses native navigation for the Library, documents and review.
-//! The engine owns the sections, words and jobs. The window draws updates from the shared relay.
+//! The engine owns the sections, words and jobs. The window draws updates from the engine.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
 use crate::engine::{Process, Stream};
 use crate::layout_tokens::design;
@@ -11,7 +11,7 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{
     HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState,
     HomeLibraryListId, HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection,
-    HomeTarget, HomeWords, HomeWork,
+    HomeTarget, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
@@ -30,7 +30,6 @@ mod library;
 mod record_fields;
 use library::Run;
 pub(crate) use library::reference_rows;
-mod share;
 
 /// What the window asks of the rest of Ibis.
 pub struct Hooks {
@@ -165,8 +164,6 @@ struct Home {
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
     messages: RefCell<[Option<String>; SECTIONS.len()]>,
-    /// What to say when a service that was sent a pack gives no answer.
-    unknown: RefCell<String>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
     /// Work shows only once it has taken a moment, so a quick answer never flashes.
@@ -176,7 +173,6 @@ struct Home {
     next: RefCell<Option<Run>>,
     cancel_job: RefCell<Option<oneshot::Sender<()>>>,
     pending_share: RefCell<Option<HomePackSource>>,
-    sheet: RefCell<Option<Rc<share::Sheet>>>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
     reviewing: RefCell<Option<Rc<InlineReview>>>,
@@ -279,11 +275,6 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-/// Work the Share sheet waits for.
-fn for_sheet(work: &HomeWork) -> bool {
-    matches!(work, HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. })
-}
-
 fn row_titled(part: &gtk::Widget, title: &str) -> Option<adw::ActionRow> {
     if let Some(row) = part.downcast_ref::<adw::ActionRow>()
         && row.title() == title
@@ -384,7 +375,6 @@ impl IbisWindow {
             overview: RefCell::default(),
             overview_stale: Cell::new(false),
             messages: RefCell::default(),
-            unknown: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
             slow: RefCell::default(),
@@ -392,7 +382,6 @@ impl IbisWindow {
             next: RefCell::default(),
             cancel_job: RefCell::default(),
             pending_share: RefCell::default(),
-            sheet: RefCell::default(),
             draft: RefCell::default(),
             library_file: RefCell::default(),
             reviewing: RefCell::default(),
@@ -655,7 +644,14 @@ impl Home {
                 return glib::Propagation::Proceed;
             };
             let library = home.section.get() == HomeSection::Library && !home.busy.get();
+            let editing =
+                GtkWindowExt::focus(&home.window).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>());
             match command {
+                HomeCommand::SelectAll if library && !editing => home.select_all(),
+                HomeCommand::UndoChange if library && !editing => {
+                    let _ = home.menu.activate_action("library.undo", None);
+                }
+                HomeCommand::PasteReferences if library && !editing => home.paste_references(),
                 HomeCommand::FindReferences => {
                     home.select(HomeSection::Library);
                     home.find_in_library();
@@ -701,8 +697,8 @@ impl Home {
     ) -> io::Result<T> {
         let generation = self.generation.get();
         let mut stream = match self.stream.take() {
-            Some(stream) => stream,
-            None => {
+            Some(stream) if !self.process.borrow().as_ref().is_some_and(Process::lost) => stream,
+            _ => {
                 let (process, stream) = Process::start()?;
                 drop(self.process.replace(Some(process)));
                 stream
@@ -736,7 +732,7 @@ impl Home {
                         let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
                         line.append(&gtk::Image::from_icon_name(icon(row.section)));
                         let title = if row.section == HomeSection::ThisDocument {
-                            &model.words.documents
+                            &word("home-documents")
                         } else {
                             &row.title
                         };
@@ -745,10 +741,10 @@ impl Home {
                         item.update_property(&[gtk::accessible::Property::Label(title)]);
                         home.sidebar.append(&item);
                     }
-                    home.choose.set_tooltip_text(Some(&model.words.choose_document));
+                    home.choose.set_tooltip_text(Some(&word("home-choose-document")));
                     home.choose
-                        .update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
-                    home.cancel.set_label(&model.words.cancel);
+                        .update_property(&[gtk::accessible::Property::Label(&word("home-choose-document"))]);
+                    home.cancel.set_label(&word("home-cancel"));
                     home.model.replace(Some(model));
                     home.messages.borrow_mut()[slot(home.section.get())] = None;
                     home.select_sidebar(home.section.get());
@@ -823,7 +819,7 @@ impl Home {
             self.pending_picker_check.take();
             return;
         }
-        if self.busy.get() || self.model.borrow().is_none() {
+        if self.busy.get() || self.sharing() || self.model.borrow().is_none() {
             return;
         }
         let overview = self.overview.borrow();
@@ -874,7 +870,7 @@ impl Home {
     }
 
     fn select_document(self: &Rc<Self>, work: HomeWork) {
-        if self.busy.get() || self.model.borrow().is_none() {
+        if self.busy.get() || self.sharing() || self.model.borrow().is_none() {
             self.pending_document.replace(Some(work));
         } else {
             self.section.set(HomeSection::ThisDocument);
@@ -893,7 +889,7 @@ impl Home {
             .model
             .borrow()
             .as_ref()
-            .map(|model| (model.words.choose_document.clone(), model.document_extensions.clone()))
+            .map(|model| (word("home-choose-document"), model.document_extensions.clone()))
         else {
             return;
         };
@@ -939,12 +935,9 @@ impl Home {
         });
     }
 
-    fn words<T>(&self, read: impl FnOnce(&ibis_core::contract::home::HomeWords) -> T) -> Option<T> {
-        self.model.borrow().as_ref().map(|model| read(&model.words))
-    }
-
     fn start_references(self: &Rc<Self>) {
-        if let Some(name) = self.words(|words| format!("{}.bib", words.references_filename)) {
+        if self.model.borrow().is_some() {
+            let name = format!("{}.bib", word("home-references-filename"));
             (self.hooks.choose_library)(Some(name));
         }
     }
@@ -985,9 +978,6 @@ impl Home {
     }
 
     fn toast_message(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>, seconds: u32) {
-        if seconds > 0 && self.warning.borrow().is_some() {
-            return;
-        }
         let toast = adw::Toast::builder()
             .title(text)
             .use_markup(false)
@@ -1003,6 +993,7 @@ impl Home {
             });
         }
         // A newer result replaces an older one instead of waiting behind it.
+        self.warning.take();
         self.toast.dismiss_all();
         if seconds == 0 {
             self.warning.replace(Some(toast.clone()));
@@ -1090,6 +1081,21 @@ impl Home {
         self.busy.get()
     }
 
+    fn show_pending_share(self: &Rc<Self>) {
+        if !self.busy.get()
+            && self.model.borrow().is_some()
+            && self.library.card.borrow().is_none()
+            && let Some(source) = self.pending_share.take()
+        {
+            self.share_card(source, None);
+        }
+    }
+
+    fn share_card(self: &Rc<Self>, source: HomePackSource, section: Option<HomeSection>) {
+        let style = section.and_then(|section| self.styles.borrow()[slot(section)].clone());
+        self.run(HomeWork::ShareCard { source, style });
+    }
+
     fn run(self: &Rc<Self>, work: HomeWork) {
         self.run_in(work, self.section.get());
     }
@@ -1108,10 +1114,7 @@ impl Home {
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
             | HomeWork::ReviewBibliography { view: Some(_), .. }
-            | HomeWork::PrepareShare {
-                source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
-                ..
-            } => true,
+            | HomeWork::ShareCard { .. } => true,
             HomeWork::ReviewBibliography { .. } | HomeWork::OpenReference { .. } | HomeWork::Offered { .. } => {
                 destination == HomeSection::Library
             }
@@ -1132,10 +1135,7 @@ impl Home {
             return;
         }
         self.reviewing.take();
-        let share_work = matches!(
-            work,
-            HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Send { .. }
-        );
+        let sharing = matches!(work, HomeWork::ShareCard { .. }) || self.sharing();
         // Like a refresh, a check reads the library. Keep the list and Add menu usable.
         if destination == HomeSection::Library && matches!(work, HomeWork::Offered { .. }) {
             self.library.reading.set(true);
@@ -1147,13 +1147,13 @@ impl Home {
         }
         self.busy.set(true);
         self.job.replace(None);
-        if !share_work {
+        if !sharing {
             if destination != HomeSection::Library || self.warning.borrow().is_none() {
                 self.messages.borrow_mut()[slot(destination)] = None;
             }
             self.output_reports.borrow_mut()[slot(destination)] = None;
         }
-        if matches!(work, HomeWork::CheckDocumentLocal { .. }) {
+        if sharing || matches!(work, HomeWork::CheckDocumentLocal { .. }) {
             self.show_busy();
         } else {
             self.render();
@@ -1180,25 +1180,34 @@ impl Home {
                 return;
             }
             match answer {
-                Ok(_) if home.preparing_card() && !home.library.saves.borrow().is_empty() => home.end(destination),
+                Ok(_) if sharing && !matches!(work, HomeWork::ShareCard { .. }) && !home.sharing() => {
+                    home.end(destination)
+                }
+                Ok(_) if (sharing || home.preparing_card()) && !home.library.saves.borrow().is_empty() => {
+                    home.end(destination)
+                }
+                Ok(HomeJobState {
+                    result: Some(HomeResult::Delivery { action, title, payload }),
+                    ..
+                }) => {
+                    home.deliver(action, &title, payload).await;
+                    if generation == home.generation.get() {
+                        home.end(destination);
+                    }
+                }
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
                     if document_check(&work) {
                         home.clear_document_report();
                     }
-                    let message = problem(&error);
-                    if for_sheet(&work) {
-                        home.share_ready(Err(message), destination);
-                    } else if matches!(work, HomeWork::Send { .. }) {
-                        home.end(destination);
-                        if let Some(model) = home.model.borrow().as_ref() {
-                            home.send_result(&model.words, &home.unknown.borrow(), None);
-                        }
-                    } else {
+                    if sharing && home.sharing() {
+                        home.share_error(&work, problem(&error), error.kind() != io::ErrorKind::InvalidInput);
+                    } else if !sharing || matches!(work, HomeWork::ShareCard { .. }) {
+                        let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
                         home.messages.borrow_mut()[slot(destination)] = Some(message);
-                        home.end(destination);
                     }
+                    home.end(destination);
                 }
             }
         });
@@ -1216,6 +1225,10 @@ impl Home {
         let _turn = self.wait_turn().await?;
         if source.is_some_and(|source| source != self.library.source_generation.get()) {
             return Err(io::ErrorKind::Interrupted.into());
+        }
+        // A reconnected watcher has no authority over a previous review.
+        if self.share_lost() {
+            return Err(io::ErrorKind::BrokenPipe.into());
         }
         let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
         self.follow_saves();
@@ -1271,7 +1284,20 @@ impl Home {
                 let path = match saved.recv().await {
                     Ok(path) => path,
                     Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => return,
+                    Err(RecvError::Closed) => {
+                        // The old job and its cancel id ended with this connection.
+                        // Renew only the subscription. Keep the form and any unsent text.
+                        if let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) {
+                            // A running press has its own, possibly uncertain, outcome.
+                            if !home.busy.get() && home.share_lost() {
+                                home.share_report(&word("picker-native-request-failed"), None);
+                            }
+                            if home.call(Stream::follow_home).await.is_ok() {
+                                home.follow_saves();
+                            }
+                        }
+                        return;
+                    }
                 };
                 let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) else {
                     return;
@@ -1284,7 +1310,7 @@ impl Home {
 
     /// Asks nothing online, and leaves any other report or an open review alone.
     fn read_saved_document(self: &Rc<Self>) {
-        if self.busy.get() || self.reviewing.borrow().is_some() {
+        if self.busy.get() || self.reviewing.borrow().is_some() || self.sharing() {
             return;
         }
         let Some(path) = self.saved_document.take() else { return };
@@ -1339,16 +1365,9 @@ impl Home {
             if document_check(&work) {
                 self.clear_document_report();
             }
-            if for_sheet(&work) {
-                self.share_ready(Err(answer.status), destination);
-                return;
-            }
-            if matches!(work, HomeWork::Send { .. }) {
-                self.end(destination);
-                if let Some(model) = self.model.borrow().as_ref() {
-                    self.send_result(&model.words, &answer.status, None);
-                }
-                return;
+            if self.sharing() {
+                self.share_error(&work, answer.status, false);
+                return self.end(destination);
             }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
             if matches!(work, HomeWork::LibraryChange { .. }) {
@@ -1375,22 +1394,14 @@ impl Home {
                     return self.recheck(path);
                 }
             }
-            HomeResult::Report { report } if matches!(work, HomeWork::Send { .. }) => {
-                self.end(destination);
-                if let Some(model) = self.model.borrow().as_ref() {
-                    self.send_result(&model.words, &report.message, report.link.as_deref());
-                }
-                return;
+            HomeResult::Report { report } if self.sharing() => {
+                self.share_report(&report.message, report.link.as_deref());
             }
             HomeResult::Report { report }
                 if matches!(work, HomeWork::ExportReferences { .. } | HomeWork::SaveRevision { .. }) =>
             {
                 let mut message = report.message;
-                let shown = self
-                    .model
-                    .borrow()
-                    .as_ref()
-                    .map(|model| model.words.reveal_file.clone());
+                let shown = self.model.borrow().as_ref().map(|_| word("home-reveal-file"));
                 let offer = report.saved.zip(shown.as_deref()).map(|(path, label)| {
                     message.push_str(" · ");
                     message.push_str(file_name(&path));
@@ -1455,7 +1466,8 @@ impl Home {
                     self.library.pane.set(Some(library::Pane::Check));
                 }
             }
-            HomeResult::Share { share } => return self.share_ready(Ok(share), destination),
+            HomeResult::Delivery { .. } => unreachable!("delivered before ending the job"),
+            HomeResult::Share { .. } => unreachable!("only the demo asks for a prepared share"),
             HomeResult::Copied {
                 text,
                 html,
@@ -1471,12 +1483,13 @@ impl Home {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
+            HomeResult::Card { card } if matches!(work, HomeWork::ShareCard { .. }) => self.show_card(*card, true),
             HomeResult::Card { card } if destination == HomeSection::ThisDocument => {
                 if let Some(report) = &mut self.reports.borrow_mut()[slot(destination)] {
                     report.card = Some(card);
                 }
             }
-            HomeResult::Card { card } => self.show_card(*card),
+            HomeResult::Card { card } => self.show_card(*card, false),
             HomeResult::RecordProblems { form } => {
                 if let Some((dialog, _)) = self.library.saving.borrow().as_ref() {
                     dialog.set_sensitive(true);
@@ -1614,12 +1627,10 @@ impl Home {
                         home.busy.set(false);
                         home.render();
                         let weak = Rc::downgrade(&home);
-                        home.words(|words| {
-                            crate::review::present(&home.window, &changes, words, move || {
-                                if let Some(home) = weak.upgrade() {
-                                    home.apply(apply, recheck);
-                                }
-                            });
+                        crate::review::present(&home.window, &changes, move || {
+                            if let Some(home) = weak.upgrade() {
+                                home.apply(apply, recheck);
+                            }
                         });
                         return;
                     }
@@ -1629,7 +1640,7 @@ impl Home {
         });
     }
 
-    fn inline_review(self: &Rc<Self>, model: &HomeModel, finding: Option<usize>) -> Option<gtk::Box> {
+    fn inline_review(self: &Rc<Self>, finding: Option<usize>) -> Option<gtk::Box> {
         let review = self
             .reviewing
             .borrow()
@@ -1637,7 +1648,7 @@ impl Home {
             .filter(|review| review.finding == finding)?;
         let weak = Rc::downgrade(self);
         let pending = review.clone();
-        Some(crate::review::inline(&review.changes, &model.words, move |apply| {
+        Some(crate::review::inline(&review.changes, move |apply| {
             let Some(home) = weak.upgrade() else { return };
             if home.busy.get()
                 || !home
@@ -1745,7 +1756,9 @@ impl Home {
         if let Some((dialog, error)) = self.library.saving.take() {
             dialog.set_can_close(true);
             dialog.set_sensitive(true);
-            if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
+            if !self.sharing()
+                && let Some(message) = self.messages.borrow_mut()[slot(destination)].take()
+            {
                 error.add_css_class("error");
                 sheet_problem(&error, &message);
             }
@@ -1755,6 +1768,9 @@ impl Home {
         let save = self.library.saves.borrow_mut().pop_front();
         if let Some((dialog, error, work)) = save {
             self.save_from(dialog, error, work);
+        } else if self.sharing() {
+            self.show_busy();
+            return;
         } else if let Some(change) = self.next_files() {
             self.change_library(change);
         } else if let Some(work) = self.pending_document.take() {
@@ -1846,7 +1862,7 @@ impl Home {
                 self.overview
                     .borrow()
                     .as_ref()
-                    .map_or(&model.words.library, |o| &o.name),
+                    .map_or(&word("home-library"), |o| &o.name),
             );
             self.title.set_subtitle(&self.library.matches());
             let page = self.library_page(model);
@@ -1881,9 +1897,9 @@ impl Home {
             return;
         };
         if section == HomeSection::Library {
-            self.title.set_title(&model.words.library);
+            self.title.set_title(&word("home-library"));
         } else if self.document.borrow().is_none() {
-            self.title.set_title(&model.words.documents);
+            self.title.set_title(&word("home-documents"));
         } else if let Some(row) = model.sections.iter().find(|row| row.section == section) {
             self.title.set_title(&row.title);
         }
@@ -1897,7 +1913,7 @@ impl Home {
             );
         }
         if !library && let Some(receipt) = self.receipt.borrow().as_ref() {
-            self.page.append(&self.receipt_row(&model.words, receipt));
+            self.page.append(&self.receipt_row(receipt));
         }
         if section == HomeSection::Library {
             self.pending_add.set(false);
@@ -1907,12 +1923,12 @@ impl Home {
             self.page.insert_action_group("home", Some(&actions));
             if let Some(output) = &self.output_reports.borrow()[slot(section)] {
                 self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-                self.report(&self.page, model, &actions, output, true);
+                self.report(&self.page, &actions, output, true);
             }
             self.document_section(model, &actions);
             if let Some(report) = &self.reports.borrow()[slot(section)] {
                 self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-                self.report(&self.page, model, &actions, report, false);
+                self.report(&self.page, &actions, report, false);
             }
         }
         if had_focus && GtkWindowExt::focus(&self.window).is_none() {
@@ -1928,7 +1944,7 @@ impl Home {
         } else {
             let actions = gio::SimpleActionGroup::new();
             if let Some((source, style)) = self.document_share() {
-                self.action(&actions, "share", move |home| home.share_sheet(source.clone(), style));
+                self.action(&actions, "share", move |home| home.share_card(source.clone(), style));
                 menu.append(Some(&word("home-share-action")), Some("doc.share"));
             }
             if let Some(check) = self.document_check() {
@@ -1986,7 +2002,6 @@ impl Home {
     fn export_menu(
         self: &Rc<Self>,
         actions: &gio::SimpleActionGroup,
-        words: &HomeWords,
         prefix: &str,
         exports: &[HomeExport],
         export: impl Fn(&Rc<Self>, &HomeExport) + Clone + 'static,
@@ -1997,17 +2012,16 @@ impl Home {
             self.action(actions, name, move |home| export(home, &choice));
         });
         gtk::MenuButton::builder()
-            .label(&words.export_references)
+            .label(word("home-export-references"))
             .menu_model(&menu)
             .valign(gtk::Align::Center)
             .build()
     }
 
     fn document_list(self: &Rc<Self>, model: &HomeModel) {
-        let words = &model.words;
         let documents = adw::PreferencesGroup::builder()
-            .title(&words.documents)
-            .description(&words.drop_document)
+            .title(word("home-documents"))
+            .description(word("home-drop-document"))
             .build();
         let recent = self.recent_documents(&model.document_extensions);
         for local in &recent {
@@ -2038,7 +2052,7 @@ impl Home {
             });
             documents.add(&row);
         }
-        let choose = button(&words.choose_document, false);
+        let choose = button(&word("home-choose-document"), false);
         choose.set_halign(gtk::Align::Start);
         choose.set_margin_top(design::GAP_RELATED);
         self.on_click(&choose, |home| home.choose_document());
@@ -2047,18 +2061,17 @@ impl Home {
     }
 
     fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
-        let words = &model.words;
         if !self.draft.borrow().is_empty() {
-            let share = button(&words.current_draft, false);
-            share.set_tooltip_text(Some(&words.share_pack));
+            let share = button(&word("home-current-draft"), false);
+            share.set_tooltip_text(Some(&word("home-share-pack")));
             share.set_halign(gtk::Align::Start);
             self.on_click(&share, |home| {
                 let items = home.draft.borrow().clone();
-                home.share_sheet(HomePackSource::Draft { items }, None);
+                home.share_card(HomePackSource::Draft { items }, None);
             });
             self.page.append(&share);
         } else if self.document.borrow().is_none() {
-            let choose = button(&words.choose_references, false);
+            let choose = button(&word("home-choose-references"), false);
             choose.set_halign(gtk::Align::Start);
             self.on_click(&choose, |home| (home.hooks.open_picker)());
             self.page.append(&choose);
@@ -2108,9 +2121,9 @@ impl Home {
                 .filter(|tools| tools.path == document.path);
             if let Some(tools) = tools {
                 if let Some(source) = tools.pack.clone() {
-                    let share = button(&words.share_pack, false);
+                    let share = button(&word("home-share-pack"), false);
                     self.on_click(&share, move |home| {
-                        home.share_sheet(source.clone(), Some(HomeSection::ThisDocument))
+                        home.share_card(source.clone(), Some(HomeSection::ThisDocument))
                     });
                     line.append(&share);
                 }
@@ -2135,9 +2148,9 @@ impl Home {
         }
     }
 
-    fn receipt_row(self: &Rc<Self>, words: &ibis_core::contract::home::HomeWords, receipt: &Receipt) -> gtk::Widget {
+    fn receipt_row(self: &Rc<Self>, receipt: &Receipt) -> gtk::Widget {
         let row = adw::ActionRow::builder()
-            .title(glib::markup_escape_text(&format!("{} {}", words.applied, receipt.text)).as_str())
+            .title(glib::markup_escape_text(&format!("{} {}", word("home-applied"), receipt.text)).as_str())
             .css_classes(["ibis-receipt"])
             .build();
         // A done change reads as done: the success colour, as Windows shows a success InfoBar.
@@ -2148,7 +2161,7 @@ impl Home {
                 .build(),
         );
         let undo = gtk::Button::builder()
-            .label(&words.undo)
+            .label(word("picker-undo"))
             .valign(gtk::Align::Center)
             .build();
         undo.set_sensitive(!self.busy.get());
@@ -2224,7 +2237,7 @@ mod tests {
         assert_eq!(shown.label(), message);
     }
 
-    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
+    pub(super) fn new_home(id: &str) -> (adw::Application, Rc<Home>) {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .application_id(id)
@@ -2243,6 +2256,11 @@ mod tests {
             &QuoteBar::default(),
         )
         .0;
+        (app, home)
+    }
+
+    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
+        let (app, home) = new_home(id);
         home.model.replace(Some(ibis_engine::home::model(
             ibis_core::contract::home::HomeReadRequest {
                 language: ibis_engine::catalogue::language(),
@@ -2250,6 +2268,49 @@ mod tests {
         )));
         home.window.present();
         (app, home)
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn library_edit_keys_follow_remaps_and_leave_text_alone() {
+        use ibis_core::destination::System;
+        let (_app, home) = test_home("org.ibiscite.Test.LibraryKeys");
+        home.section.set(HomeSection::Library);
+        // These three currently have fixed defaults. Exercise the shell with
+        // different chords supplied on the same Settings wire.
+        let defaults = ibis_engine::keys::home_shortcuts(&Default::default(), System::Linux);
+        let mut remapped = defaults.clone();
+        for row in &mut remapped {
+            if matches!(
+                row.command,
+                HomeCommand::SelectAll | HomeCommand::PasteReferences | HomeCommand::UndoChange
+            ) {
+                row.keys[0]
+                    .modifiers
+                    .push(ibis_core::contract::picker::KeyModifier::Alt);
+            }
+        }
+        crate::keys::set_home(&remapped);
+        let pressed = |key: gdk::Key, modifiers: gdk::ModifierType| {
+            home.window
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .filter_map(|c| c.ok()?.downcast::<gtk::EventControllerKey>().ok())
+                .any(|controller| controller.emit_by_name::<bool>("key-pressed", &[&key, &0u32, &modifiers]))
+        };
+        let control = gdk::ModifierType::CONTROL_MASK;
+        let changed = control | gdk::ModifierType::ALT_MASK;
+        let entry = gtk::Entry::new();
+        home.page.append(&entry);
+        for key in [gdk::Key::a, gdk::Key::z, gdk::Key::v] {
+            entry.grab_focus();
+            assert!(!pressed(key, changed));
+            GtkWindowExt::set_focus(&home.window, None::<&gtk::Widget>);
+            assert!(!pressed(key, control));
+            assert!(pressed(key, changed));
+        }
+        crate::keys::set_home(&defaults);
+        home.window.destroy();
     }
 
     #[gtk::test]
@@ -2268,7 +2329,7 @@ mod tests {
             Some(home.library.source_generation.get())
         );
 
-        // Supply the read's answer before the main loop can contact a relay.
+        // Supply the read's answer before the main loop can contact the engine.
         home.generation.set(home.generation.get() + 1);
         home.library.reading.set(false);
         home.overview.replace(Some(
@@ -2322,7 +2383,7 @@ mod tests {
         home.saved_document.replace(Some(path.into()));
         home.read_saved_document();
         assert!(home.busy.get() && home.reports.borrow()[index].is_some());
-        // Supply the answer before the main loop can contact a relay.
+        // Supply the answer before the main loop can contact the engine.
         home.generation.set(home.generation.get() + 1);
         home.library.reading.set(false);
         let answer = |report: Option<HomeReport>| HomeJobState {
@@ -2359,7 +2420,7 @@ mod tests {
         ));
         home.toast_message("Invented missing PDF", None, 0);
         home.say("Copied", None);
-        assert!(home.warning.borrow().is_some());
+        assert!(home.warning.borrow().is_none());
         assert!(
             home.clearance
                 .widgets()
@@ -2369,20 +2430,6 @@ mod tests {
         // Typed words are the search at once: a list drawn right after a key must not bring back the words from before.
         home.busy.set(true);
         assert_eq!(home.library_words_typed("DNA"), "DNA");
-        // A click leaves the keyboard on Copy Citation. Its shortcut must reach the library.
-        let select = gtk::ShortcutTrigger::parse_string("<Control>a").unwrap();
-        assert!(
-            home.cite
-                .observe_controllers()
-                .iter::<glib::Object>()
-                .filter_map(|c| c.unwrap().downcast::<gtk::ShortcutController>().ok())
-                .any(|keys| keys.iter::<glib::Object>().any(|s| s
-                    .unwrap()
-                    .downcast::<gtk::Shortcut>()
-                    .unwrap()
-                    .trigger()
-                    .is_some_and(|t| t.to_str() == select.to_str())))
-        );
         home.new_reference();
         let form = home.window.visible_dialog().unwrap();
         assert!(form.is_sensitive());

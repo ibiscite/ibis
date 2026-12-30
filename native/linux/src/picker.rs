@@ -2,6 +2,7 @@
 mod app;
 mod citation;
 mod connection;
+mod crash;
 mod drag;
 mod key_presses;
 mod library;
@@ -38,15 +39,13 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, PasteUncertainty, PickerAnnouncement, PickerForm,
-    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, PickerSectionKind,
-    TrayLibraryCommand,
+    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, TrayLibraryCommand,
 };
 use ibis_core::contract::picking::*;
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsChangeRequest as Change,
     SettingsResult, TextSize,
 };
-use ibis_core::contract::system_actions::RecentAction;
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -103,17 +102,20 @@ impl Drop for Outside {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Drawn {
+    // Opening and scene numbers can both be reused after an engine restart.
+    connection: Option<u64>,
     opening: u64,
     scene: u64,
     clipboard: u64,
 }
 
 impl Drawn {
-    fn new(scene: &PickerScene, clipboard: u64) -> Self {
+    fn new(scene: &PickerScene, picker: &Picker) -> Self {
         Self {
+            connection: picker.process.borrow().as_ref().map(Process::id),
             opening: scene.opening,
             scene: scene.number,
-            clipboard,
+            clipboard: picker.press_guard(),
         }
     }
 
@@ -145,6 +147,9 @@ struct Picker {
     assigned: RefCell<HashSet<u64>>,
     opening: Cell<Option<u64>>,
     scene: RefCell<Option<Arc<PickerScene>>>,
+    menu_return: RefCell<Option<key_presses::MenuReturn>>,
+    /// The opening and time of a key that opens a menu whose scene is still on its way.
+    menu_coming: Cell<Option<(u64, Instant)>>,
     held: RefCell<HashSet<u32>>,
     numbering: Cell<bool>,
     results: gtk::ListBox,
@@ -168,12 +173,16 @@ struct Picker {
     outside: Cell<u32>,
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
+    escapes: Cell<u64>,
     tasks: RefCell<HashSet<DeliveryId>>,
+    report: Option<crash::Report>,
     share: OnceCell<Box<dyn Fn(Vec<ItemRef>)>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
     active_drag: glib::WeakRef<gdk::Drag>,
     quick_look: glib::WeakRef<adw::Dialog>,
     screen_on_open: Cell<bool>,
+    clue: RefCell<Option<Box<desktop_focus::ClueSource>>>,
+    reading_clue: RefCell<Option<glib::JoinHandle<()>>>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
     sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
@@ -182,11 +191,12 @@ struct Picker {
     library_file: RefCell<Option<String>>,
     library_extensions: RefCell<Vec<String>>,
     offering_sources: Cell<bool>,
+    choose: Cell<Option<PickerChoose>>,
     editor: RefCell<Option<String>>,
     writer_token: RefCell<Option<String>>,
     can_suggest_manuscript: Cell<bool>,
     declaration: OnceCell<Rc<Declaration>>,
-    settings: OnceCell<settings::Settings>,
+    settings: OnceCell<Rc<settings::Settings>>,
     welcome: OnceCell<Rc<settings::Welcome>>,
     first_open: RefCell<Option<FirstOpen>>,
     undo_offered: Cell<u64>,
@@ -206,10 +216,7 @@ fn only_close(layout: &str) -> &'static str {
 
 impl Picker {
     fn drawn(&self) -> Option<Drawn> {
-        self.scene
-            .borrow()
-            .as_deref()
-            .map(|scene| Drawn::new(scene, self.clipboard_changes.get()))
+        self.scene.borrow().as_deref().map(|scene| Drawn::new(scene, self))
     }
 
     fn close(&self) {
@@ -225,8 +232,10 @@ impl Picker {
         self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
+        self.cancel_clue();
         self.placement.cancel();
         self.cancel_speech();
+        self.menu_return.take();
         self.held.borrow_mut().clear();
         self.hold_numbers(false);
         self.offering_sources.set(false);

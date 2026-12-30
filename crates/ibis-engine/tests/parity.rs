@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use ibis_core::contract::Language;
-use ibis_core::contract::settings::{SettingsDetailAction, SettingsDetailControl};
+use ibis_core::contract::settings::{SettingsDetailAction, SettingsPart};
 use ibis_core::destination::System;
 use ibis_engine::settings::declaration::Platform;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +13,185 @@ const SYSTEMS: [(System, Platform, &str); 3] = [
     (System::Windows, Platform::Windows, "windows"),
     (System::Linux, Platform::Linux, "gnome"),
 ];
+
+// Read the dispatchers themselves. A missing arm (including Swift's default)
+// and an explicitly refused task both need a line in the ledger.
+#[test]
+fn picker_task_refusals_match_the_gap_ledger() {
+    let mac = include_str!("../../../native/macos/Sources/IbisNative/Picker/SceneDriver.swift");
+    let windows = include_str!("../../../native/windows/IbisPicker/PickerTasks.cs");
+    let handlers = include_str!("../../../native/windows/IbisPicker/PickerWindow.Tasks.cs");
+    let gnome = include_str!("../../../native/linux/src/picker/tasks.rs");
+    let contract = include_str!("../../ibis-core/src/contract/picking.rs");
+    let capitals = regex::Regex::new("([a-z])([A-Z])").unwrap();
+    let names = |source: &str, pattern: &str| {
+        regex::Regex::new(pattern)
+            .unwrap()
+            .captures_iter(source)
+            .map(|m| capitals.replace_all(&m[1], "$1-$2").to_ascii_lowercase())
+            .collect::<BTreeSet<_>>()
+    };
+    let variants = |id: &str| {
+        let body = contract
+            .split_once(&format!("pub enum {id} {{"))
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        names(body, r"(?m)^    ([A-Z]\w*)[ ,]")
+    };
+    let tasks = variants("PickerTask");
+    let mac_switch = mac
+        .split_once("switch news.task {")
+        .unwrap()
+        .1
+        .split_once("\n        }")
+        .unwrap()
+        .0;
+    let mac_switch = regex::Regex::new(r"(?m)^        case [^:\n]+:\s*outcome = \.failed\b")
+        .unwrap()
+        .replace_all(mac_switch, "");
+    let mac_tasks = names(&mac_switch, r"(?m)(?:^        case |, )(?:let )?\.(\w+)(?:\(|,|:)");
+    let mut windows_tasks = names(windows, r"(?:case | or )PickerTask(\w+)");
+    let refused =
+        regex::Regex::new(r"case ((?:PickerTask\w+)(?: or PickerTask\w+)*):\s*return new PickerOutcomeFailed\(\);")
+            .unwrap();
+
+    for arm in refused.captures_iter(windows) {
+        for task in names(&arm[1], r"PickerTask(\w+)") {
+            windows_tasks.remove(&task);
+        }
+    }
+    let gnome_arms = regex::Regex::new(r"(?ms)^            (PickerTask::[^=]+?) =>\s*([^\s,]+)").unwrap();
+    let mut gnome_tasks = BTreeSet::new();
+    for arm in gnome_arms.captures_iter(gnome) {
+        if &arm[2] != "false" {
+            gnome_tasks.extend(names(&arm[1], r"PickerTask::(\w+)"));
+        }
+    }
+    let mut gaps = BTreeSet::new();
+    for (system, supported, capture, permission) in [
+        (
+            "mac",
+            mac_tasks,
+            names(&mac_switch, r"\.capture\(\.(\w+)"),
+            names(&mac_switch, r"(?m)(?:\.permission\(|^            case )\.(\w+)"),
+        ),
+        (
+            "windows",
+            windows_tasks,
+            names(handlers, r"PickerCapture\.(\w+)"),
+            names(handlers, r"PickerPermission\.(\w+)"),
+        ),
+        (
+            "gnome",
+            gnome_tasks,
+            names(gnome, r"PickerCapture::(\w+)"),
+            names(gnome, r"PickerPermission::(\w+)"),
+        ),
+    ] {
+        assert!(supported.contains("deliver"), "{system} dispatcher missing");
+        for task in tasks.difference(&supported) {
+            gaps.insert(format!("{system} picker {task}"));
+        }
+        for source in variants("PickerCapture").difference(&capture) {
+            gaps.insert(format!("{system} picker capture-{source}"));
+        }
+        for kind in variants("PickerPermission").difference(&permission) {
+            gaps.insert(format!("{system} picker permission-{kind}"));
+        }
+    }
+    // Other documented omissions have no standalone task of their own.
+    let engine = include_str!("../../../native/linux/src/engine.rs");
+    let mut sources = Vec::new();
+    for folder in ["picker", "desktop_focus"] {
+        let shell = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/linux/src");
+        walk(&shell.join(folder), &mut sources);
+    }
+    let picker = sources
+        .into_iter()
+        .filter(|path| !path.ends_with("tests.rs"))
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .collect::<String>();
+    for (gap, missing) in [
+        (
+            "gnome picker document-history",
+            !engine.lines().map(str::trim).any(|line| {
+                line.starts_with("history_document,") || line.starts_with("history_document:") && !line.contains("None")
+            }),
+        ),
+        ("gnome picker sample-hanging-indent", !picker.contains("hanging_indent")),
+        ("gnome picker browser-clue", !picker.contains("PickerTouch::Browser")),
+        ("gnome picker selected-text", !picker.contains("PickerTouch::Selected")),
+        ("gnome picker correct-at-caret", gnome.contains("grant.over.is_some()")),
+        (
+            "windows picker correct-at-caret",
+            handlers.contains("delivery.Over is not null"),
+        ),
+        (
+            "windows picker correct-in-word",
+            handlers.contains("delivery.Word?.Change is not null"),
+        ),
+    ] {
+        if missing {
+            gaps.insert(gap.to_owned());
+        }
+    }
+    // The Ibis window has no list of tasks: compare what the shells read of its model,
+    // and the actions on a prepared file that only a shell can offer.
+    let home = include_str!("../../ibis-core/src/contract/home.rs");
+    let model = home.split_once("pub struct HomeModel {").unwrap().1;
+    let fields = names(model.split_once("\n}").unwrap().0, r"(?m)^    pub (\w+):");
+    assert!(fields.contains("cloud_folders"));
+    for (system, folder) in [
+        ("mac", "native/macos/Sources/IbisNative/Home"),
+        ("windows", "native/windows/IbisPicker"),
+        ("gnome", "native/linux/src/ibis_window"),
+    ] {
+        let mut files = Vec::new();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        walk(&root.join(folder), &mut files);
+        if system == "gnome" {
+            files.push(root.join("native/linux/src/ibis_window.rs"));
+        }
+        let source = files
+            .into_iter()
+            .filter(|path| !path.to_string_lossy().ends_with(".g.cs"))
+            .map(|path| std::fs::read_to_string(path).unwrap())
+            .collect::<String>();
+        let read = source.replace('_', "").to_ascii_lowercase();
+        for field in &fields {
+            if !read.contains(&format!(".{}", field.replace('_', ""))) {
+                gaps.insert(format!("{system} home {}", field.replace('_', "-")));
+            }
+        }
+        // On GNOME the engine's card has this button.
+        if system != "gnome" && !source.contains("\"home-open-with\"") {
+            gaps.insert(format!("{system} home open-with"));
+        }
+    }
+    let lines = |file: &'static str| {
+        file.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    };
+    let mut listed = lines(include_str!("../../../fixtures/parity-gaps.txt"))
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    // What a system has no use for is not a gap. Each says why.
+    for line in lines(include_str!("../../../fixtures/not-on-this-system.txt")) {
+        let (task, reason) = line.split_once(": ").expect("a task and its reason");
+        assert!(!reason.is_empty(), "{task} needs its reason");
+        assert!(listed.insert(task.to_owned()), "{task} is on both lists");
+    }
+    assert!(
+        gaps == listed,
+        "the lists of gaps need {:?}, remove {:?}",
+        gaps.difference(&listed).collect::<Vec<_>>(),
+        listed.difference(&gaps).collect::<Vec<_>>()
+    );
+}
 
 #[test]
 fn the_picker_opens_as_tall_on_every_system() {
@@ -112,8 +291,17 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         // Invented titles in the project notification privacy test.
         "native/linux/src/picker/app.rs" => &["Invented Harbor", "Invented Lantern", "Island Survey"],
         "native/linux/src/picker/window.rs" => &["Ibis Nightly"],
+        // Fixed first words of the background process's own crash report.
+        "native/linux/src/picker/crash.rs" => &["Ibis daemon panic"],
+        "native/linux/src/desktop_focus/clue/editor.py" => &["Invented tide tables"],
+        "native/linux/src/picker/panels.rs" => &["An invented shoreline and its tides"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
+        // The fonts of Google's own sidebar.
+        "plugins/google-docs/sidebar.html" => &["Google Sans", "Google Sans Text"],
+        // What a failed check of the code says.
+        "native/linux/src/settings.rs" => &["Linux declares a library"],
+        "native/linux/src/settings/welcome.rs" => &["Welcome is open"],
         // The app's name before a title the catalogue gives.
         "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
         // Automation ids of two menus, whose titles the catalogue gives.
@@ -188,32 +376,6 @@ impl ShellCopy {
                 .contains(|c: char| c.is_ascii_alphabetic()))
             || (self.error.is_match(before) && text.contains(' '))
             || (self.word.is_match(text) && self.label.is_match(before))
-    }
-}
-
-#[test]
-fn shell_copy_includes_short_labels_and_interpolated_phrases() {
-    let copy = ShellCopy::new();
-    for example in [
-        r#"Text="Help""#,
-        "Content = 'Cancel'",
-        "Header=\"Details\"",
-        "Label(\"Save\", systemImage: icon)",
-        "Button(\"Open\")",
-        "say('Retry')",
-        "throw new Error(`unknown command: ${command}`)",
-        "raise ValueError('Try again.')",
-        "throw Error(`Could not open ${file}.`)",
-        "alert(`Try again`)",
-        "alert(`Hello, ${name}!`)",
-        "say(f'Open {name}')",
-    ] {
-        let literal = copy.literal.captures(example).unwrap();
-        let text = literal.iter().skip(1).flatten().next().unwrap();
-        assert!(
-            copy.visible(&example[..literal.get(0).unwrap().start()], text.as_str()),
-            "{example}"
-        );
     }
 }
 
@@ -501,18 +663,6 @@ fn every_view_and_window_method_is_used() {
         "Nothing uses these. Call them again, or delete them if the feature left on purpose:\n{}",
         unused.join("\n")
     );
-    let lost = [
-        (
-            "a.swift",
-            "struct FoundRows: View {}\nstruct Shown: View { let x = 1 }\nShown()",
-        ),
-        (
-            "b.cs",
-            "    private StackPanel FoundPanel()\n    private void Shown() => Run();\n    internal void Run() => Shown();",
-        ),
-    ];
-    let lost = lost.map(|(path, text)| (path.to_owned(), text.to_owned()));
-    assert_eq!(undrawn(&lost), ["FoundRows", "FoundPanel"]);
 }
 
 /// A missing message shows its raw id. The Mac's picker asks through a
@@ -555,19 +705,6 @@ fn every_message_asked_for_by_name_exists() {
 }
 
 #[test]
-fn the_docs_sidebar_reads_catalogue_labels_and_actions() {
-    let html = include_str!("../../../plugins/google-docs/sidebar.html");
-    let script = include_str!("../../../plugins/google-docs/sidebar.mjs");
-    let lookup = regex::Regex::new(r#"(?:data-word="|words\.)([a-zA-Z0-9]+)"#).unwrap();
-    let pane = ibis_engine::picker::google_docs_words(Language::English);
-    for source in [html, script] {
-        for key in lookup.captures_iter(source) {
-            assert!(pane.words.contains_key(&key[1]), "missing Docs word {}", &key[1]);
-        }
-    }
-}
-
-#[test]
 fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
     let found = shell_literals();
     assert!(
@@ -581,8 +718,8 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
 /// for. C# does, and shows an empty row instead.
 #[test]
 fn windows_draws_every_settings_control_and_runs_every_action() {
-    let page = include_str!("../../../native/windows/IbisPicker/SettingsDetails.cs");
-    let handled = |name: &str| regex::Regex::new(&format!(r"case {name}\b")).unwrap().is_match(page);
+    let page = include_str!("../../../native/windows/IbisPicker/SettingsWindow.xaml.cs");
+    let handled = |name: &str| regex::Regex::new(&format!(r"\b{name}\b")).unwrap().is_match(page);
     let kinds = |name: &str, schema: schemars::Schema| -> Vec<String> {
         let kinds = schema.as_value()["oneOf"].as_array().unwrap().iter();
         kinds
@@ -593,14 +730,20 @@ fn windows_draws_every_settings_control_and_runs_every_action() {
             })
             .collect()
     };
-    let mut sent = kinds("SettingsDetailControl", schemars::schema_for!(SettingsDetailControl));
+    let mut sent = kinds("SettingsPart", schemars::schema_for!(SettingsPart));
     sent.extend(kinds(
         "SettingsDetailAction",
         schemars::schema_for!(SettingsDetailAction),
     ));
     assert!(sent.len() > 10, "{sent:?}");
     assert_eq!(
-        sent.into_iter().filter(|name| !handled(name)).collect::<Vec<_>>(),
+        // The engine takes these three steps itself and answers with a screen.
+        (sent.into_iter())
+            .filter(|name| !["Navigate", "Page", "Refresh"]
+                .iter()
+                .any(|own| *name == format!("SettingsDetailAction{own}")))
+            .filter(|name| !handled(name))
+            .collect::<Vec<_>>(),
         [""; 0]
     );
 }

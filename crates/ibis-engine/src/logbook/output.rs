@@ -104,7 +104,7 @@ fn contents(path: &Path, names: &str) -> Result<Fingerprint, WriteError> {
             return Err(WriteProblem::Invalid.into());
         }
         let file = path.join(&name);
-        if file.canonicalize().ok().as_deref() != Some(&file) {
+        if ibis_sources::real_path(&file).ok().as_deref() != Some(&file) {
             return Err(WriteProblem::Changed.into());
         }
         all.push((name, file::fingerprint(&file).ok_or(WriteProblem::Unreadable)?));
@@ -120,11 +120,13 @@ fn build(path: &Path, before: Option<Fingerprint>, mark: Fingerprint, data: Cont
         before: before.map(|print| Text {
             print,
             text: None,
+            around: None,
             bytes: None,
         }),
         after: Some(Text {
             print: mark.clone(),
             text: None,
+            around: None,
             bytes: Some(Ready(Arc::new(Mutex::new(Some(data))))),
         }),
         at,
@@ -150,7 +152,7 @@ pub(crate) fn export(
 ) -> Result<(), WriteError> {
     if let Some(path) = settings {
         let store = Proposals::beside(path);
-        store.logbook().known()?;
+        store.logbook().scan()?.check(std::slice::from_ref(&step))?;
         match store.try_lock() {
             Ok(files) if files.logbook().turn().is_ok() => return save(&files, action, vec![step], &[], check),
             Err(error) if error.kind() == WriteProblem::Busy => return Err(error),
@@ -206,7 +208,7 @@ impl Carrier for Output<'_> {
 
     fn print(&self, _: &str) -> Result<Option<Fingerprint>, WriteError> {
         let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
-        if parent.exists() && parent.canonicalize().ok().as_deref() != Some(parent) {
+        if parent.exists() && ibis_sources::real_path(parent).ok().as_deref() != Some(parent) {
             return Err(WriteProblem::Changed.into());
         }
         match self.0.symlink_metadata() {
@@ -298,7 +300,7 @@ impl Carrier for Output<'_> {
                     let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
                     if !parent.exists() {
                         let base = parent.parent().ok_or(WriteProblem::Invalid)?;
-                        if base.canonicalize().ok().as_deref() != Some(base) {
+                        if ibis_sources::real_path(base).ok().as_deref() != Some(base) {
                             return Err(WriteProblem::Changed.into());
                         }
                         std::fs::create_dir(parent).map_err(failed)?;
@@ -363,23 +365,23 @@ pub(super) fn copies(files: &Locked, record: &super::Record) -> Result<bool, Wri
         return Ok(false);
     }
     let states = record.states.last().ok_or(WriteProblem::Invalid)?;
-    let message = if states.iter().all(|state| *state == State::Done) {
-        "attachments-written"
-    } else if states.iter().all(|state| *state == State::NotDone) {
+    let entries = if states.iter().all(|s| *s == State::Done) {
+        super::Became::Done
+    } else if states.iter().all(|s| *s == State::NotDone) {
         if present.is_empty() {
             return Ok(false);
         }
-        "attachments-unwritten"
+        super::Became::NotDone
     } else {
-        "attachments-interrupted"
+        super::Became::Unknown
     };
-    let mut lines = vec![(message.into(), vec![("file".into(), write::place(path))])];
-    for (id, mut names) in [("attachments-present", present), ("attachments-missing", missing)] {
-        if !names.is_empty() {
-            names.sort();
-            lines.push((id.into(), vec![("files".into(), names.join(", "))]));
-        }
-    }
-    files.report(&lines)?;
+    present.sort();
+    missing.sort();
+    files.report(crate::catalogue::Notice::Copies {
+        file: write::place(path),
+        entries,
+        present,
+        missing,
+    })?;
     Ok(true)
 }

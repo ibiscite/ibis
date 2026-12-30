@@ -1,15 +1,17 @@
 //! The author-and-year citations a document has only as text, as after a trip
 //! through another word processor, and the work each one means. The document's
 //! own reference list settles that, never the library alone.
+mod entry;
 use super::{
-    BTreeSet, Deserialize, Engine, EngineError, Evidence, Identifier, JsonSchema, Metadata, Record, Serialize,
-    author_name, identifiers_in, normalize, numbered, of_record, record_doi, reference_parts, within_pages,
+    BTreeSet, Deserialize, Engine, EngineError, Evidence, Identifier, JsonSchema, Metadata, Part, Record, Serialize,
+    Year, author_name, normalize, numbered, of_record, record_doi, within_pages, year_in,
 };
 use crate::service::{
     Cancellation, State,
     clues::{self, Clue, ClueCandidate},
     error,
 };
+pub(super) use entry::{definition, read, split_number};
 use ibis_core::contract::{ErrorCode, Locator, LocatorTerm};
 use ibis_core::locator::read_alone;
 use ibis_core::model::{names_a_group, strip_markup};
@@ -127,12 +129,14 @@ pub enum TypedDoubt {
 }
 
 /// A work the document's own list gives.
-struct Listed<'a> {
+pub(super) struct Listed<'a> {
     text: &'a str,
-    head: &'a str,
+    pub(super) head: &'a str,
     editors: bool,
-    evidence: Evidence<'a>,
-    authors: Vec<Person>,
+    pub(super) evidence: Evidence<'a>,
+    authors: Part<Vec<Person>>,
+    pub(super) publication: Part<serde_json::Map<String, serde_json::Value>>,
+    pub(super) simple_date: bool,
     /// The library's works that this one is, by title and author or identifier.
     works: Vec<usize>,
     /// Which works reproduce this entire entry in the document's style.
@@ -140,8 +144,39 @@ struct Listed<'a> {
 }
 
 impl Listed<'_> {
+    fn people(&self) -> &[Person] {
+        match &self.authors {
+            Part::Read(people) => people,
+            _ => &[],
+        }
+    }
+
+    pub(super) fn written_authors(&self) -> Option<Vec<serde_json::Value>> {
+        if self.editors || self.people().is_empty() {
+            return None;
+        }
+        self.people().iter().map(|p| p.written.clone()).collect()
+    }
+
+    pub(super) fn possible(&self, record: &serde_json::Value) -> bool {
+        self.people().iter().enumerate().all(|(i, person)| {
+            let other = &record[if self.editors { "editor" } else { "author" }][i];
+            let given = other["given"].as_str().unwrap_or_default();
+            (i == 0 || person.family == normalize(other["family"].as_str().unwrap_or_default()))
+                && (given.is_empty() || person.given.is_empty() || person.initials_match(&given_names(given), false))
+        })
+    }
+
+    pub(super) fn confirmed_by(&self, record: &serde_json::Value) -> bool {
+        let role = if self.editors { "editor" } else { "author" };
+        self.simple_date
+            && record[role]
+                .as_array()
+                .is_some_and(|people| people_agree(people, self.people()))
+    }
+
     fn readable(&self) -> bool {
-        !self.authors.is_empty() || !self.rendered.is_empty()
+        matches!(self.authors, Part::Read(_)) || !self.rendered.is_empty()
     }
 }
 
@@ -163,15 +198,6 @@ struct Named<'t> {
     year: Year<'t>,
 }
 
-/// The first year in a text, and where it stands with its letter.
-#[derive(Clone, Copy)]
-struct Year<'t> {
-    year: u16,
-    letter: Option<&'t str>,
-    from: usize,
-    to: usize,
-}
-
 impl Engine {
     pub(crate) fn typed_citations(
         &self,
@@ -183,7 +209,7 @@ impl Engine {
         }
         let state = self.state()?;
         let paragraphs = &request.paragraphs;
-        let mut entries: Vec<_> = paragraphs.iter().map(|text| entry(text)).collect();
+        let mut entries: Vec<_> = paragraphs.iter().map(|text| read(text)).collect();
         // Join only for matching. Word still locates each citation by its original paragraph.
         let mut joined = Vec::new();
         let mut continuation = vec![false; paragraphs.len()];
@@ -205,7 +231,7 @@ impl Engine {
             }
         }
         for (start, text) in &joined {
-            entries[*start] = entry(text);
+            entries[*start] = read(text);
         }
         let is_entry: Vec<_> = entries.iter().map(Option::is_some).collect();
         let mut known = Known::new(
@@ -320,92 +346,6 @@ fn starts_byline(line: &str) -> bool {
     let line = numbered(line).map_or(line, |(_, rest)| rest);
     line.split_once(',').is_some_and(|(name, tail)| {
         author_name(name).is_some() && !line.starts_with('(') && tail.split_whitespace().next().is_some_and(initials)
-    })
-}
-
-/// `text` as an entry of a reference list, with or without a number.
-fn entry(text: &str) -> Option<Listed<'_>> {
-    let text = text.trim();
-    let numbered = numbered(text);
-    let text = numbered.map_or(text, |(_, rest)| rest);
-    // A second date can belong to the same entry. "Reprinted in 2001."
-    // otherwise looks like a surname followed by a year.
-    if text.starts_with(['(', '[', '‘', '“', '\'', '"'])
-        || text.split_whitespace().next().is_some_and(|word| {
-            matches!(
-                word.to_ascii_lowercase().as_str(),
-                "reprint" | "reprinted" | "edition" | "vol." | "volume"
-            )
-        })
-    {
-        return None;
-    }
-    let (before, mut evidence) = if let Some((before, mut evidence)) = reference_parts(text) {
-        let year = year_in(text)?;
-        if text[..year.from].trim_end_matches([' ', ',', '(']) != before {
-            return None;
-        }
-        // Keep the entire entry after the date. The title guess only ranks suggestions.
-        let tail = &text[year.to..];
-        evidence.shown = tail
-            .strip_prefix(").")
-            .or_else(|| tail.strip_prefix('.'))
-            .unwrap_or(tail)
-            .trim();
-        evidence.letter = year.letter;
-        (before, evidence)
-    } else {
-        // Vancouver puts the year after the journal or publisher.
-        let (number, _) = numbered?;
-        let (before, rest) = text.split_once(". ")?;
-        let year = year_in(rest)?;
-        let (title, _) = rest.split_once(". ")?;
-        if year.from <= title.len() {
-            return None;
-        }
-        (
-            before,
-            Evidence {
-                year: Some(year.year),
-                letter: year.letter,
-                title: Some(title),
-                shown: rest,
-                number: Some(number),
-                ..Evidence::identified(identifiers_in(text))
-            },
-        )
-    };
-    // In "Revised edition (2001). Other Press." the date belongs to
-    // the preceding work. Keep the label and publisher with that work.
-    if let Some((label, last)) = before.rsplit_once(char::is_whitespace)
-        && !label.trim_end().ends_with(',')
-        && matches!(
-            last.to_ascii_lowercase().as_str(),
-            "edition" | "edition." | "ed." | "translation" | "translation." | "trans."
-        )
-    {
-        return None;
-    }
-    let head = before.trim_end_matches('.');
-    let by = head
-        .strip_suffix(" (Eds.)")
-        .or_else(|| head.strip_suffix(" (Ed.)"))
-        .unwrap_or(head);
-    let authors = byline(by).unwrap_or_default();
-    // An unreadable byline can still suggest a work, never settle it.
-    evidence.author = Some(match authors.first() {
-        Some(first) => first.family.clone(),
-        None => author_name(before).or_else(|| before.ends_with('.').then(|| normalize(head)))?,
-    });
-    evidence.coauthors = authors.iter().skip(1).map(|name| name.family.clone()).collect();
-    Some(Listed {
-        text,
-        head,
-        editors: by != head,
-        evidence,
-        authors,
-        works: Vec::new(),
-        rendered: Vec::new(),
     })
 }
 
@@ -791,7 +731,7 @@ impl<'a> Known<'a> {
             .iter()
             .filter(|line| {
                 line.evidence.year == Some(named.year.year)
-                    && (named.matches_people(&line.authors)
+                    && (named.matches_people(line.people())
                         || library
                             .iter()
                             .any(|&i| named.title(&self.works[i].1) && line.rendered.contains(&i)))
@@ -845,10 +785,11 @@ impl<'a> Known<'a> {
             {
                 Some(TypedDoubt::Letter)
             }
-            ([work], [line]) if !damaged && agrees(&self.works[*work], line, *work, locator.as_ref()) => (MONTHS
-                .contains(&named.first.as_str())
-                || matches!(named.first.as_str(), "spring" | "summer" | "autumn" | "fall" | "winter"))
-            .then_some(TypedDoubt::Ambiguous),
+            ([work], [line]) if !damaged && agrees(&self.works[*work], line, *work, locator.as_ref()) => {
+                (month_number(&named.first).is_some()
+                    || matches!(named.first.as_str(), "spring" | "summer" | "autumn" | "fall" | "winter"))
+                .then_some(TypedDoubt::Ambiguous)
+            }
             _ => Some(TypedDoubt::Differs),
         };
         TypedReference {
@@ -897,7 +838,7 @@ fn agrees(
             // A shortened entry cannot confirm which translation was cited.
             || record.csl.get("translator").is_none()
                 && work.matches_author(listed)
-                && initials_agree(record, &entry.authors)
+                && initials_agree(record, entry.people())
                 && accounted(record, work, listed).is_some())
         && locator.is_none_or(|loc| {
             loc.term != LocatorTerm::Page
@@ -982,18 +923,11 @@ fn accounted(record: &Record, work: &Metadata<'_>, entry: &Evidence<'_>) -> Opti
             text = before.trim_end().strip_suffix("Retrieved from").unwrap_or(before);
         }
     }
-    if let Some(date) = text.strip_prefix(',') {
-        let (date, title) = date.split_once(").")?;
-        let mut parts = date.split_whitespace();
-        let month = parts.next()?;
-        let month = MONTHS.iter().position(|m| m.eq_ignore_ascii_case(month));
+    if let Some((month, day)) = entry.month_day {
         let issued = &record.csl.get("issued")?["date-parts"][0];
-        if issued[1].as_u64()? != month? as u64 + 1
-            || parts.next().is_some_and(|day| day.parse().ok() != issued[2].as_u64())
-        {
+        if issued[1] != month || day.is_some_and(|d| issued[2] != d) {
             return None;
         }
-        text = title;
     }
     let rest = take_title(text, field("title")?)?;
     let numbered = entry.number.is_some();
@@ -1126,8 +1060,9 @@ fn journal_details(record: &Record, text: &str, numbered: bool) -> Option<()> {
     (first[..omitted] == last[..omitted]).then_some(())
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Person {
+    written: Option<serde_json::Value>,
     family: String,
     spelling: String,
     given: Vec<String>,
@@ -1165,13 +1100,8 @@ fn byline(text: &str) -> Option<Vec<Person>> {
         let mut parts = group.trim().trim_end_matches(',').split(',').map(str::trim).peekable();
         while let Some(name) = parts.next() {
             let mut words: Vec<_> = name.split_whitespace().collect();
-            let mut ending = if suffix(words.last()?) { words.pop()? } else { "" };
-            if let Some(part) = parts.next_if(|part| suffix(part)) {
-                if !ending.is_empty() {
-                    return None;
-                }
-                ending = part;
-            }
+            let inline = if suffix(words.last()?) { words.pop() } else { None };
+            let after_family = parts.next_if(|part| suffix(part));
             let given = if initials(words.first()?) {
                 let n = words.iter().take_while(|word| initials(word)).count();
                 words.drain(..n).collect::<Vec<_>>().join(" ")
@@ -1184,13 +1114,15 @@ fn byline(text: &str) -> Option<Vec<Person>> {
             } else {
                 parts.next().unwrap_or_default().to_owned()
             };
-            if let Some(part) = parts.next_if(|part| suffix(part)) {
-                if !ending.is_empty() {
-                    return None;
-                }
-                ending = part;
-            }
+            let after_given = parts.next_if(|part| suffix(part));
+            let mut endings = [inline, after_family, after_given].into_iter().flatten();
+            let ending = endings.next().unwrap_or_default();
+            endings.next().is_none().then_some(())?;
             let family = words.join(" ");
+            let written = (ending.is_empty()
+                && given.ends_with('.')
+                && given.chars().all(|c| c.is_uppercase() || matches!(c, '.' | ' ' | '-')))
+            .then(|| crate::online::person(&format!("{family}, {given}")));
             let spelling = spelling(&family);
             let family = author_name(&family).filter(|read| *read == normalize(&family))?;
             people.push(Person {
@@ -1198,6 +1130,7 @@ fn byline(text: &str) -> Option<Vec<Person>> {
                 spelling,
                 given: given_names(&given),
                 suffix: normalize(ending),
+                written,
             });
         }
     }
@@ -1275,39 +1208,6 @@ impl TypedReference {
     }
 }
 
-fn year_in(text: &str) -> Option<Year<'_>> {
-    let bytes = text.as_bytes();
-    let word = |c: char| c.is_alphanumeric();
-    let mut from = 0;
-    while let Some(at) = text[from..].find(|c: char| c.is_ascii_digit()).map(|at| from + at) {
-        let digits = bytes[at..].iter().take_while(|byte| byte.is_ascii_digit()).count();
-        let end = at + digits;
-        let year = text[at..end]
-            .parse()
-            .ok()
-            .filter(|year| digits == 4 && (1000..=2999).contains(year));
-        let letter = text[end..]
-            .chars()
-            .next()
-            .filter(char::is_ascii_lowercase)
-            .map(|_| &text[end..=end]);
-        let to = end + usize::from(letter.is_some());
-        if let Some(year) = year
-            && !text[..at].ends_with(word)
-            && !text[to..].starts_with(word)
-        {
-            return Some(Year {
-                year,
-                letter,
-                from: at,
-                to,
-            });
-        }
-        from = end;
-    }
-    None
-}
-
 /// Split before parsing a locator. A labelled page can otherwise consume
 /// the rest of the citation, including the next work and its year letter.
 fn following_year(text: &str, start: usize) -> Option<(usize, Year<'_>)> {
@@ -1356,20 +1256,14 @@ fn place(tail: &str) -> Result<Option<Locator>, ()> {
     place.map(Some).ok_or(())
 }
 
-const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
+use ibis_core::citable::MONTHS;
+
+fn month_number(name: &str) -> Option<u8> {
+    MONTHS
+        .iter()
+        .position(|month| month.eq_ignore_ascii_case(name))
+        .map(|i| i as u8 + 1)
+}
 
 /// The first author's name and the others', in text that has nothing else.
 fn names<'t>(text: &str, year: Year<'t>) -> Option<Named<'t>> {
@@ -1397,11 +1291,11 @@ fn names<'t>(text: &str, year: Year<'t>) -> Option<Named<'t>> {
             family: read,
             spelling: spelling(family),
             given,
-            suffix: String::new(),
+            ..Person::default()
         });
     }
     let first = people.first()?.family.clone();
-    if people.len() > 1 && people.iter().any(|name| MONTHS.contains(&name.family.as_str())) {
+    if people.len() > 1 && people.iter().any(|name| month_number(&name.family).is_some()) {
         return None;
     }
     Some(Named {

@@ -87,10 +87,10 @@ pub(super) fn deliver<D: Desk>(
     #[cfg(any(target_os = "macos", test))]
     let began = desk.delivery_began();
     if !desk.release_keys() {
-        return key_release_failed();
+        return Delivered::KeyReleaseFailed;
     }
     let Some(enabled) = consent() else {
-        return Delivered::copied(CopyReason::PasteUnavailable);
+        return Delivered::Copied(CopyReason::PasteUnavailable);
     };
     let unknown = Captured::unknown(SYSTEM);
     let captured = proof.and_then(DeliveryTicket::captured).unwrap_or(&unknown);
@@ -99,7 +99,7 @@ pub(super) fn deliver<D: Desk>(
         granted: enabled && desk.may_post(),
         app: captured.paste.unwrap_or(None),
     };
-    let copied = Delivered::copied;
+    let copied = Delivered::Copied;
     if proof.is_some_and(|proof| !proof.policy_current()) {
         return copied(CopyReason::PasteUnavailable);
     }
@@ -191,21 +191,12 @@ pub(super) fn deliver<D: Desk>(
                 checks += 1;
             };
             match result {
-                PostResult::Pasted => Delivered::Pasted {
-                    app: captured.name.clone(),
-                },
-                PostResult::Unavailable => copied(CopyReason::PasteUnavailable),
+                PostResult::Pasted => Delivered::Pasted,
+                PostResult::Unavailable | PostResult::Refused => copied(CopyReason::PasteUnavailable),
                 PostResult::Copied(reason) => copied(reason),
                 #[cfg(any(target_os = "windows", test))]
-                PostResult::KeyReleaseFailed => key_release_failed(),
-                PostResult::Refused => copied(CopyReason::PasteUnavailable),
+                PostResult::KeyReleaseFailed => Delivered::KeyReleaseFailed,
             }
         }
-    }
-}
-
-pub fn key_release_failed() -> Delivered {
-    Delivered::Copied {
-        reason: super::CopiedReason::Delivery(super::DeliveryFailure::KeyReleaseFailed),
     }
 }

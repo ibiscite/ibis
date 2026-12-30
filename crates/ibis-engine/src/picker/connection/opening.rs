@@ -5,6 +5,7 @@ use super::*;
 /// What an opening asked for that waits for its library.
 #[derive(Default)]
 pub(super) struct Opening {
+    pub(super) choose: Option<ibis_core::contract::picking::PickerChoose>,
     pub(super) practice_words: Option<String>,
     pub(super) returning: bool,
     pub(super) suggested: Option<document::Manuscript>,
@@ -110,7 +111,7 @@ impl<'a> Connection<'a> {
             if opening.reload
                 && self.retained_failure.is_none()
                 && ready
-                && (session.can_use_library || session.known.front.pane)
+                && (session.desktop() || session.known.front.pane)
                 && session.library_undo.is_none()
                 && session.notice.is_none()
                 && let Some(lib) = &session.source

@@ -30,7 +30,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   while it checks Zotero after startup. Reload checks immediately. To clear
   the copy, quit Ibis and delete the file. The next successful local Zotero
   read in the picker can recreate it.
-- With Zotero in front, Ibis reads your newest highlight from Zotero on this computer to offer it and keeps it only while the picker is open.
+- With Zotero in front, the picker can offer to cite the selected references.
+  Ibis checks the selection through Better BibTeX or reads the titles of
+  selected rows where the system allows it. This stays on your computer.
+  You can also ask to see the highlights for a reference.
 - **Attachment text:** `ibis attachments`, `ibis read` and `ibis find` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,
   or from the `.zotero-ft-cache` file in the attachment's storage folder while
@@ -164,11 +167,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   no screen, pointer or remote clipboard access and reads no fields or window
   titles. If it cannot verify focus or use the desktop integration, the
   citation stays on the local clipboard.
-- **Command line:** on macOS and Linux the app's first launch links
-  `~/.local/bin/ibis` to its bundled command, unless another `ibis` comes first
-  on PATH, with a receipt and a `command-settled` marker in
-  `~/.local/share/ibis`. Later launches leave the choice in Settings alone;
-  Remove Command deletes the link and receipt.
+- **Command line:** **Install Command Line Tool** in Settings links the
+  bundled command into a folder you choose on the Mac and into `~/.local/bin`
+  on Linux. On Windows it adds the app's folder to your user PATH. An `ibis`
+  that is already there stays as it is.
 - **AI apps:** Settings › AI Apps and `ibis agents` read the apps’
   settings on this computer to find the `ibis` server entry. When you change
   a connection, Ibis edits that entry or uses the app’s own MCP command.
@@ -226,16 +228,44 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   resume the draft, search and highlighted row for ten minutes. The search
   and highlighted row stay in that connection’s memory.
 - **Places in PDFs:** while Citation history is on, `pdf-places.json` keeps,
-  for up to 200 PDFs the Mac picker previewed, an opaque fingerprint of the
+  for up to 200 PDFs you read in Ibis, an opaque fingerprint of the
   reference and attachment, the PDF page last read and the difference between
   printed and PDF page numbers learned from a page number you typed. Never a
   path, title, search or text. The file is removed when Citation history is
   turned off.
-- **Deliveries:** `deliveries.json` holds up to 64 random IDs, times and
-  write outcomes. Each new delivery removes entries older than an hour.
-  Ibis refuses a repeated ID while it is recorded. The file contains no
-  citation text, app name or document information.
-- **References on their way to a project's `.bib`:** `cited-references.json`
+- **Changes Ibis made:** the `logbook` folder beside `settings.json` has one
+  file for each change to a `.bib`, a manuscript, a Word, Writer or Google Docs
+  document, or Zotero, written before the change starts. A stopped change can
+  then be finished or taken back. It holds the document's place or name, the
+  app that proposed the change, the keys or names of what changed, and
+  fingerprints of the text before and after.
+  The text itself, which can include citations and parts of your document, is
+  kept only for the last 20 changes that Undo can take back. Ibis remembers up
+  to 300 changes.
+  While Citation history is off, a change to references in a `.bib` never writes
+  their text to this folder, and other finished changes keep none. What Undo of
+  an edited or removed reference needs stays in the memory of Ibis's background
+  process alone. It is gone when that process ends: at most about a minute after
+  the last Ibis window, menu and connected app has closed, when Ibis updates or
+  the computer restarts, or after a crash. For a command that ran without the
+  background process it is gone when the command ends. Ibis then no longer
+  offers that Undo. It can still take out what was added to a `.bib`, because
+  its key and fingerprint find it in the file.
+  The safety copies of a `.bib`, made before Ibis changes it, still hold the
+  earlier text, also while Citation history is off. They lie in the
+  `library-backups` folder beside `settings.json`, and you can delete that folder
+  at any time.
+  A record that Ibis can no longer read stays in the folder as it is, until you
+  delete it. The folder never leaves this computer and is not part of a settings
+  backup.
+- **References you linked to a PDF:** the same folder's `reader-links` file holds
+  the reference you chose for a PDF, with fingerprints of the file and its place.
+  It never holds the path.
+- **Deliveries:** the same folder's `deliveries` file holds up to 64 random IDs,
+  times and outcomes, with a fingerprint of a citation built from several steps.
+  Each new delivery removes settled entries older than an hour. Ibis refuses a
+  repeated ID while it is recorded.
+- **References on their way to a project's `.bib`:** the `deliveries` file also
   holds the project's name, a fingerprint of the file's place, the citation key
   and the fields the entry will have. Each is removed once the file holds it or
   you dismiss it. A project that adds nothing keeps it only until its file is
@@ -244,7 +274,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   value. On Linux the Background portal manages the autostart entry and
   reports its decision. Disabling startup removes the launch entry.
 
-Ibis does not save searches. WebViews, OS caches, swap and crash dumps can
+Ibis does not save searches. OS caches, swap and crash dumps can
 contain runtime data. A terminal or launcher may retain standard-error output;
 Ibis writes no diagnostic log file. `IBIS_MAC_PASTE_DIAGNOSTICS=1` enables fixed
 paste stages, numeric errors/timings and ownership booleans, without text,
@@ -276,7 +306,8 @@ MCP responses go to the client that started the server, as listed below.
 The command line and MCP share a local engine. On Unix a private domain
 socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
-and has no network listener. Temporary runtime files contain no reference
+and has no network listener, except the ones for editors, the Word pane and
+Google Docs that you turn on, listed below. Temporary runtime files contain no reference
 data. **Online actions** in Settings › Libraries is on by default, with
 the lookup services (Crossref, PubMed and PubMed Central, arXiv, Open Library,
 OpenAlex, Wikidata, ClinicalTrials.gov and the Federal Register), and
@@ -337,9 +368,10 @@ from Microsoft separately from these local requests.
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
 | Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. Protocol. |
+| Google Docs | Off until you turn it on in Settings › Editors. While it is on and Ibis is running, Ibis listens on `127.0.0.1:37478`. It answers only the sidebar of the document you allowed in Ibis's own notice, until you disconnect it. The sidebar runs in your browser and sends Ibis the document's citations, which stay on this computer. Your library is shown only in Ibis's own frame, which Google's page can't read. Updating citations from your library asks you in Ibis first. The citations you choose go into the document with their reference data, so Google and everyone with access to the document receive them. |
+| Share as Link | When you choose a cloud folder for a pack, Ibis saves the pack there, PDFs included if you added them. The cloud service on your computer uploads it. Ibis itself sends nothing. |
 | Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
-| Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
 | Find works by grant | With Crossref enabled, an explicit `grant:` search sends the award number and, if supplied, the funder DOI to Crossref. Ibis checks the returned awards on this computer. |
 | Compare a report with a grant | Only when you press **Send Number and Compare** in a document’s report or run `ibis grant-report`, with Crossref on. Crossref receives the award number and, if you add it, the funder DOI. The document is read and compared on this computer, and the result isn’t kept. |
@@ -367,27 +399,21 @@ from Microsoft separately from these local requests.
 | Add a looked-up reference | After confirmation, Ibis appends the entry to the chosen BibTeX file or sends the reviewed fields and any dropped PDF to the authorized Zotero desktop API at `127.0.0.1:23119`. Imported reference text is read on this computer. Undo moves an unchanged Zotero item and its PDF to Trash. |
 | AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it, and your highlights and comments only if you also turn that on for the app. It also accepts add requests and returns their status to the client. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 
-The web interface has window-scoped native commands rather than file,
-clipboard, shell or network plugin permissions. Its CSP limits connections
-to IPC. Ibis configures WebView2 to disable background networking and use an
-unreachable proxy. CI observes app/child connections for 60 seconds with
-updates off; that covers the tested runtime, not every OS service.
-
 ## Local storage locations
 
-The native Mac app uses `com.ibiscite.ibis.native` on every channel. Ibis 0.3.13 and earlier use `com.ibiscite.ibis`.
-The 0.3.13-era Nightlies use
-`com.ibiscite.ibis.nightly`. Replace `<id>` below with your app's ID.
-
-| OS | Settings | WebView data/cache defaults |
+| OS | Settings | Cache |
 | --- | --- | --- |
-| macOS, native app | `~/Library/Application Support/com.ibiscite.ibis.native` | — |
-| macOS, 0.3.13 and earlier | `~/Library/Application Support/<id>` | `~/Library/WebKit/<id>`, `~/Library/Caches/<id>`, temporary `$TMPDIR/<id>/WebKit`. |
-| Windows | `%APPDATA%\<id>` | `%LOCALAPPDATA%\<id>`, including `EBWebView` and its Crashpad reports. |
-| Linux | `$XDG_CONFIG_HOME/<id>`, default `~/.config/<id>` | `$XDG_DATA_HOME/<id>`, default `~/.local/share/<id>`. |
+| macOS | `~/Library/Application Support/com.ibiscite.ibis.native` | `~/Library/Caches/com.ibiscite.ibis` |
+| Windows | `%APPDATA%\com.ibiscite.ibis.nightly` | `%LOCALAPPDATA%\com.ibiscite.ibis` |
+| Linux | `$XDG_CONFIG_HOME/com.ibiscite.ibis.nightly`, default `~/.config/com.ibiscite.ibis.nightly` | `$XDG_CACHE_HOME/com.ibiscite.ibis`, default `~/.cache/com.ibiscite.ibis` |
+
+Every channel of Ibis uses the same folders. A folder named `com.ibiscite.ibis`
+beside the settings folder holds the library identity key and up to five crash
+reports. A crash report has the version, the system, the time and the place in
+Ibis's source, never a title or a path of yours, and is sent nowhere.
 
 XDG overrides, folder redirection and runtime policy can change these paths.
-macOS can also keep `<id>.plist` preferences and `<id>.savedState` state.
+macOS can also keep `com.ibiscite.ibis.native.plist` preferences and `com.ibiscite.ibis.native.savedState` state.
 In the native Mac app's preferences, the updater keeps its last failure
 (error domain, number and time) and, after an update, the builds before and
 after with whether the paste permission was on before and after; Copy
@@ -400,15 +426,15 @@ filesystem audit.
 ## Remove Ibis and its local data
 
 Turn off start at login and quit through More › Quit. Closing only hides the
-picker. Save a settings backup if wanted, uninstall the package or delete the
-app/AppImage, then remove that channel's settings and WebView folders above.
+picker. Save a settings backup if wanted. **Remove Ibis** in Settings ›
+General › More Options, or `ibis uninstall`, takes out what Ibis added to other apps.
+Then uninstall the package or delete the app, and remove the folders above.
 
-On Linux, remove `<id>.desktop` from `$XDG_CONFIG_HOME/autostart` (default
-`~/.config/autostart`) if present. Windows startup uses the `Ibis` or
-`Ibis Nightly` value under
+On Linux, remove `org.ibiscite.Ibis.desktop` from `$XDG_CONFIG_HOME/autostart` (default
+`~/.config/autostart`) if present. Windows startup uses the `Ibis` value under
 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`; a matching
 `Explorer\StartupApproved\Run` approval value may remain. Remove only the
-app's values. Keep the shared WebView2 Runtime for other apps.
+app's values.
 
 Delete only confirmed Ibis staging files or app-specific crash reports.
 System logs, backups, clipboard history and shared caches are governed by

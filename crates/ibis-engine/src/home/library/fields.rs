@@ -24,7 +24,7 @@ const ROLES: &[(RecordRole, &str, &str)] = &[
     (RecordRole::Editor, "editor", "record-editor"),
     (RecordRole::Translator, "translator", "record-translator"),
 ];
-pub(super) const KEY: &str = "citation-key";
+pub(crate) const KEY: &str = "citation-key";
 
 // An empty type list means all types. Other and unfamiliar types offer all fields.
 const FIELDS: &[(&str, &str, RecordControl, &[&str])] = &[
@@ -289,7 +289,7 @@ fn applies(item_type: &str, types: &[&str]) -> bool {
     types.is_empty() || types.contains(&item_type) || item_type == "document"
 }
 
-pub(super) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
+pub(crate) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
     let word = |id: &str| words.get(id);
     let RecordDraft {
         item_type,
@@ -341,31 +341,12 @@ pub(super) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
             .into_iter()
             .map(|person| RecordCreator { person, problem: None })
             .collect(),
-        words: RecordWords {
-            kind: word("peek-type"),
-            people: word("record-people"),
-            details: word("picker-details"),
-            longer: word("record-longer"),
-            person: word("record-person"),
-            organization: word("record-organization"),
-            role: word("record-role"),
-            family: word("record-family"),
-            given: word("record-given"),
-            name: word("home-local-name"),
-            add_person: word("record-add-person"),
-            remove: word("session-remove"),
-            up: word("record-up"),
-            down: word("record-down"),
-            save: word("picker-online-confirm-save"),
-            cancel: word("home-cancel"),
-            heading: word("home-add-reference"),
-        },
     }
 }
 
 /// The CSL of what was typed, and its citation key when one was. `None` leaves
 /// the problems in the form.
-pub(super) fn checked(form: &mut RecordForm, words: Words) -> Option<(Csl, Option<String>)> {
+pub(crate) fn checked(form: &mut RecordForm, words: Words) -> Option<(Csl, Option<String>)> {
     let mut csl = Csl::new();
     if !TYPES.contains(&form.item_type.as_str()) {
         form.problem = Some(words.error(stale()));

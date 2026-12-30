@@ -2,7 +2,7 @@
 use super::Session;
 use super::delivery::Arrives;
 use super::field::{Choice, Pick};
-use super::known::{Asked, CitationAsked, Found, Rows, Standing};
+use super::known::{CitationAsked, Found, Rows, Standing};
 use ibis_core::contract::picker::{PickerDetails, PickerPreviewResult, PickerRow, PickerSection, PickerStatus};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use std::sync::Arc;
@@ -17,6 +17,7 @@ pub(in crate::picker) struct Screen {
     /// The citation as it would be made, the shelf first.
     pub citation: Vec<Cite>,
     pub reference_ids: Vec<u64>,
+    pub(super) reading: Reading,
     /// How it reads. The one before stays until this one is written.
     pub written: Option<PickerPreviewResult>,
     pub writing: bool,
@@ -35,6 +36,8 @@ pub(in crate::picker) struct Screen {
 #[derive(Clone)]
 pub(in crate::picker) struct Shown {
     pub number: u64,
+    /// Whether its citation was still being written.
+    pub writing: bool,
     /// The typing it was drawn for.
     pub typing: u64,
     /// The words that found its papers.
@@ -188,6 +191,25 @@ impl Session {
         }
     }
 
+    /// Only this search's local mark can open Peek without a press.
+    pub(super) fn alongside_row(&self) -> Option<&PickerRow> {
+        if !self.alongside
+            || !self.desktop()
+            || !self.unobstructed()
+            || self.enable.is_some()
+            || self.publish.is_some()
+            || self.unsaved_hit.is_some()
+            || self.sent().is_some()
+            || self.known.searching(&self.person, self.language)
+            || self.blocked()
+        {
+            return None;
+        }
+        let rows = self.known.rows_now(&self.person)?;
+        let row = &rows.picks.get(self.marked(rows)?)?.row;
+        super::known::paper(row).then_some(row)
+    }
+
     pub(in crate::picker) fn shelf_row<'a>(&'a self, item: &'a super::Item) -> Option<&'a PickerRow> {
         match self.known.standing_of(item.occurrence) {
             Some(Standing::Same(row) | Standing::DocumentOnly(row)) => Some(row),
@@ -238,8 +260,23 @@ impl Session {
         for (at, part) in parts.iter().enumerate() {
             let found = rows.part(at).unwrap_or(&nothing);
             if let Some(list) = &found.list {
-                for pick in list.iter().filter(|pick| !part.removed.contains(&pick.row.id)) {
-                    typed(&mut cites, pick, found, true, reading);
+                // The copy a person points at stands in for the one listed first.
+                let copy = part.choice.as_ref().and_then(|choice| {
+                    let item = &choice.pick().row.id;
+                    let first = found.copies.get(item)?;
+                    Some((first, rows.picks.iter().find(|pick| pick.row.id == *item)?))
+                });
+                for listed in list {
+                    let item = &listed.row.id;
+                    let copy = copy.filter(|(first, _)| *first == item).map(|(_, pick)| pick);
+                    let gone = |id: &ItemRef| id == item || found.copies.get(id) == Some(item);
+                    let gone = match copy {
+                        Some(copy) => part.removed.contains(&copy.row.id),
+                        None => part.removed.iter().any(gone),
+                    };
+                    if !gone {
+                        typed(&mut cites, copy.unwrap_or(listed), found, true, reading);
+                    }
                 }
                 continue;
             }
@@ -255,9 +292,9 @@ impl Session {
             };
             if let Some(pick) = pick.filter(|pick| !part.removed.contains(&pick.row.id)) {
                 let own = part.page_for.as_ref().is_none_or(|owner| *owner == pick.row.id)
-                    && !cites.iter().any(|c| {
-                        c.row.id == pick.row.id && c.occurrence().is_some_and(|id| person.edited.contains(&id))
-                    });
+                    && !cites
+                        .iter()
+                        .any(|c| c.row.id == pick.row.id && c.occurrence().is_some_and(|id| part.edited.contains(&id)));
                 typed(&mut cites, pick, found, own, reading);
             }
         }
@@ -393,7 +430,7 @@ impl Session {
         Some(CitationAsked {
             lookup: self.unsaved_hit.clone(),
             page_at: self.page_offer(&cites),
-            cites: cites.into_iter().map(Asked).collect(),
+            cites,
             format: self.current_style()?.to_owned(),
             form: front.form,
             locale: front.locale.clone(),
@@ -442,18 +479,20 @@ impl Session {
         let shown = self.known.rows_shown().and_then(|rows| rows.as_ref().ok());
         let marked = shown.and_then(|rows| self.marked(rows));
         let picks = shown.map(|rows| rows.picks.clone()).unwrap_or_default();
-        let citation = self.citation();
+        let mut reading = Reading::default();
+        let citation = self.read(&mut reading);
         let marked_typed = marked.is_some_and(|at| {
             let typed = Token::Typed(Arc::new(Work::of(&picks[at].row)));
             citation.last().is_some_and(|cite| cite.token == typed)
         });
         let written = (!citation.is_empty()).then(|| self.known.citation_now()).flatten();
-        let refused = self
-            .citation_asked(citation.clone())
-            .and_then(|asked| self.known.citation_for(&asked)?.as_ref().err());
-        let status = self.failure().into_iter().chain(refused);
-        let offer = self.offer();
+        let asked = self.citation_asked(citation.clone());
+        let answer = asked.as_ref().and_then(|q| self.known.citation_for(q));
+        let status = self.failure().into_iter().chain(answer.and_then(|a| a.as_ref().err()));
         let searching = self.known.searching(person, self.language);
+        let settled = !searching && !self.blocked();
+        let writing = settled && asked.is_some() && answer.is_none();
+        let offer = self.offer();
         // Search cannot see a choice already made for a finished part.
         // Once every part is accounted for, don't ask for it again.
         let messages = shown.into_iter().flat_map(|rows| &rows.status).filter(|status| {
@@ -474,13 +513,14 @@ impl Session {
             .collect();
         Screen {
             reference_ids,
+            reading,
             #[cfg(test)]
             text: person.field.text().to_owned(),
             sections: shown.map(|rows| rows.sections.clone()).unwrap_or_default(),
             #[cfg(test)]
             marked: marked.map(|at| picks[at].row.id.clone()),
             written: written.map(|written| written.shown.clone()),
-            writing: self.writing(),
+            writing,
             status: status.chain(messages).cloned().collect(),
             count_label: shown.and_then(|rows| rows.count_label.clone()),
             empty: shown.and_then(|rows| rows.empty.clone()),
@@ -491,6 +531,7 @@ impl Session {
             keep_order: person.draft.keep_order,
             shown: Shown {
                 number,
+                writing,
                 typing: person.field.number(),
                 words: shown.map(|rows| rows.words.clone()).unwrap_or_default(),
                 marked,

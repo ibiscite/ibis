@@ -5,7 +5,7 @@
 //! is kept: text with its formatting, a picture, files. An app's private
 //! formats belong to its own copy, which ends when Ibis writes.
 
-use super::super::windows_clipboard::{ClipboardMark, private, put, wait_for_reader, write};
+use super::super::windows_clipboard::{ClipboardMark, private, put, render, wait_for_reader, write};
 use clipboard_win::{Clipboard, EnumFormats, formats, raw};
 use ibis_core::contract::ClipboardContent;
 use std::sync::{Mutex, MutexGuard};
@@ -31,14 +31,15 @@ const LIMIT: usize = 64 * 1024 * 1024;
 /// An app that takes longer than this to answer, or to hand its copy over, is
 /// not waited for.
 const PATIENCE: Duration = Duration::from_millis(50);
-/// How long the destination has to read the citation. Windows reports no moment
-/// when it did.
-const AFTER: Duration = Duration::from_secs(1);
+/// Check for the destination's request without holding either clipboard lock.
+const AFTER: Duration = Duration::from_millis(20);
 /// Windows can refuse one format of a large copy for lack of memory. After this
 /// many tries it stays with Ibis, for a later paste over the same citation.
 const PUT_TRIES: usize = 3;
 /// A destination this many waits behind keeps the citation.
-const WAITS: usize = 10;
+const WAITS: usize = 500;
+/// The waits a destination has when another program read the citation first.
+const UNSEEN: usize = 50;
 
 /// One copy, by format. It lives only in memory, and is never logged.
 pub struct Saved(Vec<(u32, Vec<u8>)>);
@@ -48,6 +49,29 @@ struct Pasted {
     /// The clipboard mark with the citation.
     written: ClipboardMark,
     saved: Option<Saved>,
+    /// Set until some reader took the data.
+    proof: Option<render::Proof>,
+    /// The app was sent its paste and may still have to read it.
+    owed: bool,
+    before_read: Option<ClipboardMark>,
+}
+
+impl Pasted {
+    fn ready(&mut self) -> bool {
+        self.follow();
+        !self.owed
+    }
+
+    /// Reading the data changes the clipboard's number. It stays the same citation.
+    fn follow(&mut self) {
+        if let Some(rendered) = (self.proof.as_ref())
+            .and_then(|proof| proof.get())
+            .and_then(|taken| self.written.rendered(taken))
+        {
+            self.before_read = Some(std::mem::replace(&mut self.written, rendered));
+            self.proof = None;
+        }
+    }
 }
 
 struct State {
@@ -55,6 +79,46 @@ struct State {
     /// The marks just before and after Ibis put the person's
     /// copy back over it: that is theirs again, though Ibis wrote it.
     restored: Option<(ClipboardMark, ClipboardMark)>,
+    /// Return can arrive before the first app reads, between its read and
+    /// restore, or after both. Only our proven transitions count.
+    before_read: Option<ClipboardMark>,
+}
+
+impl State {
+    // The shell has only a sequence at Return. By the time the engine
+    // answers, an earlier paste may have rendered or restored our copy.
+    fn matches_press(&self, sequence: u32, sampled: &ClipboardMark) -> bool {
+        let has_sequence = |mark: &ClipboardMark| mark.ticket().is_some_and(|ticket| ticket as u32 == sequence);
+        if has_sequence(sampled) {
+            return true;
+        }
+        let Some(before) = [
+            self.pasted.as_ref().and_then(|copy| copy.before_read.as_ref()),
+            self.before_read.as_ref(),
+            self.restored.as_ref().map(|(before, _)| before),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|mark| has_sequence(mark)) else {
+            return false;
+        };
+        self.at_return(before.clone()).same(&self.at_return(sampled.clone()))
+    }
+
+    fn at_return(&self, pressed: ClipboardMark) -> ClipboardMark {
+        let pressed = match &self.pasted {
+            Some(copy) if copy.before_read.as_ref().is_some_and(|before| pressed.same(before)) => copy.written.clone(),
+            _ => pressed,
+        };
+        match &self.restored {
+            Some((before, back))
+                if pressed.same(before) || self.before_read.as_ref().is_some_and(|prior| pressed.same(prior)) =>
+            {
+                back.clone()
+            }
+            _ => pressed,
+        }
+    }
 }
 
 pub struct GiveBack(Mutex<State>);
@@ -66,6 +130,10 @@ pub struct Writing<'a> {
 }
 
 impl Writing<'_> {
+    pub fn matches_press(&self, sequence: u32, sampled: &ClipboardMark) -> bool {
+        self.state.matches_press(sequence, sampled)
+    }
+
     pub fn write(
         self,
         content: ClipboardContent<'_>,
@@ -75,11 +143,7 @@ impl Writing<'_> {
         current: impl FnOnce() -> bool,
     ) -> Result<(Option<ClipboardMark>, Option<Saved>), String> {
         let Self { owner, open, mut state } = self;
-        // Count only our own completed restore since Return.
-        let pressed = match &state.restored {
-            Some((before, back)) if pressed.same(before) => back.clone(),
-            _ => pressed,
-        };
+        let pressed = state.at_return(pressed);
         let mut saved = None;
         let written = write(owner, open, content, transient, pressed, || {
             if transient && give_back {
@@ -107,14 +171,23 @@ impl GiveBack {
         Self(Mutex::new(State {
             pasted: None,
             restored: None,
+            before_read: None,
         }))
     }
 
     /// Take the locks in the same order as settle. Never block the picker
     /// window here: EmptyClipboard can send it WM_DESTROYCLIPBOARD.
     pub fn try_open(&self, owner: usize) -> Option<Writing<'_>> {
-        let state = self.0.try_lock().ok()?;
+        let mut state = self.0.try_lock().ok()?;
         let open = Clipboard::new_for(owner as clipboard_win::types::HWND).ok()?;
+        // A second paste must not replace data still owed to the first app.
+        // Release the clipboard before waiting, so that app can open it.
+        if let Some(previous) = state.pasted.as_mut()
+            && !previous.ready()
+            && previous.written.same(&ClipboardMark::capture())
+        {
+            return None;
+        }
         Some(Writing { owner, open, state })
     }
 
@@ -125,34 +198,42 @@ impl GiveBack {
                 receipt,
                 written,
                 saved,
+                proof: render::proof(),
+                owed: false,
+                before_read: None,
             });
         }
     }
 
     pub fn current(&self, receipt: u32) -> bool {
-        self.0.lock().is_ok_and(|state| {
-            state
-                .pasted
-                .as_ref()
-                .is_some_and(|copy| copy.receipt == receipt && copy.written.current() == Some(true))
+        self.0.lock().is_ok_and(|mut state| {
+            state.pasted.as_mut().is_some_and(|copy| {
+                copy.follow();
+                copy.receipt == receipt && copy.written.current() == Some(true)
+            })
         })
     }
 
-    /// The paste of `receipt` went to the app in front. Once that app had time
-    /// to read it, the earlier copy comes back in the name of `owner`.
+    /// A responsive destination can still have Ctrl+V queued. Restore at once
+    /// after its process requested citation data from the owner. When another
+    /// reader was first, the destination's own read cannot be seen: give it
+    /// time, and ask whether it still takes messages.
     pub fn landed(&'static self, receipt: u32, owner: usize) {
-        let owes = |state: &State| {
-            (state.pasted.as_ref()).is_some_and(|pasted| pasted.receipt == receipt && pasted.saved.is_some())
-        };
-        if !self.0.lock().is_ok_and(|state| owes(&state)) {
-            return;
+        let Some(proof) = render::proof() else { return };
+        {
+            let Ok(mut state) = self.0.lock() else { return };
+            let Some(copy) = state.pasted.as_mut().filter(|p| p.receipt == receipt) else {
+                return;
+            };
+            copy.owed = true;
         }
         let front = w::HWND::GetForegroundWindow().map(|window| window.ptr() as usize);
         let wait = move || {
-            // An app that is busy reads its paste late, and would get the earlier copy instead.
-            let read = (0..WAITS).any(|_| {
+            let read = (1..=WAITS).any(|waited| {
                 std::thread::sleep(AFTER);
-                front.is_none_or(answers)
+                proof
+                    .get()
+                    .is_some_and(|taken| taken.by_destination || waited % UNSEEN == 0 && front.is_none_or(answers))
             });
             self.settle(receipt, owner, read);
         };
@@ -166,10 +247,17 @@ impl GiveBack {
 
     fn settle(&self, receipt: u32, owner: usize, read: bool) {
         let Ok(mut state) = self.0.lock() else { return };
-        let State { pasted, restored } = &mut *state;
+        let State {
+            pasted,
+            restored,
+            before_read,
+        } = &mut *state;
         let Some(copy) = pasted.as_mut().filter(|pasted| pasted.receipt == receipt) else {
             return;
         };
+        copy.follow();
+        // Read, or given up on: the next paste need not wait for it.
+        copy.owed = false;
         let mut tries = 0;
         while read && let Some(Saved(formats)) = &copy.saved {
             // If a reader outlasts the restore, a later paste over this same
@@ -179,6 +267,7 @@ impl GiveBack {
             };
             match put(owner, open, &copy.written, formats) {
                 Ok(marks) => {
+                    *before_read = copy.before_read.take();
                     *restored = marks;
                     break;
                 }
@@ -191,7 +280,9 @@ impl GiveBack {
             }
             std::thread::sleep(PATIENCE);
         }
-        *pasted = None;
+        if read {
+            *pasted = None;
+        }
     }
 }
 
@@ -312,6 +403,58 @@ mod tests {
         let _open = Clipboard::new_attempts(100).unwrap();
         let mut data = Vec::new();
         raw::get_vec(kind, &mut data).ok().map(|_| data)
+    }
+
+    #[test]
+    fn two_slow_readers_keep_their_own_citations_and_the_original_copy() {
+        let proof = render::Proof::default();
+        let mut copy = Pasted {
+            receipt: 1,
+            written: ClipboardMark::from_ticket(1),
+            saved: Some(Saved(vec![(13, vec![7])])),
+            proof: Some(proof.clone()),
+            owed: true,
+            before_read: None,
+        };
+        let taken = |before, after, by_destination| render::Taken {
+            before: ClipboardMark::from_ticket(before),
+            after: ClipboardMark::from_ticket(after),
+            by_destination,
+        };
+        assert!(!copy.ready());
+        // Another reader first: the citation is still the same, and the app still owed.
+        assert!(proof.set(taken(1, 2, false)).is_ok());
+        assert!(!copy.ready());
+        assert_eq!(copy.written.ticket(), Some(2));
+        let mut state = State {
+            pasted: Some(copy),
+            restored: None,
+            before_read: None,
+        };
+        let mark = ClipboardMark::from_ticket;
+        assert_eq!(state.at_return(mark(1)), mark(2));
+        assert_eq!(state.at_return(mark(9)), mark(9), "another app copied");
+        let mut copy = state.pasted.take().unwrap();
+        state.before_read = copy.before_read.take();
+        state.restored = Some((mark(2), mark(4)));
+        assert!(state.matches_press(1, &mark(2)));
+        assert!(state.matches_press(1, &mark(4)));
+        assert!(state.matches_press(2, &mark(4)));
+        assert!(!state.matches_press(1, &mark(9)));
+        assert!(!state.matches_press(9, &mark(4)));
+        assert_eq!(state.at_return(mark(1)), mark(4));
+        assert_eq!(state.at_return(mark(2)), mark(4));
+        assert_eq!(state.at_return(mark(9)), mark(9));
+        let next = render::Proof::default();
+        copy.proof = Some(next.clone());
+        assert!(next.set(taken(1, 3, true)).is_ok());
+        copy.follow();
+        assert_eq!(
+            copy.written.ticket(),
+            Some(2),
+            "the first request cannot acknowledge the second"
+        );
+        assert_eq!(copy.saved.unwrap().0, [(13, vec![7])]);
     }
 
     #[test]

@@ -5,24 +5,10 @@ use std::io;
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::path::Path;
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL,
-    GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, GetDriveTypeW, GetFileAttributesW,
+    GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
 };
 const PATH_CAPACITY: usize = 32_768;
-
-/// Identity and link count of an already opened file.
-pub(in crate::zotero_local::closed) fn file_identity(file: &std::fs::File) -> Option<([u64; 2], u64)> {
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: the borrowed file keeps its handle open and info is writable.
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-        return None;
-    }
-    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
-    Some((
-        [u64::from(info.dwVolumeSerialNumber), index],
-        u64::from(info.nNumberOfLinks),
-    ))
-}
 
 fn wide(path: &Path) -> io::Result<Vec<u16>> {
     let mut value: Vec<_> = path.as_os_str().encode_wide().collect();
@@ -160,7 +146,7 @@ pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::zotero_local::closed) mod tests {
     use super::*;
     use crate::zotero_local::closed::tests::control;
     use std::ffi::OsString;
@@ -246,7 +232,7 @@ mod tests {
 
     // Native NTFS junctions need no symlink privilege or developer mode.
     // This keeps the reparse regression active on ordinary Windows CI users.
-    fn junction(path: &Path, target: &Path) {
+    pub(in crate::zotero_local::closed) fn junction(path: &Path, target: &Path) {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         use windows_sys::Win32::System::IO::DeviceIoControl;

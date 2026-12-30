@@ -1,7 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
 
+#if WINDOWS
+if (args is [] or ["--citation-field"])
+{
+    await CitationFieldTests.Run();
+    if (args.Length != 0) return;
+}
+#endif
+
+if (args is ["--preview"]) { CheckPreviewReplies(); return; }
 await CheckPickerMessages();
 if (args is ["--picker-messages"]) return;
 
@@ -45,9 +56,8 @@ snip["code"] = 499;
 if (SnipResult.Token(snip, "current") is not null)
     throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
-await CheckPickerReplies();
+CheckPickerReplies();
 CheckHighContrastEvents();
-await CheckReaderSelection();
 await CheckReaderSave();
 if (OperatingSystem.IsWindows()) CheckReplacementConsent();
 await CheckReaderShare();
@@ -56,48 +66,55 @@ if (args is ["--reader-share"])
 CheckPreviewReplies();
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
+NativeLibrary.SetDllImportResolver(typeof(PickerEngine).Assembly, (name, _, _) =>
+    name == "ibis_native_ffi" ? NativeLibrary.Load(Path.Combine(Path.GetDirectoryName(binary)!, "ibis_native_ffi.dll")) : 0);
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
 Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
 foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
     Environment.SetEnvironmentVariable(variable, home.FullName);
+File.Create(Path.Combine(home.FullName, ".ibis-test-profile")).Dispose();
+Process StartEngine()
+{
+    // Only this test knows the fresh profile. Ask for the PID after the handshake
+    // so startup cannot race a second engine launched by the first window.
+    using var status = Process.Start(new ProcessStartInfo(binary, "__daemon_status")
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+    using var answer = JsonDocument.Parse(status.StandardOutput.ReadToEnd());
+    status.WaitForExit();
+    return Process.GetProcessById(answer.RootElement.GetProperty("pid").GetInt32());
+}
+using var daemon = StartEngine();
 try
 {
-    File.Create(Path.Combine(home.FullName, ".ibis-test-profile")).Dispose();
     string file = Path.Combine(home.FullName, "invented.bib");
     File.WriteAllText(file, "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},url={https://example.net/invented}}");
-    using var engine = new PickerEngine(binary, useDaemon: false);
+    using var engine = new PickerEngine(binary);
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
     var token = deadline.Token;
     if (await engine.SystemActionAsync(new SystemActionPickerLink(cold.Target), token)
         is not SystemActionResultText { Text: "Invented Book" })
         throw new Exception("The URL did not seed the picker.");
-    using (var daemon = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "daemon")
-           { UseShellExecute = false, CreateNoWindow = true })!)
-    {
-        try
-        {
-            using var picker = new PickerEngine(binary, useDaemon: true);
-            using var watcher = new PickerEngine(binary, useDaemon: true);
-            await picker.EnsureSubscribedAsync(token);
-            await watcher.EnsureSubscribedAsync(token);
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var wait = watcher.SettingsReadAsync(new SettingsReadRequestDiscover(), cancel.Token);
-            var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
-            cancel.Cancel();
-            try { await wait; throw new Exception("A read survived cancellation."); }
-            catch (OperationCanceledException) { }
-            await settings;
-            if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed channels.");
-            picker.Quotes.Update(new(Label: "Show quote", Offer: "invented"));
-            picker.Dispose();
-            if (picker.Quotes.Current is not null) throw new Exception("A quote survived a disconnected channel.");
-        }
-        finally
-        {
-            if (!daemon.HasExited) daemon.Kill();
-            await daemon.WaitForExitAsync();
-        }
-    }
+    using var picker = new PickerEngine(binary);
+    using var watcher = new PickerEngine(binary);
+    await picker.EnsureSubscribedAsync(token);
+    await watcher.EnsureSubscribedAsync(token);
+    using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+    var wait = watcher.SettingsReadAsync(new SettingsReadRequestRead(), cancel.Token);
+    var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
+    cancel.Cancel();
+    try { await wait; throw new Exception("A read survived cancellation."); }
+    catch (OperationCanceledException) { }
+    await settings;
+    if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed sessions.");
+    using var observer = new PickerEngine(binary);
+    observer.SettingsChanged += () => throw new InvalidOperationException("Invented observer failure");
+    try { await observer.EnsureSubscribedAsync(token); }
+    catch (IOException) { }
+    await observer.Disconnected.WaitAsync(token);
+    if (observer.Running || !picker.Running) throw new Exception("A failing observer affected another session.");
+    picker.Quotes.Update(new(Label: "Show quote", Offer: "invented"));
+    picker.Dispose();
+    if (picker.Quotes.Current is not null) throw new Exception("A quote survived a disconnected session.");
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
     await engine.EnsureSubscribedAsync(token);
@@ -124,7 +141,7 @@ try
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
     await engine.SystemSpotlightChangeAsync(new SpotlightChangeRequest(true, desktopLibrary), token);
-    using var provider = new PickerEngine(binary, useDaemon: false);
+    using var provider = new PickerEngine(binary);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
     if (resolved.Text.Length == 0)
@@ -235,16 +252,35 @@ try
         || await LibraryJob(new HomeLibraryChangeUndo(mergeUndo.Change)) is not HomeResultLibraryChanged
         || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
         throw new Exception("The Library receipt must undo the chosen changes.");
-    engine.Dispose();
+    var unfinished = engine.PreviewCompletion(ulong.MaxValue);
+    daemon.Kill();
+    await daemon.WaitForExitAsync(token);
+    await engine.Disconnected.WaitAsync(token);
+    if (engine.Running) throw new Exception("A dead engine still allowed a paste.");
+    try { await unfinished.WaitAsync(token); throw new Exception("A preview survived its session."); }
+    catch (IOException) { }
+    using (var replacement = StartEngine())
+    {
+        try
+        {
+            using var fresh = new PickerEngine(binary);
+            await fresh.EnsureSubscribedAsync(token);
+            await fresh.SettingsReadAsync(new SettingsReadRequestRead(), token);
+            if (!fresh.Running || engine.Running) throw new Exception("Reopening reused the previous session.");
+        }
+        finally
+        {
+            if (!replacement.HasExited) replacement.Kill();
+            await replacement.WaitForExitAsync();
+        }
+    }
     if (File.ReadAllBytes(file0.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
 {
-    // PickerEngine.Dispose requests process termination. Windows can still hold
-    // the test profile's files until the private engine has actually exited.
-    // A background Ibis the picker started itself, before the one above listened,
-    // works in there too and ends after its 60 idle seconds.
+    if (!daemon.HasExited) daemon.Kill();
+    await daemon.WaitForExitAsync();
     for (int attempt = 0; ; attempt++)
     {
         try { home.Delete(recursive: true); break; }
@@ -336,74 +372,7 @@ static void CheckHighContrastEvents()
     }
 }
 
-static async Task CheckReaderSelection()
-{
-    var passage = new ReaderSelection();
-    var point = new WinPreviewPoint(1, 0, 0);
-    var end = point with { X = 4000 };
-    var words = new WinPreviewSelection(7, "Lantern", [], "1");
-    foreach (var mode in new[] { PreviewWireSelectionMode.Text, PreviewWireSelectionMode.Word, PreviewWireSelectionMode.Line })
-    {
-        var to = mode == PreviewWireSelectionMode.Text ? end : point;
-        var read = new TaskCompletionSource<WinPreviewSelection?>();
-        passage.Start(point, to, mode, () => read.Task);
-        var share = passage.ForAction();
-        if (passage.Kind != PreviewWirePassage.Text)
-            throw new Exception($"Commands unavailable while reading {mode}.");
-        if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
-        read.SetResult(null);
-        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Kind != PreviewWirePassage.Refused)
-            throw new Exception($"An empty {mode} became the PDF.");
-        passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
-        if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
-        read = new TaskCompletionSource<WinPreviewSelection?>();
-        passage.Start(point, to, mode, () => read.Task);
-        share = passage.ForAction();
-        read.SetResult(words);
-        if (await share != (true, words.Id)) throw new Exception($"Lost {mode}.");
-    }
-    foreach (bool clear in new[] { false, true })
-    {
-        var old = new TaskCompletionSource<WinPreviewSelection?>();
-        passage.Start(point, end, PreviewWireSelectionMode.Text, () => old.Task);
-        var share = passage.ForAction();
-        passage.Start(point, clear ? point : end, PreviewWireSelectionMode.Text,
-            () => Task.FromResult<WinPreviewSelection?>(words with { Id = 8 }));
-        old.SetResult(words);
-        if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
-            throw new Exception("A late selection displaced the current one.");
-    }
-    var failed = new TaskCompletionSource<WinPreviewSelection?>();
-    passage.Start(point, end, PreviewWireSelectionMode.Text, () => failed.Task);
-    var stale = passage.ForAction();
-    passage.Clear();
-    failed.SetResult(null);
-    if ((await stale).Ready || await passage.ForAction() != (true, (ulong?)null))
-        throw new Exception("A late failure displaced the cleared selection.");
-
-    var pending = new TaskCompletionSource<WinPreviewSelection?>();
-    passage.Start(point with { Page = 3 }, end with { Page = 3 }, PreviewWireSelectionMode.Text, () => pending.Task);
-    var waiting = passage.ForAction();
-    if (!passage.OnPage(3) || passage.OnPage(9)) throw new Exception("Wrong page for Cite.");
-    pending.SetResult(words);
-    if (await waiting != (true, words.Id) || await passage.ForAction() != (true, words.Id))
-        throw new Exception("A page turn lost the passage.");
-    var review = passage.ReviewToken;
-    var confirm = new TaskCompletionSource<bool>();
-    var sharing = ReaderShare.Review(_ => confirm.Task, () => throw new Exception("Shared a stale passage."), review);
-    passage.Start(point, end, PreviewWireSelectionMode.Region,
-        () => Task.FromResult<WinPreviewSelection?>(words with { Text = "" }));
-    confirm.SetResult(true);
-    try { await sharing; }
-    catch (OperationCanceledException) when (review.IsCancellationRequested) { }
-    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.Area)
-        throw new Exception("A replacement region kept the previous review or text commands.");
-    if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
-    review = passage.ReviewToken;
-    passage.Clear();
-    if (!review.IsCancellationRequested || passage.Kind != PreviewWirePassage.None) throw new Exception("Review survived clear.");
-}
-
+// Reader gestures, refusal and replacement are exercised in the engine's screen tests.
 static async Task CheckReaderSave()
 {
     var folder = Directory.CreateTempSubdirectory("ibis-reader-save-");
@@ -611,6 +580,8 @@ static async Task CheckPickerMessages()
             return Task.FromResult(new PickerOutcomeDelivered(new DeliveryEffectPasteSent()));
         },
         Copy: (_, guard) => Task.FromResult(guard.Value == 33 && Called()),
+        CopyFile: (uri, guard) => uri == "file:///invented.pdf" && guard.Value == 33 ? Try() : Task.FromResult(false),
+        ShareFile: uri => uri == "file:///invented.pdf" ? Try() : Task.FromResult(false),
         Drag: drag => Called() && drag is { Provider: "test", Content.Text: "Vale" },
         Capture: (_, _) => { Run(); return Task.FromResult<PickerOutcome>(new PickerOutcomeText("Vale")); },
         QuickLook: preview => preview.Files is [{ Attachment.Length: 64 }] ? Try() : Task.FromResult(false),
@@ -633,7 +604,7 @@ static async Task CheckPickerMessages()
         {
             calls = 0;
             var reply = await consumer.Answer(news, mode != "retired", actions);
-            if (news.Task is PickerTaskRestart or PickerTaskCopyFile or PickerTaskShareFile)
+            if (news.Task is PickerTaskRestart)
             {
                 if (calls != 0 || reply?.Outcome is not PickerOutcomeFailed || reply.Id != news.Id ||
                     await consumer.Answer(news, true, actions) is not null)
@@ -695,7 +666,7 @@ static async Task CheckPickerMessages()
         throw new Exception("A delayed citation borrowed another gesture's clipboard or target.");
 }
 
-static async Task CheckPickerReplies()
+static void CheckPickerReplies()
 {
     static T Read<T>(string json) => JsonSerializer.Deserialize(json, (JsonTypeInfo<T>)EngineContractJson.Default.GetTypeInfo(typeof(T))!) ?? throw new JsonException();
     static void Reject<T>(string json)
@@ -726,13 +697,6 @@ static async Task CheckPickerReplies()
     foreach (var key in Enum.GetValues<SettingsPreference>())
         if (!saved.Contains(SettingsPreferenceConverter.Wire(key)))
             throw new Exception($"No saved value for the {key} setting.");
-
-    foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
-    {
-        try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(frame))); }
-        catch (IOException) { continue; }
-        throw new Exception("Accepted an invalid or truncated response.");
-    }
 }
 
 static void CheckDesktopQuotes()
@@ -869,10 +833,10 @@ static void CheckPreviewReplies()
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
         {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
-         "title":"Invented Tides","authors":"B. Reed","year":"2026","menu":[],"resume":true}
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","resume":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
-        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Menu: [], Resume: true } binding)
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Resume: true } binding)
         throw new Exception("Expected the linked reference on the same Reader document.");
 
     var rows = shown.Value;
@@ -884,16 +848,16 @@ static void CheckPreviewReplies()
         throw new Exception("Only idle, displayed results may be confirmed.");
 
     var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
-        null, null, new(new(1, 0), "revision"), [], "Link");
+        null, null, new(new(1, 0), "revision"), "Link");
     var updated = rendering.Linked(binding);
     var reader = new PickerReaderPage("pdf", binding.Reference, 1, "revision", "41");
-    var shownPage = new WinPreviewPage(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", [], reader);
-    if (shownPage.ForPicker(updated.Reference, 1) != reader ||
-        shownPage.ForPicker(null, 1) is not null ||
-        shownPage.ForPicker(new ItemRef("other", "atlas"), 1) is not null ||
-        shownPage.ForPicker(updated.Reference, 2) is not null ||
-        (shownPage with { Reader = reader with { Page = 2 } }).ForPicker(updated.Reference, 1) is not null)
-        throw new Exception("A reader page followed a new work or page.");
+    var screen = new PreviewWireScreen(false, [], true, 1, "41", false, false, "", 1,
+        new(1, 0), false, false, 0, false, PreviewWireAction.Cite, Reader: reader);
+    PreviewWireReply drawing = new PreviewWireReplyScreen(screen);
+    var encoded = JsonSerializer.Serialize(drawing);
+    if (JsonSerializer.Deserialize<PreviewWireReply>(encoded) is not PreviewWireReplyScreen current ||
+        current.Value.Reader != reader || current.Value.Place.Page != reader.Page)
+        throw new Exception("A reader page lost its binding in transit.");
     if (updated.Identity != rendering.Identity || updated.HandleKey != rendering.HandleKey ||
         updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
         rendering.SameHandle(updated with { Doc = 5 }) || rendering.SameHandle(updated with { Connection = new object() }))
@@ -957,7 +921,7 @@ namespace IbisPicker
         internal static string Text(string id) => id;
     }
 
-    // Nor the native library, and it never changes what Windows keeps for a person's own Ibis.
+    // Never change what Windows keeps for the installed app.
     internal static class NativeLanguage
     {
         internal static bool MayTouchOwn => false;

@@ -100,6 +100,7 @@ pub(super) struct Change<'a> {
     pub(super) style: Option<&'a str>,
     pub(super) locale: Option<&'a str>,
     pub(super) options: Option<DocumentOptions>,
+    pub(super) deferred: bool,
 }
 
 /// The preferences the document's citations are written in: those stored,
@@ -118,6 +119,7 @@ pub(super) fn settled<'a>(
         style: Some(&written.style),
         locale: Some(written.locale.as_deref().unwrap_or_default()),
         options: None,
+        deferred: false,
     };
     let Some(xml) = stored else {
         let new = Prefs::fresh(&written.style, app, &written.session);
@@ -136,6 +138,8 @@ pub(super) fn settled<'a>(
 
 /// The document's preferences as stored and the values needed for rendering.
 pub(super) struct Prefs {
+    stamp: Option<(std::ops::Range<usize>, String)>,
+    insert: Option<std::ops::Range<usize>>,
     pub(super) xml: String,
     pub(super) written: Written,
     pub(super) title: Option<String>,
@@ -147,6 +151,61 @@ pub(super) struct Prefs {
     /// Writer kept these citations itself. A Word file that still says so was
     /// saved from Writer without turning them into Word's fields.
     pub(super) from_writer: bool,
+}
+
+/// Keep just our document and step identities apart from the preferences
+/// a person chose. A change of style can rewrite the rest of the XML.
+pub(crate) fn stamp(app: FieldsApp, xml: &str, put: Option<&str>) -> Option<(String, Option<String>)> {
+    let prefs = Prefs::read(xml, app, None)?;
+    let mut out = xml.to_owned();
+    let mut old = None;
+    let mut at = match prefs.insert {
+        Some(span) if span.is_empty() => span,
+        _ if put.is_none() => 0..0,
+        _ => return None,
+    };
+    if let Some((span, held)) = prefs.stamp {
+        at = span;
+        old = Some(held);
+    }
+    let new = put
+        .map(|value| format!(r#"<pref name="ibisStep" value="{value}"/>"#))
+        .unwrap_or_default();
+    out.replace_range(at, &new);
+    Some((out, old))
+}
+
+/// Compare the instruction, without Word's padding or Writer's mark name.
+/// The order of works in an array matters. JSON object order does not.
+pub(crate) fn instruction(code: &str) -> Option<Value> {
+    let mut value = match Read::parse(code)? {
+        Read::Citation { json, .. } => Value::Object(json),
+        Read::Bibliography { json, .. } => json,
+    };
+    value.sort_all_objects();
+    Some(value)
+}
+
+/// Undo of a pasted field keeps the copy's new identity.
+pub(crate) fn with_id(app: FieldsApp, code: &str, name: &str) -> Option<String> {
+    let Read::Citation { mut json, suffix } = Read::parse(code)? else {
+        return None;
+    };
+    json.insert(
+        "citationID".into(),
+        Value::String(name.strip_prefix("citation ")?.into()),
+    );
+    citation_code(app, &json, &suffix).ok()
+}
+
+pub(crate) fn spot(code: &str) -> Option<String> {
+    match Read::parse(code)? {
+        Read::Citation { json, .. } => {
+            let id = json.get("citationID")?.as_str()?;
+            (!id.trim().is_empty() && !id.contains(char::is_control)).then(|| format!("citation {id}"))
+        }
+        Read::Bibliography { .. } => Some("bibliography".into()),
+    }
 }
 
 impl Read {
@@ -301,6 +360,8 @@ impl Prefs {
         let mut reader = quick_xml::Reader::from_str(xml);
         let mut result = Self {
             xml: xml.to_owned(),
+            stamp: None,
+            insert: None,
             written: Written {
                 session: String::new(),
                 style: String::new(),
@@ -410,13 +471,14 @@ impl Prefs {
                             let value = get("value")?;
                             let enabled = matches!(value, "true" | "1");
                             match name {
-                                "fieldType" | "noteType" | WRITTEN => {
+                                "fieldType" | "noteType" | WRITTEN | "ibisStep" => {
                                     if opens && !reader.read_to_end(tag.name()).ok()?.is_empty() {
                                         return None;
                                     }
                                     let slot = match name {
                                         "fieldType" => &mut field_type,
                                         "noteType" => &mut note,
+                                        "ibisStep" => &mut result.stamp,
                                         _ => &mut noted,
                                     };
                                     if slot
@@ -462,6 +524,7 @@ impl Prefs {
             }
         }
         let end = data_end?;
+        result.insert.clone_from(&prefs);
         if depth != 0 || result.written.style.is_empty() {
             return None;
         }
@@ -528,7 +591,7 @@ impl Prefs {
             }
         }
         let signed = Written::note(&result.written.style, result.written.locale.as_deref());
-        if change.is_some() && noted.as_ref().is_none_or(|(_, old)| *old != signed) {
+        if change.is_some_and(|c| !c.deferred) && noted.as_ref().is_none_or(|(_, old)| *old != signed) {
             let pref = format!(
                 r#"<pref name="{WRITTEN}" value="{}"/>"#,
                 quick_xml::escape::escape(&signed)

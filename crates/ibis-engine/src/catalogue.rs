@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 pub mod parity;
-pub mod record;
+#[cfg(test)]
+pub(crate) mod record;
 
 /// The English catalogue, as it is bundled into every build: the source every
 /// translation follows message for message, and the one beneath each of them.
@@ -94,6 +95,39 @@ pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
         #[cfg(test)]
         crate::resting::set_awake(awake);
         work()
+    }
+}
+
+static PSEUDO: OnceLock<Option<Pseudo>> = OnceLock::new();
+
+/// Speak `en-XA` in this test's process: nextest gives each test its own.
+#[cfg(test)]
+pub(crate) fn accent() {
+    let chosen = *PSEUDO.get_or_init(|| Some(Pseudo::Accented));
+    assert_eq!(chosen, Some(Pseudo::Accented), "something spoke before the test chose");
+}
+
+/// The texts of a reply that hold a plain English sentence after [`accent`]:
+/// every word from the catalogue comes out accented, so these skipped it.
+/// `own` are the words of the test's own data.
+#[cfg(test)]
+pub(crate) fn unspoken(reply: &serde_json::Value, own: &[&str]) -> Vec<String> {
+    match reply {
+        serde_json::Value::Array(all) => all.iter().flat_map(|one| unspoken(one, own)).collect(),
+        serde_json::Value::Object(all) => all.values().flat_map(|one| unspoken(one, own)).collect(),
+        serde_json::Value::String(text) => {
+            let rest = own.iter().fold(text.clone(), |rest, own| rest.replace(own, ""));
+            let plain = rest
+                .split_whitespace()
+                .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+                .filter(|word| word.len() > 1 && word.bytes().all(|byte| byte.is_ascii_alphabetic()));
+            if plain.count() > 1 {
+                vec![text.clone()]
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -184,6 +218,13 @@ pub fn unmarked(text: &str) -> String {
         .collect()
 }
 
+/// What a search made of a word it could not use as a filter, for a terminal
+/// or an agent.
+pub fn query_issue(issue: &ibis_core::search::query::QueryIssue, token: &str) -> String {
+    let id = id("picker-query", issue.reason);
+    text(&id, None, &[("token", token)]).unwrap_or(id)
+}
+
 fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
     static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Language::ALL.len()] =
         [const { OnceLock::new() }; Language::ALL.len()];
@@ -230,12 +271,11 @@ pub(crate) fn rules_language(language: Language, id: &str) -> Language {
 /// [`ibis_core::pseudo::VARIABLE`] in a debug build: a review aid that never
 /// ships.
 fn pseudo() -> Option<Pseudo> {
-    static CHOSEN: OnceLock<Option<Pseudo>> = OnceLock::new();
     // Review builds only: a release never reads it.
     if !cfg!(debug_assertions) {
         return None;
     }
-    *CHOSEN.get_or_init(|| {
+    *PSEUDO.get_or_init(|| {
         std::env::var(ibis_core::pseudo::VARIABLE)
             .ok()
             .and_then(|tag| Pseudo::from_tag(&tag))
@@ -339,8 +379,187 @@ fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
     ];
     let counts = [("count", pdfs.len())];
     match language {
-        Some(language) => counted_in(language, "undone-pdfs-stay", &args, &counts),
-        None => counted("undone-pdfs-stay", &args, &counts),
+        Some(language) => counted_in(language, "claim-pdfs-stay", &args, &counts),
+        None => counted("claim-pdfs-stay", &args, &counts),
+    }
+}
+
+pub(crate) fn batch(language: Language, batch: &crate::write::Batch) -> Vec<String> {
+    let mut words = vec![count_in(language, "claim-intake", batch.added).unwrap_or_default()];
+    if batch.without_pdf > 0 {
+        words.push(count_in(language, "intake-no-pdf", batch.without_pdf).unwrap_or_default());
+    }
+    words
+}
+
+pub(crate) fn stayed(count: usize) -> String {
+    say(None, "claim-citations-stayed", &[("count", &count.to_string())])
+}
+
+pub(crate) fn collection(language: Language, report: &crate::write::zotero::CollectionReport) -> Vec<String> {
+    let say = |id, args: &[(&str, &str)]| say(language, id, args);
+    let title = match &report.receipt {
+        Some(r) if r.version.is_none() => "claim-collection-unknown",
+        Some(r) if r.added != r.expected => "claim-collection-partial",
+        Some(_) => "claim-collection-saved",
+        None if report.existing.is_some() => "collection-existing",
+        None if report.confirm.is_none() => "collection-empty",
+        None => "collection-review",
+    };
+    let mut lines = vec![say(title, &[("name", &report.name), ("library", &report.library)])];
+    if let Some(r) = &report.receipt {
+        lines.push(say(
+            "claim-collection-receipt",
+            &[
+                ("key", &r.key),
+                ("added", &r.added.len().to_string()),
+                ("total", &r.expected.len().to_string()),
+            ],
+        ));
+    }
+    lines
+}
+
+pub(crate) fn library_undo(
+    language: Language,
+    step: &crate::write::undo::Step,
+    pdfs: &[String],
+    claims: &[Claim],
+) -> String {
+    use crate::write::undo::Step;
+    let done = Claim::all_back(claims);
+    let summary = match step {
+        Step::Named { action, title, .. } if done && action == "attach-pdf" => {
+            Some(say(language, "claim-detached", &[("file", title)]))
+        }
+        Step::Named { action, .. } if done && matches!(action.as_str(), "add-reference" | "import") => {
+            Some(say(language, "claim-addition-back", &[]))
+        }
+        Step::Zotero { .. } if done => Some(say(language, "claim-addition-back", &[])),
+        _ => None,
+    };
+    let detail = left(Some(language), pdfs, if summary.is_some() { &[] } else { claims });
+    summary.into_iter().chain(detail).collect::<Vec<_>>().join(" ")
+}
+
+pub(crate) fn addition(language: Option<Language>, added: &crate::online::Added) -> Option<String> {
+    use crate::online::Added;
+    let (key, library, pdf) = match added {
+        Added::Bibtex {
+            key, attachment_saved, ..
+        } => (key, "BibTeX", attachment_saved),
+        Added::Zotero {
+            item, attachment_saved, ..
+        } => (&item.key, "Zotero", attachment_saved),
+        Added::Preview { .. } | Added::Existing { .. } => return None,
+    };
+    let args = [
+        ("spots", key.as_str()),
+        ("library", library),
+        (
+            "pdf",
+            match pdf {
+                Some(true) => "saved",
+                Some(false) => "missing",
+                None => "none",
+            },
+        ),
+    ];
+    match language {
+        Some(language) => said(language, "claim-addition", &args),
+        None => text("claim-addition", None, &args),
+    }
+}
+
+/// Evidence kept until a window can report it in the person's language.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) enum Notice {
+    File {
+        file: String,
+        undo: bool,
+        claims: Vec<Claim>,
+    },
+    List {
+        file: String,
+        parts: Vec<Notice>,
+    },
+    Copies {
+        file: String,
+        entries: Became,
+        present: Vec<String>,
+        missing: Vec<String>,
+    },
+    OtherSave {
+        file: String,
+        kept: String,
+    },
+    Names {
+        file: String,
+        files: Vec<String>,
+    },
+    Lost,
+    Damaged(String),
+}
+
+impl Notice {
+    pub(crate) fn words(&self, language: Language) -> String {
+        let line = |id, args: &[(&str, &str)]| say(language, id, args);
+        match self {
+            Self::File { file, undo, claims } => {
+                let what = left(Some(language), &[], claims).unwrap_or_default();
+                line(
+                    if *undo { "claim-undo-in" } else { "claim-in" },
+                    &[("file", file), ("what", &what)],
+                )
+            }
+            Self::List { file, parts } => {
+                let mut words = parts.iter().map(|p| p.words(language)).collect::<Vec<_>>();
+                words.push(line(
+                    if parts.is_empty() {
+                        "claim-merge-interrupted"
+                    } else {
+                        "claim-check-citations"
+                    },
+                    &[("file", file)],
+                ));
+                words.join(" ")
+            }
+            Self::Copies {
+                file,
+                entries,
+                present,
+                missing,
+            } => {
+                let mut words = vec![line(
+                    match entries {
+                        Became::Done => "claim-attachments-written",
+                        Became::NotDone => "claim-attachments-unwritten",
+                        _ => "claim-attachments-interrupted",
+                    },
+                    &[("file", file)],
+                )];
+                for (id, names) in [
+                    ("claim-attachments-present", present),
+                    ("claim-attachments-missing", missing),
+                ] {
+                    if !names.is_empty() {
+                        words.push(line(id, &[("files", &names.join(", "))]));
+                    }
+                }
+                words.join(" ")
+            }
+            Self::OtherSave { file, kept } => line("claim-other-save", &[("file", file), ("kept", kept)]),
+            Self::Names { file, files } => line(
+                if files.is_empty() {
+                    "claim-names-checked"
+                } else {
+                    "claim-rename-interrupted"
+                },
+                &[("file", file), ("files", &files.join(", "))],
+            ),
+            Self::Lost => line("claim-no-logbook", &[]),
+            Self::Damaged(file) => line("claim-damaged", &[("file", file)]),
+        }
     }
 }
 
@@ -636,7 +855,7 @@ pub(crate) fn message_in(language: Language, message: &ibis_core::contract::Mess
     let said = render_in(language, &message.id, audience, message.context, &args);
     // The one thing a refused save leaves behind, whatever refused it.
     match message.args.get("pdfs") {
-        Some(pdfs) => format!("{said} {}", say(language, "failed-pdfs-stay", &[("files", pdfs)])),
+        Some(pdfs) => format!("{said} {}", say(language, "claim-failed-pdfs-stay", &[("files", pdfs)])),
         None => said,
     }
 }
@@ -920,12 +1139,14 @@ mod tests {
             .collect()
     }
 
-    fn read_record(tag: &str) -> std::collections::BTreeMap<String, String> {
-        folders()
-            .into_iter()
-            .filter_map(|folder| std::fs::read_to_string(folder.join(format!("{tag}.from.json"))).ok())
-            .flat_map(|text| serde_json::from_str::<std::collections::BTreeMap<_, _>>(&text).unwrap_or_default())
-            .collect()
+    fn read_record(tag: &str) -> record::Record {
+        let folders = folders().into_iter();
+        folders.flat_map(|folder| recorded_in(&folder, tag)).collect()
+    }
+
+    fn recorded_in(folder: &std::path::Path, tag: &str) -> record::Record {
+        let text = std::fs::read_to_string(folder.join("from.json"));
+        text.map(|text| record::read(&text, tag)).unwrap_or_default()
     }
 
     /// English speaks plainly, in contractions (couldn’t, can’t, isn’t), as
@@ -995,6 +1216,7 @@ mod tests {
     fn translations() -> Result<(), String> {
         let action = std::env::var("IBIS_TRANSLATIONS").unwrap_or_default();
         let mut languages = translations_on_disk();
+        let every: Vec<String> = languages.iter().map(|(tag, _)| tag.clone()).collect();
         if let Ok(only) = std::env::var("IBIS_TRANSLATIONS_LANGUAGE") {
             let tags: Vec<_> = only.split(',').collect();
             for &tag in &tags {
@@ -1033,14 +1255,19 @@ mod tests {
                     };
                     let updated = record::recorded(SOURCE, &translation, &record, &chosen);
                     for folder in folders() {
-                        let Ok(words) = std::fs::read_to_string(folder.join(format!("{tag}.ftl"))) else {
-                            continue;
-                        };
-                        let own = record::ids(&words);
-                        let kept: std::collections::BTreeMap<_, _> =
-                            updated.iter().filter(|(id, _)| own.contains(id)).collect();
-                        let text = serde_json::to_string_pretty(&kept).unwrap() + "\n";
-                        std::fs::write(folder.join(format!("{tag}.from.json")), text).unwrap();
+                        let mut records: std::collections::BTreeMap<_, _> = every
+                            .iter()
+                            .filter(|tag| folder.join(format!("{tag}.ftl")).is_file())
+                            .map(|tag| (tag.clone(), recorded_in(&folder, tag)))
+                            .collect();
+                        let Some(own) = records.get_mut(&tag) else { continue };
+                        let words = std::fs::read_to_string(folder.join(format!("{tag}.ftl"))).unwrap();
+                        let ids = record::ids(&words).into_iter();
+                        *own = ids
+                            .filter_map(|id| updated.get_key_value(&id))
+                            .map(|(id, english)| (id.clone(), english.clone()))
+                            .collect();
+                        std::fs::write(folder.join("from.json"), record::write(&records)).unwrap();
                     }
                     println!("{tag}: recorded {} messages", chosen.len());
                 }

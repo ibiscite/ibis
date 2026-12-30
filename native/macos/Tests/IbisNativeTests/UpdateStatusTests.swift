@@ -22,7 +22,7 @@ final class UpdateStatusTests: XCTestCase {
 
     @MainActor
     func testEveryPhaseIsADeclaredStateWithItsWords() throws {
-        let declared = try XCTUnwrap(SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).first {
+        let declared = try XCTUnwrap(SettingsDeclaration.rows.values.first {
             $0.binding == .native(key: .updates)
         })
         guard case let .status(states) = declared.control else { return XCTFail("Updates is a status row") }
@@ -216,15 +216,15 @@ final class UpdateStatusTests: XCTestCase {
 
     @MainActor
     func testUpdatesRowsShowOnlyInBuildsWithAnUpdater() {
-        let rows = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).filter { $0.capability.rawValue == "updates" }
+        let rows = SettingsDeclaration.rows.values.filter { $0.capability.rawValue == "updates" }
         XCTAssertEqual(Set(rows.map(\.id)), [.updates, .automaticUpdates, .updateChannel])
-        let check = SettingsHit(page: .general, row: .updates)
-        XCTAssertEqual(SettingsMatch(check, capabilities: SettingsCapabilities(updates: true))?.row.id, .updates)
+        let check = SettingsHit(page: .general, row: .updates, title: "Updates")
+        XCTAssertEqual(SettingsMatch(check, capabilities: SettingsCapabilities(updates: true))?.id, .updates)
         XCTAssertFalse(rows.contains(where: SettingsCapabilities().supports))
         XCTAssertTrue(rows.allSatisfy(SettingsCapabilities(updates: true).supports))
-        let hit = SettingsHit(page: .general, row: SettingsDeclaration.automaticUpdates.id)
+        let hit = SettingsHit(page: .general, row: .automaticUpdates, title: "Automatic updates")
         XCTAssertNil(SettingsMatch(hit, capabilities: SettingsCapabilities()))
-        XCTAssertEqual(SettingsMatch(hit, capabilities: SettingsCapabilities(updates: true))?.row.id, hit.row)
+        XCTAssertEqual(SettingsMatch(hit, capabilities: SettingsCapabilities(updates: true))?.id, hit.row)
     }
 
     @MainActor

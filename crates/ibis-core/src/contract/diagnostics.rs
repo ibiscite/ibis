@@ -199,8 +199,8 @@ pub struct FeedbackRequest {
 }
 
 /// The new-issue page, its form filled with the version and the system and
-/// nothing else, for the shell to open in the browser. The person reads
-/// everything before sending it, and nothing leaves until they do.
+/// nothing else, for the shell to open in the browser. Opening
+/// it gives GitHub those two; what the person writes goes when they submit it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FeedbackLink {
     pub url: String,

@@ -23,6 +23,7 @@
 //!     aliases: vec![],
 //!     warnings: vec![],
 //!     identifiers: vec![],
+//!     parent_missing: false,
 //!     added_at: None,
 //! };
 //! let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).map_err(|error| format!("{error:?}"))?;
@@ -72,12 +73,9 @@ pub use service::{IndexProgress, MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub mod format;
 pub mod online;
 pub mod outputs;
-mod private_list;
 mod resting;
 
 pub mod about;
-/// Each delivery pastes at most once, across processes and restarts.
-pub mod delivered;
 pub mod demo;
 pub mod diagnostics;
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
@@ -92,8 +90,6 @@ pub mod settings_backup;
 mod system_actions;
 pub use system_actions::{WordReport, WordState, WordStatus, picker_link};
 pub mod updates;
-/// Open an item's PDF in Zotero rather than the item, when it has one.
-pub use ibis_sources::zotero_local::open as zotero_open;
 
 pub mod chosen;
 pub mod preview;
@@ -111,7 +107,7 @@ pub use service::*;
 /// The most references one citation or bibliography can hold.
 pub use ibis_core::syntax::MAX_CITATION_ITEMS;
 
-pub mod wire;
+pub use ibis_link::wire;
 
 /// Citations in a document that is open in Word, Writer or Google Docs.
 pub mod word;
@@ -126,6 +122,5 @@ pub mod picker;
 /// Library changes agents propose and the person confirms.
 pub mod write;
 
-mod additions;
 /// Context for the app receiving a citation.
 pub mod app_context;

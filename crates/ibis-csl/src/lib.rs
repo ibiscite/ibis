@@ -22,6 +22,7 @@
 //!     aliases: vec![],
 //!     warnings: vec![],
 //!     identifiers: vec![],
+//!     parent_missing: false,
 //!     added_at: None,
 //! };
 //! let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).map_err(|error| format!("{error:?}"))?;
@@ -132,21 +133,9 @@ pub struct Cluster {
     pub unsorted: bool,
 }
 
-/// The forms one reference can be cited in with the style `id`.
-pub fn style_forms(id: &str) -> Result<Vec<CitationForm>, FormatError> {
-    Ok(input::forms(catalog::resolve(id)?.as_ref()))
-}
-
-/// `style_forms` and `style_writes_entries` for many styles at once; `None`
-/// for a style that cannot be read.
+/// Citation forms and whether each style writes entries. Unreadable styles return `None`.
 pub fn describe_styles(ids: &[&str]) -> Vec<Option<(Vec<CitationForm>, bool)>> {
     input::describe_styles(ids)
-}
-
-/// Whether the style `id` writes reference entries, never in-text citations.
-/// A numbered style cannot number one citation without the document.
-pub fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
-    Ok(catalog::resolve(id)?.traits.numeric)
 }
 
 /// The full reference in this style, including for styles that only cite in notes or inline.
@@ -209,9 +198,5 @@ impl Formatter {
     ) -> Result<FormatTask, FormatError> {
         let prepared = input::prepare_document(snapshot, request, output, clusters)?;
         self.service.submit(prepared)
-    }
-    /// Whether the style `id` writes its citations as notes.
-    pub fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
-        Ok(catalog::resolve(id)?.traits.note)
     }
 }

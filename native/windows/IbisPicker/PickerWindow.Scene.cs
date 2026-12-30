@@ -106,6 +106,7 @@ public sealed partial class PickerWindow
         ShowPanel(shown);
         ShowBands();
         ApplyPin(shown?.Stays is true);
+        if (shown is not null) PressEarlyMenu(shown);
     }
 
     /// <summary>The engine's text for the search. What was typed since then wins.</summary>

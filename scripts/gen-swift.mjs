@@ -134,7 +134,7 @@ function taggedUnion(name, { tag, variants }, decodable) {
   ].join("\n");
 }
 
-export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { passive = [], row_actions: rowActions = [] } = {}) {
+export function swiftBindings(schemas, publicDeadlines, actionIds) {
   const { methods, types } = contractShapes(schemas);
   // Replies, errors, news and values embedded in Codable records need a decoder.
   const decodable = new Set(schemas.flatMap(({ params, result, error, news }) => [
@@ -157,7 +157,7 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, { p
     "settings/file", "settings/catalogue", "settings/licences", "welcome/lookup", "diagnostics/report",
     "home/start", "home/cancel", "preview/open", "preview/release", "preview/close", "preview/cancel",
   ]);
-  const wrappers = methods.filter(({ method, turn }) => !direct.has(method) && ["read", "change"].includes(turn));
+  const wrappers = methods.filter(({ method }) => !direct.has(method));
   const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => {
     const name = methodName(method);
     return [
@@ -222,7 +222,9 @@ export function systemWords(languages) {
   return `${JSON.stringify(apple, null, 2)}\n`;
 }
 
-export function swiftWords(languages, directions = {}) {
+export function swiftWords(languages, directions = {}, settings = {}) {
+  // A picker word and its Fluent id can have the same Swift spelling.
+  const ids = new Map(Object.keys(settings).map((id) => [fieldName(id), id]));
   const labels = Object.keys(languages["en-US"]);
   uniqueNames("picker word name collision", labels, fieldName);
   const dictionaries = Object.entries(languages).map(([language, words]) => {
@@ -245,8 +247,8 @@ export function swiftWords(languages, directions = {}) {
     "import CIbisNative",
     "import Foundation",
     "",
-    "enum PickerWord {",
-    ...labels.map((word) => `    case ${fieldName(word)}`),
+    "enum PickerWord: String {",
+    ...labels.map((word) => `    case ${fieldName(word)} = ${JSON.stringify(ids.get(fieldName(word)) ?? word)}`),
     "}",
     "",
     "enum PickerWords {",

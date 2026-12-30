@@ -1,7 +1,7 @@
 //! Requests recorded from real Cite as You Write clients reach the picker with
 //! the output they asked for (#42; fixtures/cayw/README.md).
 #![cfg(test)]
-use ibis_engine::cayw::{self};
+use ibis_engine::cayw::{self, CaywRequest};
 use serde_json::Value;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -20,6 +20,18 @@ fn recorded(name: &str) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(|request| request.replace("{port}", &PORT.to_string()))
         .collect()
+}
+
+#[test]
+fn the_recorded_editor_only_requests_text() {
+    let requests = recorded("vscode-zotero-citation-picker.json");
+    assert!(!requests.is_empty());
+    for request in requests {
+        let Ok(CaywRequest::Pick(pick)) = cayw::parse(request.as_bytes(), PORT, TOKEN) else {
+            panic!("the recorded editor did not reach the picker")
+        };
+        assert!(!pick.has_context && !pick.clipboard);
+    }
 }
 
 #[test]

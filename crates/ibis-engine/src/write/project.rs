@@ -41,6 +41,7 @@ pub(crate) fn settle(
     path: &Path,
     previous: Option<&ProjectRead>,
     records: &[Record],
+    undo: logbook::Undo,
     stands: &dyn Fn() -> bool,
     mut looked: impl FnMut(&ProjectRead),
 ) -> Settled {
@@ -94,7 +95,7 @@ pub(crate) fn settle(
             return settled;
         }
         let wanted: Vec<_> = missing.iter().map(|place| &records[*place]).collect();
-        let problem = match append(store, &file, &wanted, stands, &Cancellation::default()) {
+        let problem = match append_for(store, &file, &wanted, undo.clone(), stands, &Cancellation::default()) {
             Ok(appended) => {
                 settled.undo = appended.map(|appended| appended.undo).or(settled.undo);
                 WriteProblem::Changed
@@ -200,6 +201,9 @@ pub(crate) fn adding(
             }
             _ => return Err(WriteProblem::KeyTaken.into()),
         }
+        if record.parent_missing {
+            return Err(WriteProblem::WouldChange.into());
+        }
         if let Some(previous) = taken.insert(key.to_lowercase(), record) {
             if previous.id != record.id && !previous.same_work_as(record, key) {
                 return Err(WriteProblem::KeyTaken.into());
@@ -229,6 +233,17 @@ pub(crate) fn append(
     stands: &dyn Fn() -> bool,
     cancel: &Cancellation,
 ) -> Result<Option<Appended>, WriteError> {
+    append_for(store, file, records, logbook::Undo::Here, stands, cancel)
+}
+
+fn append_for(
+    store: &Proposals,
+    file: &Fresh,
+    records: &[&Record],
+    undo: logbook::Undo,
+    stands: &dyn Fn() -> bool,
+    cancel: &Cancellation,
+) -> Result<Option<Appended>, WriteError> {
     let store = store.lock()?;
     let Adding {
         step: Some(step), keys, ..
@@ -236,10 +251,11 @@ pub(crate) fn append(
     else {
         return Ok(None);
     };
-    let change = {
+    let mut change = {
         let title = catalogue::say(catalogue::language(), "home-add-reference", &[]);
         Change::by_person("add-reference", title, vec![step])?
     };
+    change.undo = undo;
     let check = || {
         if !stands() {
             return Err(WriteProblem::Cancelled.into());
@@ -353,12 +369,20 @@ mod tests {
         )
         .unwrap();
         let mut looks = 0;
-        let settled = settle(&store, &path, None, &[lantern, bridge], &|| true, |_| {
-            looks += 1;
-            if looks == 1 {
-                std::fs::write(&path, "% Someone else emptied the file\n").unwrap();
-            }
-        });
+        let settled = settle(
+            &store,
+            &path,
+            None,
+            &[lantern, bridge],
+            logbook::Undo::Here,
+            &|| true,
+            |_| {
+                looks += 1;
+                if looks == 1 {
+                    std::fs::write(&path, "% Someone else emptied the file\n").unwrap();
+                }
+            },
+        );
         assert!(settled.open.is_empty() && settled.undo.is_some());
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(
@@ -380,6 +404,7 @@ mod tests {
             &path,
             None,
             &[cited("lantern", "Invented Lantern")],
+            logbook::Undo::Here,
             &|| true,
             |_| {},
         );
@@ -403,7 +428,7 @@ mod tests {
             cited("bridge", "Quiet Orchards"),
             cited("Bridge", "Fen Meadows"),
         ];
-        let mut settled = settle(&store, &path, None, &cited, &|| true, |_| {});
+        let mut settled = settle(&store, &path, None, &cited, logbook::Undo::Here, &|| true, |_| {});
         let spelling = settled.open.iter().position(|(place, _)| *place == 3).unwrap();
         let (_, why) = settled.open.remove(spelling);
         assert!(matches!(why, Unsettled::Problem(WriteProblem::KeyTaken)));
@@ -442,6 +467,7 @@ mod tests {
             &path,
             None,
             &[cited("lantern", "Invented Lantern")],
+            logbook::Undo::Here,
             &stands,
             |_| {},
         );

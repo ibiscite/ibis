@@ -5,28 +5,10 @@ use ibis_core::contract::LibraryId;
 use ibis_core::contract::picker::PickerOutputKind;
 use ibis_engine::LibraryInfo;
 use ibis_engine::picker::assistant;
-use ibis_engine::write::{AddReference, Proposal, Proposals};
+use ibis_engine::write::{AddReference, Proposals, ReferenceRequest};
 use serde::Deserialize;
 
 pub(super) const TOOLS: &[Tool] = &[
-    Tool {
-        name: "add_reference",
-        title: "Add a reference",
-        description: "mcp-add-description",
-        input: || {
-            json!({
-                "type":"object",
-                "properties": {
-                    "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID. Needed unless fields is given."},
-                    "fields":{"type":"object","description":"Optional CSL-JSON metadata, with a title if no identifier resolves."},
-                    "library":{"type":"string","description":"A library id from libraries with can_add. Needed when several have it."}
-                },
-                "additionalProperties":false
-            })
-        },
-        output: addition_schema,
-        answer: Answer::Adds(add_reference),
-    },
     Tool {
         name: "additions",
         title: "List your additions",
@@ -43,23 +25,6 @@ pub(super) const TOOLS: &[Tool] = &[
             })
         },
         answer: Answer::Lists(additions),
-    },
-    Tool {
-        name: "propose_edit",
-        title: "Propose a reference edit",
-        description: "Request one change to an existing literal BibTeX title or four-digit year. Send one request per reference. Only the person can apply it in Ibis.",
-        input: || {
-            json!({
-                "type":"object", "properties":{
-                    "ref":{"type":"string","description":"The complete checked ref from search."},
-                    "field":{"type":"string","enum":["title","year"]},
-                    "value":{"type":"string","minLength":1,"maxLength":1024,"description":"Plain text, without TeX commands."}
-                },
-                "required":["ref","field","value"], "additionalProperties":false
-            })
-        },
-        output: output_reply,
-        answer: Answer::ProposesEdit(propose_edit),
     },
     Tool {
         name: "propose_insert",
@@ -83,7 +48,7 @@ pub(super) const TOOLS: &[Tool] = &[
     },
 ];
 
-fn propose_edit(
+pub(super) fn propose_edit(
     engine: &Engine,
     session: &Session,
     args: &Map<String, Value>,
@@ -122,7 +87,7 @@ fn output_input() -> Value {
     })
 }
 
-fn output_reply() -> Value {
+pub(super) fn output_reply() -> Value {
     json!({
         "type": "object",
         "properties": {
@@ -173,7 +138,7 @@ struct Input {
     library: Option<LibraryId>,
 }
 
-fn add_reference(
+pub(super) fn add_reference(
     engine: &Engine,
     session: &Session,
     arguments: &Map<String, Value>,
@@ -225,20 +190,20 @@ pub(super) fn addition_schema() -> Value {
     })
 }
 
-fn addition(proposal: &Proposal) -> Value {
-    use ibis_engine::write::Status;
+fn addition(proposal: &ReferenceRequest) -> Value {
+    use ibis_engine::write::ReviewState;
     let message = match proposal.status {
-        Status::Pending => "ai-add-mcp-pending",
-        Status::Writing => "ai-add-mcp-writing",
-        Status::Applied | Status::Kept => "ai-add-mcp-added",
-        Status::Rejected => "ai-add-mcp-rejected",
-        Status::Undone => "ai-add-mcp-removed",
+        ReviewState::Pending => "ai-add-mcp-pending",
+        ReviewState::Writing => "ai-add-mcp-writing",
+        ReviewState::Applied | ReviewState::Kept => "ai-add-mcp-added",
+        ReviewState::Rejected => "ai-add-mcp-rejected",
+        ReviewState::Undone => "ai-add-mcp-removed",
     };
     let mut reply = json!({
         "addition":proposal.id, "status":proposal.status, "title":proposal.title(),
         "message":ibis_engine::catalogue::text(message, None, &[]), "provenance":PROVENANCE
     });
-    if matches!(proposal.status, Status::Applied | Status::Kept)
+    if matches!(proposal.status, ReviewState::Applied | ReviewState::Kept)
         && let Some(key) = proposal.receipt.as_ref().and_then(|receipt| receipt.bibtex_key())
     {
         reply["key"] = json!(key);

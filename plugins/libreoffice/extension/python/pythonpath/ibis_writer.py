@@ -686,8 +686,9 @@ class Writer:
         self.survey = None  # What only `apply` changes.
         self.from_deleted_note = set()
         self.made_note = False  # Whether the last citation got a new note, which typing leaves.
-        self.placeholder_name = None
+        self.pending = None
         self.typed = None
+        self.links = None
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
@@ -823,7 +824,7 @@ class Writer:
         self.typed = Typed(self.document)
         return [paragraph["text"] for paragraph in self.typed.paragraphs]
 
-    def locate(self, cites):
+    def locate(self, cites, ids=None):
         """What each typed citation stands in, and how many fields are before it."""
         ways = [self.way(obj.getAnchor())[0] for _, obj in self.fields()]
         places = []
@@ -841,21 +842,26 @@ class Writer:
                 else:
                     high = middle
             places.append({"kind": kind, "before": low, "italic": looks[0], "plain": looks[1]})
+        if ids:
+            texts = [paragraph["text"] for paragraph in self.typed.paragraphs]
+            self.links = (ids, cites, texts, places)
         return places
 
-    def mark(self, cites, name):
-        """Puts an empty citation's mark on each typed one, whose text stays."""
-        self.check()
-        found = [self.typed.find(*cite)[:2] for cite in cites]
-        if any(kind != "text" for kind, _ in found):
+    def links_now(self, edits):
+        """Only the selected words in the exact places seen in the review."""
+        if not self.links:
+            return []
+        (ids, cites, texts, places), self.links = self.links, None
+        if texts != self.texts() or places != self.locate(cites) or len(ids) != len(cites):
             raise WriterError("typed-changed")
-        names = [renamed(name) for _ in found]
-        with self.changing():
-            # A mark can grow over one put in right after it.
-            for (_, place), code in reversed(list(zip(found, names))):
-                self.attach(place, code, False)
-        self.survey = None
-        return names
+        links = []
+        for name, cite in zip(ids, cites):
+            kind, place = self.typed.find(*cite)[:2]
+            edit = next((e for e in edits if e["id"] == name), None)
+            if kind != "text" or not edit or not edit["code"].startswith(CITATION) or place.String != cite[1]:
+                raise WriterError("typed-changed")
+            links.append((place, edit))
+        return links
 
     def state(self, fields):
         return {"document": self.document.RuntimeUID, "properties": read_prefs(self.properties),
@@ -948,6 +954,9 @@ class Writer:
         cursor = self.cursor() if self.live else self.paragraph_cursor()
         if not bibliography:
             self.step_out(cursor, fields)
+            section = cursor.TextSection
+            if section and section.Name.startswith(BIBLIOGRAPHY):
+                raise WriterError("selection")
         return cursor
 
     def preceding(self):
@@ -965,10 +974,32 @@ class Writer:
         raised = beside.Footnote or beside.Endnote or beside.String.strip() and beside.CharEscapement > 0
         return "\x02" if raised else beside.String
 
-    def placeholder(self, name, bibliography, footnote, heading=None, space="", space_after=""):
+    def project(self, name, bibliography, footnote, heading=None, space="", space_after=""):
+        fields = self.check()
         cursor = self.insertion(bibliography)
-        with self.changing():
-            return self.place(cursor, name, bibliography, footnote, heading, space, space_after)
+        way, fixed = self.way(cursor)
+        anchor = way[0][1].getEnd() if bibliography and len(way) == 2 and not fixed else cursor
+        point = self.way(anchor)[0]
+        at = sum(self.order(self.way(obj.getAnchor())[0], point) < 0 for _, obj in fields)
+        note = 0
+        new = footnote and not fixed and len(way) == 1
+        if new:
+            note = 1 + sum(self.order(self.way(item.getAnchor())[0], point) < 0
+                           for item in entries(self.document.getFootnotes()))
+        elif not bibliography:
+            for text, _ in way:
+                if text != self.body and text.supportsService(TEXT + "Footnote"):
+                    notes = self.document.getEndnotes() if text.supportsService(TEXT + "Endnote") else self.document.getFootnotes()
+                    note = next(i for i, item in enumerate(entries(notes), 1) if item.ReferenceId == text.ReferenceId)
+        name = renamed(name)
+        self.pending = (name, bibliography, footnote, heading, space, space_after)
+        planned = [dict(field) for field, _ in fields]
+        if new:
+            for field in planned[at:]:
+                if field["id"].startswith("n"):
+                    field["note"] += 1
+        planned.insert(at, dict(id="pending", code=name, note=note, text="", fixed=fixed))
+        return planned
 
     def paragraph_cursor(self):
         paragraphs = []
@@ -989,13 +1020,8 @@ class Writer:
         return self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
 
     def place(self, cursor, name, bibliography, footnote, heading=None, space="", space_after=""):
-        section = cursor.TextSection
-        if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
-            # Rebuilding the bibliography would also erase the new citation.
-            raise WriterError("selection")
         text = cursor.getText()
         way, fixed = self.way(cursor)
-        name = renamed(name)
         if bibliography:
             # A note's position in the manuscript is its body reference.
             if len(way) == 2 and not fixed:
@@ -1012,9 +1038,8 @@ class Writer:
             text.insertString(cursor, space + space_after, False)
             cursor.collapseToEnd()
             cursor.goLeft(len(space_after), False)
-        self.placeholder_name = name
         self.attach(cursor, name, bibliography)
-        return next(field["id"] for field, _ in self.fields() if field["code"] == name)
+        return next(pair for pair in self.fields() if pair[0]["code"] == name)
 
     def step_out(self, cursor, fields):
         """A citation goes after the one the cursor is in, not into its text."""
@@ -1212,29 +1237,6 @@ class Writer:
         for cursor, code in written:
             self.attach(cursor, code, False)
 
-    def remove(self, id):
-        """Takes out a placeholder that is still empty, and the note made for it,
-        or the heading and lines made for a bibliography."""
-        for field, obj in self.fields():
-            if field["id"] != id or field["text"] or field["code"] != self.placeholder_name:
-                continue
-            text = obj.getAnchor().getText()
-            with self.changing():
-                if obj.supportsService(TEXT + "TextSection"):
-                    end = obj.getAnchor().getEnd()
-                    obj.dispose()
-                    start = getattr(self, "placed_from", None)
-                    if start is not None:
-                        added = text.createTextCursorByRange(start)
-                        added.gotoRange(end, True)
-                        added.setString("")
-                    return
-                obj.dispose()
-                if text.supportsService(TEXT + "Footnote") and not text.getString():
-                    text.getAnchor().setString("")
-                    text.dispose()
-            return
-
     # Puts the window's cursor just after a field, or after the note made for it, as typing continues there.
     def after(self, mark):
         place = mark.getAnchor()
@@ -1245,10 +1247,24 @@ class Writer:
     def apply(self, prefs, edits):
         fields = {field["id"]: (field, obj) for field, obj in self.check()}
         placed = None
+        links = self.links_now(edits)
+        edits = [edit for edit in edits if not edit["id"].startswith("typed-")]
         with self.changing():
             for edit in edits:
+                if edit["id"] == "pending" and self.pending and edit["expect"] == self.pending[0]:
+                    continue
                 if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
                     raise WriterError("field-changed")
+            if self.pending:
+                pending, self.pending = self.pending, None
+                if not any(edit["id"] == "pending" for edit in edits):
+                    raise WriterError("field-changed")
+                fields["pending"] = self.place(self.insertion(pending[1]), *pending)
+            # Work backwards so the next range cannot grow over the previous one.
+            for place, edit in reversed(links):
+                if not edit.get("code_only"):
+                    self.write_text(place, edit["paragraphs"])
+                self.attach(place, edit["code"], False)
             leaving = [edit for edit in edits if edit["code"].strip().startswith(WORD)]
             if leaving:
                 # A Word field made here would lose the note or picture in it.
@@ -1266,7 +1282,7 @@ class Writer:
                 comments = Comments(self.document) if commented else None
                 for edit in edits:
                     mark = self.write(fields[edit["id"]][1], edit, comments)
-                    if edit["expect"] == self.placeholder_name:
+                    if edit["id"] == "pending":
                         placed = mark
                 if comments:
                     comments.answer()
@@ -1289,11 +1305,15 @@ class Writer:
         self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
         set_prefs(self.properties, prefs)
 
-    def unlink(self):
+    def unlink(self, until):
         """Take off the marks and wrappers without writing any text."""
         document = self.document
         if document.isReadonly():
             raise WriterError("read-only")
+        import time
+        self.check()
+        if time.time() * 1000 >= until:
+            raise WriterError("field-changed")
         fields = fields_from_word(document)
         pasted = from_word(document, fields)
         if not pasted and not has_marks(document):
@@ -1313,6 +1333,7 @@ class Writer:
             if has_marks(document) or pasted and from_word(document):
                 raise WriterError("failed")
             self.write_prefs([])
+        self.survey = None  # It still holds the fields that are gone.
 
     @contextmanager
     def without_undo(self):
@@ -1497,6 +1518,14 @@ class Writer:
                                  (property_value("TypeName", "SetRef"), property_value("NamePrefix", prefix)))
 
     def write(self, obj, edit, comments=None):
+        if not edit["code"]:
+            if edit["expect"] in self.survey.commented or edit["expect"] in self.survey.tracked:
+                raise WriterError("field-changed")
+            if edit.get("text") and edit["text"] == obj.getAnchor().String:
+                self.loosen(obj)
+            else:
+                self.unwrap(obj).String = edit.get("text", "")
+            return
         bibliography = edit["code"].startswith(BIBLIOGRAPHY)
         word = obj.supportsService(TEXT + "Fieldmark")
         anchor = obj.getAnchor()

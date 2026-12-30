@@ -1,10 +1,3 @@
-# What one system still lacks that another has. One line per gap:
-# system, surface, item. Close a gap by building it, then delete its line.
-# crates/ibis-engine/tests/parity.rs keeps this list exact; it is empty before a release.
-GNOME, picker, document bibliography offers and document citation history require an identity that stays with the captured document across reloads
-GNOME, picker, format sample pages show plain text without the bibliography's hanging indent
-gnome picker browser-clue
-gnome picker correct-at-caret
-gnome picker selected-text
-windows picker correct-at-caret
-windows picker correct-in-word
+# What one system still lacks that another has: one line per refusal, checked against
+# the native picker handlers, and what each Ibis window reads, in crates/ibis-engine/tests/parity.rs. It is empty before a release.
+# What a system has no use for is in not-on-this-system.txt instead.

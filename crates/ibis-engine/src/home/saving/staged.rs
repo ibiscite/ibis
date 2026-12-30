@@ -56,8 +56,16 @@ impl Staged {
         } else {
             Layout::File(path.symlink_metadata()?.len())
         };
-        let digest = layout.read(path, None, stopped)?;
+        let digest = layout.read(path, None, None, stopped)?;
         Ok(Self { layout, digest })
+    }
+
+    pub(super) fn save_folder(&self, source: &Path, destination: &Path, stopped: impl Fn() -> bool) -> io::Result<()> {
+        let stage = ibis_os::atomic_file::StagedDir::new(destination)?;
+        if self.layout.read(source, None, Some(stage.path()), &stopped)? != self.digest || stopped() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        stage.create()
     }
 
     pub(super) fn is_folder(&self) -> bool {
@@ -66,7 +74,7 @@ impl Staged {
 
     pub(super) fn verify(&self, path: &Path, save: bool, stopped: impl Fn() -> bool) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        let digest = self.layout.read(path, save.then_some(&mut bytes), stopped)?;
+        let digest = self.layout.read(path, save.then_some(&mut bytes), None, stopped)?;
         if digest != self.digest {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -75,17 +83,23 @@ impl Staged {
 }
 
 impl Layout {
-    fn read(&self, path: &Path, mut save: Option<&mut Vec<u8>>, stopped: impl Fn() -> bool) -> io::Result<[u8; 32]> {
+    fn read(
+        &self,
+        path: &Path,
+        mut save: Option<&mut Vec<u8>>,
+        folder: Option<&Path>,
+        stopped: impl Fn() -> bool,
+    ) -> io::Result<[u8; 32]> {
         // Resolve the cache's own ancestors (e.g. /var on macOS), never a
         // stage, the offered file or anything inside an offered folder.
         let stage = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         let root = stage.parent().ok_or(io::ErrorKind::InvalidInput)?;
         check_directory(root)?;
         let relative = path.strip_prefix(root).map_err(io::Error::other)?;
-        let path = ibis_sources::plain_disk(&root.canonicalize()?).join(relative);
+        let path = ibis_sources::plain_disk(&ibis_sources::real_path(root)?).join(relative);
         let mut digest = Sha256::new();
         let mut buffer = vec![0; 64 * 1024];
-        let mut read = |path: &Path, size: u64| -> io::Result<()> {
+        let mut read = |path: &Path, size: u64, mut output: Option<fs::File>| -> io::Result<()> {
             if stopped() {
                 return Err(io::ErrorKind::TimedOut.into());
             }
@@ -112,22 +126,37 @@ impl Layout {
                 let n = remaining.min(buffer.len() as u64) as usize;
                 file.read_exact(&mut buffer[..n])?;
                 digest.update(&buffer[..n]);
+                if let Some(out) = &mut output {
+                    std::io::Write::write_all(out, &buffer[..n])?;
+                }
                 if let Some(bytes) = &mut save {
                     bytes.extend_from_slice(&buffer[..n]);
                 }
                 remaining -= n as u64;
             }
+            if let Some(out) = output {
+                out.sync_all()?;
+            }
             check(&file)
         };
         match self {
-            Self::File(size) => read(&path, *size)?,
+            Self::File(size) => read(&path, *size, None)?,
             Self::Folder(files) => {
                 // Check the names before reading, and again in case an entry
                 // appeared while a large attachment was being checked.
                 check_members(&path, files)?;
                 // Fixed names, order and lengths make each byte belong to exactly one file.
                 for (name, size) in files {
-                    read(&path.join(name), *size)?;
+                    let output = folder
+                        .map(|dir| {
+                            let target = dir.join(name);
+                            if name.starts_with(PDF_FOLDER) {
+                                fs::create_dir_all(dir.join(PDF_FOLDER))?;
+                            }
+                            fs::File::create_new(target)
+                        })
+                        .transpose()?;
+                    read(&path.join(name), *size, output)?;
                 }
                 check_members(&path, files)?;
             }
@@ -216,6 +245,7 @@ mod tests {
                         language: Language::English,
                         library_file: None,
                         path: path.to_string_lossy().into_owned(),
+                        folder: None,
                         destination: destination.map(|p| p.to_string_lossy().into_owned()),
                         replace: false,
                     },

@@ -211,6 +211,7 @@ impl<'a> Records<'a> {
                     vec![]
                 },
                 identifiers: vec![],
+                parent_missing: false,
             };
             self.parsed.push_record(record, self.previous);
         }

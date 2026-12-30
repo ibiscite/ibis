@@ -25,18 +25,12 @@ pub struct Server {
     #[allow(dead_code)]
     pub pause_children: Arc<AtomicBool>,
     #[allow(dead_code)]
-    pub pause_fulltext: Arc<AtomicBool>,
-    #[allow(dead_code)]
     pub paused: Arc<AtomicBool>,
-    #[allow(dead_code)] // This fixture is also shared by desktop-only membership tests.
-    pub empty_group: Arc<AtomicBool>,
     /// Zotero's "Allow other applications" setting, on by default.
     #[allow(dead_code)]
     pub sharing_off: Arc<AtomicBool>,
     #[allow(dead_code)] // The engine's cache recovery scenario interrupts the transport.
     pub malformed_response: Arc<AtomicBool>,
-    #[allow(dead_code)] // Used by the desktop's mixed-library recovery scenario.
-    pub group_warning: Arc<AtomicBool>,
     #[allow(dead_code)]
     pub title: Arc<Mutex<String>>,
     /// A second item, `SYNTH567`, once someone adds it in Zotero: at the
@@ -87,17 +81,11 @@ impl Server {
         let paused = Arc::new(AtomicBool::new(false));
         let pause_children = Arc::new(AtomicBool::new(false));
         let wait_children = pause_children.clone();
-        let pause_fulltext = Arc::new(AtomicBool::new(false));
-        let wait_text = pause_fulltext.clone();
         let stop = Arc::new(AtomicBool::new(false));
-        let empty_group = Arc::new(AtomicBool::new(false));
-        let empty = empty_group.clone();
         let sharing_off = Arc::new(AtomicBool::new(false));
         let off = sharing_off.clone();
         let malformed_response = Arc::new(AtomicBool::new(false));
         let malformed = malformed_response.clone();
-        let group_warning = Arc::new(AtomicBool::new(false));
-        let warn_group = group_warning.clone();
         let title = Arc::new(Mutex::new("Invented atlas".to_owned()));
         let item_title = title.clone();
         let added = Arc::new(Mutex::new(None::<serde_json::Value>));
@@ -194,7 +182,6 @@ impl Server {
                 let collections = request.contains("/collections?");
                 // Group 99 does not exist.
                 let missing = request.contains("groups/99/");
-                let empty = request.contains("groups/7/") && empty.load(Ordering::Relaxed);
                 let child_inventory =
                     request.contains("/items?itemType=attachment&") || request.contains("/items?itemType=note&");
                 let waiting = || {
@@ -235,7 +222,7 @@ impl Server {
                     item
                 });
                 let newest = second.as_ref().map_or(1, |item| item["version"].as_u64().unwrap());
-                let mut body = if collections {
+                let body = if collections {
                     json!([])
                 } else if request.contains("/users/0/groups?") {
                     json!([{"id":7,"data":{"name":"Invented readers"}}])
@@ -298,10 +285,6 @@ impl Server {
                         "creators":[],"dateModified":"2026-10-26T12:00:00Z"}})
                     };
                     serde_json::Value::Array(keys.split(',').map(book).collect())
-                } else if empty && inventory {
-                    json!({})
-                } else if empty {
-                    json!([])
                 } else if inventory && second.is_some() && deleted.load(Ordering::Relaxed) {
                     json!({"SYNTH567":newest})
                 } else if inventory && second.is_some() {
@@ -317,21 +300,12 @@ impl Server {
                 } else {
                     json!([{"key":"SYNTH234","version":1,"data":{"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"}}])
                 };
-                if !inventory
-                    && !collections
-                    && !children
-                    && !fulltext
-                    && request.contains("groups/7/")
-                    && warn_group.load(Ordering::Relaxed)
-                {
-                    body[0]["data"]["inventedField"] = json!("invented value");
-                }
                 let total = match &body {
                     serde_json::Value::Object(versions) if inventory && (second.is_some() || count > 0) => {
                         versions.len()
                     }
                     serde_json::Value::Array(items) => items.len(),
-                    _ => usize::from(!empty),
+                    _ => 1,
                 };
                 let body = serde_json::to_vec(&body).unwrap();
                 let id = id.load(Ordering::Relaxed);
@@ -347,19 +321,7 @@ impl Server {
                     "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {newest}\r\nTotal-Results: {total}\r\n\r\n",
                     body.len()
                 );
-                if fulltext && wait_text.load(Ordering::Acquire) {
-                    // Keep serving library reopens while the PDF response is pending.
-                    let wait = wait_text.clone();
-                    let stop = stopping.clone();
-                    thread::spawn(move || {
-                        while wait.load(Ordering::Acquire) && !stop.load(Ordering::Relaxed) {
-                            thread::sleep(Duration::from_millis(1));
-                        }
-                        let _ = stream.write_all(&body);
-                    });
-                } else {
-                    let _ = stream.write_all(&body);
-                }
+                let _ = stream.write_all(&body);
             }
         });
         Self {
@@ -368,12 +330,9 @@ impl Server {
             instance,
             pause,
             pause_children,
-            pause_fulltext,
             paused,
-            empty_group,
             sharing_off,
             malformed_response,
-            group_warning,
             title,
             added,
             gone,

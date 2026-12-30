@@ -19,7 +19,7 @@ impl Picker {
                 card.set_margin_top(design::GAP_TIGHT);
                 card.set_margin_bottom(design::GAP_TIGHT);
                 let preview = column();
-                self.bind_drag(&preview);
+                self.bind_drag(&preview, None);
                 card.append(&preview);
                 let strip = bar();
                 self.bind_strip(&strip);
@@ -51,6 +51,9 @@ impl Picker {
         let scroll = card.last_child().and_downcast::<gtk::ScrolledWindow>().unwrap();
         scroll.set_visible(!citation.references.is_empty());
         let refs = panels::contents(&scroll).unwrap();
+        let focused = focused_index(&refs)
+            .and_then(|i| previous?.references.get(i))
+            .map(|r| &r.id);
         let mut next = refs.first_child();
         let mut last = None;
         for (reference, item) in citation.references.iter().enumerate() {
@@ -80,6 +83,7 @@ impl Picker {
                 name.add_css_class("dim-label")
             }
             let chip = if item.menu.is_empty() {
+                name.set_focusable(item.added);
                 name.upcast::<gtk::Widget>()
             } else {
                 let options = gtk::MenuButton::builder().child(&name).css_classes(["flat"]).build();
@@ -99,7 +103,7 @@ impl Picker {
                             .is_some_and(|r| r.id == id)
                     {
                         picker.press(
-                            Drawn::new(scene, picker.clipboard_changes.get()),
+                            Drawn::new(scene, &picker),
                             PickerTouch::Button {
                                 id: "focus-reference".into(),
                                 on: Some(PickerSpot::Reference { reference }),
@@ -121,6 +125,37 @@ impl Picker {
             next = extra.next_sibling();
             refs.remove(&extra);
         }
+        // Menu actions carry indices. Once rebuilt, follow the occurrence,
+        // even when two occurrences cite the very same paper.
+        if let Some(id) = focused
+            && let Some(index) = citation.references.iter().position(|r| r.id == *id)
+            && focused_index(&refs) != Some(index)
+            && let Some(chip) = std::iter::successors(refs.first_child(), gtk::Widget::next_sibling).nth(index)
+        {
+            chip.grab_focus();
+        }
+    }
+
+    pub(super) fn citation_strip(&self) -> Option<gtk::Box> {
+        let scroll = self
+            .shelf_home
+            .first_child()?
+            .last_child()?
+            .downcast::<gtk::ScrolledWindow>()
+            .ok()?;
+        panels::contents(&scroll)
+    }
+
+    /// Up and Down move the marked part, as on the Mac. Left and Right are
+    /// GTK's own way from part to part.
+    pub(super) fn move_chip(&self, scene: &PickerScene, key: gdk::Key) -> Option<PickerTouch> {
+        let strip = self.citation_strip()?;
+        let reference = focused_index(&strip)?;
+        let item = scene.citation.as_ref()?.references.get(reference)?;
+        item.added.then_some(PickerTouch::Reorder {
+            reference,
+            steps: if key == gdk::Key::Down { 1 } else { -1 },
+        })
     }
 
     fn bind_strip(self: &Rc<Self>, strip: &gtk::Box) {
@@ -164,6 +199,41 @@ impl Picker {
         ));
         strip.add_controller(drag);
     }
+}
+
+// Speak the actual displayed order together with the engine's confirmation.
+pub(super) fn new_order(before: &PickerCitationLine, after: &PickerCitationLine) -> Option<String> {
+    fn ids(line: &PickerCitationLine) -> Vec<&str> {
+        line.references
+            .iter()
+            .filter(|r| r.added)
+            .map(|r| r.id.as_str())
+            .collect()
+    }
+    let mut old = ids(before);
+    let mut new = ids(after);
+    if old == new {
+        return None;
+    }
+    old.sort_unstable();
+    new.sort_unstable();
+    (old == new).then(|| {
+        after
+            .references
+            .iter()
+            .filter(|r| r.added)
+            .map(|r| joined([&r.label, r.note.as_deref().unwrap_or_default()], " "))
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
+}
+
+fn focused_index(strip: &gtk::Box) -> Option<usize> {
+    if !strip.root()?.focus()?.is_ancestor(strip) {
+        return None;
+    }
+    let focused = strip.focus_child()?;
+    std::iter::successors(strip.first_child(), gtk::Widget::next_sibling).position(|child| child == focused)
 }
 
 fn occurrence_at(strip: &gtk::Box, x: f64) -> Option<usize> {

@@ -4,6 +4,7 @@
 // PLAYWRIGHT names playwright-core's folder; without it these tests skip.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -15,7 +16,7 @@ import { deadlineMs } from "./deadlines.generated.mjs";
 const playwright = process.env.PLAYWRIGHT;
 const skip = playwright ? false : "set PLAYWRIGHT to playwright-core's folder";
 const executable = process.env.IBIS;
-let folder, server, browser, standIn;
+let folder, server, browser, standIn, key;
 
 before(async () => {
   if (skip) return;
@@ -30,6 +31,7 @@ before(async () => {
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
     "-keyout", join(folder, "localhost-key.pem"), "-out", join(folder, "localhost.pem"), "-days", "2",
     "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
+  key = createHash("sha256").update(await readFile(join(folder, "localhost-key.pem"))).update("ibis word pane").digest("hex");
   // The picker opens the app's own library, in a profile of its own.
   const config = join(folder, "profile");
   const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
@@ -77,7 +79,7 @@ async function pane(officeTheme) {
   await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({
     contentType: "text/javascript", body: `{${standIn} Office.context.officeTheme = ${JSON.stringify(officeTheme)};}`,
   }));
-  await page.goto("https://localhost:37477/taskpane.html");
+  await page.goto(`https://localhost:37477/taskpane.html?key=${key}`);
   await page.locator("#insert").waitFor();
   return page;
 }
@@ -87,16 +89,28 @@ const status = async (page) => (await page.locator("#status").isVisible())
   ? page.evaluate(() => `${document.querySelector("#status").getAttribute("intent")}: ${document.querySelector("#status-text").textContent}`) : "";
 const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert && !document.querySelector("[data-busy]"));
 
+// The list that stood there before never counts: Return on it cites nothing.
 async function search(page, query) {
+  const heard = page.waitForResponse((response) => {
+    const frame = response.url().endsWith("/rpc") && response.request().postDataJSON()?.params?.frame;
+    return frame && frame.method === "picker/typed" && frame.params.text === query;
+  });
   await page.locator("#query input").fill(query);
-  await page.locator("#results .choice").first().waitFor();
+  await heard;
+  await page.waitForFunction((word) => {
+    const list = document.querySelector("#results");
+    return !list.closest("[aria-busy=true]") && list.querySelector(".choice")?.textContent.toLowerCase().includes(word);
+  }, query.split(" ")[0]);
   await page.waitForFunction(() => !document.querySelector("#insert").disabled);
 }
 async function cite(page, query) {
   await search(page, query);
+  const before = await page.evaluate(() => word.main.length);
   await page.locator("#query input").press("Enter");
-  await page.waitForTimeout(100);
+  await page.waitForFunction((count) => word.main.length > count, before);
   await idle(page);
+  // The pane starts the next search by itself once the citation is in.
+  for (let turn = 0; turn < 50 && await page.locator("#query input").inputValue(); turn += 1) await page.waitForTimeout(50);
 }
 async function restyle(page, id) {
   await page.locator("#tab-document").click();
@@ -117,6 +131,31 @@ test("Office colours survive a system change", { skip }, async () => {
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
 });
 
+test("one Return on a match that stands there cites it once, however early", { skip }, async () => {
+  const page = await pane();
+  // The pane has told Ibis the document's style by then, which would end the wait.
+  await search(page, "vale");
+  // Pressed in the drawing itself, before the citation is prepared.
+  await page.evaluate(() => {
+    const list = document.querySelector("#results");
+    window.early = [];
+    new MutationObserver((_, watch) => {
+      const found = [...list.querySelectorAll(".choice")];
+      if (found.length !== 1 || !found[0].textContent.includes("Clouds")) return;
+      watch.disconnect();
+      early.push(document.querySelector("#preview").getAttribute("aria-busy"));
+      document.querySelector("#query").control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    }).observe(list, { childList: true });
+  });
+  await page.locator("#query input").fill("clouds");
+  await page.waitForFunction(() => word.main.length > 0);
+  await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => early), ["true"]);
+  assert.deepEqual(await texts(page), ["(Fen, 2023)"]);
+  assert.equal(await page.locator("#query input").inputValue(), "");
+  await page.context().close();
+});
+
 test("the picker names the library and holds the removal receipt under the pointer or focus", { skip }, async () => {
   const page = await pane();
   const pauses = [];
@@ -130,7 +169,7 @@ test("the picker names the library and holds the removal receipt under the point
   assert.equal(await page.locator("#add use").getAttribute("href"), "#icon-add");
   assert.equal(await page.locator("#insert use").getAttribute("href"), "#icon-checkmark");
   await page.locator("#add").click();
-  await page.locator('#basket-items [data-action="remove"]').click();
+  await page.locator('#basket-items [data-action^="remove:"]').click();
   const undo = page.locator('#cite [data-action^="undo-remove-"]');
   await undo.hover();
   await undo.focus();
@@ -262,8 +301,13 @@ test("a quotation without a printed page brings its paper into a citation the se
   await cite(page, "fen clouds");
   // After a finished search, the paper cited before is offered for the next one.
   await page.locator("#query input").fill("vale;");
-  await page.locator("#find-pdf").waitFor();
-  await page.locator("#find-pdf").click();
+  // The button may still stand there for the paper before.
+  for (let turn = 0; turn < 20; turn += 1) {
+    await page.locator("#find-pdf").click();
+    if (/Clouds/.test(await page.locator("#pdf-reference").textContent())) break;
+    await page.locator("#pdf-back").click();
+    await page.waitForTimeout(100);
+  }
   assert.match(await page.locator("#pdf-reference").textContent(), /Clouds/);
   await page.locator("#pdf-query input").fill("harbour");
   await page.locator(".passage-actions fluent-button").nth(1).click();

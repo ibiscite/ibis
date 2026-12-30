@@ -32,7 +32,7 @@ type Result<T> = std::result::Result<T, EngineError>;
 
 /// What the person gave. A review can always be read again from it.
 #[derive(Clone)]
-pub(super) struct Inputs {
+pub(crate) struct Inputs {
     /// Each at its real place, found once. A link that leads nowhere Ibis may
     /// read stays as it was given.
     pub paths: Vec<std::result::Result<PathBuf, PathBuf>>,
@@ -48,6 +48,8 @@ pub(super) struct Inputs {
     named: BTreeMap<Fingerprint, String>,
     /// What was asked for by words alone. What was found for it is a best guess.
     guessed: BTreeSet<String>,
+    /// What was asked for where the record found may lack an author.
+    differs: BTreeSet<String>,
 }
 
 /// What a row came from that can be looked up. A file is its bytes: one that
@@ -100,18 +102,22 @@ impl Inputs {
             found: BTreeMap::new(),
             named: BTreeMap::new(),
             guessed: BTreeSet::new(),
+            differs: BTreeSet::new(),
         })
     }
 }
 
-pub(in crate::home) struct Proposal {
+type Submit = fn(&Work, &Proposal) -> std::result::Result<crate::write::Batch, WriteError>;
+
+pub(crate) struct Proposal {
+    submit: Submit,
     pub(in crate::home) base: u64,
     pub(in crate::home) previous: Option<Box<Self>>,
     pub(super) review: Review,
     /// The library the review names and compares with: nothing is saved elsewhere.
-    library: Option<LibraryId>,
+    pub(crate) library: Option<LibraryId>,
     inputs: Inputs,
-    sources: BTreeMap<PathBuf, SourceRevision>,
+    pub(crate) sources: BTreeMap<PathBuf, SourceRevision>,
     candidates: Vec<Candidate>,
     /// How many of them have a row of their own, in the same order.
     listed: usize,
@@ -178,6 +184,7 @@ impl Row {
         };
         let more = !self.details.is_empty() || !self.comparison.is_empty();
         CardRow {
+            preview: None,
             id: index.to_string(),
             heading: said(&self.heading),
             tick: Some(CardTick {
@@ -244,7 +251,7 @@ struct Kept {
     unlisted: bool,
 }
 #[derive(Default)]
-pub(super) struct Decisions {
+pub(crate) struct Decisions {
     works: Vec<Decided>,
     /// The person left out the row for the works not listed. It can be ticked again.
     without_rest: bool,
@@ -503,7 +510,13 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(super) fn read_intake(&self, inputs: Inputs, again: Option<String>, decided: Decisions) -> Result<HomeResult> {
+    pub(crate) fn read_intake(
+        &self,
+        inputs: Inputs,
+        again: Option<String>,
+        decided: Decisions,
+        submit: Submit,
+    ) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,
@@ -519,6 +532,7 @@ impl Work {
             pdfs: HashMap::new(),
             known: Known::default(),
             proposal: Proposal {
+                submit,
                 base: 0,
                 previous: None,
                 review: Review {
@@ -1017,7 +1031,10 @@ impl Read<'_> {
             note = self.work.words.get("ai-add-online-off");
         } else if let Some(id) = stated {
             match self.lookup(&id, send) {
-                Some(Ok(record)) => found = Some(record),
+                Some(Ok(record)) => {
+                    note = self.differs(&id);
+                    found = Some(record);
+                }
                 Some(Err(reason)) => note = reason,
                 None => self.look_up = true,
             }
@@ -1027,16 +1044,24 @@ impl Read<'_> {
             // Ignore an unversioned work DOI here. The printed version must
             // independently match the title, just as in a picker lookup.
             let this = Identity::read(|field| fields.get(field), vec![]);
+            let mut waiting = vec![];
             for id in printed {
                 let record = self.lookup(&id, send);
-                self.look_up |= record.is_none();
+                if record.is_none() {
+                    waiting.push(id.clone());
+                }
                 if let Some(Ok(record)) = record
                     && this.possible_pdf_owner(&Identity::of(&record), None)
                 {
+                    note = self.differs(&id);
                     fields.insert(place(&id).into(), json!(id));
                     found = Some(record);
                     break;
                 }
+            }
+            if !waiting.is_empty() {
+                self.look_up = true;
+                note = (self.work.words).with("intake-printed", &[("id", &waiting.join(", "))]);
             }
         }
         if let Some(found) = found {
@@ -1087,6 +1112,9 @@ impl Read<'_> {
                 works.pop().map(|work| work.record)
             }
         });
+        if matches!(&found, Ok(Some(value)) if online::authors_differ(value)) {
+            self.proposal.inputs.differs.insert(input.to_owned());
+        }
         let record = found
             .and_then(|value| online::lookup_snapshot(&value.ok_or(ErrorCode::NotFound)?))
             .and_then(|snapshot| {
@@ -1106,6 +1134,13 @@ impl Read<'_> {
         }
         Some(record)
     }
+    /// What to say of the record found for `input` where it may lack an author.
+    fn differs(&self, input: &str) -> String {
+        if !self.proposal.inputs.differs.contains(input) {
+            return String::new();
+        }
+        crate::write::Unverified::AuthorsDiffer.message(self.work.words.0)
+    }
     fn paste(&mut self, line: &str) {
         if online::lookup_input::grant_query(&online::outgoing(line)).is_some() {
             self.reject(line.chars().take(80).collect(), "intake-grant-search");
@@ -1114,7 +1149,10 @@ impl Read<'_> {
         let send = self.proposal.inputs.may_send(&Lead::Line(line.to_owned()));
         let lines = vec![line.to_owned()];
         match self.lookup(line, send) {
-            Some(Ok(record)) => self.offer_from(record, None, vec![], lines, Origin::Entry, String::new()),
+            Some(Ok(record)) => {
+                let note = self.differs(line);
+                self.offer_from(record, None, vec![], lines, Origin::Entry, note);
+            }
             other => {
                 let note = if online::lookup_input::identifier_title(line) {
                     if self.work.engine.online_actions_enabled() {
@@ -1463,6 +1501,7 @@ fn local_record(csl: Csl) -> Record {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
         added_at: None,
     }
 }
@@ -1473,7 +1512,7 @@ impl Proposal {
     }
 
     /// Every work the ticked rows stand for.
-    fn picked(&self) -> Vec<usize> {
+    pub(crate) fn picked(&self) -> Vec<usize> {
         let mut works = vec![];
         for (index, _) in self.review.rows.iter().enumerate().filter(|(_, row)| row.ticked()) {
             if index < self.listed {
@@ -1657,7 +1696,7 @@ impl Proposal {
 
     /// The ticked works as they will be written, unless what the person decided
     /// on is no longer so.
-    fn chosen(
+    pub(crate) fn chosen(
         &self,
         work: &Work,
         picks: &[usize],
@@ -1718,6 +1757,7 @@ impl Work {
         let Some(Held::Intake(proposal)) = held.as_mut().filter(|held| held.revision() == revision) else {
             return Err(self.card_ended());
         };
+        let submit = proposal.submit;
         let count = proposal.count();
         if *button == CardRole::Main && (count == 0 || count > proposal.review.limit) {
             return Err(self.card_ended());
@@ -1738,7 +1778,7 @@ impl Work {
                     return Ok(HomeResult::Card { card: Box::new(card) });
                 }
             },
-            CardRole::Main => match self.save_intake(proposal) {
+            CardRole::Main => match submit(self, proposal) {
                 Err(error) if error.kind() == WriteProblem::Changed => {
                     // Something changed since the review: show it again as it is now.
                     let (mut inputs, decided) = proposal.again();
@@ -1760,22 +1800,7 @@ impl Work {
             _ => return Err(self.card_ended()),
         };
         drop(held);
-        self.read_intake(inputs, why, decided)
+        self.read_intake(inputs, why, decided, submit)
             .map_err(|error| self.words.error(error))
-    }
-
-    fn save_intake(&self, proposal: &Proposal) -> std::result::Result<crate::write::Batch, WriteError> {
-        let picks = proposal.picked();
-        if proposal.sources.iter().any(|(path, read)| !read.is_current(path)) {
-            return Err(WriteProblem::Changed.into());
-        }
-        if self.engine.add_library() != proposal.library {
-            return Err(WriteProblem::Changed.into());
-        }
-        let library = proposal.library.as_ref().ok_or(WriteProblem::NoTarget)?;
-        let destination = self.engine.add_destination(&self.settings, Some(library))?;
-        let choose = |there: &[Arc<SnapshotObject>]| proposal.chosen(self, &picks, there);
-        self.engine
-            .add_works(&self.settings, &destination, choose, &self.cancel)
     }
 }

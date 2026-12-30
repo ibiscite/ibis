@@ -11,10 +11,14 @@ pub mod atomic_file;
 pub mod checked_file;
 pub mod file_io;
 pub mod folder;
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub mod inheritance;
 pub mod own;
 pub mod panic_guard;
 pub mod paths;
 pub mod proxy;
+pub mod scratch;
 pub mod secrets;
 pub mod sync;
 #[cfg(any(target_os = "macos", test))]

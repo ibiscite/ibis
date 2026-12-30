@@ -298,7 +298,7 @@ def cite_in_bibliography(*_):
     try:
         writer = Writer(doc, live=True)
         writer.read()
-        writer.placeholder(CITATION + "fixture", False, False)
+        writer.project(CITATION + "fixture", False, False)
     except WriterError as error:
         publish({"error": str(error)})
     else:

@@ -30,6 +30,9 @@ impl Prompt {
                 "picker-native-screen-recording-required",
                 vec![Fix::Allow(id), Fix::Screenshot(id)],
             ),
+            Self::Blocked(id) if crate::SYSTEM == System::Linux => {
+                ("picker-native-screen-capture-unavailable", vec![Fix::Screenshot(id)])
+            }
             Self::Blocked(id) => ("picker-native-snip-unavailable", vec![Fix::Screenshot(id)]),
             Self::Restart(id) => ("picker-native-screen-recording-restart", vec![Fix::Restart(id)]),
         }
@@ -111,9 +114,7 @@ impl Session {
                 }
                 "picker-native-snip-no-text"
             }
-            PickerOutcome::Failed {}
-                if source == PickerCapture::Screen && matches!(crate::SYSTEM, System::Macos | System::Windows) =>
-            {
+            PickerOutcome::Failed {} if source == PickerCapture::Screen => {
                 self.image = Some(Prompt::Blocked(crate::picker::next_offer()));
                 return out;
             }

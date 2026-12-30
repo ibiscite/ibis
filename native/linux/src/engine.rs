@@ -1,39 +1,34 @@
-//! The shell's side of the picker connection: typed turns over the engine's
-//! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
-mod relay;
+//! Typed requests on one ordered Ibis link.
+mod changes;
 mod requests;
 
+pub use changes::{Completion, shutdown};
 use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
-    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest,
-    HomeStartRequest, HomeWork,
+    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, ShellError};
-use ibis_core::contract::settings::{
-    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
-};
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult, ZoteroPresence};
 use ibis_core::contract::system_actions::{
     AiAdditionState, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction, SystemAction,
     SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange, SystemReferenceChanged,
 };
-use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
-pub use relay::{Completion, shutdown};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// Independent system actions must not block the picker's input and delivery queue.
 pub async fn system_call<T: Send + 'static>(
     run: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     match gtk::gio::spawn_blocking(move || {
-        let (_relay, mut stream) = Process::start()?;
+        let (_session, mut stream) = Process::start()?;
         run(&mut stream)
     })
     .await
@@ -44,8 +39,8 @@ pub async fn system_call<T: Send + 'static>(
     }
 }
 
-/// The owner of a logical session on the app's relay.
-pub struct Process(Arc<relay::Channel>);
+/// The owner of one session.
+pub struct Process(Arc<changes::Session>);
 
 impl Process {
     pub fn start() -> io::Result<(Self, Stream)> {
@@ -57,45 +52,57 @@ impl Process {
     }
 
     fn open(picker: bool) -> io::Result<(Self, Stream)> {
-        let process = Self(relay::Channel::open()?);
-        let mut stream = Stream {
+        let process = Self(changes::Session::new());
+        let stream = Stream {
+            greeted: false,
             channel: process.0.clone(),
             changes: picker.then(|| process.0.changes()).transpose()?,
             saved: None,
             subscribed: !picker,
             id: 0,
+            choose: None,
             editor: None,
             writer_token: None,
             zotero: None,
             previous_zotero: false,
             app: None,
         };
-        if catalogue::language() != ibis_core::contract::Language::default() {
-            stream.request_picker_hello(&ibis_core::contract::picker::PickerHelloRequest {
-                language: catalogue::language(),
-            })?;
-        }
         Ok((process, stream))
     }
 
+    pub fn lost(&self) -> bool {
+        self.0.lost()
+    }
+
+    pub fn live(&self) -> Rc<dyn Fn() -> bool> {
+        let weak = Arc::downgrade(&self.0);
+        Rc::new(move || weak.upgrade().is_some_and(|session| !session.lost()))
+    }
+
+    pub fn when_lost(&self) -> tokio::sync::oneshot::Receiver<()> {
+        self.0.when_lost()
+    }
+
     pub fn id(&self) -> u64 {
-        self.0.id()
+        self.0.id
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        self.0.close();
+        self.0.close(false);
     }
 }
 
 pub struct Stream {
-    channel: Arc<relay::Channel>,
+    greeted: bool,
+    channel: Arc<changes::Session>,
     subscribed: bool,
-    pub changes: Option<relay::Changes>,
+    pub changes: Option<changes::Changes>,
     /// Taken once by the window that listens.
     pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
     id: u64,
+    choose: Option<ibis_core::contract::picking::PickerChoose>,
     editor: Option<String>,
     writer_token: Option<String>,
     zotero: Option<ZoteroPresence>,
@@ -106,13 +113,13 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
-        foreground_document: Option<String>,
+        choose: Option<ibis_core::contract::picking::PickerChoose>,
+        presentation: Box<PickerPresentation>,
         writer_token: Option<String>,
         editor: Option<String>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
-        paste_ready: bool,
         /// The app the picker was summoned over, when Linux can name it.
         app: Option<crate::desktop_focus::App>,
     },
@@ -120,7 +127,6 @@ pub enum Turn {
     ReadSettings,
     CopyRecent(RecentAction, Option<String>),
     ChangeSettings(SettingsChangeRequest),
-    OpenSettingsFile,
     UndoReset(u64),
     PauseAi(bool),
     ChooseLibrary(String),
@@ -135,8 +141,6 @@ pub enum Turn {
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
     Settings(Box<SettingsResult>),
-    /// The settings file is there for its editor, even when it cannot be read.
-    SettingsFile(SettingsFile),
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
     Recent(SystemCitation),
@@ -166,18 +170,19 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
-                foreground_document,
+                choose,
+                presentation,
                 writer_token,
                 editor,
                 file,
                 reload,
                 summoned,
-                paste_ready,
                 app,
             } => {
+                self.choose = choose;
                 self.app = app;
                 self.writer_token = writer_token;
-                self.open(editor, file, reload, summoned, paste_ready, foreground_document)
+                self.open(editor, file, reload, summoned, *presentation)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
             Turn::Practice(practice) => {
@@ -185,6 +190,7 @@ impl Stream {
                     self.subscribe()?;
                 }
                 let opened = self.request_library_open(&PickerOpenRequest {
+                    vault: None,
                     language: practice.language,
                     practice: Some(practice),
                     choose: None,
@@ -222,9 +228,6 @@ impl Stream {
                 .request_settings_change(&request)
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::OpenSettingsFile => self
-                .request_settings_file(&SettingsFileRequest {})
-                .map(Reply::SettingsFile),
             Turn::PauseAi(paused) => self
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
@@ -250,8 +253,17 @@ impl Stream {
                     _ => unreachable!(),
                 };
                 let saved = self.request_settings_change(&request)?;
-                self.open(self.editor.clone(), None, false, false, false, None)
-                    .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
+                self.open(
+                    self.editor.clone(),
+                    None,
+                    false,
+                    false,
+                    PickerPresentation {
+                        copy: Some(ibis_core::destination::CopyReason::PasteUnavailable),
+                        ..Default::default()
+                    },
+                )
+                .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Diagnostics(facts) => self
                 .request_diagnostics_report(&DiagnosticsRequest { shell: Some(facts) })
@@ -265,25 +277,20 @@ impl Stream {
         file: Option<String>,
         reload: bool,
         summoned: bool,
-        paste_ready: bool,
-        foreground_document: Option<String>,
+        facts: PickerPresentation,
     ) -> io::Result<PickerOpenResult> {
         let presentation = editor.is_none().then_some(PickerPresentation {
-            document: None,
-            foreground_document,
-            copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
-            paste_ready,
             target_name: self.app.as_ref().and_then(|app| app.name.clone()),
             zotero_presence: self.zotero,
             has_previous_zotero: self.previous_zotero,
-            word_pane: false,
-            ..Default::default()
+            ..facts
         });
         if !self.subscribed {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
-            choose: None,
+            vault: None,
+            choose: self.choose,
             practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
@@ -299,7 +306,7 @@ impl Stream {
             language: catalogue::language(),
             presentation: presentation.clone(),
             reload,
-            resume: true,
+            resume: self.choose.is_none(),
             summoned: Some(summoned),
         })?;
         self.editor = editor;
@@ -383,14 +390,19 @@ impl Stream {
         self.request_bib_run(request)
     }
 
-    /// Start an Ibis window job on this connection.
-    pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
+    /// Listen before the first job can finish, also after a restart.
+    pub fn follow_home(&mut self) -> io::Result<()> {
         if self.changes.is_none() {
             let changes = self.channel.changes()?;
             self.saved = Some(self.channel.saved_documents()?);
             self.subscribe()?;
             self.changes = Some(changes);
         }
+        Ok(())
+    }
+
+    pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
+        self.follow_home()?;
         self.request_home_start(&HomeStartRequest {
             language: catalogue::language(),
             library_file,
@@ -398,33 +410,17 @@ impl Stream {
         })
     }
 
-    /// Check a staged handoff and, when given a destination, save it there.
-    pub fn home_save_share(
-        &mut self,
-        library_file: Option<String>,
-        path: String,
-        destination: Option<String>,
-        replace: bool,
-    ) -> io::Result<Option<String>> {
-        let saved = self.request_home_save_share(&HomeSaveShareRequest {
-            language: catalogue::language(),
-            library_file,
-            path,
-            destination,
-            replace,
-        })?;
-        Ok(saved.problem)
-    }
-
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {
+        if self.changes.is_none() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         self.request_home_cancel(&HomeJobRequest { id })
     }
 
     pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {
-        let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
-        self.exchange(request, until)
+        self.exchange(request)
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
@@ -440,12 +436,8 @@ impl Stream {
         // Register before writing so even a cached result cannot outrun us.
         let replies = self.channel.completions()?;
         debug_assert!(method.starts_with("preview/"));
-        let until = Instant::now() + std::time::Duration::from_secs(5);
         self.id += 1;
-        let reply = self.exchange(
-            json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }),
-            until,
-        )?;
+        let reply = self.exchange(json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }))?;
         Ok((reply, replies))
     }
 
@@ -455,17 +447,35 @@ impl Stream {
         Ok(())
     }
 
-    fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value, until: Instant) -> io::Result<T> {
+    fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value) -> io::Result<T> {
+        if !self.greeted {
+            self.greeted = true;
+            if catalogue::language() != ibis_core::contract::Language::default() {
+                self.request_picker_hello(&ibis_core::contract::picker::PickerHelloRequest {
+                    language: catalogue::language(),
+                })?;
+            }
+        }
         let result = self
             .channel
-            .turn(Some(self.id), frame, until)
+            .link()
+            .and_then(|link| link.send(&serde_json::to_vec(&frame)?))
+            .inspect(|_| changes::answered())
             .map_err(transport_error)
-            .and_then(|reply| decode(reply, self.id));
+            .and_then(|reply| {
+                decode(
+                    serde_json::from_slice(&reply)?,
+                    frame["id"].as_u64().ok_or(io::ErrorKind::InvalidInput)?,
+                )
+            });
+        if result.is_ok() && frame["method"] == shell_methods::Done::METHOD.as_str() {
+            self.channel.received(&frame["params"]["id"]);
+        }
         if result
             .as_ref()
             .is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput)
         {
-            self.channel.close();
+            self.channel.close(true);
         }
         result
     }

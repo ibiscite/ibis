@@ -47,6 +47,16 @@ pub(crate) fn read(
     engine: &crate::Engine,
     assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
 ) -> Result<Page, EngineError> {
+    from_snapshot(request, &saved, recent_formats, engine, assistants)
+}
+
+pub(crate) fn from_snapshot(
+    request: SettingsDetailRequest,
+    saved: &SettingsResult,
+    recent_formats: &[String],
+    engine: &crate::Engine,
+    assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
+) -> Result<Page, EngineError> {
     let query = request.query;
     if query.as_ref().is_some_and(|query| query.len() > 4096) {
         return Err(ErrorCode::BadInput.into());
@@ -69,12 +79,12 @@ pub(crate) fn read(
     );
     let mut page = match request.target {
         Target::Library {} => library(
-            &saved,
+            saved,
             &ibis_sources::zotero_source::better_bibtex(),
             crate::write::zotero_allows,
         ),
-        Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
-        Target::ZoteroWeb {} => zotero_web(&saved, engine),
+        Target::ZoteroGroups {} => zotero_groups(saved, engine)?,
+        Target::ZoteroWeb {} => zotero_web(saved, engine),
         Target::SharedBib {} => shared_bib(engine),
         Target::ZoteroProfile {} => profile_choices(
             saved.zotero_profile.as_deref(),
@@ -117,16 +127,16 @@ pub(crate) fn read(
             |locale| Change::SetCitationLocale { locale },
         ),
         Target::PinnedStyles {} => pinned_styles(
-            &saved,
+            saved,
             settings_catalogue_with(SettingsCatalogueRequest::Styles { query: query.clone() }, priority())?,
         ),
-        Target::CustomStyles {} => custom_styles(&saved),
-        Target::Projects {} => projects(&saved),
-        Target::Project { name } => project(&saved, &name)?,
-        Target::ProjectFormat { name } => project_formats(&saved, name, query.clone())?,
-        Target::Remembered {} => remembered(&saved, None)?,
-        Target::RememberedApp { app } => remembered(&saved, Some(app))?,
-        Target::AppFormat { app } => app_formats(&saved, app, query.clone())?,
+        Target::CustomStyles {} => custom_styles(saved),
+        Target::Projects {} => projects(saved),
+        Target::Project { name } => project(saved, &name)?,
+        Target::ProjectFormat { name } => project_formats(saved, name, query.clone())?,
+        Target::Remembered {} => remembered(saved, None)?,
+        Target::RememberedApp { app } => remembered(saved, Some(app))?,
+        Target::AppFormat { app } => app_formats(saved, app, query.clone())?,
         Target::Assistants {} => assistant_list(assistants()?, false, engine),
         Target::AssistantGrants {} => assistant_list(assistants()?, true, engine),
         Target::Assistant { id } => assistant(assistants()?, &id, saved.preferences.online_actions)?,
@@ -163,8 +173,8 @@ pub(crate) fn read(
             }
         }
         Target::Export {} => backup(false),
-        Target::KeptBib {} => kept_bib(&saved),
-        Target::BackupFolder {} => backup_folder(&saved),
+        Target::KeptBib {} => kept_bib(saved),
+        Target::BackupFolder {} => backup_folder(saved),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -173,12 +183,12 @@ pub(crate) fn read(
             "settings-about-links",
             saved
                 .about_links
-                .into_iter()
+                .iter()
                 .map(|link| {
                     let mut row = Row::new(&link.url, link.label.clone());
                     row.controls.push(Control::Button {
-                        label: link.label,
-                        action: Effect::OpenLink { url: link.url },
+                        label: link.label.clone(),
+                        action: Effect::OpenLink { url: link.url.clone() },
                         main: false,
                     });
                     row
@@ -201,7 +211,7 @@ pub(crate) fn read(
                         .button(
                             "settings-about-copy-version",
                             Effect::Copy {
-                                text: saved.version_label,
+                                text: saved.version_label.clone(),
                             },
                         ),
                 ],
@@ -227,19 +237,14 @@ pub(crate) fn read(
                 "settings-ai-access",
                 vec![
                     Row::new("access", crate::catalogue::say(None, "settings-ai-access", &[]))
-                        .key("pause_ai")
+                        .key(super::device::PAUSE.key)
                         .help(crate::catalogue::say(None, "settings-pause-ai-line", &[]))
                         .value(crate::catalogue::say(None, state, &[]))
-                        .button(
-                            action,
-                            change(Change::PauseAi {
-                                paused: !saved.pause_ai,
-                            }),
-                        ),
+                        .button(action, change(super::device::PAUSE.toggle(!saved.pause_ai))),
                 ],
             )
         }
-        Target::OnlineServices {} => online_services(&saved, engine),
+        Target::OnlineServices {} => online_services(saved, engine),
         Target::ClearHistory {} => Page::new(
             "settings-clear-history",
             vec![
@@ -603,17 +608,11 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
             .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
             .key("library.zotero-web")
             .button("settings-choose", navigate(Target::ZoteroWeb {})),
-        Row::new(
+        local_switch(
             "outside-files",
-            crate::catalogue::say(None, "attachment-text-outside-label", &[]),
-        )
-        .help(crate::catalogue::say(None, "attachment-text-outside-description", &[]))
-        .key("attachment_text_outside_library")
-        .toggle(
+            &super::device::OUTSIDE,
             saved.outside_files,
-            Some(change(Change::SetOutsideFiles {
-                enabled: !saved.outside_files,
-            })),
+            "attachment-text-outside-description",
         ),
     ]);
     if saved.zotero_selection.is_some() {
@@ -637,20 +636,12 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
                 .key("library.zotero")
                 .button("settings-choose", navigate(Target::ZoteroGroups {})),
         );
-        rows.push(
-            Row::new(
-                "better-bibtex",
-                crate::catalogue::say(None, "settings-zotero-better-bibtex", &[]),
-            )
-            .help(crate::catalogue::say(None, "settings-zotero-better-bibtex-line", &[]))
-            .key("zotero_better_bibtex")
-            .toggle(
-                saved.zotero_better_bibtex,
-                Some(change(Change::SetZoteroBetterBibtex {
-                    enabled: !saved.zotero_better_bibtex,
-                })),
-            ),
-        );
+        rows.push(local_switch(
+            "better-bibtex",
+            &super::device::BETTER,
+            saved.zotero_better_bibtex,
+            "settings-zotero-better-bibtex-line",
+        ));
         rows.push(auto_export(better_bibtex));
     }
     Page::new("settings-library-details", rows)
@@ -659,7 +650,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
 /// Whether Better BibTeX rewrites the library file at `file`.
 #[allow(clippy::disallowed_methods)]
 fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
-    std::fs::canonicalize(file).is_ok_and(|file| better_bibtex.keeps(&file))
+    ibis_sources::real_path(file).is_ok_and(|file| better_bibtex.keeps(&file))
 }
 
 /// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic
@@ -1018,7 +1009,7 @@ fn projects(saved: &SettingsResult) -> Page {
         .projects
         .iter()
         .map(|project| {
-            let mut row = Row::new(&project.name, &project.name).button(
+            let mut row = Row::new(&format!("project/{}", project.name), &project.name).button(
                 "settings-connection-open",
                 navigate(Target::Project {
                     name: project.name.clone(),
@@ -1635,12 +1626,14 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         );
         page.groups.push(Group { title: None, rows });
     }
-    let mut activity = vec![Row::new("log", result.queries).key("ai_log_queries").toggle(
-        result.log_queries,
-        Some(change(Change::SetAiQueryLog {
-            enabled: !result.log_queries,
-        })),
-    )];
+    let mut activity = vec![
+        Row::new("log", result.queries)
+            .key(super::device::QUERY_LOG.key)
+            .toggle(
+                result.log_queries,
+                Some(change(super::device::QUERY_LOG.toggle(!result.log_queries))),
+            ),
+    ];
     if app.activity.is_empty() && app.search_enabled && !result.paused {
         activity.push(
             Row::new("test", crate::catalogue::say(None, "ai-apps-test", &[]))
@@ -1689,33 +1682,41 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
     Ok(page)
 }
 
+pub(super) fn backup_picker(importing: bool) -> SettingsFilePicker {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    if importing {
+        SettingsFilePicker {
+            title: say("settings-import"),
+            ..picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"])
+        }
+    } else {
+        let today = crate::online::today();
+        SettingsFilePicker {
+            kind: SettingsFileKind::Save,
+            title: say("settings-export"),
+            name: Some(format!("ibis-settings-{today}.json")),
+            ..picker(
+                SettingsEntry::ExportSettings {
+                    replace: !cfg!(target_os = "macos"),
+                },
+                "settings-export-button",
+                &["json"],
+            )
+        }
+    }
+}
+
 fn backup(importing: bool) -> Page {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
-    let (title, help, button, picker) = if importing {
-        let picker = picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"]);
+    let picker = backup_picker(importing);
+    let (title, help, button) = if importing {
         (
             "settings-import-confirm",
             "settings-import-confirm-line",
             "settings-import-button",
-            SettingsFilePicker {
-                title: say("settings-import"),
-                ..picker
-            },
         )
     } else {
-        let picker = picker(SettingsEntry::ExportSettings {}, "settings-export-button", &["json"]);
-        let today = crate::online::today();
-        (
-            "settings-export",
-            "settings-export-line",
-            "settings-export-button",
-            SettingsFilePicker {
-                kind: SettingsFileKind::Save,
-                title: say("settings-export"),
-                name: Some(format!("ibis-settings-{today}.json")),
-                ..picker
-            },
-        )
+        ("settings-export", "settings-export-line", "settings-export-button")
     };
     Page::new(
         title,
@@ -2319,4 +2320,11 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
             action: Effect::Change { request: Change::PauseAi { paused: next }, .. }, ..
         }] if *next != paused));
     }
+}
+
+fn local_switch(id: &str, setting: &super::device::Setting, on: bool, help: &str) -> Row {
+    Row::new(id, crate::catalogue::say(None, setting.label, &[]))
+        .help(crate::catalogue::say(None, help, &[]))
+        .key(setting.key)
+        .toggle(on, Some(change(setting.toggle(!on))))
 }

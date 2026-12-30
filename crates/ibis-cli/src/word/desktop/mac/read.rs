@@ -1,6 +1,7 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
 use super::{DocField, Document, Problem, Snapshot, Word, revision_state};
+use ibis_engine::word::HeldBy;
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -111,6 +112,7 @@ pub(super) struct Survey {
     notes: [Vec<(i32, i32)>; 2],
     tracked: bool,
     revisions: [Option<i32>; 3],
+    comments: [Vec<(i32, i32)>; 3],
     stories: [String; 3],
     properties: Vec<(String, String)>,
 }
@@ -125,6 +127,17 @@ impl Survey {
                 .iter()
                 .zip(&self.revisions[1..])
                 .all(|(notes, n)| notes.is_empty() || *n == Some(0))
+    }
+
+    pub(super) fn notes_before(&self, point: i64) -> u32 {
+        self.notes[0].partition_point(|(at, _)| i64::from(*at) < point) as u32
+    }
+
+    pub(super) fn anchor(&self, story: &str) -> Option<i64> {
+        let index = story[1..].parse::<usize>().ok()?.checked_sub(1)?;
+        self.notes[usize::from(story.starts_with('e'))]
+            .get(index)
+            .map(|(at, _)| i64::from(*at))
     }
 
     pub(super) fn body_only(&self) -> bool {
@@ -170,6 +183,58 @@ fn preference(name: String, value: impl FnOnce() -> Result<String>) -> Result<Op
     Ok(Some((name, value()?)))
 }
 
+// Word exposes the anchors on the document. A range in a note need not
+// implement the collection. Never ask for a comment's author or text.
+pub(super) const COMMENTS: &str = r#"
+on run argv
+  tell application "Microsoft Word"
+    set d to active document
+    if name of d is not item 1 of argv or (id of active window as text) is not item 2 of argv then error number -128
+    set replyText to ""
+    try
+      set total to count of Word comments of d
+    on error
+      return "unknown"
+    end try
+    repeat with i from 1 to total
+      set kindNumber to -1
+      try
+        set span to scope of Word comment i of d
+        set storyKind to story type of span
+        if storyKind is main text story then set kindNumber to 0
+        if storyKind is footnotes story then set kindNumber to 1
+        if storyKind is endnotes story then set kindNumber to 2
+        if kindNumber ≥ 0 then
+          set replyText to replyText & kindNumber & " " & (start of content of span) & " " & (end of content of span) & linefeed
+        else
+          set replyText to replyText & "1 0 2147483647" & linefeed & "2 0 2147483647" & linefeed
+        end if
+      on error
+        if kindNumber is -1 then return "unknown"
+        set replyText to replyText & kindNumber & " 0 2147483647" & linefeed
+      end try
+    end repeat
+    return replyText
+  end tell
+end run"#;
+
+fn anchors(reply: &str) -> Result<[Vec<(i32, i32)>; 3]> {
+    if reply == "unknown" {
+        return Ok(std::array::from_fn(|_| vec![(0, i32::MAX)]));
+    }
+    let mut stories: [Vec<_>; 3] = Default::default();
+    for line in reply.lines() {
+        let mut words = line.split_whitespace();
+        let mut number = || words.next().and_then(|n| n.parse::<i32>().ok()).ok_or(Problem::Changed);
+        let (story, lo, hi) = (number()?, number()?, number()?);
+        if lo < 0 || lo > hi || words.next().is_some() {
+            return Err(Problem::Changed);
+        }
+        stories.get_mut(story as usize).ok_or(Problem::Changed)?.push((lo, hi));
+    }
+    Ok(stories)
+}
+
 fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
     let d = b.doc()?;
     let mut facts = Survey {
@@ -199,6 +264,13 @@ fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
             let n = s.story(&d, i).and_then(|r| s.enumerated_count(REVISION, &r));
             facts.revisions[i] = optional(n.map(Some), None)?;
         }
+    }
+    if facts.fields > 0 || !facts.body_only() {
+        facts.comments = anchors(&super::osascript(
+            COMMENTS,
+            &[&b.name, &b.window],
+            super::ScriptKind::Read,
+        )?)?;
     }
     let n = s.count(PROPERTIES, &d)?;
     facts.properties = s
@@ -300,8 +372,12 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         }
         let r = prop(b"2475", &f)?;
         let mut begin = None;
+        let mut unreadable = false;
         let (deleted, held) = match &plans[job.story] {
-            None => optional(range_state(s, &c, &r), (false, true))?,
+            None => optional(range_state(s, &c, &r).map(Some), None)?.unwrap_or_else(|| {
+                unreadable = true;
+                (false, false)
+            }),
             Some(v) if v.is_empty() => (false, false),
             Some(v) => {
                 let start = s.position(START, &c)?;
@@ -317,6 +393,23 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         if deleted {
             return Ok(None);
         }
+        let comments = &facts.comments[job.story];
+        let text = s.content(&r)?;
+        let cause = if comments.contains(&(0, i32::MAX)) {
+            Some(HeldBy::Unplaced)
+        } else if !comments.is_empty() && {
+            let lo = s.position(START, &r)?;
+            let hi = s.position(END, &r)?;
+            comments.iter().any(|&(from, to)| from < hi && to > lo)
+        } {
+            Some(HeldBy::Comment)
+        } else if text.contains('\u{1}') {
+            Some(HeldBy::Picture)
+        } else if text.contains('\u{2}') {
+            Some(HeldBy::Note)
+        } else {
+            held.then_some(HeldBy::Revision)
+        };
         let at = match (job.story, begin) {
             // In a single story field order already is document order. The
             // placement search also measured the caret in these units.
@@ -328,11 +421,13 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         Ok(Some(DocField {
             id: job.id(),
             at: at.into(),
+            new_note: false,
             note: job.note as u32,
             code,
-            text: s.content(&r)?,
+            text,
             fixed: false,
-            held,
+            held: unreadable || cause.is_some(),
+            cause,
         }))
     })?;
     Ok(rows.into_iter().flatten().collect())
@@ -456,6 +551,16 @@ impl Word {
             self.reading(16)?
         };
         self.bound = Some(reading.bound.clone());
+        self.unplaced_comment |= reading.fields.iter().any(|f| {
+            let story = if f.id.starts_with('n') {
+                1
+            } else if f.id.starts_with('e') {
+                2
+            } else {
+                0
+            };
+            f.held && reading.facts.comments[story].contains(&(0, i32::MAX))
+        });
         self.last = self.opening.as_ref().map(|_| reading.facts.clone());
         Ok(reading.facts.snapshot(reading.bound.name, reading.fields))
     }
@@ -492,6 +597,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn comment_places_belong_to_one_story_even_in_a_paper_with_notes() {
+        assert!(!COMMENTS.contains("«event"));
+        assert_eq!(anchors("").unwrap(), [vec![], vec![], vec![]]);
+        let seen = anchors("0 3 6\n2 8 10\n1 0 2147483647").unwrap();
+        assert_eq!(seen, [vec![(3, 6)], vec![(0, i32::MAX)], vec![(8, 10)]]);
+        assert!(anchors("unknown").unwrap().iter().all(|v| v == &[(0, i32::MAX)]));
+    }
+
+    #[test]
     fn file_and_window_spelling_keep_case_and_accents_but_accept_both_unicode_forms() {
         assert!(same_spelling("Café.docx – Word", "Cafe\u{301}.docx – Word"));
         assert!(!same_spelling("Café.docx – Word", "Café.docx:2 – Word"));
@@ -523,6 +637,7 @@ mod tests {
             notes: [vec![(42, 1)], vec![(88, 0)]],
             tracked: true,
             revisions: [Some(0), Some(2), Some(0)],
+            comments: anchors("0 12 15\n1 21 22\n2 4 9\n").unwrap(),
             stories: ["ab".into(), "foot".into(), "end".into()],
             properties: vec![("ZOTERO_PREF_1".into(), "style".into())],
         };
@@ -533,6 +648,9 @@ mod tests {
             |s| s.notes[0][0].0 += 1,
             |s| s.notes[1][0].1 += 1,
             |s| s.tracked = false,
+            |s| s.comments[0][0].0 += 1,
+            |s| s.comments[1].clear(),
+            |s| s.comments[2].clear(),
             |s| s.revisions[1] = Some(3),
             |s| s.revisions[0] = None,
             |s| s.stories[0] = "ba".into(),
@@ -615,7 +733,14 @@ mod tests {
         facts.notes[1].push((42, 0));
         facts.properties.push(("ZOTERO_PREF_2".into(), "b".into()));
         facts.properties.push(("ZOTERO_PREF_1".into(), "a".into()));
-        let snapshot = facts.snapshot("Paper".into(), Vec::new());
+        let field = DocField {
+            id: "b1".into(),
+            code: " ADDIN ZOTERO_ITEM CSL_CITATION {\"title\":\"A\u{1e}B\"} ".into(),
+            text: "Vale\u{1f}Fen\u{1e}May".into(),
+            ..Default::default()
+        };
+        let snapshot = facts.snapshot("Paper".into(), vec![field.clone()]);
+        assert_eq!(snapshot.fields, [field]);
         assert_eq!(snapshot.notes, 1);
         assert_eq!(snapshot.prefs.as_deref(), Some("ab"));
     }

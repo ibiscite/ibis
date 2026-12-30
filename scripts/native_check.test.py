@@ -81,7 +81,7 @@ for key in sys.argv[1:]:
         win32 = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(win32)
         driver = win32.Windows.__new__(win32.Windows)  # No real window or key.
-        titles = {1: "Ibis Picker", 2: "IbisOrchard.txt - Notepad", 3: "A person's page"}
+        titles = {1: "Ibis Picker", 2: "IbisOrchard.txt - Ibis check", 3: "A person's page"}
         driver.user32 = MagicMock()
         driver.user32.SendInput.side_effect = lambda count, *_: count
         driver.title, driver.ours = titles.get, lambda window: window in (1, 2)

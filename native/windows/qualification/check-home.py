@@ -90,7 +90,7 @@ class LibraryPage:
     def undo(self, _button):
         self.bar("LibraryUndo")
         # A PDF warning stays open and hides the next save confirmation.
-        notices = [say("picker-online-undone"), say("home-pdf-detached", file="tide.pdf")]
+        notices = [say("claim-addition-back"), say("claim-detached", file="tide.pdf")]
         self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus", dismiss=notices).get("dismissed"),
                   "the Library to report what happened to the PDF after Undo")
 
@@ -335,8 +335,6 @@ def journey(app, env, step):
         check.require_picker_closed(env)
     except (module.Unavailable, subprocess.CalledProcessError) as error:
         raise check.native_check.Unavailable() from error
-    if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
-        raise check.native_check.Unavailable()
     sequence = driver.user32.GetClipboardSequenceNumber
 
     def clipboard(*command):
@@ -433,6 +431,9 @@ def journey(app, env, step):
         if library.read_bytes():
             raise AssertionError("Expected an empty new library")
         library.write_bytes((check.ROOT / "fixtures/matrix/bibtex.bib").read_bytes())
+        # The editor is no app Ibis lists, and those get a key. The steps read a citation in a style.
+        subprocess.run([str(app.with_name("ibis.exe")), "settings", "set", "output", "apa"], cwd=app.parent, env=env,
+                       check=True, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
     paste_result = None
     if env.get("IBIS_TEST_PROFILE") == "1":
@@ -450,7 +451,7 @@ def journey(app, env, step):
                 search()
                 press(picker, check.ESCAPE)
                 wait(process, lambda: picker not in driver.windows(), "picker to hide")
-                editor = module.Notepad(driver, env)
+                editor = module.Editor(driver, env)
                 editor.press(*shortcut)
                 picker = search()
             with step("search") as look:
@@ -471,7 +472,7 @@ def journey(app, env, step):
                      not state.get("selected") and state.get("preview") == "unavailable", "no stale result")
                 require(picker)
                 if sequence() != before or driver.message(editor.edit, 0xB8):
-                    raise AssertionError("Return on a miss touched the clipboard or Notepad")
+                    raise AssertionError("Return on a miss touched the clipboard or the editor")
                 press(picker, check.CTRL, 0x41)
                 driver.text("lantern")
                 wait(process, selected, "the correct citation after a miss")
@@ -480,11 +481,11 @@ def journey(app, env, step):
                 copied = "Invented words copied before"
                 clipboard("Set-Clipboard", f"'{copied}'")
                 press(picker, check.ENTER)
-                wait(process, lambda: editor.matches(citation), "one citation in Notepad")
+                wait(process, lambda: editor.matches(citation), "one citation in the editor")
                 wait(process, lambda: clipboard("Get-Clipboard", "-Raw") == copied, "what was copied before on the clipboard again")
             with step("undo"):
                 editor.press(check.CTRL, 0x5A, suffix=citation)
-                wait(process, editor.matches, "one Undo in Notepad")
+                wait(process, editor.matches, "one Undo in the editor")
             with step("home") as look:
                 editor.press(*shortcut)
                 picker = search(library_ready=True)
@@ -526,7 +527,7 @@ def journey(app, env, step):
                 press(home, 0x12, 0x73)
                 wait(process, lambda: home not in driver.windows(), "Home to close")
 
-            wait(process, editor.matches, "Notepad foreground")
+            wait(process, editor.matches, "the editor in front")
             editor.press(*shortcut)
             picker = search(library_ready=True)
             press(picker, check.CTRL, check.SHIFT, 0x4C)
@@ -534,7 +535,7 @@ def journey(app, env, step):
 
             def found(words, title):
                 page.leave_library()
-                wait(process, editor.matches, "Notepad foreground")
+                wait(process, editor.matches, "the editor in front")
                 editor.press(*shortcut)
                 picker = search(library_ready=True)
                 require(picker)
@@ -546,7 +547,7 @@ def journey(app, env, step):
                 wait(process, lambda: picker not in driver.windows(), "picker to hide")
 
             class Page(LibraryPage):
-                """Its hands in the picker, which cites into Notepad and leaves Notepad and the clipboard as they were."""
+                """Its hands in the picker, which cites into the editor and leaves it and the clipboard as they were."""
 
                 open = None
 
@@ -561,7 +562,7 @@ def journey(app, env, step):
                         if driver.foreground() == self.home:
                             press(self.home, *shortcut)
                         else:
-                            wait(process, editor.matches, "Notepad foreground")
+                            wait(process, editor.matches, "the editor in front")
                             editor.press(*shortcut)
                     self.open = search(library_ready=True)
                     press(self.open, check.CTRL, 0x41)
@@ -628,7 +629,7 @@ def journey(app, env, step):
                             self.guard.unlink(missing_ok=True)
                         except OSError:
                             self.guard = None  # Never attribute a previous refusal to this Return.
-                    # Notepad's one Undo would join this citation to the one undone before it.
+                    # The editor's one Undo would join this citation to the one undone before it.
                     driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
 
@@ -636,7 +637,9 @@ def journey(app, env, step):
                     return [title for title in dict.fromkeys(read(self.open).get("titles", [])) if title in titles]
 
                 def chosen(self, citation):
-                    wait(process, lambda: read(self.open).get("preview") == citation, f"the preview {citation}")
+                    # Several works are counted after the citation, which then stands between marks.
+                    wait(process, lambda: (read(self.open).get("preview") or "").split("\u2069")[0].strip("\u2068") == citation,
+                         f"the preview {citation}")
 
                 def told(self, message):
                     wait(process, lambda: self.look(self.open, name=message).get("name"), f"the picker to say {message}")
@@ -644,13 +647,13 @@ def journey(app, env, step):
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
                     # Only an open picker can be waiting for another choice. A hidden one
-                    # may still be handing off, so give Notepad the usual observation time.
+                    # may still be handing off, so give the editor the usual observation time.
                     if not text and seconds < 15 and self.open not in driver.windows():
                         text = check.native_check.until(editor.added, seconds=15 - seconds)
                         seconds = 15
                     if text:
                         editor.press(check.CTRL, 0x5A, suffix=text)
-                        wait(process, editor.matches, "one Undo in Notepad")
+                        wait(process, editor.matches, "one Undo in the editor")
                         return text
                     try:
                         decision = paste_result.read_text(encoding="ascii") if paste_result is not None else None
@@ -661,9 +664,9 @@ def journey(app, env, step):
                     effect = json.loads(decision) if decision else {}
                     decision = effect.get("reason") or effect.get("uncertainty") or effect.get("outcome", "unavailable")
                     front = driver.foreground()
-                    where = ("Notepad" if front == editor.window else "picker" if front == self.open else
+                    where = ("editor" if front == editor.window else "picker" if front == self.open else
                              "Ibis" if front and driver.owner(front) == process.pid else "other")
-                    message = (f"No Notepad citation after {seconds}s. Paste={decision}, "
+                    message = (f"No citation in the editor after {seconds}s. Paste={decision}, "
                                f"pickerOpen={self.open in driver.windows()}, frontAtTimeout={where}")
                     if decision == "target-changed":
                         message += f", round={self.matches_round}" + check.native_check.paste_guard(self.guard)
@@ -701,7 +704,7 @@ def journey(app, env, step):
                     raise AssertionError("Picker hid before Quit")
                 press(picker, check.ENTER, runs=True)
                 exited()
-                wait(editor.process, editor.matches, "Notepad after quitting Ibis")
+                wait(editor.process, editor.matches, "the editor after quitting Ibis")
                 editor.close()
                 editor = None
         finally:

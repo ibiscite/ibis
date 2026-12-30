@@ -1,6 +1,6 @@
 //! A device-local choice of a public, anonymous catalogue. Never register its
 //! host for other operations, or take an address from the lookup request.
-use super::{BNF, EngineError, OnlineService, Protocol, Source, Url, input};
+use super::{BNF, EngineError, OnlineService, Source, Url, input};
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::{ErrorCode, ErrorReason};
 use serde::{Deserialize, Serialize};
@@ -37,9 +37,7 @@ pub(crate) fn validate_endpoint(address: &str, owner: OnlineService) -> Result<(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/-._~".contains(&b))
         || url.as_str().trim_end_matches('/') != address.trim_end_matches('/')
-        || super::super::CATALOGUES
-            .iter()
-            .any(|source| source.hosts.contains(&host) && source.switch() != Some(owner))
+        || super::super::catalogues().any(|source| source.hosts.contains(&host) && source.switch() != Some(owner))
     {
         return Err(input());
     }
@@ -47,6 +45,25 @@ pub(crate) fn validate_endpoint(address: &str, owner: OnlineService) -> Result<(
 }
 
 impl LabCatalogue {
+    pub(crate) fn from_address(address: &str) -> Result<Self, EngineError> {
+        let name = Url::parse(address)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .ok_or_else(input)?;
+        let standard = if address.ends_with(CKAN_SEARCH) {
+            Standard::Ckan
+        } else {
+            Standard::Sru
+        };
+        let catalogue = Self {
+            name,
+            standard,
+            address: address.to_owned(),
+        };
+        catalogue.validate()?;
+        Ok(catalogue)
+    }
+
     pub(crate) fn validate(&self) -> Result<(), EngineError> {
         if self.name.is_empty()
             || self.name.len() > 120
@@ -109,15 +126,3 @@ impl Source {
         }
     }
 }
-
-pub(crate) const LAB: Source = Source {
-    service: OnlineService::Lab,
-    name: "Lab",
-    // No default address. A lab search requires a saved configuration.
-    endpoint: "",
-    protocol: Protocol::Sru {
-        version: "1.2",
-        index: "cql.serverChoice",
-        schema: "dc",
-    },
-};

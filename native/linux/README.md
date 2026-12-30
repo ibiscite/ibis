@@ -43,8 +43,9 @@ Settings asks the Background portal to manage autostart. Ibis offers **Open
 Ibis**, **Settings** and **Quit Ibis** from its status item if the desktop has a
 StatusNotifierItem tray host.
 
-The shell launches the adjacent `ibis` executable and uses the private
-picker stream relayed to the warm daemon. The engine owns the library,
+GTK calls `ibis-link` directly. Each session connects to the same engine
+for this installation and profile. The link starts the adjacent `ibis` when
+needed and checks the user and build. The engine owns the library,
 results, highlighted item, citation draft, preview and delivery ticket. GTK
 owns windows, focus, clipboard and desktop integration.
 
@@ -100,7 +101,7 @@ The Library check runs with `home-tidy`. For Preview, put the pinned
 and clears Find. Pass `--only preview` to require that check on its own.
 
 Cloud sessions run Ubuntu 24.04, whose GTK is too old for the app. There
-`scripts/dev.sh build`, `smoke` and `shots` build and check the app in a GNOME 50
+`scripts/dev.sh build`, `try` and `shots` build and check the app in a GNOME 50
 container (`Containerfile`) under Docker, with the host's Rust toolchain and the
 app in `target/gnome50`.
 

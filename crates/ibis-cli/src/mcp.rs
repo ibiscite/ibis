@@ -33,7 +33,7 @@ mod tools;
 mod view;
 #[cfg(test)]
 pub(crate) use tools::agent_tools;
-pub use tools::{MAX_ANSWER, MAX_HITS, MAX_LIST, Refusal};
+pub use tools::{MAX_ANSWER, MAX_HITS, MAX_LIST, Refusal, tool_list};
 pub use view::{MAX_TEXT, reference};
 
 /// The current MCP revision: no handshake, the version travels in each request's `_meta`.
@@ -187,7 +187,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                             && let (Some(mut reply), Some(bytes)) = (reply, bytes)
                         {
                             let search = job.session.search.get().is_some();
-                            let sent = if job.session.finish_search(&job.engine, &mut reply) {
+                            let sent = if job.session.finish(&job.engine, &mut reply) {
                                 transport
                                     .writer
                                     .write_all(&bytes)
@@ -399,6 +399,12 @@ pub struct Session {
     settings_client: Option<String>,
     search: std::sync::OnceLock<Box<SearchAccess>>,
     quotes: quotes::Quotes,
+    /// Set only by a successful, atomic Once decision in the current call.
+    spent: std::sync::OnceLock<()>,
+    /// The library whose files the current call read.
+    library: std::sync::OnceLock<ibis_core::contract::LibraryId>,
+    /// The tool of an answer not yet sent, and whether the app could search.
+    asked: Option<(&'static str, bool)>,
 }
 
 #[derive(Debug, Clone)]
@@ -471,6 +477,15 @@ impl Session {
         self.settings_client
             .as_deref()
             .is_none_or(|id| saved.is_some_and(|s| agent_access::search_enabled(s, id)))
+    }
+
+    /// Whether `reply` may still be sent as it is. If not, it now says why.
+    fn finish(&mut self, engine: &Engine, reply: &mut Value) -> bool {
+        if let Some(refusal) = tools::refused_since(engine, self, &reply["result"]) {
+            replace_result(&mut reply["result"], refusal);
+            return false;
+        }
+        self.finish_search(engine, reply)
     }
 
     // Check the whole search, even a miss, against one snapshot after
@@ -580,9 +595,10 @@ pub fn handle(engine: &Engine, session: &mut Session, message: &Value) -> Option
             .map(Arc::new);
     }
     let mut reply = handle_with_cancellation(engine, session, message, &cancel)?;
+    let search = session.search.get().is_some();
+    session.finish(engine, &mut reply);
     session.quotes.finish(engine, reply["result"]["isError"] == false);
-    if session.search.get().is_some() {
-        session.finish_search(engine, &mut reply);
+    if search {
         session.record(
             engine,
             "search",
@@ -599,6 +615,10 @@ fn replace_result(result: &mut Value, problem: Refusal) {
         if let Some(value) = result.get_mut(field) {
             refused[field] = value.take();
         }
+    }
+    // A refusal asks the person nothing, also where a question stood before.
+    if refused.get("resultType").is_some() {
+        refused["resultType"] = json!("complete");
     }
     *result = refused;
 }

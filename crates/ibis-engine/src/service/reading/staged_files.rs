@@ -6,7 +6,8 @@ use crate::{
     preview::{PreviewSource, PreviewTarget},
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
-use ibis_os::atomic_file::{FileLock, create_private, open_private};
+use ibis_os::atomic_file::create_private;
+use ibis_os::scratch::{Area, Scratch};
 use std::{
     fs,
     io::{self, Write},
@@ -14,7 +15,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-const PREFIX: &str = "ibis-share-";
+const SHARES: Area = Area::files("ibis-share-", |_| true);
 const KEEP: Duration = Duration::from_secs(15 * 60);
 const GRACE: Duration = Duration::from_secs(2 * 60);
 const TARGET_FILES: usize = 8;
@@ -37,7 +38,7 @@ pub(crate) fn stage_share(
     let name = source.path.file_name().ok_or_else(stale)?;
     let (stage, path) = stage_in_cache(name, |file| file.write_all(&bytes))?;
     authorize()?;
-    let _ = stage.keep();
+    stage.hand_off().map_err(|_| error(ErrorCode::SourceUnavailable))?;
     Ok(path)
 }
 
@@ -46,14 +47,14 @@ pub(crate) fn stage_export(
     save: impl FnOnce(&mut fs::File) -> io::Result<()>,
 ) -> Result<PathBuf, EngineError> {
     let (stage, path) = stage_in_cache(name.as_ref(), save)?;
-    let _ = stage.keep();
+    stage.hand_off().map_err(|_| error(ErrorCode::SourceUnavailable))?;
     Ok(path)
 }
 
 fn stage_in_cache(
     name: &std::ffi::OsStr,
     save: impl FnOnce(&mut fs::File) -> io::Result<()>,
-) -> Result<(tempfile::TempDir, PathBuf), EngineError> {
+) -> Result<(Scratch, PathBuf), EngineError> {
     let root = crate::identity::cache_dir().ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
     stage(&root.join("preview-shares"), name, SystemTime::now(), save).map_err(|failure| match failure.kind() {
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
@@ -63,44 +64,30 @@ fn stage_in_cache(
     })
 }
 
+pub(crate) fn recover_shares() {
+    if let Some(root) = crate::identity::cache_dir() {
+        sweep(&root.join("preview-shares"), SystemTime::now(), 0);
+    }
+}
+
+fn sweep(root: &Path, now: SystemTime, incoming: usize) {
+    SHARES.sweep(root, now, |age, index| {
+        age < GRACE || (age < KEEP && index + incoming < TARGET_FILES)
+    });
+}
+
 fn stage(
     root: &Path,
     name: &std::ffi::OsStr,
     now: SystemTime,
     save: impl FnOnce(&mut fs::File) -> io::Result<()>,
-) -> io::Result<(tempfile::TempDir, PathBuf)> {
+) -> io::Result<(Scratch, PathBuf)> {
+    if Path::new(name).file_name() != Some(name) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     ibis_os::paths::private_folder(root)?;
-    let lock = open_private(&root.join("shares.lock"))?;
-    let _lock = FileLock::acquire(lock, Duration::from_millis(100))?;
-    let mut copies = Vec::new();
-    for entry in fs::read_dir(root)?.flatten() {
-        if !entry.file_name().to_string_lossy().starts_with(PREFIX) {
-            continue;
-        }
-        if let Ok(metadata) = entry.metadata()
-            && metadata.is_dir()
-            && let Ok(modified) = metadata.modified()
-        {
-            copies.push((modified, entry.path()));
-        }
-    }
-    copies.sort_unstable_by_key(|&(modified, _)| modified);
-    let mut count = copies.len() + 1; // Include the incoming copy.
-    for (modified, path) in copies {
-        let age = now.duration_since(modified).unwrap_or_default();
-        if age < GRACE || (age < KEEP && count <= TARGET_FILES) {
-            break;
-        }
-        // Windows may still have a copy open. Try it again on the next share.
-        if fs::remove_dir_all(path).is_ok() {
-            count -= 1;
-        }
-    }
-    let mut builder = tempfile::Builder::new();
-    builder.prefix(PREFIX);
-    #[cfg(unix)]
-    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-    let directory = builder.tempdir_in(root)?;
+    sweep(root, now, 1);
+    let directory = SHARES.create(root)?;
     let path = directory.path().join(name);
     save(&mut create_private(&path)?)?;
     Ok((directory, path))
@@ -118,7 +105,7 @@ mod tests {
                 file.write_all(b"An invented passage")
             })
             .unwrap();
-            let _ = dir.keep();
+            dir.hand_off().unwrap();
             path
         };
         let copies: Vec<_> = (0..20).map(|_| share(SystemTime::now())).collect();
@@ -128,5 +115,8 @@ mod tests {
         let latest = share(SystemTime::now() + Duration::from_secs(121));
         assert!(latest.exists());
         assert_eq!(copies.iter().filter(|path| path.exists()).count(), 7);
+        sweep(root.path(), SystemTime::now() + KEEP, 0);
+        assert!(!latest.exists());
+        assert!(fs::read_dir(root.path()).unwrap().next().is_none());
     }
 }

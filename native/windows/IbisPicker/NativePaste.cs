@@ -17,6 +17,9 @@ internal static class NativePaste
 {
     private const string Library = "ibis_native_ffi";
 
+    [DllImport(Library, EntryPoint = "ibis_native_clipboard_message", ExactSpelling = true)]
+    internal static extern void ClipboardMessage(nint owner, uint message, uint format, uint reader);
+
     /// <summary>Remember the app in front before the picker shows. Its target is null when there is none to paste
     /// into; the whole capture is null only when the library's answer could not be read.</summary>
     internal static NativeCapture? Capture(nint picker)

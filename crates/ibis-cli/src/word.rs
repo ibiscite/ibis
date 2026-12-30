@@ -160,14 +160,12 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         )
         .mut_subcommand("bibliography", bound)
         .subcommand(bound(refresh))
+        .subcommand(bound(
+            Command::new("undo").about("Undo the last Ibis change in the front Word document"),
+        ))
         .subcommand(
             Command::new("steps")
-                .arg(
-                    Arg::new("mac-writer")
-                        .long("mac-writer")
-                        .hide(true)
-                        .action(ArgAction::SetTrue),
-                )
+                .arg(Arg::new("front").long("front").hide(true).action(ArgAction::SetTrue))
                 .hide(true)
                 .about(
                     "Change a document that another program holds, one step at a time, over standard input and output",
@@ -230,9 +228,10 @@ pub(super) fn run(
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
-    #[cfg(target_os = "macos")]
-    if name == "steps" && action.get_flag("mac-writer") {
-        return plugin_write(input).map_err(|p| unavailable(&p.sentence()));
+    #[cfg(any(target_os = "macos", windows))]
+    if name == "steps" && action.get_flag("front") {
+        return front(&Libraries::new(engine, matches, defaults), input, output)
+            .map_err(|p| unavailable(&p.sentence()));
     }
     if name == "steps" {
         return steps(&Libraries::new(engine, matches, defaults), input, output);
@@ -277,7 +276,7 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
-        "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
+        "insert" | "bibliography" | "refresh" | "undo" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
             // The pane is interface, so it speaks the app's language; the
             // rest of the command line stays English.
@@ -337,43 +336,34 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
     Ok(())
 }
 
-/// The Mac checks use the very same writer as insertion and refresh.
-#[cfg(target_os = "macos")]
-fn plugin_write(input: &mut impl BufRead) -> Result<ExitCode, Problem> {
-    use document::Document;
-    #[derive(serde::Deserialize)]
-    struct Batch {
-        name: String,
-        prefs: Option<String>,
-        edits: Vec<(ibis_engine::FieldEdit, String)>,
-    }
-    let batch: Batch = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
+/// The desktop scripts use the same reader and writer as the picker.
+#[cfg(any(target_os = "macos", windows))]
+fn front(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl Write) -> Result<ExitCode, Problem> {
+    use document::{Command, Document};
+    let request: Option<(Value, document::Start)> = serde_json::from_reader(input).map_err(|_| Problem::Changed)?;
     let mut word = desktop::Word::front(None, None)?;
-    word.writing(|word| {
-        let doc = word.read()?;
-        if doc.name != batch.name {
-            return Err(Problem::Switched);
-        }
-        let edits = batch
-            .edits
-            .iter()
-            .map(|(edit, text)| {
-                if !doc
-                    .fields
-                    .iter()
-                    .any(|f| f.id == edit.id && f.code == edit.expect && &f.text == text)
-                {
-                    return Err(Problem::Changed);
-                }
-                Ok(document::Edit::new(edit, text))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        word.write(batch.prefs.as_deref().map(document::pref_pieces).as_deref(), &edits)?;
-        Ok(())
-    })?;
-    if let Some(message) = word.notice() {
-        eprintln!("{message}");
-    }
+    let Some((shown, start)) = request else {
+        serde_json::to_writer(output, &word.read()?).map_err(|_| Problem::Engine)?;
+        return Ok(ExitCode::Ok);
+    };
+    let Some(command @ (Command::Revise(..) | Command::Transfer { .. })) = start.command else {
+        return Err(Problem::Changed);
+    };
+    let work = |word: &mut desktop::Word| {
+        document::run_shown(
+            word,
+            ibis_engine::FieldsApp::Word,
+            command,
+            &start.look,
+            &mut |r, o| libraries.fields(r, o, &mut |_, _| ()),
+            Some(&shown),
+        )
+    };
+    #[cfg(windows)]
+    let answer = work(&mut word)?;
+    #[cfg(target_os = "macos")]
+    let answer = word.writing(work)?;
+    serde_json::to_writer(output, &answer).map_err(|_| Problem::Engine)?;
     Ok(ExitCode::Ok)
 }
 
@@ -477,6 +467,30 @@ fn refreshed(written: usize, restyle: bool, from_library: bool) -> &'static str 
     }
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn held_words(left: &[document::Left]) -> Vec<String> {
+    use document::HeldBy;
+    let mut counts = std::collections::BTreeMap::new();
+    for field in left {
+        if field.kept.reason != ibis_engine::KeptReason::Held {
+            continue;
+        }
+        let key = match field.cause {
+            Some(HeldBy::Comment) => "word-pane-kept-comment",
+            Some(HeldBy::Revision) => "word-pane-kept-revision",
+            Some(HeldBy::Picture) => "word-pane-kept-picture",
+            Some(HeldBy::Note) => "word-pane-kept-note",
+            Some(HeldBy::Unplaced) => continue, // Named by Word::notice.
+            None => "word-pane-kept-held",
+        };
+        *counts.entry(key).or_insert(0usize) += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(key, count)| ibis_engine::catalogue::say(None, key, &[("count", &count.to_string())]))
+        .collect()
+}
+
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
 /// with the resolved citation it granted.
@@ -495,7 +509,7 @@ fn edit(
     use ibis_core::contract::picker::WordInsertion;
     use ibis_core::contract::{Locator, LocatorTerm};
     use ibis_engine::{FieldCite, request::ItemSelector};
-    let mut style = action.get_one::<String>("style").cloned();
+    let mut style = action.try_get_one::<String>("style").ok().flatten().cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
     let offered = with_app && action.get_flag("offer-citation");
     let target = action.get_one::<PathBuf>("document");
@@ -517,28 +531,42 @@ fn edit(
             Ok(word)
         });
     }
+    // Kept for the same reason: this Word took the place, and only it may write there.
+    #[cfg(windows)]
+    let mut opened = None;
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
+            #[cfg(windows)]
+            let mut offer_made = None;
             if offered {
                 #[cfg(target_os = "macos")]
                 let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
                 #[cfg(windows)]
-                let here = action
-                    .get_one::<i32>("window-handle")
-                    .copied()
-                    .filter(|window| *window != 0)
-                    .and_then(|window| {
-                        let digest = action.get_one::<String>("document-digest").cloned();
-                        desktop::Word::front(Some(window), digest).ok()?.citation_at_cursor()
-                    });
-                #[cfg(windows)]
-                let document_style = here.as_ref().and_then(|asked| asked.style.clone());
+                let (here, document_style) = {
+                    let window = action.get_one::<i32>("window-handle").copied();
+                    let digest = action.get_one::<String>("document-digest").cloned();
+                    let read = window
+                        .filter(|window| *window != 0)
+                        .ok_or(Problem::NoDocument)
+                        .and_then(|window| desktop::Word::front(Some(window), digest))
+                        .and_then(|mut word| Ok((word.offer()?, word)));
+                    let (offer, word) = match read {
+                        Ok((offer, word)) => (offer, Ok(word)),
+                        Err(problem) => ((None, None), Err(problem)),
+                    };
+                    opened = Some(word);
+                    offer
+                };
                 #[cfg(target_os = "macos")]
                 let unavailable = word.is_err();
                 #[cfg(windows)]
                 let unavailable = false;
                 offer(here.as_ref(), document_style, unavailable, output)?;
+                #[cfg(windows)]
+                {
+                    offer_made = here;
+                }
             }
             input
                 .read_to_string(&mut text)
@@ -555,6 +583,10 @@ fn edit(
                         && opened.offer().0.as_ref() != Some(&change.asked)
                     {
                         word = Err(Problem::Changed);
+                    }
+                    #[cfg(windows)]
+                    if offered && offer_made.as_ref() != Some(&change.asked) {
+                        opened = Some(Err(Problem::Changed));
                     }
                     Command::Correct(change)
                 }
@@ -587,6 +619,7 @@ fn edit(
             )
         }
         "bibliography" => Command::Bibliography,
+        "undo" => Command::Undo,
         _ => refresh_command(matches),
     };
     // An Ibis format id, as the picker sends it, names its CSL style.
@@ -616,7 +649,9 @@ fn edit(
     }
     let mut fields = |request: &ibis_engine::FieldsRequest, options| libraries.fields(request, options, &mut |_, _| ());
     #[cfg(windows)]
-    let word = if target.is_none() {
+    let word = if let Some(word) = opened {
+        word
+    } else if target.is_none() {
         let handle = action.get_one::<i32>("window-handle").copied();
         match handle {
             Some(0) => Err(Problem::NoDocument),
@@ -638,7 +673,7 @@ fn edit(
             && !json
             && let Some(style) = &style
         {
-            let (outcome, offer) = word.writing(|word| document::restore::restyle(word, path, style, &mut fields))?;
+            let (outcome, offer) = word.writing(|word| document::restyle(word, path, style, &mut fields))?;
             if let Some(offer) = unless_warned(word.notice(), offer, output)? {
                 // The picker's private pipe: one record separator offers a
                 // return. Only an explicit click sends R. EOF dismisses it.
@@ -676,6 +711,15 @@ fn edit(
     }) {
         // The app puts what happened, unread, in the picker's receipt.
         result if with_app => {
+            let result = result.map(|mut outcome| {
+                for message in held_words(&outcome.left) {
+                    outcome.warning = Some(match outcome.warning {
+                        Some(old) => format!("{old} {message}"),
+                        None => message,
+                    });
+                }
+                outcome
+            });
             let (insertion, code) = match result {
                 Ok(Outcome {
                     warning: Some(warning),
@@ -711,12 +755,15 @@ fn edit(
         serde_json::to_string(&outcome)
             .map_err(|_| EngineError::new(ErrorCode::Internal))
             .map(|line| writeln!(output, "{line}"))?
+    } else if name == "undo" {
+        writeln!(output, "{}", outcome.warning.unwrap_or_default())
     } else {
         let Outcome {
             written,
             kept,
             style_back,
             held,
+            left,
             unresolved,
             outdated,
             tracked,
@@ -749,11 +796,8 @@ fn edit(
             if restyle && tracked {
                 writeln!(output, "Track Changes doesn't show this.")?;
             }
-            if held > 0 {
-                writeln!(
-                    output,
-                    "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
-                )?;
+            for message in held_words(&left) {
+                writeln!(output, "{message}")?;
             }
             let kept = kept - held;
             if kept > 0 {
@@ -841,6 +885,8 @@ pub(crate) struct Libraries<'a> {
     open: Mutex<Option<Opened<'a>>>,
     shells: picker::Shells,
     exchanges: document::Exchanges,
+    /// What the pane shows with every request; see [`pane_key`].
+    pane_key: String,
 }
 
 struct Opened<'a> {
@@ -902,8 +948,9 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
-            shells: picker::Shells::new(PathBuf::new()),
+            shells: picker::Shells::new(None),
             exchanges: document::Exchanges::default(),
+            pane_key: String::new(),
         }
     }
 
@@ -913,8 +960,9 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
-            shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
-            exchanges: document::Exchanges::default(),
+            shells: picker::Shells::new(None),
+            exchanges: document::Exchanges::new(settings_file()),
+            pane_key: String::new(),
         }
     }
 
@@ -1142,7 +1190,8 @@ fn serve(
             ));
         }
     };
-    let libraries = Libraries::new(engine, matches, defaults);
+    let mut libraries = Libraries::new(engine, matches, defaults);
+    libraries.pane_key = pane_key(directory)?;
     if let Err(failure) = libraries.prepare() {
         // The app's server keeps running: the pane says what to choose.
         if !with_app {
@@ -1210,6 +1259,16 @@ fn serve_status(output: &mut impl Write, status: &str) -> Result<ExitCode, Failu
 
 fn unavailable(message: &str) -> Failure {
     Failure::new(ErrorCode::SourceUnavailable, message)
+}
+
+/// What tells the pane from another program on this computer. Only the add-in's
+/// manifest names it, in the pane's address, and only this person can read
+/// that. It follows the certificate's private key, so both change together.
+fn pane_key(directory: &Path) -> Result<String, Failure> {
+    let mut key = std::fs::read(directory.join(KEY))
+        .map_err(|_| unavailable("Ibis could not load its Word certificate and key. Run ibis word setup first."))?;
+    key.extend_from_slice(b"ibis word pane");
+    Ok(ibis_core::contract::Fingerprint::of_bytes(&key).as_str().to_owned())
 }
 
 fn tls(directory: &Path) -> io::Result<Arc<ServerConfig>> {
@@ -1487,6 +1546,9 @@ fn response(
     if only("origin") != Some(format!("https://{localhost}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "origin"));
     }
+    if only("x-ibis-pane").unwrap_or_default() != libraries.pane_key.as_bytes() {
+        return Err(refuse(FORBIDDEN, "pane"));
+    }
     // A pane loaded from an earlier server: its words and picker session are
     // gone, so it reloads rather than show refusals.
     if only("x-ibis-server").is_some_and(|served| served != server_id().as_bytes()) {
@@ -1547,6 +1609,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/ibis-mark-on-dark.svg" => (
             "image/svg+xml",
             include_bytes!("../../../brand/exports/ibis-mark-on-dark.svg"),
+        ),
+        "/scene.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/scene.mjs"),
         ),
         "/taskpane.mjs" => (
             "text/javascript; charset=utf-8",

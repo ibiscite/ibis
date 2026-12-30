@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! What one version of a document leaves behind for the next one never shows:
 //! after every edit the document reads as if it were written from nothing.
 use ibis_core::contract::*;
@@ -64,7 +63,7 @@ fn citation(rng: &mut Rng, works: usize) -> Vec<Value> {
 
 fn write(formatter: &Formatter, library: &Snapshot, style: &str, document: &[Vec<Value>]) -> (String, Duration) {
     let output = ResolvedOutput::new(style, None).unwrap();
-    let notes = Formatter::style_writes_notes(style).unwrap();
+    let notes = output.writes_notes();
     write_as(formatter, library, &output, notes, document)
 }
 
@@ -100,6 +99,7 @@ fn write_as(
 
 #[test]
 fn an_edited_document_reads_as_if_written_from_nothing() {
+    let _guard = super::format_test();
     // Author and year, notes, numbers, and author and title.
     for (seed, style) in [
         (77, "apa"),
@@ -154,6 +154,7 @@ fn assert_as_from_nothing(style: &ResolvedOutput, documents: &[&[usize]]) {
 
 #[test]
 fn numbers_that_count_down_stay_so() {
+    let _guard = super::format_test();
     for key in [r#"variable="citation-number""#, r#"macro="number""#] {
         let style = own_style(
             r#"<macro name="number"><text variable="citation-number"/></macro>"#,
@@ -166,6 +167,7 @@ fn numbers_that_count_down_stay_so() {
 
 #[test]
 fn a_number_written_with_a_character_code_is_still_a_number() {
+    let _guard = super::format_test();
     for hyphen in ["&#45;", "&#x2D;"] {
         let style = own_style(
             "",
@@ -182,6 +184,7 @@ fn a_number_written_with_a_character_code_is_still_a_number() {
 /// it is the first thing its parser takes for a whole file.
 #[test]
 fn a_style_file_that_starts_with_a_space_is_read_whole() {
+    let _guard = super::format_test();
     let number = r#"<text variable="citation-number" suffix=". "/>"#;
     for start in [" ", "\n\t"] {
         let xml = format!(
@@ -194,6 +197,7 @@ fn a_style_file_that_starts_with_a_space_is_read_whole() {
 
 #[test]
 fn an_entry_that_counts_its_books_chapters_counts_them_again() {
+    let _guard = super::format_test();
     let types = "book chapter article-journal legal_case webpage";
     for test in ["container-multiple", "container-subsequent"] {
         let style = own_style(
@@ -214,6 +218,7 @@ fn an_entry_that_counts_its_books_chapters_counts_them_again() {
 /// whatever was written before it.
 #[test]
 fn a_date_range_reads_the_same_whatever_was_written_before_it() {
+    let _guard = super::format_test();
     let works = [
         ("range", json!([[2000], [2001]])),
         ("days", json!([[2000, 5, 15], [2001, 3, 6]])),
@@ -262,6 +267,7 @@ fn a_date_range_reads_the_same_whatever_was_written_before_it() {
 
 #[test]
 fn a_changed_style_of_the_same_name_writes_by_its_new_rules() {
+    let _guard = super::format_test();
     let library = std::sync::Arc::new(library(&mut Rng(9), 1));
     let formatter = Formatter::new().unwrap();
     let request: CitationRequest = serde_json::from_value(json!({
@@ -290,6 +296,7 @@ fn a_changed_style_of_the_same_name_writes_by_its_new_rules() {
 
 #[test]
 fn one_more_citation_costs_its_own_work() {
+    let _guard = super::format_test();
     let mut rng = Rng(5);
     let library = library(&mut rng, 40);
     let mut document: Vec<_> = (0..80).map(|_| citation(&mut rng, 40)).collect();

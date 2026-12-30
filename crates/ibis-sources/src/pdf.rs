@@ -28,11 +28,6 @@ pub use index::{IndexProgress, PdfIndex};
 mod images;
 pub mod render;
 pub use images::{DEFAULT_PAGE_IMAGE_WIDTH, MAX_PAGE_IMAGE_BYTES, PAGE_IMAGE_WIDTHS, PageImage};
-// SAFETY: only the post-fork descriptor boundary needs unsafe calls.
-#[cfg(unix)]
-#[allow(unsafe_code)]
-#[path = "pdf/inheritance.rs"]
-pub(crate) mod inheritance;
 
 #[path = "pdf/details.rs"]
 mod details;
@@ -567,7 +562,7 @@ impl PdfReader {
         // std::process uses PROC_THREAD_ATTRIBUTE_HANDLE_LIST for stdio, so
         // other inheritable handles are excluded by CreateProcess itself.
         #[cfg(unix)]
-        inheritance::restrict(&mut command).map_err(|_| Refusal::Unavailable)?;
+        ibis_os::inheritance::restrict(&mut command).map_err(|_| Refusal::Unavailable)?;
         ceiling::Ceiling::prepare(&mut command);
         let (stdin, snapshot) = match input {
             PdfInput::File(file) => (Stdio::from(file), None),
@@ -1049,7 +1044,7 @@ mod tests {
     #[test]
     fn bytes_are_read_only_from_the_file_that_was_opened() {
         let folder = tempfile::tempdir().unwrap();
-        let path = crate::plain_path(&folder.path().canonicalize().unwrap()).join("notes.txt");
+        let path = crate::plain_path(&crate::real_path(folder.path()).unwrap()).join("notes.txt");
         std::fs::write(&path, "Invented tides.").unwrap();
         let go: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| false);
         let stamp = LocalPdf::open_any(&path, go.clone()).unwrap().stamp();

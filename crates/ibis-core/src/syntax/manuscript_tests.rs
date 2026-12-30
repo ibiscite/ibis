@@ -595,6 +595,7 @@ fn a_percent_sign_in_a_latex_address_hides_no_citation() {
         // Nothing inside an address cites.
         r"\path{notes%20archive\cite{ghost}}",
         r"\path|\cite{ghost}|",
+        r"\path-a\cite{ghost}-",
     ] {
         let text = format!("See {address} and \\cite{{vale}}. % \\cite{{fen}}");
         let found = keys(TextKind::Latex, &text);
@@ -606,6 +607,7 @@ fn a_percent_sign_in_a_latex_address_hides_no_citation() {
         r"\href{https://example.org/a%20b}{as \cite{vale} says}",
         r"\path (0,0) -- (1,1) node {\cite{vale}};",
         r"Use \url. See \cite{vale}. Then stop.",
+        r"A \path-based way \cite{vale} is well-known.",
         r"\newcommand{\link}{\url} \cite{vale} {}",
     ] {
         assert_eq!(keys(TextKind::Latex, text).len(), 1, "{text}");
@@ -846,15 +848,66 @@ fn a_bibliography_name_is_read_from_the_same_commands_as_the_citations() {
     let text = "% \\bibliography{old}\n\\\\bibliography{no}\n\\url{a\\bibliography{b}}\n\
         \\bibliographystyle{plain}\n\\bibliography{refs,%\n  more%\n}\n";
     assert_eq!(
-        latex_bibliography(text),
+        latex(text).bibliography,
         [Ok("refs.bib".to_owned()), Ok("more.bib".to_owned())]
     );
     // TeX goes on with a name after a comment, and a later refusal quotes the right line.
     assert_eq!(
-        latex_bibliography("% note\n\\addbibresource{re% why\n  fs.bib}\n\\addbibresource[location=remote]{x}"),
+        latex("% note\n\\addbibresource{re% why\n  fs.bib}\n\\addbibresource[location=remote]{x}").bibliography,
         [
             Ok("refs.bib".to_owned()),
             Err("\\addbibresource[location=remote]{x}".to_owned())
         ]
     );
+}
+
+#[test]
+fn latex_dialect_resources_and_style_use_active_commands_only() {
+    let sample = r"\verb|\usepackage{biblatex}| % \autocite{a}
+\begin{verbatim}\addbibresource{bad}\cite{b}\end{verbatim}
+\citep *[p. 9]{ignored}\citep*[p. 3]{real}\end{document}\usepackage{biblatex}";
+    let facts = latex(sample);
+    assert!(!facts.biblatex && facts.bibliography.is_empty());
+    assert_eq!(facts.command(), ("natbib", "citep"));
+    let scan = scan(
+        TextKind::Latex,
+        "\\input{ch% join\n apter}\\end%\n{document}\\input{late}",
+        &|| false,
+    );
+    assert_eq!(scan.unread_files, ["chapter"]);
+    for text in [
+        r"\% \usepackage[backend=biber]
+        {other,biblatex}",
+        r"\RequirePackage{biblatex-chicago}",
+        r"\addbibresource[location=remote]{bad}",
+    ] {
+        assert!(latex(text).biblatex);
+    }
+    assert!(!latex(r"\usepackage{biblatex").biblatex);
+    assert!(!latex(r"\usepackageExample{biblatex}").biblatex);
+}
+
+#[test]
+fn pasted_latex_and_manuscript_keys_agree() {
+    for text in [
+        r"\citep*[see][p.~3]{one,two}",
+        r"\autocites(pre)(post){a}[p. 3]{b}",
+        r"\volcite{3}[4]{c}",
+        r"\cite{#1,*}",
+        r"\cite[see]% why
+{d}",
+    ] {
+        let mut work = Work::new(2048, &|| false);
+        let pasted = super::super::read::citation(text, &mut work).unwrap().unwrap();
+        let doc = scan(TextKind::Latex, text, &|| false);
+        let keys = doc.citations.iter().flat_map(|c| c.cites.iter().map(|k| &*k.key));
+        assert_eq!(pasted.keys, keys.collect::<Vec<_>>(), "{text}");
+    }
+    // Copied text can stop inside the braces. In a document that citation is damaged.
+    let mut work = Work::new(2048, &|| false);
+    let half = super::super::read::citation(r"\cite{one, two", &mut work)
+        .unwrap()
+        .unwrap();
+    assert_eq!(half.keys, ["one", "two"]);
+    assert!(scan(TextKind::Latex, r"\cite{one, two", &|| false).citations.is_empty());
 }

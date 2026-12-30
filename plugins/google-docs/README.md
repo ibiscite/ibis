@@ -5,7 +5,7 @@ citations and the bibliography up to date.
 
 ## Install
 
-In Ibis, open **Settings › Connections › Google Docs**, choose **Turn On** and
+In Ibis, open **Settings › Editors › Google Docs**, choose **Turn On** and
 then **Add to Google Docs**. The page that opens has the three files of the
 sidebar and says where each goes: **Extensions › Apps Script** in your document.
 `ibis gdocs files FOLDER` writes the same files.
@@ -19,8 +19,12 @@ permission for what it needs. The script uses only the document it is in, and a
 changed one need not. So use it only in documents whose editors you trust. A
 published add-on would not have this problem.
 
-Then choose **Ibis › Ibis** in the document's menu bar and **Connect to Ibis**.
+Then choose **Ibis › Ibis** in the document's menu bar and **Connect**.
 Ibis asks whether to allow it. Allow it if both show the same number.
+
+In the style list, letters and arrow keys only pick a style. Return or **Use This
+Style** changes the document, Escape keeps its style, and a choice with the mouse
+changes it at once.
 
 **Cite** opens the picker of Ibis itself, in the document's style. What you pick
 goes in where the cursor was when you chose **Cite**, even if you click elsewhere
@@ -41,7 +45,8 @@ There is no Google Workspace Marketplace listing yet. See [Publish](#publish).
 - Google Docs drops named ranges from text that is cut and pasted. The sidebar
   remembers what the last eight documents cited, in this browser only, and
   lists text that matches a lost citation. It becomes a citation again only
-  when you choose **Repair**. **Disconnect** forgets the list.
+  when you choose **Repair**. **Disconnect** forgets the list. After Disconnect
+  in Ibis's Settings, the sidebar forgets it the next time it is opened.
 - A citation you edited by hand is kept and named. **Restore** takes the edit
   back. One with a suggestion or a line break in it is left as it is and still
   counted.
@@ -69,9 +74,13 @@ Turned on and never connected, it is off again once Ibis closes.
 - A page gets a key only when a person allows it in the app. The notice shows
   the number the sidebar shows. Three refusals in a row stop the questions for
   a minute.
-- The key works only for the address that got it. The browser keeps the key,
-  and Ibis only its hash. A new approval replaces the last one.
-- The key opens styles, field review, placement and formatting of the records
+- The key works only for the address that got it, and never leaves the browser:
+  another program could be listening while Ibis is closed. The sidebar sends a
+  random number to `/hello`. Ibis, which keeps only the key's hash, proves with
+  it that it knows that hash. Both make a pass from the same numbers, and the
+  requests carry the pass. It ends when Ibis closes. A new approval replaces
+  the key.
+- The pass opens styles, field review, placement and formatting of the records
   the document already carries. It gives no search, file, PDF, lookup, setting
   or path.
 - For a new citation the sidebar can only ask Ibis to open its picker. It gets

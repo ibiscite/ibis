@@ -1,7 +1,7 @@
 //! Take back a named change, whether the person asked from a review,
 //! a window or the command line.
 use super::*;
-use crate::logbook::Document;
+use crate::logbook::{Document, Undo};
 use ibis_core::contract::write::{Became, Claim};
 use std::collections::BTreeMap;
 
@@ -24,28 +24,17 @@ impl Engine {
                 .map(|_| Undone::default())
         } else if matches!(offer.step, Step::Collection { .. }) {
             cancelled(cancel)?;
-            self.undo_collection(&offer.change)?.ok_or(WriteProblem::Changed)?;
-            Ok(Undone::default())
+            let claim = self.undo_collection(&offer.change)?.ok_or(WriteProblem::Changed)?;
+            Ok(Undone {
+                claims: vec![claim],
+                ..Undone::default()
+            })
         } else if let Step::Zotero { ids, .. } = &offer.step {
             self.undo_zotero(settings, &store, ids, cancel)
         } else {
-            store.lock().and_then(|store| {
-                let undone = undo_locked(&store, &offer.file, &offer.change, cancel);
-                match &undone {
-                    Ok(undone) if undone.can_pass() => {}
-                    Ok(undone) if undone.refused() => store.logbook().refused(&offer.change),
-                    Ok(_) => {
-                        for added in store.list().unwrap_or_default() {
-                            if added.change() == Some(&offer.change) {
-                                let _ = store.decide(&added.id, Status::Undone);
-                            }
-                        }
-                    }
-                    Err(error) if error.kind().can_pass() => {}
-                    Err(_) => store.logbook().refused(&offer.change),
-                }
-                undone
-            })
+            store
+                .lock()
+                .and_then(|store| undo_locked(&store, &offer.file, &offer.change, cancel))
         };
         let _ = self.reload_libraries(None, &Cancellation::default());
         result
@@ -71,16 +60,20 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Undone, WriteError> {
         let mut why = None;
+        let mut result = Undone::default();
         for id in ids.iter().rev() {
             let gone = cancelled(cancel).map_err(WriteError::from).and_then(|()| {
                 let store = store.lock()?;
                 self.take_from_zotero(settings, &store, id, cancel)
             });
-            if let Err(error) = gone {
-                why.get_or_insert(error);
+            match gone {
+                Ok(claim) => result.claims.push(claim),
+                Err(error) => {
+                    why.get_or_insert(error);
+                }
             }
         }
-        why.map_or(Ok(Undone::default()), Err)
+        why.map_or(Ok(result), Err)
     }
     /// Undo one addition the person made, by its journal id.
     pub(crate) fn undo_addition(
@@ -88,7 +81,7 @@ impl Engine {
         settings: &Path,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
+    ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
         let store = Proposals::beside(settings);
         cancelled(cancel)?;
         let store = store.lock()?;
@@ -103,9 +96,9 @@ impl Engine {
         store: &Locked,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
+    ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
         let undone = self.take_out(settings, store, id, cancel)?;
-        let _ = self.reload_libraries(Some(undone.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(undone.0.target.library()), &Cancellation::default());
         Ok(undone)
     }
 
@@ -116,11 +109,10 @@ impl Engine {
         store: &Locked,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<Proposal, WriteError> {
-        let mut proposal = store.get(id)?;
-        store.follow_change(&mut proposal, &known(store))?;
+    ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
+        let proposal = store.get(id)?;
         if proposal.edit.is_some()
-            || !matches!(proposal.status, Status::Applied | Status::Kept)
+            || !matches!(proposal.status, ReviewState::Applied | ReviewState::Kept)
             || proposal.receipt.is_none()
             || !proposal.can_undo()
         {
@@ -129,7 +121,7 @@ impl Engine {
         match (&proposal.target, proposal.receipt.as_ref()) {
             (
                 Destination::Bibtex { file, .. },
-                Some(Receipt::Bibtex {
+                Some(AddedTo::Bibtex {
                     change: Some(named), ..
                 }),
             ) => {
@@ -138,17 +130,20 @@ impl Engine {
                     return Err(WriteProblem::Changed.into());
                 }
                 // It is out, also where that can't be noted now: its record is gone.
-                return Ok(store.decide(id, Status::Undone).unwrap_or(Proposal {
-                    status: Status::Undone,
-                    ..proposal
-                }));
+                Ok((
+                    store.decide(id, ReviewState::Undone).unwrap_or(ReferenceRequest {
+                        status: ReviewState::Undone,
+                        ..proposal
+                    }),
+                    result.claims,
+                ))
             }
-            (Destination::Zotero { .. }, Some(Receipt::Zotero { .. })) => {
-                self.take_from_zotero(settings, store, id, cancel)?;
+            (Destination::Zotero { .. }, Some(AddedTo::Zotero { .. })) => {
+                let claim = self.take_from_zotero(settings, store, id, cancel)?;
+                Ok((store.get(id)?, vec![claim]))
             }
-            _ => return Err(WriteProblem::Invalid.into()),
+            _ => Err(WriteProblem::Invalid.into()),
         }
-        store.get(id)
     }
 
     fn take_from_zotero(
@@ -157,7 +152,7 @@ impl Engine {
         store: &Locked,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<(), WriteError> {
+    ) -> Result<Claim, WriteError> {
         let book = store.logbook();
         let named = of_zotero(store, id).ok_or(WriteProblem::Changed)?;
         let record = book.record(&named).ok_or(WriteProblem::Changed)?;
@@ -168,7 +163,7 @@ impl Engine {
         else {
             return Err(WriteProblem::Invalid.into());
         };
-        let Receipt::Zotero {
+        let AddedTo::Zotero {
             key,
             version,
             attachment,
@@ -179,7 +174,7 @@ impl Engine {
         };
         let client = zotero::connect(settings, &self.zotero_root(), &route, zotero)?;
         let _writer = zotero::DirectWriter::open(settings, &client, zotero)?;
-        book.withdraw(&named, &record.change.steps[0], |permit| {
+        let is = book.withdraw(&named, record.item().ok_or(WriteProblem::Changed)?.1, |permit| {
             cancelled(cancel)?;
             client.allowed(permit, &library, true)?.remove(
                 zotero,
@@ -188,8 +183,8 @@ impl Engine {
                 attachment.as_deref().zip(attachment_version),
             )
         })?;
-        let _ = store.decide(id, Status::Undone);
-        Ok(())
+        let _ = store.decide(id, ReviewState::Undone);
+        Ok(is.at(key))
     }
 }
 
@@ -214,15 +209,6 @@ pub(crate) enum Step {
     },
 }
 
-pub(crate) fn known(store: &Proposals) -> BTreeMap<Fingerprint, bool> {
-    store
-        .logbook()
-        .undoable()
-        .into_iter()
-        .map(|(id, _)| (id, true))
-        .collect()
-}
-
 pub(crate) fn let_go(store: &Proposals, path: &Path) -> Result<Vec<PathBuf>, WriteError> {
     let files = store.lock()?;
     files.logbook().let_go(path, None)
@@ -238,13 +224,8 @@ pub(crate) struct Offer {
     pub stuck: bool,
 }
 
-/// What Undo is offered for, the newest last. A change that was refused twice
-/// for what someone changed since no longer hides the one before.
+/// What Undo is offered for, the newest last.
 pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
-    all(store, None)
-}
-
-fn all(store: &Proposals, named: Option<&Fingerprint>) -> Vec<Offer> {
     let stuck = store.logbook().waiting_files().into_iter().map(|(change, file)| {
         (
             u64::MAX,
@@ -274,7 +255,7 @@ fn all(store: &Proposals, named: Option<&Fingerprint>) -> Vec<Offer> {
             ));
             continue;
         }
-        if let [step] = record.change.steps.as_slice()
+        if let Some((_, step)) = record.item()
             && let Document::Zotero { library } = &step.document
             && let Some(edit) = step.edits.first()
             && let Some(added) = record.added()
@@ -311,26 +292,13 @@ fn all(store: &Proposals, named: Option<&Fingerprint>) -> Vec<Offer> {
         else {
             continue;
         };
-        let list = || {
-            step.relies.iter().find_map(|input| match &input.document {
-                Document::Bib { path } => Some(path.as_path()),
-                _ => None,
-            })
-        };
-        let file = match record.change.action.as_str() {
-            "merge" | "carry" => list(),
-            _ => step.document.file(),
-        };
-        let Some(file) = file.map(Path::to_owned) else {
-            continue;
-        };
-        let document = match record.change.action.as_str() {
-            "rename-key" | "fill-mark" => Some(file.clone()),
-            "carry" => step.relies.iter().find_map(|input| match &input.document {
-                Document::Text { path } => Some(path.clone()),
-                _ => None,
-            }),
-            _ => None,
+        let (file, document) = match record.change.undo {
+            Undo::List { file, paper } => (file, paper),
+            _ => {
+                let Some(file) = step.document.file() else { continue };
+                let paper = matches!(step.document, Document::Text { .. }).then(|| file.to_owned());
+                (file.to_owned(), paper)
+            }
         };
         let offer = Offer {
             change,
@@ -342,9 +310,7 @@ fn all(store: &Proposals, named: Option<&Fingerprint>) -> Vec<Offer> {
             },
             stuck: false,
         };
-        if record.refused < 2 || named == Some(&offer.change) {
-            written.push((record.at, offer));
-        }
+        written.push((record.at, offer));
     }
     let mut offers: Vec<_> = written.into_iter().chain(groups.into_values()).chain(stuck).collect();
     offers.sort_by_key(|(made, _)| *made);
@@ -352,7 +318,7 @@ fn all(store: &Proposals, named: Option<&Fingerprint>) -> Vec<Offer> {
 }
 
 pub(crate) fn offer(store: &Proposals, named: &Fingerprint) -> Option<Offer> {
-    all(store, Some(named)).into_iter().find(|offer| offer.change == *named)
+    offers(store).into_iter().find(|offer| offer.change == *named)
 }
 
 pub(super) fn of_zotero(store: &Proposals, id: &str) -> Option<Fingerprint> {
@@ -374,13 +340,6 @@ pub(crate) struct Undone {
 }
 
 impl Undone {
-    /// Whether nothing was taken back only because nobody can tell who needs it
-    /// now. A draft that is away comes back.
-    pub fn can_pass(&self) -> bool {
-        let standing = self.claims.iter().filter(|claim| claim.is != Became::Gone);
-        self.refused() && standing.into_iter().all(|claim| claim.is == Became::CantTell)
-    }
-
     /// Whether nothing was taken back, although something still stands.
     pub fn refused(&self) -> bool {
         self.claims.iter().any(|claim| claim.is != Became::Gone) && Claim::none_back(&self.claims)
@@ -398,14 +357,9 @@ pub(crate) fn undo(
     undo_locked(&store.lock()?, path, named, cancel)
 }
 
-fn belongs(step: &crate::logbook::Step, action: &str, path: &Path) -> bool {
-    step.document.file() == Some(path)
-        || matches!(action, "merge" | "carry") && step.relies.first().and_then(|r| r.document.file()) == Some(path)
-        || action == "carry"
-            && step.relies.iter().find_map(|r| match &r.document {
-                Document::Text { path } => Some(path.as_path()),
-                _ => None,
-            }) == Some(path)
+fn belongs(change: &crate::logbook::Change, path: &Path) -> bool {
+    change.steps.iter().any(|step| step.document.file() == Some(path))
+        || matches!(&change.undo, Undo::List { file, paper } if file == path || paper.as_deref() == Some(path))
 }
 
 /// [`undo`], for a caller that holds the writer lock.
@@ -417,13 +371,8 @@ pub(super) fn undo_locked(
 ) -> Result<Undone, WriteError> {
     let logbook = store.logbook();
     if let Some(record) = logbook.record(named) {
-        let real = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
-        if !record
-            .change
-            .steps
-            .iter()
-            .any(|step| belongs(step, &record.change.action, &real))
-        {
+        let real = ibis_sources::real_path(path).map_err(|_| WriteProblem::Unreadable)?;
+        if !belongs(&record.change, &real) {
             return Err(WriteProblem::Changed.into());
         }
         // A later sort can only be undone against the complete file.
@@ -447,8 +396,11 @@ pub(super) fn undo_locked(
         }
         if record.change.answers.is_some() {
             for step in &record.change.steps {
-                if matches!(step.document, Document::Bib { .. }) && !reviewed(step, &record.change.action)? {
-                    return Err(WriteProblem::Changed.into());
+                if matches!(step.document, Document::Bib { .. }) && !reviewed(step)? {
+                    return Ok(Undone {
+                        claims: step.changed(),
+                        pdfs: vec![],
+                    });
                 }
             }
         }
@@ -478,17 +430,19 @@ fn print(text: &str) -> Fingerprint {
 
 /// A request's Undo covers exactly the reviewed file. Later entries may
 /// follow an append, but the same words pasted elsewhere are not that append.
-fn reviewed(step: &crate::logbook::Step, action: &str) -> Result<bool, WriteError> {
+fn reviewed(step: &crate::logbook::Step) -> Result<bool, WriteError> {
+    let mut step = step.clone();
+    crate::logbook::bib::find_words(&mut step);
     let list = bib::read(step.document.file().ok_or(WriteProblem::Invalid)?)?;
     if print(&list) == step.mark {
         return Ok(true);
     }
-    if action != "add-reference" {
-        return Ok(false);
-    }
     let [edit] = step.edits.as_slice() else {
         return Ok(false);
     };
+    if edit.before.is_some() {
+        return Ok(false);
+    }
     let Some(added) = edit.after.as_ref().and_then(|after| after.text.as_ref()) else {
         return Ok(false);
     };
@@ -502,20 +456,10 @@ fn reviewed(step: &crate::logbook::Step, action: &str) -> Result<bool, WriteErro
         .is_some_and(|prefix| prefix.ends_with(added) && print(prefix) == step.mark))
 }
 
-/// Whether the earlier file change can still be taken back.
+/// Which change this Undo names. The press checks what stands then.
 pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
-    if let Some(record) = store.logbook().record(named) {
-        let Ok(real) = path.canonicalize() else { return false };
-        return record.undoable()
-            && record.change.steps.iter().any(|step| {
-                belongs(step, &record.change.action, &real)
-                    && (record.change.answers.is_none() || reviewed(step, &record.change.action).unwrap_or(false))
-                    && step
-                        .document
-                        .carrier()
-                        .and_then(|carrier| carrier.look(step))
-                        .is_ok_and(|seen| seen.now.contains(&crate::logbook::Now::After))
-            });
-    }
-    false
+    store
+        .logbook()
+        .record(named)
+        .is_some_and(|record| record.undoable() && belongs(&record.change, &ibis_sources::disk_path(path)))
 }

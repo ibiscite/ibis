@@ -28,7 +28,13 @@ pub(super) struct Cited {
 #[derive(Clone, Default)]
 pub(super) struct Drafts {
     neighbours: BTreeSet<PathBuf>,
-    read: BTreeMap<PathBuf, (Fingerprint, u64, SystemTime)>,
+    read: BTreeMap<PathBuf, Draft>,
+}
+
+#[derive(Clone)]
+struct Draft {
+    stamp: (Fingerprint, u64, SystemTime),
+    print: Fingerprint,
 }
 
 fn stamp(path: &Path) -> Option<(Fingerprint, u64, SystemTime)> {
@@ -49,8 +55,7 @@ fn neighbours(folder: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
         .iter()
         .filter(|path| {
             path.is_symlink()
-                && path
-                    .canonicalize()
+                && ibis_sources::real_path(path)
                     .is_ok_and(|real| paths.contains(&real) && path.extension() == real.extension())
         })
         .cloned()
@@ -64,15 +69,18 @@ fn neighbours(folder: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
 impl Drafts {
     pub fn unchanged(&self, path: &Path, staged: Option<&PathBuf>) -> bool {
         let Some(folder) = path.parent() else { return false };
+        let until = Instant::now() + LIMIT;
+        let stop = move || Instant::now() > until;
         neighbours(folder).is_ok_and(|mut now| {
             if let Some(staged) = staged {
                 now.remove(staged);
             }
             now == self.neighbours
-        }) && self
-            .read
-            .iter()
-            .all(|(path, before)| stamp(path).as_ref() == Some(before))
+        }) && self.read.iter().all(|(path, before)| {
+            !stop()
+                && stamp(path).as_ref() == Some(&before.stamp)
+                && read(path, &stop).is_some_and(|bytes| Fingerprint::of_bytes(&bytes) == before.print)
+        })
     }
 }
 
@@ -87,6 +95,9 @@ enum Kind {
 /// texts, an editor's older copy, pictures and packed files.
 const NO_TEXT: &[&str] = &[
     "bib",
+    "ris",
+    "enw",
+    "nbib",
     "aux",
     "bbl",
     "bcf",
@@ -224,22 +235,31 @@ impl Cited {
                 cited.unread = Some(place);
                 break;
             }
-            let Some(before) = stamp(&path) else {
+            let kind = Kind::of(&path);
+            if bib(&path) && (path == list || crate::service::same_file(&path, list))
+                || matches!(kind, Some(Kind::Other)) && skip.contains(&path.as_path())
+            {
+                continue;
+            }
+            let Some((stamp, bytes)) = stamp(&path).zip(read(&path, &stop)) else {
                 cited.unread = Some(place);
                 continue;
             };
-            drafts.read.insert(path.clone(), before);
-            let read = match Kind::of(&path) {
-                None if bib(&path) => {
-                    if path == list || crate::service::same_file(&path, list) {
-                        continue;
-                    }
-                    links(&path, &keys)
+            let print = Fingerprint::of_bytes(&bytes);
+            drafts.read.insert(path.clone(), Draft { stamp, print });
+            let mut own = BTreeSet::new();
+            let read = match kind {
+                None if bib(&path) => links(&bytes, &keys),
+                Some(Kind::Text(kind)) => {
+                    let earlier = pending.len();
+                    let read = text(kind, &bytes, &path, &root, &mut pending, &stop);
+                    let whole = read.as_ref().is_some_and(|(.., whole)| *whole);
+                    let alone = whole && kind != TextKind::Latex && !in_a_book(&path);
+                    own = elsewhere(pending[earlier..].iter().map(|(file, _)| file), list, &keys, alone);
+                    read
                 }
-                Some(Kind::Text(kind)) => text(kind, &path, &root, &mut pending, &stop),
-                Some(Kind::Office) => office(&path, &stop),
-                Some(Kind::Other) if skip.contains(&path.as_path()) => continue,
-                Some(Kind::Other) => other(&path, &stop),
+                Some(Kind::Office) => office(&bytes, &stop),
+                Some(Kind::Other) => other(&bytes, plain(&path)),
                 None => None,
             };
             let Some((cites, rest, whole)) = read else {
@@ -252,7 +272,7 @@ impl Cited {
             if skip.contains(&path.as_path()) {
                 continue;
             }
-            for key in &keys {
+            for key in keys.difference(&own) {
                 if cites.contains(key) {
                     cited.said.insert(key.clone(), Why::Used(place.clone()));
                 } else if stands(&rest, key) {
@@ -279,9 +299,40 @@ fn bib(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }
 
-fn links(path: &Path, keys: &BTreeSet<String>) -> Option<Said> {
-    let text = write::bib::read(path).ok()?;
-    let file = BibFile::read(&text).ok()?;
+/// Whether a project beside the text can give it more lists than it names.
+fn in_a_book(text: &Path) -> bool {
+    const PROJECTS: [&str; 4] = ["_quarto.yml", "_quarto.yaml", "_metadata.yml", "_bookdown.yml"];
+    let mut folders = text.ancestors().skip(1);
+    folders.any(|folder| PROJECTS.iter().any(|name| folder.join(name).exists()))
+}
+
+/// The keys a text finds in the lists it names itself, when `list` is not one
+/// of them: what it cites by them is not the entry in `list`. A text that
+/// stands `alone` has no other lists, so a key missing there is missing.
+fn elsewhere<'a>(
+    named: impl Iterator<Item = &'a PathBuf>,
+    list: &Path,
+    keys: &BTreeSet<String>,
+    alone: bool,
+) -> BTreeSet<String> {
+    let lists: Vec<_> = named.filter(|file| bib(file)).collect();
+    if lists
+        .iter()
+        .any(|file| *file == list || crate::service::same_file(file, list))
+    {
+        return BTreeSet::new();
+    }
+    let texts: Vec<_> = lists.iter().filter_map(|file| write::bib::read(file).ok()).collect();
+    let files: Vec<_> = texts.iter().filter_map(|text| BibFile::read(text).ok()).collect();
+    if alone && !lists.is_empty() && files.len() == lists.len() {
+        return keys.clone();
+    }
+    let found = |key: &&String| files.iter().any(|file| file.defines(key));
+    keys.iter().filter(found).cloned().collect()
+}
+
+fn links(bytes: &[u8], keys: &BTreeSet<String>) -> Option<Said> {
+    let file = BibFile::read(std::str::from_utf8(bytes).ok()?).ok()?;
     let mut used = HashSet::new();
     let mut whole = true;
     // A chapter with its own parent does not need the copy in this list.
@@ -299,13 +350,13 @@ fn links(path: &Path, keys: &BTreeSet<String>) -> Option<Said> {
 
 fn text(
     kind: TextKind,
+    bytes: &[u8],
     path: &Path,
     root: &Path,
     pending: &mut Vec<(PathBuf, PathBuf)>,
     stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static),
 ) -> Option<Said> {
-    let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
-    let text = words(&bytes)?;
+    let text = words(bytes)?;
     let text = document::without_bom(&text);
     let scan = manuscript::scan(kind, text, stop);
     let mut whole = scan.complete() && scan.problems.is_empty() && !scan.unresolved_includes;
@@ -365,6 +416,25 @@ fn binary_format(bytes: &[u8]) -> bool {
     const HEADERS: &[&[u8]] = &[
         b"\0\0\0\x01Bud1",
         b"bplist00",
+        b"\x7fELF",
+        b"\xfe\xed\xfa\xce",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe", // Universal binaries and Java classes.
+        b"\xbe\xba\xfe\xca",
+        b"\xca\xfe\xba\xbf",
+        b"\xbf\xba\xfe\xca",
+        b"OTTO",
+        b"ttcf",
+        b"wOFF",
+        b"wOF2",
+        b"\0\x01\0\0",
+        b"<stata_dta><header>",
+        b"X\n\0\0\0\x02",
+        b"X\n\0\0\0\x03",
+        b"BZh",
+        b"\xfd7zXZ\0",
         b"SQLite format 3\0",
         b"\x89PNG\r\n\x1a\n",
         b"\xff\xd8\xff",
@@ -379,19 +449,58 @@ fn binary_format(bytes: &[u8]) -> bool {
         b"7z\xbc\xaf\x27\x1c",
         b"Rar!\x1a\x07",
     ];
+    let pe = || {
+        let offset = u32::from_le_bytes(bytes.get(60..64)?.try_into().ok()?) as usize;
+        Some(offset >= 64 && bytes.get(offset..)?.starts_with(b"PE\0\0"))
+    };
     HEADERS.iter().any(|header| bytes.starts_with(header))
+        || bytes.starts_with(b"MZ") && pe() == Some(true)
+        || matches!(bytes, [_, 0x0c..=0x0e, 13, 10, 0..=3, 0, 0, 0, ..]) // Python bytecode.
         || bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
         || bytes.get(4..8) == Some(b"ftyp")
         || bytes.starts_with(b"BM") && bytes.get(6..10) == Some(&[0; 4])
 }
 
-/// A text of a kind Ibis can't scan: a key in it can be a citation or not.
-fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
-    let bytes = document::read(path, MAX_TEXT_BYTES as u64, Arc::new(stop.clone())).ok()?;
+fn read(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Vec<u8>> {
+    use ibis_sources::zotero_local::closed::with_local_file;
+    use std::io::Read;
+
+    let limit = match Kind::of(path) {
+        Some(Kind::Text(_)) => Some(MAX_TEXT_BYTES as u64),
+        Some(Kind::Office) => Some(document::MAX_OFFICE_BYTES),
+        None if bib(path) => return write::bib::read(path).ok().map(String::into_bytes),
+        None => return None,
+        Some(Kind::Other) => None,
+    };
+    if let Some(limit) = limit {
+        return document::read(path, limit, Arc::new(stop.clone())).ok();
+    }
+    // Programs can be much larger than the biggest draft we can read.
+    with_local_file(path, Arc::new(stop.clone()), document::READ_BUDGET, |file| {
+        let mut bytes = Vec::new();
+        let mut input = file.take(MAX_TEXT_BYTES as u64 + 1);
+        input.by_ref().take(65536).read_to_end(&mut bytes).ok()?;
+        if binary_format(&bytes) {
+            return Some(Vec::new());
+        }
+        input.read_to_end(&mut bytes).ok()?;
+        (bytes.len() <= MAX_TEXT_BYTES).then_some(bytes)
+    })
+    .ok()??
+}
+
+/// Notes, tables and what a program printed, which have no citations of their
+/// own. Someone can still write Markdown or LaTeX in one.
+fn plain(path: &Path) -> bool {
+    let kind = path.extension().map(|kind| kind.to_string_lossy().to_lowercase());
+    kind.is_some_and(|kind| ["txt", "text", "csv", "tsv", "out", "err"].contains(&&*kind))
+}
+
+/// A text of a kind Ibis can't scan: a key in it can be a citation or not. In
+/// a `plain` one it is none unless something in the text looks like one.
+fn other(bytes: &[u8], plain: bool) -> Option<Said> {
     let marked = matches!(bytes.get(..2), Some([0xff, 0xfe] | [0xfe, 0xff]));
-    let said = if binary_format(&bytes) {
-        String::new()
-    } else if !marked && bytes.contains(&0) {
+    let said = if !marked && bytes.contains(&0) {
         // Alternating zeros alone are common in binary data. A letter
         // beside one more code unit can be part of an unmarked draft.
         if bytes.windows(4).any(|s| {
@@ -402,16 +511,20 @@ fn other(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)
         }
         String::new()
     } else {
-        words(&bytes)?.to_lowercase()
+        words(bytes)?.to_lowercase()
+    };
+    let said = if plain && !said.contains('@') && !said.contains("cite") {
+        String::new()
+    } else {
+        said
     };
     Some((HashSet::new(), said, true))
 }
 
-fn office(path: &Path, stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
+fn office(bytes: &[u8], stop: &(impl Fn() -> bool + Clone + Send + Sync + 'static)) -> Option<Said> {
     let reader = crate::service::document_reader()?;
-    let bytes = document::read(path, document::MAX_OFFICE_BYTES, Arc::new(stop.clone())).ok()?;
-    let scan = reader.scan_office(&bytes, stop).ok()?;
-    let text = reader.office_text(&bytes, stop).ok()?;
+    let scan = reader.scan_office(bytes, stop).ok()?;
+    let text = reader.office_text(bytes, stop).ok()?;
     let cites = scan.citations.iter().chain(&scan.aside.citations);
     let keys = cites.flat_map(|cited| cited.cites.iter().map(|cite| cite.key.to_lowercase()));
     let words = text.paragraphs.into_iter().map(|paragraph| paragraph.text);

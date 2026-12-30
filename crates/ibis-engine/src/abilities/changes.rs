@@ -115,7 +115,8 @@ impl Engine {
                 None => Ok(shown),
             };
         }
-        let change = Change::by_person(action, plan.title, plan.steps)?;
+        let mut change = Change::by_person(action, plan.title, plan.steps)?;
+        change.undo = plan.undo;
         match yes {
             None => shown.yes = Some(change.yes),
             Some(yes) if *yes == change.yes => {
@@ -137,18 +138,27 @@ impl Engine {
         source: Source,
         cancel: &Cancellation,
     ) -> Result<Asked, EngineError> {
-        if ability.for_apps.is_none() || request.id != ability.id || request.yes.is_some() {
+        if !matches!(ability.for_apps, Some(super::AppTool::Propose { .. }))
+            || request.id != ability.id
+            || request.yes.is_some()
+        {
             return Err(ErrorCode::BadInput.into());
         }
         let settings = self.write_settings()?;
-        let loaded = settings::load(&settings);
-        let allowed = loaded
-            .cites()
-            .is_ok_and(|saved| agent_access::adding_enabled(saved, &source.app));
-        if !allowed {
-            return Err(WriteProblem::AddingDisabled.into());
-        }
-        let answer = self.run_ability(request, crate::catalogue::language(), super::Origin::App, cancel)?;
+        let check = || {
+            if settings::load(&settings)
+                .cites()
+                .is_ok_and(|saved| agent_access::adding_enabled(saved, &source.app))
+            {
+                Ok(())
+            } else {
+                Err(EngineError::from(WriteProblem::AddingDisabled))
+            }
+        };
+        check()?;
+        let answer = self.run_ability(request, crate::catalogue::language(), super::Origin::App, cancel);
+        check()?;
+        let answer = answer?;
         // What an ability reads never goes to an app this way.
         let Answer::Change(plan) = answer.value else {
             return Err(ErrorCode::BadInput.into());
@@ -165,6 +175,7 @@ impl Engine {
         let mut change = Change::by_person(ability.id, title.clone(), plan.steps)?;
         change.proposed_by = Some(source.app);
         not_cancelled(cancel)?;
+        may(&settings, &change)?;
         let logbook = Proposals::beside(&settings).logbook();
         Ok(Asked {
             addition: Some(logbook.propose(source.name, change)?),
@@ -243,6 +254,23 @@ fn not_cancelled(cancel: &Cancellation) -> Result<(), WriteError> {
     Ok(cancel.check().map_err(|_| WriteProblem::Cancelled)?)
 }
 
+/// Compare a logbook target with the saved place, without following a new link.
+/// Windows canonicalizes a drive path with a verbatim prefix.
+pub(crate) fn project_takes(
+    saved: &settings::Settings,
+    file: &Path,
+    resolve: impl Fn(&Path) -> crate::chosen::Chosen,
+) -> bool {
+    let place = crate::chosen::Chosen::saved(file);
+    saved
+        .device
+        .writings
+        .iter()
+        .filter(|p| p.appends())
+        .filter_map(|p| p.bibliography.as_deref())
+        .any(|path| resolve(path) == place)
+}
+
 /// Whether the app that asked may still ask, and its documents still take it.
 fn may(settings: &Path, change: &Change) -> Result<(), WriteError> {
     let loaded = settings::load(settings);
@@ -251,13 +279,10 @@ fn may(settings: &Path, change: &Change) -> Result<(), WriteError> {
     if !agent_access::adding_enabled(saved, app) {
         return Err(WriteProblem::AddingDisabled.into());
     }
-    let taken = |document: &Document| {
-        let mut projects = saved.device.writings.iter().filter(|project| project.appends());
-        projects.any(|project| {
-            let file = project.bibliography.as_deref();
-            file.is_some_and(|file| Some(settings::keep_followed(settings, file).as_path()) == document.file())
-        })
-    };
+    // Pin a followed link before proposing a change. Merely listing Undo
+    // uses the already followed settings and must not save them.
+    let pin = |path: &Path| crate::chosen::Chosen::saved(&settings::keep_followed(settings, path));
+    let taken = |document: &Document| document.file().is_some_and(|file| project_takes(saved, file, pin));
     if !change.steps.iter().all(|step| taken(&step.document)) {
         return Err(WriteProblem::NoTarget.into());
     }

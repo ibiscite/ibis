@@ -38,7 +38,7 @@ pub fn accept<Page: 'static>(
 }
 
 fn ask(place: DropPlace, paths: Vec<String>) -> io::Result<DroppedFiles> {
-    let (_relay, mut stream) = Process::start()?;
+    let (_session, mut stream) = Process::start()?;
     match stream.request_system_action(&SystemActionRequest {
         action: SystemAction::DropFiles { place, paths },
         file: None,

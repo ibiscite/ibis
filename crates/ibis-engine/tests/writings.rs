@@ -14,7 +14,7 @@ fn engine() -> Engine {
         id, added_at: None,
         csl: serde_json::from_value(json!({"type":"book","title":"Invented Atlas","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2024]]}})).unwrap(),
         citation_keys: vec![CitationKey { value: "vale2024".into(), source: CitationKeySource::Bibtex }],
-        aliases: vec![], warnings: vec![], identifiers: vec![],
+        aliases: vec![], warnings: vec![], identifiers: vec![], parent_missing: false,
     });
     Engine::from_snapshot(Arc::new(Snapshot::new(vec![object]).unwrap()))
 }

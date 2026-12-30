@@ -8,7 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Barrier;
 
 trait Rig {
-    const ACTION: &'static str = "invent";
+    const LIST: bool = false;
     const COUNT: usize = 1;
     const MARKED: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site;
@@ -166,7 +166,7 @@ impl Rig for Typst {
 struct Merge;
 impl Rig for Merge {
     const COUNT: usize = 3;
-    const ACTION: &'static str = "merge";
+    const LIST: bool = true;
     fn arrange(dir: &Path, i: usize) -> Site {
         let list = Bib::arrange(dir, 0);
         if i == 0 {
@@ -279,6 +279,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
                 bytes: None,
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
+                around: None,
             }),
             at: None,
             needs: if i == 1 { vec![(0, 0)] } else { vec![] },
@@ -303,6 +304,99 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
         }
     }
 }
+struct Pane;
+struct Word;
+struct Writer;
+struct GoogleDocs;
+
+fn app_site(dir: &Path, i: usize, app: crate::FieldsApp) -> Site {
+    let mut site = Invented::<1>::arrange(dir, i);
+    page(&site.path, |p| p.show = app != crate::FieldsApp::Word);
+    site.step.document = Document::App {
+        app,
+        id: app::mark(),
+        name: site.path.to_string_lossy().into_owned(),
+    };
+    site
+}
+
+impl Rig for Pane {
+    const MARKED: bool = false;
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::Word)
+    }
+}
+impl Rig for Word {
+    const MARKED: bool = false;
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::Word)
+    }
+}
+impl Rig for Writer {
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::Libreoffice)
+    }
+}
+impl Rig for GoogleDocs {
+    fn arrange(dir: &Path, i: usize) -> Site {
+        app_site(dir, i, crate::FieldsApp::GoogleDocs)
+    }
+}
+
+pub(super) fn open_app(document: &Document) -> Option<Box<dyn Carrier + '_>> {
+    let Document::App { name, .. } = document else {
+        return None;
+    };
+    let path = Path::new(name);
+    if !PAGES.with_borrow(|pages| pages.contains_key(path)) {
+        return None;
+    }
+    let client = Box::new(move |request: Option<(&app::Page, &Order<'_>)>| {
+        page(path, |page| {
+            let snapshot = |p: &Page| {
+                let mut now = app::Page {
+                    document: document.clone(),
+                    marks: p.mark.clone().into_iter().collect(),
+                    fields: Default::default(),
+                };
+                for line in p.words.split_inclusive('\n') {
+                    let Some((spot, _)) = line.split_once(' ') else {
+                        continue;
+                    };
+                    now.add(
+                        spot.into(),
+                        Some(Text {
+                            bytes: None,
+                            text: Some(line.into()),
+                            around: None,
+                            print: Fingerprint::of_bytes(line.as_bytes()),
+                        }),
+                    );
+                }
+                now
+            };
+            if let Some((_, order)) = request {
+                snapshot(page).check(order)?;
+                for movement in order.moves(document)? {
+                    let text = movement.edit.after.as_ref().unwrap().text.as_ref().unwrap();
+                    if movement.back {
+                        page.words = page.words.replace(text, "")
+                    } else {
+                        page.words.push_str(text)
+                    }
+                }
+                if !page.show {
+                    // Word can stop after writing the fields and before the preferences.
+                    at(path, "carried");
+                }
+                page.mark = Some(order.mark.clone());
+            }
+            Ok(snapshot(page))
+        })
+    });
+    Some(watched(path, Box::new(app::Connected { document, client })))
+}
+
 struct Memory<'a>(&'a Path);
 impl Page {
     fn now(&self, edit: &Edit) -> Now {
@@ -380,6 +474,21 @@ pub(super) mod disk {
     use super::*;
     thread_local! {
         static KEPT: RefCell<HashMap<PathBuf, Option<Vec<u8>>>> = RefCell::default();
+        static FULL: RefCell<Option<usize>> = const { RefCell::new(None) };
+    }
+    /// The disk is full in the middle of the line that comes after `lines` more.
+    pub fn fill(lines: usize) {
+        FULL.set(Some(lines));
+    }
+    pub fn write(file: &mut fs::File, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        let lines = FULL.take();
+        FULL.set(lines.and_then(|lines| lines.checked_sub(1)));
+        if lines == Some(0) {
+            file.write_all(&bytes[..bytes.len() / 2])?;
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
+        file.write_all(bytes)
     }
     pub fn touched(path: &Path) {
         KEPT.with_borrow_mut(|kept| {
@@ -407,6 +516,14 @@ pub(crate) fn when(path: &Path, event: &'static str, act: fn(&Path)) {
     HOOK.set(Some((path.into(), event, act)));
 }
 
+pub(super) fn at(path: &Path, event: &str) {
+    HOOK.with_borrow(|hook| {
+        if let Some((path, _, act)) = hook.as_ref().filter(|(p, e, _)| p == path && *e == event) {
+            act(path);
+        }
+    });
+}
+
 struct Watch<'a>(&'a Path, Box<dyn Carrier + 'a>);
 pub(super) fn carrier(path: &Path) -> Box<dyn Carrier + '_> {
     watched(path, Box::new(Memory(path)))
@@ -416,11 +533,7 @@ pub(super) fn watched<'a>(path: &'a Path, carrier: Box<dyn Carrier + 'a>) -> Box
 }
 impl Watch<'_> {
     fn at(&self, event: &str) {
-        HOOK.with_borrow(|hook| {
-            if let Some((path, _, act)) = hook.as_ref().filter(|(p, e, _)| p == self.0 && *e == event) {
-                act(path);
-            }
-        });
+        at(self.0, event);
     }
 }
 impl Carrier for Watch<'_> {
@@ -460,7 +573,7 @@ impl Carrier for Watch<'_> {
 }
 
 struct Trial {
-    action: &'static str,
+    list: bool,
     _dir: tempfile::TempDir,
     files: Proposals,
     book: Logbook,
@@ -468,12 +581,12 @@ struct Trial {
 }
 fn trial<R: Rig>() -> Trial {
     let dir = crate::test_support::scratch().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = ibis_sources::real_path(dir.path()).unwrap();
     disk::new();
     let files = Proposals::beside(&root.join("settings.json"));
     let sites = (0..R::COUNT).map(|i| R::arrange(&root, i)).collect();
     Trial {
-        action: R::ACTION,
+        list: R::LIST,
         _dir: dir,
         book: files.logbook(),
         files,
@@ -503,7 +616,7 @@ fn stop(_: &Path) {
 }
 fn stopped<T>(f: impl FnOnce() -> T) {
     let Err(err) = catch_unwind(AssertUnwindSafe(f)) else {
-        unreachable!("stop not reached")
+        HOOK.with_borrow(|hook| unreachable!("stop not reached at {:?}", hook.as_ref().map(|(p, e, _)| (p, e))))
     };
     HOOK.set(None);
     if !err.is::<()>() {
@@ -513,7 +626,15 @@ fn stopped<T>(f: impl FnOnce() -> T) {
 impl Trial {
     fn change(&self) -> Change {
         Change {
-            action: self.action.into(),
+            action: "invent".into(),
+            undo: if self.list {
+                Undo::List {
+                    file: self.sites[0].path.clone(),
+                    paper: None,
+                }
+            } else {
+                Undo::Here
+            },
             title: "Invent".into(),
             proposed_by: None,
             answers: None,
@@ -536,6 +657,9 @@ impl Trial {
                     let staged = record.change.steps[i].staged.as_ref().unwrap();
                     assert_eq!(file::identity(path).as_ref(), Some(&staged.file));
                     assert!(staged.replaces.is_some());
+                    if matches!(step.document, Document::Bib { .. }) {
+                        step.created = file::identity(path);
+                    }
                     step.staged = Some(staged.clone());
                 }
                 if let Document::Output { .. } = step.document {
@@ -599,7 +723,25 @@ fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
     let runs = if permit.back { TakingBack } else { Started };
     s.step.order(permit, &[runs.clone(), runs])
 }
-fn stops<R: Rig>(back: bool, power: bool) {
+fn history_off(t: &Trial) {
+    let settings = t.book.dir().with_file_name("settings.json");
+    fs::write(settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+}
+/// No file of Ibis has the words of a change to references.
+fn no_words(t: &Trial) {
+    if !t.change().of_references() {
+        return;
+    }
+    for entry in fs::read_dir(t.book.dir()).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        let kept = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+        assert!(
+            !["Lake", "Bay", "Hill"].iter().any(|word| kept.contains(word)),
+            "{path:?} {kept}"
+        );
+    }
+}
+fn stops<R: Rig>(back: bool, power: bool, off: bool) {
     let events = [
         "look", "looked", "used", "asked", "carry", "check", "checked", "carried",
     ];
@@ -609,9 +751,16 @@ fn stops<R: Rig>(back: bool, power: bool) {
         }
         for at in 0..R::COUNT {
             let t = trial::<R>();
+            if off {
+                // Nothing else is taken back while history is off.
+                if back && !t.change().of_references() {
+                    return;
+                }
+                history_off(&t);
+            }
             let undo = back.then(|| t.make());
             let place = &t.sites[at].path;
-            let why = format!("Undo={back} power={power} {place:?} {event}");
+            let why = format!("Undo={back} power={power} off={off} {place:?} {event}");
             t.hook(at, event, stop);
             stopped(|| {
                 if let Some(id) = undo {
@@ -623,13 +772,17 @@ fn stops<R: Rig>(back: bool, power: bool) {
             if power {
                 disk::cut_power();
             }
+            if off {
+                no_words(&t);
+                held::end();
+            }
             let writing = !matches!(event, "look" | "looked" | "used" | "asked");
             let mut states = vec![];
             let mut expected = vec![];
             for (i, s) in t.sites.iter().enumerate() {
                 let earlier = if back { i > at } else { i < at };
                 // A merge asks the list only once the manuscripts are back.
-                let restored = back && R::ACTION == "merge" && at == 0 && i > 0;
+                let restored = back && R::LIST && at == 0 && i > 0;
                 let moved = restored || writing && (earlier || (i == at && event == "carried"));
                 expected.push(if moved != back { s.added() } else { s.old.clone() });
                 states.push(match (back, moved) {
@@ -659,7 +812,8 @@ fn stops<R: Rig>(back: bool, power: bool) {
 }
 fn check<R: Rig>() {
     for (back, power) in [(false, false), (false, true), (true, false), (true, true)] {
-        stops::<R>(back, power);
+        stops::<R>(back, power, false);
+        stops::<R>(back, power, true);
     }
     let (t, id) = made::<R>();
     R::partial(&t, &id);
@@ -694,7 +848,7 @@ fn check<R: Rig>() {
 #[test]
 fn documents() {
     for power in [true, false] {
-        stops::<Output>(false, power);
+        stops::<Output>(false, power, false);
     }
     let (t, id) = made::<Output>();
     assert!(!t.book.record(&id).unwrap().undoable());
@@ -707,6 +861,10 @@ fn documents() {
     check::<Renaming>();
     check::<Creating>();
     check::<Invented>();
+    check::<Pane>();
+    check::<Writer>();
+    check::<Word>();
+    check::<GoogleDocs>();
     check::<Invented<3>>();
     check::<Invented<1, false>>();
 }
@@ -727,7 +885,8 @@ fn private_words_end_with_the_question_or_undo() {
     let settings = t.book.dir().with_file_name("settings.json");
     fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
     crate::recents::clear_disabled(&settings).unwrap();
-    assert!(!t.book.record(&saved).unwrap().undoable());
+    // What was only added to a `.bib` is found in the file again.
+    assert!(t.book.record(&saved).unwrap().undoable());
     for entry in fs::read_dir(t.book.dir()).unwrap() {
         let path = entry.unwrap().path();
         assert!(!fs::read_to_string(&path).unwrap().contains("Lake"), "{path:?}");
@@ -808,6 +967,25 @@ fn a_stopped_merge_waits_for_the_drive_until_the_person_lets_go() {
 }
 
 #[test]
+fn a_lost_attachment_reply_stops_the_upload_and_keeps_the_item() {
+    let t = trial::<Bib>();
+    let library = ibis_core::contract::LibraryId::new("invented").unwrap();
+    let step = |key: &str| zotero::step(&library, key, Fingerprint::of_bytes(key.as_bytes()), None, None);
+    let change = Change::by_person("add", "Atlas".into(), vec![step("item"), step("child"), step("file")]).unwrap();
+    let id = t
+        .book
+        .requests(change, |requests| {
+            requests.next(|_| Ok(()))?;
+            assert!(requests.next::<()>(|_| Err(WriteProblem::ZoteroWrite.into())).is_err());
+            assert!(requests.next::<()>(|_| panic!("sent the file")).is_err());
+            Ok(requests.id.clone())
+        })
+        .unwrap();
+    t.twice();
+    assert_eq!(t.states(&id), [Done, Unknown, NotDone]);
+}
+
+#[test]
 fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
     let t = trial::<Bib>();
     let library = ibis_core::contract::LibraryId::new("invented").unwrap();
@@ -815,6 +993,7 @@ fn a_stop_after_an_item_may_have_reached_zotero_never_repeats_it() {
     let step = zotero::step(&library, "VANT2345", question.clone(), None, None);
     let mut change = Change::by_person("give-keys", "Give keys".into(), vec![step]).unwrap();
     change.answers = Some(question.clone());
+    change.undo = Undo::Item { step: 0 };
     let id = t.book.begin(change).unwrap();
     t.book.start(&id, 0).unwrap();
     disk::cut_power();
@@ -840,7 +1019,7 @@ fn retry_an_extraction_undo_at_each_record_prefix() {
     for lines in 0..=2 {
         for edit in [false, true] {
             let dir = crate::test_support::scratch().unwrap();
-            let root = dir.path().canonicalize().unwrap();
+            let root = ibis_sources::real_path(dir.path()).unwrap();
             let settings = root.join("settings.json");
             let book = Proposals::beside(&settings).logbook();
             let engine = crate::Engine::new()
@@ -947,6 +1126,7 @@ fn every_record_prefix() {
         drop(t.files.lock().unwrap());
         assert_eq!(s.all(), words, "no replay {why}");
         if n >= head {
+            assert!(t.book.record(&id).is_some(), "readable {why}");
             assert_eq!(
                 t.states(&id),
                 [if back {
@@ -1019,6 +1199,60 @@ fn undo_keeps_what_is_used() {
     let left = s.all().replace(&s.second, "\n");
     assert_eq!(t.undo(&id).unwrap(), ["a0"]);
     assert_eq!(s.all(), left, "child needs a0");
+}
+
+#[test]
+fn two_requests_in_one_service_and_no_late_success() {
+    let t = trial::<Bib>();
+    let mut plan = t.change();
+    plan.steps[0].document = Document::Upload {
+        service: "invented".into(),
+    };
+    plan.steps.push(plan.steps[0].clone());
+    let id = t.book.begin(plan.clone()).unwrap();
+    assert!(t.book.begin(plan).is_err());
+    let first = t.book.start(&id, 0).unwrap();
+    t.book.ended(&first, Done).unwrap();
+    let mut second = t.book.start(&id, 1).unwrap();
+    assert!(t.book.ended(&first, Done).is_err());
+    second.until = 0;
+    assert!(t.book.ended(&second, Done).is_err());
+    assert_eq!(t.states(&id), [Done, Unknown]);
+}
+
+/// Another save puts right an upload that stopped, and none that still runs.
+#[test]
+fn only_a_stopped_upload_is_interrupted() {
+    for stopped in [false, true] {
+        let t = trial::<Bib>();
+        let mut plan = t.change();
+        plan.steps[0].document = Document::Upload {
+            service: "invented".into(),
+        };
+        let id = t.book.begin(plan).unwrap();
+        let permit = t.book.start(&id, 0).unwrap();
+        let uploading = t.book.uploading(&id).unwrap();
+        t.twice();
+        assert_eq!(t.states(&id), [Started]);
+        assert_eq!(t.news(), "");
+        if stopped {
+            uploading.stop();
+            t.twice();
+            assert_eq!(t.states(&id), [Unknown]);
+            assert!(t.news().contains("invented"));
+            assert!(!t.book.is_open() && t.book.ended(&permit, Done).is_err());
+        } else {
+            t.book.ended(&permit, Done).unwrap();
+            t.twice();
+            drop(uploading);
+            t.twice();
+            assert_eq!(t.states(&id), [Done]);
+            assert_eq!(t.news(), "");
+        }
+        let left = fs::read_dir(t.book.dir()).unwrap();
+        let mut left = left.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        assert!(!left.any(|name| name.starts_with("uploading-")));
+    }
 }
 
 #[test]

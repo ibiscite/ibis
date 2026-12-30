@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// An isolated app and the actual Chrome-side RPC sequence. Needs port 37478 free.
+// An isolated app and the actual Chrome-side RPC sequence.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,64 +12,7 @@ import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { FakeDoc, mountSidebar } from "./fake.mjs";
 
-/** The part of the desktop app that shows the picker when a document asks. */
-async function openDesktop(ibis, env) {
-  const child = spawn(ibis, ["__picker_daemon"], { env, stdio: ["pipe", "pipe", "inherit"] });
-  const waiting = [], frames = [];
-  let bytes = Buffer.alloc(0);
-  child.stdout.on("data", chunk => {
-    bytes = Buffer.concat([bytes, chunk]);
-    for (let head; (head = bytes.indexOf("\r\n\r\n")) >= 0;) {
-      const from = head + 4, to = from + Number(/Content-Length: (\d+)/i.exec(bytes.subarray(0, head))[1]);
-      if (bytes.length < to) break;
-      frames.push(JSON.parse(bytes.subarray(from, to)));
-      bytes = bytes.subarray(to);
-    }
-    for (const look of [...waiting]) look();
-  });
-  const next = wanted => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error(`no such frame: ${wanted} in ${JSON.stringify(frames.map(f => [f.id, f.method, f.params?.kind]))}`.slice(0, 900))), 20000);
-    const look = () => {
-      const at = frames.findIndex(wanted);
-      if (at < 0) return;
-      clearTimeout(timer);
-      waiting.splice(waiting.indexOf(look), 1);
-      resolve(frames.splice(at, 1)[0]);
-    };
-    waiting.push(look);
-    look();
-  });
-  let last = 0;
-  const send = value => {
-    const body = JSON.stringify(value);
-    child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-  };
-  const call = async (method, params) => {
-    const id = ++last;
-    send({ jsonrpc: "2.0", id, method, params });
-    const reply = await next(frame => frame.id === id);
-    assert.ok(reply.result, JSON.stringify(reply));
-    return reply.result;
-  };
-  await call("changes/subscribe", { desktop: true });
-  return {
-    async pick(query) {
-      const { params } = await next(({ params }) => params?.kind === "editor" && params.request);
-      const opened = await call("library/open", { language: "en-US", editor: params.request });
-      const opening = opened.revision;
-      if (query !== null) await call("picker/typed", {opening, number:1, text:query});
-      const {params:{scene}} = await next(({params}) => params?.kind === "scene" &&
-        params.scene.opening === opening && (query === null || params.scene.field.typed === 1 && params.scene.main));
-      const id = query === null ? "escape" : scene.main;
-      await call("picker/press", {opening,scene:scene.number,what:{touch:"button",id}});
-      const {params:{task}} = await next(({params}) => params?.kind === "task" && params.task.opening === opening);
-      assert.equal(task.task.task, "close");
-      await call("picker/done", {id:task.id,outcome:{outcome:"done"}});
-      return {title:scene.buttons.find(b => b.id === id)?.label};
-    },
-    close() { child.stdin.end(); },
-  };
-}
+import { pickerSession } from "../word/scene.mjs";
 
 test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothing else", { timeout: 60000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "ibis-docs-session-"));
@@ -80,16 +24,17 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   // The Word-only preference must not turn Google Docs fields into plain text.
   writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib }, word_fields: false, google_docs: {} }));
   const origin = "https://n-invented" + crypto.randomUUID().slice(0, 8) + "-0lu-script.googleusercontent.com";
-  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", USERPROFILE: root, LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
+  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", IBIS_TEST_DOCS: "1", USERPROFILE: root, LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
   const ibis = process.env.IBIS;
   assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
   // Own the test daemon so its locks are released before removing the
   // temporary profile on Windows, without waiting for the idle timeout.
   const daemon = spawn(ibis, ["daemon"], { env, stdio: "ignore" });
-  let child, lines;
+  let child, lines, listeningAt;
   const serve = () => {
     child = spawn(ibis, ["gdocs", "serve"], { env, stdio: ["pipe", "pipe", "inherit"] });
     lines = createInterface({ input: child.stdout });
+    listeningAt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
   };
   const stop = async () => {
     lines.close();
@@ -109,20 +54,18 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   });
   const base = "http://127.0.0.1:37478";
-  const http = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(15000), ...options });
+  // The sidebar and bridge still see their normal origins. Send the
+  // stand-in browser's requests only to the process we just started.
+  let address;
+  const http = (path, options) => fetch(address + path, { signal: AbortSignal.timeout(15000), ...options });
   const listening = async () => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const page = await http("/bridge");
-        assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
-        assert.equal(page.headers.get("Access-Control-Allow-Origin"), null);
-        assert.match(await page.text(), /Keep this window open/);
-        return;
-      } catch (error) {
-        if (child.exitCode != null || attempt > 60 || error.name !== "TypeError") throw error;
-        await pause(100);
-      }
-    }
+    const [port] = await listeningAt;
+    assert.match(port, /^[1-9]\d{0,4}$/);
+    address = "http://127.0.0.1:" + port;
+    const page = await http("/bridge");
+    assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
+    assert.equal(page.headers.get("Access-Control-Allow-Origin"), null);
+    assert.match(await page.text(), /Keep this window open/);
   };
   await listening();
   const headers = { Origin: origin, "Content-Type": "application/json" };
@@ -147,24 +90,65 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   let authorization;
   const events = [], traffic = [];
   const kept = new Map();
-  const mount = () => mountSidebar(html, doc, events, (url, options) => {
+  let query = "Lanterns";
+  async function choose({token, style}) {
+    const post = (method,params,signal) => http("/scene", {
+      method:"POST", signal, body:JSON.stringify({method,params}),
+      headers: {...headers, Origin:base, "X-Ibis-Sidebar":origin, Authorization:"Bearer " + token},
+    });
+    const pane = pickerSession(() => ({language:"en-US", summoned:true, presentation:{word_pane:true}}),
+      async (method,params) => {
+        const reply = await post(method,params);
+        if (reply.status === 401) throw Error("connect");
+        return (await reply.json()).data;
+      }, "offline", {follow:(session,signal) => post("changes",{session},signal)});
+    let citation;
+    pane.watch({draw() {}, assign() {}, failed:assert.fail, close:() => true,
+      write(delivery,begin) { begin(); citation = delivery.word; }});
+    try {
+      await pane.open();
+      const first = await pane.waitFor(() => true);
+      await pane.press(first,{touch:"document-style",id:style});
+      if (query === null) {
+        await pane.press(first,{touch:"button",id:"escape"});
+        return {};
+      }
+      await pane.type(query);
+      const result = await pane.waitFor(scene => scene.field.typed === 1 && !scene.searching && scene.main);
+      await pane.act(result,{touch:"button",id:result.main});
+      assert.ok(citation);
+      return {citation};
+    } catch (error) {
+      if (error.message === "connect") return {error:"connect"};
+      throw error;
+    } finally { pane.close(); }
+  }
+  const mount = (storage = kept) => mountSidebar(html, doc, events, (url, options) => {
     assert.ok(url.startsWith(base + "/"));
     const { method, params } = JSON.parse(options.body);
     authorization = options.headers.Authorization;
-    traffic.push(params?.ask?.ask ?? method);
+    traffic.push(method);
     return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
-  }, kept);
+  }, storage, choose);
   const { elements, main, document } = await mount();
   const { connect, cite, status, citations, bibliography, refresh, style } = elements;
-  async function answerPairing(start, allow) {
+  async function askedTo(what, start, allow) {
     const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-    const paired = start();
-    const notice = JSON.parse((await prompt)[0]);
-    const [number] = /\d{4}/.exec(notice.detail);
-    if (start === elements.connect.onclick) assert.ok(elements.status.textContent.includes(number));
+    const result = start();
+    const [line] = await Promise.race([prompt, result.then(() => assert.fail(
+      what + " finished without asking. " + status.textContent,
+    ))]).catch(error => {
+      throw new Error(what + " did not ask. " + status.textContent, { cause: error });
+    });
+    const notice = JSON.parse(line);
+    if (start === elements.connect.onclick) {
+      const [number] = /\d{4}/.exec(notice.detail);
+      assert.ok(elements.status.textContent.includes(number));
+    }
     child.stdin.write(JSON.stringify({ id: notice.id, allow }) + "\n");
-    return paired;
+    return result;
   }
+  const answerPairing = (start, allow) => askedTo("Pairing", start, allow);
   await answerPairing(connect.onclick, false);
   assert.equal(authorization, undefined);
   assert.equal(document.activeElement, connect);
@@ -186,23 +170,20 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
     const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
     assert.equal(denied.status, 403);
   }
-  // With no window of Ibis to pick in, nothing waits.
-  await cite.onclick();
-  assert.match(status.textContent, /Open Ibis/);
+  assert.equal((await post("/scene",{})).status,403);
+  const frame = await http("/scene.js");
+  assert.ok(frame.ok);
+  const source = await frame.text();
+  assert.doesNotThrow(() => new Function(source));
   const quiet = traffic.length;
   await pause(325);
   assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
-  const desktop = await openDesktop(ibis, env);
-  t.after(() => desktop.close());
   assert.equal(doc.line.value, "");
   events.length = 0;
-  const citing = cite.onclick();
-  const plan = await desktop.pick("Lanterns");
-  await citing;
-  assert.equal(plan.title, "Insert in Google Docs");
+  await cite.onclick();
   assert.equal(doc.line.value, "(Vale, 2024)", status.textContent);
   assert.deepEqual(events, ["readDocument", "applyEdits", "readDocument", "findPlain"]);
-  const [page, save] = citations.children.find(el => el.className === "page").children;
+  const [page, save] = citations.children[0].children[1].children.find(el => el.className === "page").children;
   page.value = "7";
   await save.onclick();
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)", status.textContent);
@@ -217,15 +198,12 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   assert.equal(doc.line.value, "(Vale 2024, 7)", status.textContent);
   // The library's current details need a yes in Ibis each time.
   const { "refresh-library": update } = elements;
-  const asked = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-  const updating = update.onclick();
-  child.stdin.write(JSON.stringify({ id: JSON.parse((await asked)[0]).id, allow: false }) + "\n");
-  await updating;
+  await askedTo("Library update", update.onclick, false);
   assert.match(status.textContent, /wasn’t allowed/);
   // Closing the picker leaves the document as it is.
-  const before = doc.line.value, leaving = cite.onclick();
-  await desktop.pick(null);
-  await leaving;
+  const before = doc.line.value;
+  query = null;
+  await cite.onclick();
   assert.equal(doc.line.value, before);
   // A second grant revokes this sidebar's token, at its next request.
   const other = await answerPairing(() => post("/pair", { code: "4821" }), true);
@@ -249,8 +227,33 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   for (let i = 0; i < 200 && !away.elements.status.textContent; i++) await pause(25);
   assert.equal(away.main.hidden, true);
   assert.ok(kept.has("ibis-connection"));
+  // While Ibis is closed another program can listen at its port. It answers
+  // the sidebar as it likes and learns nothing that opens Ibis later.
+  const heard = [];
+  const standIn = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    heard.push({ authorization: request.headers.authorization, body });
+    const invented = "ab".repeat(32);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ ok: true, data: { salt: invented, proof: invented, token: invented, styles: [] } }));
+  });
+  await once(standIn.listen(0, "127.0.0.1"), "listening");
+  address = "http://127.0.0.1:" + standIn.address().port;
+  const secret = kept.get("ibis-connection");
+  const fooled = await mount(new Map(kept));
+  for (let i = 0; i < 200 && !heard.length; i++) await pause(25);
+  await pause(500);
+  assert.ok(heard.length);
+  standIn.close();
   serve();
   await listening();
+  assert.ok(!JSON.stringify(heard).includes(secret), "the key stays in the browser");
+  for (const { authorization } of heard) {
+    if (!authorization) continue;
+    const replayed = await http("/rpc", { method: "POST", headers: { ...headers, Authorization: authorization }, body: '{"method":"styles"}' });
+    assert.equal(replayed.status, 401);
+  }
   lines.once("line", () => assert.fail("asked again"));
   await away.elements.connect.onclick();
   assert.equal(away.main.hidden, false, away.elements.status.textContent);

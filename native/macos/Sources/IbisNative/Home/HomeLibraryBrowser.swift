@@ -4,7 +4,6 @@ import SwiftUI
 /// Check Library found, stand beside it while they are wanted.
 struct HomeLibraryBrowser: View {
     @ObservedObject var store: HomeStore
-    let homeWords: HomeWords
     @State private var removal: HomeLibraryRow?
     @FocusState private var listFocused: Bool
     @Environment(\.dynamicTypeSize) private var size
@@ -27,7 +26,7 @@ struct HomeLibraryBrowser: View {
                         if !narrow { Divider() }
                         VStack(alignment: .leading) {
                             if narrow {
-                                Button(library.words.back, systemImage: "chevron.backward") { store.libraryPane = nil }
+                                Button(SettingsDeclaration.text("home-local-back"), systemImage: "chevron.backward") { store.libraryPane = nil }
                                     .padding([.top, .horizontal])
                             }
                             if store.libraryPane == .card {
@@ -42,7 +41,7 @@ struct HomeLibraryBrowser: View {
                                     Text(failure)
                                 } else { ProgressView() }
                             } else if store.libraryPane == .check {
-                                HomeCheckResults(store: store, words: homeWords)
+                                HomeCheckResults(store: store)
                             } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
                                 details(row, library).id(row.item)
                             } else { ProgressView() }
@@ -80,7 +79,7 @@ struct HomeLibraryBrowser: View {
             ContentUnavailableView {
                 Label(message, systemImage: "exclamationmark.triangle")
             } actions: {
-                Button(homeWords.refresh, action: store.refresh)
+                Button(SettingsDeclaration.text("home-refresh"), action: store.refresh)
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,10 +95,10 @@ struct HomeLibraryBrowser: View {
                     .background(.regularMaterial, in: .capsule)
             }
             if store.libraryPane != .check, let review = store.inlineReview() {
-                ReviewChangesView(store: store, review: review, words: homeWords)
+                ReviewChangesView(store: store, review: review)
                     .id(review.id).padding().background(.regularMaterial)
             } else {
-                LibraryNoticeView(store: store, words: homeWords)
+                LibraryNoticeView(store: store)
             }
         }
     }
@@ -117,14 +116,14 @@ struct HomeLibraryBrowser: View {
                 if list != nil { Text(library.matches) }
             } actions: {
                 if let list, list.count == 0 {
-                    Button(homeWords.library, systemImage: "books.vertical") { store.visitLibrary(nil) }
+                    Button(SettingsDeclaration.text("home-library"), systemImage: "books.vertical") { store.visitLibrary(nil) }
                 } else if store.libraryFilters != HomeStore.LibraryFilters() {
-                    Button(library.words.clearFilters) {
+                    Button(SettingsDeclaration.text("home-local-clear-filters")) {
                         if let list { store.show(list.id) }
                         else { store.clearFilters() }
                     }
                 } else if library.canAdd {
-                    Button(homeWords.addReference) { store.openAddReference() }
+                    Button(SettingsDeclaration.text("home-add-reference")) { store.openAddReference() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -156,7 +155,7 @@ struct HomeLibraryBrowser: View {
                         .foregroundStyle(row.hasPdf ? Color.accentColor : .secondary)
                         .frame(width: MacLayout.iconWidth)
                         .accessibilityHidden(!row.hasPdf)
-                        .accessibilityLabel(library.words.pdf)
+                        .accessibilityLabel(SettingsDeclaration.text("home-local-pdf"))
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                         Text(row.title).macTextStyle(.headline).lineLimit(size > .large ? 3 : 2)
                             .help(row.title)
@@ -219,7 +218,7 @@ struct HomeLibraryBrowser: View {
                 Divider()
                 VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                     ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
-                        if index != 0 || property.label != library.words.title {
+                        if index != 0 || property.label != SettingsDeclaration.text("home-local-title") {
                             if index == 0 || row.details[index - 1].label != property.label {
                                 Text(property.label).macTextStyle(.subheadline).foregroundStyle(.secondary)
                                     .accessibilityAddTraits(.isHeader)
@@ -256,17 +255,17 @@ private struct HomeReferenceActions: View {
         if !items.isEmpty {
             let row = inspected ?? (items.count == 1 ? store.libraryRows.first { $0.item == items[0] } : nil)
             if inspected != nil {
-                Button(library.words.cite, systemImage: "document.on.document") { store.copy(items, app: store.listApp) }
+                Button(SettingsDeclaration.text("home-local-cite"), systemImage: "document.on.document") { store.copy(items, app: store.listApp) }
                     .buttonStyle(.borderedProminent)
             } else {
-                Button(library.words.cite) { store.copy(items, app: store.listApp) }
+                Button(SettingsDeclaration.text("home-local-cite")) { store.copy(items, app: store.listApp) }
             }
             if let row, row.hasPdf {
                 Button(PickerWords.text(.previewOpen)) { store.openPreview?(row.item) }
             } else if let row = inspected, row.canOpen {
-                Button(store.model?.words.openReference ?? "") { store.openReference(row.item) }
+                Button(SettingsDeclaration.text("home-open-reference")) { store.openReference(row.item) }
             } else if let row = inspected, row.canAttach {
-                Button(library.words.attachPdf) { store.attachPdf(to: row) }
+                Button(library.attachPdf) { store.attachPdf(to: row) }
             }
             if inspected != nil {
                 Menu {
@@ -285,15 +284,15 @@ private struct HomeReferenceActions: View {
     }
 
     @ViewBuilder private func more(_ row: HomeLibraryRow?) -> some View {
-        if let row, let words = store.model?.words {
-            if row.canOpen && (inspected == nil || row.hasPdf) { Button(words.openReference) { store.openReference(row.item) } }
-            if row.canAttach && (inspected == nil || row.hasPdf || row.canOpen) { Button(library.words.attachPdf) { store.attachPdf(to: row) } }
+        if let row, store.model != nil {
+            if row.canOpen && (inspected == nil || row.hasPdf) { Button(SettingsDeclaration.text("home-open-reference")) { store.openReference(row.item) } }
+            if row.canAttach && (inspected == nil || row.hasPdf || row.canOpen) { Button(library.attachPdf) { store.attachPdf(to: row) } }
         }
-        ForEach(library.words.onReferences) { ability in
+        ForEach(library.onReferences) { ability in
             Button(ability.title) { store.start(ability, on: items) }.disabled(store.busy)
         }
         if !toolbar, let model = store.model {
-            Menu(model.words.exportReferences) {
+            Menu(SettingsDeclaration.text("home-export-references")) {
                 HomeExportOptions(choices: model.exports) { store.exportReferences(items, choice: $0) }
             }
         }
@@ -309,32 +308,31 @@ struct HomeLibraryActions: View {
     @Binding var choosingStyle: Bool
 
     var body: some View {
-        let words = library.words
         if let keepAll = library.keepAll {
             Button(PickerWords.text(.aiKeepAll)) { store.aiAdditions?.review(keepAll) }
         }
         HomeReferenceActions(store: store, library: library, items: store.selectedItems, toolbar: true)
-        Button(words.selectAll, action: store.selectAllLibraryItems).disabled(!library.canSelectAll)
-        ForEach(words.abilities) { ability in
+        Button(SettingsDeclaration.text("home-local-select-all"), action: store.selectAllLibraryItems).disabled(!library.canSelectAll)
+        ForEach(library.abilities) { ability in
             Button(ability.title) { store.show(ability) }.disabled(store.busy)
         }
         if let undo = library.undo {
             Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) }
         }
-        if let model = store.model {
+        if store.model != nil {
             Divider()
-            HomeListActions(store: store, words: model.words, choosingStyle: $choosingStyle)
+            HomeListActions(store: store, choosingStyle: $choosingStyle)
         }
         if let overview = store.overview {
             Divider()
             HomeActionList(store: store, actions: overview.actions)
             if store.reports[.library] != nil {
-                Button(words.checkResults) { store.libraryPane = .check }
+                Button(SettingsDeclaration.text("home-check-results")) { store.libraryPane = .check }
             }
             if !overview.actions.isEmpty { Text(overview.checked) }
         }
         Divider()
-        if let model = store.model { Button(model.words.refresh, action: store.refresh) }
+        if store.model != nil { Button(SettingsDeclaration.text("home-refresh"), action: store.refresh) }
     }
 }
 
@@ -343,7 +341,6 @@ extension AbilityOffer: Identifiable {}
 /// What Check Library found, each with the one action that helps.
 private struct HomeCheckResults: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
 
     var body: some View {
         Form {
@@ -352,13 +349,13 @@ private struct HomeCheckResults: View {
                     Text(report.message).textSelection(.enabled)
                     if let note = report.note { Text(note).foregroundStyle(supportingInk) }
                     if let review = store.inlineReview() {
-                        ReviewChangesView(store: store, review: review, words: words).id(review.id)
+                        ReviewChangesView(store: store, review: review).id(review.id)
                     }
                 }
                 if !report.findings.isEmpty {
-                    Section(words.needsAttention) {
+                    Section(SettingsDeclaration.text("home-needs-attention")) {
                         ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
-                            HomeFindingRow(store: store, index: index, finding: finding, words: words)
+                            HomeFindingRow(store: store, index: index, finding: finding)
                         }
                     }
                 }
@@ -373,9 +370,8 @@ struct LibraryFiltersMenu: View {
     let library: HomeLibraryView
 
     var body: some View {
-        let words = library.words
-        Picker(words.show, selection: filter(\.list)) {
-            Text(words.all).tag(nil as HomeLibraryListId?)
+        Picker(SettingsDeclaration.text("home-local-show"), selection: filter(\.list)) {
+            Text(SettingsDeclaration.text("home-local-all")).tag(nil as HomeLibraryListId?)
             ForEach(library.lists, id: \.id) { list in
                 Text("\(list.title) (\(list.count))").tag(Optional(list.id))
             }
@@ -383,30 +379,30 @@ struct LibraryFiltersMenu: View {
         .pickerStyle(.inline)
         Divider()
         if library.sources.count > 1 {
-            Picker(words.source, selection: filter(\.source)) {
-                Text(words.all).tag(nil as String?)
+            Picker(SettingsDeclaration.text("local-origin"), selection: filter(\.source)) {
+                Text(SettingsDeclaration.text("home-local-all")).tag(nil as String?)
                 ForEach(library.sources, id: \.id) { Text($0.name).tag(Optional($0.id)) }
             }
         }
-        Picker(words.year, selection: filter(\.year)) {
-            Text(words.all).tag(nil as String?)
+        Picker(SettingsDeclaration.text("home-local-year"), selection: filter(\.year)) {
+            Text(SettingsDeclaration.text("home-local-all")).tag(nil as String?)
             ForEach(library.years, id: \.self) { Text($0).tag(Optional($0)) }
         }
         if library.knowsPdfs {
-            Picker(words.files, selection: filter(\.pdf)) {
-                Text(words.all).tag(nil as HomeLibraryPdf?)
-                Text(words.withPdf).tag(Optional(HomeLibraryPdf.with))
-                Text(words.withoutPdf).tag(Optional(HomeLibraryPdf.without))
+            Picker(SettingsDeclaration.text("picker-row-files"), selection: filter(\.pdf)) {
+                Text(SettingsDeclaration.text("home-local-all")).tag(nil as HomeLibraryPdf?)
+                Text(SettingsDeclaration.text("home-local-with-pdf")).tag(Optional(HomeLibraryPdf.with))
+                Text(SettingsDeclaration.text("home-local-without-pdf")).tag(Optional(HomeLibraryPdf.without))
             }
         }
-        Picker(words.sort, selection: Binding<HomeLibrarySort>(
+        Picker(SettingsDeclaration.text("home-local-sort"), selection: Binding<HomeLibrarySort>(
             get: { library.sort },
             set: { store.setLibraryFilter(\.sort, to: $0) }
         )) {
             ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
         }
         Divider()
-        Button(words.clearFilters, action: store.clearFilters)
+        Button(SettingsDeclaration.text("home-local-clear-filters"), action: store.clearFilters)
             .disabled(store.libraryFilters == HomeStore.LibraryFilters())
     }
 
@@ -418,24 +414,23 @@ struct LibraryFiltersMenu: View {
 
 private struct LibraryNoticeView: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
     @State private var hovering = false
     @FocusState private var focused: Bool
 
     var body: some View {
         Group {
-            if store.busy && store.sharing == nil && !store.showingSheet {
+            if store.busy && !store.showingSheet {
                 HStack {
                     ProgressView().controlSize(.small)
                     if let job = store.job {
                         Text(job.status)
-                        if job.cancellable { Button(words.cancel, action: store.cancel) }
+                        if job.cancellable { Button(SettingsDeclaration.text("home-cancel"), action: store.cancel) }
                     }
                 }
             } else if let problem = store.libraryProblem {
                 HStack {
                     Label(problem, systemImage: "exclamationmark.triangle").textSelection(.enabled)
-                    Button(words.refresh, action: store.refresh)
+                    Button(SettingsDeclaration.text("home-refresh"), action: store.refresh)
                     close
                 }
             } else if let notice = store.libraryNotice {
@@ -443,8 +438,8 @@ private struct LibraryNoticeView: View {
                     Text(notice.text).textSelection(.enabled)
                     if let path = notice.file {
                         Menu(URL(fileURLWithPath: path).lastPathComponent) {
-                            Button(words.openDocument) { store.openDocument(path) }
-                            Button(words.revealFile) { store.reveal(path) }
+                            Button(SettingsDeclaration.text("home-open-document")) { store.openDocument(path) }
+                            Button(SettingsDeclaration.text("home-reveal-file")) { store.reveal(path) }
                         }.lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
                     }
                     if let undo = store.library?.undo, notice.change == undo.change {

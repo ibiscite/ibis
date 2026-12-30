@@ -1,12 +1,11 @@
 #![allow(clippy::unwrap_used)]
 
 use super::snapshot::*;
-use super::steps::{answered, store};
 use super::*;
 use crate::request::ItemSelector;
 use crate::{
-    Cancellation, CitationPlace, DocumentOptions, Engine, Field, FieldCite, FieldEdit, FieldIndent, FieldSet,
-    FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult, MoveStep, WordInsertion as Insertion,
+    Cancellation, CitationPlace, DocumentOptions, Engine, Field, FieldCite, FieldEdit, FieldIndent, FieldsApp,
+    FieldsRequest, FieldsResult, MoveStep, WordInsertion as Insertion,
 };
 use ibis_core::contract::{DisplayRun, Locator, LocatorTerm, Script};
 use std::path::Path;
@@ -15,6 +14,10 @@ use std::path::Path;
 /// a footnote at its place.
 #[derive(Default, Clone)]
 struct Paper {
+    /// Word, unless a test says otherwise.
+    app: Option<FieldsApp>,
+    book: Option<std::sync::Arc<tempfile::TempDir>>,
+    planned: Option<Projected>,
     track_after_insert: bool,
     written: Vec<FieldEdit>,
     confirm_zotero: bool,
@@ -29,10 +32,6 @@ struct Paper {
     insert_at: Option<usize>,
     selected: Option<String>,
     prepare_first: bool,
-    /// Whether the next placeholder lands held.
-    new_held: bool,
-    /// Fixed placeholder text reported by `shown`, as Word puts in a new field.
-    placeholder_text: Option<&'static str>,
     /// Suffix appended to a new placeholder's code, as Writer does.
     writer_suffix: Option<&'static str>,
     /// Something changes the document after this many reads.
@@ -46,9 +45,13 @@ struct Paper {
     /// Whether each new citation was said to be a raised number.
     raised: Vec<bool>,
     write_error: Option<Problem>,
+    lose_reply: bool,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
     stops_after: Option<usize>,
+    interrupt: Option<usize>,
+    fail_move_read: bool,
+    fail_next_read: bool,
     /// A person changes the document just before the first move.
     typed_before_moves: bool,
     /// Another document comes to the front just before the first move.
@@ -67,7 +70,33 @@ struct Paper {
     prose: std::collections::BTreeMap<String, String>,
 }
 
+type Projected = (Vec<(String, String)>, Vec<bool>, Vec<bool>);
+
 impl Paper {
+    fn preview(&mut self, insert: Insertion) -> Result<String, Problem> {
+        self.insertions += 1;
+        let (mut code, footnote) = match insert {
+            Insertion::Citation { code, footnote, raised } => {
+                self.raised.push(raised);
+                (code, footnote)
+            }
+            Insertion::Bibliography { code, heading } => {
+                self.headings.push(heading);
+                (code, false)
+            }
+        };
+        if let Some(suffix) = self.writer_suffix {
+            code = format!("{code} {suffix}");
+        }
+        let text = self.typed_into_new.take().unwrap_or_default().to_owned();
+        let at = self.insert_at.take().unwrap_or(self.fields.len());
+        self.held.resize(self.fields.len(), false);
+        self.fields.insert(at, (code, text));
+        self.noted.insert(at, footnote);
+        self.held.insert(at, false);
+        Ok(self.id(at))
+    }
+
     fn new() -> Self {
         Self {
             name: "Invented.docx".to_owned(),
@@ -87,6 +116,12 @@ impl Paper {
     }
 
     fn change(&mut self) -> Result<(), Problem> {
+        if let Some(left) = self.interrupt {
+            self.interrupt = left.checked_sub(1);
+            if left == 0 {
+                return Err(Problem::Word(Some(-1708)));
+            }
+        }
         match &mut self.stops_after {
             Some(0) => Err(Problem::Word(None)),
             Some(left) => {
@@ -112,7 +147,7 @@ impl Paper {
     }
 }
 
-impl restore::StyleDocument for Paper {
+impl StyleDocument for Paper {
     fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem> {
         if path != Path::new("/Papers/Invented.docx") {
             return Err(Problem::Switched);
@@ -129,6 +164,33 @@ impl restore::StyleDocument for Paper {
 }
 
 impl Document for Paper {
+    fn host(&self) -> Option<FieldsApp> {
+        self.book.as_ref().map(|_| self.app.unwrap_or(FieldsApp::Word))
+    }
+    fn settings(&self) -> Option<std::path::PathBuf> {
+        Some(self.book.as_ref()?.path().join("settings"))
+    }
+    fn project(&mut self, _: &Snapshot, insert: Insertion) -> Result<(Snapshot, String), Problem> {
+        let mut paper = self.clone();
+        if self.prepare_first {
+            paper.insert_at = Some(0);
+        }
+        let id = paper.preview(insert)?;
+        let next = paper.read()?;
+        if self.typed_into_new.take().is_some() {
+            self.fields.clone_from(&paper.fields);
+            self.noted.clone_from(&paper.noted);
+        }
+        self.insert_at = None;
+        // The projected reading is in memory.
+        if !self.prepare_first {
+            self.reads = paper.reads;
+        }
+        self.raised = paper.raised;
+        self.headings = paper.headings;
+        self.planned = Some((paper.fields, paper.noted, paper.held));
+        Ok((next, id))
+    }
     fn selected_citation(&self, _: &Snapshot) -> Result<Option<String>, Problem> {
         Ok(self.selected.clone())
     }
@@ -140,6 +202,9 @@ impl Document for Paper {
     }
 
     fn read(&mut self) -> Result<Snapshot, Problem> {
+        if std::mem::take(&mut self.fail_next_read) {
+            return Err(Problem::Word(Some(-1708)));
+        }
         self.reads += 1;
         if self.switched {
             return Err(Problem::Switched);
@@ -155,6 +220,7 @@ impl Document for Paper {
             .enumerate()
             .map(|(index, (code, text))| DocField {
                 id: self.id(index),
+                new_note: false,
                 at: index as i64,
                 note: if self.noted[index] {
                     self.id(index)[1..].split('.').next().unwrap().parse().unwrap()
@@ -164,6 +230,7 @@ impl Document for Paper {
                 code: code.clone(),
                 text: text.clone(),
                 fixed: false,
+                cause: None,
                 held: (index == 0 && hold_first) || self.held.get(index).copied().unwrap_or(false),
             })
             .collect();
@@ -174,86 +241,6 @@ impl Document for Paper {
         })
     }
 
-    fn body_point(&self) -> Option<i64> {
-        self.prepare_first.then_some(-1)
-    }
-
-    fn insert_prepared(
-        &mut self,
-        snapshot: &Snapshot,
-        edit: &Edit,
-        _: bool,
-        prefs: Option<&[(String, String)]>,
-    ) -> Result<bool, Problem> {
-        if !self.prepare_first {
-            return Ok(false);
-        }
-        if self.switched_before_write || snapshot.fields.len() != self.fields.len() {
-            return Err(Problem::Changed);
-        }
-        self.fields.insert(0, (edit.code.clone(), edit.text.clone()));
-        self.noted.insert(0, false);
-        if let Some(pieces) = prefs {
-            self.pieces = pieces.to_vec();
-        }
-        Ok(true)
-    }
-
-    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem> {
-        self.insertions += 1;
-        let (mut code, footnote) = match insert {
-            Insertion::Citation { code, footnote, raised } => {
-                self.raised.push(raised);
-                (code, footnote)
-            }
-            Insertion::Bibliography { code, heading } => {
-                self.headings.push(heading);
-                (code, false)
-            }
-        };
-        if let Some(suffix) = self.writer_suffix {
-            code = format!("{code} {suffix}");
-        }
-        let text = self
-            .typed_into_new
-            .take()
-            .or(self.placeholder_text)
-            .unwrap_or_default()
-            .to_owned();
-        let at = self.insert_at.take().unwrap_or(self.fields.len());
-        self.held.resize(self.fields.len(), false);
-        self.fields.insert(at, (code, text));
-        self.noted.insert(at, footnote);
-        self.held.insert(at, std::mem::take(&mut self.new_held));
-        Ok(self.id(at))
-    }
-
-    fn shown(&self) -> Option<&str> {
-        self.writer_suffix
-            .is_none()
-            .then(|| self.placeholder_text.unwrap_or(""))
-    }
-
-    fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
-        let index = self.index(id);
-        let expected = self
-            .writer_suffix
-            .map_or_else(|| code.to_owned(), |suffix| format!("{code} {suffix}"));
-        let empty = self.placeholder_text.unwrap_or("");
-        if self
-            .fields
-            .get(index)
-            .is_some_and(|(now, text)| *now == expected && text == empty)
-        {
-            self.fields.remove(index);
-            self.noted.remove(index);
-            if index < self.held.len() {
-                self.held.remove(index);
-            }
-        }
-        Ok(())
-    }
-
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
         self.written = edits.iter().map(|edit| edit.source.clone()).collect();
         if let Some(problem) = self.write_error.take() {
@@ -261,6 +248,12 @@ impl Document for Paper {
         }
         if std::mem::take(&mut self.switched_before_write) {
             return Err(Problem::Switched);
+        }
+        if let Some((fields, noted, held)) = self.planned.take() {
+            self.insertions += usize::from(!self.prepare_first);
+            self.fields = fields;
+            self.noted = noted;
+            self.held = held;
         }
         for edit in edits {
             let (code, text) = &self.fields[self.index(&edit.id)];
@@ -271,6 +264,12 @@ impl Document for Paper {
         for edit in edits {
             self.change()?;
             let index = self.index(&edit.id);
+            if edit.code.is_empty() && edit.text.is_empty() {
+                self.fields.remove(index);
+                self.noted.remove(index);
+                self.held.remove(index);
+                continue;
+            }
             let (code, text) = &mut self.fields[index];
             *code = edit.code.clone();
             if !edit.code_only {
@@ -280,6 +279,15 @@ impl Document for Paper {
         if let Some(prefs) = prefs {
             self.change()?;
             self.pieces = prefs.to_vec();
+        }
+        if self.lose_reply {
+            // The host pads the instruction and rewrites JSON whitespace.
+            for edit in edits {
+                let index = self.index(&edit.id);
+                let code = &mut self.fields[index].0;
+                *code = format!("  {}  ", code.replacen('{', "{ ", 1));
+            }
+            return Err(Problem::ChangeUnconfirmed);
         }
         Ok(())
     }
@@ -320,6 +328,10 @@ impl Document for Paper {
             };
             let index = self.index(id);
             self.noted[index] = noted;
+        }
+        self.fail_next_read = self.fail_move_read;
+        if self.interrupt == Some(0) {
+            self.change()?;
         }
         Ok(())
     }
@@ -439,7 +451,7 @@ fn writer_only_adopts_the_fields_seen_before_inserting() {
 }
 
 #[test]
-fn a_missing_reference_is_refused_before_word_creates_a_placeholder() {
+fn a_missing_reference_never_reaches_the_writer() {
     let engine = engine();
     let mut paper = Paper::new();
     let result = run(
@@ -465,7 +477,7 @@ fn a_new_citation_is_placed_as_the_style_prints_it() {
 }
 
 #[test]
-fn an_unconfirmed_word_change_does_not_remove_its_placeholder() {
+fn an_unconfirmed_insertion_leaves_no_empty_field() {
     let engine = engine();
     let mut paper = Paper {
         write_error: Some(Problem::ChangeUnconfirmed),
@@ -479,7 +491,7 @@ fn an_unconfirmed_word_change_does_not_remove_its_placeholder() {
         &mut ask(&engine),
     );
     assert_eq!(result, Err(Problem::ChangeUnconfirmed));
-    assert_eq!(paper.fields, [(PLACEHOLDER.to_owned(), String::new())]);
+    assert!(paper.fields.is_empty());
 }
 
 #[test]
@@ -529,6 +541,10 @@ fn the_citation_the_picker_opened_on_is_replaced_where_it_stands_or_nothing_is()
     let start = snapshot.fields[0].at;
     let asked = snapshot.citation_at(start).unwrap();
     assert_eq!((asked.id.as_str(), asked.style.as_deref()), ("b1", Some("apa")));
+    // Between citations the picker still learns the document's style.
+    assert_eq!(snapshot.offer(Some(start)), (Some(asked.clone()), Some("apa".into())));
+    assert_eq!(snapshot.offer(None), (None, Some("apa".into())));
+    assert_eq!(Paper::new().read().unwrap().offer(None), (None, None));
     let item = serde_json::json!({
         "id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
         "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}
@@ -727,7 +743,7 @@ fn a_prepared_citation_before_the_first_goes_in_whole_or_not_at_all() {
     }
     let before = paper.fields.clone();
     paper.switched_before_write = true;
-    assert_eq!(insert(&mut paper), Err(Problem::Changed));
+    assert_eq!(insert(&mut paper), Err(Problem::Switched));
     assert_eq!(paper.fields, before);
 }
 
@@ -829,6 +845,7 @@ fn a_document_writer_saved_without_citations_is_not_called_uncited() {
         &mut ask(&engine),
     )
     .unwrap();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
     carry(&mut paper, FieldsApp::Libreoffice).unwrap();
     assert!(paper.fields[0].0.starts_with("ZOTERO_ITEM "), "{}", paper.fields[0].0);
     paper.fields.clear();
@@ -889,6 +906,60 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     assert_eq!(paper.noted, noted, "a refresh in an in-text style leaves notes alone");
 }
 
+#[test]
+fn a_pair_read_back_with_its_mark_outweighs_a_lost_reply() {
+    let engine = engine();
+    let mut pair = cite("vale2024");
+    pair.extend(cite("muller2019"));
+    for held in [false, true] {
+        let mut paper = Paper::new();
+        paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+        paper.lose_reply = true;
+        paper.hold_after = held.then_some(2);
+        let answer = run(
+            &mut paper,
+            Command::Insert(pair.clone()),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        );
+        assert_eq!(paper.fields.len(), 1);
+        let words = &paper.fields[0].1;
+        assert!(words.contains("Vale") && words.contains("Müller"), "{words}");
+        if held {
+            assert!(matches!(answer, Err(Problem::ChangeUnconfirmed)));
+        } else {
+            assert_eq!(answer.unwrap().written, 1);
+        }
+    }
+}
+
+#[test]
+fn undo_returns_a_citation_to_the_text_only_while_its_note_is_bare() {
+    let engine = engine();
+    let mut paper = body_citations(&engine);
+    let before = paper.fields.clone();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    run(&mut paper, Command::Refresh, NOTES, true, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.noted, [true, true]);
+    let now = paper.read().unwrap();
+    let another = ibis_core::contract::Fingerprint::of_bytes(b"another change");
+    assert_eq!(
+        paper.take_back(&now, Some(&another), &mut ask(&engine)),
+        Err(Problem::Changed)
+    );
+    assert_eq!(paper.read().unwrap(), now);
+    paper.prose.insert("n1.1".into(), "Other words".into());
+    let left = run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(left.written, 0);
+    assert!(left.warning.as_deref().unwrap().contains("Vale"));
+    assert_eq!(paper.noted, [true, true]);
+    paper.prose.clear();
+    run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.noted, [false, false]);
+    assert_eq!(paper.fields, before);
+}
+
 fn body_citations(engine: &Engine) -> Paper {
     let mut paper = Paper::new();
     for _ in 0..2 {
@@ -911,14 +982,92 @@ fn cited(engine: &Engine) -> Paper {
     paper
 }
 
+fn restyle_in_window(
+    paper: &mut Paper,
+    path: &Path,
+    style: &str,
+    fields: &mut Fields<'_>,
+) -> Result<(Outcome, Option<StyleUndo>), Problem> {
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    restyle(paper, path, style, fields)
+}
+
 const SAVED_PAPER: &str = "/Papers/Invented.docx";
+
+#[test]
+fn undo_restores_the_formatted_bibliography() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let original = paper.written.iter().find(|e| e.code.contains("ZOTERO_BIBL ")).unwrap();
+    let paragraphs = original.paragraphs.clone();
+    assert!(paragraphs.iter().flatten().any(|r| r.italic));
+    let before = paper.fields.clone();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let first = paper.read().unwrap().fields.remove(0);
+    let change = Command::Revise(first, crate::FieldSet::Citation(cite("muller2019")));
+    run(&mut paper, change, None, false, &mut ask(&engine)).unwrap();
+    assert_ne!(paper.fields.last(), before.last());
+    run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.fields, before);
+    let restored = paper.written.iter().find(|e| e.code.contains("ZOTERO_BIBL ")).unwrap();
+    assert_eq!(restored.paragraphs, paragraphs);
+}
+
+#[test]
+fn taking_back_a_later_edit_leaves_the_earlier_style_and_insertion_undoable() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let mut ask = ask(&engine);
+    let mut pair = cite("vale2024");
+    pair.extend(cite("muller2019"));
+    run(&mut paper, Command::Insert(pair), Some("apa"), false, &mut ask).unwrap();
+    let apa = paper.fields.clone();
+    let (_, offer) = restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask).unwrap();
+    let numbered = paper.fields.clone();
+    run(&mut paper, Command::Refresh, NOTES, true, &mut ask).unwrap();
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert_eq!(paper.fields, numbered);
+    offer.unwrap().apply(&mut paper, &mut ask).unwrap();
+    assert_eq!(paper.fields, apa);
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert!(paper.fields.is_empty());
+}
+
+#[test]
+fn a_citation_taken_back_leaves_no_words_in_the_record() {
+    let engine = engine();
+    for app in [FieldsApp::Word, FieldsApp::Libreoffice, FieldsApp::GoogleDocs] {
+        let mut paper = Paper::new();
+        let folder = std::sync::Arc::new(tempfile::tempdir().unwrap());
+        paper.book = Some(folder.clone());
+        paper.app = Some(app);
+        let kept = || {
+            let files = std::fs::read_dir(folder.path().join("logbook")).unwrap();
+            let files = files.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+            files
+                .filter(|text| text.contains("Vale") || text.contains("Müller"))
+                .count()
+        };
+        let mut ask = ask(&engine);
+        for key in ["vale2024", "muller2019"] {
+            run(&mut paper, Command::Insert(cite(key)), Some("apa"), false, &mut ask).unwrap();
+        }
+        assert_eq!(kept(), 2, "{app:?}");
+        run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+        assert_eq!((paper.fields.len(), kept()), (1, 1), "{app:?}");
+        // The first one can still be taken back, and then goes too.
+        run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+        assert_eq!((paper.fields.len(), kept()), (0, 0), "{app:?}");
+    }
+}
 
 #[test]
 fn restore_style_reformats_the_live_body_citations_once_more() {
     let engine = engine();
     let mut paper = body_citations(&engine);
     let original = paper.fields.clone();
-    let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
+    let (_, offer) = restyle_in_window(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
     let changed = paper.fields.clone();
     assert_ne!(changed[0].1, original[0].1);
     let mut requests = 0;
@@ -984,7 +1133,7 @@ fn restore_style_is_not_offered_when_the_conversion_cannot_be_verified() {
             "post-write" => paper.meddle_after = Some(paper.reads + 2),
             _ => {}
         }
-        let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), style, &mut ask(&engine)).unwrap();
+        let (_, offer) = restyle_in_window(&mut paper, Path::new(SAVED_PAPER), style, &mut ask(&engine)).unwrap();
         assert!(offer.is_none(), "{risk}");
     }
 }
@@ -1005,12 +1154,16 @@ fn restore_style_rechecks_the_window_fields_and_protections_before_writing() {
         "formatter",
     ] {
         let mut paper = paper.clone();
-        let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
+        let (_, offer) = restyle_in_window(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
         paper.written.clear();
         match risk {
             "window" => paper.switched = true,
             "typed" => paper.fields[0].1.push_str(" typed since"),
-            "code" => paper.fields[1].0.push(' '),
+            "code" => {
+                let code = &mut paper.fields[1].0;
+                *code = code.replacen("Lanterns", "Different title", 1);
+                assert!(code.contains("Different title"));
+            }
             "preferences" => paper.pieces[0].1.push(' '),
             "note" => paper.blank_notes += 1,
             "tracked" => paper.track_after_insert = true,
@@ -1039,7 +1192,7 @@ fn restore_style_path_mismatch_withdraws_only_the_offer() {
     let engine = engine();
     let mut paper = body_citations(&engine);
     let before = paper.fields.clone();
-    let (_, offer) = restore::restyle(
+    let (_, offer) = restyle_in_window(
         &mut paper,
         Path::new("/Elsewhere/Invented.docx"),
         "ieee",
@@ -1078,7 +1231,7 @@ fn restore_style_refuses_formatted_plans_both_at_the_offer_and_the_click() {
                 }
                 Ok(result)
             };
-            let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut format).unwrap();
+            let (_, offer) = restyle_in_window(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut format).unwrap();
             if attempt == 1 {
                 assert!(offer.is_none());
             } else {
@@ -1096,7 +1249,7 @@ fn restore_style_reports_a_stopped_or_unconfirmed_batch() {
     let engine = engine();
     for stop in [1, 2, 3] {
         let mut paper = body_citations(&engine);
-        let (_, offer) = restore::restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
+        let (_, offer) = restyle_in_window(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask(&engine)).unwrap();
         if stop == 3 {
             // Word reports success, but the final read no longer matches.
             paper.meddle_after = Some(paper.reads + 2);
@@ -1161,6 +1314,52 @@ fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
         answered += 1;
     }
     assert_eq!(answered, 2, "one answer names the moves, the other is the whole change");
+}
+
+#[test]
+fn an_interrupted_move_finishes_without_losing_a_comment_or_copying_a_citation() {
+    let engine = engine();
+    for from_notes in [false, true] {
+        let mut original = cited(&engine);
+        if from_notes {
+            run(&mut original, Command::Refresh, NOTES, true, &mut ask(&engine)).unwrap();
+        }
+        let style = if from_notes { Some("apa") } else { NOTES };
+        for comment in [false, true] {
+            original.held[0] = comment;
+            let mut target = original.clone();
+            run(&mut target, Command::Refresh, style, true, &mut ask(&engine)).unwrap();
+            let moves = if comment { 1 } else { 2 };
+            assert_eq!(
+                target.noted,
+                [if comment { from_notes } else { !from_notes }, !from_notes, false]
+            );
+            for stop in 0..=moves + target.written.len() + 1 {
+                let mut paper = original.clone();
+                paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+                paper.interrupt = Some(stop);
+                paper.fail_move_read = stop == moves + target.written.len() + 1;
+                paper.lose_reply = paper.fail_move_read;
+                let result = run(&mut paper, Command::Refresh, style, true, &mut ask(&engine));
+                if stop == 0 {
+                    assert!(result.is_err());
+                    assert_eq!(paper.read().unwrap(), original.read().unwrap());
+                    continue;
+                }
+                assert!(result.is_ok(), "{from_notes} {comment} stop {stop}: {result:?}");
+                let after = paper.read().unwrap();
+                assert_eq!(after.style(FieldsApp::Word).as_deref(), style);
+                assert_eq!(paper.noted, target.noted);
+                assert_eq!(paper.fields.len(), target.fields.len());
+                for (field, (code, text)) in after.fields.iter().zip(&target.fields) {
+                    assert!(field.shows(code, text), "stop {stop} {}", field.id);
+                }
+                if comment {
+                    assert_eq!(paper.fields[0], original.fields[0]);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -1310,6 +1509,7 @@ fn spans_count_word_positions_across_paragraphs() {
         underline: false,
     };
     let edit = FieldEdit {
+        remove_note: false,
         id: "b1".to_owned(),
         expect: String::new(),
         code: "code".to_owned(),
@@ -1356,7 +1556,7 @@ fn a_link_that_only_names_zotero_does_not_stop_a_refresh() {
 }
 
 #[test]
-fn inserting_when_projection_cannot_be_reused_formats_twice() {
+fn a_citation_is_formatted_once_at_the_measured_place() {
     let engine = engine();
     let count_insert = |paper: &mut Paper, cites: Vec<FieldCite>, style: Option<&str>| {
         let mut asks = 0;
@@ -1387,13 +1587,13 @@ fn inserting_when_projection_cannot_be_reused_formats_twice() {
     middle.insert_at = Some(1);
     let (result, asks, _) = count_insert(&mut middle, cite("kim2018"), Some("apa"));
     assert!(result.is_ok(), "{result:?}");
-    assert_eq!(asks, 2);
+    assert_eq!(asks, 1);
 
     // In a footnote (note style).
     let mut footnote = Paper::new();
     let (result, asks, _) = count_insert(&mut footnote, cite("vale2024"), NOTES);
     assert!(result.is_ok(), "{result:?}");
-    assert_eq!(asks, 2);
+    assert_eq!(asks, 1);
     assert_eq!(footnote.noted, [true]);
 
     // With a bibliography field after it.
@@ -1401,7 +1601,7 @@ fn inserting_when_projection_cannot_be_reused_formats_twice() {
     before_bib.insert_at = Some(2);
     let (result, asks, _) = count_insert(&mut before_bib, cite("muller2019"), Some("apa"));
     assert!(result.is_ok(), "{result:?}");
-    assert_eq!(asks, 2);
+    assert_eq!(asks, 1);
     assert!(
         before_bib.fields[3].1.contains("Gazetteer"),
         "{}",
@@ -1418,12 +1618,12 @@ fn inserting_when_projection_cannot_be_reused_formats_twice() {
         &mut ask(&engine),
     )
     .unwrap();
-    held.new_held = true;
+    held.hold_after = Some(held.reads + 1);
     let (result, asks, _) = count_insert(&mut held, cite("muller2019"), Some("apa"));
     assert!(matches!(result, Ok(Outcome { held: 1, .. })), "{result:?}");
-    assert_eq!(asks, 2);
+    assert_eq!(asks, 1);
 
-    // After a refusal: fallback `ask(&snapshot)` must not be reused for `next`.
+    // A locator the style would omit still stops insertion.
     let mut refused = Paper::new();
     run(
         &mut refused,
@@ -1440,287 +1640,17 @@ fn inserting_when_projection_cannot_be_reused_formats_twice() {
     });
     let (result, asks, set_asks) = count_insert(&mut refused, with_page, Some("nature"));
     assert_eq!(result, Err(Problem::Refused("locator-not-printed".to_owned())));
-    assert_eq!(set_asks, 2);
-    assert_eq!(asks, 3);
-}
-
-fn invented() -> (tempfile::TempDir, Engine) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("works.bib");
-    let mut books = String::new();
-    for i in 0..101 {
-        let given = ["Mira", "Mira", "Mina", "Marta", "Leo"][i % 5];
-        books.push_str(&format!(
-            "@book{{book{i},author={{Vale, {given}}},title={{Harbour {i}}},publisher={{North}},year={{2020}}}}\n"
-        ));
-    }
-    std::fs::write(&path, books).unwrap();
-    let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_id(&path, &Cancellation::default()).unwrap();
-    (dir, engine)
-}
-
-// Build the starting paper in one engine call, outside the timing.
-fn starting_paper(engine: &Engine, app: FieldsApp, style: &str, keys: &[usize], notes: bool) -> Paper {
-    let mut paper = Paper::new();
-    for i in 0..keys.len() {
-        let code = if app == FieldsApp::Word {
-            PLACEHOLDER.to_owned()
-        } else {
-            format!("ZOTERO_ITEM CSL_CITATION {{}} RNDold{i}")
-        };
-        paper.fields.push((code, String::new()));
-        paper.noted.push(notes);
-    }
-    let snapshot = paper.read().unwrap();
-    let request = FieldsRequest {
-        adopt_zotero: false,
-        current_library: false,
-        app,
-        prefs: None,
-        style: Some(style.into()),
-        default_style: true,
-        locale: None,
-        places: None,
-        fields: snapshot
-            .fields()
-            .zip(keys)
-            .map(|(mut field, key)| {
-                field.set = Some(FieldSet::Citation(cite(&format!("book{key}"))));
-                field
-            })
-            .collect(),
-    };
-    let answer = match answered(ask(engine)(&request, None).unwrap()) {
-        Ok(answer) => answer,
-        Err(Problem::Refused(reason))
-            if style != "apa" && matches!(reason.as_str(), "citation" | "style-cannot-write") =>
-        {
-            // Start with existing citations and ask for the refusing style on insertion.
-            let mut existing = starting_paper(engine, app, "apa", keys, notes);
-            existing.pieces.clear();
-            return existing;
-        }
-        Err(error) => panic!("{style}: {error:?}"),
-    };
-    store(&mut paper, &snapshot, &answer, None).unwrap();
-    paper.written.clear();
-    paper.writer_suffix = (app == FieldsApp::Libreoffice).then_some("RNDdeadbeef");
-    // Windows marks the place with unique text. The Mac leaves it empty.
-    if cfg!(windows) && app == FieldsApp::Word {
-        paper.placeholder_text = Some("0123456789abcdef0123456789abcdef");
-    }
-    paper
-}
-
-fn insert_trial(
-    engine: &Engine,
-    app: FieldsApp,
-    mut paper: Paper,
-    at: usize,
-    twice: bool,
-    style: &str,
-) -> Result<(Paper, usize, std::time::Duration), Problem> {
-    paper.insert_at = Some(at);
-    // Changing tracking forces the original second request with identical engine input.
-    paper.track_after_insert = twice;
-    let mut calls = 0;
-    let mut elapsed = std::time::Duration::ZERO;
-    super::run(
-        &mut paper,
-        app,
-        Command::Insert(cite("book100")),
-        &Look::new(Some(style), false),
-        &mut |request, _| {
-            calls += 1;
-            let start = std::time::Instant::now();
-            let result = ask(engine)(request, None);
-            elapsed += start.elapsed();
-            result
-        },
-    )?;
-    Ok((paper, calls, elapsed))
-}
-
-// Only the new random citationID may differ. Keep even JSON whitespace and key order.
-fn edit_bytes(mut paper: Paper, at: usize) -> Vec<u8> {
-    let id = paper.id(at);
-    let new = paper.written.iter_mut().find(|edit| edit.id == id).unwrap();
-    let start = new.code.find("\"citationID\":\"").unwrap() + "\"citationID\":\"".len();
-    assert_eq!(new.code.as_bytes()[start + 10], b'"');
-    new.code.replace_range(start..start + 10, "0000000000");
-    serde_json::to_vec(&paper.written).unwrap()
-}
-
-fn compare_styles(all: bool) {
-    let parts = if all { 6 } else { 1 };
-    let totals = std::thread::scope(|scope| {
-        let runs: Vec<_> = (0..parts)
-            .map(|part| scope.spawn(move || compare_part(all, part, parts)))
-            .collect();
-        runs.into_iter()
-            .map(|run| run.join().unwrap())
-            .fold([0; 4], |sum, one| std::array::from_fn(|i| sum[i] + one[i]))
-    });
-    let [comparisons, reused, differences, refused] = totals;
-    eprintln!("{comparisons} comparisons, {reused} reused, {differences} differences, {refused} matching refusals");
-    assert!(reused > 0);
-    assert_eq!(differences, 0);
-}
-
-fn compare_part(all: bool, part: usize, parts: usize) -> [usize; 4] {
-    let (_dir, engine) = invented();
-    let catalog = engine
-        .styles(&crate::request::StylesRequest {
-            limit: 20000,
-            ..Default::default()
-        })
-        .unwrap();
-    assert_eq!(catalog.total, catalog.styles.len());
-    let mut seed = 12345 + u32::try_from(part).unwrap();
-    let mut random = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        (seed >> 8) as usize
-    };
-    let (mut comparisons, mut reused, mut differences) = (0, 0, 0);
-    let mut refused = 0;
-    for style in catalog
-        .styles
-        .iter()
-        .filter(|s| s.parent.is_none())
-        .skip(part)
-        .step_by(parts)
-    {
-        if !all && !["apa", "ieee", "chicago-notes-bibliography", "chicago-author-date"].contains(&style.id.as_str()) {
-            continue;
-        }
-        let n = if all { 5 + random() % 36 } else { 5 };
-        let mut keys = vec![0, 0, 1, 2, 0];
-        keys.extend((5..n).map(|_| random() % 20));
-        for (app, notes) in [(FieldsApp::Word, false), (FieldsApp::Libreoffice, true)] {
-            let base = starting_paper(&engine, app, &style.id, &keys, notes);
-            for at in [0, n / 2, n] {
-                let trial = |twice| insert_trial(&engine, app, base.clone(), at, twice, &style.id);
-                let (one, calls, _) = match trial(false) {
-                    Ok(result) => result,
-                    Err(error @ Problem::Refused(_)) if all => {
-                        assert_eq!(trial(true).err(), Some(error), "{}", style.id);
-                        if at == 0 {
-                            eprintln!("refused {} {app:?}", style.id);
-                        }
-                        refused += 1;
-                        continue;
-                    }
-                    Err(error) => panic!("{}: {error:?}", style.id),
-                };
-                let (two, full, _) = trial(true).unwrap();
-                assert_eq!(full, 2);
-                assert_eq!(calls, if at == n && !one.noted[at] { 1 } else { 2 });
-                reused += usize::from(calls == 1);
-                comparisons += 1;
-                if edit_bytes(one, at) != edit_bytes(two, at) {
-                    differences += 1;
-                    eprintln!("difference {} {app:?} {at}/{n} calls={calls}", style.id);
-                }
-            }
-        }
-    }
-    [comparisons, reused, differences, refused]
-}
-
-#[test]
-fn insertion_sample() {
-    compare_styles(false);
-}
-
-#[test]
-#[ignore = "all independent CSL styles"]
-fn insertion_all_styles() {
-    compare_styles(true);
-}
-
-#[test]
-#[ignore = "release timing"]
-fn insertion_time() {
-    let (_dir, engine) = invented();
-    let app = FieldsApp::Libreoffice;
-    for fresh in [true, false] {
-        for n in [10, 40, 100] {
-            let paper = starting_paper(&engine, app, "apa", &(0..n).collect::<Vec<_>>(), false);
-            let mut timings = [Vec::new(), Vec::new()];
-            for _ in 0..5 {
-                for (i, values) in timings.iter_mut().enumerate() {
-                    let other = fresh.then(invented);
-                    let trial = other.as_ref().map_or(&engine, |(_, engine)| engine);
-                    let (_, calls, time) = insert_trial(trial, app, paper.clone(), n, i == 0, "apa").unwrap();
-                    assert_eq!(calls, 2 - i);
-                    values.push(time);
-                }
-            }
-            for values in &mut timings {
-                values.sort();
-            }
-            eprintln!("fresh={fresh} {n}: {:?} -> {:?}", timings[0][2], timings[1][2]);
-        }
-    }
-}
-
-#[test]
-fn only_field_numbers_and_the_new_placeholder_can_change() {
-    let mut projected = Snapshot::new("paper".into(), vec![], vec![]);
-    for id in ["b1", "pending"] {
-        projected.fields.push(DocField {
-            id: id.into(),
-            at: 0,
-            note: 0,
-            code: PLACEHOLDER.into(),
-            text: String::new(),
-            fixed: false,
-            held: false,
-        });
-    }
-    let mut placed = projected.clone();
-    placed.fields[0].id = "b3".into();
-    placed.fields[1].id = "b4".into();
-    let reuse = |next: &Snapshot| {
-        projected.reuse(
-            next,
-            "b4",
-            FieldsApp::Word,
-            PLACEHOLDER,
-            FieldsAnswer {
-                unprinted: vec!["b1".into(), "pending".into()],
-                ..FieldsAnswer::default()
-            },
-        )
-    };
-    assert_eq!(reuse(&placed).unwrap().unprinted, ["b3", "b4"]);
-    let changes: &[fn(&mut Snapshot)] = &[
-        |s| s.notes += 1,
-        |s| s.tracked = true,
-        |s| s.prefs = Some("changed".into()),
-        |s| s.fields[0].fixed = true,
-        |s| s.fields[0].held = true,
-        |s| s.fields[0].note = 1,
-        |s| s.fields[0].id = "e1.1".into(),
-        |s| s.fields[0].id = "b4".into(),
-        |s| s.fields[0].code.push(' '),
-        |s| s.fields[0].text.push('x'),
-        |s| s.fields[1].code.push(' '),
-        |s| s.fields[1].fixed = true,
-    ];
-    for change in changes {
-        let mut next = placed.clone();
-        change(&mut next);
-        assert!(reuse(&next).is_none(), "{next:?}");
-    }
+    assert_eq!(set_asks, 1);
+    assert_eq!(asks, 1);
 }
 
 /// Carries the steps out for an app that can only ask.
 fn by_steps(paper: &mut Paper, start: serde_json::Value, engine: &Engine) -> (serde_json::Value, usize) {
     use serde_json::{Value, json};
-    let exchanges = Exchanges::default();
+    let dir = tempfile::tempdir().unwrap();
+    let exchanges = Exchanges::new(Some(dir.path().join("settings.json")));
     let mut message = json!({ "start": start });
+    let mut projected = None;
     for steps in 0.. {
         let answer = exchanges
             .turn(serde_json::from_value(message).unwrap(), &mut ask(engine))
@@ -1731,14 +1661,18 @@ fn by_steps(paper: &mut Paper, start: serde_json::Value, engine: &Engine) -> (se
         };
         let list = |key: &str| serde_json::from_value::<Vec<String>>(step[key].clone()).unwrap();
         let did = match step["do"].as_str().unwrap() {
-            "read" => paper.read().map(
+            "read" => projected.as_mut().unwrap_or(&mut *paper).read().map(
                 |now| json!({ "prefs": now.prefs, "fields": now.fields, "notes": now.notes, "tracked": now.tracked }),
             ),
-            "placeholder" => paper
-                .placeholder(serde_json::from_value(step["insert"].clone()).unwrap())
+            "project" => projected
+                .insert(paper.clone())
+                .preview(serde_json::from_value(step["insert"].clone()).unwrap())
                 .map(Value::from),
             "write" => {
                 let prefs = step["prefs"].as_str().map(pref_pieces);
+                if let Some(next) = projected.take() {
+                    *paper = next;
+                }
                 let now = paper.clone().read().unwrap();
                 let edits: Vec<FieldEdit> = serde_json::from_value(step["edits"].clone()).unwrap();
                 let old = |id: &str| now.fields.iter().find(|field| field.id == id).unwrap();
@@ -1751,7 +1685,6 @@ fn by_steps(paper: &mut Paper, start: serde_json::Value, engine: &Engine) -> (se
             "convert" => paper
                 .convert(&serde_json::from_value::<Vec<MoveStep>>(step["steps"].clone()).unwrap())
                 .map(Value::from),
-            "remove" => paper.remove(step["id"].as_str().unwrap(), PLACEHOLDER).map(Value::from),
             step => panic!("{step}"),
         };
         let said = match did {
@@ -1781,7 +1714,7 @@ fn an_app_that_can_only_ask_writes_what_word_itself_writes() {
     run(&mut direct, Command::Refresh, NOTES, true, &mut ask(&engine)).unwrap();
     let notes = json!({ "app": "word", "command": "refresh", "look": { "style": NOTES, "restyle": true } });
     let (done, steps) = by_steps(&mut paper, notes, &engine);
-    assert_eq!(steps, 5, "read, places, convert, read, write: {done}");
+    assert_eq!(steps, 6, "read, places, convert, read, write, read back: {done}");
     assert_eq!(paper.fields, direct.fields);
     assert_eq!(paper.noted, [true, true, false]);
 

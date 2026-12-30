@@ -214,7 +214,7 @@ public sealed partial class PreviewWindow
             MoveMatch(Held(VirtualKey.Shift) ? -1 : 1);
         else if (FindField.FocusState != FocusState.Unfocused || document is not { } opened)
             return;
-        else if (control && args.Key == VirtualKey.C && passage.Kind is PreviewWirePassage.Text)
+        else if (control && args.Key == VirtualKey.C && Enabled(PreviewWireAction.Copy))
             _ = RunAction("copy");
         else if (args.Key is VirtualKey.PageUp or VirtualKey.PageDown || alt && args.Key is VirtualKey.Up or VirtualKey.Down)
             NavigateTo(new(args.Key is VirtualKey.PageUp or VirtualKey.Up
@@ -231,10 +231,7 @@ public sealed partial class PreviewWindow
     private void SubmitPages(bool repeated)
     {
         if (repeated || pageSubmission is { IsCompleted: false }) return;
-        if (pagePrompt is { } prompt && (prompt.Navigation != navigationTurn || prompt.Selection != passage.Turn))
-            DismissPages();
-        else
-            pageSubmission = RunAction(pagePrompt is null ? "cite" : "resume");
+        if (screen is { } current) pageSubmission = RunAction(PreviewWireActionConverter.Wire(current.Submit));
     }
 
     private bool RunShortcut(string id, bool repeated)
@@ -246,13 +243,16 @@ public sealed partial class PreviewWindow
             case "next-match": MoveMatch(1); break;
             case "previous-match": MoveMatch(-1); break;
             case "go-to-page": _ = GoToPage(); break;
-            case "zoom-in": ZoomTo(Viewport.ZoomFactor * 1.25); break;
-            case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
-            case "zoom-reset": FitWidth(); break;
+            case "zoom-in": _ = Step(new PreviewWireInputLarger(Factor, NumberShown), false); break;
+            case "zoom-out": _ = Step(new PreviewWireInputSmaller(Factor, NumberShown), false); break;
+            case "zoom-reset": ResetZoom(); break;
             // A field, button or list with the keyboard keeps its own Enter, and one held press cites once.
             case "cite-page" when CanCite && Viewport.FocusState != FocusState.Unfocused:
                 if (!repeated)
                     _ = RunAction("cite");
+                break;
+            case "add-page" when Enabled(PreviewWireAction.Add) && Viewport.FocusState != FocusState.Unfocused:
+                if (!repeated) _ = RunAction("add");
                 break;
             case "cite-through-page" when CanCite:
                 if (!repeated)
@@ -260,14 +260,16 @@ public sealed partial class PreviewWindow
                 break;
             case "sidebar": ToggleSidebar(); break;
             case "print" when print.IsEnabled: _ = Print(); break;
-            case "back": MoveHistory(back, forward); break;
-            case "forward": MoveHistory(forward, back); break;
+            case "back": _ = Step(new PreviewWireInputBack(NumberShown)); break;
+            case "forward": _ = Step(new PreviewWireInputForward(NumberShown)); break;
             default: return false;
         }
         return true;
     }
 
     private readonly PreviewScale zoom = new();
+    private ulong Factor => (ulong)Math.Round(Viewport.ZoomFactor * 1000);
+    private void ResetZoom() => _ = Step(new PreviewWireInputZoom(), false);
 
     private void ZoomTo(double factor)
     {
@@ -347,7 +349,6 @@ public sealed partial class PreviewWindow
     }
 
     private string? anchoredFind;
-    private bool moveToFirstMatch;
 
     private void ApplyFind(string? query, PreviewWireAnchor? anchor)
     {
@@ -355,8 +356,7 @@ public sealed partial class PreviewWindow
             return;
         if (FindField.Text == query)
         {
-            if (anchor is null)
-                ChooseMatch(0);
+            if (document is { } opened) _ = Search(new PreviewWireInputFind(anchor is not null, query), opened);
             return;
         }
         anchoredFind = anchor is null ? null : query;
@@ -374,69 +374,48 @@ public sealed partial class PreviewWindow
     private void PreviousMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(-1);
     private void NextMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(1);
 
-    private string? findNotice;
 
     private async void FindChanged(object sender, TextChangedEventArgs args)
     {
-        search?.Cancel();
-        hits.Clear();
-        findNotice = null;
-        matchIndex = -1;
-        MatchCount.Text = "";
-        DrawMarks();
-        UpdateActions();
-        if (Shown == Section.Matches)
-            UpdateSidebar();
-        moveToFirstMatch = FindField.Text != anchoredFind;
+        if (document is not { } opened) return;
+        string query = FindField.Text;
+        bool anchored = query == anchoredFind;
         anchoredFind = null;
-        string query = FindField.Text.Trim();
-        OfferSection(Section.Matches, "preview-matches", query.Length > 0);
-        if (query.Length == 0 || document is not { } opened)
-            return;
+        OfferSection(Section.Matches, "preview-matches", !string.IsNullOrWhiteSpace(query));
+        await Search(new PreviewWireInputFind(anchored, query), opened);
+    }
+
+    private void ScanClicked(object sender, RoutedEventArgs args)
+    {
+        if (document is { } opened) _ = Search(new PreviewWireInputScans(NumberShown), opened);
+    }
+
+    private async Task Search(PreviewWireInput input, WinPreviewDoc opened)
+    {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        search?.Cancel();
         search = operation;
         FindProgress.IsActive = true;
         var token = operation.Token;
         try
         {
+            await Step(input, false);
             await Task.Delay(250, token);
-            uint from = 0;
-            do
+            while (screen?.More is { } question && opened.SameHandle(document))
             {
-                var batch = await engine.Find(opened.Doc, query, from, token);
-                if (token.IsCancellationRequested)
-                    return;
-                findNotice = batch.Notice ?? findNotice;
-                int previousCount = hits.Count;
-                hits.AddRange(batch.Hits);
-                if (batch.Review && previousCount == 0 && hits.Count > 0)
-                {
-                    ShowSection(Section.Matches);
-                    Sidebar.Visibility = Visibility.Visible;
-                }
-                else if (!batch.Review && previousCount < 2 && hits.Count > 1)
-                    ShowSection(Section.Matches);
-                bool done = batch.Done || batch.SearchedPages <= from;
-                if (!batch.Review && moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
-                    ChooseMatch(0, done);
-                else
-                    UpdateMatchCount(done);
-                if (Shown == Section.Matches)
-                    UpdateSidebar();
-                DrawMarks();
-                if (done)
-                    break;
-                from = batch.SearchedPages;
-            } while (!token.IsCancellationRequested);
+                var searchId = screen.Search;
+                var batch = await engine.Find(opened.Doc, question, token);
+                if (token.IsCancellationRequested || !opened.SameHandle(document) || screen?.Search != searchId) return;
+                hits.AddRange(batch.Hits.Select(PreviewEngine.Hit));
+                await Step(new PreviewWireInputShow());
+                token.ThrowIfCancellationRequested();
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
-            if (!token.IsCancellationRequested)
-            {
-                findNotice = Word(hits.Count == 0 ? "requestFailed" : "preview-find-incomplete");
-                UpdateMatchCount(true);
-            }
+            if (!token.IsCancellationRequested && opened.SameHandle(document))
+                MatchCount.Text = Word("preview-find-incomplete");
         }
         finally
         {
@@ -448,34 +427,10 @@ public sealed partial class PreviewWindow
         }
     }
 
-    private void MoveMatch(int step)
-    {
-        if (hits.Count == 0)
-            return;
-        int current = matchIndex < 0 && step < 0 ? 0 : matchIndex;
-        ChooseMatch((current + hits.Count + step) % hits.Count);
-    }
+    private void MoveMatch(int step) => _ = Step(step > 0
+        ? new PreviewWireInputNext(NumberShown) : new PreviewWireInputPrevious(NumberShown));
 
-    private void ChooseMatch(int index, bool done = true)
-    {
-        if (index < 0 || index >= hits.Count)
-            return;
-        matchIndex = index;
-        NavigateTo(hits[matchIndex].Place);
-        UpdateMatchCount(done);
-    }
-
-    private void UpdateMatchCount(bool done)
-    {
-        MatchCount.Text = hits.Count == 0
-            ? (done ? findNotice ?? Word("reader-no-matches") : "")
-            : Phrase("preview-match-count", ("index", Number(matchIndex + 1)), ("count", Number(hits.Count)));
-        if (hits.Count > 0 && findNotice is not null)
-            MatchCount.Text += " · " + findNotice;
-        if (done)
-            FrameworkElementAutomationPeer.CreatePeerForElement(MatchCount)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        UpdateActions();
-    }
+    private void ChooseMatch(int index) => _ = Step(new PreviewWireInputMatch((ulong)index, NumberShown));
 
     private static string Number(long value) => value.ToString(SettingsDeclaration.Culture);
     private bool dialogOpen;
@@ -484,14 +439,17 @@ public sealed partial class PreviewWindow
 
     private async Task GoToPage()
     {
+        ulong source = NumberShown;
         if (document is { } opened && cancelPageField is null &&
             await AskPageField(page is null ? Word("preview-go-to-page") : $"{page.Indicator} {page.Description}", Word("preview-go-to-page")) is { } printed &&
-            await ResolvePrintedPage(opened, printed) is { } destination)
+            source == NumberShown && opened.SameHandle(document) &&
+            await ResolvePrintedPage(opened, printed) is { } destination && opened.SameHandle(document) && source == NumberShown)
             NavigateTo(destination);
     }
 
     private async Task<WinPreviewPlace?> ResolvePrintedPage(WinPreviewDoc opened, string printed)
     {
+        ulong source = NumberShown;
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var cancel = new Button { Content = Word("cancel") };
         Action cancelLookup = () =>
@@ -520,7 +478,7 @@ public sealed partial class PreviewWindow
                 ClearPageField();
         }
 
-        if (lifetime.IsCancellationRequested || lookup.IsCancellationRequested)
+        if (source != NumberShown || !opened.SameHandle(document) || lifetime.IsCancellationRequested || lookup.IsCancellationRequested)
             return null;
         return found switch
         {
@@ -532,7 +490,9 @@ public sealed partial class PreviewWindow
 
     private async Task GoToChoice(PreviewWirePageChoices found)
     {
-        if (await OfferPages(found) is { } destination)
+        ulong source = NumberShown;
+        if (document is { } opened && await OfferPages(found) is { } destination &&
+            opened.SameHandle(document) && source == NumberShown)
             NavigateTo(destination);
     }
 
@@ -656,11 +616,8 @@ public sealed partial class PreviewWindow
             (int)Math.Clamp((where.Y - PageTop(number)) / DipPerMillipoint, 0, PageHeight(number) / DipPerMillipoint));
     }
 
-    private readonly ReaderSelection passage = new();
-    /// The passage is still being read, or was refused.
-    private bool selectionBlocked;
-    private bool selectionRefused;
-    private string? selectionNotice;
+    private CancellationTokenSource? selectionRead, review;
+    private int gesture;
     private PreviewWireSelectionMode selectionMode;
     private (int Count, ulong At, Windows.Foundation.Point Where) press;
 
@@ -733,7 +690,12 @@ public sealed partial class PreviewWindow
         dragScroll?.Stop();
     }
 
-    private void SelectionCancelled(object sender, PointerRoutedEventArgs args) => CancelDrag();
+    private void SelectionCancelled(object sender, PointerRoutedEventArgs args)
+    {
+        if (selectionOrigin is not { } from || document is not { } opened) return;
+        CancelDrag();
+        _ = FinishSelection(opened, from, from, PreviewWireSelectionMode.Text);
+    }
 
     private void ForgetSelection()
     {
@@ -742,73 +704,48 @@ public sealed partial class PreviewWindow
             originalPassage = null;
             if (Notice.Message == Word("preview-original-ready")) Notice.IsOpen = false;
         }
-        passage.Clear();
+        gesture++;
+        selectionRead?.Cancel();
+        selectionRead = null;
+        review?.Cancel();
+        review?.Dispose();
+        review = null;
         sharePresenter.Dispose();
-        selection = null;
     }
 
-    private async void SelectionFinished(object sender, PointerRoutedEventArgs args)
+    private void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
-        if (selectionOrigin is not { } from || document is not { } opened)
-            return;
+        if (selectionOrigin is not { } from || document is not { } opened) return;
         CancelDrag();
         Strip.ReleasePointerCapture(args.Pointer);
         var to = PointOnPaper(args, selectionMode is PreviewWireSelectionMode.Region ? from.Page : null);
-        var mode = selectionMode;
         args.Handled = true;
-        string? reason = null;
-        selection = null;
-        passage.Start(from, to, mode, ReadSelection);
-        if (passage.Reading is { } reading)
-        {
-            int turn = passage.Turn;
-            selectionBlocked = true;
-            FillPages(true);
-            var selected = await reading;
-            if (turn != passage.Turn || lifetime.IsCancellationRequested || !opened.SameHandle(document))
-                return;
-            if (selected is null)
-            {
-                selectionRefused = true;
-                selectionNotice = reason ?? Word("preview-error-scan");
-                SetNotice(selectionNotice);
-                UpdateActions();
-                return;
-            }
-            selection = selected;
-            if (selected.Text.Length > 0)
-                FrameworkElementAutomationPeer.CreatePeerForElement(Viewport)?.RaiseNotificationEvent(
-                    AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent,
-                    Word("reader-selection"), "PreviewSelection");
-        }
-        else
-        {
-            // A click without a drag clears the engine's passage too.
-            int turn = passage.Turn;
-            try { await engine.ActionReply(opened.Doc, "clear-selection", null, null, null, lifetime.Token); }
-            catch (OperationCanceledException) { return; }
-            catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
-            {
-                if (turn == passage.Turn && opened.SameHandle(document)) ShowProblem(Word("requestFailed"));
-                return;
-            }
-            if (turn != passage.Turn || !opened.SameHandle(document)) return;
-            // The page can be proposed again once the engine has cleared the old passage.
-            RefreshCitation();
-        }
-        DrawMarks();
-        _ = Remember();
+        _ = FinishSelection(opened, from, to, selectionMode);
+    }
 
-        async Task<WinPreviewSelection?> ReadSelection()
+    private async Task FinishSelection(WinPreviewDoc opened, WinPreviewPoint from, WinPreviewPoint to, PreviewWireSelectionMode mode)
+    {
+        using var read = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        selectionRead = read;
+        UpdateActions();
+        RefreshCitation();
+        try
         {
-            try { return await engine.Select(opened.Doc, from, to, mode, lifetime.Token); }
-            catch (OperationCanceledException) { return null; }
-            catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
-            {
-                reason = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
-                return null;
-            }
+            await engine.Select(opened.Doc, from, to, mode, read.Token);
         }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            if (!read.IsCancellationRequested && opened.SameHandle(document))
+                SetNotice(error is PreviewFailure refusal ? refusal.Message : Word("requestFailed"));
+        }
+        if (read.IsCancellationRequested || !opened.SameHandle(document)) return;
+        selectionRead = null;
+        await Step(new PreviewWireInputShow(), false);
+        if (!read.IsCancellationRequested && opened.SameHandle(document) && screen?.Quote == true)
+            FrameworkElementAutomationPeer.CreatePeerForElement(Viewport)?.RaiseNotificationEvent(
+                AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent,
+                Word("reader-selection"), "PreviewSelection");
     }
 
     private PreviewWireHighlight[] savedMarks = [];
@@ -832,7 +769,7 @@ public sealed partial class PreviewWindow
             if (hit.Place.Page != number)
                 continue;
             foreach (var rect in hit.Rects)
-                Draw(rect, index == matchIndex ? 0.48 : 0.22);
+                Draw(rect, (ulong)index == screen?.Active ? 0.48 : 0.22);
         }
         foreach (var mark in savedMarks)
         {
@@ -846,7 +783,7 @@ public sealed partial class PreviewWindow
                 Draw(rect, 0.48);
         if (selection?.RectsByPage.FirstOrDefault(group => group.Page == number) is { } group)
             foreach (var rect in group.Rects)
-                Draw(rect, accessibility.HighContrast ? 0.8 : 0.42);
+                Draw(PreviewEngine.Rect(rect), accessibility.HighContrast ? 0.8 : 0.42);
 
         void Draw(WinPreviewRect rect, double opacity) => DrawMark(surface, rect, ink, opacity);
     }
@@ -872,33 +809,19 @@ public sealed partial class PreviewWindow
         surface.Children.Add(shape);
     }
 
-    /// <summary>The newest list counts, whichever answer brought it.</summary>
-    private void TakeMenu(PreviewWireCommand[] menu)
-    {
-        if (document is not { } current) return;
-        document = current with { Menu = menu };
-        zotero.Visibility = document.Offers(PreviewWireAction.Zotero) ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void SelectionContext(object sender, ContextRequestedEventArgs args)
     {
-        if (document is not { Menu: { Length: > 0 } commands })
-            return;
+        if (!Ready || document is not { } opened || screen is not { } shown) return;
         var menu = new MenuFlyout();
-        bool previousSelects = false;
-        foreach (var command in commands)
+        foreach (var command in shown.Buttons)
         {
-            bool selects = !command.With.Contains(PreviewWirePassage.None);
-            if (previousSelects && !selects)
-                menu.Items.Add(new MenuFlyoutSeparator());
-            previousSelects = selects;
-            var item = new MenuFlyoutItem
+            if (command.Separator) menu.Items.Add(new MenuFlyoutSeparator());
+            var item = new MenuFlyoutItem { Text = command.Title, IsEnabled = command.Enabled };
+            item.Click += (_, _) =>
             {
-                Text = command.Title,
-                IsEnabled = command.With.Contains(passage.Kind),
+                if (opened.SameHandle(document) && NumberShown == shown.Number)
+                    _ = command.Action == PreviewWireAction.Print ? Print() : RunAction(PreviewWireActionConverter.Wire(command.Action));
             };
-            item.Click += (_, _) => _ = command.Action is PreviewWireAction.Print ? Print()
-                : RunAction(PreviewWireActionConverter.Wire(command.Action), requiresSelection: selects);
             menu.Items.Add(item);
         }
         if (args.TryGetPosition(Strip, out var point))
@@ -911,10 +834,8 @@ public sealed partial class PreviewWindow
     private Task Share() => RunAction("share");
 
     /// Shows the page numbers an answer changed, in the page, footer and sidebar.
-    private void Relabel(PreviewWirePageReply[] pages, string? selected)
+    private void Relabel(PreviewWirePageReply[] pages)
     {
-        if (selected is not null && selection is { } current)
-            selection = current with { Pages = selected };
         var rows = Shown == Section.Pages ? SidebarItems.ItemsSource as PreviewNavigationRow[] : null;
         foreach (var refreshed in pages.Select(PreviewEngine.Page))
         {
@@ -943,91 +864,57 @@ public sealed partial class PreviewWindow
     private void StopReading()
     {
         reading?.Cancel();
+        FinishReading();
+    }
+
+    /// The page has been read. What fails after that is told, not taken for a cancelled reading.
+    private void FinishReading()
+    {
         reading = null;
         if (Notice.Message == Word("preview-reading")) Notice.IsOpen = false;
     }
 
-    /// `asShown` cites the pages on a button, whatever the field says.
-    private async Task RunAction(string action, bool asShown = false, bool requiresSelection = false)
+    private async Task RunAction(string action)
     {
-        if (document is not { Doc: > 0 } opened || cancelPageField is not null)
-            return;
-        // Pressed while the passage is read, an action on it waits below.
-        if (selectionRefused && action is ("copy" or "copy-with-citation" or "start-comparison" or "add-to-comparison" or "cite" or "add" or "cite-selection" or "share")
-            || (selectionBlocked || selectionOrigin is not null) && action is "cite-through")
-            return;
-        int attempt = ++actionTurn;
-        var answerField = action == "resume" && pagePrompt is not null ? PageInput : null;
-        DismissPages();
-        int navigation = navigationTurn;
+        if (!Ready || document is not { } opened || screen is not { } shown || cancelPageField is not null) return;
+        int attempt = ++actionTurn, turn = gesture;
+        uint physical = place.Page;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
+        // The notice that a page is being read moves the page, which is no reason to drop its words.
+        bool Current() => attempt == actionTurn && opened.SameHandle(document) && physical == place.Page
+            && (read is not null || turn == gesture && Ready && shown.Number == NumberShown);
         if (read is not null)
         {
             StopReading();
             reading = read;
             SetNotice(Word("preview-reading"));
         }
-        var token = action == "share" ? passage.ReviewToken : read?.Token ?? lifetime.Token;
+        var token = action == "share" ? (review ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token)).Token : read?.Token ?? lifetime.Token;
         try
         {
-            bool ofSelection = requiresSelection || action is "copy" or "copy-with-citation" or "start-comparison" or "add-to-comparison" or "cite" or "add" or "cite-selection" or "share";
-            int turn = passage.Turn;
-            uint physical = place.Page;
-            bool onPassage = passage.OnPage(physical);
             bool primary = action == "cite" && opened.Reference is not null;
-            string? reviewed = citationRevision;
-            var field = action == "resume" ? answerField : asShown ? null : PageInput;
-            ulong? selectionId = action == "resume" ? selection?.Id : null;
-            // Without the passage these mean the page or the whole PDF, which is not what was asked.
-            if (ofSelection)
-            {
-                if (selectionOrigin is not null) return;
-                var result = await passage.ForAction();
-                // A refused passage says why where it was read.
-                if (turn != passage.Turn || !result.Ready || !opened.SameHandle(document) || token.IsCancellationRequested)
-                    return;
-                selectionId = result.Id;
-                if ((requiresSelection || action is "copy" or "copy-with-citation" or "start-comparison" or "add-to-comparison") && selectionId is null) return;
-                // The field now shows this page. Cite Selection and quotations still belong to the passage.
-                if (selectionId is not null && !onPassage && action is not ("cite" or "add"))
-                    field = null;
-            }
-            if (primary)
-            {
-                int proposalTurn = citationTurn;
-                if (citationRevision is null) await formatting;
-                if (proposalTurn != citationTurn || citationRevision is null || !opened.SameHandle(document)
-                    || physical != place.Page || turn != passage.Turn || selectionBlocked || selectionOrigin is not null
-                    || reviewed is not null && reviewed != citationRevision
-                    || token.IsCancellationRequested) return;
-                field = PageInput;
-            }
-            if (attempt != actionTurn || navigation != navigationTurn) return;
+            if (primary && citationRevision is null) await formatting;
+            if (!Current() || primary && citationRevision is null) return;
             if (action is "use-original" or "compare-translation")
             {
                 await TwoLanguages(action, turn);
                 return;
             }
             var originatingPicker = refreshPicker;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, field, selectionId, token,
-                revision: primary ? citationRevision : null);
-            // The engine has already staged this citation. Refresh the picker
-            // it belongs to even if the reader has moved on since the request.
-            if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectAdded })
+            var reply = await engine.ActionReply(opened.Doc, action, physical, shown.Selection?.Id, token,
+                revision: primary ? citationRevision : null, screen: shown.Number);
+            if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectAdded }) originatingPicker?.Invoke();
+            if (!Current() || token.IsCancellationRequested)
             {
-                originatingPicker?.Invoke();
-                if (attempt != actionTurn || navigation != navigationTurn || turn != passage.Turn) return;
-            }
-            if (token.IsCancellationRequested || !opened.SameHandle(document) || (ofSelection && turn != passage.Turn))
+                if (opened.SameHandle(document) && reply is PreviewWireReplyEffect { Value: PreviewWireEffectPrint stale })
+                    await engine.Release(opened.Doc, stale.Lease);
                 return;
+            }
             if (reply is PreviewWireReplyCitation)
             {
                 RefreshCitation();
                 return;
             }
-            if (action is ("resume" or "copy-with-citation" or "start-comparison" or "add-to-comparison")
-                && (attempt != actionTurn || navigation != navigationTurn || turn != passage.Turn))
-                return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
                 ApplyLink(opened, linked);
@@ -1040,8 +927,9 @@ public sealed partial class PreviewWindow
             }
             if (reply is not PreviewWireReplyEffect { Value: { } answer } first)
                 throw new IOException(Word("invalidFrame"));
-            Relabel(first.Relabeled, first.Selected);
-            if (first.Menu is { } menu) TakeMenu(menu);
+            Relabel(first.Relabeled);
+            if (action == "zotero") _ = Step(new PreviewWireInputShow(), false);
+            if (answer is PreviewWireEffectCopy or PreviewWireEffectAdded) _ = Step(new PreviewWireInputShow(), false);
             switch (answer)
             {
                 case PreviewWireEffectCopy shared when action == "share":
@@ -1053,11 +941,15 @@ public sealed partial class PreviewWindow
                     else _ = ConfirmCopy();
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
-                    if (attempt == actionTurn && navigation == navigationTurn && turn == passage.Turn)
-                        AskPages(wanted, failed: true, forSelection: first.Selected is not null);
+                    await Step(new PreviewWireInputShow(), false);
+                    if (attempt == actionTurn && opened.SameHandle(document) && turn == gesture &&
+                        screen?.Submit == PreviewWireAction.Resume && place.Page == physical)
+                    {
+                        ShowProblem(wanted);
+                        pages.Focus(FocusState.Programmatic);
+                    }
                     break;
                 case PreviewWireEffectAdded added:
-                    RefreshCitation();
                     if (added.Notice is { } notice) SetNotice(notice);
                     break;
                 case PreviewWireEffectUri link:
@@ -1076,7 +968,7 @@ public sealed partial class PreviewWindow
                     finally { await engine.Release(opened.Doc, print.Lease); }
                     break;
                 case PreviewWireEffectPageText words:
-                    StopReading();
+                    FinishReading();
                     await ShowPageText(words);
                     break;
                 case PreviewWireEffectFile file:
@@ -1096,14 +988,13 @@ public sealed partial class PreviewWindow
         catch (Exception) when (token.IsCancellationRequested) { }
         catch (PreviewFailure error)
         {
-            if (opened.SameHandle(document))
-                ShowProblem(error.Failure.Message, error.Failure.Retry, error.Failure.Recovery,
-                    () => RunAction(action, asShown, requiresSelection));
+            if (Current()) ShowProblem(error.Failure.Message, error.Failure.Retry, error.Failure.Recovery,
+                () => Current() ? RunAction(action) : Task.CompletedTask);
         }
-        catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
+        catch (PickerRequestException error) { if (Current()) ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsShellError(error))
         {
-            ShowProblem(Word("requestFailed"));
+            if (Current()) ShowProblem(Word("requestFailed"));
         }
         finally
         {
@@ -1121,7 +1012,7 @@ public sealed partial class PreviewWindow
             presenter.Restore();
     }
 
-    private bool HasPassage(int turn) => !lifetime.IsCancellationRequested && turn == passage.Turn
+    private bool HasPassage(int turn) => !lifetime.IsCancellationRequested && turn == gesture
         && selectionOrigin is null && selection is not null;
 
     private async Task<PreviewWireParallelPassage?> CheckedPassage(int turn, string? originalRevision = null)
@@ -1129,9 +1020,10 @@ public sealed partial class PreviewWindow
         if (!HasPassage(turn) || document is not { } opened || selection is not { } chosen) return null;
         try
         {
+            ulong number = NumberShown;
             var reply = await engine.ActionReply(opened.Doc, originalRevision is null ? "use-original" : "compare-translation",
-                null, null, chosen.Id, lifetime.Token, original: originalRevision);
-            return HasPassage(turn) && opened.SameHandle(document) && reply is PreviewWireReplyParallel result
+                null, chosen.Id, lifetime.Token, original: originalRevision, screen: NumberShown);
+            return number == NumberShown && HasPassage(turn) && opened.SameHandle(document) && reply is PreviewWireReplyParallel result
                 ? result.Value : null;
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)

@@ -131,6 +131,11 @@ pub enum PickerTouch {
         row: Option<usize>,
         provider: String,
     },
+    /// Only the file handle, never a drag of the row itself.
+    DragFile {
+        row: usize,
+        provider: String,
+    },
     /// Search inside a menu without replacing the search field.
     Filter {
         text: String,
@@ -239,6 +244,9 @@ pub struct PickerScene {
     pub says: Vec<PickerSay>,
     /// Lies over the list. The field then belongs to it.
     pub panel: Option<PickerPanel>,
+    /// Peek sits beside the results. It never takes the field or outlives the picker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peek: Option<PickerPeekPanel>,
     /// Every button there is, also those only a key presses. All other places name
     /// one by its `id`, and a key pressed anywhere in the window is looked up here.
     pub buttons: Vec<PickerButton>,
@@ -324,6 +332,8 @@ pub struct PickerRowMenuPlace {
     /// Inline controls, double click and modifier click, all with a Row spot.
     pub inline: Vec<String>,
     pub activate: Option<String>,
+    /// Label of a separate PDF drag handle when available.
+    pub drag_file: Option<String>,
     pub toggle: Option<String>,
     pub groups: Vec<PickerButtonGroup>,
 }
@@ -409,6 +419,14 @@ pub enum PickerSayKind {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPeekPanel {
+    pub item: ItemRef,
+    pub paper: Box<PickerPeek>,
+    pub buttons: Vec<String>,
+    pub close: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "panel", rename_all = "kebab-case")]
 pub enum PickerPanel {
     /// Commands, formats or files to choose from. Typing filters them, arrows move.
@@ -430,13 +448,6 @@ pub enum PickerPanel {
         locators: Vec<super::picker::PickerLocator>,
         tab_order: Vec<super::picker::PickerDetailControl>,
         examples: Option<super::draft::FormDetails>,
-        close: String,
-    },
-    /// A paper beside the list.
-    Paper {
-        item: ItemRef,
-        paper: Box<PickerPeek>,
-        buttons: Vec<String>,
         close: String,
     },
     /// A question before something is saved or leaves the computer.

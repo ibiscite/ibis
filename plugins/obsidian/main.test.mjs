@@ -6,7 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "nod
 import Module, { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { after, test } from "node:test";
+import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -140,9 +140,9 @@ const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
 const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
 
-// Every plugin's `ibis serve` stops when the tests end, as on Obsidian's unload.
+// Every plugin's link stops with its test, as on Obsidian's unload.
 const plugins = [];
-after(() => plugins.forEach((plugin) => plugin.onunload()));
+afterEach(() => plugins.splice(0).forEach((plugin) => plugin.onunload()));
 
 async function modal(data, Plugin = IbisPlugin, view) {
   const plugin = new Plugin();
@@ -221,9 +221,33 @@ async function liveEditor(t) {
   return { opened, editor, plugin, calls, marks, update, destroy, item };
 }
 
+
+// Exercise the same connection and editor callback with no browser DOM.
+async function picker(opened, query) {
+  const session = opened.session = await opened.connect();
+  let latest;
+  session.watch({...opened.handlers(), draw(scene) { latest = opened.scene = scene; }, assign() {}, query:() => ""});
+  await session.open();
+  await opened.restore();
+  const type = async text => {
+    await session.type(text);
+    return session.waitFor(scene => scene.field.typed === session.typed() && !scene.searching && !scene.citation?.writing);
+  };
+  if (query) await type(query);
+  return {
+    type, scene:() => latest,
+    act:what => session.act(latest,what),
+    async submit() {
+      const id = latest.main;
+      assert.ok(id, JSON.stringify(latest.says));
+      try { await session.act(latest,{touch:"button",id}); }
+      finally { session.close(); }
+    },
+  };
+}
 test("the picker briefly marks only the inserted citation without another edit, selection or undo step", async t => {
   const { opened, editor, calls, marks, item, destroy } = await liveEditor(t);
-  await opened.choose(item);
+  opened.insert({action:"send-to-editor", text:"[@vale]"});
   assert.equal(editor.value, "See [@vale].");
   assert.deepEqual(marks(), [{ class: "ibis-just-cited", from: 4, to: 11 }]);
   t.mock.timers.tick(1000);
@@ -275,7 +299,7 @@ test("successive @ picks mark just the new key, then clear on blur, edit or unlo
 test("a missing, unfocused or closing view never changes the result of citing", async t => {
   const { editor, opened, calls, item, destroy } = await liveEditor(t);
   editor.cm.hasFocus = false;
-  await opened.choose(item);
+  opened.insert({action:"send-to-editor", text:"[@vale]"});
   assert.equal(editor.value, "See [@vale].");
   assert.equal(calls.length, 0);
   editor.cm.hasFocus = true;
@@ -288,6 +312,7 @@ test("a missing, unfocused or closing view never changes the result of citing", 
   assert.deepEqual(editor.selection, { line: 0, ch: 5 });
   delete editor.cm;
   editor.value = "@v";
+  suggest.context = { ...suggest.onTrigger({ line: 0, ch: 2 }, editor), editor };
   suggest.selectSuggestion(item, { key: "Enter" });
   assert.equal(editor.value, "@vale");
   destroy();
@@ -318,12 +343,12 @@ for (const command of ["insert-highlights", "quote-from-pdf"]) test(`${command} 
 test("the picker leaves a changed selection alone and reopens the draft", async () => {
   const { opened, editor } = await modal({ file: references });
   const pick = { key: "vale", id: "vale", fingerprint: "invented" };
-  opened.picks.push(pick);
+  opened.opened = true;
   editor.getCursor = () => ({ line: 0, ch: 0 });
   await opened.link(pick);
   assert.equal(editor.getValue(), "See .");
   assert.equal(opened.opened, true);
-  assert.deepEqual(opened.picks, [pick]);
+  assert.ok(!opened.consumed);
   notices.pop();
 });
 
@@ -332,6 +357,7 @@ test("a denied editor write keeps the picker open and concurrent submits write o
   const pick = { key: "vale", id: "vale", fingerprint: "invented" };
   const transaction = editor.transaction.bind(editor);
   const noticeCount = notices.length;
+  opened.opened = true;
   editor.transaction = () => { throw new Error("Read only"); };
   await opened.link(pick);
   assert.equal(editor.getValue(), "See .");
@@ -360,55 +386,14 @@ test("an editor error after a write leaves its bytes alone on retry", async () =
   notices.length = noticeCount;
 });
 
-test("picker buttons move and remove chosen references", async () => {
-  const { opened } = await modal({ file: references });
-  const element = () => ({
-    children: [],
-    empty() { this.children = []; },
-    setAttr(name, value) { this[name] = value; },
-    createEl(_tag, { attr } = {}) {
-      const child = Object.assign(element(), attr);
-      this.children.push(child);
-      return child;
-    },
-    createDiv() { return this.createEl(); },
-    addEventListener(name, handler) { this[name] = handler; },
-    focus() { this.focused = true; },
-  });
-  const head = element();
-  opened.headEl = head;
-  opened.preview = () => {};
-  opened.picks = [
-    { key: "vale", title: "Invented lanterns" },
-    { key: "dale", title: "Invented meadows" },
-  ];
-  opened.show();
-  const button = (index, icon) => head.children[0].children[index].children.find((child) => child.icon === icon);
-  assert.equal(button(0, "chevron-right")["aria-label"], "Move Later");
-  button(0, "chevron-right").click();
-  assert.deepEqual(opened.picks.map(({ key }) => key), ["dale", "vale"]);
-  assert.equal(head.children[0].children[1].children[0].focused, true);
-  assert.equal(button(1, "chevron-left")["aria-label"], "Move Earlier");
-  assert.equal(button(1, "x")["aria-label"], "Remove \u2068Invented lanterns\u2069");
-  button(1, "x").click();
-  assert.deepEqual(opened.picks.map(({ key }) => key), ["dale"]);
-});
-
 test("searching and choosing inserts the citation in Obsidian's format", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, editor } = await modal({ file: references });
-  const found = await opened.getSuggestions("synthetic signals");
-  const rendered = [];
-  // An element that keeps the text written into it, at any depth.
-  const element = () => {
-    const make = (_, options = {}) => {
-      if (options.text) rendered.push(options.text);
-      return element();
-    };
-    return { createEl: make, createDiv: (options) => make("div", options), createSpan: (options) => make("span", options), addClass() {} };
-  };
-  opened.renderSuggestion(found[0], element());
-  assert.deepEqual(rendered, ["Synthetic signals", "\u2068Taylor\u2069 and \u2068Dale\u2069, 2026", "Imaginary Press", "taylor2026"]);
-  await opened.onChooseSuggestion(found[0]);
+  const pane = await picker(opened,"synthetic signals");
+  const scene = pane.scene();
+  const row = scene.sections.flatMap(section => section.rows)[scene.marked];
+  assert.equal(row.title,"Synthetic signals");
+  assert.equal(row.citation_key,"taylor2026");
+  await pane.submit();
   assert.equal(editor.value, "See [@taylor2026].");
 });
 
@@ -419,7 +404,7 @@ test("a title's formatting marks never show, in the list, a card or a reference 
   await writeFile(file, "@article{vale2024, title = {An {iPhone} in the \\emph{Lantern} archive with H\\textsubscript{2}O}, author = {Vale, Ada}, year = {2024}}\n");
   const { plugin, opened } = await modal({ file });
   const title = "An iPhone in the Lantern archive with H2O";
-  assert.equal((await opened.getSuggestions("lantern archive"))[0].title, title);
+  assert.equal((await plugin.api.v1.search("lantern archive"))[0].title, title);
   const { rows: [{ record }] } = await IbisPlugin.cited(plugin, "See [@vale2024].");
   assert.equal(record.csl.title, title);
   assert.equal(IbisPlugin.fields("vale2024", record.csl).title, title);
@@ -450,8 +435,7 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
     writing_apps: { "linux:md.obsidian.obsidian": "Examples" },
   }));
   const native = await modal({ file: references });
-  const [item] = await native.opened.getSuggestions("synthetic signals");
-  await native.opened.onChooseSuggestion(item);
+  await (await picker(native.opened,"synthetic signals")).submit();
   assert.equal(native.editor.value, "See (Taylor & Dale, 2026).");
   native.plugin.onunload();
   if (process.platform !== "linux") return;
@@ -479,8 +463,7 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
     return command === hostIbis ? [process.env.IBIS, args] : [process.execPath, ["-e", "process.exit(1)"]];
   };
   const flatpak = await modal({ file: references, command: "" }, FlatpakPlugin);
-  const [selected] = await flatpak.opened.getSuggestions("synthetic signals");
-  await flatpak.opened.onChooseSuggestion(selected);
+  await (await picker(flatpak.opened,"synthetic signals")).submit();
   assert.equal(flatpak.editor.value, "See (Taylor and Dale).");
   assert.deepEqual(launches, [
     ["flatpak-spawn", "--host", "ibis", "--version"],
@@ -488,9 +471,8 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
     ["flatpak-spawn", "--host", "/usr/local/bin/ibis", "--version"],
     ["flatpak-spawn", "--host", "/usr/bin/ibis", "--version"],
     ["flatpak-spawn", "--host", hostIbis, "--version"],
-    ["flatpak-spawn", "--host", hostIbis, "serve"],
-    // The project chosen for Obsidian also gets the reference in its file.
-    ["flatpak-spawn", "--host", hostIbis, "cite"],
+    ["flatpak-spawn", "--host", hostIbis, "__rpc_link"],
+    ["flatpak-spawn", "--host", hostIbis, "__picker_link"],
   ]);
   flatpak.plugin.onunload();
 });
@@ -512,8 +494,8 @@ test("a DOI, arXiv ID or ISBN typed whole is offered for looking up", () => {
 
 test("a DOI no library has is looked up, shown, added on yes, and found again", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, plugin } = await modal({ file: references });
-  const found = await opened.getSuggestions("10.5555/nowhere.2026");
-  assert.deepEqual(found, [{ lookup: "10.5555/nowhere.2026" }]);
+  opened.view = {search(query) { opened.inputEl.value = query; }};
+  const identifier = IbisPlugin.identifierIn("10.5555/nowhere.2026");
   // Ibis answers the lookup and the addition; nothing reaches the network or the fixture.
   const calls = [];
   const record = { DOI: "10.5555/nowhere.2026", title: "Nowhere" };
@@ -532,7 +514,7 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
     }
   };
   opened.inputEl.dispatchEvent = () => {};
-  await opened.onChooseSuggestion(found[0]);
+  await opened.lookUp(identifier);
   Modal.prototype.open = open;
   assert.equal(shown, "@article{nowhere2026}");
   assert.deepEqual(calls.map(([method, params]) => [method, params.destination?.kind, !!params.confirm]), [
@@ -543,6 +525,9 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
   assert.equal(calls[1][1].destination.path, references);
   assert.equal(opened.inputEl.value, "nowhere2026");
   assert.equal(notices.at(-1).text, "Added \u2068@nowhere2026\u2069 to \u2068~/Invented/references.bib\u2069. Undo");
+  plugin.engine.call = async () => ({ claims: [{ spot: "nowhere2026", is: "gone" }] });
+  await notices.at(-1).buttons[0].click();
+  assert.equal(notices.at(-1), "\u2068@nowhere2026\u2069 was already gone.");
   notices.length = 0;
 });
 
@@ -605,46 +590,29 @@ test("a reused citation key leaves the note alone", { skip: !process.env.IBIS &&
   const file = join(temp, "invented.bib");
   await writeFile(file, "@book{reused,title={Invented one},author={Alpha, A},year={2020}}\n");
   const { opened, editor, plugin } = await modal({ file });
-  const [selected] = await opened.getSuggestions("Invented one");
-  assert.equal(selected.key, "reused");
+  const pane = await picker(opened,"Invented one");
+  assert.equal(pane.scene().sections[0].rows[0].citation_key,"reused");
 
   await writeFile(file, "@book{reused,title={Invented two},author={Beta, A},year={2021}}\n@misc{broken,title={Missing brace}\n");
-  while ((await plugin.engine.call("libraries", { action: "list" })).source_health.status === "ok") await new Promise((done) => setTimeout(done, 50));
-  await opened.onChooseSuggestion(selected);
+  await pane.submit();
   assert.equal(editor.value, "See .");
-  assert.match(notices.pop(), /changed while citing.*try again/i);
 });
 
 test("a note edited while citing is left alone", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, editor } = await modal({ file: references });
-  const [found] = await opened.getSuggestions("synthetic signals");
+  const pane = await picker(opened,"synthetic signals");
   editor.value = "Something else.";
-  await opened.onChooseSuggestion(found);
+  await assert.rejects(pane.submit(), /note changed/);
   assert.equal(editor.value, "Something else.");
-  assert.match(notices.pop(), /note changed/);
 });
 
 test("a different note with identical text is left alone", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const view = { file: { path: "Draft.md" } };
   const { opened, editor, plugin } = await modal({ file: references }, IbisPlugin, view);
-  const [found] = await opened.getSuggestions("synthetic signals");
+  const pane = await picker(opened,"synthetic signals");
   view.file = { path: "Other draft.md" };
-  await opened.onChooseSuggestion(found);
+  await assert.rejects(pane.submit(), /note changed/);
   assert.equal(editor.value, "See .");
-  assert.deepEqual(plugin.picks, {});
-  assert.match(notices.pop(), /note changed/);
-});
-
-test("an older search never replaces a newer one", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
-  const { opened } = await modal({ file: references });
-  // Obsidian shows whichever answer arrives last.
-  let shown;
-  const show = (found) => { shown = found; };
-  await Promise.all([opened.getSuggestions("invented").then(show), opened.getSuggestions("synthetic").then(show)]);
-  assert.equal(shown[0].key, "taylor2026");
-  // Clearing the field while a search runs leaves it empty when that search answers.
-  await Promise.all([opened.getSuggestions("synthetic").then(show), opened.getSuggestions("").then(show)]);
-  assert.deepEqual(shown, []);
 });
 
 test("the plugin speaks Obsidian's language, with English for any word a translation lacks", async () => {
@@ -702,76 +670,40 @@ test("Obsidian shows one preview line in settings only for machine translations"
 });
 
 test("a missing command says how to install it", async () => {
+  const count = notices.length;
   const { opened } = await modal({ command: join(here, "no-such-ibis") });
-  assert.deepEqual(await opened.getSuggestions("anything"), []);
-  assert.match(opened.emptyStateText, /ibis command wasn’t found/);
-  assert.deepEqual(notices, []);
+  await assert.rejects(opened.connect(), /ibis command wasn’t found/);
+  assert.equal(notices.length, count);
 });
 
 test("a page and a signal typed after the search go into the citation", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, editor } = await modal({ file: references });
-  const [found] = await opened.getSuggestions("see synthetic signals p 12");
-  assert.equal(found.key, "taylor2026");
-  assert.deepEqual([found.prefix, found.typed], ["see", "p 12"]);
-  await opened.onChooseSuggestion(found);
+  await (await picker(opened,"see synthetic signals p 12")).submit();
   assert.equal(editor.value, "See [see @taylor2026, p. 12].");
 });
 
 test("references added one by one are cited together, in order", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, editor } = await modal({ file: references });
-  const [first] = await opened.getSuggestions("invented data");
-  opened.add(first);
-  assert.equal(opened.inputEl.value, "");
-  const [second] = await opened.getSuggestions("synthetic signals pp. 3-4");
-  await opened.onChooseSuggestion(second);
+  const pane = await picker(opened,"invented data");
+  await pane.act({touch:"button",id:"add"});
+  await pane.type("synthetic signals pp. 3-4");
+  await pane.submit();
   assert.equal(editor.value, "See [@dale2025; @taylor2026, pp. 3-4].");
-});
-
-test("an empty search that answers late keeps the results already shown", async () => {
-  const { opened, plugin } = await modal({ file: references });
-  let answer;
-  const slow = new Promise((resolve) => (answer = resolve));
-  plugin.lately = slow;
-  plugin.engine.call = async () => ({ hits: [{ item: { object: { data: { csl: { title: "Invented Lanterns" } } } } }] });
-  const empty = opened.getSuggestions("");
-  const typed = await opened.getSuggestions("lanterns");
-  assert.equal(typed[0].title, "Invented Lanterns");
-  answer([]);
-  assert.equal(await empty, typed);
 });
 
 test("Obsidian citation choices leave composition keys and the draft alone", async () => {
   const { opened, plugin } = await modal({ file: references });
   const [suggest] = plugin.suggests;
-  const item = { id: "invented", fingerprint: "invented", key: "dale2025" };
-  opened.opened = true;
-  opened.picks.push(item);
-  opened.chooser = { values: [{ ...item, key: "taylor2026" }], selectedItem: 0 };
-  const event = { key: "Enter", isComposing: true, preventDefault() { this.prevented = true; } };
-  opened.keys.get("Shift+Enter")(event);
-  assert.equal(event.prevented, undefined);
-  assert.deepEqual(opened.picks, [item]);
-  opened.keys.get("Backspace")({ ...event, key: "Backspace" });
-  assert.deepEqual(opened.picks, [item]);
-  await opened.selectSuggestion(null, event);
-  assert.equal(opened.opened, true);
-
-  // Enter on a button above the list presses that button.
-  let pressed = 0;
-  opened.inputEl.ownerDocument = { activeElement: { tagName: "BUTTON", click: () => pressed++ } };
-  await opened.selectSuggestion(null, { key: "Enter" });
-  assert.deepEqual([pressed, opened.opened], [1, true]);
-
   const editor = { cm: { composing: true }, getLine: () => "See @synt" };
   assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, editor), null);
 });
 
 test("searches are answered by one running ibis, stopped on unload", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, plugin } = await modal({ file: references });
-  await opened.getSuggestions("synthetic");
+  await plugin.api.v1.search("synthetic");
   const running = plugin.engine.child;
   assert.ok(running && running.pid);
-  await opened.getSuggestions("invented");
+  await plugin.api.v1.search("invented");
   assert.equal(plugin.engine.child, running);
   plugin.onunload();
   assert.equal(plugin.engine.child, null);
@@ -796,7 +728,7 @@ test("searches fired together while the command is still being found start one i
   const file = join(temp, "only-here.bib");
   await copyFile(references, file);
   const { opened, plugin } = await modal({ command: "", file });
-  const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
+  const [one, two] = await Promise.all([plugin.api.v1.search("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
   assert.equal(one[0].key, "taylor2026");
   assert.equal(two.hits.length, 1);
   assert.equal(plugin.found, discovered);
@@ -817,50 +749,10 @@ test("a citation is edited in one Obsidian transaction, keeping its pages and su
   await IbisPlugin.editCitation(plugin, editor);
   Modal.prototype.open = open;
   assert.ok(opened, notices.at(-1));
-  assert.deepEqual(opened.picks.map(IbisPlugin.picked), ["see @taylor2026, Page 12", "@dale2025"]);
-  const ui = [];
-  let focused;
-  function element(tag, options = {}) {
-    const node = {
-      ...options, tag,
-      createEl: element,
-      createDiv: (options) => element("div", options),
-      createSpan: (options) => element("span", options),
-      appendText() {},
-      setText() {},
-      empty() { ui.length = 0; },
-      addEventListener(event, action) { this[event] = action; },
-      focus() { focused = this; },
-    };
-    ui.push(node);
-    return node;
-  }
-  opened.headEl = element("div");
-  opened.show();
-  const chip = ui.find((el) => el.tag === "button" && el.text === "@dale2025");
-  const removeLabel = `Remove \u2068${opened.picks[1].title}\u2069`;
-  assert.ok(ui.some((el) => el.tag === "button" && el.attr["aria-label"] === removeLabel));
-  assert.ok(!ui.some((el) => el.type === "radio"), "the search shows no details");
-  chip.click();
-  assert.equal(focused.attr["aria-label"], "Page or place");
-  assert.ok(!ui.some((el) => el.text === "Link to Its Note"), "two references have no one note");
-  // The author is in one place: choosing one leaves the others.
-  const [brackets, sentence, none] = ui.filter((el) => el.type === "radio");
-  assert.deepEqual([brackets.checked, sentence.checked, none.checked], [true, false, false]);
-  sentence.change();
-  none.change();
-  assert.deepEqual([opened.picks[1].narrative, opened.picks[1].suppress], [false, true]);
-  brackets.change();
-  assert.deepEqual([opened.picks[1].narrative, opened.picks[1].suppress], [false, false]);
-  assert.ok(ui.some((el) => el.tag === "option" && el.value === "page" && el.text === "Page"));
-  const move = (label) => ui.filter((el) => el.tag === "button" && el.attr["aria-label"] === label);
-  assert.equal(move("Move Later").length, 1, "the last reference cannot move later");
-  move("Move Earlier")[0].click();
-  assert.equal(focused.text, "@dale2025");
-  const [update] = await opened.getSuggestions("");
-  opened.inputEl.value = "discarded search";
-  await opened.onChooseSuggestion(update);
-  assert.equal(opened.inputEl.value, "");
+  const pane = await picker(opened);
+  assert.equal(pane.scene().citation.references[0].details.locator.value,"12");
+  await pane.act({touch:"reorder",reference:1,steps:-1});
+  await pane.submit();
   assert.equal(editor.value.split("\n")[4], "灯 🏮 See [@dale2025; see @taylor2026, p. 12] now.");
   assert.equal(editor.transactions.length, 1);
   assert.deepEqual(editor.getCursor(), { line: 4, ch: editor.value.split("\n")[4].indexOf(" now.") });
@@ -874,10 +766,14 @@ test("a citation is edited in one Obsidian transaction, keeping its pages and su
     Modal.prototype.open = function () { opened = this; };
     await IbisPlugin.editCitation(plugin, note);
     Modal.prototype.open = open;
-    if (opened) await opened.onChooseSuggestion((await opened.getSuggestions(""))[0]);
+    if (opened) await (await picker(opened)).submit();
     assert.equal(note.transactions.length, 0);
     return note.value;
   };
+  const repeated = "See [@dale2025, p. 4; @dale2025, p. 9].";
+  assert.equal(await edit(repeated, 7), repeated);
+  assert.equal(opened, null);
+  assert.match(notices.at(-1), /same work twice/);
   assert.equal(await edit("No citation here.", 3), "No citation here.");
   assert.equal(opened, null);
   for (const text of [
@@ -912,19 +808,10 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   // The key just chosen does not open the list again; typing on does.
   assert.equal(suggest.onTrigger({ line: 0, ch: 17 }, line(value)), null);
   assert.ok(suggest.onTrigger({ line: 0, ch: 18 }, line(`${value}x`)));
-  assert.deepEqual(Object.keys(plugin.picks), ["taylor2026"]);
-  assert.equal(plugin.app.local["ibis-picks"].taylor2026.count, 1);
-  const lately = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 1 }, line("@")), editor: line("@") });
-  assert.deepEqual(lately.map((item) => item.key), ["taylor2026"]);
-  // A key no library holds any more is left out; the later of two cited once comes first.
-  plugin.picks.taylor2026.last -= 1000;
-  await IbisPlugin.remember(plugin, [{ key: "gone2020" }, { key: "dale2025" }]);
-  const again = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 1 }, line("@")), editor: line("@") });
-  assert.deepEqual(again.map((item) => item.key), ["dale2025", "taylor2026"]);
   // A citation does not offer the works it already holds.
   const second = line("[@dale2025, p. 4; @]");
   const others = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 19 }, second), editor: second });
-  assert.deepEqual(others.map((item) => item.key), ["taylor2026"]);
+  assert.ok(others.every(item => item.key !== "dale2025"));
 });
 
 test("Enter and its three partners after @", async () => {
@@ -974,48 +861,6 @@ test("Enter and its three partners after @", async () => {
   assert.equal(press("Shift+Enter", "As @va|", { repeat: true }).text, "As @va|");
 });
 
-test("Enter and its three partners in the search", async () => {
-  const { opened } = await modal({ file: references });
-  const item = { id: "invented", fingerprint: "invented", key: "taylor2026" };
-  const search = opened.inputEl;
-  const page = { tagName: "INPUT", type: "text" };
-  search.ownerDocument = { activeElement: search };
-  search.focus = () => { search.ownerDocument.activeElement = search; };
-  opened.chooser = { values: [item], selectedItem: 0 };
-  const press = (keys, event) => opened.keys.get(keys)({ key: "Enter", preventDefault() {}, ...event });
-  const chosen = () => [opened.picks.map((pick) => pick.key), opened.openChip];
-
-  // Alt+Enter chooses the reference and opens its details; a held key does nothing.
-  assert.equal(press("Alt+Enter", { repeat: true }), false);
-  assert.deepEqual(chosen(), [[], -1]);
-  press("Alt+Enter");
-  assert.deepEqual(chosen(), [["taylor2026"], 0]);
-  // In the details, Shift+Enter and Alt+Enter keep the change and go back to the search.
-  for (const keys of ["Shift+Enter", "Alt+Enter"]) {
-    opened.openChip = 0;
-    search.ownerDocument.activeElement = page;
-    press(keys);
-    assert.deepEqual(chosen(), [["taylor2026"], -1], keys);
-    assert.equal(search.ownerDocument.activeElement, search);
-  }
-  // So does Escape.
-  opened.openChip = 0;
-  search.ownerDocument.activeElement = page;
-  opened.onEscapeKey({ key: "Escape" });
-  assert.deepEqual(chosen(), [["taylor2026"], -1]);
-  // A reference already chosen is neither added again nor removed.
-  press("Shift+Enter");
-  press("Alt+Enter");
-  assert.deepEqual(chosen(), [["taylor2026"], 0]);
-  // Enter in the page field cites, once.
-  let cited = 0;
-  opened.choose = () => cited++;
-  search.ownerDocument.activeElement = page;
-  opened.selectSuggestion(null, { key: "Enter" });
-  opened.selectSuggestion(null, { key: "Enter", repeat: true });
-  assert.equal(cited, 1);
-});
-
 test("Cmd+Enter opens the paper at its page, from the library it is in", async () => {
   const { opened, plugin } = await modal({ file: references });
   const asked = [];
@@ -1025,15 +870,15 @@ test("Cmd+Enter opens the paper at its page, from the library it is in", async (
   };
   plugin.fileOf = { shared: "/invented/library.bib" };
   const item = { id: { library: "shared" }, key: "vale2024", locator: { term: "page", value: "12" } };
-  opened.chooser = { values: [item], selectedItem: 0 };
+  opened.paper = item;
   try {
-    opened.keys.get("Mod+Enter")({ key: "Enter", preventDefault() {} });
+    opened.handlers().key({ key: "Enter", metaKey:true },{});
     for (let tries = 0; tries < 2000 && !asked.some((args) => args[0] === "preview"); tries++) await new Promise((done) => setTimeout(done, 5));
   } finally {
     resolveCommand = direct;
   }
   assert.deepEqual(asked.at(-1), ["preview", "vale2024", "--page", "12", "--file", "/invented/library.bib"]);
-  assert.deepEqual(opened.picks, []);
+  assert.ok(!opened.consumed);
 });
 
 test("the key under the pointer is the one written after @", () => {
@@ -1167,6 +1012,9 @@ test("a note's csl and lang properties choose its style, as Pandoc reads them", 
 test("Markdown keeps a reference's own asterisks and brackets as text", () => {
   const runs = [{ text: "Vale, A. (2026). " }, { text: "On *stars* [and] _wind_ ", italic: true }, { text: "Press." }];
   assert.equal(IbisPlugin.markdown(runs), "Vale, A. (2026). *On \\*stars\\* \\[and\\] \\_wind\\_* Press.");
+  // Between two prices Obsidian would set a formula, and it hides what %% encloses.
+  assert.equal(IbisPlugin.markdown([{ text: "US$5–US$10, ~~old~~, ==new== and %%kept%%, 5% = 1/20" }]),
+    "US\\$5–US\\$10, \\~~old\\~~, \\==new\\== and \\%%kept\\%%, 5% = 1/20");
   // Nature raises its citation numbers; H2O lowers its 2.
   assert.equal(IbisPlugin.markdown([{ text: "Waves" }, { text: "3", script: "superscript" }]), "Waves<sup>3</sup>");
   assert.equal(IbisPlugin.markdown([{ text: "H" }, { text: "2", script: "subscript" }, { text: "O" }]), "H<sub>2</sub>O");
@@ -1278,50 +1126,20 @@ test("a vault follows the style, language and history chosen in Ibis, and a styl
   const { plugin } = await modal({ file: references });
   const shown = async (text = "As [@dale2025].") => (await IbisPlugin.written(plugin, text)).citations[0].runs.map((run) => run.text).join("");
   assert.equal(await shown(), "[1]");
-  await IbisPlugin.remember(plugin, [{ key: "dale2025" }]);
-  assert.ok(plugin.app.local["ibis-picks"].dale2025);
   // Chosen in Ibis while Obsidian is open, and seen on coming back.
   await choose({ output: "apa", citation_locale: "de-DE", recent_citations: false });
   await plugin.followIbis();
   assert.equal(await shown("As [@dale2025, p. 4]."), "(Dale, 2025, S. 4)");
-  await IbisPlugin.remember(plugin, [{ key: "taylor2026" }]);
-  assert.deepEqual([plugin.picks, plugin.app.local["ibis-picks"]], [{}, null]);
+  assert.equal(plugin.choices.citation_history,false);
   plugin.settings.style = "ieee";
   assert.equal(await shown(), "[1]");
   assert.deepEqual([plugin.choices.libraries, plugin.choices.adds_to], [["references"], "references"]);
-});
-
-test("a search keeps its page and signal when the running Ibis cannot answer", needsIbis, async () => {
-  const { opened, plugin, editor } = await modal({ file: references });
-  plugin.engine.call = async () => {
-    throw new Error("stopped");
-  };
-  const [found] = await opened.getSuggestions("see synthetic signals p 12");
-  assert.deepEqual([found.key, found.prefix, found.typed], ["taylor2026", "see", "p 12"]);
-  await opened.onChooseSuggestion(found);
-  assert.equal(editor.value, "See [see @taylor2026, p. 12].");
 });
 
 test("a note's counts take the language's plural forms", () => {
   const { citedSummary } = IbisPlugin;
   assert.equal(citedSummary(1, 0), "1 cited");
   assert.equal(citedSummary(3, 2), "3 cited · 2 missing");
-});
-
-test("cited references rank by how often and how lately they were cited", () => {
-  const { ranked } = IbisPlugin;
-  const now = Date.UTC(2026, 11, 8);
-  const hour = 3_600_000;
-  const picks = {
-    // Ten citations a month ago weigh 5; three this week weigh 6; one just now weighs 8.
-    old: { count: 10, last: now - 700 * hour },
-    week: { count: 3, last: now - 30 * hour },
-    now: { count: 1, last: now - 1000 },
-    // Two citations today also weigh 8; a tie goes to the later one.
-    today: { count: 2, last: now - 2 * hour },
-    earlier: { count: 2, last: now - 3 * hour },
-  };
-  assert.deepEqual(ranked(picks, now), ["now", "today", "earlier", "week", "old"]);
 });
 
 test("settings keep known keys from data.json and the command on this computer", async () => {
@@ -1364,23 +1182,6 @@ test("a setting changed after a sync is saved, and half a path is not looked for
   assert.deepEqual([plugin.saved.file, plugin.saved.trigger, stops], ["b.bib", "[@", 0]);
   await change.zotero(true);
   assert.deepEqual([plugin.saved.zotero, stops], [true, 1]);
-});
-
-test("stopped and started again at once, only one ibis runs", async () => {
-  const { plugin } = await modal({});
-  const { engine } = plugin;
-  const starts = [];
-  engine.spawn = () => new Promise((resolve) => starts.push(resolve));
-  engine.stop();
-  const first = engine.start();
-  engine.stop();
-  const second = engine.start();
-  starts[0]();
-  await first;
-  assert.equal(engine.start(), second);
-  assert.equal(starts.length, 2);
-  starts[1]();
-  await second;
 });
 
 test("the @ trigger can be [@ or @@ when another plugin answers @", async () => {
@@ -1435,9 +1236,9 @@ test("a library file that is gone is left out with one notice; with none left, s
   const gone = join(tmpdir(), "ibis-gone-library.bib");
   notices.length = 0;
   const { opened, plugin } = await modal({ file: `${gone}\n${references}` });
-  const [found] = await opened.getSuggestions("synthetic signals");
+  const [found] = await plugin.api.v1.search("synthetic signals");
   assert.equal(found.key, "taylor2026");
-  await opened.getSuggestions("synthetic");
+  await plugin.api.v1.search("synthetic");
   assert.equal(notices.filter((text) => text.includes(gone)).length, 1);
   plugin.settings.file = gone;
   plugin.engine.stop();
@@ -1572,12 +1373,8 @@ test("a mark left for later opens the picker on its words, one reference after a
   editor.selection = { line: 2, ch: 9 };
   next();
   Modal.prototype.open = open;
-  assert.equal(opened.inputEl.value, "Rivera, marsh maps");
-  const work = (key) => ({ key, id: { library: "l", key }, fingerprint: "f", title: key });
-  opened.selectSuggestion(work("rivera"));
-  assert.equal(opened.inputEl.value, "Vale lanterns");
-  assert.deepEqual(opened.picks.map((pick) => pick.key), ["rivera"]);
-  await opened.write(async () => "[@rivera; @vale]");
+  assert.deepEqual(opened.marks, ["Rivera, marsh maps","Vale lanterns"]);
+  opened.insert({action:"send-to-editor",text:"[@rivera; @vale]"});
   assert.equal(editor.getValue(), text.replace("[cite: Rivera, marsh maps; Vale lanterns]", "[@rivera; @vale]"));
   editor.undo();
   assert.equal(editor.getValue(), text);
@@ -1682,8 +1479,8 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
     await rm(config, { recursive: true, force: true });
   });
   const { opened, plugin } = await modal(named ? { file: library } : {});
-  const found = await opened.getSuggestions("10.5555/nowhere.2026");
-  assert.deepEqual(found, [{ lookup: "10.5555/nowhere.2026" }]);
+  opened.view = {search(query) { opened.inputEl.value = query; }};
+  const identifier = IbisPlugin.identifierIn("10.5555/nowhere.2026");
   // Only the lookup is stood in for, so nothing reaches the network; the addition is Ibis's own.
   const call = plugin.engine.call.bind(plugin.engine);
   const record = { DOI: "10.5555/nowhere.2026", title: "Nowhere Harbour", type: "article-journal", author: [{ family: "Lin", given: "Wen" }], issued: { "date-parts": [[2025]] } };
@@ -1698,7 +1495,7 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   };
   opened.inputEl.dispatchEvent = () => {};
   notices.length = 0;
-  await opened.onChooseSuggestion(found[0]);
+  await opened.lookUp(identifier);
   Modal.prototype.open = open;
   // The review names the whole place, so two files of one name are told apart.
   const real = await realpath(library);
@@ -1711,7 +1508,7 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   assert.equal(added.text, `Added \u2068@lin2025\u2069 to \u2068${place}\u2069. Undo`);
   await added.buttons[0].click();
   assert.deepEqual(await readFile(library), before);
-  assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
+  assert.equal(notices.at(-1), "Took back \u2068@lin2025\u2069.");
 });
 
 /** What each citation of `text` shows as in APA; null for one shown as written. */
@@ -1728,8 +1525,13 @@ async function edited(plugin, line, ch, change) {
   await IbisPlugin.editCitation(plugin, editor);
   Modal.prototype.open = open;
   assert.ok(opened, `${line} does not open: ${notices.at(-1)}`);
-  change(opened.picks);
-  await opened.choose();
+  const pane = await picker(opened);
+  await pane.act({touch:"button",id:"details",on:{at:"reference",reference:0}});
+  const details = pane.scene().citation.references.map(ref => ({...ref.details}));
+  change(details);
+  await pane.act({touch:"details", reference:0,control:"locator-value",locator_kind:"page",details:details[0]});
+  await pane.act({touch:"button",id:"escape"});
+  await pane.submit();
   return editor.value;
 }
 

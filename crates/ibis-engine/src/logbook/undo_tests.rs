@@ -14,7 +14,7 @@ struct Project {
 impl Project {
     fn new() -> Self {
         let dir = crate::test_support::scratch().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = ibis_sources::real_path(dir.path()).unwrap();
         let files = Proposals::beside(&root.join("settings.json"));
         let path = root.join("refs.bib");
         fs::write(&path, "").unwrap();
@@ -55,6 +55,71 @@ impl Project {
 }
 
 #[test]
+fn the_last_change_stays_the_last_when_the_clock_is_put_back() {
+    let p = Project::new();
+    let first = p.add();
+    let place = p.book.place(&first);
+    let mut record = p.book.record(&first).unwrap();
+    record.at += Duration::from_secs(3600).as_nanos() as u64;
+    write(&place, &record).unwrap();
+    let last = p.edit(&format!("{OAK}@book{{elm,title={{Lamps}}}}\n"));
+    let newest = |book: &Logbook| book.undoable().pop().unwrap().0;
+    assert_eq!(newest(&p.book), last);
+}
+
+#[test]
+fn a_disk_full_in_the_middle_of_a_line_costs_no_record() {
+    for lines in 0..6 {
+        let p = Project::new();
+        let other = p.path.with_file_name("other.bib");
+        fs::write(&other, "").unwrap();
+        let steps = [&p.path, &other].map(|path| bib::step(path, Some(""), OAK).unwrap());
+        let change = Change::by_person("add", "Add".into(), steps.into()).unwrap();
+        laws::disk::fill(lines);
+        let _ = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(()));
+        // There is room again.
+        assert!(p.book.scan().unwrap().blocked.is_empty(), "{lines}");
+        p.book.settle(&p.files.lock().unwrap());
+        for (id, _) in p.book.undoable() {
+            p.undo(&id).unwrap();
+        }
+        for path in [&p.path, &other] {
+            assert_eq!(fs::read_to_string(path).unwrap(), "", "{lines}");
+        }
+    }
+}
+
+#[test]
+fn a_slow_save_offers_undo_as_soon_as_the_written_file_is_confirmed() {
+    let p = Project::new();
+    let change = p.change();
+    let id = p.book.begin(change.clone()).unwrap();
+    let mut permit = p.book.start(&id, 0).unwrap();
+    let step = &change.steps[0];
+    let order = step.order(&permit, &[State::Started]);
+    step.document
+        .carrier()
+        .unwrap()
+        .carry_out(&order, &|written| {
+            p.book.add(
+                &id,
+                &Line::Staged {
+                    step: 0,
+                    staged: written.unwrap(),
+                },
+                true,
+            )
+        })
+        .unwrap();
+    drop(order);
+    // The disk took the rest of the permit after the last check.
+    permit.until = 0;
+    p.book.ended(&permit, State::Done).unwrap();
+    assert_eq!(p.book.undoable()[0].0, id);
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+}
+
+#[test]
 fn stopping_before_publication_never_claims_an_identical_save() {
     let p = Project::new();
     let id = p.book.begin(p.change()).unwrap();
@@ -67,14 +132,29 @@ fn stopping_before_publication_never_claims_an_identical_save() {
 }
 
 #[test]
-fn a_restored_copy_at_the_same_path_keeps_entry_undo() {
+fn a_draft_holds_up_undo_without_losing_the_offer() {
+    let p = Project::new();
+    let id = p.add();
+    let draft = p.path.with_file_name("paper.tex");
+    let offered = || p.book.undoable().iter().any(|(name, _)| name == &id);
+    fs::write(&draft, r"\cite{oak}").unwrap();
+    assert!(offered());
+    assert_eq!(p.undo(&id).unwrap(), Became::Used);
+    assert!(offered());
+    fs::write(&draft, "Still writing").unwrap();
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+    assert!(!offered());
+}
+
+#[test]
+fn undo_leaves_a_restored_copy_at_the_same_path() {
     let p = Project::new();
     let id = p.add();
     let backup = p.path.with_file_name("backup.bib");
     fs::rename(&p.path, &backup).unwrap();
     fs::copy(&backup, &p.path).unwrap();
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
+    assert_eq!(p.undo(&id).unwrap(), Became::Changed);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
     assert_eq!(fs::read_to_string(backup).unwrap(), OAK);
 }
 
@@ -158,22 +238,42 @@ fn binary_signatures_and_nonletters_are_not_unmarked_drafts() {
         ("index", b"SQLite format 3\0a\0b".as_slice()),
         ("finder", b"\0\0\0\x01Bud1\0a\0b"),
         ("image", b"\x89PNG\r\n\x1a\n\0a\0b"),
+        ("elf", b"\x7fELF\0a\0b"),
+        ("program", b"\xcf\xfa\xed\xfe\0a\0b"),
+        ("universal", b"\xca\xfe\xba\xbe\0a\0b"),
+        ("data", b"<stata_dta><header>\0a\0b"),
+        ("sheet", b"PK\x03\x04\0a\0b"),
+        ("object", b"X\n\0\0\0\x03\0a\0b"),
+        ("font", b"OTTO\0a\0b"),
+        ("module", b"\xa7\r\r\n\0\0\0\0\0a\0b"),
         ("numbers", b"\0!\0?\x001\x002"),
     ] {
         fs::write(p.path.with_file_name(name), bytes).unwrap();
     }
+    let mut pe = [0; 72];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[60] = 64;
+    pe[64..].copy_from_slice(b"PE\0\0\0a\0b");
+    let program = p.path.with_file_name("large");
+    fs::write(&program, pe).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(program)
+        .unwrap()
+        .set_len(20 << 20)
+        .unwrap();
     assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
 }
 
 #[test]
-fn an_editor_can_replace_the_file_to_save_a_note() {
+fn an_editors_replacement_is_indistinguishable_from_another_copy() {
     let p = Project::new();
     let id = p.add();
     let new = p.path.with_file_name("editor.bib");
     fs::write(&new, format!("{OAK}% My note\n")).unwrap();
     fs::rename(new, &p.path).unwrap();
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(fs::read_to_string(&p.path).unwrap(), "% My note\n");
+    assert_eq!(p.undo(&id).unwrap(), Became::Changed);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), format!("{OAK}% My note\n"));
 }
 
 #[test]
@@ -197,6 +297,45 @@ fn a_draft_saved_created_or_removed_at_the_last_check_stops_undo() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn undo_waits_for_a_slow_read_of_the_list() {
+    let p = Project::new();
+    let id = p.add();
+    laws::when(&p.path, "checked", |path| {
+        let reader = fs::File::open(path).unwrap();
+        assert!(!ibis_os::atomic_file::idle(path));
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            drop(reader);
+        });
+    });
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+    assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
+}
+
+#[test]
+fn a_citation_saved_without_changing_the_time_or_during_exchange_stops_undo() {
+    for event in ["checked", "exchanged"] {
+        let p = Project::new();
+        let id = p.add();
+        fs::write(p.path.with_file_name("paper.tex"), r"\cite{sea}").unwrap();
+        laws::when(&p.path, event, |path| {
+            let draft = path.with_file_name("paper.tex");
+            let time = fs::metadata(&draft).unwrap().modified().unwrap();
+            fs::write(&draft, r"\cite{oak}").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(draft)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        });
+        assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::Changed);
+        assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
+    }
+}
+
 #[test]
 fn unmarked_utf16_is_no_proof_that_a_draft_cites_nothing() {
     for name in ["paper.org", "paper.tex", "notes", "draft.txt"] {
@@ -208,6 +347,25 @@ fn unmarked_utf16_is_no_proof_that_a_draft_cites_nothing() {
             assert_eq!(p.undo(&id).unwrap(), Became::CantTell);
             assert_eq!(fs::read_to_string(&p.path).unwrap(), OAK);
         }
+    }
+}
+
+/// A list, a table or what a program printed names a key without citing it.
+#[test]
+fn a_key_in_plain_text_that_cites_nothing_does_not_stop_undo() {
+    for (name, text, left) in [
+        ("run.txt", "added oak to refs.bib", false),
+        ("table.csv", "oak,2020", false),
+        ("export.ris", "ID  - oak", false),
+        ("draft.txt", "As shown [@oak].", true),
+        ("draft.txt", r"As shown \cite{elm,\n oak}.", true),
+        ("paper.org", "added oak", true),
+    ] {
+        let p = Project::new();
+        let id = p.add();
+        fs::write(p.path.with_file_name(name), text).unwrap();
+        let expected = if left { Became::CantTell } else { Became::TakenBack };
+        assert_eq!(p.undo(&id).unwrap(), expected, "{name}: {text}");
     }
 }
 
@@ -253,4 +411,190 @@ fn only_our_own_replacements_pass_on_ownership_of_a_created_file() {
     assert_eq!(p.undo(&added).unwrap(), Became::TakenBack);
     assert_eq!(p.undo(&created).unwrap(), Became::TakenBack);
     assert!(!p.path.exists());
+}
+
+#[test]
+fn no_cut_in_a_record_releases_its_file() {
+    let p = Project::new();
+    let id = p.add();
+    let path = p.book.place(&id);
+    let bytes = fs::read(&path).unwrap();
+    let change = p.change();
+    for cut in 0..bytes.len() {
+        fs::write(&path, &bytes[..cut]).unwrap();
+        let answer = p.book.begin(change.clone());
+        assert!(answer.is_err(), "byte {cut}");
+    }
+    fs::write(&path, &bytes).unwrap();
+    assert!(p.book.begin(change).is_ok());
+}
+
+#[test]
+fn a_broken_middle_line_still_holds_the_document_after_a_report() {
+    let p = Project::new();
+    let id = p.add();
+    let path = p.book.place(&id);
+    let mut bytes = fs::read(&path).unwrap();
+    let line = bytes.iter().position(|b| *b == b'\n').unwrap();
+    bytes.splice(line..line, b"\nbroken".iter().copied());
+    fs::write(&path, &bytes).unwrap();
+    assert!(p.book.record(&id).is_none());
+    p.book.tell_losses(&p.files.lock().unwrap());
+    assert!(p.book.begin(p.change()).is_err());
+    let mut other = p.change();
+    other.steps[0].document = Document::Bib {
+        path: p.path.with_file_name("other.bib"),
+    };
+    assert!(p.book.begin(other).is_ok());
+    p.book.let_go(&p.path, Some(&id)).unwrap();
+    assert!(p.book.begin(p.change()).is_ok());
+}
+
+#[test]
+fn an_unknown_document_holds_all_writes_until_acknowledged() {
+    let p = Project::new();
+    let id = p.add();
+    fs::write(p.book.place(&id), b"{").unwrap();
+    p.book.tell_losses(&p.files.lock().unwrap());
+    let mut other = p.change();
+    other.steps[0].document = Document::Bib {
+        path: p.path.with_file_name("other.bib"),
+    };
+    assert!(p.book.begin(other.clone()).is_err());
+    let held = p.book.waiting_files();
+    assert_eq!(held.len(), 1);
+    p.book.let_go(&held[0].1, Some(&id)).unwrap();
+    assert!(p.book.begin(other).is_ok());
+}
+
+impl Project {
+    fn history(&self, on: bool) {
+        let settings = self.path.with_file_name("settings.json");
+        let text = format!(r#"{{"schema_version":2,"recent_citations":{on}}}"#);
+        fs::write(&settings, text).unwrap();
+        crate::recents::clear_disabled(&settings).unwrap();
+    }
+
+    fn list(&self) -> String {
+        fs::read_to_string(&self.path).unwrap()
+    }
+
+    /// Whether any file but the list itself has a word of the references.
+    fn kept(&self) -> bool {
+        let mut folders = vec![self.path.parent().unwrap().to_owned()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path != self.path {
+                    let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+                    if text.contains("Invented") {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn offered(&self, id: &Fingerprint) -> bool {
+        let offers = crate::write::undo::offers(&self.files);
+        offers.iter().any(|offer| offer.change == *id)
+    }
+}
+
+const ELM: &str = "@book{elm,title={Invented Grove}}\n";
+
+/// Without Citation history an edit or a removal has its Undo until Ibis
+/// ends, and the words it needs are in no file.
+#[test]
+fn private_words_of_an_edit_or_removal_stay_in_memory() {
+    let list = format!("{OAK}{ELM}");
+    let edits = [
+        ELM.to_owned(),
+        list.replace("Trees", "Woods"),
+        list.replace("oak", "ash").replace("Trees", "Woods"),
+        format!("{ELM}{OAK}"),
+    ];
+    for after in &edits {
+        for restarted in [false, true] {
+            let p = Project::new();
+            p.history(false);
+            fs::write(&p.path, &list).unwrap();
+            laws::when(&p.path, "carry", |path| {
+                let book = Logbook::beside(&path.with_file_name("settings.json"));
+                let open = book.places().pop().unwrap().1;
+                assert!(!fs::read_to_string(open).unwrap().contains("Invented"));
+            });
+            let id = p.edit(after);
+            assert!(!p.kept() && p.offered(&id), "{after}");
+            // Another change on top, and back, leaves the offer.
+            let more = p.edit(&format!("{after}@book{{yew,title={{Invented Hedge}}}}\n"));
+            assert_eq!(p.undo(&more).unwrap(), Became::TakenBack);
+            assert!(!p.kept() && p.offered(&id), "{after}");
+            if restarted {
+                held::end();
+                assert!(!p.offered(&id) && !p.book.record(&id).unwrap().undoable());
+                assert!(p.undo(&id).is_err());
+                assert_eq!(&p.list(), after);
+            } else {
+                assert_eq!(p.undo(&id).unwrap(), Became::TakenBack, "{after}");
+                assert_eq!(p.list(), list);
+                assert!(!p.offered(&id) && !held::any());
+            }
+            assert!(!p.kept() && !p.book.is_open());
+        }
+    }
+}
+
+#[test]
+fn turning_history_off_moves_the_words_from_the_disk_to_memory() {
+    for restarted in [false, true] {
+        let p = Project::new();
+        fs::write(&p.path, format!("{OAK}{ELM}")).unwrap();
+        let id = p.edit(ELM);
+        assert!(p.kept());
+        p.history(false);
+        assert!(!p.kept() && p.offered(&id));
+        // Asked again, and with history on again, they stay where they are.
+        p.history(false);
+        p.history(true);
+        let more = p.edit(&format!("{ELM}@book{{yew,title={{Hedge}}}}\n"));
+        assert!(!p.kept() && p.offered(&id));
+        if restarted {
+            held::end();
+            assert!(!p.offered(&id) && p.offered(&more));
+        } else {
+            assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+            assert!(p.list().contains(OAK) && p.list().contains("Hedge"));
+        }
+        assert!(!p.kept());
+    }
+}
+
+/// The oldest of more than twenty goes from memory too.
+#[test]
+fn private_words_go_with_the_offer() {
+    let p = Project::new();
+    p.history(false);
+    fs::write(&p.path, OAK).unwrap();
+    let id = p.edit(ELM);
+    for i in 0..MAX_UNDO {
+        assert!(p.offered(&id));
+        p.edit(&format!("{}@book{{k{i},title={{Hedge {i}}}}}\n", p.list()));
+    }
+    assert!(!p.offered(&id) && !p.kept());
+}
+
+#[test]
+fn an_addition_taken_back_after_a_restart_ends_its_record() {
+    let p = Project::new();
+    p.history(false);
+    let id = p.add();
+    held::end();
+    assert!(p.offered(&id));
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+    assert_eq!(p.list(), "");
+    assert!(!p.book.is_open() && !p.kept());
 }

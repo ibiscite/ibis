@@ -147,7 +147,7 @@ impl Session {
     pub(super) fn placeholder(&self) -> Option<String> {
         let query = self.person.field.text().trim();
         let rows = self.known.rows_now(&self.person)?;
-        (self.can_use_library
+        (self.desktop()
             && self.refused.is_none()
             && self.correction.is_none()
             && self.lookup.is_none()
@@ -343,7 +343,9 @@ impl Session {
             offer.works.push(work);
         }
         self.ask(out);
-        self.hold(Press::Cite(way), offer);
+        if offer.arrives.is_some() {
+            self.hold(Press::Cite(way), offer);
+        }
     }
 
     pub(super) fn sent(&self) -> Option<&Sent> {

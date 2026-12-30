@@ -7,12 +7,15 @@
 //! the first half of a change must not follow another plan than the second.
 use super::steps::clipped;
 use super::{Command, Document, Edit, Entry, Fields, Look, Outcome, Problem, Snapshot, entries, run};
+use crate::logbook::app::Pending;
 use crate::{CitationPlace, FieldsApp, FieldsRequest, FieldsResult, MoveStep, WordInsertion};
+use ibis_core::contract::Fingerprint;
 use ibis_csl::DocumentOptions;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// What the app wants done.
@@ -55,29 +58,40 @@ pub enum Step {
     /// Say the preferences, the fields in document order, the number of notes
     /// and whether changes are tracked.
     Read,
-    /// Make a field for the new citation or bibliography at the captured place
-    /// and say its id. It may wait until `write`; `read` has it from now on.
-    Placeholder { insert: WordInsertion },
-    /// Take it away again, if it is still empty.
-    Remove { id: String },
+    /// Project the captured insertion in memory for the next read.
+    Project {
+        insert: WordInsertion,
+    },
     /// Only if the document is still as last read: every edit, and `prefs`
     /// last, because Undo does not bring them back.
     Write {
+        until: u64,
         prefs: Option<String>,
         edits: Vec<crate::FieldEdit>,
     },
     /// Say what stands around these citations.
-    Places { notes: bool, ids: Vec<String> },
+    Places {
+        notes: bool,
+        ids: Vec<String>,
+    },
     /// Move citations in this order. Only if the document is still as last read.
-    Convert { steps: Vec<MoveStep> },
+    Convert {
+        steps: Vec<MoveStep>,
+        until: u64,
+    },
     /// Say whether Ibis may manage the citations Zotero made.
     ConfirmZotero,
+    LocateImport,
+    Unlink {
+        until: u64,
+    },
 }
 
 /// What the app hears.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Turn {
+    Review(Value),
     Step(Step),
     Done(Outcome),
     /// The bibliography field and its entries.
@@ -98,10 +112,6 @@ pub enum Stopped {
     Halfway,
     Unconfirmed,
     TrackingOff,
-    /// The new citation was not written, and its empty field is still there.
-    EmptyLeft {
-        because: Box<Stopped>,
-    },
     /// The app's own failure, with the document as it was.
     Failed,
     /// The engine did not answer, before anything was changed.
@@ -131,6 +141,8 @@ pub struct Exchange {
     start: Start,
     said: Vec<Said>,
     asked: Vec<Asked>,
+    writing: Option<(Pending, String)>,
+    back: Option<super::record::Back>,
 }
 
 impl Exchange {
@@ -139,11 +151,13 @@ impl Exchange {
             start,
             said: Vec::new(),
             asked: Vec::new(),
+            writing: None,
+            back: None,
         }
     }
 
     /// Goes on with what the app `said` of the last step; nothing at first.
-    pub fn turn(&mut self, said: Option<Said>, fields: &mut Fields<'_>) -> Turn {
+    fn turn(&mut self, settings: Option<&Path>, said: Option<Said>, fields: &mut Fields<'_>) -> Turn {
         self.said.extend(said);
         let step = OnceCell::new();
         let app = self.start.app;
@@ -151,6 +165,18 @@ impl Exchange {
             app,
             said: self.said.iter(),
             step: &step,
+            settings,
+            writing: &mut self.writing,
+            back: &mut self.back,
+            last: None,
+            verified: None,
+            marks: vec![],
+            adopted: match self.start.command.as_ref() {
+                Some(Command::Link(rows)) => rows.iter().map(|r| r.id.clone()).collect(),
+                _ => vec![],
+            },
+            inserted: None,
+            tab: None,
         };
         let asked = &mut self.asked;
         let mut next = 0;
@@ -173,7 +199,12 @@ impl Exchange {
             answer
         };
         let result = match &self.start.command {
-            Some(command) => run(&mut document, app, command.clone(), &self.start.look, &mut ask).map(Turn::Done),
+            Some(command) => run(&mut document, app, command.clone(), &self.start.look, &mut ask).map(|mut result| {
+                if let Some(claims) = document.verified {
+                    result.claims = claims;
+                }
+                Turn::Done(result)
+            }),
             None => document
                 .read()
                 .and_then(|now| entries(&now, app, &mut ask))
@@ -192,11 +223,6 @@ fn stopped(problem: Problem, about: Option<(String, String)>) -> Stopped {
         Problem::Halfway => return Stopped::Halfway,
         Problem::ChangeUnconfirmed => return Stopped::Unconfirmed,
         Problem::TrackingOff => return Stopped::TrackingOff,
-        Problem::EmptyLeft(reason) => {
-            return Stopped::EmptyLeft {
-                because: Box::new(stopped(*reason, about)),
-            };
-        }
         Problem::Engine => return Stopped::NoAnswer,
         Problem::Word(_)
         | Problem::ReadTimedOut
@@ -230,6 +256,15 @@ fn stopped(problem: Problem, about: Option<(String, String)>) -> Stopped {
 /// The document at the other end, as far as the app has said.
 struct Remote<'a> {
     app: FieldsApp,
+    settings: Option<&'a Path>,
+    writing: &'a mut Option<(Pending, String)>,
+    back: &'a mut Option<super::record::Back>,
+    last: Option<Snapshot>,
+    verified: Option<Vec<ibis_core::contract::write::Claim>>,
+    marks: Vec<Fingerprint>,
+    adopted: Vec<String>,
+    inserted: Option<String>,
+    tab: Option<Fingerprint>,
     said: std::slice::Iter<'a, Said>,
     /// The first step without an answer. Whatever follows it waits.
     step: &'a OnceCell<Step>,
@@ -262,6 +297,11 @@ fn understood<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, Problem
 
 #[derive(Deserialize)]
 struct Holds {
+    #[serde(default)]
+    marks: Vec<Fingerprint>,
+    #[serde(default)]
+    adopted: Vec<String>,
+    tab: Option<Fingerprint>,
     prefs: Option<String>,
     fields: Vec<super::DocField>,
     #[serde(default)]
@@ -270,7 +310,32 @@ struct Holds {
     tracked: bool,
 }
 
+impl Remote<'_> {
+    fn result(&mut self) -> Result<(Result<Value, Problem>, Vec<ibis_core::contract::write::Claim>), Problem> {
+        let reply = self.ask(|| unreachable!());
+        let mut after = self.read().map_err(|_| Problem::ChangeUnconfirmed)?;
+        // After a confirmed write a newly protected result can still prove
+        // what was written. A later change reads its protections afresh.
+        if reply.is_ok() {
+            for field in &mut after.fields {
+                field.held = false;
+            }
+        }
+        let (pending, _) = self.writing.take().ok_or(Problem::ChangeUnconfirmed)?;
+        let mut seen = super::record::read(self.app, &after, self.tab.as_ref())?;
+        seen.marks.append(&mut self.marks);
+        let claims = pending.finish(&seen).map_err(|_| Problem::ChangeUnconfirmed)?;
+        Ok((reply, claims))
+    }
+}
+
 impl Document for Remote<'_> {
+    fn host(&self) -> Option<FieldsApp> {
+        None
+    }
+    fn locate_import(&mut self) -> Result<(), Problem> {
+        self.ask(|| Step::LocateImport).map(drop)
+    }
     fn confirm_zotero(&mut self) -> Result<(), Problem> {
         match self.ask(|| Step::ConfirmZotero)? {
             Value::Bool(true) => Ok(()),
@@ -279,40 +344,167 @@ impl Document for Remote<'_> {
     }
 
     fn read(&mut self) -> Result<Snapshot, Problem> {
+        if self.verified.is_some() {
+            return self.last.clone().ok_or(Problem::Engine);
+        }
         let holds: Holds = understood(self.ask(|| Step::Read)?)?;
-        Ok(Snapshot {
+        if self.last.is_some() && self.tab != holds.tab {
+            return Err(Problem::Switched);
+        }
+        self.tab = holds.tab;
+        if self.app == FieldsApp::GoogleDocs {
+            self.marks = holds.marks;
+            self.adopted = holds.adopted;
+        }
+        let snapshot = Snapshot {
             prefs: holds.prefs,
             notes: holds.notes,
             tracked: holds.tracked,
             ..Snapshot::new(String::new(), Vec::new(), holds.fields)
-        })
+        };
+        if self.last.is_none()
+            && self.said.len() == 0
+            && self.writing.is_none()
+            && let Some(settings) = self.settings
+            && let Ok(mut page) = super::record::read(self.app, &snapshot, self.tab.as_ref())
+        {
+            page.marks.extend_from_slice(&self.marks);
+            if !page.marks.is_empty() || self.tab.is_some() {
+                let _ = crate::logbook::Logbook::beside(settings).reconnect(&page, None);
+            }
+        }
+        self.last = Some(snapshot.clone());
+        Ok(snapshot)
     }
 
-    fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
-        understood(self.ask(|| Step::Placeholder { insert })?)
+    fn unlink(&mut self, snapshot: &Snapshot) -> Result<(), Problem> {
+        if self.said.len() == 0 {
+            let pending = super::record::one_way(
+                self.settings.ok_or(Problem::Engine)?,
+                self.app,
+                snapshot,
+                self.tab.as_ref(),
+                None,
+            )?;
+            let until = pending.until();
+            *self.writing = Some((pending, String::new()));
+            self.step.get_or_init(|| Step::Unlink { until });
+            return Err(Problem::Engine);
+        }
+        let answer = self.ask(|| unreachable!());
+        let done = answer.is_ok() && self.read().is_ok_and(|s| s.fields.is_empty() && s.prefs.is_none());
+        if self.step.get().is_some() {
+            return Err(Problem::Engine);
+        }
+        let (pending, _) = self.writing.take().ok_or(Problem::ChangeUnconfirmed)?;
+        let result = pending.confirmed(done);
+        answer?;
+        result.map_err(|_| Problem::ChangeUnconfirmed)
     }
 
-    fn shown(&self) -> Option<&str> {
-        (self.app != FieldsApp::Libreoffice).then_some("")
+    fn take_back(
+        &mut self,
+        snapshot: &Snapshot,
+        named: Option<&ibis_core::contract::Fingerprint>,
+        fields: &mut Fields<'_>,
+    ) -> Result<Outcome, Problem> {
+        if self.back.is_none() {
+            use crate::logbook::app::Reversal;
+            let (pending, back) = match super::record::back(
+                self.settings.ok_or(Problem::Engine)?,
+                self.app,
+                snapshot,
+                self.tab.as_ref(),
+                named,
+                fields,
+            )? {
+                Reversal::Ready(pending, back) => (pending, back),
+                Reversal::Left(claims) => return Outcome::back(claims),
+            };
+            *self.writing = Some((pending, back.prefs.clone()));
+            *self.back = Some(back);
+        }
+        let mut back = self.back.clone().ok_or(Problem::Changed)?;
+        match back.place(self, self.app, snapshot) {
+            Err(Problem::Changed) => {
+                let (pending, _) = self.writing.take().ok_or(Problem::Changed)?;
+                return Outcome::back(pending.left().map_err(|_| Problem::Changed)?);
+            }
+            result => result?,
+        }
+        if self.said.len() == 0 {
+            let until = self.writing.as_ref().ok_or(Problem::Changed)?.0.until();
+            self.step.get_or_init(|| Step::Write {
+                until,
+                prefs: Some(back.prefs),
+                edits: back.edits.into_iter().map(|e| e.source).collect(),
+            });
+            return Err(Problem::Engine);
+        }
+        let (reply, claims) = self.result()?;
+        reply?;
+        Outcome::back(claims)
     }
 
-    fn remove(&mut self, id: &str, _code: &str) -> Result<(), Problem> {
-        self.ask(|| Step::Remove { id: id.to_owned() }).map(drop)
+    fn linking(&self) -> bool {
+        !self.adopted.is_empty()
+    }
+
+    fn project(&mut self, _: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
+        let id: String = understood(self.ask(|| Step::Project { insert })?)?;
+        self.inserted = Some(id.clone());
+        Ok((self.read()?, id))
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
-        self.ask(|| Step::Write {
-            prefs: prefs.map(|pieces| pieces.iter().map(|(_, value)| value.as_str()).collect()),
-            edits: edits.iter().map(|edit| edit.source.clone()).collect(),
-        })
-        .map(drop)
+        if self.step.get().is_some() {
+            return Err(Problem::Engine);
+        }
+        if self.said.len() == 0 {
+            let snapshot = self.last.as_ref().ok_or(Problem::Engine)?;
+            let edits: Vec<_> = edits.iter().map(|edit| edit.source.clone()).collect();
+            if self.writing.is_none() {
+                let prefs = prefs.map(|parts| parts.iter().map(|(_, v)| v.as_str()).collect::<String>());
+                let plan = super::record::Plan::new(
+                    self.app,
+                    snapshot,
+                    self.tab.as_ref(),
+                    &self
+                        .inserted
+                        .iter()
+                        .chain(&self.adopted)
+                        .map(String::as_str)
+                        .collect::<Vec<_>>(),
+                    prefs.as_deref(),
+                    &edits,
+                    &[],
+                )?;
+                *self.writing = Some(plan.send(self.settings.ok_or(Problem::Engine)?)?);
+            }
+            let (pending, prefs) = self.writing.as_ref().ok_or(Problem::Engine)?;
+            let until = pending.until();
+            if crate::logbook::now() / 1_000_000 >= until {
+                return Err(Problem::ChangeUnconfirmed);
+            }
+            self.step.get_or_init(|| Step::Write {
+                until,
+                prefs: Some(prefs.clone()),
+                edits,
+            });
+            return Err(Problem::Engine);
+        }
+        let (reply, claims) = self.result()?;
+        match reply {
+            Err(Problem::ChangeUnconfirmed) | Ok(_) if ibis_core::contract::write::Claim::all_done(&claims) => {
+                self.verified = Some(claims);
+                Ok(())
+            }
+            Err(problem) => Err(problem),
+            Ok(_) => Err(Problem::ChangeUnconfirmed),
+        }
     }
 
     fn checks_last_read(&self) -> bool {
-        true
-    }
-
-    fn settled(&self) -> bool {
         true
     }
 
@@ -323,8 +515,33 @@ impl Document for Remote<'_> {
         })?)
     }
 
+    fn move_fields(&mut self, answer: &crate::FieldsAnswer) -> Result<(), Problem> {
+        if self.step.get().is_some() {
+            return Err(Problem::Engine);
+        }
+        if self.said.len() == 0 {
+            let snapshot = self.last.as_ref().ok_or(Problem::Engine)?;
+            let plan = super::record::Plan::new(
+                self.app,
+                snapshot,
+                self.tab.as_ref(),
+                &[],
+                Some(&answer.prefs),
+                &answer.edits,
+                &answer.steps,
+            )?;
+            *self.writing = Some(plan.send(self.settings.ok_or(Problem::Engine)?)?);
+        }
+        self.convert(&answer.steps)
+    }
+
     fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
-        self.ask(|| Step::Convert { steps: steps.to_vec() }).map(drop)
+        let until = self.writing.as_ref().map_or(0, |(pending, _)| pending.until());
+        self.ask(|| Step::Convert {
+            steps: steps.to_vec(),
+            until,
+        })
+        .map(drop)
     }
 }
 
@@ -332,6 +549,7 @@ impl Document for Remote<'_> {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Message {
+    Review(super::typed::Review),
     Start(Start),
     Said(u64, Said),
 }
@@ -347,16 +565,29 @@ pub struct Answer {
 /// Exchanges that wait for their app. Of many, the oldest are given up.
 #[derive(Default)]
 pub struct Exchanges {
+    settings: Option<PathBuf>,
     waiting: Mutex<(u64, VecDeque<(u64, Exchange)>)>,
 }
 
 impl Exchanges {
+    pub fn new(settings: Option<PathBuf>) -> Self {
+        Self {
+            settings,
+            ..Self::default()
+        }
+    }
     const MOST: usize = 16;
 
     /// Nothing when the exchange is not here, as after a restart.
     pub fn turn(&self, message: Message, fields: &mut Fields<'_>) -> Option<Answer> {
         let lock = || self.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (mut exchange, said) = match message {
+            Message::Review(request) => {
+                return Some(Answer {
+                    turn: 0,
+                    what: Turn::Review(request.answer()),
+                });
+            }
             Message::Start(start) => (Exchange::new(start), None),
             Message::Said(turn, said) => {
                 let mut held = lock();
@@ -364,7 +595,7 @@ impl Exchanges {
                 (held.1.remove(at)?.1, Some(said))
             }
         };
-        let what = exchange.turn(said, fields);
+        let what = exchange.turn(self.settings.as_deref(), said, fields);
         let mut held = lock();
         held.0 += 1;
         let turn = held.0;

@@ -65,16 +65,11 @@ impl Problem {
 /// Returning a static name also keeps repeated warnings allocation-free.
 fn diagnostic_field(name: &str) -> Option<&'static str> {
     const FIELDS: &[&str] = &[
-        "abstract",
-        "address",
         "afterword",
         "annotator",
         "archiveprefix",
         "author",
         "bookauthor",
-        "booksubtitle",
-        "booktitle",
-        "booktitleaddon",
         "chapter",
         "commentator",
         "crossref",
@@ -98,35 +93,23 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "eventdate",
         "eventday",
         "eventmonth",
-        "eventtitle",
         "eventyear",
         "file",
         "foreword",
         "howpublished",
         "hyphenation",
-        "institution",
         "introduction",
         "isbn",
         "issn",
         "issue",
-        "journal",
-        "journalsubtitle",
-        "journaltitle",
         "journalabbreviation",
         "shortjournal",
-        "journaltitleaddon",
         "keywords",
         "langid",
         "language",
         "librarycatalog",
-        "location",
-        "mainsubtitle",
-        "maintitle",
-        "maintitleaddon",
         "month",
-        "note",
         "number",
-        "organization",
         "origdate",
         "origday",
         "origmonth",
@@ -135,15 +118,7 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "pagetotal",
         "pmcid",
         "pmid",
-        "publisher",
-        "school",
-        "series",
-        "shorttitle",
-        "subtitle",
-        "title",
-        "titleaddon",
         "translator",
-        "type",
         "url",
         "urldate",
         "urlday",
@@ -156,7 +131,11 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "xref",
         "year",
     ];
-    FIELDS.iter().copied().find(|field| name.eq_ignore_ascii_case(field))
+    FIELDS
+        .iter()
+        .chain(resolve::TEXT_FIELDS)
+        .copied()
+        .find(|field| name.eq_ignore_ascii_case(field))
 }
 
 /// Recognize entries with the loader's scanner, including parenthesized and
@@ -207,6 +186,9 @@ impl Budget {
     }
     fn exhausted(&self) -> bool {
         self.0.get().is_none()
+    }
+    pub(crate) fn left(&self) -> usize {
+        self.0.get().unwrap_or(0)
     }
 }
 
@@ -463,6 +445,12 @@ fn load_entry(
     let bib = Bibliography::parse(&resolved.source).map_err(|_| unreadable())?;
     let parsed = bib.get(&entry.key).ok_or_else(unreadable)?;
     let mut record = convert::convert(source, &entry.kind, parsed, &resolved.fields, &mut problems);
+    record.parent_missing = problems.iter().any(|problem| {
+        matches!(
+            problem.cause,
+            WarningCause::Inheritance | WarningCause::InheritanceLimit
+        )
+    });
     let file = attachment_field(&resolved.fields);
     if !problems.is_empty() {
         record
@@ -626,5 +614,99 @@ mod tests {
                 .with_key("vale2024")]
         );
         assert!(result.duplicate_keys.is_empty());
+    }
+
+    /// Frozen with the original reader at 4037c2f5c, including a recovered
+    /// duplicate, a damaged neighbour and warnings in delivery order.
+    #[test]
+    fn resolved_fields_keep_records_fingerprints_and_warning_order() {
+        use serde_json::json;
+
+        let text = r#"@string{coast="Sea"}
+@xdata{dates,year=2024,month=feb}
+@book{p,title=coast # { {DNA}},author={{Fen and Reed}},xdata={dates}}
+@inbook{k,crossref={p},author={de Vale, Jr., Zo{\"e} and others},title={A \& B},pages={iv--vi},file={:a.pdf:PDF}}
+@misc{x,date={-0044/0020},title={\unknown{A}},title={\unknown{B}}}
+@misc{y,title={Missing} year=0}
+@misc{z,title={Unclosed}
+@misc{z,title={Also}} "#;
+
+        let read = load_str(
+            &LibraryId::new("example").unwrap_or_else(|error| panic!("{error}")),
+            text,
+        );
+        assert_eq!(
+            json!(read.records),
+            json!([
+                {
+                    "id": {"key": "record:p", "library": "example"},
+                    "citation_keys": [{"source": "bibtex", "value": "p"}], "aliases": [],
+                    "csl": {
+                        "id": "p", "citation-key": "p", "type": "book",
+                        "author": [{"literal": "Fen and Reed"}], "issued": {"date-parts": [[2024, 2]]},
+                        "title": "Sea <span class=\"nocase\">DNA</span>"
+                    }
+                },
+                {
+                    "id": {"key": "record:k", "library": "example"},
+                    "citation_keys": [{"source": "bibtex", "value": "k"}], "aliases": [],
+                    "csl": {
+                        "id": "k", "citation-key": "k", "type": "chapter",
+                        "author": [
+                            {"family": "Vale", "given": "Zoë", "non-dropping-particle": "de", "suffix": "Jr."},
+                            {"literal": "others"}
+                        ],
+                        "title": "A &amp; B", "page": "iv–vi", "issued": {"date-parts": [[2024, 2]]},
+                        "container-author": [{"literal": "Fen and Reed"}],
+                        "container-title": "Sea <span class=\"nocase\">DNA</span>"
+                    }
+                },
+                {
+                    "id": {"key": "record:x", "library": "example"},
+                    "citation_keys": [{"source": "bibtex", "value": "x"}], "aliases": [],
+                    "csl": {
+                        "id": "x", "citation-key": "x", "type": "document",
+                        "issued": {"date-parts": [[-45], [20]]}, "title": "\\unknown{B}"
+                    },
+                    "warnings": ["source-field"]
+                }
+            ])
+        );
+        assert_eq!(
+            json!(read.warnings),
+            json!([
+                {"cause": "unexpected-text", "code": "syntax", "field": "title", "line": 6},
+                {"cause": "not-closed", "code": "syntax", "line": 7},
+                {"cause": "conflicting", "code": "field", "entry": "x", "field": "title", "line": 5},
+                {"cause": "tex-command", "code": "field", "entry": "x", "field": "title", "line": 5},
+                {"code": "repeated-key", "key": "z", "line": 8}
+            ])
+        );
+        assert_eq!(
+            json!(read.attachments),
+            json!([[{"key": "record:k", "library": "example"}, ":a.pdf:PDF", 4]])
+        );
+        assert_eq!(
+            json!(read.repeats),
+            json!([{
+                "id": {"key": "record:z,4", "library": "example"},
+                "citation_keys": [{"source": "bibtex", "value": "z"}], "aliases": [],
+                "csl": {"id": "z", "citation-key": "z", "type": "document", "title": "Also"}
+            }])
+        );
+        assert_eq!(
+            json!(read.damaged_keys),
+            json!({"y": read.warnings[0], "z": read.warnings[1]})
+        );
+        assert_eq!(
+            json!(read.entries),
+            json!({
+                "record:k": "f9e13b71a070e5dc083fc0a64900f70ef5966384e9117f36b4740821df2e1b9f",
+                "record:p": "6e5986e88843809924d10f0babb3ac9251a9ead2635b90fd08843099c26ca767",
+                "record:x": "35490546f63c79801b8a9b3cb1ee9c7114174d762b16993bbe5c27c340a200d5",
+                "record:z,4": "60c87596c7cadfe9e099f63258e8a3840cdc00924286737924b5b862aa9f32e1"
+            })
+        );
+        assert!(!read.cut_short);
     }
 }

@@ -46,6 +46,46 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn empty_search_shows_the_last_five_bib_entries_in_file_order_only_without_recents() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tides.bib");
+    let entries = ["coast", "waves", "shoal", "atoll", "reef", "delta", "bay"]
+        .map(|key| format!("@book{{{key}, title={{{key}}}}}"))
+        .join("\n");
+    std::fs::write(&path, &entries).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let found = find(&engine, "", &[], Language::English);
+    let [section] = found.sections.as_slice() else {
+        panic!("expected one section")
+    };
+    assert!(section.heading);
+    assert_eq!(section.title.as_deref(), Some("Last in \u{2068}tides\u{2069}"));
+    let keys = |section: &PickerSection| {
+        section
+            .rows
+            .iter()
+            .map(|row| row.citation_key.clone().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(section), ["shoal", "atoll", "reef", "delta", "bay"]);
+
+    let cited = find(&engine, "", &[section.rows[1].id.clone()], Language::English);
+    assert_eq!(cited.sections.len(), 1);
+    assert_eq!(keys(&cited.sections[0]), ["atoll"]);
+
+    std::fs::write(
+        &path,
+        format!("{entries}\n@book{{dated, title={{New}}, dateadded={{2026-12-01}}}}"),
+    )
+    .unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let added = find(&engine, "", &[], Language::English);
+    assert_eq!(added.sections.len(), 1);
+    assert_eq!(keys(&added.sections[0]), ["dated"]);
+}
+
+#[test]
 fn sections_count_the_untruncated_search_and_fill_recent_sections() {
     let (_dir, engine) = library(
         (0..53)
@@ -289,6 +329,33 @@ fn picker_title_keeps_comparisons_and_drops_formatting() {
         "title":"<span class = \"nocase\">X</span> <i>Sea birds</i> <I >海鳥</I> p < 0.05"})]);
     let result = find(&engine, "birds", &[], Language::English);
     assert_eq!(result.sections[0].rows[0].title, "X Sea birds 海鳥 p < 0.05");
+}
+
+#[test]
+fn a_collection_match_names_the_right_parent_when_names_repeat() {
+    let home = crate::test_support::scratch().unwrap();
+    let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
+    let database = rusqlite::Connection::open(home.path().join("library/zotero.sqlite")).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO collections VALUES(31,1,'FOLDER01','North',NULL),(32,1,'FOLDER02','South',NULL),
+            (33,1,'FOLDER03','Lagoons',31),(34,1,'FOLDER04','Lagoons',32);
+         INSERT INTO collectionItems VALUES(34,10);",
+        )
+        .unwrap();
+    drop(database);
+    let open = json!({"action":"open-zotero","profile":"Invented library"});
+    engine
+        .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    let found = find(&engine, "lagoons", &[], Language::English);
+    let reasons = &found.sections[0].rows[0].match_reasons;
+    assert!(
+        reasons
+            .iter()
+            .any(|why| why.contains("Lagoons") && why.contains("South")),
+        "{reasons:?}"
+    );
 }
 
 #[test]

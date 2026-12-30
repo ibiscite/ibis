@@ -10,7 +10,7 @@
 use crate::service::now_ms as now;
 use crate::{Asked, Corrected};
 use ibis_core::contract::{
-    ErrorCode,
+    ErrorCode, Fingerprint,
     picker::{PickerHistoryDocument, PickerWordCitation},
 };
 use ibis_os::atomic_file::{AtomicFile, create_private};
@@ -160,7 +160,7 @@ fn extension_manager() -> Option<std::process::Command> {
     } else {
         &["unopkg"]
     };
-    let resolved = std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone());
+    let resolved = ibis_sources::real_path(&program).unwrap_or_else(|_| program.clone());
     let path = [&program, &resolved]
         .into_iter()
         .flat_map(|program| names.iter().map(|name| program.with_file_name(name)))
@@ -399,6 +399,7 @@ fn extension() -> Vec<u8> {
         ("entry-text", "word-pane-entry-text"),
         ("omit-entry", "word-pane-omit-entry"),
         ("restore-entry", "word-pane-restore-entry"),
+        ("step-undo", "word-pane-undo-change"),
         ("step-refresh-library", "word-pane-refresh-library"),
         ("library-kept", "app-library-not-refreshed"),
         ("refusal-no-citations", "home-document-no-citations"),
@@ -462,6 +463,7 @@ fn extension() -> Vec<u8> {
                 .replace("@UNLINK@", &xml(word("word-pane-unlink") + "…"))
                 .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
+                .replace("@UNDO@", &xml(word("word-pane-undo-change")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
             (*name, text)
         })
@@ -532,7 +534,7 @@ pub const NEEDS_PYTHON_MESSAGE: &str = "settings-libreoffice-python";
 /// LibreOffice refuses the add-on without it. Only a real program folder can
 /// answer; a wrapper script elsewhere says nothing.
 fn lacks_python(program: &Path) -> bool {
-    let program = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_owned());
+    let program = ibis_sources::real_path(program).unwrap_or_else(|_| program.to_owned());
     cfg!(target_os = "linux")
         && program.with_file_name("soffice.bin").is_file()
         && !program.with_file_name("pythonscript.py").is_file()
@@ -641,14 +643,18 @@ impl Opening {
         crate::picker::correction::readable(&field.code)
     }
 
-    /// The style this document is written in, once it has one.
-    pub(crate) fn style(&self) -> Option<String> {
+    /// Read only the add-on's existing snapshot. A first write creates the
+    /// stamp, so asking the write planner for a page here would invent an ID.
+    pub(crate) fn style_and_id(&self) -> (Option<String>, Option<Fingerprint>) {
         let document = crate::word::Snapshot::new(String::new(), self.properties.clone(), vec![]);
-        crate::Field::document_style(
-            crate::FieldsApp::Libreoffice,
-            document.prefs.as_deref(),
-            std::iter::empty(),
-        )
+        let app = crate::FieldsApp::Libreoffice;
+        let id = document.prefs.as_deref().and_then(|xml| {
+            let value = crate::service::document::stamp(app, xml, None)?.1?;
+            let (id, mark) = value.split_once(':')?;
+            let (id, _): (Fingerprint, Fingerprint) = serde_json::from_value(serde_json::json!([id, mark])).ok()?;
+            Some(id)
+        });
+        (document.style(app), id)
     }
 
     /// Writer runs the menu command synchronously. Never wait here for the

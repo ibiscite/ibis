@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 use ibis_core::destination::PastePermission;
 use ibis_core::destination::{AppPaste, CopyReason, PASTE_DEADLINE_MS, System};
-use serde::{Deserialize, Serialize};
 
 /// How old a clipboard write may be when its paste is posted.
 const LATE: Duration = Duration::from_millis(PASTE_DEADLINE_MS);
@@ -43,7 +42,7 @@ pub mod macos;
 #[cfg(all(test, target_os = "windows"))]
 #[allow(clippy::panic, clippy::unwrap_used)]
 mod notepad_test;
-#[cfg(any(target_os = "windows", test, feature = "fixtures"))]
+#[cfg(any(target_os = "windows", test))]
 pub mod queries;
 #[cfg(any(target_os = "windows", test))]
 pub mod tickets;
@@ -54,14 +53,12 @@ pub mod windows;
 mod windows_clipboard;
 
 pub use capture::Captured;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(test)]
 use capture::Front;
 #[cfg(any(target_os = "macos", test))]
 use capture::Selection;
-#[cfg(target_os = "windows")]
-use delivery::key_release_failed;
 use delivery::{DeliveryRequest, Desk, deliver};
-pub use destination::{delivery_decision, intended_paste, policy_decision};
+pub use destination::{delivery_decision, policy_decision};
 
 #[cfg(any(target_os = "macos", test))]
 use input_fence::{InputPress, PendingPost, PostDesk, PostRequest, check_input_since, checked_post};
@@ -90,22 +87,8 @@ impl PolicyProof {
     }
 }
 
-/// Match the exact write, never its text. Native probes provide a pasteboard
-/// count, a clipboard sequence number or a local content provider identity.
-pub fn check_clipboard<T: PartialEq>(written: T, current: Option<T>) -> Result<(), CopyReason> {
-    if current == Some(written) {
-        Ok(())
-    } else {
-        Err(CopyReason::ClipboardChanged)
-    }
-}
-
-/// What the person copied after pressing Return is theirs: a citation that comes
-/// later never replaces it, nor when the count can no longer be read. Without a
-/// count from the press there is nothing to compare.
-pub fn untouched_since_press<T: PartialEq>(pressed: Option<T>, current: Option<T>) -> bool {
-    pressed.is_none() || pressed == current
-}
+mod clipboard;
+pub use clipboard::{check_clipboard, untouched_since_press};
 
 /// The system this build pastes on.
 pub const SYSTEM: System = if cfg!(target_os = "macos") {
@@ -397,7 +380,7 @@ fn write_ticket<W>(
     Ok(token)
 }
 
-#[cfg(any(target_os = "windows", test, feature = "fixtures"))]
+#[cfg(any(target_os = "windows", test))]
 impl LastTarget {
     /// Final native checks must never dispatch to the UI thread while this
     /// guard is held. Contention refuses instead of queuing input behind IPC.
@@ -540,43 +523,12 @@ impl LastTarget {
     }
 }
 
-/// What happened to a copied citation, for the notice to word.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
-#[serde(tag = "outcome", rename_all = "kebab-case")]
+/// The native result. The bridge adds platform details to the receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivered {
-    Pasted {
-        /// The app's own name; `None` when it has none.
-        app: Option<String>,
-    },
-    Copied {
-        /// Why Ibis did not paste. Every copy says why (docs/design/delivery.md).
-        reason: CopiedReason,
-    },
-}
-
-/// Why a citation was copied: the engine's decision before pasting, or a
-/// paste that failed once it began.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
-pub enum CopiedReason {
-    Decided(CopyReason),
-    Delivery(DeliveryFailure),
-}
-
-/// A paste that began and could not finish.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum DeliveryFailure {
-    /// The paste keys went down but could not be released.
+    Pasted,
+    Copied(CopyReason),
     KeyReleaseFailed,
-}
-
-impl Delivered {
-    pub fn copied(reason: CopyReason) -> Self {
-        Self::Copied {
-            reason: CopiedReason::Decided(reason),
-        }
-    }
 }
 
 /// The window a Windows ticket returns to. macOS proves its window inside
@@ -666,33 +618,6 @@ pub fn deliver_copy(host: &impl macos::Host, setting: impl Fn() -> Option<bool>,
     let outcome = deliver(&desk, ticket.as_ref(), setting);
     desk.complete(&outcome);
     outcome
-}
-
-/// Linux keeps no clipboard count, so its writes leave no ticket: it only copies.
-#[cfg(target_os = "linux")]
-pub fn deliver_copy(last: &LastTarget, setting: impl Fn() -> Option<bool>, token: Option<u32>) -> Delivered {
-    let ticket = last.take_ticket(token);
-    deliver(&CopyOnly, ticket.as_ref(), setting)
-}
-
-/// Linux captures no target, so it only copies.
-#[cfg(target_os = "linux")]
-struct CopyOnly;
-
-#[cfg(target_os = "linux")]
-impl Desk for CopyOnly {
-    type Window = HostWindow;
-
-    fn may_post(&self) -> bool {
-        false
-    }
-    fn frontmost(&self) -> Result<Option<Front>, CopyReason> {
-        Ok(None)
-    }
-    fn finish(&self, _: DeliveryRequest, _: &DeliveryTicket) -> PostResult {
-        PostResult::Refused
-    }
-    fn wait(&self, _: Duration) {}
 }
 
 /// The paste setting as a test's owner would answer it, every time.

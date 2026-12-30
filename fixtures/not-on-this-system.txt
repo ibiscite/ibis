@@ -1,0 +1,12 @@
+# Picker tasks a system has no use for, each with its reason. Unlike parity-gaps.txt, this list may stay at a release.
+gnome picker capture-selection: the selected text is read once, as the picker opens
+gnome picker correct-at-caret: apps offer only a separate deletion and insertion, and a failure between them would lose the citation
+gnome picker document-history: only LibreOffice Writer says which document is open, and there it works
+gnome picker permission-automation: only macOS asks before one app may control another
+gnome picker permission-files: no permission has to be given before Ibis can read a file
+gnome picker permission-screen-recording: the desktop asks each time a screenshot is taken
+gnome picker restart: only macOS makes an app start again after a permission is given
+gnome picker share-file: the desktop has no share sheet
+gnome picker word: Microsoft Word does not run there
+windows picker permission-automation: only macOS asks before one app may control another
+windows picker restart: only macOS makes an app start again after a permission is given

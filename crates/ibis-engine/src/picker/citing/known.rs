@@ -11,8 +11,7 @@ use crate::picker::draft::KeptItem;
 use crate::picker::{Bibliography, Entries, PickerSearchResult, SearchPresentation};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::picker::{
-    PickerActionId, PickerEditTarget, PickerEntry, PickerPreviewResult, PickerRow, PickerSection, PickerSort,
-    PickerStatus,
+    PickerActionId, PickerPreviewResult, PickerRow, PickerSection, PickerSort, PickerStatus,
 };
 use ibis_core::contract::{EngineError, ItemRef, Language, Locator};
 use std::collections::HashMap;
@@ -70,6 +69,7 @@ pub(in crate::picker) struct Hit {
 
 type Results = Result<Vec<Hit>, String>;
 
+#[derive(Default)]
 pub(in crate::picker) struct Known {
     repeated: Slot<Repeats, Vec<Option<String>>>,
     clue: Slot<Clue, Option<Hint>>,
@@ -163,10 +163,10 @@ pub(in crate::picker) enum Answer {
     Sample(Option<PickerFormatPreviewResult>),
     Examples(Option<FormDetails>),
     Lookup(Results),
-    Rows(Result<Rows, EngineError>),
+    Rows(Box<Result<Rows, EngineError>>),
     Passages(Vec<Pick>),
     Works(HashMap<u64, Standing>),
-    Citation(Result<Citation, PickerStatus>, Vec<crate::write::SuggestedKey>),
+    Citation(Box<Result<Citation, PickerStatus>>, Vec<crate::write::SuggestedKey>),
 }
 
 #[derive(Clone, PartialEq)]
@@ -193,7 +193,7 @@ pub(in crate::picker) struct WorksAsked {
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) struct CitationAsked {
     pub lookup: Option<Entry>,
-    pub cites: Vec<Asked>,
+    pub cites: Vec<Cite>,
     pub page_at: Option<usize>,
     pub format: String,
     pub form: ibis_core::contract::CitationForm,
@@ -204,14 +204,32 @@ pub(in crate::picker) struct CitationAsked {
     pub spent: u64,
 }
 
-#[derive(Clone)]
-pub(in crate::picker) struct Asked(pub Cite);
-
-impl PartialEq for Asked {
+impl PartialEq for Cite {
     /// Why a search found a paper doesn't change its citation.
     fn eq(&self, other: &Self) -> bool {
-        let read = |Self(cite): &Self| (cite.row.id.clone(), cite.row.cite.clone(), cite.occurrence());
-        read(self) == read(other) && self.0.details == other.0.details
+        self.row.id == other.row.id
+            && self.row.cite == other.row.cite
+            && self.occurrence() == other.occurrence()
+            && self.details == other.details
+    }
+}
+
+impl CitationAsked {
+    pub(in crate::picker) fn draft(
+        &self,
+        page: Option<(usize, &ibis_core::contract::picker::PickerDetails)>,
+    ) -> crate::picker::Draft {
+        let items = self.cites.iter().enumerate().map(|(i, c)| {
+            let details = match page {
+                Some((at, details)) if at == i => details,
+                _ => &c.details,
+            };
+            (&c.row, details)
+        });
+        let mut draft = crate::picker::citation_draft(items, &self.format, self.keep_order && self.cites.len() > 1);
+        draft.form = self.form;
+        draft.output_locale.clone_from(&self.locale);
+        draft
     }
 }
 
@@ -283,6 +301,8 @@ pub(in crate::picker) struct Found {
     pub prefix: Option<String>,
     /// A pasted list of keys cites every paper it names.
     pub list: Option<Vec<Arc<Pick>>>,
+    /// Further copies of a listed paper, by the one each can stand for.
+    pub copies: HashMap<ItemRef, ItemRef>,
     /// It names something the library doesn't have.
     pub unresolved: bool,
 }
@@ -333,6 +353,7 @@ impl Rows {
                             .list
                             .as_ref()
                             .map(|rows| rows.iter().map(|row| pick(row, None)).collect()),
+                        copies: segment.copies.iter().cloned().collect(),
                         unresolved: segment.unresolved,
                     },
                     None => Found::default(),
@@ -369,21 +390,8 @@ impl Rows {
 impl Known {
     pub fn new(recent: Vec<ItemRef>) -> Self {
         Self {
-            repeated: Slot::default(),
-            clue: Slot::default(),
-            sample: Slot::default(),
-            examples: Slot::default(),
-            lookup: Slot::default(),
-            rows: Slot::default(),
-            passages: Slot::default(),
-            works: Slot::default(),
-            citation: Slot::default(),
-            keys: vec![],
-            front: Front::default(),
-            spent: 0,
-            library: None,
             recent: Arc::new(recent),
-            jobs: 0,
+            ..Self::default()
         }
     }
 
@@ -552,10 +560,10 @@ impl Known {
                 rows.count_label = None;
                 true
             }
-            Answer::Rows(rows) => self.rows.take(job, rows),
+            Answer::Rows(rows) => self.rows.take(job, *rows),
             Answer::Works(works) => self.works.take(job, works),
             Answer::Citation(citation, keys) => {
-                if !self.citation.take(job, citation) {
+                if !self.citation.take(job, *citation) {
                     return false;
                 }
                 self.keys = keys;
@@ -728,7 +736,7 @@ pub(in crate::picker) fn answer(
                 ..Default::default()
             };
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);
-            Answer::Rows(found.map(|found| {
+            Answer::Rows(Box::new(found.map(|found| {
                 let mut rows = Rows::new(asked, found);
                 if document.is_some() {
                     rows.source = engine.snapshot().ok();
@@ -802,7 +810,7 @@ pub(in crate::picker) fn answer(
                     }
                 }
                 rows
-            }))
+            })))
         }
         Question::Works(asked) => {
             let read = |kept: &KeptItem| {
@@ -846,7 +854,7 @@ pub(in crate::picker) fn answer(
             let mut missing = Vec::new();
             if matches!(&written, Err(status) if status.cause == ibis_core::contract::picker::PickerProblemKind::NoCitationKey)
             {
-                for Asked(cite) in &asked.cites {
+                for cite in &asked.cites {
                     if cite.row.citation_key.is_none() && !missing.contains(&cite.row.id) {
                         missing.push(cite.row.id.clone());
                     }
@@ -857,7 +865,7 @@ pub(in crate::picker) fn answer(
             } else {
                 engine.suggest_keys(&missing).unwrap_or_default()
             };
-            Answer::Citation(written, keys)
+            Answer::Citation(Box::new(written), keys)
         }
     }
 }
@@ -980,7 +988,8 @@ pub(in crate::picker) fn clue(engine: &Engine, fact: &Fact, language: Language, 
             return Some(Hint::Message(report));
         }
         Fact::Browser(url) => {
-            let page = ibis_core::identifier::BrowserPage::read(url)?;
+            // All shells reduce the address to a transient local match before the link.
+            let page: ibis_core::identifier::BrowserPage = serde_json::from_str(url).ok()?;
             crate::picker::row(engine.page_reference(&page)?.as_ref(), language, Default::default())
         }
     }?;
@@ -1050,10 +1059,7 @@ fn report(
 // A menu sample is never published as a ticket.
 fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Option<PickerFormatPreviewResult> {
     let output = crate::outputs::find(&asked.format).filter(|o| !o.zotero_items)?;
-    let items = asked.cites.iter().map(|Asked(c)| (&c.row, &c.details));
-    let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && asked.cites.len() > 1);
-    draft.form = asked.form;
-    draft.output_locale.clone_from(&asked.locale);
+    let mut draft = asked.draft(None);
     for item in &mut draft.items {
         item.form = item.form.filter(|f| output.forms.contains(f));
     }
@@ -1077,12 +1083,10 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
             }),
             text: result.text.clone(),
             display: result.display.clone(),
-            html: None,
-            rtf: None,
         }),
         entry: crate::picker::render_bibliography(
             engine,
-            asked.cites.iter().map(|Asked(c)| &c.row),
+            asked.cites.iter().map(|c| &c.row),
             &asked.format,
             asked.keep_order,
             asked.locale.as_deref(),
@@ -1094,7 +1098,12 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
     };
     preview.sample = Some(ibis_core::contract::picker::PickerFormatSample {
         before: say("picker-sample-sentence"),
-        after: say("picker-sample-sentence-end"),
+        // A numbered style and the reading list write a whole entry, which has its own full stop.
+        after: if !note && result.text.trim_end().ends_with(['.', '。', '!', '?']) {
+            String::new()
+        } else {
+            say("picker-sample-sentence-end")
+        },
         note_mark: note.then(|| "1".into()),
         heading: preview
             .entry
@@ -1103,8 +1112,6 @@ fn sample(engine: &Engine, asked: &CitationAsked, cancel: &Cancellation) -> Opti
         hanging_indent: preview.entry.is_some() && resolved.is_some_and(|s| s.hangs_entries()),
     });
     for line in [&mut preview.citation, &mut preview.entry].into_iter().flatten() {
-        line.html = None;
-        line.rtf = None;
         bound_format_preview(line);
     }
     Some(preview)
@@ -1150,30 +1157,12 @@ fn write(
     asked: &CitationAsked,
     document: Option<&Arc<ibis_core::contract::Snapshot>>,
 ) -> Result<Citation, PickerStatus> {
-    let entry = |(index, Asked(cite)): (usize, &Asked)| PickerEntry {
-        locator_kind: crate::picker::details::locator_kind(&cite.row, &cite.details),
-        row: cite.row.clone(),
-        details: cite.details.clone(),
-        added: cite.occurrence().is_some(),
-        edit_target: PickerEditTarget {
-            index,
-            item: cite.row.id.clone(),
-            revision: 0,
-            occurrence: cite.occurrence(),
-        },
-        note: None,
-    };
-    let entries: Vec<_> = asked.cites.iter().enumerate().map(entry).collect();
-    let items = entries.iter().map(|entry| (&entry.row, &entry.details));
-    let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && entries.len() > 1);
-    draft.form = asked.form;
-    draft.output_locale.clone_from(&asked.locale);
     let lookup = asked
         .lookup
         .as_ref()
         .and_then(|record| crate::online::lookup_snapshot(record).ok());
     let document = lookup.as_ref().or(document);
-    let written = crate::picker::preview(engine, drawn, &entries, draft, &asked.format, asked.language, document)?;
+    let written = crate::picker::preview(engine, drawn, asked, document)?;
     let prepared = engine
         .citations()
         .prepared(SessionId::PICKER, &written.shown.ticket, &written.shown.content_hash)
@@ -1182,20 +1171,7 @@ fn write(
         let prepared = prepared.as_deref()?;
         crate::picker::details::left_out(asked.language, prepared, live)
     };
-    let add_page = crate::picker::add_page::find(
-        engine,
-        &entries,
-        asked.page_at,
-        |items| {
-            let mut draft = crate::picker::citation_draft(items, &asked.format, asked.keep_order && entries.len() > 1);
-            draft.form = asked.form;
-            draft.output_locale.clone_from(&asked.locale);
-            draft
-        },
-        &written.shown,
-        asked.language,
-        document,
-    );
+    let add_page = crate::picker::add_page::find(engine, asked, &written.shown, document);
     Ok(Citation {
         add_page,
         editable: prepared

@@ -44,7 +44,10 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let path = s.request::<SettingsFile>(json!({})).unwrap();
     assert_eq!(path["path"], json!(root.join("settings.json")));
     let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
-    assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library"}));
+    assert_eq!(
+        search["hits"][0],
+        json!({"page":"libraries","row":"reload-library","title":"Reload Library"})
+    );
     let links = s
         .request::<SettingsDetail>(json!({"target":{"kind":"about-links"}}))
         .unwrap();
@@ -64,10 +67,10 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let licence = s.request::<SettingsLicences>(json!({"operation":"project"})).unwrap();
     assert!(!licence["text"].as_str().unwrap().is_empty());
     for (entry, notice) in [
-        ("export-settings", "Settings exported."),
-        ("import-settings", "Settings imported."),
+        (json!({"kind":"export-settings","replace":false}), "Settings exported."),
+        (json!({"kind":"import-settings"}), "Settings imported."),
     ] {
-        let request = json!({"operation":"enter","entry":{"kind":entry},"text":root.join("backup.json")});
+        let request = json!({"operation":"enter","entry":entry,"text":root.join("backup.json")});
         assert_eq!(s.run(ShellMethod::SettingsChange, request)["notice"], notice);
     }
     let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));
@@ -217,11 +220,11 @@ fn preview_cases(s: &mut Session<'_>) {
         s.request::<PreviewPage>(page.clone()),
         s.request::<PreviewOutline>(json!({"doc":1})),
         s.request::<PreviewText>(page.clone()),
-        s.request::<PreviewFind>(json!({"doc":1,"query":"lantern"})),
+        s.request::<PreviewFind>(json!({"doc":1,"question":1})),
         s.request::<PreviewGoTo>(json!({"doc":1,"printed":"12"})),
         s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
-        s.request::<PreviewAct>(json!({"doc":1,"action":"print"})),
-        s.request::<PreviewPlace>(page),
+        s.request::<PreviewAct>(json!({"doc":1,"screen":0,"action":"print"})),
+        s.request::<PreviewPlace>(json!({"doc":1,"input":{"kind":"show"}})),
         s.request::<PreviewHighlights>(json!({"doc":1})),
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
@@ -265,7 +268,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             {"section":"this-document","title":"This Document"}
         ]}),
     );
-    snapshot(&model["words"], json!({"open_sent":"Open on service"}));
+    assert!(model.get("words").is_none() && model.get("share").is_none());
     let overview = json!({"language":language});
     let before = s.request::<HomeOverview>(overview.clone()).unwrap();
     assert_eq!(before["path"], file);

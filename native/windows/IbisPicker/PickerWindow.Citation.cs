@@ -113,13 +113,46 @@ public sealed partial class PickerWindow
 
     private void ToggleReferences()
     {
-        referencesOpen = !referencesOpen && scene is { Panel: null or PickerPanelPaper, Citation.References.Length: > 0 };
+        referencesOpen = !referencesOpen && scene is { Panel: null, Citation.References.Length: > 0 };
         ShowPanel(scene);
         ShowBands();
         if (referencesOpen)
             (PanelContent.Children.FirstOrDefault() as Control)?.Focus(FocusState.Programmatic);
         else
             Search.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Left at the start of the search goes to the part added last.</summary>
+    private bool FocusLastPart()
+    {
+        if (scene is not { Panel: null, Citation.References: { } references } ||
+            Array.FindLastIndex(references, reference => reference.Added) is not (>= 0 and var last))
+            return false;
+        if (!referencesOpen) ToggleReferences();
+        return (PanelContent.Children.ElementAtOrDefault(last) as Control)?.Focus(FocusState.Keyboard) is true;
+    }
+
+    /// <summary>Left and Right go from part to part, past the last one to the search. Up and Down move the part.</summary>
+    private bool MovePart(int place, string pressed, bool repeat)
+    {
+        if (!referencesOpen || scene?.Citation?.References is not { } references || place >= references.Length)
+            return false;
+        switch (pressed)
+        {
+            case "Left" or "Right":
+                int next = place + (pressed == "Left" ? -1 : 1);
+                if (next >= references.Length)
+                    ToggleReferences();
+                else if (next >= 0)
+                    (PanelContent.Children[next] as Control)?.Focus(FocusState.Keyboard);
+                return true;
+            case "Up" or "Down":
+                if (!repeat && references[place].Added)
+                    Press(new PickerTouchReorder((ulong)place, pressed == "Up" ? -1 : 1));
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>One line for each reference; a click opens what can be done with it.</summary>

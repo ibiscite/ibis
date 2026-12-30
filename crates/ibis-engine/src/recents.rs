@@ -188,7 +188,7 @@ impl SavedHistory {
 fn remove_roaming(local: &Path, roaming: &Path) -> io::Result<()> {
     if local != roaming
         && roaming.symlink_metadata().is_ok_and(|file| file.is_file())
-        && local.canonicalize()? != roaming.canonicalize()?
+        && ibis_sources::real_path(local)? != ibis_sources::real_path(roaming)?
     {
         fs::remove_file(roaming)?;
     }
@@ -666,5 +666,35 @@ pub(crate) fn resolve_with_added<'a>(
     }
     picked
 }
+
+/// Snapshots are sorted by identity. Use the bibliography only for order,
+/// and take the records themselves from the same snapshot as the search.
+pub(crate) fn last_in_file<'a>(
+    engine: &crate::Engine,
+    library: &crate::LibraryInfo,
+    snapshot: &'a Snapshot,
+) -> Option<(String, Vec<&'a SnapshotObject>)> {
+    if library.objects == 0 || !library.capabilities.contains(&crate::SourceCapability::OriginalEntries) {
+        return None;
+    }
+    let path = engine.file_path(&library.id).ok()??;
+    let text = crate::write::bib::read(&path).ok()?;
+    let bib = ibis_sources::bibtex_edit::BibFile::for_adding(&text).ok()?;
+    let mut last = Vec::new();
+    for entry in bib.entries().iter().rev() {
+        let Some(id) = snapshot.unique_key_owner(&entry.key) else {
+            continue;
+        };
+        if id.library == library.id && !last.contains(&id) {
+            last.push(id);
+            if last.len() == 5 {
+                break;
+            }
+        }
+    }
+    let rows = last.into_iter().rev().filter_map(|id| snapshot.get(id)).collect();
+    Some((path.file_stem()?.to_string_lossy().into_owned(), rows))
+}
+
 #[cfg(test)]
 mod tests;

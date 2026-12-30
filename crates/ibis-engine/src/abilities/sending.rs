@@ -380,6 +380,7 @@ impl SendPlan {
                 spot: title.clone(),
                 before: None,
                 after: Some(Text {
+                    around: None,
                     print: mark.clone(),
                     text: None,
                     bytes: None,
@@ -398,6 +399,9 @@ impl SendPlan {
         let change = Change::by_person("upload", title.clone(), vec![step]).map_err(failed)?;
         let id = book.begin(change).map_err(failed)?;
         let permit = book.start(&id, 0).map_err(failed)?;
+        let _runs = book.uploading(&id).map_err(failed)?;
+        // Other changes go on while this one waits for the network.
+        drop(store);
         let sending = Sending {
             permit: &permit,
             engine,
@@ -406,12 +410,17 @@ impl SendPlan {
             cancel,
         };
         let result = (service.send)(&sending, copies);
-        let confirmed = result.as_ref().is_ok_and(|sent| sent.complete) && permit.check().is_ok();
-        let state = if confirmed { State::Done } else { State::Unknown };
-        let _ = book.ended(&permit, state);
+        let state = if result.as_ref().is_ok_and(|sent| sent.complete) {
+            State::Done
+        } else {
+            State::Unknown
+        };
+        let recorded = book.ended(&permit, state).is_ok();
         let (state, message, link, unconfirmed) = match result {
-            Ok(sent) if sent.complete => (SendState::Complete, sent.message, sent.link, sent.unconfirmed),
-            Ok(sent) => (SendState::Partial, sent.message, sent.link, sent.unconfirmed),
+            Ok(sent) if recorded && sent.complete => (SendState::Complete, sent.message, sent.link, sent.unconfirmed),
+            Ok(sent) if recorded && permit.check().is_ok() => {
+                (SendState::Partial, sent.message, sent.link, sent.unconfirmed)
+            }
             Err(error)
                 if error.reason == Some(ErrorReason::TokenRefused)
                     || error.reason == Some(ErrorReason::OnlineActionsOff)
@@ -421,7 +430,7 @@ impl SendPlan {
                 return Err(error);
             }
             // A lost POST response is not evidence that the service did nothing.
-            Err(_) => {
+            Ok(_) | Err(_) => {
                 let dashboard = service.account.dashboard.into();
                 (SendState::Unknown, offer.unknown, dashboard, std::mem::take(&mut files))
             }

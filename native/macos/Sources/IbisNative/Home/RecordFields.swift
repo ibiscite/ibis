@@ -46,14 +46,14 @@ struct RecordFields: View {
         VStack(alignment: .leading) {
             if let form {
                 HStack {
-                    Text(form.words.heading).macTextStyle(.headline)
+                    Text(SettingsDeclaration.text("home-add-reference")).macTextStyle(.headline)
                     Spacer()
                     if let name = destination?.name { Text(name).lineLimit(1) }
                 }
                 Form {
                     Section {
                         if !form.types.isEmpty {
-                            Picker(form.words.kind, selection: Binding(get: { form.itemType }, set: { type in
+                            Picker(SettingsDeclaration.text("peek-type"), selection: Binding(get: { form.itemType }, set: { type in
                                 let pending = draft(form, type: type)
                                 Task { await load(pending) }
                             })) {
@@ -79,7 +79,7 @@ struct RecordFields: View {
                 Spacer()
                 Button(cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 if let form {
-                    Button(form.words.save) {
+                    Button(SettingsDeclaration.text("picker-online-confirm-save")) {
                         attempted = true
                         error = nil
                         store.saveRecord(draft(form, type: form.itemType), library: destination?.destination) { result in
@@ -98,38 +98,37 @@ struct RecordFields: View {
     }
 
     private func creators(_ form: RecordForm) -> some View {
-        let words = form.words
-        return Section(words.people) {
+        return Section(SettingsDeclaration.text("record-people")) {
             if !people.isEmpty {
                 List {
                     ForEach($people) { $creator in
                         VStack(alignment: .leading) {
                             HStack {
-                                Picker(words.role, selection: $creator.role) {
+                                Picker(SettingsDeclaration.text("record-role"), selection: $creator.role) {
                                     ForEach(form.roles, id: \.role) { Text($0.label).tag($0.role) }
                                 }
-                                Picker(words.kind, selection: $creator.organization) {
-                                    Text(words.person).tag(false)
-                                    Text(words.organization).tag(true)
+                                Picker(SettingsDeclaration.text("peek-type"), selection: $creator.organization) {
+                                    Text(SettingsDeclaration.text("record-person")).tag(false)
+                                    Text(SettingsDeclaration.text("record-organization")).tag(true)
                                 }
                                 Menu {
-                                    Button(words.up) { move(creator.id, by: -1) }
+                                    Button(SettingsDeclaration.text("record-up")) { move(creator.id, by: -1) }
                                         .disabled(people.first?.id == creator.id)
-                                    Button(words.down) { move(creator.id, by: 1) }
+                                    Button(SettingsDeclaration.text("record-down")) { move(creator.id, by: 1) }
                                         .disabled(people.last?.id == creator.id)
-                                    Button(words.remove, role: .destructive) { people.removeAll { $0.id == creator.id } }
+                                    Button(SettingsDeclaration.text("session-remove"), role: .destructive) { people.removeAll { $0.id == creator.id } }
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
                                 }
-                                .accessibilityLabel(words.people)
+                                .accessibilityLabel(SettingsDeclaration.text("record-people"))
                                 .fixedSize()
                             }
                             if creator.organization {
-                                TextField(words.name, text: $creator.name).focused($focus, equals: creator.id.uuidString)
+                                TextField(SettingsDeclaration.text("home-local-name"), text: $creator.name).focused($focus, equals: creator.id.uuidString)
                             } else {
                                 HStack {
-                                    TextField(words.family, text: $creator.family).focused($focus, equals: creator.id.uuidString)
-                                    TextField(words.given, text: $creator.given)
+                                    TextField(SettingsDeclaration.text("record-family"), text: $creator.family).focused($focus, equals: creator.id.uuidString)
+                                    TextField(SettingsDeclaration.text("record-given"), text: $creator.given)
                                 }
                             }
                             if let problem = creator.problem { Text(problem).foregroundStyle(.red) }
@@ -139,7 +138,7 @@ struct RecordFields: View {
                 }
                 .frame(height: CGFloat(min(people.count, 3)) * 106)
             }
-            Button(words.addPerson) {
+            Button(SettingsDeclaration.text("record-add-person")) {
                 let person = Creator()
                 people.append(person)
                 focus = person.id.uuidString
@@ -153,7 +152,7 @@ struct RecordFields: View {
     }
 
     private func fields(_ form: RecordForm, longer: Bool) -> some View {
-        Section(longer ? form.words.longer : form.words.details) {
+        Section(longer ? SettingsDeclaration.text("record-longer") : SettingsDeclaration.text("picker-details")) {
             ForEach(form.fields.filter { $0.visible && ($0.control == .multiline) == longer }, id: \.id) { field in
                 TextField(field.label, text: Binding(get: { values[field.id] ?? field.value }, set: { values[field.id] = $0 }), axis: longer ? .vertical : .horizontal)
                     .lineLimit(longer ? 3...10 : 1...1)

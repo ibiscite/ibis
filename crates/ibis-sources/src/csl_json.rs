@@ -299,6 +299,7 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
                 vec![ibis_core::contract::CitationWarningCode::SourceField]
             },
             identifiers: vec![],
+            parent_missing: false,
         });
     }
     // A file in which no record could be read is not a library; requests keep

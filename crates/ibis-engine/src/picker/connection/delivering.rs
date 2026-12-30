@@ -14,7 +14,17 @@ pub(super) struct Delivered {
     pub(super) identity: Option<String>,
     pub(super) name: Option<String>,
     pub(super) document: Option<PickerHistoryDocument>,
-    pub(super) owed: Option<crate::additions::Owed>,
+    pub(super) owed: Option<crate::logbook::citations::Owed>,
+}
+
+impl Delivered {
+    pub(super) fn rememberable(&self) -> bool {
+        self.citation.is_some()
+            && !self
+                .items
+                .iter()
+                .any(|item| item.library == crate::online::lookup_library())
+    }
 }
 
 impl<'a> Connection<'a> {
@@ -48,20 +58,15 @@ impl<'a> Connection<'a> {
     }
 
     pub(super) fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
-        crate::delivered::Deliveries::beside(&self.settings)
-            .record(outcome, true)
+        crate::logbook::Logbook::beside(&self.settings)
+            .record_outcome(outcome, true)
             .map_err(|_| ErrorCode::SourceUnavailable)?;
         Ok(())
     }
 
     pub(super) fn record_delivery(&mut self, mut delivered: Delivered) {
         let settings = self.settings.clone();
-        if delivered.citation.is_some()
-            && !delivered
-                .items
-                .iter()
-                .any(|item| item.library == crate::online::lookup_library())
-        {
+        if delivered.rememberable() {
             let context = crate::recents::learning::Context {
                 app: delivered.target.as_ref(),
                 document: delivered.document.as_ref().map(|doc| doc.identity.as_str()),

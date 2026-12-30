@@ -35,11 +35,7 @@ impl Lab {
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
-        (
-            output.status.code().unwrap_or(-1),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
+        crate::decode(output)
     }
 }
 
@@ -322,6 +318,14 @@ fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
         original,
         "a preview writes nothing"
     );
+    let dated = "@book{x, title={Brass Atlas}, doi={10.5555/atlas}}";
+    for (online, says) in [("true", true), ("false", false)] {
+        let (code, _, stderr) = lab.run(&["settings", "set", "online_actions", online]);
+        assert_eq!(code, 0, "{stderr}");
+        let (code, stdout, stderr) = lab.run(&["add", dated, "--bib", bib]);
+        assert_eq!(code, 0, "{stderr}");
+        assert_eq!(stdout.contains("asks Crossref whether"), says, "{stdout}");
+    }
     let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
@@ -339,6 +343,14 @@ fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
     let (code, _, stderr) = lab.run(&["add", "--bib", bib]);
     assert_eq!(code, 2);
     assert!(stderr.contains("such as a DOI"), "{stderr}");
+}
+
+#[test]
+fn feedback_says_what_opening_the_page_already_sends() {
+    let (code, stdout, stderr) = Lab::new().run(&["feedback"]);
+    assert_eq!(code, 0, "{stderr}");
+    let words = stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("Opening it already gives GitHub"), "{stdout}");
 }
 
 #[test]

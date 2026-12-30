@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { WordActionError, wordSource } from "../word/client.mjs";
+import { WordActionError, wordSource, run } from "../word/client.mjs";
 
 export function script(name, ...args) {
   return new Promise((resolve, reject) => {
@@ -33,7 +33,10 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
         if (note && id === pending?.id && !segment) added++;
         return { id, code, text, note: number, ...(held && { held }) };
       });
-      return { prefs: base.prefs, fields, source: base.source };
+      const key = new TextEncoder().encode(JSON.stringify([base.id, base.tab]));
+      const digest = await crypto.subtle.digest("SHA-256", key);
+      const tab = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+      return { prefs: base.prefs, fields, source: base.source, tab, marks: base.marks, adopted: adopted.map(f => f.id) };
     },
     /** What the tab holds, for `citationsSeen` and `plainCitations`. */
     async held() {
@@ -45,7 +48,7 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
      * `sure` their yes to the numbers an earlier try threw as `unsure`.
      */
     async importWord(snapshot, adopt = false, sure = false) {
-      await this.read();
+      const before = await this.read();
       // An endnote and a footnote can have the same number.
       if (snapshot.fields?.some(({ id }) => /^e\d+\./.test(id))) throw Error("endnotes");
       if (base.prefs || !snapshot.prefs || !snapshot.fields?.length) throw Error("missing");
@@ -54,14 +57,29 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
         const id = code.trimStart().startsWith("ADDIN ZOTERO_BIBL ") ? "bibl" : crypto.randomUUID();
         return { id, code, text, note };
       });
-      const answer = await rpc("fields", { app: this.app, prefs: snapshot.prefs, fields, ...(adopt && { adopt_zotero: true }) });
-      if (answer.outcome === "refused") throw new WordActionError("actionFieldsRefused", { reason: String(answer.reason) });
-      const done = answer.outcome === "refreshed" &&
-        await call("attachWord", base, fields, answer.prefs, answer.edits, await wordSource(snapshot), sure);
-      if (done?.unsure) throw Object.assign(Error("importCheck"), { unsure: done.unsure });
-      if (done !== true) throw Error("missing");
+      const source = await wordSource(snapshot);
+      let projected = true;
+      return run("transfer", { prefs: snapshot.prefs, fields, confirmZotero: () => adopt }, {
+        app: this.app,
+        read: () => {
+          if (!projected) return this.read();
+          projected = false;
+          return { ...before, fields, adopted: fields.map(f => f.id) };
+        },
+        async locateImport() {
+          const check = await call("locateWord", base, fields, sure);
+          if (check?.unsure) throw Object.assign(Error("importCheck"), { unsure: check.unsure });
+          if (check !== true) throw Error("missing");
+        },
+        async apply(_, answer, begin) {
+          begin();
+          const placed = await call("attachWord", base, fields, answer.prefs, answer.edits, source, sure);
+          base = null;
+          if (placed !== true) throw Error("missing");
+        },
+      }, message => rpc("edit", message));
     },
-    async placeholder(insert) {
+    async project(insert) {
       const { code } = insert;
       const bibl = insert.kind === "bibliography";
       if (bibl && base.fields.some(field => field.id === "bibl")) throw Error("bibl");
@@ -107,20 +125,23 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
     convert(steps) {
       moves = Object.fromEntries(steps.flatMap(({ citations, ...step }) => (citations ?? [step]).map((move) => [move.id, move])));
     },
-    remove(id) { if (pending?.id === id) pending = null; },
     async apply(_, answer, beginWrite = () => {}) {
       if (answer.prefs !== base.prefs || answer.edits.length || pending || adopted.length || Object.keys(moves).length) {
         const refused = beginWrite();
-        const ok = await call("applyEdits", base, pending ?? null, answer.prefs, answer.edits, moves, adopted);
-        if (ok === false) refused?.();
-        if (ok !== true) throw new WordActionError("actionDocumentChanged");
+        try {
+          const ok = await call("applyEdits", base, pending ?? null, answer.prefs, answer.edits, moves, adopted);
+          if (ok === false) refused?.();
+          if (ok !== true) throw new WordActionError("actionDocumentChanged");
+        } finally {
+          base = pending = null;
+          adopted = [];
+          moves = {};
+        }
       }
-      base = pending = null;
-      adopted = [];
-      moves = {};
     },
     async unlink({ fields }) {
       if (!await call("unlinkAll", base)) throw new WordActionError("actionDocumentChanged");
+      base = null;
       return fields.length;
     },
   };

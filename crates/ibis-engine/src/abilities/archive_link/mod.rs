@@ -25,7 +25,7 @@ pub(super) static ABILITY: Ability = Ability {
         description: "Find an existing Wayback snapshot for a public URL.",
         output: || schemars::schema_for!(Snapshot).into(),
     }),
-    for_apps: None,
+    for_apps: Some(super::AppTool::Lookup { name: "archive_link" }),
     run: Run::Plan(run),
 };
 

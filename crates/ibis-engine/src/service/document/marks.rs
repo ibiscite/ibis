@@ -94,7 +94,7 @@ impl OpenMark {
         let (syntax, command) = match kind {
             TextKind::Markdown | TextKind::Quarto => ("pandoc", None),
             TextKind::Latex => {
-                let (syntax, command) = latex_command(text);
+                let (syntax, command) = ibis_core::syntax::manuscript::latex(text).command();
                 // natbib has one command for each form.
                 (syntax, (syntax != "natbib").then(|| command.to_owned()))
             }
@@ -116,29 +116,6 @@ impl OpenMark {
         let whole = !written.losses.iter().any(|loss| loss.field == LossField::Locator);
         (whole && !written.text.is_empty()).then_some((written.text, keys))
     }
-}
-
-/// The citation command the text already uses most, else `\cite`.
-fn latex_command(text: &str) -> (&'static str, &'static str) {
-    let used = |command: &str| {
-        text.split(&format!("\\{command}"))
-            .skip(1)
-            .filter(|after| after.starts_with(['{', '[']))
-            .count()
-    };
-    let mut best = (("latex", "cite"), 0);
-    for (syntax, command) in [
-        ("latex", "cite"),
-        ("natbib", "citep"),
-        ("biblatex", "autocite"),
-        ("biblatex", "parencite"),
-    ] {
-        let count = used(command);
-        if count > best.1 {
-            best = ((syntax, command), count);
-        }
-    }
-    best.0
 }
 
 impl Engine {

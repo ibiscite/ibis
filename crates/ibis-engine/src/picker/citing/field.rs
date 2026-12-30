@@ -27,6 +27,9 @@ pub(in crate::picker) struct Part {
     pub removed: BTreeSet<ItemRef>,
     /// The page typed here was for this paper, which was taken out.
     pub page_for: Option<ItemRef>,
+    /// References on the shelf whose details were changed by hand since this was typed:
+    /// its page and signal no longer count for them.
+    pub edited: BTreeSet<u64>,
 }
 
 #[derive(Clone)]
@@ -135,6 +138,7 @@ impl Field {
                 choice: old.choice.clone().filter(|_| same || old.keeps(text)),
                 removed: if same { old.removed } else { BTreeSet::new() },
                 page_for: old.page_for.filter(|_| same),
+                edited: BTreeSet::new(),
                 words,
             });
         }
@@ -192,6 +196,13 @@ impl Field {
                 rows.first().cloned()
             };
             part.choice = first.map(Choice::Automatic);
+        }
+    }
+
+    /// The details of this reference on the shelf are what the person made them.
+    pub fn edited(&mut self, occurrence: u64) {
+        for part in &mut self.parts {
+            part.edited.insert(occurrence);
         }
     }
 

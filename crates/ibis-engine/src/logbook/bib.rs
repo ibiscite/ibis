@@ -14,7 +14,7 @@ pub(crate) struct Bib<'a>(pub &'a Path);
 #[derive(Clone)]
 pub(super) struct Input {
     print: Fingerprint,
-    file: Fingerprint,
+    pub(super) file: Fingerprint,
     drafts: Option<needed::Drafts>,
 }
 
@@ -24,12 +24,14 @@ impl Input {
             .as_ref()
             .is_some_and(|drafts| !drafts.unchanged(path, staged))
     }
-    // After a completed edit, the path and the unchanged entry survive
-    // a restore or an editor's replacement. During this write the file
-    // reviewed must be the very one that comes out of the exchange.
+    // Check the drafts on both sides of the exchange.
     fn unchanged(&self, path: &Path, file: &Path) -> bool {
+        #[cfg(test)]
+        if file != path {
+            super::laws::at(path, "exchanged");
+        }
         file::identity(file).as_ref() == Some(&self.file)
-            && (file != path || self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path, None)))
+            && self.drafts.as_ref().is_none_or(|drafts| drafts.unchanged(path, None))
     }
 }
 
@@ -40,7 +42,47 @@ fn kept(text: &str) -> Text {
         bytes: None,
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
+        around: None,
     }
+}
+
+/// Drop the words of an added entry, which the file has, but not the space around them.
+pub(super) fn leave_words(edit: &mut Edit) {
+    let Some(after) = edit.after.as_mut() else { return };
+    if let Some(text) = after.text.take() {
+        let lead = text.len() - text.trim_start().len();
+        let tail = text.trim_end().len().max(lead);
+        after.around = Some(match edit.spot.as_str() {
+            WHOLE => Default::default(),
+            _ => (text[..lead].into(), text[tail..].into()),
+        });
+    }
+}
+
+/// Read the words that [`leave_words`] dropped back from the file, where they are still the same.
+/// Says whether there were any.
+pub(crate) fn find_words(step: &mut Step) -> bool {
+    let mut some = false;
+    let left = |edit: &Edit| edit.after.as_ref().is_some_and(|after| after.around.is_some());
+    let Document::Bib { path } = &step.document else {
+        return some;
+    };
+    if !step.edits.iter().any(left) {
+        return some;
+    }
+    let Ok(text) = write::bib::read(path) else { return some };
+    let Ok(list) = List::read(&text) else { return some };
+    for edit in &mut step.edits {
+        let Some(after) = &mut edit.after else { continue };
+        let Some((lead, tail)) = &after.around else { continue };
+        if let Ok(Some((words, _))) = list.at(&edit.spot)
+            && print(words) == after.print
+        {
+            after.text = Some(format!("{lead}{words}{tail}"));
+            some = true;
+        }
+    }
+    some
 }
 
 /// What `text` gives a name to.
@@ -74,6 +116,7 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         bytes: None,
         print: print(text),
         text: Some(text.into()),
+        around: None,
     };
     let mut step = Step {
         document: Document::Bib { path: path.into() },
@@ -345,6 +388,11 @@ impl<'a> List<'a> {
             return (print(self.text) == from.as_ref()?.print).then_some(0..self.text.len());
         }
         let name = |side: &Text| {
+            // Without the words, their print finds them, by any name.
+            if side.text.is_none() {
+                let mut same = self.pieces.iter().filter(|piece| print(piece.text) == side.print);
+                return Some(same.next().map_or_else(|| edit.spot.clone(), spot));
+            }
             let file = BibFile::for_adding(side.text.as_deref()?).ok()?;
             Some(spot(file.pieces().first()?))
         };
@@ -645,6 +693,12 @@ impl Carrier for Bib<'_> {
             names.extend(extra);
             names
         };
+        // Nobody can say who needs an entry whose words are missing.
+        for m in moves {
+            if sides(m.edit, m.back).0.is_some() {
+                words(sides(m.edit, m.back).0)?;
+            }
+        }
         let gone: Vec<_> = moves
             .iter()
             .map(|m| {
@@ -697,7 +751,7 @@ impl Carrier for Bib<'_> {
                 if !input.unchanged(self.0, self.0) {
                     return Err(WriteProblem::Changed.into());
                 }
-                return file::remove(self.0, after, order.created);
+                return file::remove(self.0, after, order.created, |file| input.unchanged(self.0, file));
             }
             let text = words(&m.edit.after)?;
             if text.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {

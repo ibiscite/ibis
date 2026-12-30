@@ -65,3 +65,10 @@ impl Engine {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckInput {
+    Identifier,
+    Url,
+    Library,
+}

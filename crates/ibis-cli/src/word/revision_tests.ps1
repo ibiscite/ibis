@@ -272,11 +272,50 @@ function Test-ConvertScan {
   $doc.StoryRanges | Add-Member ScriptMethod Item { $this.Reads++; $this.Main }
   $survey = @{}
   $scan = Read-Document $doc 'IBIS' @{} $survey
-  if ($doc.StoryRanges.Reads -ne 1 -or $scan.fields.Count -or $survey[1].items.Count -ne 1 -or
+  # One read for the revisions, one for the comments.
+  if ($doc.StoryRanges.Reads -ne 2 -or $scan.fields.Count -or $survey[1].items.Count -ne 1 -or
       !(Test-Tracked @{ Start = 3; End = 11 } $insertion $survey[1].items)) { throw 'Lost the body revision survey' }
   if ($timer -and ($null -eq $times.scan -or $null -eq $times.revisions)) { throw 'Missing scan timings' }
 }
 Test-ConvertScan
+
+# Word gives a quotation of nothing no result, so text written there lands
+# beside the field, where no later command can change it.
+function Test-NewField {
+  $result = [pscustomobject]@{ Kept = ''; Start = 4; End = 5; Selected = $false }
+  $result | Add-Member ScriptProperty Text { $this.Kept } { param($text) if ($this.Kept) { $this.Kept = $text } }
+  $result | Add-Member ScriptProperty Duplicate { $this }
+  $result | Add-Member ScriptMethod SetRange { param($a, $b) }
+  $result | Add-Member ScriptMethod Select { $this.Selected = $true }
+  $fields = [pscustomobject]@{ Field = @{ Code = @{ Text = '' }; Result = $result } }
+  $fields | Add-Member ScriptMethod Add {
+    param($range, $kind, $text)
+    $this.Field.Result.Kept = ([string]$text.Value).Trim('"')
+    $this.Field
+  }
+  $range = [pscustomobject]@{ Start = 4; Fields = $fields }
+  $range | Add-Member ScriptMethod Collapse { param($where) }
+  $edit = @{ code = ' ADDIN A '; text = '(Vale, 2024)' }
+  $field = Add-Citation @{} $range @{ point = 4; steps = @() } $edit
+  if ($field.Result.Text -cne $edit.text -or $field.Code.Text -cne $edit.code -or !$result.Selected) { throw 'New field' }
+}
+Test-NewField
+
+# The mark taken when the picker opened must differ once someone typed on,
+# moved the cursor or chose text, and only then.
+function Test-SelectionMark {
+  $doc = @{ Content = @{ End = 40 } }
+  $points = @{ start = 12; end = 12; enclosing = 0; field = $null; notesBefore = 0 }
+  $mark = Selection-Mark $doc $points
+  if ($mark -cne (Selection-Mark $doc $points.Clone())) { throw 'Same place' }
+  foreach ($change in @{ start = 11 }, @{ end = 13 }, @{ start = 20; end = 20 }, @{ enclosing = 1 }) {
+    $moved = $points.Clone()
+    foreach ($name in $change.Keys) { $moved[$name] = $change[$name] }
+    if ($mark -ceq (Selection-Mark $doc $moved)) { throw 'Moved place' }
+  }
+  if ($mark -ceq (Selection-Mark @{ Content = @{ End = 48 } } $points)) { throw 'Typed text' }
+}
+Test-SelectionMark
 
 function Test-MoveSurvey($toNotes) {
   function Property-Member($target, $name) { $target.$name }
@@ -404,10 +443,10 @@ function Test-Edits {
   $code | Add-Member ScriptProperty Text { 'a' } { throw 'Unnecessary code write' }
   $field = [pscustomobject]@{ Result = $result; Code = $code }
   $edit = ConvertFrom-Json '{"id":"b1","expect":"a","code":"a","text":"abc","oldText":"abc","spans":[]}'
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($font.Italic -or $font.SmallCaps -or $font.Subscript -or $font.Underline) { throw 'Inherited formatting' }
   $edit.spans = ,@(0, 3, 'icup')
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($font.Italic -ne -1 -or $font.SmallCaps -ne -1 -or $font.Underline -ne 1 -or
       $font.Superscript -ne -1) { throw 'Uniform formatting' }
 
@@ -418,14 +457,14 @@ function Test-Edits {
   $edit.spans = ,@(1, 3, 'bs')
   $edit.code = 'A'
   $edit.text = 'ABC'
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($field.Code.Text -cne 'A' -or $field.Result.Text -cne 'ABC' -or $font.Italic -or
       $span.Font.Start -ne 18 -or $span.Font.End -ne 20 -or $span.Font.Bold -ne -1 -or
       $span.Font.Subscript -ne -1) { throw 'Partial formatting' }
   $edit | Add-Member NoteProperty codeOnly $true
   $field = [pscustomobject]@{ Code = @{ Text = 'a' } }
   $field | Add-Member ScriptProperty Result { throw 'Touched a code-only result' }
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($field.Code.Text -cne 'A') { throw 'Code-only edit' }
 }
 Test-Edits
@@ -484,7 +523,7 @@ function Test-ChangedDuringWrite {
     @{ id = 'b2'; expect = 'B'; code = 'B page 7'; oldText = '2'; text = 'two' }
   )
   $failed = $false
-  try { Write-Edits $index $edits } catch { $failed = $true }
+  try { Write-Edits $doc $index $edits } catch { $failed = $true }
   if (!$failed -or $first.Text -cne 'one' -or $second.Code.Text -cne 'B' -or
       $second.Result.Text -cne 'typed while updating A') { throw 'Overwrote a later edit' }
 }
@@ -522,7 +561,7 @@ function Test-LiveRevisions {
       inserted { $result.Revisions = @(@{ Type = 1; Range = @{ Start = 1; End = 9 } }) }
     }
     $failed = $false
-    try { Write-Edits $index @($edit) } catch {
+    try { Write-Edits $doc $index @($edit) } catch {
       $reason = switch ($risk) {
         noEnd { 'Missing field position.' }
         noCount { 'Cannot read revisions.' }
@@ -551,7 +590,7 @@ function Test-EmptyResult {
   $field = @{ Code = @{ Text = 'A' }; Result = $result }
   $edit = @{ id = 'b1'; expect = 'A'; code = 'A'; oldText = ''; text = 'abc'; spans = ,@(0, 3, 'i') }
   $failed = $false
-  try { Write-Edits @{ b1 = @{ field = $field } } @($edit) } catch { $failed = $true }
+  try { Write-Edits $doc @{ b1 = @{ field = $field } } @($edit) } catch { $failed = $true }
   if (!$failed -or $result.Font.Count) { throw 'Formatted an empty result after a failed write' }
 }
 Test-EmptyResult

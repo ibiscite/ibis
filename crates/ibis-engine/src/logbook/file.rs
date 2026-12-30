@@ -18,7 +18,7 @@ impl FileIdentity {
     pub(crate) fn opened(file: &std::fs::File) -> Option<Self> {
         let (volume, index) = ibis_os::checked_file::windows_identity(file)?;
         // NTFS may give the staged file its predecessor's creation time on rename.
-        Some(Self(volume, index, file.metadata().ok()?.len().into()))
+        Some(Self(volume, index, 0))
     }
 
     pub(crate) fn of(path: &Path, directory: bool) -> Option<Self> {
@@ -176,6 +176,24 @@ impl super::Order<'_> {
     }
 }
 
+/// Two computers can save settings at the same time. Each trades under
+/// its own temporary name, and checks what actually came out.
+pub(crate) fn settings(staged: StoredFile, before: Option<&Fingerprint>, written: &str) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let Some(before) = before else { return staged.create() };
+    let aside = staged.staged_path().to_owned();
+    let after = Fingerprint::of_bytes(written.as_bytes());
+    match staged.replace_only(
+        &aside,
+        |file| fingerprint(file).as_ref() == Some(before),
+        |file| fingerprint(file).as_ref() == Some(&after),
+    )? {
+        Replaced::Yes => Ok(()),
+        Replaced::No => Err(ErrorKind::AlreadyExists.into()),
+        Replaced::Kept(path) => Err(Error::other(write::place(&path))),
+    }
+}
+
 /// The file is on disk. A stop before the swap leaves a record for [`settle_beside`].
 pub(crate) fn staged(
     path: &Path,
@@ -219,6 +237,16 @@ pub(super) fn replace_if(
         Ok(Replaced::Yes | Replaced::No) => {}
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
         Err(_) => return Err(WriteProblem::NotWritten.into()),
+    }
+    // macOS counts a reader as a possible writer too. Give a brief read
+    // time to finish before the last comparison. The trade still checks
+    // the handle on the file that actually came out.
+    #[cfg(target_os = "macos")]
+    {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while !ibis_os::atomic_file::idle(path) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
     match staged.replace_only(&aside, |file| seen(file) && check(file), ours) {
         Ok(Replaced::Yes) => Ok(()),
@@ -274,13 +302,14 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
                 continue;
             };
             let kept = folder.join(name);
-            if let Err(error) = finish_removal(path, &kept, &id, &text) {
+            if let Err(error) = finish_removal(path, &kept, &id, &text, || true) {
                 match error.kind() {
                     WriteProblem::Changed => {}
                     WriteProblem::OtherSave => {
-                        let args =
-                            [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), write::place(path)));
-                        store.report(&[("recovered-other-save".into(), args.into())])?;
+                        store.report(crate::catalogue::Notice::OtherSave {
+                            file: write::place(path),
+                            kept: write::place(&kept),
+                        })?;
                     }
                     _ => return Err(error),
                 }
@@ -307,8 +336,10 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
             |file| holds(file, after),
         );
         if let Replaced::Kept(kept) = kept.map_err(failed)? {
-            let args = [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), write::place(path)));
-            store.report(&[("recovered-other-save".into(), args.into())])?;
+            store.report(crate::catalogue::Notice::OtherSave {
+                file: write::place(path),
+                kept: write::place(&kept),
+            })?;
         }
     }
     Ok(())
@@ -369,15 +400,10 @@ pub(super) fn recover_names(files: &Locked, path: &Path, renamed: &[Rename], war
             .flat_map(|one| [Some(one.name), one.conflict])
             .flatten()
             .collect::<Vec<_>>();
-        let message = if places.is_empty() {
-            "recovered-rename"
-        } else {
-            "rename-interrupted"
-        };
-        files.report(&[(
-            message.into(),
-            vec![("file".into(), write::place(path)), ("files".into(), places.join(", "))],
-        )])?;
+        files.report(crate::catalogue::Notice::Names {
+            file: write::place(path),
+            files: places.into_iter().map(str::to_owned).collect(),
+        })?;
     }
     Ok(!waiting)
 }
@@ -417,14 +443,19 @@ fn holds(path: &Path, print: &Fingerprint) -> bool {
 }
 
 /// Remove a file the change created, only while it is that very file.
-pub(crate) fn remove(path: &Path, after: &Fingerprint, file: Option<&Fingerprint>) -> Result<(), WriteError> {
+pub(super) fn remove(
+    path: &Path,
+    after: &Fingerprint,
+    file: Option<&Fingerprint>,
+    safe: impl FnOnce(&Path) -> bool,
+) -> Result<(), WriteError> {
     let id = file.ok_or(WriteProblem::Changed)?;
     #[cfg(windows)]
     {
         let opened = ibis_os::checked_file::windows_file(path, true).map_err(|_| WriteProblem::NotWritten)?;
         let same = FileIdentity::opened(&opened).is_some_and(|file| file.named() == *id)
             && write::bib::read_file(&opened).is_ok_and(|text| Fingerprint::of_bytes(text.as_bytes()) == *after);
-        if !same {
+        if !same || !safe(path) {
             return Err(WriteProblem::Changed.into());
         }
         ibis_os::checked_file::remove_opened(opened).map_err(|_| WriteProblem::NotWritten)?;
@@ -437,7 +468,7 @@ pub(crate) fn remove(path: &Path, after: &Fingerprint, file: Option<&Fingerprint
         }
         let aside = removal_path(path, id, after).ok_or(WriteProblem::NotWritten)?;
         ibis_os::atomic_file::rename_free(path, &aside).map_err(|_| WriteProblem::NotWritten)?;
-        finish_removal(path, &aside, id, after)?;
+        finish_removal(path, &aside, id, after, || safe(&aside))?;
     }
     sync_directory(path);
     Ok(())
@@ -451,8 +482,14 @@ pub(crate) fn removal_path(path: &Path, id: &Fingerprint, after: &Fingerprint) -
 
 /// Check the object that actually lost the name. A competing save goes back.
 #[cfg(not(windows))]
-fn finish_removal(path: &Path, aside: &Path, id: &Fingerprint, after: &Fingerprint) -> Result<(), WriteError> {
-    if identity(aside).as_ref() == Some(id) && holds(aside, after) {
+fn finish_removal(
+    path: &Path,
+    aside: &Path,
+    id: &Fingerprint,
+    after: &Fingerprint,
+    safe: impl FnOnce() -> bool,
+) -> Result<(), WriteError> {
+    if safe() && identity(aside).as_ref() == Some(id) && ibis_os::atomic_file::idle(aside) && holds(aside, after) {
         std::fs::remove_file(aside).map_err(|_| WriteProblem::NotWritten)?;
         return Ok(());
     }

@@ -11,17 +11,33 @@ const styles = get("style"), main = document.querySelector("main");
 document.documentElement.lang = language;
 document.documentElement.dir = direction;
 for (const el of document.querySelectorAll("[data-word]")) el.textContent = words[el.dataset.word];
-const tell = message => { get("status").textContent = message; };
+const say = (message, tone = "") => {
+  get("status").textContent = message;
+  get("status").setAttribute("data-tone", tone);
+};
+const tell = message => say(message);
+// What stands above the one button while no document is connected.
+function start(title, line, number = "", button = words.connect) {
+  get("start").hidden = false;
+  get("start-title").textContent = title;
+  get("start-line").textContent = line;
+  get("number").textContent = number;
+  get("number").hidden = !number;
+  get("connect").textContent = button;
+  if (number) document.body.setAttribute("data-waiting", "");
+  else document.body.removeAttribute("data-waiting");
+}
 const element = (tag, text) => {
   const el = document.createElement(tag);
   el.textContent = text;
   return el;
 };
-let token, picked, stopPicking, busy = false, currentStyle;
+let key, token, picked, stopPicking, busy = false, currentStyle;
 
-// Ibis keeps this connection until someone disconnects it. The key stays in
-// this browser: Apps Script properties would send it to Google. A browser
-// that blocks storage asks again each time.
+// Ibis keeps this connection until someone disconnects it. The key never leaves
+// this browser: Apps Script properties would send it to Google, and another
+// program can listen where Ibis does while Ibis is closed. `token` is a pass
+// for the Ibis that runs now. A browser that blocks storage asks again each time.
 const stored = {
   get(name) { try { return localStorage.getItem(name); } catch { return null; } },
   set(name, value) {
@@ -51,7 +67,7 @@ const seen = {
 const ibis = "http://127.0.0.1:37478";
 let bridge;
 function openBridge() {
-  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=200");
+  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=640");
   return new Promise((resolve, reject) => {
     const end = settle => { removeEventListener("message", ready); clearTimeout(timer); settle(); };
     const ready = ({ source, origin, data }) => {
@@ -92,18 +108,25 @@ function throughBridge(path, { headers, body, signal }) {
 }
 
 function disconnect() {
-  token = currentStyle = null;
+  key = token = currentStyle = null;
   keepPicked(null);
   for (const id of ["citations", "entry-editor", "adopt", "plain", "unlink-ask", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
   main.hidden = true;
+  styleWaits(false);
   get("connect").hidden = false;
+  start(words.startTitle, words.startLine);
   get("connect").focus();
 }
 
 function failed(error) {
+  const tell = message => say(message, "problem");
   if (error.unconfirmed) return tell(picker.unconfirmed);
-  if (error.message === "unreachable") get("bridge").hidden = false;
+  if (error.message === "unreachable") {
+    // The small window is for a browser that blocks the direct way.
+    get("bridge").hidden = false;
+    if (main.hidden) start(words.closedTitle, "", "", words.tryAgain);
+  }
   const said = error.message?.replace(/^.*Error: /, "");
   const key = said?.endsWith("(unwritten)") ? "unwritten" : said;
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
@@ -122,32 +145,56 @@ async function perform(work) {
   finally { busy = false; document.body.removeAttribute("aria-busy"); }
 }
 
+const hash = async text => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
+  .map(byte => byte.toString(16).padStart(2, "0")).join("");
+// Only Ibis can prove that it knows the key's hash. The pass comes from the same
+// numbers, and means nothing to the Ibis that starts next.
+async function greet(signal) {
+  const grant = key, nonce = await hash(crypto.randomUUID() + crypto.randomUUID());
+  const forgotten = () => {
+    // Disconnected in Ibis: what this browser kept goes too.
+    if (remembered.key === grant) { remembered.key = null; stored.set("ibis-cited", null); }
+    return Error("connect");
+  };
+  const response = await send("/hello", { nonce }, {}, signal);
+  if (response.status === 401) throw forgotten();
+  if (!response.ok) throw Error("unavailable");
+  const { salt, proof } = (await response.json()).data;
+  const made = `${nonce}${salt}${await hash(grant)}`;
+  if (proof !== await hash("ibis app " + made)) throw forgotten();
+  const pass = await hash("ibis sidebar " + made);
+  if (grant !== key) throw Error("connect");
+  token = pass;
+}
+async function send(path, body, headers, signal) {
+  const options = { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal };
+  try { return await (bridge ? throughBridge(path, options) : fetch(ibis + path, { ...options, credentials: "omit", redirect: "error" })); }
+  catch (error) { throw error.name === "TypeError" && !signal?.aborted ? Error("unreachable") : error; }
+}
 async function post(path, body, signal) {
-  const grant = token;
-  const headers = { "Content-Type": "application/json" };
-  if (path === "/rpc") {
-    if (!token) throw Error("connect");
-    headers.Authorization = "Bearer " + token;
-  }
+  const grant = key;
+  const ask = () => send(path, body, path === "/rpc" ? { Authorization: "Bearer " + token } : {}, signal);
+  if (path === "/rpc" && !token) throw Error("connect");
   try {
-    const options = { method: "POST", headers, body: JSON.stringify(body), signal };
-    const response = await (bridge ? throughBridge(path, options)
-      : fetch(ibis + path, { ...options, credentials: "omit", redirect: "error" }));
-    // Only this answer means that Ibis no longer knows the key.
-    if (response.status === 401 && remembered.key === grant) remembered.key = null;
-    if (grant !== token || response.status === 401 || response.status === 403) throw Error("connect");
+    let response = await ask();
+    // Ibis did nothing yet. It may have started again since the last pass.
+    if (path === "/rpc" && response.status === 401 && grant === key) {
+      await greet(signal);
+      response = await ask();
+    }
+    if (grant !== key || response.status === 401 || response.status === 403) throw Error("connect");
     return response;
   } catch (error) {
-    if (!signal?.aborted && grant === token) disconnect();
-    throw error.name === "TypeError" && !signal?.aborted ? Error("unreachable") : error;
+    if (!signal?.aborted && grant === key) disconnect();
+    throw error;
   }
 }
 async function rpc(method, params, budget) {
-  const grant = token;
+  const grant = key;
   if (!token) throw Error("connect");
   const { answer } = await engineCall(method, params,
     signal => post("/rpc", { method, params }, signal), words.unavailable, budget);
-  if (grant !== token) throw Error("connect");
+  if (grant !== key) throw Error("connect");
   if (answer.error === "timed-out") throw new TimedOut(words.unavailable);
   if (!answer.ok) throw Object.assign(Error(answer.error === "library" ? "noLibrary" : answer.error), { kind: answer.error });
   return answer.data;
@@ -166,8 +213,9 @@ async function plainText(doc) {
 const place = ({ text, around }) => JSON.stringify([text, around]);
 
 /** Offer them. The words alone prove nothing, so each waits for a person. */
-async function listPlain(doc) {
+async function listPlain(doc, late = () => false) {
   const { snapshot, tab, known, left, plain, lost } = await plainText(doc);
+  if (late()) return;
   seen.keep(tab, { citations: known, left });
   const list = get("plain");
   list.replaceChildren(...plain.flatMap(spot => {
@@ -195,48 +243,79 @@ async function repairPlain(chosen, shown) {
   // Only what the person saw, and only where it still stands.
   adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
   if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
-  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps));
+  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps), doc);
 }
 
-async function listDocument(result) {
-  const doc = googleDocument();
+// Google Docs tells a sidebar nothing about what a person types. Look again
+// when they come back to the list, without a word and never during a command.
+let listed, looking = false, pageTyped = false;
+const listing = ({ id, tab, prefs, fields }) => JSON.stringify([id, tab, prefs, fields.map(f => [f.id, f.code, f.text, f.held])]);
+async function lookAgain() {
+  if (busy || looking || main.hidden || pageTyped || !get("use-style").hidden) return;
+  looking = true;
+  try {
+    const doc = googleDocument(), now = await doc.held();
+    if (busy) return;
+    if (listing(now) === listed) await listPlain(doc, () => busy);
+    else await listDocument(null, doc, () => busy);
+  } catch { /* The next command says what is wrong. */ }
+  finally { looking = false; }
+}
+addEventListener("focus", lookAgain);
+document.documentElement.onmouseenter = lookAgain;
+
+async function listDocument(result, doc = googleDocument(), late = () => false) {
   const snapshot = await doc.read(), shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
   const change = (name, options) => command(name, options, shown);
+  const surveyed = await survey(doc);
+  const { citations, bibliography } = surveyed;
+  const settings = await reviewCitations("google-docs", surveyed, rpc);
+  if (late()) return;
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
-  const surveyed = await survey(doc);
-  const { citations: listed, bibliography } = surveyed;
-  const settings = await reviewCitations("google-docs", surveyed, rpc);
+  get("style-comments").textContent = citations.length ? words.styleComments : "";
   currentStyle = documentStyle(settings);
   get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
+  styleWaits(false);
   get("edit-bibliography").hidden = !bibliography;
+  get("bibliography").hidden = !!bibliography;
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
-  get("unlink").hidden = !listed.length && !bibliography;
-  await listPlain(doc).catch(() => { get("plain-area").hidden = true; });
+  get("unlink").hidden = !citations.length && !bibliography;
+  await listPlain(doc, late).catch(() => { get("plain-area").hidden = true; });
+  if (late()) return;
+  listed = listing(shown);
+  pageTyped = false;
   const rows = get("citations");
   rows.replaceChildren();
-  if (!listed.length) rows.append(element("small", words.nothingCited));
-  for (const [at, original] of listed.entries()) {
-    rows.append(element("strong", original.text));
+  if (!citations.length) rows.append(element("small", words.nothingCited));
+  for (const [at, original] of citations.entries()) {
+    // Closed, the list reads like the text. One that needs a look is open.
+    const card = element("details", ""), body = element("div", "");
+    card.className = "citation";
+    body.className = "body";
+    card.append(element("summary", original.text), body);
+    rows.append(card);
     const { issues, actions } = settings.fields[at];
-    if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
+    card.open = !!(issues.length || actions.length || original.damaged);
+    if (issues.length) body.append(element("small", issues.map(id => words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);
       choice.onclick = () => perform(() => change(action, { field: original.id, original }));
-      rows.append(choice);
+      body.append(choice);
     }
-    if (original.damaged) rows.append(element("small", words.broken));
+    if (original.damaged) body.append(element("small", words.broken));
     if (original.damaged || original.held) continue;
     original.items.forEach((item, index) => {
       const pageInput = element("input", "");
       pageInput.placeholder = terms[item.label] || terms.page;
       pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
       pageInput.value = item.locator;
+      pageInput.oninput = () => { pageTyped = true; };
       const save = element("button", words.save);
       save.onclick = () => perform(async () => {
         await change("revise", { original, field: original.id, references: located(original, index,
@@ -247,7 +326,7 @@ async function listDocument(result) {
       const choose = element("button", words.chooseAgain);
       choose.onclick = () => perform(() => chooseAgain(original, index, shown));
       line.append(pageInput, save, choose);
-      rows.append(element("small", item.title || words.untitled), line);
+      body.append(element("small", item.title || words.untitled), line);
     });
   }
   if (!result) return;
@@ -269,29 +348,64 @@ const inTab = shown => googleDocument(undefined, rpc, [], shown);
 function write(name, options = {}, doc = inTab(), beginWrite) {
   return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, steps, beginWrite);
 }
-const command = (name, options, shown) => write(name, options, inTab(shown)).then(listDocument);
+async function command(name, options, shown) {
+  const doc = inTab(shown);
+  await listDocument(await write(name, options, doc), doc);
+}
 
-// The person picks in Ibis's own window. This page never sees the library,
-// only what was picked: someone else may have changed the script it is in.
+// Only Ibis can see the library. This document's script receives a single
+// choice from its own frame, never search terms, rows, presses or settings.
 async function pick() {
-  const session = crypto.randomUUID();
-  // Each turn is short. The first may have to start Ibis's engine.
-  const ask = ask => rpc("pick", { session, ask }, 30_000);
-  let stopped = false;
-  stopPicking = () => { stopped = true; };
+  // Nothing opens at that address before it proves again that it is Ibis.
+  try { await greet(); } catch (error) { disconnect(); throw error; }
+  const host = get("picker");
+  const popup = bridge;
+  const frame = popup ? null : document.createElement("iframe");
+  const id = crypto.randomUUID();
   get("cancel").hidden = false;
-  tell(words.picking);
-  try {
-    let answer = await ask({ ask: "begin", style: currentStyle || styles.value });
-    while (answer.state === "waiting" && !stopped) answer = await ask({ ask: "wait" });
-    // Cancel holds whatever came back meanwhile.
-    if (stopped) {
-      if (answer.state === "waiting") await ask({ ask: "cancel" });
-      return null;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish({error:"unreachable"}), 15000);
+    const watch = popup && setInterval(() => {
+      if (popup.closed) { bridge = null; finish({error:"unreachable"}); }
+    }, 500);
+    let started = false, ended = false;
+    function finish({citation, error}) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (watch) clearInterval(watch);
+      if (popup && !popup.closed) popup.postMessage({cancelPicker:id}, ibis);
+      removeEventListener("message", heard);
+      host.replaceChildren();
+      get("cancel").hidden = true;
+      stopPicking = null;
+      if (error === "connect") disconnect();
+      if (error) reject(Error(error));
+      else resolve(citation);
     }
-    if (answer.state === "busy" || answer.state === "closed") throw Error(answer.state);
-    return answer.citation;
-  } finally { get("cancel").hidden = true; }
+    function heard({source, origin, data}) {
+      if (origin !== ibis || source !== (popup || frame.contentWindow) || data?.ibis !== "picker") return;
+      if (popup && data.id !== id) return;
+      if (data.ready && !started) {
+        started = true;
+        clearTimeout(timer);
+        if (frame) frame.focus();
+        source.postMessage({id, token, style:currentStyle || styles.value}, ibis);
+      } else if (started && !data.ready) finish(data);
+    }
+    stopPicking = () => finish({});
+    addEventListener("message", heard);
+    if (popup) {
+      popup.focus();
+      popup.postMessage({openPicker:id}, ibis);
+    } else {
+      frame.title = words.cite;
+      frame.src = ibis + "/scene";
+      // Typing goes to the search at once. The page can't reach into the frame.
+      frame.onload = () => frame.focus();
+      host.replaceChildren(frame);
+    }
+  });
 }
 // A citation that didn't go in, for a cursor in the wrong place, needs no second search.
 function keepPicked(citation) {
@@ -321,7 +435,7 @@ async function chooseAgain(original, index, shown) {
   await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>
     at === index ? chosen : [{ kept: { index: at, was: {}, now: {} } }]) }, shown);
 }
-async function insert(citation, doc) {
+async function insert(citation, doc = inTab()) {
   keepPicked(null);
   let begun = false, result;
   try {
@@ -337,11 +451,11 @@ async function insert(citation, doc) {
     throw error;
   }
   // The citation is in, whatever happens here: saying it failed would have it cited twice.
-  await listDocument(result).catch(() => {});
+  await listDocument(result, doc).catch(() => {});
 }
 get("cite").onclick = () => perform(cite);
 get("again").onclick = () => perform(() => insert(picked));
-get("cancel").onclick = () => stopPicking();
+get("cancel").onclick = () => stopPicking?.();
 get("edit-bibliography").onclick = () => perform(async () => {
   const doc = inTab(), shown = await doc.held();
   const review = await write("review-bibliography", {}, doc);
@@ -353,14 +467,44 @@ get("edit-bibliography").onclick = () => perform(async () => {
     editor.replaceChildren();
   }));
 });
-get("refresh-library").onclick = () => perform(() => command("refresh", { currentLibrary: true }));
+get("refresh-library").onclick = () => perform(async () => {
+  // Ibis asks there before a document gets more of the library, and waits for the answer.
+  tell(words.answer);
+  try { await command("refresh", { currentLibrary: true }); }
+  finally { if (get("status").textContent === words.answer) tell(""); }
+});
 get("delay-updates").onchange = event => perform(async () => {
   try { await command("document-options", { delayUpdates: event.target.checked }); }
   catch (error) { event.target.checked = !event.target.checked; throw error; }
 });
+get("undo-change").onclick = () => perform(() => command("undo"));
 get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
-styles.onchange = () => perform(async () => {
+// A list changes at each letter and arrow, before the person has settled on a
+// style. Only a choice with the mouse, or with Return, changes the document at
+// once. Any other waits for the button.
+let byKey = false;
+function styleWaits(waits) {
+  get("use-style").hidden = !waits;
+  if (waits) tell(words.styleWaits);
+  else if (get("status").textContent === words.styleWaits) tell("");
+}
+styles.onpointerdown = () => { byKey = false; };
+styles.onkeydown = event => {
+  const waits = !get("use-style").hidden;
+  byKey = event.key !== "Enter";
+  if (!waits || !["Enter", "Escape"].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === "Enter") return useStyle();
+  styles.value = currentStyle;
+  styleWaits(false);
+};
+styles.onchange = () => {
+  if (!byKey || !currentStyle) return useStyle();
+  styleWaits(styles.value !== currentStyle);
+};
+get("use-style").onclick = () => { styles.focus(); return useStyle(); };
+const useStyle = () => perform(async () => {
   try {
     if (currentStyle) {
       const result = await write("refresh", { defaultStyle: false });
@@ -369,6 +513,7 @@ styles.onchange = () => perform(async () => {
     }
   } finally {
     if (currentStyle) styles.value = currentStyle;
+    styleWaits(false);
   }
 });
 
@@ -404,7 +549,7 @@ get("unlink").onclick = () => perform(async () => {
   // The question is about the tab as it is now, and so is the answer.
   const doc = inTab(), { id, tab } = await doc.held();
   confirm(get("unlink-ask"), words.unlinkBody, words.unlinkConfirm, async () => {
-    await unlink(doc);
+    await unlink(doc, steps);
     // They are plain text because the person asked for it.
     seen.keep(`${id} ${tab}`, null);
     await listDocument();
@@ -431,25 +576,28 @@ async function openSidebar() {
   if (!token) throw damaged;
 
   main.hidden = false;
-  get("connect").hidden = true;
+  document.body.removeAttribute("data-waiting");
+  get("start").hidden = get("connect").hidden = get("bridge").hidden = true;
   tell("");
   if (damaged) failed(damaged);
   get("cite").focus();
 }
 // Use the connection Ibis remembers. Ask only when it knows none.
 async function connectToIbis() {
-  if (token = remembered.key) {
-    try { return await openSidebar(); }
+  if (key = remembered.key) {
+    try { await greet(); return await openSidebar(); }
     catch (error) { disconnect(); if (remembered.key) throw error; }
   }
   // Ibis shows the same number, so nobody allows another page by mistake.
   const code = String(crypto.getRandomValues(new Uint16Array(1))[0] % 10_000).padStart(4, "0");
-  tell(words.pairing.replace("{code}", () => code));
+  start(words.pairingTitle, words.pairing, code);
+  tell(`${words.pairing} ${code}`);
   try {
     const answer = await post("/pair", { code }).catch(error => { throw error.message === "connect" ? Error("denied") : error; });
     const reply = await answer.json();
     if (!reply.ok) throw Error("denied");
-    remembered.key = token = reply.data.token;
+    remembered.key = key = reply.data.token;
+    await greet();
     await openSidebar();
   } catch (error) {
     disconnect();
@@ -460,10 +608,10 @@ get("connect").onclick = () => perform(connectToIbis);
 get("bridge").onclick = () => perform(async () => {
   await openBridge();
   await connectToIbis();
-  get("bridge").hidden = true;
 });
 get("disconnect").onclick = () => perform(async () => {
   try { await rpc("disconnect", {}); }
   finally { remembered.key = null; stored.set("ibis-cited", null); disconnect(); }
 });
+start(words.startTitle, words.startLine);
 if (remembered.key) get("connect").onclick();

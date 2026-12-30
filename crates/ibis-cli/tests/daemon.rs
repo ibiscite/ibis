@@ -136,6 +136,12 @@ impl Home {
         .unwrap()
     }
 
+    fn daemon(&self) -> Process {
+        let daemon = Process(spawn_copy(self.command().arg("daemon")));
+        self.connect(Path::new(IBIS));
+        daemon
+    }
+
     fn library(&self) -> PathBuf {
         let path = self.0.path().join("invented.bib");
         std::fs::write(
@@ -270,6 +276,38 @@ fn a_daemon_at_capacity_refuses_the_connection_and_the_cli_runs_locally() {
     assert_eq!(available.status().library_loads, 0);
 }
 
+/// Every open chat of an AI app keeps a connection for as long as it lasts.
+#[test]
+fn many_ai_chats_leave_room_for_the_picker() {
+    let home = Home::new();
+    let library = home.library();
+    let _process = Process(home.command().arg("daemon").spawn().unwrap());
+    drop(home.connect(Path::new(IBIS)));
+    let mut chats = Vec::new();
+    for _ in 0..33 {
+        let mut chat = Process(
+            home.command()
+                .args(["mcp", "--file"])
+                .arg(&library)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let hello = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+            "capabilities":{},"clientInfo":{"name":"invented","version":"1"}}});
+        writeln!(chat.0.stdin.as_mut().unwrap(), "{hello}").unwrap();
+        let mut reply = String::new();
+        BufReader::new(chat.0.stdout.as_mut().unwrap())
+            .read_line(&mut reply)
+            .unwrap();
+        assert!(reply.contains("serverInfo"), "{reply}");
+        chats.push(chat);
+    }
+    assert!(home.endpoint().picker().is_ok());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline() {
@@ -349,14 +387,304 @@ fn a_single_windows_sharing_violation_keeps_the_last_successful_library_check() 
     );
 }
 
+fn linked_call(link: &ibis_link::Link, id: u64, method: &str, params: Value) -> Value {
+    let frame = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+    let bytes = link.send(&serde_json::to_vec(&frame).unwrap()).unwrap();
+    let reply: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(reply["id"], id);
+    reply
+}
+
+#[cfg(unix)]
 #[test]
-fn a_newer_client_drains_the_older_build_and_starts_one_replacement() {
+fn link_refuses_a_runtime_another_user_can_replace() {
+    use nix::unistd::Uid;
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        ibis_link::transport::same_user(Uid::from_raw(501), Uid::from_raw(502))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    let home = Home::new();
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let endpoint = Endpoint::new(&home.config(), Path::new(IBIS), Some(root.path())).unwrap();
+    assert_eq!(
+        endpoint.picker().err().unwrap().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert!(endpoint.lease().unwrap().is_some());
+}
+
+fn picker_peer(listener: &mut ibis_link::transport::Listener) -> ibis_link::transport::Framed {
+    use ibis_link::transport::{Framed, Status, Welcome};
+    let stream = listener.accept(READINESS_TIMEOUT).unwrap().unwrap();
+    let mut peer = Framed::new(stream).unwrap();
+    let hello: Value = peer
+        .request_by(std::time::Instant::now() + READINESS_TIMEOUT)
+        .unwrap()
+        .unwrap();
+    assert_eq!(hello["mode"], "picker");
+    peer.send(&Welcome::Ready(Status {
+        pid: std::process::id(),
+        library_loads: 0,
+        cli_connections: 0,
+        mcp_sessions: 0,
+    }))
+    .unwrap();
+    peer.session().unwrap();
+    peer
+}
+
+// The parent kills this engine after it has read the whole turn but before it answers.
+#[test]
+#[ignore = "child of link_never_replays_an_unanswered_turn"]
+fn hold_picker_reply() {
+    let folder = PathBuf::from(std::env::var_os("IBIS_TEST_PEER").unwrap());
+    let endpoint = Endpoint::for_program(Path::new(IBIS), None, false).unwrap();
+    endpoint.prepare().unwrap();
+    let mut listener = endpoint.listen().unwrap();
+    std::fs::write(folder.join("ready"), []).unwrap();
+    let mut peer = picker_peer(&mut listener);
+    let turn: Value = peer
+        .request_by(std::time::Instant::now() + READINESS_TIMEOUT)
+        .unwrap()
+        .unwrap();
+    std::fs::write(folder.join("received"), turn.to_string()).unwrap();
+    std::thread::sleep(READINESS_TIMEOUT);
+}
+
+#[test]
+fn link_never_replays_an_unanswered_turn() {
+    for method in ["picker/press", "picker/done"] {
+        let home = Home::new();
+        let folder = home.0.path();
+        let mut peer = Process(spawn_copy(
+            home.program(&std::env::current_exe().unwrap())
+                .env("IBIS_TEST_PEER", folder)
+                .args(["--ignored", "--exact", "hold_picker_reply"])
+                .stdout(Stdio::null()),
+        ));
+        wait_for("the test peer", READINESS_TIMEOUT, || {
+            std::fs::metadata(folder.join("ready"))
+        })
+        .unwrap();
+        let endpoint = home.endpoint();
+        let link = endpoint.picker().unwrap();
+        let request = json!({"jsonrpc":"2.0","id":7,"method":method,"params":{}});
+        std::thread::scope(|scope| {
+            let send = scope.spawn(|| link.send(&serde_json::to_vec(&request).unwrap()));
+            let received = wait_for("a complete request", READINESS_TIMEOUT, || {
+                let text = std::fs::read(folder.join("received")).unwrap_or_default();
+                serde_json::from_slice::<Value>(&text)
+            })
+            .unwrap();
+            assert_eq!(received, request);
+            peer.0.kill().unwrap();
+            peer.0.wait().unwrap();
+            assert!(send.join().unwrap().is_err());
+        });
+        assert!(!link.is_open());
+        let mut listener = endpoint.listen().unwrap();
+        let replacement = std::thread::spawn(move || {
+            let mut peer = picker_peer(&mut listener);
+            let first: Value = peer
+                .request_by(std::time::Instant::now() + READINESS_TIMEOUT)
+                .unwrap()
+                .unwrap();
+            assert_eq!(first["method"], "changes/subscribe");
+            peer.send(&json!({"jsonrpc":"2.0","id":first["id"],"result":{}}))
+                .unwrap();
+            // Closed at once, it could take its own reply with it.
+            peer
+        });
+        let fresh = endpoint.picker().unwrap();
+        linked_call(&fresh, 1, "changes/subscribe", json!({}));
+        drop(replacement.join().unwrap());
+    }
+}
+
+#[test]
+fn link_stalled_after_hello_ends_at_the_turn_deadline() {
+    stalled_turn(false);
+}
+
+#[test]
+fn link_quit_interrupts_a_stalled_turn_within_five_seconds() {
+    stalled_turn(true);
+}
+
+fn stalled_turn(quit: bool) {
+    let home = Home::new();
+    let endpoint = home.endpoint();
+    endpoint.prepare().unwrap();
+    let mut listener = endpoint.listen().unwrap();
+    let (stalled, waiting) = std::sync::mpsc::channel();
+    let peer = std::thread::spawn(move || {
+        let mut peer = picker_peer(&mut listener);
+        let message: Value = peer
+            .request_by(std::time::Instant::now() + READINESS_TIMEOUT)
+            .unwrap()
+            .unwrap();
+        assert_eq!(message["id"], 7);
+        peer.writer.write_all(b"Content-Length: 200\r\n").unwrap();
+        stalled.send(()).unwrap();
+        peer.reader.get_mut().set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
+        assert_eq!(peer.reader.read(&mut [0]).unwrap(), 0);
+    });
+    let link = endpoint.picker().unwrap();
+    std::thread::scope(|scope| {
+        let start = std::time::Instant::now();
+        let turn = scope.spawn(|| link.send(br#"{"jsonrpc":"2.0","id":7,"method":"changes/subscribe","params":{}}"#));
+        waiting.recv_timeout(READINESS_TIMEOUT).unwrap();
+        if quit {
+            let closing = std::time::Instant::now();
+            link.close();
+            assert!(turn.join().unwrap().is_err());
+            assert!(closing.elapsed() < Duration::from_secs(5));
+        } else {
+            let error = turn.join().unwrap().unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            assert!(start.elapsed() < ibis_link::Deadline::Read.duration() + Duration::from_secs(2));
+        }
+        assert!(!link.is_open());
+    });
+    // Windows lets go of the pipe only here.
+    link.close();
+    peer.join().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn link_without_a_runtime_shares_one_private_engine_and_releases_it() {
+    let home = Home::new();
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let missing = root.path().join("missing");
+    let endpoint = Endpoint::new(&home.config(), Path::new(IBIS), Some(&missing)).unwrap();
+    let first = endpoint.picker().unwrap();
+    let second = endpoint.picker().unwrap();
+    assert!(first.is_private() && second.is_private());
+    assert!(endpoint.lease().unwrap().is_none());
+    #[cfg(target_os = "linux")]
+    {
+        let command = home
+            .command()
+            .env_remove("XDG_RUNTIME_DIR")
+            .args(["search", "lantern", "--json", "--file"])
+            .arg(home.library())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert_eq!(search(command)["hits"].as_array().unwrap().len(), 1);
+        let private = Endpoint::for_program(Path::new(IBIS), Some(&home.config()), true).unwrap();
+        assert_eq!(private.connect(Path::new(IBIS)).unwrap().status().cli_connections, 1);
+    }
+    first.close();
+    assert!(linked_call(&second, 1, "changes/subscribe", json!({}))["result"].is_object());
+    second.close();
+    wait_for(
+        "the last private session to release the engine",
+        READINESS_TIMEOUT,
+        || endpoint.lease().unwrap().ok_or("still running"),
+    )
+    .map(drop)
+    .unwrap();
+}
+
+#[test]
+fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
+    use ibis_link::Frame;
+    let home = Home::new();
+    let mut daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    drop(home.connect(Path::new(IBIS)));
+    let endpoint = home.endpoint();
+    let link = endpoint.picker().unwrap();
+    let (publish, events) = std::sync::mpsc::channel();
+    link.on_frame(move |frame| {
+        if let Frame::Change(bytes) = frame {
+            let mut event: Value = serde_json::from_slice(bytes).unwrap();
+            let _ = publish.send(event["params"].take());
+        }
+    })
+    .unwrap();
+    let next = |kind: &str| loop {
+        let event = events.recv_timeout(READINESS_TIMEOUT).unwrap();
+        if event["kind"] == kind {
+            break event;
+        }
+    };
+    linked_call(&link, 1, "changes/subscribe", json!({}));
+    let opened = linked_call(
+        &link,
+        2,
+        "library/open",
+        json!({"language":"en-US","file":home.library()}),
+    );
+    let open = &opened["result"];
+    if open["libraries"][0]["condition"] == "loading" {
+        next("opened");
+    }
+    linked_call(
+        &link,
+        3,
+        "picker/typed",
+        json!({"opening":open["revision"],"number":1,"text":"lantern"}),
+    );
+    let scene = loop {
+        let scene = next("scene")["scene"].take();
+        if scene["field"]["typed"] == 1 && scene["main"].is_string() {
+            break scene;
+        }
+    };
+    linked_call(&link, 4, "picker/press", press_button(&scene, "copy"));
+    let task = next("task")["task"].take();
+    assert_eq!(task["task"]["delivery"]["action"], "copy");
+    let lookup = |client: &ibis_link::Link| {
+        let reply = linked_call(client, 8, "write/lookup", json!({"operation":task["id"]}));
+        let outcome = &reply["result"]["outcome"];
+        assert_eq!(outcome["operation"], task["id"], "{reply}");
+        assert_eq!(outcome["status"], "unknown", "{reply}");
+    };
+    lookup(&endpoint.picker().unwrap());
+    daemon.0.kill().unwrap();
+    daemon.0.wait().unwrap();
+    let done = json!({"jsonrpc":"2.0","id":5,"method":"picker/done","params":receipt(&task,"copied")});
+    assert!(link.send(&serde_json::to_vec(&done).unwrap()).is_err());
+    link.close();
+    let fresh = endpoint.picker().unwrap();
+    assert!(!fresh.is_private());
+    let (tasks, repeated) = std::sync::mpsc::channel();
+    fresh
+        .on_frame(move |frame| {
+            if let Frame::Change(bytes) = frame
+                && serde_json::from_slice::<Value>(bytes).unwrap()["params"]["kind"] == "task"
+            {
+                tasks.send(()).unwrap();
+            }
+        })
+        .unwrap();
+    assert!(linked_call(&fresh, 6, "changes/subscribe", json!({}))["result"].is_object());
+    lookup(&fresh);
+    // An old scene cannot issue a second grant on the new session.
+    assert!(linked_call(&fresh, 4, "picker/press", press_button(&scene, "copy"))["error"].is_object());
+    fresh.close();
+    assert!(repeated.try_iter().next().is_none());
+    assert!(events.try_iter().all(|event| event["kind"] != "task"));
+}
+
+#[test]
+fn link_drains_the_older_build_and_starts_one_replacement() {
     let home = Home::new();
     let path = home.library();
     let older = home.older_build();
     let mut process = Process(spawn_copy(home.program(&older).arg("daemon")));
     let connection = home.connect(&older);
     assert_eq!(connection.status().pid, process.0.id());
+    let replacement = home.endpoint().picker().unwrap();
+    assert!(!replacement.is_private());
+    assert!(linked_call(&replacement, 1, "changes/subscribe", json!({}))["result"].is_object());
     let found = search(search_cli(&home, &path));
     assert!(!found["hits"].as_array().unwrap().is_empty());
     let new = home.connect(Path::new(IBIS));
@@ -427,7 +755,7 @@ fn a_saved_evidence_row_opens_after_the_assistant_and_the_daemon_have_gone() {
 
     let _daemon = Process(spawn_copy(home.command().arg("daemon")));
     drop(home.connect(Path::new(IBIS)));
-    let mut reader = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let mut reader = Linked::open(&home).unwrap();
     reader.call("settings/change", json!({"operation":"choose-file","file":library}));
     reader.call("library/open", json!({"language":"en-US"}));
     reader.call("changes/subscribe", json!({}));
@@ -498,7 +826,7 @@ fn a_saved_evidence_row_opens_after_the_assistant_and_the_daemon_have_gone() {
     drop(ticket);
     let folder = settings.with_file_name("evidence-tickets");
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
-    reader.close();
+    reader.link.close();
 }
 
 #[test]
@@ -959,11 +1287,7 @@ struct PrivateEngine {
 
 impl PrivateEngine {
     fn start(home: &Home) -> Self {
-        Self::start_with_mode(home, "__picker_stdio")
-    }
-
-    fn start_with_mode(home: &Home, mode: &str) -> Self {
-        Self::spawn(home.command().arg(mode))
+        Self::spawn(home.command().arg("__picker_stdio"))
     }
 
     fn start_for_maintenance(home: &Home) -> Self {
@@ -984,6 +1308,96 @@ impl PrivateEngine {
         }
     }
 
+    fn close(self) {
+        let Self { mut child, input, .. } = self;
+        drop(input);
+        assert!(child.wait().unwrap().success());
+    }
+}
+
+struct Linked {
+    link: ibis_link::Link,
+    changes: std::sync::mpsc::Receiver<Value>,
+    next: u64,
+}
+
+impl Linked {
+    fn open(home: &Home) -> std::io::Result<Self> {
+        let link = home.endpoint().picker()?;
+        let (publish, changes) = std::sync::mpsc::channel();
+        link.on_frame(move |frame| {
+            if let ibis_link::Frame::Change(bytes) = frame {
+                let _ = publish.send(serde_json::from_slice(bytes).unwrap());
+            }
+        })?;
+        Ok(Self { link, changes, next: 1 })
+    }
+}
+
+fn window(home: &Home, warm: bool) -> std::io::Result<Box<dyn PickerSession>> {
+    if warm {
+        Ok(Box::new(Linked::open(home)?))
+    } else {
+        Ok(Box::new(PrivateEngine::start(home)))
+    }
+}
+
+impl PickerSession for Linked {
+    fn ask(&mut self, method: &str, params: &Value) -> Option<Value> {
+        let id = self.next;
+        self.next += 1;
+        let frame = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        let bytes = self.link.send(&serde_json::to_vec(&frame).unwrap()).ok()?;
+        Some(serde_json::from_slice(&bytes).unwrap())
+    }
+
+    fn notice(&mut self) -> Option<Value> {
+        self.changes.recv_timeout(READINESS_TIMEOUT).ok()
+    }
+
+    fn finish(self: Box<Self>) {
+        self.link.close();
+    }
+}
+
+impl PickerSession for PrivateEngine {
+    fn ask(&mut self, method: &str, params: &Value) -> Option<Value> {
+        let id = self.next;
+        self.next += 1;
+        let ask = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        write_frame(&mut self.input, &ask).ok()?;
+        loop {
+            let frame = read_response_frame(&mut self.output).ok()??;
+            if frame["method"] != "ibis/changed" {
+                assert_eq!(frame["id"], id, "{frame}");
+                return Some(frame);
+            }
+        }
+    }
+
+    fn notice(&mut self) -> Option<Value> {
+        let Self { child, output, .. } = self;
+        std::thread::scope(|scope| {
+            let (_found, waiting) = std::sync::mpsc::channel::<()>();
+            scope.spawn(move || {
+                if waiting.recv_timeout(READINESS_TIMEOUT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    let _ = child.kill();
+                }
+            });
+            read_response_frame(output).ok().flatten()
+        })
+    }
+
+    fn finish(self: Box<Self>) {
+        self.close();
+    }
+}
+
+trait PickerSession {
+    fn ask(&mut self, method: &str, params: &Value) -> Option<Value>;
+    fn notice(&mut self) -> Option<Value>;
+    fn finish(self: Box<Self>);
+
     fn call(&mut self, method: &str, params: Value) -> Value {
         let response = self.reply(method, params);
         assert!(response["result"].is_object(), "{response}");
@@ -991,23 +1405,9 @@ impl PrivateEngine {
     }
 
     fn reply(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next;
-        self.next += 1;
-        write_frame(
-            &mut self.input,
-            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        )
-        .unwrap();
-        // A change can be sent before the reply.
-        let mut response = loop {
-            let Some(frame) = read_response_frame(&mut self.output).unwrap() else {
-                panic!("the engine ended during {method}: {:?}", self.child.wait());
-            };
-            if frame["method"] != "ibis/changed" {
-                break frame;
-            }
-        };
-        assert_eq!(response["id"], id, "{response}");
+        let mut response = self
+            .ask(method, &params)
+            .unwrap_or_else(|| panic!("the engine ended during {method}"));
         if method == "library/open" && response["result"]["libraries"][0]["condition"] == "loading" {
             let opening = desktop_event(self, "opened")["opening"].take();
             assert_eq!(opening["revision"], response["result"]["revision"]);
@@ -1040,12 +1440,6 @@ impl PrivateEngine {
 
     fn done(&mut self, task: &Value, effect: &str) {
         self.call("picker/done", receipt(task, effect));
-    }
-
-    fn close(self) {
-        let Self { mut child, input, .. } = self;
-        drop(input);
-        assert!(child.wait().unwrap().success());
     }
 }
 
@@ -1291,10 +1685,10 @@ impl ProjectPicker {
 
     /// The references waiting on disk for their `.bib`.
     fn rows(&self) -> Vec<Value> {
-        let file = self.home.config().join(PICKER_PROFILE).join("cited-references.json");
-        let saved = std::fs::read(file).unwrap_or_else(|_| br#"{"entries":[]}"#.to_vec());
+        let file = self.home.config().join(PICKER_PROFILE).join("logbook/deliveries");
+        let saved = std::fs::read(file).unwrap_or_else(|_| br#"{"rows":[]}"#.to_vec());
         let mut saved: Value = serde_json::from_slice(&saved).unwrap();
-        serde_json::from_value(saved["entries"].take()).unwrap()
+        serde_json::from_value(saved["rows"].take()).unwrap()
     }
 
     /// The file holds everything cited. Undo is only offered for a last, single citation.
@@ -1686,6 +2080,20 @@ fn undo_takes_back_only_what_its_own_project_added() {
     );
 }
 
+#[test]
+fn a_project_append_still_offers_the_same_undo_after_restart() {
+    let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
+    assert!(picker.cite().is_object());
+    picker.answer("copied");
+    let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
+    picker.crash(false);
+    assert_eq!(picker.news.as_ref().unwrap()["undo"], undo);
+    let request = json!({"undo":undo["change"],"language":"en-US"});
+    let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
+    assert_eq!(undone["undone"], true, "{undone}");
+    assert_eq!(picker.close(), "% Invented\n");
+}
+
 /// Two projects, or two documents, can rest on one entry: Undo for the first
 /// citation would take it from the second.
 #[test]
@@ -1697,6 +2105,9 @@ fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
     assert!(picker.cite().is_object());
     picker.answer("copied");
     picker.additions(|news| news["undo"].is_null());
+    picker.engine.call("settings/read", json!({"operation":"read"}));
+    picker.crash(false);
+    assert!(picker.news.as_ref().unwrap()["undo"].is_null());
     let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
     assert_eq!(undone["undone"], false, "{undone}");
@@ -1772,31 +2183,22 @@ fn project_transcript() -> Vec<Value> {
 }
 
 /// The next change of this kind. One that never comes fails the test.
-fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
-    let PrivateEngine { child, output, .. } = listener;
-    std::thread::scope(|scope| {
-        let (_found, waiting) = std::sync::mpsc::channel::<()>();
-        scope.spawn(move || {
-            if waiting.recv_timeout(Duration::from_secs(30)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                let _ = child.kill();
+fn desktop_event(listener: &mut (impl PickerSession + ?Sized), kind: &str) -> Value {
+    loop {
+        let frame = listener.notice();
+        let frame = frame.unwrap_or_else(|| panic!("no {kind} change came"));
+        assert_eq!(frame["method"], "ibis/changed");
+        assert!(frame.get("id").is_none());
+        if kind == "refusal" {
+            let event = &frame["params"];
+            assert_ne!(event["kind"], "task", "a conflicting key was sent");
+            if event["scene"]["says"][0].is_object() {
+                return event["scene"]["says"].clone();
             }
-        });
-        loop {
-            let frame = read_response_frame(output).ok().flatten();
-            let frame = frame.unwrap_or_else(|| panic!("no {kind} change came"));
-            assert_eq!(frame["method"], "ibis/changed");
-            assert!(frame.get("id").is_none());
-            if kind == "refusal" {
-                let event = &frame["params"];
-                assert_ne!(event["kind"], "task", "a conflicting key was sent");
-                if event["scene"]["says"][0].is_object() {
-                    return event["scene"]["says"].clone();
-                }
-            } else if frame["params"]["kind"] == kind {
-                return frame["params"].clone();
-            }
+        } else if frame["params"]["kind"] == kind {
+            return frame["params"].clone();
         }
-    })
+    }
 }
 
 fn intake_job(engine: &mut PrivateEngine, frames: &mut Vec<Value>, work: Value) -> Value {
@@ -2049,7 +2451,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let export = shell_turn(
         engine,
         "settings/change",
-        json!({"operation":"enter","entry":{"kind":"export-settings"},"text":backup_file}),
+        json!({"operation":"enter","entry":{"kind":"export-settings","replace":false},"text":backup_file}),
     );
     assert!(backup_file.is_file());
     transcripts.push(("settings-change.export", export));
@@ -2362,7 +2764,7 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-tile", "preview/tile", json!({"doc":doc,"page":1,"scale":1000})),
         ("preview-release", "preview/release", json!({"doc":doc,"lease":1})),
         ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
-        ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
+        ("preview-find", "preview/find", json!({"doc":doc,"question":1})),
         ("preview-go-to", "preview/go-to", json!({"doc":doc,"printed":"xiv"})),
         ("preview-highlights", "preview/highlights", json!({"doc":doc})),
         (
@@ -2374,14 +2776,18 @@ fn shell_replies_are_captured_for_the_shells() {
         (
             "preview-act",
             "preview/act",
-            json!({"doc":doc,"action":"cite","page":1}),
+            json!({"doc":doc,"action":"cite","page":1,"screen":0}),
         ),
         (
             "preview-link",
             "preview/link",
             json!({"doc":doc,"turn":1,"command":{"kind":"confirm"}}),
         ),
-        ("preview-place", "preview/place", json!({"doc":doc,"page":1})),
+        (
+            "preview-place",
+            "preview/place",
+            json!({"doc":doc,"input":{"kind":"show"}}),
+        ),
     ] {
         transcripts.push((name, shell_turn(engine, method, params)));
     }
@@ -2554,16 +2960,16 @@ fn picker_references(scene: &Value) -> impl Iterator<Item = &Value> {
 
 #[test]
 fn a_warm_picker_copies_as_the_private_engine_does() {
-    for mode in ["__picker_stdio", "__picker_daemon"] {
+    for warm in [false, true] {
         let home = Home::new();
-        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let mut shell = PrivateEngine::start_with_mode(&home, mode);
+        let _daemon = warm.then(|| home.daemon());
+        let mut shell = window(&home, warm).unwrap();
         shell.call("changes/subscribe", json!({}));
         let open = shell.call("library/open", json!({"language":"en-US","file":home.library()}));
         assert!(open.get("state").is_none());
         let scene = shell.search(&open["revision"], 1, "lantern, p. 14");
         shell.press(&scene, "copy");
-        let task = desktop_event(&mut shell, "task")["task"].take();
+        let task = desktop_event(&mut *shell, "task")["task"].take();
         let delivery = &task["task"]["delivery"];
         assert_eq!(delivery["action"], "copy");
         assert_eq!(delivery["text"], scene["citation"]["text"]);
@@ -2573,7 +2979,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         shell.press(&scene, "copy");
         let after = shell.drawing(&open["revision"], 1, false);
         assert!(after["citation"].is_null());
-        shell.close();
+        shell.finish();
     }
 }
 
@@ -2589,18 +2995,15 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
         json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
     )
     .unwrap();
-    let command = {
-        let home = home.clone();
-        move || {
-            let mut command = home.command();
-            command.env("IBIS_CONFIG_DIR", &config);
-            command
-        }
-    };
-    let _daemon = Process(command().arg("daemon").spawn().unwrap());
-    // Wait for the daemon handshake before starting the pane's first turn.
+    let _daemon = Process(
+        home.command()
+            .env("IBIS_CONFIG_DIR", &config)
+            .arg("daemon")
+            .spawn()
+            .unwrap(),
+    );
     drop(home.connect(Path::new(IBIS)));
-    let shells = ibis::PaneShells::with_command(command);
+    let shells = ibis::PaneShells::new(Some(home.endpoint()));
     let session = "invented-pane-0001";
     let call = |id: u64, method: &str, params: Value| {
         shells
@@ -2656,56 +3059,13 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
 }
 
 #[test]
-fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
-    let home = Home::new();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    let mut app = PrivateEngine::spawn(home.command().args(["__picker_daemon", "--app"]));
-    let request = |channel, id| {
-        json!({"channel":channel,"frame":{
-            "jsonrpc":"2.0","id":id,"method":"changes/subscribe","params":{}
-        }})
-    };
-    for channel in [1, 2] {
-        write_frame(&mut app.input, &request(channel, 1)).unwrap();
-    }
-    let read = |app: &mut PrivateEngine| read_response_frame(&mut app.output).unwrap().unwrap();
-    let mut paste = None;
-    let mut replies = Vec::new();
-    while replies.len() < 2 || paste.is_none() {
-        let frame = read(&mut app);
-        if frame["frame"]["id"] == 1 {
-            replies.push(frame["channel"].as_u64().unwrap());
-        } else if frame["channel"] == 1 && frame["frame"]["params"]["kind"] == "settings" {
-            assert!(replies.contains(&1), "what stands now follows the reply");
-            paste = frame["frame"]["params"]["preferences"]["paste"].as_bool();
-        }
-    }
-    replies.sort_unstable();
-    assert_eq!(replies, [1, 2]);
-    let paste = paste.unwrap();
-    // One channel ends; the other goes on.
-    write_frame(&mut app.input, &json!({"channel":2})).unwrap();
-    while read(&mut app) != json!({"channel":2}) {}
-    let set = (!paste).to_string();
-    let edit = home
-        .command()
-        .args(["settings", "set", "paste", &set])
-        .output()
-        .unwrap();
-    assert!(edit.status.success(), "{edit:?}");
-    let change = desktop_event_on(&mut app, 1, "settings");
-    assert_eq!(change["preferences"]["paste"], !paste);
-    app.close();
-}
-
-#[test]
-fn news_follows_what_stands_on_private_and_relayed_pickers() {
-    for mode in ["__picker_stdio", "__picker_daemon"] {
+fn news_follows_what_stands_on_private_and_linked_pickers() {
+    for warm in [false, true] {
         let home = Home::new();
-        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let _daemon = warm.then(|| home.daemon());
+        let mut engine = window(&home, warm).unwrap();
         engine.call("changes/subscribe", json!({}));
-        let paste = desktop_event(&mut engine, "settings")["preferences"]["paste"]
+        let paste = desktop_event(&mut *engine, "settings")["preferences"]["paste"]
             .as_bool()
             .unwrap();
         let set = (!paste).to_string();
@@ -2715,18 +3075,8 @@ fn news_follows_what_stands_on_private_and_relayed_pickers() {
             .output()
             .unwrap();
         assert!(edit.status.success(), "{edit:?}");
-        assert_eq!(desktop_event(&mut engine, "settings")["preferences"]["paste"], !paste);
-        engine.close();
-    }
-}
-
-/// The next change of this kind on one of an app's channels.
-fn desktop_event_on(app: &mut PrivateEngine, channel: u64, kind: &str) -> Value {
-    loop {
-        let frame = read_response_frame(&mut app.output).unwrap().unwrap();
-        if frame["channel"] == channel && frame["frame"]["params"]["kind"] == kind {
-            return frame["frame"]["params"].clone();
-        }
+        assert_eq!(desktop_event(&mut *engine, "settings")["preferences"]["paste"], !paste);
+        engine.finish();
     }
 }
 
@@ -2737,25 +3087,18 @@ fn desktop_event_on(app: &mut PrivateEngine, channel: u64, kind: &str) -> Value 
 fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
     use ibis_engine::ShellMethod;
     const UNKNOWN: i64 = -32601;
-    for mode in ["__picker_stdio", "__picker_daemon"] {
+    for warm in [false, true] {
         let home = Home::new();
-        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let mut engine = PrivateEngine::start_with_mode(&home, mode);
-        let code = |engine: &mut PrivateEngine, method: &str| {
-            engine.reply(method, json!({"invented":true}))["error"]["code"].clone()
-        };
+        let _daemon = warm.then(|| home.daemon());
+        let mut engine = window(&home, warm).unwrap();
+        let mut code = |method: &str| engine.reply(method, json!({"invented":true}))["error"]["code"].clone();
         for method in ShellMethod::ALL {
-            assert_ne!(
-                code(&mut engine, method.as_str()),
-                UNKNOWN,
-                "{mode} {}",
-                method.as_str()
-            );
+            assert_ne!(code(method.as_str()), UNKNOWN, "warm={warm} {}", method.as_str());
         }
         for method in ["search", "cite", "schema", "picker/unknown"] {
-            assert_eq!(code(&mut engine, method), UNKNOWN, "{mode} {method}");
+            assert_eq!(code(method), UNKNOWN, "warm={warm} {method}");
         }
-        engine.close();
+        engine.finish();
     }
 }
 
@@ -3000,7 +3343,10 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
     let mut reader = PrivateEngine::start(&home);
     reader.call("changes/subscribe", json!({}));
     let mut run = |method, params| {
-        let job = reader.call(method, params)["job"].as_u64().unwrap();
+        let reply = reader.call(method, params);
+        let Some(job) = reply["job"].as_u64() else {
+            return reply["value"].clone();
+        };
         loop {
             let notice = read_response_frame(&mut reader.output).unwrap().unwrap();
             let event = &notice["params"];
@@ -3019,12 +3365,14 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
             .as_u64()
             .unwrap();
         for query in ["harbour", "lantern"] {
-            let batch = run("preview/find", json!({"doc":doc,"query":query}));
-            assert!(batch["notice"].is_null());
-            let last = run(
-                "preview/find",
-                json!({"doc":doc,"query":query,"from":batch["searched_pages"]}),
+            let start = run(
+                "preview/place",
+                json!({"doc":doc,"input":{"kind":"find","query":query,"anchored":false}}),
             );
+            let batch = run("preview/find", json!({"doc":doc,"question":start["more"]}));
+            assert!(batch["notice"].is_null());
+            let next = run("preview/place", json!({"doc":doc,"input":{"kind":"show"}}));
+            let last = run("preview/find", json!({"doc":doc,"question":next["more"]}));
             assert_eq!(last["done"], true);
             if first.is_empty() {
                 assert_eq!(last["notice"], format!("This PDF has no text to search. {expected}"));

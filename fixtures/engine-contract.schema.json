@@ -1238,6 +1238,7 @@
           "type": "string",
           "enum": [
             "online-actions-off",
+            "lab-catalogue-address",
             "online-service",
             "online-not-found",
             "online-doi-registry",

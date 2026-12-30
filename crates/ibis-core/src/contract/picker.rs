@@ -30,6 +30,9 @@ pub struct PickerOpenRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<String>,
     pub file: Option<String>,
+    /// An editor vault's own libraries, in place of the application choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault: Option<PickerVault>,
     /// A local document's display name and an opaque identity, if the shell knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_document: Option<PickerHistoryDocument>,
@@ -60,6 +63,13 @@ pub struct PickerOpenRequest {
     pub summoned: Option<bool>,
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerVault {
+    pub files: Vec<String>,
+    pub zotero: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerHistoryDocument {
@@ -83,11 +93,7 @@ pub struct PickerOpenResult {
     pub format_scope: PickerFormatScope,
     pub formats: Vec<PickerFormat>,
     pub forms: Vec<PickerForm>,
-    pub locators: Vec<PickerLocator>,
-    /// Skip hidden controls. Leaving either end returns to search.
-    pub details_tab_order: Vec<PickerDetailControl>,
     pub document_extensions: Vec<String>,
-    pub manuscript_extensions: Vec<String>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,
@@ -125,7 +131,6 @@ pub enum PickerLibraryCondition {
 pub struct PickerFormat {
     pub id: String,
     pub name: String,
-    pub forms: Vec<CitationForm>,
     /// The heading for this format in the menu.
     pub group: String,
     /// Offer this choice only for the current citation, outside remembered formats.
@@ -158,25 +163,10 @@ pub struct PickerFormatSample {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerFormatMenuRequest {
-    pub query: String,
-    pub revision: u64,
-    pub selection: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormatMenu {
     pub groups: Vec<PickerFormatGroup>,
     pub preferred_selection: Option<String>,
-    pub remembered_format: Option<String>,
     pub remember_label: Option<String>,
-    pub projects: Vec<String>,
-    pub project_label: String,
-    pub no_project_label: String,
-    pub locales: Vec<super::settings::SettingsCatalogueOption>,
-    pub locale_label: String,
-    pub default_locale_label: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -195,19 +185,12 @@ pub struct PickerFormatOption {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerDragResult {
+    /// A staged PDF instead of citation data. Text then labels the drag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_uri: Option<String>,
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerPeekSection {
-    Key,
-    Citation,
-    Bibliography,
-    Note,
-    History,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -215,8 +198,6 @@ pub struct PickerPeek {
     /// A match in a note, abstract or highlight. PDF matches come from the opened page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sentence: Option<PickerSentence>,
-    /// Menu order. Omit absent values, including history attached by the connection.
-    pub menu: Vec<PickerPeekSection>,
     /// Abstract, publication details and identifiers when there is no paper to preview.
     pub publication: Vec<String>,
     /// The citation is rendering. The scoped Peek change carries the result.
@@ -272,10 +253,6 @@ pub struct PickerPeekText {
     pub label: String,
     pub text: String,
     pub display: DisplayTree,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub html: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rtf: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -298,7 +275,6 @@ pub enum PickerDetailControl {
 pub struct PickerLocator {
     pub term: LocatorTerm,
     pub name: String,
-    pub short_name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -571,14 +547,6 @@ pub struct PickerPreviewResult {
     pub rtf: Option<String>,
     /// Ordered spans owned by request entries, including the rich text runs.
     pub display: DisplayTree,
-    pub entry: Option<PickerPeekText>,
-    pub warnings: Vec<PickerWarning>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerWarning {
-    pub item: Option<usize>,
-    pub text: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -599,7 +567,7 @@ pub struct PickerDeliverRequest {
     #[serde(default)]
     pub refusal: Option<CopyReason>,
     /// New for each Return and kept when the shell asks again after a lost
-    /// reply: only its first claim may paste ([`crate::delivered`]).
+    /// reply: only its first claim may paste ([`crate::logbook`]).
     pub delivery: DeliveryId,
 }
 
@@ -621,10 +589,6 @@ pub struct PickerDeliverResult {
     /// Writer or LyX may have received the citation before the clipboard write.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub destination_send: Option<DestinationSend>,
-    /// An editor delivery has a second reply to this turn after the shell's
-    /// acknowledgement: true on completion, or a refusal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub editor: Option<PickerEditorDelivery>,
     /// For a paste into Word: the citation as Word's citation fields hold it,
     /// so the document gets a live citation instead of the text
     /// (`ibis word insert`). Absent when Ibis copies, outside Word, with
@@ -768,12 +732,6 @@ pub enum PickerPickResult {
     Closed {},
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerEditorDelivery {
-    /// Write to the clipboard for Copy or when the editor also requested a copy.
-    pub copy: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeliveryAction {
@@ -805,20 +763,6 @@ pub enum DeliveryIntent {
 impl DeliveryIntent {
     pub const fn bibliography(self) -> bool {
         matches!(self, Self::CopyBibliography {} | Self::ReturnBibliography { .. })
-    }
-
-    /// Whether the button the person pressed said Paste.
-    pub const fn promised_paste(self) -> bool {
-        matches!(
-            self,
-            Self::Return {
-                shown: DeliveryAction::Paste,
-                ..
-            } | Self::ReturnBibliography {
-                shown: DeliveryAction::Paste,
-                ..
-            }
-        )
     }
 }
 
@@ -863,28 +807,6 @@ pub enum DeliveryEffect {
     Unknown { uncertainty: PasteUncertainty },
     Stopped {},
     WriteFailed {},
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct DeliveryReceipt {
-    pub effect: DeliveryEffect,
-    /// Nothing left Ibis. The picker keeps the search and the citation, or comes
-    /// back with them if it closed for Word, and is not brought back for a pin.
-    /// Otherwise the citation is out, or may be: the search empties and the
-    /// picker stays closed, unless the grant said `reopen`.
-    pub keep_draft: bool,
-    pub text: String,
-    /// Routine confirmations stay in the app or use an accessibility announcement.
-    pub needs_attention: bool,
-    /// Say `text` outside Ibis if the picker is closed when this arrives.
-    /// The text never holds the citation or a title.
-    pub say_outside: bool,
-    /// Whether the shell should present the receipt.
-    pub show: bool,
-    /// The citation preview, when the receipt can include copied text.
-    pub copied_text: Option<String>,
-    pub fix: Option<PickerFix>,
-    pub counts_for_login: bool,
 }
 
 /// What became of a citation held for Word.
@@ -975,6 +897,11 @@ pub enum PickerDocument {
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
+    /// Local PDF operations implemented by this picker.
+    #[serde(default)]
+    pub copy_file: bool,
+    #[serde(default)]
+    pub share_file: bool,
     /// Supplied only by a shell with these local actions available.
     #[serde(default)]
     pub offer_login: bool,
@@ -1224,34 +1151,6 @@ pub struct PickerDetails {
     pub form: Option<CitationForm>,
 }
 
-/// An editor can open only on this row of this picker reply.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerEditTarget {
-    pub revision: u64,
-    pub index: usize,
-    pub item: ItemRef,
-    /// None only for an unstaged search suggestion.
-    pub occurrence: Option<u64>,
-}
-
-/// One reference of the citation Return delivers.
-#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerEntry {
-    pub row: PickerRow,
-    pub details: PickerDetails,
-    /// Added with Tab or by hand, rather than only typed or highlighted.
-    pub added: bool,
-    pub edit_target: PickerEditTarget,
-    /// The locator as the row shows it, such as "p. 417".
-    pub note: Option<String>,
-    /// The kind its locator field starts at: the saved one, else what suits the reference.
-    pub locator_kind: LocatorTerm,
-}
-
-// The fields listed for each variant must agree before the newest queued
-// intent can replace the previous one. Commands, deliveries, relative moves
-// and highlights (which can be refused by the current rows) stay in order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerReaderPage {
