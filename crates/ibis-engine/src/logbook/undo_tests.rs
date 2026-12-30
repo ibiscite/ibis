@@ -55,6 +55,19 @@ impl Project {
 }
 
 #[test]
+fn the_last_change_stays_the_last_when_the_clock_is_put_back() {
+    let p = Project::new();
+    let first = p.add();
+    let place = p.book.place(&first);
+    let mut record = p.book.record(&first).unwrap();
+    record.at += Duration::from_secs(3600).as_nanos() as u64;
+    write(&place, &record).unwrap();
+    let last = p.edit(&format!("{OAK}@book{{elm,title={{Lamps}}}}\n"));
+    let newest = |book: &Logbook| book.undoable().pop().unwrap().0;
+    assert_eq!(newest(&p.book), last);
+}
+
+#[test]
 fn a_slow_save_offers_undo_as_soon_as_the_written_file_is_confirmed() {
     let p = Project::new();
     let change = p.change();

@@ -520,7 +520,19 @@ pub fn idle(path: &Path) -> bool {
         #[allow(unsafe_code)]
         unsafe {
             const SET_SIGNAL: i32 = 10;
-            fcntl(file.as_raw_fd(), SET_SIGNAL, SIGURG) == 0 && fcntl(file.as_raw_fd(), F_SETLEASE, F_RDLCK) == 0
+            if fcntl(file.as_raw_fd(), SET_SIGNAL, SIGURG) == 0 && fcntl(file.as_raw_fd(), F_SETLEASE, F_RDLCK) == 0 {
+                return true;
+            }
+        }
+        // Linux says who writes only of one's own files, and many network
+        // drives never do. A colleague's file must still be editable: there a
+        // save still under way shows by its size or time.
+        let refused = io::Error::last_os_error().raw_os_error();
+        let written = || file.metadata().and_then(|m| Ok((m.len(), m.modified()?))).ok();
+        let before = written();
+        refused != Some(nix::libc::EAGAIN) && {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            before.is_some() && before == written()
         }
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -1450,6 +1462,13 @@ pub fn sync_directory(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run by root this proves nothing: root may ask about every file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_of_someone_else_counts_as_idle_while_nobody_saves_it() {
+        assert!(idle(Path::new("/etc/passwd")));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

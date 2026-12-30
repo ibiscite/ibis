@@ -9,6 +9,8 @@ use std::io;
 pub(super) struct Inventory {
     pub open: Vec<(Fingerprint, Box<Record>)>,
     pub blocked: Vec<Blocked>,
+    /// When the last change was made, by the clock of then.
+    pub latest: u64,
 }
 
 pub(super) struct Blocked {
@@ -186,6 +188,7 @@ impl Logbook {
                 match read(bytes, open) {
                     Read::Newer => return Err(WriteProblem::NewerIbis.into()),
                     Read::Known(record) if path.extension().is_none() => {
+                        inventory.latest = inventory.latest.max(record.at);
                         if open {
                             inventory.open.push((id, record));
                         }
@@ -347,7 +350,8 @@ impl Logbook {
         self.scan()?.check(&[])
     }
 
-    pub(super) fn available(&self, change: &Change) -> Result<(), WriteError> {
+    /// Whether nothing else is at these documents, and when the last change was.
+    pub(super) fn available(&self, change: &Change) -> Result<u64, WriteError> {
         let inventory = self.scan()?;
         inventory.check(&change.steps)?;
         for (id, other) in inventory.open {
@@ -375,7 +379,7 @@ impl Logbook {
                 return Err(WriteProblem::Busy.into());
             }
         }
-        Ok(())
+        Ok(inventory.latest)
     }
 
     pub(super) fn history_off(&self) -> bool {
