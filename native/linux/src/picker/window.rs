@@ -165,6 +165,7 @@ impl Picker {
             library_file: RefCell::default(),
             library_extensions: RefCell::default(),
             offering_sources: Cell::default(),
+            choose: Cell::default(),
             editor: RefCell::default(),
             writer_token: RefCell::default(),
             can_suggest_manuscript: Cell::default(),

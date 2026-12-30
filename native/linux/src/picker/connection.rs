@@ -232,7 +232,8 @@ impl Picker {
         }
     }
 
-    pub(super) fn summoned(self: &Rc<Self>, page: Option<PickerReaderPage>) {
+    pub(super) fn summoned(self: &Rc<Self>, page: Option<PickerReaderPage>, choose: Option<PickerChoose>) {
+        self.choose.set(choose);
         if self.process.borrow().is_none() {
             self.start(true, page);
         } else {
@@ -247,6 +248,7 @@ impl Picker {
     pub(super) fn open_with_page(&self, summoned: bool, reload: bool, page: Option<PickerReaderPage>) {
         let paste_ready = self.paste_ready();
         let turn = Turn::Open {
+            choose: self.choose.get(),
             presentation: Box::new(ibis_core::contract::picker::PickerPresentation {
                 foreground_document: self.delivery.focus.take_document(),
                 copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),

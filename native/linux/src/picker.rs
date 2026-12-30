@@ -184,6 +184,7 @@ struct Picker {
     library_file: RefCell<Option<String>>,
     library_extensions: RefCell<Vec<String>>,
     offering_sources: Cell<bool>,
+    choose: Cell<Option<PickerChoose>>,
     editor: RefCell<Option<String>>,
     writer_token: RefCell<Option<String>>,
     can_suggest_manuscript: Cell<bool>,

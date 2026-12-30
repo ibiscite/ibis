@@ -1022,3 +1022,44 @@ fn unicode_return_and_escape_belong_to_the_input_method() {
     assert_eq!(buttons, 0);
     assert_eq!(text, "AbaraB");
 }
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn choosing_for_share_returns_only_the_answer_and_only_once() {
+    let (window, picker, mut rx) = recording("ChooseForShare");
+    picker.choose.set(Some(PickerChoose::Many));
+    picker.open(true, false);
+    let Ok(Message::Native(Turn::Open { choose, .. }, request)) = rx.try_recv() else {
+        panic!("expected a picker opening");
+    };
+    assert_eq!(choose, Some(PickerChoose::Many));
+    picker.begin_opening(8, request);
+    picker.draw(Arc::new(scene(1, 1)));
+    let returned = Rc::new(RefCell::new(Vec::new()));
+    let seen = returned.clone();
+    assert!(
+        picker
+            .share
+            .set(Box::new(move |items| seen.borrow_mut().push(items)))
+            .is_ok()
+    );
+    let item = invented_row("2026").id;
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard: None,
+        task: PickerTask::Chosen {
+            works: vec![PickedWork {
+                item: item.clone(),
+                cite: ibis_core::contract::Fingerprint::of_bytes(b"shore"),
+            }],
+        },
+    };
+    window.present();
+    for _ in 0..2 {
+        glib::MainContext::default().block_on(picker.task(&task));
+    }
+    assert_eq!(*returned.borrow(), [vec![item]]);
+    assert!(!window.is_visible());
+    window.destroy();
+}

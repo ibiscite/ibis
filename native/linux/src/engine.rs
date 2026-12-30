@@ -60,6 +60,7 @@ impl Process {
             saved: None,
             subscribed: !picker,
             id: 0,
+            choose: None,
             editor: None,
             writer_token: None,
             zotero: None,
@@ -101,6 +102,7 @@ pub struct Stream {
     /// Taken once by the window that listens.
     pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
     id: u64,
+    choose: Option<ibis_core::contract::picking::PickerChoose>,
     editor: Option<String>,
     writer_token: Option<String>,
     zotero: Option<ZoteroPresence>,
@@ -111,6 +113,7 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
+        choose: Option<ibis_core::contract::picking::PickerChoose>,
         presentation: Box<PickerPresentation>,
         writer_token: Option<String>,
         editor: Option<String>,
@@ -167,6 +170,7 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
+                choose,
                 presentation,
                 writer_token,
                 editor,
@@ -175,6 +179,7 @@ impl Stream {
                 summoned,
                 app,
             } => {
+                self.choose = choose;
                 self.app = app;
                 self.writer_token = writer_token;
                 self.open(editor, file, reload, summoned, *presentation)
@@ -285,7 +290,7 @@ impl Stream {
         }
         let opened = self.request_library_open(&PickerOpenRequest {
             vault: None,
-            choose: None,
+            choose: self.choose,
             practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
@@ -301,7 +306,7 @@ impl Stream {
             language: catalogue::language(),
             presentation: presentation.clone(),
             reload,
-            resume: true,
+            resume: self.choose.is_none(),
             summoned: Some(summoned),
         })?;
         self.editor = editor;

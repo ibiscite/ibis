@@ -64,7 +64,7 @@ impl Picker {
                 self.search.grab_focus_without_selecting();
                 true
             }
-            PickerTask::Share { works } => {
+            PickerTask::Chosen { works } | PickerTask::Share { works } => {
                 let Some(share) = self.share.get().filter(|_| !works.is_empty()) else {
                     return PickerOutcome::Failed {};
                 };
@@ -275,8 +275,7 @@ impl Picker {
             | PickerTask::CopyFile { .. }
             | PickerTask::ShareFile { .. }
             | PickerTask::Permission { .. }
-            | PickerTask::Capture { .. }
-            | PickerTask::Chosen { .. } => false,
+            | PickerTask::Capture { .. } => false,
         };
         if ok {
             PickerOutcome::Done {}
