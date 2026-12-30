@@ -216,7 +216,6 @@ pub enum Capability {
     ClipboardRestore,
     LoginItem,
     PickerAppearance,
-    PreviewPanel,
     // The menu bar or tray icon is drawn in colour, so one colour is a choice.
     ColourMenuBar,
     ShortcutPortal,
@@ -2177,7 +2176,6 @@ impl Platform {
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
-            Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
             Capability::PickerPlacement => {
@@ -2844,10 +2842,8 @@ mod tests {
             let omitted: &[Preference] = match platform {
                 Platform::MacOS => &[InterfaceLanguage, SearchLibrary],
                 Platform::Windows => &[MonochromeMenuBar],
-                Platform::Linux if platform.supports(Capability::PickerPlacement) => {
-                    &[MonochromeMenuBar, PreviewPanel, WordFields]
-                }
-                Platform::Linux => &[MonochromeMenuBar, PickerPlacement, PreviewPanel, WordFields],
+                Platform::Linux if platform.supports(Capability::PickerPlacement) => &[MonochromeMenuBar, WordFields],
+                Platform::Linux => &[MonochromeMenuBar, PickerPlacement, WordFields],
             };
             let mut expected: Vec<_> = Preference::ALL
                 .iter()

@@ -18,9 +18,9 @@ public sealed partial class PickerWindow
     {
         var panel = shown?.Panel;
         var references = shown?.Citation?.References ?? [];
-        referencesOpen &= panel is null or PickerPanelPaper && references.Length > 0;
+        referencesOpen &= panel is null && references.Length > 0;
         ShelfChevron.Glyph = referencesOpen ? "\uE70E" : "\uE70D";
-        ShowPaper(panel as PickerPanelPaper);
+        ShowPaper(shown?.Peek);
         ShowMenu(panel as PickerPanelMenu);
 
         bool wasOpen = PanelArea.Visibility == Visibility.Visible;

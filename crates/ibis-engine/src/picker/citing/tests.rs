@@ -548,6 +548,34 @@ fn reopening_last_is_one_reversible_replacement() {
 }
 
 #[test]
+fn automatic_peek_never_samples_an_online_hit_or_a_stale_search() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.alongside = true;
+    let screen = desk.search("atlas");
+    let mut online = screen.citation[0].row.clone();
+    online.id.library = crate::online::lookup_library();
+    assert!(!known::paper(&online));
+    assert!(desk.session.alongside_row().is_some());
+    desk.session.unsaved_hit = Some(Arc::new(serde_json::json!({"title":"Island Atlas"})));
+    assert!(desk.session.sample_asked().is_none());
+    assert!(desk.session.scene(None, false, "APA", &[]).peek.is_none());
+    desk.input(Input::Typed {
+        text: "tide".into(),
+        number: 2,
+    });
+    assert!(desk.session.scene(None, false, "APA", &[]).peek.is_none());
+    desk.settle();
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    let close = scene.peek.unwrap().close;
+    let press = desk.session.resolve(
+        scene.number,
+        ibis_core::contract::picking::PickerTouch::Button { id: close, on: None },
+    );
+    desk.press_on(scene.number, press);
+    assert!(desk.session.scene(None, false, "APA", &[]).peek.is_none());
+}
+
+#[test]
 fn publishing_asks_about_the_exact_url_and_a_stale_yes_never_sends_it() {
     use ibis_core::contract::{picker::PickerActionId::SaveArchiveLink, picking::PickerPanel};
     let mut desk = Desk::new(LIBRARY);
