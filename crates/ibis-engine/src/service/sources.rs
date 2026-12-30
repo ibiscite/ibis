@@ -346,6 +346,7 @@ impl Engine {
     ) -> Engine {
         Engine {
             shared: Arc::new(Shared::new(state)),
+            demo_profile: self.demo_profile.clone(),
             formatting: self.formatting.clone(),
             resources: Arc::new(Owners {
                 zotero: Mutex::new(source),

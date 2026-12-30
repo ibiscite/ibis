@@ -600,6 +600,11 @@ fn root() -> io::Result<PathBuf> {
     Ok(root)
 }
 
+/// Keep a Demo alive if the desktop loses its helper before its engine or renderer.
+pub fn pin(folder: &Path) -> io::Result<Option<std::fs::File>> {
+    DEMOS.pin(folder)
+}
+
 pub(crate) fn recover() {
     if let Ok(root) = root() {
         DEMOS.recover(&root);
@@ -804,6 +809,24 @@ mod tests {
         let check = std::fs::read_to_string(folder.path().join(CHECK_DRAFT)).unwrap();
         assert!(check.contains("[@vale2024]") && check.contains("[@demo-missing-0]"));
         assert_eq!(std::fs::read_to_string(source).unwrap(), text);
+    }
+
+    #[test]
+    fn an_active_demo_reader_outlives_the_helper() {
+        let root = crate::test_support::scratch().unwrap();
+        let owner = DEMOS.create(root.path()).unwrap();
+        let path = owner.path().to_owned();
+        prepare(&path, None, &Settings::default()).unwrap();
+        let engine = pin(&path).unwrap().unwrap();
+        let renderer = pin(&path).unwrap().unwrap();
+        drop(owner);
+        drop(engine);
+        DEMOS.recover(root.path());
+        assert!(path.join(LIBRARY_FILE).is_file());
+        assert!(path.join(CHECK_DRAFT).is_file());
+        drop(renderer);
+        DEMOS.recover(root.path());
+        assert!(!path.exists() && !path.with_extension("owner").exists());
     }
 
     #[test]

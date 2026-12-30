@@ -40,6 +40,7 @@ fn profile(source: Option<&Path>) -> io::Result<()> {
 
 /// Renders the draft on standard input as `tab`'s kind and prints the file made.
 fn render(folder: &Path, tab: Option<&str>) -> io::Result<u8> {
+    let _profile = demo::pin(folder)?.ok_or(io::ErrorKind::InvalidInput)?;
     let mut draft = String::new();
     io::stdin().lock().take(MAX_DRAFT_BYTES).read_to_string(&mut draft)?;
     let library = demo::library_file(folder).ok_or(io::ErrorKind::NotFound)?;

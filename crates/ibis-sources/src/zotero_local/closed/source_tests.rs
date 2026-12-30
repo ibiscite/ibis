@@ -638,3 +638,21 @@ fn a_link_inside_a_private_tree_never_redirects_cleanup() {
     assert!(!path.exists());
     assert!(!path.with_extension("owner").exists());
 }
+
+#[test]
+fn cleanup_never_unlinks_a_substituted_receipt() {
+    let root = tempfile::tempdir().unwrap();
+    let owner = COPIES.create(root.path()).unwrap();
+    let folder = owner.path().to_owned();
+    let marker = folder.with_extension("owner");
+    let moved = root.path().join("moved");
+    fs::write(folder.join(DATABASE), "invented").unwrap();
+    fs::rename(&marker, &moved).unwrap();
+    fs::write(&marker, "unrelated").unwrap();
+    drop(owner);
+    assert_eq!(fs::read(&marker).unwrap(), b"unrelated");
+    fs::remove_file(&marker).unwrap();
+    fs::rename(moved, marker).unwrap();
+    COPIES.recover(root.path());
+    assert!(!folder.exists());
+}

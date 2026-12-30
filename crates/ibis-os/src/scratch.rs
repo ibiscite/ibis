@@ -43,7 +43,7 @@ impl Area {
     }
 
     pub fn create(self, root: &Path) -> io::Result<Scratch> {
-        let _root = open_folder(root)?;
+        let _root = open_folder(root, false)?;
         let mut nonce = [0; 16];
         getrandom::fill(&mut nonce).map_err(io::Error::other)?;
         let name = format!("{}{:032x}", self.prefix, u128::from_le_bytes(nonce));
@@ -75,6 +75,31 @@ impl Area {
         Ok(scratch)
     }
 
+    fn owns_name(self, stem: &str) -> bool {
+        stem.strip_prefix(self.prefix)
+            .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
+    /// A separate reader can outlive the creating process. On Windows
+    /// open_folder denies delete sharing. On Unix lock the directory itself.
+    pub fn pin(self, path: &Path) -> io::Result<Option<File>> {
+        if !path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(|s| self.owns_name(s))
+        {
+            return Ok(None);
+        }
+        let (folder, _) = directory(path)?;
+        #[cfg(unix)]
+        folder.try_lock_shared()?;
+        let marker = regular(&path.with_extension("owner"))?;
+        if !private(&marker, &marker.metadata()?) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(Some(folder))
+    }
+
     pub fn recover(self, root: &Path) {
         self.sweep(root, SystemTime::now(), |_, _| false);
     }
@@ -82,7 +107,7 @@ impl Area {
     /// Unfinished transfers go immediately. For completed ones, keep the
     /// newest copies first. A live owner is never considered for eviction.
     pub fn sweep(self, root: &Path, now: SystemTime, keep: impl Fn(Duration, usize) -> bool) {
-        let Ok(_root) = open_folder(root) else { return };
+        let Ok(_root) = open_folder(root, false) else { return };
         let Ok(entries) = fs::read_dir(root) else { return };
         let mut transfers = Vec::new();
         for entry in entries.flatten() {
@@ -90,9 +115,7 @@ impl Area {
             let Some(stem) = name.to_str().and_then(|s| s.strip_suffix(".owner")) else {
                 continue;
             };
-            if stem
-                .strip_prefix(self.prefix)
-                .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            if self.owns_name(stem)
                 && let Ok(Some(transfer)) = self.reclaim(&entry.path(), stem)
             {
                 transfers.push(transfer);
@@ -161,7 +184,13 @@ impl Scratch {
     }
 
     fn clear(&self) -> io::Result<()> {
-        let (folder, id) = match directory(&self.path) {
+        // Never unlink an unrelated file substituted for a still-open receipt.
+        let marker = regular(&self.path.with_extension("owner"))?;
+        let owner = self.owner.file();
+        if file_identity(&marker, &marker.metadata()?) != file_identity(owner, &owner.metadata()?) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let (folder, id) = match checked_directory(&self.path, true) {
             Ok(open) => open,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e),
@@ -220,7 +249,15 @@ use windows::create_marker;
 pub use windows::{create_directory, file_identity, private};
 
 pub fn directory(path: &Path) -> io::Result<(File, [u8; 16])> {
-    let file = open_folder(path)?;
+    checked_directory(path, false)
+}
+
+fn checked_directory(path: &Path, removing: bool) -> io::Result<(File, [u8; 16])> {
+    let file = open_folder(path, removing)?;
+    #[cfg(unix)]
+    if removing {
+        file.try_lock()?;
+    }
     let seen = file.metadata()?;
     if !private(&file, &seen) {
         return Err(ErrorKind::InvalidData.into());
@@ -229,7 +266,9 @@ pub fn directory(path: &Path) -> io::Result<(File, [u8; 16])> {
     Ok((file, ((u128::from(volume) << 64) | u128::from(index)).to_le_bytes()))
 }
 
-fn open_folder(path: &Path) -> io::Result<File> {
+fn open_folder(path: &Path, removing: bool) -> io::Result<File> {
+    #[cfg(unix)]
+    let _ = removing;
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -241,6 +280,10 @@ fn open_folder(path: &Path) -> io::Result<File> {
     {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::*;
+        // Before touching any children, fail if a reader still pins this directory.
+        if removing {
+            options.access_mode(FILE_GENERIC_READ | DELETE);
+        }
         // No delete sharing. Pin this directory while inspecting its children.
         options
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -307,7 +350,7 @@ impl Area {
         }
         for (name, folder) in names {
             if folder {
-                self.clear_files(&open_folder(&name)?, &name, depth + 1)?;
+                self.clear_files(&open_folder(&name, true)?, &name, depth + 1)?;
                 fs::remove_dir(name)?;
             } else {
                 fs::remove_file(name)?;
