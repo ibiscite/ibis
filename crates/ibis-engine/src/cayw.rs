@@ -39,6 +39,7 @@ pub(crate) fn hand_over(
             after: Some(Text {
                 print: Fingerprint::of_bytes(bytes),
                 text: None,
+                around: None,
                 bytes: None,
             }),
             at: None,

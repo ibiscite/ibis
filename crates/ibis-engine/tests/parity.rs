@@ -138,6 +138,39 @@ fn picker_task_refusals_match_the_gap_ledger() {
             gaps.insert(gap.to_owned());
         }
     }
+    // The Ibis window has no list of tasks: compare what the shells read of its model,
+    // and the actions on a prepared file that only a shell can offer.
+    let home = include_str!("../../ibis-core/src/contract/home.rs");
+    let model = home.split_once("pub struct HomeModel {").unwrap().1;
+    let fields = names(model.split_once("\n}").unwrap().0, r"(?m)^    pub (\w+):");
+    assert!(fields.contains("cloud_folders"));
+    for (system, folder) in [
+        ("mac", "native/macos/Sources/IbisNative/Home"),
+        ("windows", "native/windows/IbisPicker"),
+        ("gnome", "native/linux/src/ibis_window"),
+    ] {
+        let mut files = Vec::new();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        walk(&root.join(folder), &mut files);
+        if system == "gnome" {
+            files.push(root.join("native/linux/src/ibis_window.rs"));
+        }
+        let source = files
+            .into_iter()
+            .filter(|path| !path.to_string_lossy().ends_with(".g.cs"))
+            .map(|path| std::fs::read_to_string(path).unwrap())
+            .collect::<String>();
+        let read = source.replace('_', "").to_ascii_lowercase();
+        for field in &fields {
+            if !read.contains(&format!(".{}", field.replace('_', ""))) {
+                gaps.insert(format!("{system} home {}", field.replace('_', "-")));
+            }
+        }
+        // On GNOME the engine's card has this button.
+        if system != "gnome" && !source.contains("\"home-open-with\"") {
+            gaps.insert(format!("{system} home open-with"));
+        }
+    }
     let lines = |file: &'static str| {
         file.lines()
             .map(str::trim)

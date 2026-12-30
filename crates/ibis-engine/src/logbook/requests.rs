@@ -302,7 +302,7 @@ impl Proposals {
         }
         for (id, path, open) in book.places() {
             if !open && let Some(mut record) = book.record(&id) {
-                record.forget();
+                record.quiet();
                 super::write(&path, &record)?;
             }
         }

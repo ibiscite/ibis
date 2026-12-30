@@ -432,10 +432,12 @@ impl Logbook {
                     .sum::<usize>()
                     > 8 * 1024 * 1024
         });
-        let off = large || self.history_off();
-        if off || record.states.iter().flatten().any(|s| *s == State::NotDone) {
-            if off || record.states.iter().flatten().all(|s| *s == State::NotDone) {
+        let off = self.history_off();
+        if off || large || record.states.iter().flatten().any(|s| *s == State::NotDone) {
+            if large || record.states.iter().flatten().all(|s| *s == State::NotDone) {
                 record.forget();
+            } else if off {
+                record.quiet();
             } else {
                 record.drop_text(|s| *s != State::NotDone);
             }

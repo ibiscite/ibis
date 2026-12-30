@@ -380,6 +380,7 @@ impl SendPlan {
                 spot: title.clone(),
                 before: None,
                 after: Some(Text {
+                    around: None,
                     print: mark.clone(),
                     text: None,
                     bytes: None,

@@ -22,6 +22,10 @@ published add-on would not have this problem.
 Then choose **Ibis › Ibis** in the document's menu bar and **Connect**.
 Ibis asks whether to allow it. Allow it if both show the same number.
 
+In the style list, letters and arrow keys only pick a style. Return or **Use This
+Style** changes the document, Escape keeps its style, and a choice with the mouse
+changes it at once.
+
 **Cite** opens the picker of Ibis itself, in the document's style. What you pick
 goes in where the cursor was when you chose **Cite**, even if you click elsewhere
 meanwhile. If the text changed so that nobody can tell where that was, nothing

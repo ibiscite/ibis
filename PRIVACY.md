@@ -237,12 +237,18 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   file for each change to a `.bib`, a manuscript, a Word, Writer or Google Docs
   document, or Zotero, written before the change starts. A stopped change can
   then be finished or taken back. It holds the document's place or name, the
-  app that proposed the change, and fingerprints of the text before and after.
+  app that proposed the change, the keys or names of what changed, and
+  fingerprints of the text before and after.
   The text itself, which can include citations and parts of your document, is
   kept only for the last 20 changes that Undo can take back. Ibis remembers up
-  to 300 changes. While Citation history is off, finished changes keep no text,
-  so they have no Undo. The folder never leaves this computer and is not part
-  of a settings backup.
+  to 300 changes. While Citation history is off, finished changes keep no text.
+  Undo can then only take out what was added to a `.bib`, because its key and
+  fingerprint find it in the file. A record that Ibis can no longer read stays in
+  the folder as it is, until you delete it. The folder never leaves this computer
+  and is not part of a settings backup.
+- **References you linked to a PDF:** the same folder's `reader-links` file holds
+  the reference you chose for a PDF, with fingerprints of the file and its place.
+  It never holds the path.
 - **Deliveries:** the same folder's `deliveries` file holds up to 64 random IDs,
   times and outcomes, with a fingerprint of a citation built from several steps.
   Each new delivery removes settled entries older than an hour. Ibis refuses a
@@ -288,7 +294,8 @@ MCP responses go to the client that started the server, as listed below.
 The command line and MCP share a local engine. On Unix a private domain
 socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
-and has no network listener. Temporary runtime files contain no reference
+and has no network listener, except the ones for editors, the Word pane and
+Google Docs that you turn on, listed below. Temporary runtime files contain no reference
 data. **Online actions** in Settings › Libraries is on by default, with
 the lookup services (Crossref, PubMed and PubMed Central, arXiv, Open Library,
 OpenAlex, Wikidata, ClinicalTrials.gov and the Federal Register), and
@@ -349,6 +356,8 @@ from Microsoft separately from these local requests.
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
 | Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. Protocol. |
+| Google Docs | Off until you turn it on in Settings › Editors. While it is on and Ibis is running, Ibis listens on `127.0.0.1:37478`. It answers only the sidebar of the document you allowed in Ibis's own notice, until you disconnect it. The sidebar runs in your browser and sends Ibis the document's citations, which stay on this computer. Your library is shown only in Ibis's own frame, which Google's page can't read. Updating citations from your library asks you in Ibis first. The citations you choose go into the document with their reference data, so Google and everyone with access to the document receive them. |
+| Share as Link | When you choose a cloud folder for a pack, Ibis saves the pack there, PDFs included if you added them. The cloud service on your computer uploads it. Ibis itself sends nothing. |
 | Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
