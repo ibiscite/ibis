@@ -861,9 +861,24 @@ pub struct HomeCard {
     pub buttons: Vec<CardButton>,
 }
 
+/// Native preview presentation. Only a press of save releases the actual paths.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CardPreview {
+    pub selectable: bool,
+    pub monospaced: bool,
+    pub rtf: Option<String>,
+    pub urls: bool,
+    pub filename: Option<String>,
+    pub folder: bool,
+    pub cloud: bool,
+    pub save: Option<CardRole>,
+}
+
 /// Draw what is there from top to bottom.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CardRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<CardPreview>,
     /// Stays with the row while the card is ticked and opened, so an app can
     /// keep its controls and its place.
     pub id: String,
@@ -943,6 +958,9 @@ pub enum CardRole {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CardButton {
+    /// An acknowledgement needs an explicit press. Return alone cannot agree.
+    #[serde(default)]
+    pub explicit: bool,
     pub role: CardRole,
     /// When the answer is lost, close the review and say this.
     #[serde(default, skip_serializing_if = "Option::is_none")]

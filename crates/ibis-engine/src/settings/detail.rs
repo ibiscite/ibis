@@ -1696,7 +1696,13 @@ fn backup(importing: bool) -> Page {
             },
         )
     } else {
-        let picker = picker(SettingsEntry::ExportSettings {}, "settings-export-button", &["json"]);
+        let picker = picker(
+            SettingsEntry::ExportSettings {
+                replace: !cfg!(target_os = "macos"),
+            },
+            "settings-export-button",
+            &["json"],
+        );
         let today = crate::online::today();
         (
             "settings-export",

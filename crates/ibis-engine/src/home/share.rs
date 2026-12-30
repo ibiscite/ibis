@@ -577,6 +577,31 @@ impl Screen {
         }
         rows.push(CardRow {
             id: "SharePreview".into(),
+            preview: Some(CardPreview {
+                selectable: share.handoff.is_some(),
+                monospaced: current.way == Some(ReferenceFile),
+                rtf: share
+                    .handoff
+                    .as_ref()
+                    .and_then(|h| h.rtf.as_ref())
+                    .filter(|s| s.len() <= 200_000)
+                    .cloned(),
+                urls: current.way == Some(Links),
+                filename: share
+                    .handoff
+                    .as_ref()
+                    .and_then(|h| h.files.first())
+                    .map(|f| f.filename.clone()),
+                folder: current.folder,
+                cloud: current.way == Some(Pack),
+                save: share.handoff.as_ref().filter(|h| !h.files.is_empty()).map(|_| {
+                    if matches!(share.main, HomeShareMain::Save) {
+                        CardRole::Main
+                    } else {
+                        CardRole::More
+                    }
+                }),
+            }),
             details: share
                 .preview
                 .iter()
@@ -592,7 +617,11 @@ impl Screen {
             let save = matches!(share.main, HomeShareMain::Save);
             buttons.push(card::button(
                 CardRole::Main,
-                if save { labels.save_as.clone() } else { labels.copy },
+                if save {
+                    labels.save_as.clone()
+                } else {
+                    labels.copy.clone()
+                },
                 if save {
                     !payload.files.is_empty()
                 } else {
@@ -602,7 +631,10 @@ impl Screen {
             if !save && !payload.files.is_empty() {
                 buttons.push(card::button(CardRole::More, labels.save_as, true));
             }
-            if matches!(current.way, Some(ReferenceFile | Pack)) || payload.text.is_some() {
+            if save && share.can_copy && payload.sends.is_empty() {
+                buttons.push(card::button(CardRole::More, labels.copy, true));
+            }
+            if !payload.files.is_empty() || payload.text.is_some() {
                 buttons.push(card::button(CardRole::Extra, labels.share, true));
             }
             if let Some(offer) = payload.sends.get(self.destination) {
@@ -624,7 +656,10 @@ impl Screen {
                 }
             }
         } else {
-            buttons.push(card::button(CardRole::Main, labels.continue_without, true));
+            buttons.push(CardButton {
+                explicit: true,
+                ..card::button(CardRole::Main, labels.continue_without, true)
+            });
         }
         let card = HomeCard {
             base: self.base,
@@ -706,7 +741,13 @@ pub(super) fn begin(
         if let CardAct::Press { button, file: None } = act {
             if *revision != card.revision
                 || job.state.running
-                || !matches!(&job.state.result,Some(HomeResult::Card{card}) if card.revision==*revision)
+                || !match &job.state.result {
+                    Some(HomeResult::Card { card }) => card.revision == *revision,
+                    Some(HomeResult::Report { report }) => {
+                        report.card.as_ref().is_some_and(|c| c.revision == *revision)
+                    }
+                    _ => false,
+                }
                 || !card.buttons.iter().any(|b| b.role == *button && b.enabled)
             {
                 return Err(bad());
@@ -729,13 +770,23 @@ pub(super) fn begin(
                         .get(screen.destination)
                         .and_then(|s| s.confirmation.clone())
                         .ok_or_else(bad)?;
+                    let mut spent = screen.clone();
+                    if let Some(shown) = &mut spent.shown
+                        && let Some(handoff) = &mut Arc::make_mut(shown).handoff
+                    {
+                        handoff.sends.clear();
+                    }
+                    *next = Some(spent);
                     request.work = Send { confirmation };
                     return Ok(None);
                 }
+                CardRole::More if matches!(share.main, HomeShareMain::Save) && share.can_copy => CardDelivery::Copy,
                 CardRole::Main | CardRole::More if share.choice.folder => CardDelivery::SaveFolder,
                 CardRole::Main | CardRole::More => CardDelivery::Save,
                 CardRole::Extra if share.choice.folder => CardDelivery::ShareFolder,
-                CardRole::Extra if matches!(share.choice.way, Some(Pack | ReferenceFile)) => CardDelivery::ShareFiles,
+                CardRole::Extra if payload.text.is_none() || matches!(share.choice.way, Some(Pack | ReferenceFile)) => {
+                    CardDelivery::ShareFiles
+                }
                 CardRole::Extra => CardDelivery::ShareText,
                 _ => return Err(bad()),
             };
@@ -767,6 +818,17 @@ pub(super) fn begin(
 
 impl Progress {
     pub(super) fn share_card(&self, result: Result<HomeResult, String>, words: Words) -> Result<HomeResult, String> {
+        if let Ok(HomeResult::Report { mut report }) = result {
+            // Keep the other handoffs available after the one-use send.
+            self.update(|job, _| {
+                if let Some(screen) = &mut job.screen
+                    && let Ok(HomeResult::Card { card }) = screen.draw(words)
+                {
+                    report.card = Some(card);
+                }
+            });
+            return Ok(HomeResult::Report { report });
+        }
         let Ok(HomeResult::Share { share }) = result else {
             return result;
         };
@@ -787,7 +849,14 @@ impl Progress {
                     .collect(),
             );
         }
-        screen.draft = share.choice.clone();
+        // Hidden controls keep their last choice when switching formats.
+        screen.draft.way = share.choice.way;
+        if share.has_style {
+            screen.draft.style.clone_from(&share.choice.style);
+        }
+        if !share.formats.is_empty() {
+            screen.draft.format = share.choice.format;
+        }
         screen.shown = Some(Arc::new(share));
         let result = screen.draw(words).map_err(|e| words.error(e));
         self.update(|job, _| job.screen = Some(screen));
@@ -840,6 +909,9 @@ mod card_tests {
         };
         let folder = card(f.run(tick("folder")));
         let review = card(f.run(tick("pdfs")));
+        let preview = review.rows.iter().find_map(|row| row.preview.as_ref()).unwrap();
+        assert!(!preview.selectable && preview.filename.is_none() && preview.save.is_none());
+        assert!(review.buttons.iter().any(|b| b.role == CardRole::Main && b.explicit));
         assert!(
             review
                 .rows

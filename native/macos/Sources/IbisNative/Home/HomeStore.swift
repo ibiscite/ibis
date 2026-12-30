@@ -53,6 +53,11 @@ final class HomeStore: ObservableObject {
             guard !newValue, !busy else { return }
             addingReference = false
             card = nil
+            cardReport = nil
+            if let pendingShare {
+                self.pendingShare = nil
+                share(pendingShare.references, asDraft: pendingShare.draft)
+            } else { readSavedDocument() }
         }
     }
     @Published private(set) var bibliographies: [HomeSection: Bibliography] = [:]
@@ -66,13 +71,7 @@ final class HomeStore: ObservableObject {
         }
     }
     let fileSharing = FileSharingPicker()
-    /// The Share sheet, while it is open.
-    @Published var sharing: HomeSharing? {
-        didSet {
-            // A sheet that goes away takes its running preview along.
-            if sharing == nil, oldValue != nil, job?.running == true { cancel() }
-        }
-    }
+    @Published private(set) var cardReport: HomeReport?
     @Published private(set) var reviewing: ChangeReview?
 
     var batchReview: ChangeReview? {
@@ -251,7 +250,7 @@ final class HomeStore: ObservableObject {
 
     /// Asks nothing online, and leaves any other report or an open review alone.
     private func readSavedDocument() {
-        guard let path = savedDocument, !busy, reviewing == nil else { return }
+        guard let path = savedDocument, !busy, !showingSheet, reviewing == nil else { return }
         savedDocument = nil
         guard reports[.thisDocument]?.tools?.path == path else { return }
         run(.checkDocumentLocal(path: path), in: .thisDocument)
@@ -362,11 +361,28 @@ final class HomeStore: ObservableObject {
 
     func setDraft(_ items: [ItemRef]) { draft = items }
 
+    func shareShown() {
+        guard !busy else { return }
+        switch section {
+        case .thisDocument:
+            if let source = reports[.thisDocument]?.tools?.pack { beginShare(source) }
+        case .library:
+            guard !libraryLoading, libraryReadError == nil, let library, acceptsList(selectedItems) else { return }
+            // The whole list, with the rows that are not loaded yet.
+            beginShare(chosen.isEmpty ? .shown(query: library.query) : .selection(items: selectedItems))
+        }
+    }
+
+    private func beginShare(_ source: HomePackSource) {
+        guard !showingSheet else { return }
+        run(.shareCard(source: source, style: style?.id), in: .library)
+    }
+
     func shareDraft() { share(draft, asDraft: true) }
 
     func share(_ items: [ItemRef], asDraft: Bool = false) {
         guard !items.isEmpty else { return }
-        guard model != nil, !busy else { pendingShare = (items, asDraft); return }
+        guard model != nil, !busy, !showingSheet else { pendingShare = (items, asDraft); return }
         beginShare(asDraft ? .draft(items: items) : .selection(items: items))
     }
 
@@ -405,7 +421,7 @@ final class HomeStore: ObservableObject {
         retired = true
         // A drag provider or save panel can outlive the window. Retire
         // its sheet identity before a late request can hand off a file.
-        sharing = nil
+        cardReport = nil
         pendingShare = nil
         card = nil
         receipt = nil
@@ -523,15 +539,19 @@ final class HomeStore: ObservableObject {
 
     private var pendingEdits: [HomeWork] = []
 
+    private var editingCard = false
     var preparingCard: Bool {
-        if case .card = job?.result { return job?.running == true }
+        if editingCard { return true }
+        if case .card = job?.result { return job?.running == true && job?.cancellable == true }
         return false
     }
 
     /// A press confirms exactly this revision. An edit can overtake a lookup.
     func answer(_ act: CardAct, typed: [String: String] = [:], revision: UInt64) {
         guard let card else { return }
-        if case .press = act, card.revision != revision { return }
+        if case .press = act {
+            guard card.revision == revision, !busy else { return }
+        } else if card.base != revision { return }
         let work = HomeWork.card(act: act, revision: revision, typed: typed.map { CardTyped(row: $0.key, text: $0.value) })
         if busy {
             guard preparingCard else { return }
@@ -1050,9 +1070,13 @@ final class HomeStore: ObservableObject {
         reviewing = nil
         busy = true
         job = nil
-        if !work.isShareWork {
-            if destination == .library { libraryNotice = nil }
-            else { messages[destination] = nil }
+        if destination == .library { libraryNotice = nil }
+        messages[destination] = nil
+        switch work {
+        case .card(.choose, _, _), .card(.set, _, _):
+            cardReport = nil
+            editingCard = true
+        default: editingCard = false
         }
         switch work {
         case .checkDocumentLocal: refreshing = true
@@ -1071,11 +1095,22 @@ final class HomeStore: ObservableObject {
                         self?.setDocument(opened)
                     }
                     if !answer.running {
+                        if case let .delivery(action, payload, title) = answer.result, let self {
+                            guard case let .card(.press(role, _), revision, _) = work,
+                                  let card, card.revision == revision,
+                                  let button = card.buttons.first(where: { $0.role == role }) else { throw LinkError.changed }
+                            let close = try await deliver(action, payload, title: title, label: button.label, revision: revision)
+                            if close { self.card = nil; cardReport = nil }
+                            end(section: destination)
+                            return
+                        }
                         self?.complete(answer, work: work, section: destination,
                                        checkOnlineAfterChoosing: checkOnlineAfterChoosing)
                         return
                     }
                     self?.job = answer
+                    if case let .card(next) = answer.result, answer.cancellable,
+                       self?.card?.base == next.base { self?.card = next }
                 }
                 throw LinkError.changed
             } catch {
@@ -1086,9 +1121,9 @@ final class HomeStore: ObservableObject {
                     self.card = nil
                     messages[destination] = lost
                     readLibrary()
-                } else if case .send = work { sendEnded(nil) }
-                else if work.isShareWork { shareEnded(.failure(.init(text: problem(error)))) }
-                else { messages[destination] = problem(error) }
+                    if self.section != destination { messages[self.section] = lost }
+                    NoticeHUD.announce(lost)
+                } else { messages[destination] = problem(error) }
                 if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }
                 end(section: destination)
             }
@@ -1100,11 +1135,7 @@ final class HomeStore: ObservableObject {
         guard !retired else { return close() }
         if !pendingEdits.isEmpty { return end(section: destination) }
         guard let result = answer.result else {
-            if case .send = work {
-                sendEnded(nil, problem: answer.status.isEmpty ? nil : answer.status)
-            }
-            else if work.isShareWork { shareEnded(.failure(.init(text: answer.status))) }
-            else { messages[destination] = answer.status }
+            messages[destination] = answer.status
             if destination == .thisDocument, document == nil { messages[section] = answer.status }
             end(section: destination)
             // Refused when the reference changed: show it as it is now.
@@ -1116,6 +1147,15 @@ final class HomeStore: ObservableObject {
             if destination == .thisDocument { section = .thisDocument }
             setDocument(next)
         case let .report(report):
+            if case let .card(.press(role, _), revision, _) = work, card?.revision == revision,
+               card?.buttons.first(where: { $0.role == role })?.lost != nil {
+                cardReport = report
+                card = report.card
+                if card == nil { messages[section] = report.message }
+                NoticeHUD.announce(report.message)
+                end(section: destination)
+                return
+            }
             switch work {
             case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .card(act: .press, revision: _, typed: _):
                 if destination == .library {
@@ -1130,25 +1170,21 @@ final class HomeStore: ObservableObject {
             if let undo = report.undo, let document = document?.path {
                 receipt = ChangeReceipt(text: undo.label, document: document, undo: .manuscript(undo.change))
             }
-            if case .send = work {
-                sendEnded(report)
-            } else {
-                let earlier = reports[destination]
-                if destination == .thisDocument { reportCard = nil }
-                reports[destination] = report
-                if refreshing {
-                    // The chosen line stays chosen while it is still there.
-                    let chosen = evidence.flatMap { index in earlier?.findings.indices.contains(index) == true ? earlier?.findings[index] : nil }
-                    evidence = report.findings.firstIndex { $0.text == chosen?.text && $0.kind == chosen?.kind }
-                    if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
-                    if report.message != earlier?.message { NoticeHUD.announce(report.message) }
-                } else if destination == .thisDocument { evidence = nil }
-                if let tools = report.tools {
-                    if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
-                    pendingBibliography = (destination, tools.items)
-                }
+            let earlier = reports[destination]
+            if destination == .thisDocument { reportCard = nil }
+            reports[destination] = report
+            if refreshing {
+                // The chosen line stays chosen while it is still there.
+                let chosen = evidence.flatMap { index in earlier?.findings.indices.contains(index) == true ? earlier?.findings[index] : nil }
+                evidence = report.findings.firstIndex { $0.text == chosen?.text && $0.kind == chosen?.kind }
+                if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
+                if report.message != earlier?.message { NoticeHUD.announce(report.message) }
+            } else if destination == .thisDocument { evidence = nil }
+            if let tools = report.tools {
+                if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
+                pendingBibliography = (destination, tools.items)
             }
-        case let .share(share): shareEnded(.success(share))
+        case .share, .delivery: messages[destination] = PickerWords.text(.requestFailed)
         case let .copied(html, message, rtf, text):
             if write(text, html: html, rtf: rtf, token: copyToken) {
                 if destination == .library { libraryNotice = LibraryNotice(text: message) }
@@ -1216,6 +1252,12 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    func cardProblem(_ message: String, revision: UInt64) {
+        guard card?.revision == revision else { return }
+        messages[.library] = message
+        NoticeHUD.announce(message)
+    }
+
     func write(_ text: String, html: String?, rtf: String?, token: UInt32) -> Bool {
         withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
             ibis_native_write(token, text, html, rtf, false, false) != 0
@@ -1226,6 +1268,7 @@ final class HomeStore: ObservableObject {
         recordReply = nil
         guard !retired else { return close() }
         busy = false
+        editingCard = false
         refreshing = false
         job = nil
         task = nil
@@ -1233,9 +1276,7 @@ final class HomeStore: ObservableObject {
             run(pendingEdits.removeFirst(), in: .library)
         } else if let fixes = report?.fixes {
             preview(in: destination, fixes)
-        } else if sharing?.again == true {
-            prepareShare()
-        } else if let pendingShare {
+        } else if let pendingShare, !showingSheet {
             self.pendingShare = nil
             share(pendingShare.references, asDraft: pendingShare.draft)
         } else if let pendingDocument {
@@ -1303,15 +1344,6 @@ final class HomeStore: ObservableObject {
 
     private func problem(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? PickerWords.text(.requestFailed)
-    }
-}
-
-private extension HomeWork {
-    var isShareWork: Bool {
-        switch self {
-        case .prepareShare, .acknowledgeShare, .send: true
-        default: false
-        }
     }
 }
 

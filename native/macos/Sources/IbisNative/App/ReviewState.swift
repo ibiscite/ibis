@@ -407,7 +407,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 await waitFor("the Share sheet and draft summary") {
                     window.attachedSheet?.isVisible == true && !store.busy
-                        && store.sharing?.ready != nil
+                        && store.card?.rows.contains { $0.preview?.selectable == true } == true
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
@@ -560,13 +560,13 @@ enum ReviewState: String, CaseIterable {
                 await waitFor("the Paste search result") { settings.reviewMatches.contains { $0.id == .paste } }
                 settings.revealForReview(.paste)
                 await waitFor("the highlighted Paste row in Citing") {
-                    window.title == SettingsPane.citing.title && settings.reviewSidebar[.measure("settings-search-reveal")] != nil
+                    settings.pane == .citing && window.title == settings.pageTitle && settings.reviewSidebar[.measure("settings-search-reveal")] != nil
                 }
             }
             if self == .settingsAboutLinks {
                 settings.showAboutLinksForReview()
                 await waitFor("the Links detail and Back button") {
-                    window.title != settingsPane.title && window.toolbar?.visibleItems?.isEmpty == false
+                    window.title != settings.pageTitle && window.toolbar?.visibleItems?.isEmpty == false
                 }
             }
             await readyKeyWindow(window)

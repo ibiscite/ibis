@@ -25,7 +25,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
         self.loginItem = loginItem
-        let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
+        let model = SettingsModel(engine: engine.separateConnection(), libraries: libraries, pasteAccess: pasteAccess,
                                   updates: updates, updateFacts: updateFacts, openFile: openFile) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys)
             applied(saved)
@@ -33,16 +33,14 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         self.model = model
         let window = SettingsHostWindow(shortcuts: shortcuts)
         model.hostWindow = window
+        model.shortcutRegistered = { [weak shortcuts] in shortcuts?.active != nil && shortcuts?.registrationIssue == nil }
+        model.reloadLibrary = reloadLibrary
         model.chooseLibrary = { [weak window] in if let window { chooseLibrary(window) } }
         window.recordPickerKey = { [weak model] event in model?.recordKey(event) ?? false }
         window.isReleasedWhenClosed = false
         super.init(window: window)
         let host = NSHostingController(rootView: SettingsRoot(
-            model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries, aiAdditions: aiAdditions,
-            reloadLibrary: { [weak model] in
-                reloadLibrary()
-                model?.read()
-            }))
+            model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries, aiAdditions: aiAdditions))
         host.sceneBridgingOptions = [.title, .toolbars]
         window.contentViewController = host
         window.setContentSize(NSSize(width: CGFloat(LayoutTokens.settingsWidth),
@@ -82,11 +80,12 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     /// One page's detail, opened from outside Settings, with Back to the page.
     func show(_ pane: SettingsPane, detail: SettingsDetailTarget) {
-        show(pane)
-        model.details = [detail]
+        model.choose(pane, detail: detail)
+        showWindow(nil)
     }
 
     var pane: SettingsPane { model.pane }
+    var pageTitle: String? { model.screen?.pages.first { $0.id == pane }?.title }
 
     func loadForReview() -> Bool {
         if !model.busy, model.saved == nil, model.problem != nil { model.read() }
@@ -112,7 +111,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         return shortcuts.issue == .shortcutInUse
     }
 
-    func showAboutLinksForReview() { model.details = [.aboutLinks] }
+    func showAboutLinksForReview() { model.choose(.about, detail: .aboutLinks) }
 
     var reviewMatches: [SettingsMatch] { model.matches }
     var reviewSidebar: [ReviewAnchor: CGRect] { model.reviewSidebar }
@@ -178,49 +177,21 @@ private final class SettingsHostWindow: NSWindow {
     }
 }
 
-/// One jump to a row; asking again for the same row is a new jump.
-struct SettingsReveal: Equatable {
-    let row: SettingsRowId
-    var fromSearch = false
-    let id = UUID()
-}
-
-/// What Settings shows: the saved settings the engine returns, the chosen pane and the search.
 @MainActor
 final class SettingsModel: ObservableObject {
     weak var hostWindow: NSWindow?
     var reviewSidebar: [ReviewAnchor: CGRect] = [:]
-    @Published private(set) var saved: SettingsResult? {
-        didSet { if saved?.preferences != oldValue?.preferences { values = saved?.preferences.values ?? [:] } }
-    }
-    /// Each saved preference by key, read once per reply rather than once per row drawn.
-    private var values: [String: PreferenceValue] = [:]
-
-    func preference(_ key: SettingsPreference) -> PreferenceValue? { values[key.rawValue] }
-
-    func dependencyMet(for row: SettingsRow) -> Bool {
-        switch row.enabledWhen {
-        case nil: true
-        case let .on(key): preference(key)?.isOn == true
-        }
-    }
-
-    @Published private(set) var busy = false {
-        didSet {
-            guard !busy, readWhenIdle else { return }
-            Task { [weak self] in
-                guard let self, !busy, readWhenIdle else { return }
-                readWhenIdle = false
-                read(notifying: false)
-            }
-        }
-    }
-    private var readWhenIdle = false
-    private var readingSettings = false
-    private var pendingEntry: (SettingsEntry, String)?
+    @Published private(set) var saved: SettingsResult?
+    @Published private(set) var screen: SettingsScreen?
+    var pane: SettingsPane { screen?.open ?? .general }
+    @Published private(set) var busy = false
+    private var tail: Task<Void, Never>?
+    private var queued = 0
     private var askedZotero = false
-    @Published var details: [SettingsDetailTarget] = []
-    @Published private(set) var detailRevision = 0
+    // Only plain fields without an explicit submit button can have a pending blur.
+    var draft: (id: String, text: String)?
+    var shortcutRegistered = { false }
+    var reloadLibrary: () -> Void = {}
     @Published var notice: String?
     @Published var screenGranted = false
     @Published var zoteroPresence: ZoteroPresence?
@@ -234,28 +205,23 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var resetUndo: SettingsUndo?
     private var restoreNativeReset: (() -> Void)?
     private var undoExpiry: Task<Void, Never>?
-    private var choosingFile = false
     /// Opens the picker's Choose Library sheet over this window.
     var chooseLibrary: () -> Void = {}
     /// The settings file, named even when it cannot be read so it can be repaired.
     @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
     @Published private(set) var pasteLimited = false
-    @Published var pane: SettingsPane
     @Published var query = "" { didSet { if query != oldValue { search() } } }
-    @Published private(set) var matches: [SettingsMatch] = []
-    @Published private(set) var searching = false
-    @Published private(set) var searchProblem: String?
-    private var searchTask: Task<Void, Never>?
+    @Published var matches: [SettingsMatch] = []
+    @Published var searching = false
+    @Published var searchProblem: String?
+    var searchTask: Task<Void, Never>?
     /// The result Return opens: the first match, moved with the arrow keys.
     @Published var highlighted: SettingsRowId?
     @Published var searchFocused = false
     /// The row a search led to: scrolled into view and tinted for a moment.
     @Published var revealed: SettingsReveal?
-    /// Counts saves made outside this window, so an older reply here reads again.
-    private var savedElsewhere = 0
     let engine: EngineClient
-    private lazy var searchEngine = engine.separateConnection()
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
     private let openFile: (URL) -> Void
@@ -278,67 +244,147 @@ final class SettingsModel: ObservableObject {
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
         self.applied = applied
-        pane = .general
     }
 
-    private func search() {
-        searchTask?.cancel()
-        matches = []
-        highlighted = nil
-        searchProblem = nil
-        searching = !query.allSatisfy(\.isWhitespace)
-        guard searching else { return }
-        searchTask = Task { [weak self, searchEngine, query] in
-            do {
-                let hits = try await searchEngine.searchSettings(query)
-                guard let self, !Task.isCancelled else { return }
-                matches = hits.compactMap { SettingsMatch($0, capabilities: self.capabilities) }
-                highlighted = matches.first?.id
-                searching = false
-            } catch {
-                guard let self, !Task.isCancelled else { return }
-                searchProblem = pickerError(error)
-                searching = false
+    // Keep each act, its local effect and Finished together on this window's connection.
+    private func enqueue(_ operation: @escaping @MainActor () async throws -> Void) {
+        queued += 1
+        busy = true
+        tail = Task { [tail] in
+            await tail?.value
+            defer {
+                queued -= 1
+                if queued == 0 { busy = false; self.tail = nil }
+            }
+            do { try await operation() }
+            catch let error as EngineClient.Rejected { problem = error.data.text }
+            catch is SettingsSaveFailed { problem = PickerWords.text(.settingsSaveFailed) }
+            catch { problem = pickerError(error) }
+        }
+    }
+
+    func choose(_ page: SettingsPane, detail: SettingsDetailTarget? = nil, reveal: SettingsRowId? = nil) {
+        notice = nil
+        problem = nil
+        turn(.show(detail: detail, page: page), reveal: reveal)
+    }
+
+    func read() {
+        guard !busy else { return }
+        refreshPasteAccess()
+        if hostWindow != nil || screen != nil {
+            turn(screen == nil ? .show(detail: nil, page: .general) : .refresh)
+        } else {
+            // Welcome needs the saved settings without opening a Settings page.
+            enqueue { [self] in
+                do { useSaved(try await engine.readSettings()) }
+                catch { await readFailed() }
             }
         }
     }
 
-    func choose(_ pane: SettingsPane) {
-        if pane != self.pane {
-            notice = nil
-            if saved != nil { problem = nil }
+    private func readFailed() async {
+        saved = nil
+        file = try? await engine.settingsFile()
+        problem = PickerWords.text(.settingsReadFailed)
+    }
+
+    private func ask(_ input: SettingsAct) async throws -> SettingsResult {
+        // An act can spend a press. A reconnect must never replay it.
+        let result = try await engine.sendChange(SettingsReadMethod.self, .act(input: input))
+        guard result.screen != nil else { throw LinkError.invalidFrame }
+        return result
+    }
+
+    func turn(_ input: SettingsAct, reveal: SettingsRowId? = nil,
+              secret: (() -> String?)? = nil, completed: ((Bool) -> Void)? = nil) {
+        if case .show = input, let draft {
+            self.draft = nil
+            turn(.enter(id: draft.id, text: draft.text))
         }
-        self.pane = pane
-        if pane == .libraries { discoverLibrary() }
-        revealed = nil
-        details.removeAll()
+        enqueue { [self] in
+            var success = false
+            defer { completed?(success) }
+            if input != .refresh { problem = nil; notice = nil }
+            var reply: SettingsResult
+            do { reply = try await ask(input) }
+            catch {
+                if screen == nil || input == .refresh {
+                    if (try? await engine.readSettings()) == nil {
+                        screen = nil
+                        await readFailed()
+                        return
+                    }
+                }
+                throw error
+            }
+            if let pending = reply.screen, let effect = pending.effect {
+                do { success = try await perform(effect, secret: secret) }
+                catch is SettingsSaveFailed { problem = PickerWords.text(.settingsSaveFailed) }
+                catch { problem = pickerError(error) }
+                reply = try await ask(.finished(screen: pending.number, success: success))
+            } else { success = true }
+            screen = reply.screen
+            useSaved(reply, notifying: false)
+            if case .show = input {
+                revealed = reveal.map { SettingsReveal(row: $0, fromSearch: true) }
+            }
+            if case .show = input, pane == .libraries { discoverLibrary() }
+        }
     }
 
-    /// Up and down arrows in the search field move through the results.
-    func moveHighlight(_ step: Int) -> Bool {
-        let matches = matches
-        guard !matches.isEmpty else { return false }
-        let index = matches.firstIndex { $0.id == highlighted } ?? -step
-        highlighted = matches[min(max(index + step, 0), matches.count - 1)].id
+    private func perform(_ effect: SettingsDetailAction, secret: (() -> String?)?) async throws -> Bool {
+        switch effect {
+        case let .change(request, _):
+            if let secret {
+                guard case let .enter(entry, nil) = request, let text = secret() else { return false }
+                try await save(.enter(entry: entry, text: text))
+            } else {
+                if request == .askZotero { askedZotero = true }
+                try await save(request)
+            }
+        case let .agent(request):
+            notice = try await engine.changeAiSettings(request).outcome
+        case let .command(row):
+            guard case let .action(key) = SettingsDeclaration.rows[row]?.binding else { return false }
+            switch key {
+            case .openSettingsFile: try await openFileForEditing()
+            case .copyDiagnostics: return await copyDiagnostics()
+            case .resetSettings:
+                guard let hostWindow else { return false }
+                let alert = NSAlert()
+                alert.messageText = PickerWords.text(.resetConfirm)
+                alert.informativeText = PickerWords.text(.resetConfirmLine)
+                alert.addButton(withTitle: PickerWords.text(.resetConfirmButton)).hasDestructiveAction = true
+                alert.addButton(withTitle: PickerWords.text(.cancel))
+                guard await alert.beginSheetModal(for: hostWindow) == .alertFirstButtonReturn else { return false }
+                try await save(.resetAll)
+            case .repairIbis: try await maintenancePlan(.repair)
+            case .removeIbis: try await maintenancePlan(.uninstall)
+            case .reloadLibrary: reloadLibrary()
+            case .openLanguageSettings: openLanguageSettings()
+            }
+        case let .copy(text):
+            guard Diagnostics.copy(text) else { throw LinkError.changed }
+            notice = PickerWords.text(.copied)
+        case .copyDiagnostics: return await copyDiagnostics()
+        case let .reveal(path):
+            let url = URL(fileURLWithPath: path)
+            if url.hasDirectoryPath { return NSWorkspace.shared.open(url) }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case let .openLink(address):
+            guard let url = URL(string: address) else { return false }
+            return NSWorkspace.shared.open(url)
+        case let .pickFile(picker): return try await pickFile(picker)
+        case .installUserPath, .navigate, .page, .refresh: return false
+        }
         return true
     }
 
-    @discardableResult
-    func revealHighlighted() -> Bool {
-        guard let match = matches.first(where: { $0.id == highlighted }) ?? matches.first else { return false }
-        reveal(match)
-        return true
-    }
-
-    func reveal(_ match: SettingsMatch) {
-        choose(match.pane)
-        highlighted = match.id
-        revealed = SettingsReveal(row: match.row.id, fromSearch: true)
-    }
-
-    func read(notifying: Bool = true) {
-        guard !choosingFile else { return }
-        send(reading: true, notifying: notifying) { [engine] in try await engine.readSettings() }
+    func openLanguageSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),
+           NSWorkspace.shared.open(url) { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }
 
     func refreshPasteAccess() {
@@ -352,6 +398,7 @@ final class SettingsModel: ObservableObject {
             guard let found = try? await engine.discoverZotero() else { return }
             librarySources = found.librarySources?.sources ?? []
             libraryManager = found.librarySources?.manager
+            if screen != nil { turn(.refresh) }
             // Pictures never show what is on this Mac.
             guard includeFoundFiles, ReviewState.requested == nil else { return }
             zoteroPresence = found.zoteroPresence
@@ -360,95 +407,27 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    func apply(_ request: SettingsChangeRequest, afterSaving: (() -> Void)? = nil) {
-        send(afterSaving: afterSaving) { [engine] in try await engine.changeSettings(request) }
-    }
-
-    func applyDetail(_ request: SettingsChangeRequest, back: Bool) {
-        let path = details
-        askedZotero = request == .askZotero
-        send(afterSaving: { [weak self] in
-            if back, self?.details == path { _ = self?.details.popLast() }
-        }) { [engine] in try await engine.changeSettings(request) }
-    }
-
-    func refreshDetails() { detailRevision += 1 }
-
     /// Zotero asks in its own window, and stores the answer a moment after this one is back in front.
     func readZoteroAnswer() {
         guard askedZotero else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            self?.refreshDetails()
+            self?.turn(.refresh)
         }
     }
 
-    func changeAssistant(_ request: SettingsAiChangeRequest) {
-        guard !busy else { return }
-        busy = true
-        notice = nil
-        problem = nil
-        Task {
-            defer {
-                busy = false
-                refreshDetails()
-            }
-            do {
-                notice = try await engine.changeAiSettings(request).outcome
-            } catch {
-                problem = pickerError(error)
-            }
-        }
-    }
-
-    /// Repair or Remove Ibis: first the plan to confirm, then what happened.
     @Published var maintenance: MaintenanceResult?
 
     func maintain(_ action: MaintenanceAction, apply plan: Fingerprint? = nil) {
-        guard !busy else { return }
-        busy = true
-        notice = nil
-        problem = nil
-        Task {
-            defer { busy = false }
-            do {
-                maintenance = try await engine.requestSystemMaintenance(MaintenanceRequest(action: action, apply: plan))
-            } catch {
-                problem = pickerError(error)
-            }
-        }
+        enqueue { [self] in try await maintenancePlan(action, apply: plan) }
     }
 
-    func resetPage(_ pane: SettingsPane) {
-        let priorUndo = resetUndo?.token
-        send(afterSaving: { [weak self] in
-            guard let self, pane == .general else { return }
-            guard updates?.automatic == false else { return }
-            updates?.automatic = true
-            if resetUndo?.token == priorUndo {
-                showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 6,
-                    text: SettingsDeclaration.text("settings-page-reset-done"), token: 0))
-            }
-            restoreNativeReset = { [weak self] in
-                if self?.updates?.automatic == true { self?.updates?.automatic = false }
-            }
-        }) { [engine] in try await engine.changeSettings(.resetPage(page: pane)) }
+    private func maintenancePlan(_ action: MaintenanceAction, apply plan: Fingerprint? = nil) async throws {
+        maintenance = try await engine.requestSystemMaintenance(.init(action: action, apply: plan))
     }
 
-    /// A detail that is one file chooser opens at once, without its page.
-    func pickFile(of target: SettingsDetailTarget) {
-        Task {
-            do {
-                let detail = try await engine.requestSettingsDetail(.init(query: nil, target: target))
-                for case let .button(.pickFile(picker), _, _) in detail.groups.flatMap(\.rows).flatMap(\.controls) {
-                    return pickFile(picker)
-                }
-            } catch { problem = pickerError(error) }
-        }
-    }
-
-    func pickFile(_ picker: SettingsFilePicker) {
-        guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
+    private func pickFile(_ picker: SettingsFilePicker) async throws -> Bool {
+        guard let hostWindow, hostWindow.attachedSheet == nil else { return false }
         let panel: NSSavePanel = picker.kind == .save ? NSSavePanel() : NSOpenPanel()
         if picker.kind == .folder, let open = panel as? NSOpenPanel {
             open.canChooseFiles = false
@@ -457,35 +436,27 @@ final class SettingsModel: ObservableObject {
         }
         if let name = picker.name { panel.offer(name, ext: picker.extensions.first) }
         else { panel.allowedContentTypes = picker.extensions.compactMap { UTType(filenameExtension: $0) } }
-        choosingFile = true
-        panel.beginSheetModal(for: hostWindow) { [weak self] response in
-            guard let self else { return }
-            defer { choosingFile = false }
-            guard response == .OK, let file = panel.url else { return }
-            guard let entry = picker.entry else {
-                let target = SettingsDetailTarget.importPreflight(file: file.path)
-                if case .importPreflight? = details.last { details[details.count - 1] = target }
-                else { details.append(target) }
-                return
-            }
-            enter(entry, file.path)
-        }
+        let confirmation = SaveConfirmation()
+        if picker.kind == .save { panel.delegate = confirmation }
+        panel.title = picker.title
+        panel.prompt = picker.button
+        guard await panel.beginSheetModal(for: hostWindow) == .OK, let file = panel.url else { return false }
+        if var entry = picker.entry {
+            if case .exportSettings = entry { entry = .exportSettings(replace: confirmation.confirmed(file)) }
+            try await save(.enter(entry: entry, text: file.path))
+        } else { choose(pane, detail: .importPreflight(file: file.path)) }
+        return true
     }
 
     func diagnosticsFacts(shortcutRegistered: Bool) -> ShellFacts {
         Diagnostics.facts(shortcutRegistered: shortcutRegistered, updates: updateFacts())
     }
 
-    func copyDiagnostics(shortcutRegistered: Bool) {
-        let page = pane
-        notice = nil
-        if saved != nil { problem = nil }
-        let facts = diagnosticsFacts(shortcutRegistered: shortcutRegistered)
-        Task {
-            let copied = Diagnostics.copy(await engine.diagnostics(facts))
-            guard pane == page else { return }
-            notice = PickerWords.text(copied ? .diagnosticsCopied : .requestFailed)
-        }
+    private func copyDiagnostics() async -> Bool {
+        let facts = diagnosticsFacts(shortcutRegistered: shortcutRegistered())
+        let copied = Diagnostics.copy(await engine.diagnostics(facts))
+        notice = PickerWords.text(copied ? .diagnosticsCopied : .requestFailed)
+        return copied
     }
 
     func openPasteAccess() {
@@ -495,32 +466,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func change(_ key: SettingsPreference, _ value: PreferenceValue) {
-        guard saved != nil else { return }
-        send(confirming: { $0.preferences.value(key) == value }) { [engine] in
-            try await engine.setPreference(key, value)
-        }
-    }
-
-    func setEditorEndpoint(_ on: Bool) {
-        send { [engine] in try await engine.setEditorEndpoint(on) }
-    }
-
-    func enter(_ entry: SettingsEntry, _ text: String) {
-        if readingSettings {
-            pendingEntry = (entry, text)
-            return
-        }
-        // Where a row shows the text, a lost answer is settled by reading it again.
-        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var saves: (@Sendable (SettingsResult) -> Bool)?
-        if let row = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).first(where: {
-            if case let .text(shown, _, _) = $0.control { shown == entry } else { false }
-        })?.id {
-            saves = { saved in (saved.rowStates?.first { $0.row == row }?.text ?? "") == typed }
-        }
-        send { [engine, saves] in
-            try await engine.changeSettings(.enter(entry: entry, text: text), confirming: saves)
-        }
+        apply(.set(key: key, value: value))
     }
 
     /// The row whose new key is being recorded.
@@ -551,23 +497,60 @@ final class SettingsModel: ObservableObject {
     func setKey(_ row: SettingsRowId, _ binding: String?) {
         guard saved != nil else { return }
         askedKey = row
-        send { [engine] in try await engine.setKey(row, binding) }
+        apply(.setKey(binding: binding, row: row))
     }
 
-    /// Opens the one settings file in the app that edits JSON here.
-    func openSettingsFile() {
-        Task {
-            guard let file = try? await engine.settingsFile() else {
-                problem = PickerWords.text(.settingsReadFailed)
-                return
-            }
-            self.file = file
-            openFile(URL(fileURLWithPath: file.path))
+    private func openFileForEditing() async throws {
+        let file = try await engine.settingsFile()
+        self.file = file
+        openFile(URL(fileURLWithPath: file.path))
+    }
+
+    func openSettingsFile() { enqueue { [self] in try await openFileForEditing() } }
+
+    func apply(_ request: SettingsChangeRequest, afterSaving: (() -> Void)? = nil) {
+        enqueue { [self] in
+            problem = nil
+            notice = nil
+            try await save(request)
+            afterSaving?()
+            if screen != nil { turn(.refresh) }
         }
     }
 
-    /// Puts every setting back; the reply re-registers the opening shortcut.
-    func resetAll() { send { [engine] in try await engine.resetSettings() } }
+    private struct SettingsSaveFailed: Error {}
+
+    private func save(_ request: SettingsChangeRequest) async throws {
+        let before = resetUndo?.token
+        let result: SettingsResult
+        if case let .set(key, value) = request {
+            do { result = try await engine.setPreference(key, value) }
+            catch let rejected as EngineClient.Rejected { throw rejected }
+            catch {
+                // A dropped write reply can be confirmed by a read, never by another write.
+                result = try await engine.readSettings()
+                if result.preferences.value(key) != value {
+                    useSaved(result)
+                    throw SettingsSaveFailed()
+                }
+            }
+        } else if case let .setEditorEndpoint(on) = request {
+            result = try await engine.setEditorEndpoint(on)
+        } else {
+            result = try await engine.changeSettings(request)
+        }
+        useSaved(result)
+        if case .resetPage = request, screen?.reset?.automaticUpdates == true, updates?.automatic == false {
+            updates?.automatic = true
+            if resetUndo?.token == before {
+                showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 6,
+                    text: SettingsDeclaration.text("settings-page-reset-done"), token: 0))
+            }
+            restoreNativeReset = { [weak self] in
+                if self?.updates?.automatic == true { self?.updates?.automatic = false }
+            }
+        }
+    }
 
     func undoReset() {
         guard let undo = resetUndo, !busy else { return }
@@ -576,17 +559,17 @@ final class SettingsModel: ObservableObject {
         restoreNativeReset = nil
         undoExpiry?.cancel()
         if undo.token == 0 { restore?() }
-        else { send(afterSaving: restore) { [engine] in try await engine.undoSettingsReset(undo.token) } }
+        else { apply(.undoReset(token: undo.token), afterSaving: restore) }
     }
 
     func confirmSaved(_ reply: SettingsResult) {
-        savedElsewhere += 1
         useSaved(reply)
+        if screen != nil { turn(.refresh) }
     }
 
     func settingsChanged(_ reply: SettingsResult) {
         // Keep an in-flight write's notices and Undo receipt on its own reply.
-        if busy { readWhenIdle = true }
+        if screen != nil || hostWindow != nil { turn(.refresh) }
         else { useSaved(reply, notifying: false) }
     }
 
@@ -596,7 +579,6 @@ final class SettingsModel: ObservableObject {
         saved = reply
         // An Undo receipt already says what happened.
         if undo == nil, let message = reply.notice { notice = message }
-        refreshDetails()
         file = reply.file
         libraries.read(reply)
         if notifying { applied(reply) }
@@ -622,57 +604,6 @@ final class SettingsModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.resetUndo = nil
             self?.restoreNativeReset = nil
-        }
-    }
-
-    private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
-                      reading: Bool = false, notifying: Bool = true,
-                      afterSaving: (() -> Void)? = nil,
-                      request: @escaping () async throws -> SettingsResult) {
-        guard !busy else { return }
-        readingSettings = reading
-        busy = true
-        notice = nil
-        problem = nil
-        let revision = savedElsewhere
-        Task {
-            defer {
-                readingSettings = false
-                busy = false
-                if let (entry, text) = pendingEntry {
-                    pendingEntry = nil
-                    enter(entry, text)
-                }
-            }
-            var reply: SettingsResult?
-            do {
-                reply = try await request()
-            } catch let error as EngineClient.Rejected where !reading {
-                problem = error.data.text
-                return
-            } catch {
-                reply = nil
-            }
-            if (matches != nil && reply == nil) || revision != savedElsewhere {
-                // Resolve a lost reply, or refresh after a library choice or picker save meanwhile.
-                let latestRevision = savedElsewhere
-                let latest = try? await engine.readSettings()
-                guard latestRevision == savedElsewhere else { return }
-                // If the write replied, keep the newer library snapshot when refresh fails.
-                guard latest != nil || reply == nil else { return }
-                reply = latest
-            }
-
-            if let reply {
-                let confirmed = matches?(reply) ?? true
-                useSaved(reply, notifying: notifying)
-                if confirmed { afterSaving?() }
-                else { problem = PickerWords.text(.settingsSaveFailed) }
-            } else {
-                if reading && revision == savedElsewhere { saved = nil }
-                if saved == nil { file = try? await engine.settingsFile() }
-                problem = PickerWords.text(reading ? .settingsReadFailed : .settingsSaveFailed)
-            }
         }
     }
 }

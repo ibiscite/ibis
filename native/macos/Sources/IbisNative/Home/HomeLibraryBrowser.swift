@@ -424,7 +424,7 @@ private struct LibraryNoticeView: View {
 
     var body: some View {
         Group {
-            if store.busy && store.sharing == nil && !store.showingSheet {
+            if store.busy && !store.showingSheet {
                 HStack {
                     ProgressView().controlSize(.small)
                     if let job = store.job {

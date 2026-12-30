@@ -952,7 +952,7 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsFormConfirmsLostPreferenceReply() async throws {
+    func testSettingsConfirmsLostPreferenceReply() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("preferences-engine")
         let calls = fixture.root.appendingPathComponent("calls")
@@ -1021,7 +1021,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(opened.map(\.lastPathComponent), ["settings.json"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.settings.path))
 
-        preferences.resetAll()
+        preferences.apply(.resetAll)
         try await eventually { !preferences.busy && applied.count == 1 }
         let reset = try XCTUnwrap(preferences.saved)
         XCTAssertTrue(reset.preferences.paste)
@@ -1406,7 +1406,7 @@ private final class ClosedLink: EngineLink {
 }
 
 extension EngineProcess: EngineSession {
-    func request(_ body: Data) throws -> Data {
+    public func request(_ body: Data) throws -> Data {
         deadline = .now + .seconds(10)
         try send(body)
         return try receive()

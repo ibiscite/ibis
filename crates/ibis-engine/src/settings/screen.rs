@@ -175,6 +175,7 @@ impl Window {
                 })
                 .collect(),
             body: vec![],
+            reset: None,
             search: None,
             working: effect.is_some(),
             effect,
@@ -184,6 +185,8 @@ impl Window {
         }
         if open == SettingsPageId::Ai && self.path.is_empty() {
             screen.body.push(SettingsSection {
+                symbol: None,
+                caption: None,
                 title: None,
                 footer: None,
                 collapsed: false,
@@ -199,11 +202,26 @@ impl Window {
             screen.title = page.title.clone();
             screen.search = page.search_prompt.clone();
             let scope = ibis_core::contract::Fingerprint::of_bytes(&serde_json::to_vec(target).map_err(|_| bad())?);
-            screen.body = view.details(scope.as_str(), page);
+            screen.body = view.details(scope.as_str(), page, target);
         } else {
-            for group in &pane.groups {
+            let mac = matches!(d::Platform::HERE, d::Platform::MacOS);
+            let rows = || pane.groups.iter().flat_map(|g| &g.rows);
+            let changed = rows().any(|row| saved.changed_rows.contains(&row.id));
+            let automatic_updates = rows().any(|r| r.id == SettingsRowId::AutomaticUpdates);
+            if mac && (changed || automatic_updates) {
+                let id = format!("reset/{open:?}");
+                view.controls
+                    .insert(id.clone(), Answer::Press(change(Change::ResetPage { page: open })));
+                screen.reset = Some(SettingsPageReset {
+                    id,
+                    label: words(pane.reset),
+                    changed,
+                    automatic_updates,
+                });
+            }
+            for (index, group) in pane.groups.iter().enumerate() {
                 let mut rows = vec![];
-                for row in &group.rows {
+                for (i, row) in group.rows.iter().enumerate() {
                     if let d::Control::Detail {
                         target, button: None, ..
                     } = &row.control
@@ -213,7 +231,7 @@ impl Window {
                             target: target.clone(),
                             query: None,
                         })?;
-                        let mut inline = view.details(&format!("{:?}", row.id), page);
+                        let mut inline = view.details(&format!("{:?}", row.id), page, target);
                         if let Some(item) = inline
                             .iter_mut()
                             .flat_map(|g| &mut g.rows)
@@ -226,7 +244,38 @@ impl Window {
                         }
                         continue;
                     }
-                    rows.push(view.row(row, saved)?);
+                    let mut line = view.row(row, saved)?;
+                    if mac {
+                        if let d::Control::Detail {
+                            direct: true, target, ..
+                        } = &row.control
+                        {
+                            let detail = read(SettingsDetailRequest {
+                                target: target.clone(),
+                                query: None,
+                            })?;
+                            let picker = detail
+                                .groups
+                                .into_iter()
+                                .flat_map(|g| g.rows)
+                                .flat_map(|r| r.controls)
+                                .find_map(|c| match c {
+                                    SettingsDetailControl::Button {
+                                        action: effect @ Effect::PickFile { .. },
+                                        ..
+                                    } => Some(effect),
+                                    _ => None,
+                                })
+                                .ok_or_else(bad)?;
+                            view.controls.insert(line.id.clone(), Answer::Press(picker));
+                        }
+                        if let Some(d::Condition::On { key }) = row.enabled_when
+                            && i > 0
+                        {
+                            line.indented = matches!(group.rows[i - 1].binding, d::Binding::Preference { key: above } if above == key);
+                        }
+                    }
+                    rows.push(line);
                     if row.id == SettingsRowId::SearchLibrary && matches!(d::Platform::HERE, d::Platform::Windows) {
                         rows.push(native(SettingsSlot::Palette));
                     }
@@ -236,6 +285,12 @@ impl Window {
                 }
                 if !rows.is_empty() {
                     screen.body.push(SettingsSection {
+                        symbol: mac.then(|| symbol(group.id)).flatten().map(str::to_owned),
+                        caption: if mac && open == SettingsPageId::Shortcuts && index == 0 {
+                            group.rows.first().map(|r| words(r.help_line))
+                        } else {
+                            None
+                        },
                         title: group.title.map(words),
                         footer: group.footer.map(words),
                         collapsed: group.collapsed,
@@ -254,8 +309,30 @@ struct View {
     controls: HashMap<String, Answer>,
 }
 
+fn symbol(group: &str) -> Option<&'static str> {
+    Some(match group {
+        "startup" => "power",
+        "appearance" => "circle.lefthalf.filled",
+        "updates" => "arrow.down.circle",
+        "privacy" => "hand.raised",
+        "source" | "library" => "books.vertical",
+        "online" => "network",
+        "delivery" => "doc.on.clipboard",
+        "formats" => "textformat",
+        "behaviour" => "cursorarrow.click",
+        "citing" => "quote.opening",
+        "navigation" => "arrow.up.arrow.down",
+        "view" => "macwindow",
+        "help" => "questionmark.circle",
+        "licences" => "doc.text",
+        "links" => "link",
+        _ => return None,
+    })
+}
+
 fn native(slot: SettingsSlot) -> SettingsLine {
     SettingsLine {
+        id: format!("native/{slot:?}"),
         parts: vec![Part::Native { slot }],
         ..Default::default()
     }
@@ -289,14 +366,48 @@ impl View {
             segmented,
         }
     }
-    fn details(&mut self, scope: &str, page: detail::SettingsDetailResult) -> Vec<SettingsSection> {
+    fn details(
+        &mut self,
+        scope: &str,
+        page: detail::SettingsDetailResult,
+        target: &SettingsDetailTarget,
+    ) -> Vec<SettingsSection> {
+        use SettingsDetailTarget::*;
+        let choices = matches!(
+            target,
+            DefaultFormat {}
+                | DefaultKeyFormat {}
+                | CitationLocale {}
+                | AppFormat { .. }
+                | ProjectFormat { .. }
+                | ZoteroProfile {}
+        );
         let mut groups = Vec::new();
         for (index, group) in page.groups.into_iter().enumerate() {
             let mut rows = vec![];
             if index == 0 && page.brand_mark {
-                rows.push(native(SettingsSlot::Brand));
+                let mut brand = native(SettingsSlot::Brand);
+                brand.label = words("about-fact-label");
+                brand.facts = [
+                    "about-fact-thoth",
+                    "about-fact-scarlet",
+                    "about-fact-bill",
+                    "about-fact-flight",
+                ]
+                .map(words)
+                .into();
+                rows.push(brand);
             }
             for row in group.rows {
+                let link = matches!(
+                    row.controls.first(),
+                    Some(SettingsDetailControl::Button {
+                        action: Effect::Navigate { .. } | Effect::Page { .. } | Effect::OpenLink { .. },
+                        ..
+                    })
+                );
+                let selected = (choices && matches!(row.controls.as_slice(), [SettingsDetailControl::Button { .. }]))
+                    .then_some(row.value.is_some());
                 let mut parts = vec![];
                 for (i, control) in row.controls.into_iter().enumerate() {
                     let id = format!("{scope}/{index}/{}/{i}", row.id);
@@ -325,6 +436,10 @@ impl View {
                     });
                 }
                 rows.push(SettingsLine {
+                    id: format!("{scope}/{index}/{}", row.id),
+                    help: row.help.clone(),
+                    selected,
+                    link: link || selected.is_some(),
                     label: row.label,
                     description: [row.help, row.value]
                         .into_iter()
@@ -338,6 +453,8 @@ impl View {
                 });
             }
             groups.push(SettingsSection {
+                symbol: None,
+                caption: None,
                 title: group.title,
                 footer: None,
                 collapsed: false,
@@ -355,7 +472,9 @@ impl View {
             None => true,
         };
         let state = saved.row_state(row.id).unwrap_or_default();
-        let mut description = if row.help_line == row.label {
+        let mac = matches!(d::Platform::HERE, d::Platform::MacOS);
+        let mut description = if row.help_line == row.label || (mac && (row.quiet || matches!(row.binding, B::Command)))
+        {
             String::new()
         } else {
             words(row.help_line)
@@ -398,7 +517,7 @@ impl View {
                 self.choice(id, selected, options, matches!(style, d::ChoiceStyle::Segmented))
             }
             (C::Detail { button, target, .. }, _) => {
-                link = button.is_none();
+                link = button.is_none() || (mac && matches!(row.control, C::Detail { direct: false, .. }));
                 trailing = state.into();
                 self.button(
                     id,
@@ -469,7 +588,34 @@ impl View {
             _ => return Err(bad()),
         };
         parts.push(part);
+        if matches!(
+            row.binding,
+            B::Action {
+                key: d::Action::OpenSettingsFile
+            }
+        ) && let Some(note) = &saved.file.note
+        {
+            description.clone_from(note);
+        }
+        let reset =
+            (mac && saved.changed_rows.contains(&row.id) && matches!(row.control, C::Choice { .. } | C::Toggle { .. }))
+                .then(|| {
+                    self.button(
+                        format!("reset/{:?}", row.id),
+                        words("settings-reset-row"),
+                        false,
+                        change(Change::ResetRow { row: row.id }),
+                    )
+                });
         Ok(SettingsLine {
+            id: format!("{:?}", row.id),
+            reset,
+            destructive: matches!(
+                row.binding,
+                B::Action {
+                    key: d::Action::ResetSettings | d::Action::RemoveIbis
+                }
+            ),
             origin: Some(row.id),
             label: words(row.label),
             description,

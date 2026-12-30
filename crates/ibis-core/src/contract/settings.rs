@@ -488,8 +488,17 @@ pub struct SettingsScreen {
     pub back: bool,
     pub search: Option<String>,
     pub body: Vec<SettingsSection>,
+    pub reset: Option<SettingsPageReset>,
     pub working: bool,
     pub effect: Option<SettingsDetailAction>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsPageReset {
+    pub id: String,
+    pub label: String,
+    pub changed: bool,
+    pub automatic_updates: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -501,6 +510,8 @@ pub struct SettingsTab {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsSection {
+    pub symbol: Option<String>,
+    pub caption: Option<String>,
     pub title: Option<String>,
     pub footer: Option<String>,
     pub collapsed: bool,
@@ -509,6 +520,12 @@ pub struct SettingsSection {
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLine {
+    pub id: String,
+    pub reset: Option<SettingsPart>,
+    pub selected: Option<bool>,
+    pub destructive: bool,
+    pub indented: bool,
+    pub facts: Vec<String>,
     pub origin: Option<SettingsRowId>,
     pub label: String,
     pub description: String,
@@ -552,7 +569,7 @@ pub enum SettingsPart {
     },
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsSlot {
     Shortcut,
@@ -993,7 +1010,10 @@ pub enum SettingsEntry {
     /// Where a copy of the settings is kept. The folder itself stays on this computer.
     BackupFolder {},
     ImportSettings {},
-    ExportSettings {},
+    ExportSettings {
+        /// Only a Save panel can authorize replacement.
+        replace: bool,
+    },
     /// A citation style to add.
     Style {},
     /// Where the command line tool goes; none is the system's usual place.
@@ -1554,6 +1574,9 @@ pub struct SettingsUndo {
 /// The one file every setting lives in.
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFile {
+    /// Local controls still available when preferences cannot be read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery: Vec<SettingsRowId>,
     pub path: String,
     /// What Ibis cannot use in the file: a mistake it cannot read, or settings it does not know.
     #[serde(skip_serializing_if = "Option::is_none")]

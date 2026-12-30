@@ -143,9 +143,6 @@ struct HomeContent: View {
             else if store.addingReference, let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
             else { ProgressView().padding() }
         }
-        .sheet(isPresented: Binding { store.sharing != nil } set: { if !$0 { store.sharing = nil } }) {
-            if let model = store.model { HomeShareSheet(store: store, model: model) }
-        }
         .sheet(item: $store.batchReview) { review in
             if let words = store.model?.words {
                 ReviewChangesView(store: store, review: review, words: words)
@@ -162,7 +159,7 @@ private struct HomeStatusRows: View {
     let words: HomeWords
     var body: some View {
         // The Share sheet says itself what it is doing.
-        let busy = store.busy && store.sharing == nil && !store.refreshing
+        let busy = store.busy && !store.showingSheet && !store.refreshing
         let message = store.messages[store.section]
         if busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
             if let result = store.savedFiles[store.section] {
