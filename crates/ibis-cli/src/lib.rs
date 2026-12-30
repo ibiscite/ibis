@@ -97,6 +97,19 @@ impl OutputMode {
 const LIBRARIES: &str = "Libraries";
 const OUTPUT: &str = "Output";
 const PER_KEY: &str = "Per key";
+/// What `ibis` alone lists, in this order. `ibis help` lists every command.
+const EVERYDAY: [&str; 10] = [
+    "search", "show", "cite", "add", "undo", "check", "bib", "read", "quote", "pack",
+];
+
+const FIRST_STEPS: &str = "\
+Try it:
+  ibis search lantern --file refs.bib
+  ibis cite vale2024lanterns --file refs.bib --style apa
+
+With the Ibis app installed you can leave out --file.
+One command: ibis help cite. All commands: ibis help";
+
 const ROOT_HELP: &str = "\
 Examples:
   ibis search lantern --file refs.bib
@@ -571,7 +584,11 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             false,
             Ok(local(success(
                 Value::Null,
-                Some(cli("cli-greeting", &[("version", ibis_core::VERSION)])),
+                Some(format!(
+                    "{}\n\n{}",
+                    cli("cli-greeting", &[("version", ibis_core::VERSION)]),
+                    first_screen()
+                )),
             ))),
             &mut output,
             &mut errors,
@@ -770,6 +787,25 @@ fn program_name(program: Option<&std::ffi::OsString>) -> String {
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
         .unwrap_or("ibis")
+        .to_owned()
+}
+
+/// The everyday commands, each with the line `ibis help` gives it.
+fn first_screen() -> String {
+    let all = command();
+    let everyday = EVERYDAY.iter().enumerate().filter_map(|(at, name)| {
+        let found = all.find_subcommand(name)?;
+        let about = found.get_about().cloned().unwrap_or_default();
+        Some(Command::new(*name).about(about).display_order(at))
+    });
+    Command::new("ibis")
+        .disable_help_subcommand(true)
+        .help_template("Every day:\n{subcommands}{after-help}")
+        .after_help(FIRST_STEPS)
+        .subcommands(everyday)
+        .render_help()
+        .to_string()
+        .trim_end()
         .to_owned()
 }
 
@@ -2196,6 +2232,39 @@ fn unknown_style(style: &str) -> String {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn ibis_alone_lists_the_everyday_commands_in_order_and_names_the_rest() {
+        let mut shown = Vec::new();
+        let ran = run(
+            vec!["ibis".into()],
+            &b""[..],
+            &mut shown,
+            Vec::new(),
+            OutputMode::Terminal,
+        );
+        let shown = String::from_utf8(shown).unwrap();
+        assert_eq!(ran, 0);
+        let listed = shown.lines().skip_while(|line| *line != "Every day:").skip(1);
+        let listed: Vec<_> = listed.take_while(|line| !line.is_empty()).collect();
+        let names: Vec<_> = listed
+            .iter()
+            .filter_map(|line| {
+                line.strip_prefix("  ")?
+                    .split(' ')
+                    .next()
+                    .filter(|name| !name.is_empty())
+            })
+            .collect();
+        assert_eq!(names, EVERYDAY, "{shown}");
+        assert!(shown.contains("All commands: ibis help"));
+        let all = command_help("ibis", None).text.unwrap();
+        assert!(
+            command()
+                .get_subcommands()
+                .all(|c| c.is_hide_set() || all.contains(c.get_name()))
+        );
+    }
 
     #[test]
     fn a_saved_evidence_row_is_read_from_a_file_or_stdin() {

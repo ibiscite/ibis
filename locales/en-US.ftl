@@ -3171,15 +3171,6 @@ cli-library-stale-note = (last successful read; refresh failed)
 cli-library-watch-note = (changes aren’t picked up automatically)
 cli-greeting = Ibis { $version } finds references and cites them anywhere.
 
-    Try it:
-      ibis search lantern --file refs.bib       find a reference
-      ibis cite vale2024lanterns --file refs.bib --style apa
-                                                make a citation
-      ibis doctor --file refs.bib               check a library
-
-    With the Ibis app installed you can leave out --file.
-    Add --json to any command for scripts and agents. All commands: ibis --help
-
 # Settings and ibis agents share these app connections.
 settings-ai-apps = AI Apps
 ai-apps-group = Apps on this computer
