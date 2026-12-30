@@ -1080,6 +1080,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `--style STYLE` | Change the document's style to this CSL style ID or Ibis format |
 
+**`ibis word undo`**: Undo the last Ibis change in the front Word document
+
 **`ibis word serve`**: Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you
 
 **`ibis obsidian`**: Cite in Obsidian with the Ibis plugin, installed from this Ibis
