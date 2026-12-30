@@ -1322,6 +1322,7 @@ impl Session {
                 Press::OpenIdentifier(link),
             ));
         }
+        let adds = commands::command(Id::AddReference).installed();
         if (self.desktop() || pane)
             && self.person.field.is_empty()
             && screen.sections.is_empty()
@@ -1343,7 +1344,7 @@ impl Session {
                 Some(lib) if lib.condition == Ready && self.references == Some(0) => Some((
                     named("library-empty-title", &lib.name),
                     Some(say("setup-empty-line")),
-                    (!pane).then_some(("picker-add-reference", Id::AddReference)),
+                    (!pane && adds).then_some(("picker-add-reference", Id::AddReference)),
                 )),
                 _ => None,
             };
@@ -1368,6 +1369,7 @@ impl Session {
             && !self.person.field.is_empty()
             && !screen.searching
             && self.correction.is_none()
+            && adds
         {
             miss.buttons.push(controls.add(
                 "add-reference",
