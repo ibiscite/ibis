@@ -670,7 +670,7 @@ fn a_new_reference_goes_into_the_file_and_undo_takes_it_out() {
 #[test]
 fn an_addition_can_be_undone_while_citation_history_is_off() {
     let before = "@book{moon,\n  title = {Invented moon},\n}\n";
-    let mut page = Page::new(before);
+    let page = Page::new(before);
     page.settings(json!({"recent_citations": false}));
     page.save(draft(&[("title", "Invented reeds"), ("citation-key", "reeds")]));
     let book = page.work.settings.with_file_name("logbook");
