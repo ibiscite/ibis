@@ -353,7 +353,15 @@ public sealed partial class IbisWindow : Window
     }
 
     /// <summary>What the keys do here, as saved in Settings.</summary>
-    internal HomeShortcut[] Shortcuts { get; set; } = [];
+    internal HomeShortcut[] Shortcuts
+    {
+        get;
+        set
+        {
+            field = value;
+            DrawSelection();
+        }
+    } = [];
 
     // Text keeps its own keys, so Select All, Undo and Paste stay with the list and the window.
     private void ShortcutKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
