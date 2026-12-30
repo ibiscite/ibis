@@ -2518,13 +2518,16 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
     function control(drawn, id, on, label) {
       const spec = drawn.buttons.find(b => b.id === id);
       if (!spec) return [];
-      const node = button(id === drawn.main ? "primary" : "subtle", label ?? spec.label, event => {
+      // Beside its work a button needs only the verb. Speech still hears which work.
+      const text = label ?? (on && spec.short) ?? spec.label;
+      const node = button(id === drawn.main ? "primary" : "subtle", text || spec.label, event => {
         event.stopPropagation();
         void click(id, on, drawn);
       });
       node.type = "button";
       node.dataset.action = id;
       if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
+      if (!label && text && text !== spec.label) node.setAttribute("aria-label", spec.label);
       node.disabled = !!spec.off;
       node.title = [spec.off ?? spec.description ?? spec.label,
         ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
@@ -2989,40 +2992,83 @@ function mountScene(root, session, {words, picker, terms}, handlers) {
 
 const sceneStyle = `
 .ibis-scene {
-  display:flex; flex-direction:column; gap:.5em; height: min(72vh, 42rem);
-  min-width:0; overflow-wrap:anywhere; line-height:1.4; text-align:start;
+  --accent:var(--ibis-accent,Highlight); --on-accent:var(--ibis-on-accent,HighlightText);
+  --quiet:var(--ibis-quiet,color-mix(in srgb,currentColor 72%,transparent));
+  --line:var(--ibis-line,color-mix(in srgb,currentColor 18%,transparent));
+  --raised:var(--ibis-raised,color-mix(in srgb,currentColor 6%,transparent));
+  --chosen:var(--ibis-chosen,color-mix(in srgb,var(--accent) 16%,transparent));
+  --corner:var(--ibis-corner,.45em); --button-corner:var(--ibis-button-corner,.45em);
+  display:flex; flex-direction:column; height:var(--ibis-height,min(72vh,42rem));
+  min-width:0; overflow-wrap:anywhere; line-height:1.43; text-align:start;
 }
+.ibis-scene *, .ibis-scene *::before { box-sizing:border-box }
 .ibis-scene [hidden] { display:none !important }
 .ibis-scene[data-text-size="smaller"] { font-size:90% }
 .ibis-scene[data-text-size="larger"] { font-size:130% }
-.ibis-scene .search-band, .ibis-scene .actions, .ibis-scene .locator,
-.ibis-scene .options, .ibis-scene li { display:flex; align-items:center; gap:.35em }
-.ibis-scene .actions, .ibis-scene .options, .ibis-scene li { flex-wrap:wrap }
-.ibis-scene .query, .ibis-scene .row-copy, .ibis-scene input { flex:1; min-width:0 }
-.ibis-scene .scroller { overflow:auto; flex:1; min-height:4em }
-.ibis-scene .insert-form { margin:0; overflow:auto; max-height:55% }
-.ibis-scene ul { padding:0; margin:0 }
-.ibis-scene .choice { display:flex; gap:.4em; padding:.5em; align-items:center; cursor:pointer; border-radius:.35em }
-.ibis-scene .choice:not([aria-selected=true]) > [slot=checked-indicator] { visibility:hidden }
-.ibis-scene .choice:has(.row-menu) { flex-wrap:wrap }
-.ibis-scene .row-menu { flex-basis:100% }
-.ibis-scene .choice:hover { background:color-mix(in srgb,currentColor 9%,transparent) }
-.ibis-scene .choice[aria-selected=true] { background:color-mix(in srgb,Highlight 18%,transparent); outline:1px solid Highlight; outline-offset:-1px }
-.ibis-scene .row-title, .ibis-scene .row-line, .ibis-scene .empty-detail { display:block }
-.ibis-scene .row-title, .ibis-scene .section-heading { font-weight:600 }
-.ibis-scene .row-meta, .ibis-scene .row-year, .ibis-scene .empty-detail { font-size:.9em; opacity:.85 }
-.ibis-scene .row-actions { display:flex; flex-wrap:wrap; max-width:40% }
-.ibis-scene .choice:not([aria-selected=true]):not(:hover):not(:focus-within) .row-actions { display:none }
-.ibis-scene .icon { width:1em; height:1em; fill:currentColor; vertical-align:middle; flex:none }
-.ibis-scene button, .ibis-scene input, .ibis-scene select {
-  font:inherit; border-radius:.35em; padding:.3em .5em; margin:.1em; max-width:100%; height:auto; white-space:normal
+.ibis-scene .icon { width:1.15em; height:1.15em; fill:currentColor; flex:none }
+.ibis-scene :is(button,input,select) { font:inherit; color:inherit; max-width:100%; min-width:0; margin:0 }
+.ibis-scene :is(button,input,select):focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+
+.ibis-scene button {
+  display:inline-flex; align-items:center; justify-content:center; gap:.4em; height:auto; min-height:2.15em;
+  padding:.3em .8em; border:0; border-radius:var(--button-corner); box-shadow:none;
+  background:transparent; color:var(--accent); font-weight:500; white-space:normal; cursor:pointer;
 }
-.ibis-scene button { cursor:pointer }
-.ibis-scene button[appearance=primary], .ibis-scene .insert { background:Highlight; color:HighlightText }
-.ibis-scene button:disabled { opacity:.55; cursor:default }
-.ibis-scene .preview { padding-block:.5em }
-.ibis-scene pre { white-space:pre-wrap }
+.ibis-scene button:hover { background:var(--raised) }
+.ibis-scene button:disabled { opacity:.45; cursor:default; background:transparent }
+.ibis-scene button.insert { flex:1 0 100%; min-height:2.6em; background:var(--accent); color:var(--on-accent) }
+.ibis-scene button.insert:hover { filter:brightness(.94) }
+.ibis-scene button.insert:disabled { background:var(--raised); color:inherit; filter:none }
+.ibis-scene :is(input,select) {
+  width:100%; height:auto; min-height:2.4em; padding:.35em .7em;
+  border:1px solid var(--line); border-radius:var(--corner); background:transparent;
+}
+
+.ibis-scene .search-band { position:relative; flex:none; padding-bottom:.5em }
+.ibis-scene .search-band .query { min-height:2.8em; padding-inline-end:2.8em }
+.ibis-scene .clear { position:absolute; inset-inline-end:.3em; top:.3em; width:2.2em; min-height:2.2em; padding:0; color:inherit }
+.ibis-scene .scroller { flex:1; min-height:5em; overflow:auto }
+.ibis-scene .picker-library { padding:0 .7em .25em }
+.ibis-scene .picker-notes { display:flex; flex-wrap:wrap; align-items:center; gap:.1em .25em }
+.ibis-scene .picker-notes:empty { display:none }
+.ibis-scene .picker-notes > div { flex:1 0 100% }
+.ibis-scene .scroller .picker-notes { padding-inline:.7em }
+.ibis-scene .row-meta, .ibis-scene .row-year, .ibis-scene .empty-detail, .ibis-scene .insert-form > .picker-notes { font-size:.88em; color:var(--quiet) }
+.ibis-scene .section-heading { padding:.6em .8em .25em; font-size:.88em; font-weight:500; color:var(--quiet) }
+
+.ibis-scene .choice { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .6em; padding:.55em .7em; border-radius:var(--corner); cursor:pointer }
+.ibis-scene .choice > .checked-indicator, .ibis-scene .choice > [slot=checked-indicator] { display:none }
+.ibis-scene .choice:hover { background:var(--raised) }
+.ibis-scene .choice[aria-selected=true] { background:var(--chosen) }
+.ibis-scene .row-copy { flex:1 1 0; min-width:0 }
+.ibis-scene .row-title, .ibis-scene .row-line, .ibis-scene .empty-detail { display:block }
+.ibis-scene .row-title { font-weight:500 }
+.ibis-scene .choice .row-copy > :is(.row-title,.row-line) { overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+.ibis-scene .row-year { font-variant-numeric:tabular-nums }
+.ibis-scene .row-actions { display:flex; flex-wrap:wrap; flex:1 0 100%; margin-inline-start:-.8em }
+.ibis-scene .choice:not([aria-selected=true]):not(:hover):not(:focus-within) .row-actions { display:none }
+.ibis-scene .row-flag { display:flex; gap:.4em; flex:1 0 100%; padding-top:.25em; font-size:.88em }
+.ibis-scene .row-menu { flex:1 0 100%; display:flex; flex-direction:column; align-items:flex-start; padding-top:.3em }
+.ibis-scene mark { background:none; color:inherit; font-weight:700 }
+.ibis-scene .empty { display:flex; flex-direction:column; align-items:center; gap:.3em; padding:2em 1em; text-align:center }
+.ibis-scene .empty-title { font-weight:500 }
+
+.ibis-scene .insert-form { flex:none; margin:0; padding-top:.7em; border-top:1px solid var(--line); overflow:auto; max-height:62%; display:flex; flex-direction:column; gap:.5em }
+.ibis-scene .preview { order:-1; font-size:1.05em }
+.ibis-scene .preview button { display:inline; min-height:0; padding:0 .15em; text-decoration:underline }
+.ibis-scene ul { list-style:none; padding:0; margin:0 }
+.ibis-scene li { display:flex; flex-wrap:wrap; align-items:center; border-radius:var(--corner) }
+.ibis-scene li + li { border-top:1px solid var(--line); border-radius:0 }
+.ibis-scene li button { min-height:2em; padding-inline:.5em }
+.ibis-scene li button.row-copy { flex:1 1 9em; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
+.ibis-scene .locator { display:flex; gap:.4em }
+.ibis-scene .locator > :first-child { flex:0 1 45% }
+.ibis-scene .options { display:flex; flex-wrap:wrap; gap:.4em }
+.ibis-scene .options input { flex:1 1 7em }
+.ibis-scene .actions { display:flex; flex-wrap:wrap; gap:.4em }
+.ibis-scene pre { white-space:pre-wrap; margin:0 }
 .ibis-scene .picker-speech { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+@media (forced-colors:active) { .ibis-scene .choice[aria-selected=true] { outline:1px solid Highlight; outline-offset:-1px } }
 `;
 
 // src/settings.js
@@ -3241,10 +3287,16 @@ function vaultStyle(plugin) {
   return plugin.settings.style || plugin.choices?.style || DEFAULT_STYLE;
 }
 
-/** Words for a server that stopped by itself, from what it said last. */
-function stopped(reason, stderr) {
+// A library choice can fail on a request as well as at startup.
+function libraryProblem(reason) {
   if (reason?.data?.reason === "missing-file") return word("libraryGone");
   if (reason?.data?.reason === "no-library-chosen") return NO_LIBRARY_CHOSEN;
+}
+
+/** Words for a server that stopped by itself, from what it said last. */
+function stopped(reason, stderr) {
+  const problem = libraryProblem(reason);
+  if (problem) return problem;
   const said = firstLine(stderr) || reason?.message;
   return said ? word("stoppedBecause", { reason: said }) : word("stoppedUnexpectedly");
 }
@@ -3273,11 +3325,21 @@ function vaultLibraries(plugin) {
       const command = await findCommand(plugin);
       if (generation !== epoch) throw Error(stopped());
       const defaults = !plugin.settings.zotero && !libraryFiles(plugin).length;
-      const link = spawnPipe(command, defaults ? ["__rpc_link","--app-libraries"] : ["__rpc_link"]);
+      // An open vault can sit unused indefinitely. Give its RPC slot back
+      // between bursts of work. Picker openings have their own lifetime.
+      let idle, pending = 0;
+      const link = spawnPipe(command, defaults ? ["__rpc_link","--app-libraries"] : ["__rpc_link"],
+        undefined, () => window.clearTimeout(idle));
       const ask = async (method, params) => {
-        const reply = await link.send({jsonrpc:"2.0", id:++serial, method, params});
-        if (reply.error) throw Object.assign(Error(reply.error.message), {data:reply.error.data});
-        return reply.result;
+        window.clearTimeout(idle);
+        pending++;
+        try {
+          const reply = await link.send({jsonrpc:"2.0", id:++serial, method, params});
+          if (reply.error) throw Object.assign(Error(libraryProblem(reply.error) || reply.error.message), {data:reply.error.data});
+          return reply.result;
+        } finally {
+          if (!--pending && connections.has(link)) idle = window.setTimeout(() => link.close(), 10_000);
+        }
       };
       try {
         if (plugin.settings.zotero) await ask("libraries", {action:"open-zotero", libraries:["user"]});
@@ -3296,6 +3358,7 @@ function vaultLibraries(plugin) {
 
   async function picker() {
     const epoch = generation;
+    if (libraryFiles(plugin).length || plugin.settings.zotero) await start();
     const command = await findCommand(plugin);
     if (generation !== epoch) throw Error(stopped());
     let stream;
@@ -3693,7 +3756,6 @@ const language = LANGUAGES[require("obsidian").getLanguage?.()] || "en-US";
 const catalogue = {...(SCENES[language] || SCENES["en-US"]), terms:WORDS_HERE.locatorTerms};
 
 async function noteSession(plugin, choose) {
-  if (libraryFiles(plugin).length || plugin.settings.zotero) await plugin.engine.start();
   const link = await plugin.engine.picker();
   const opening = () => ({
     app: APP_ID, language, choose, summoned:true, presentation:{word_pane:true},
@@ -6479,7 +6541,7 @@ class IbisPlugin extends Plugin {
 
   /** Asks what is chosen in Ibis now, and draws the notes again when that changes how they read. */
   async followIbis() {
-    if (!this.engine.child) return;
+    if (!this.choices) return;
     const changed = await follow(this, (method, params) => this.engine.call(method, params)).catch(() => false);
     if (!changed) return;
     this.restyle();

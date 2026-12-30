@@ -13,6 +13,9 @@ import { served } from "../word/served.mjs";
 import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
 
 assert.ok(process.env.IBIS, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
+test("Google's editor can read the script: it refuses ??=, ||= and &&= when it is saved", () => {
+  assert.doesNotMatch(readFileSync(new URL("Code.js", import.meta.url), "utf8"), /\?\?=|\|\|=|&&=/);
+});
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
 process.env.IBIS_CONFIG_DIR = join(folder, "config");
 mkdirSync(process.env.IBIS_CONFIG_DIR);
@@ -627,7 +630,7 @@ test("the paper of a citation can be chosen again, and the page stays with the s
   const doc = new Doc("First.", 5);
   await doc.insert("fen2023", "7");
   const { elements } = await openedSidebar(doc, picks());
-  const choose = () => elements.citations.children.find(el => el.className === "page").children[2].onclick();
+  const choose = () => pageRow(elements).children[2].onclick();
   await choose();
   assert.equal(doc.line.value, "First (Vale, 2024).", elements.status.textContent);
   const [first] = await citations(doc.adapter());
@@ -659,7 +662,7 @@ test("what is chosen in one tab never changes another, even its copy", async () 
   const { elements } = await openedSidebar(doc);
   const here = doc.tab, before = structuredClone(doc.data);
   await elements.unlink.onclick();
-  const [page, save] = elements.citations.children.find(el => el.className === "page").children;
+  const [page, save] = pageRow(elements).children;
   page.value = "7";
   doc.tab = "another";
   await save.onclick();
@@ -675,7 +678,7 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   const { dir, html } = sidebar();
   assert.deepEqual(readdirSync(dir).sort(), ["Code.gs", "appsscript.json", "sidebar.html"]);
   const js = html.split('<script type="module">')[1].split("</script>")[0];
-  for (const value of ["function run(", "function googleDocument(", "Connect to Ibis"]) assert.ok(js.includes(value));
+  for (const value of ["function run(", "function googleDocument(", "Cite your papers here"]) assert.ok(js.includes(value));
   const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.gs"), "utf8"));
   const events = [], requests = [];
   let expired = false;
@@ -716,6 +719,7 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
 
 // The packaged sidebar over an invented Doc. The engine answers fields,
 // placement and styles; only the pick and the pairing are played here.
+const pageRow = ({ citations }) => citations.children[0].children[1].children.find(el => el.className === "page");
 let built;
 function sidebar() {
   if (built) return built;

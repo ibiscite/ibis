@@ -11,7 +11,22 @@ const styles = get("style"), main = document.querySelector("main");
 document.documentElement.lang = language;
 document.documentElement.dir = direction;
 for (const el of document.querySelectorAll("[data-word]")) el.textContent = words[el.dataset.word];
-const tell = message => { get("status").textContent = message; };
+const say = (message, tone = "") => {
+  get("status").textContent = message;
+  get("status").setAttribute("data-tone", tone);
+};
+const tell = message => say(message);
+// What stands above the one button while no document is connected.
+function start(title, line, number = "", button = words.connect) {
+  get("start").hidden = false;
+  get("start-title").textContent = title;
+  get("start-line").textContent = line;
+  get("number").textContent = number;
+  get("number").hidden = !number;
+  get("connect").textContent = button;
+  if (number) document.body.setAttribute("data-waiting", "");
+  else document.body.removeAttribute("data-waiting");
+}
 const element = (tag, text) => {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -98,12 +113,18 @@ function disconnect() {
   get("delay-updates").checked = false;
   main.hidden = true;
   get("connect").hidden = false;
+  start(words.startTitle, words.startLine);
   get("connect").focus();
 }
 
 function failed(error) {
+  const tell = message => say(message, "problem");
   if (error.unconfirmed) return tell(picker.unconfirmed);
-  if (error.message === "unreachable") get("bridge").hidden = false;
+  if (error.message === "unreachable") {
+    // The small window is for a browser that blocks the direct way.
+    get("bridge").hidden = false;
+    if (main.hidden) start(words.closedTitle, "", "", words.tryAgain);
+  }
   const said = error.message?.replace(/^.*Error: /, "");
   const key = said?.endsWith("(unwritten)") ? "unwritten" : said;
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
@@ -212,6 +233,7 @@ async function listDocument(result, doc = googleDocument()) {
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
   get("edit-bibliography").hidden = !bibliography;
+  get("bibliography").hidden = !!bibliography;
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
@@ -221,15 +243,21 @@ async function listDocument(result, doc = googleDocument()) {
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
   for (const [at, original] of listed.entries()) {
-    rows.append(element("strong", original.text));
+    // Closed, the list reads like the text. One that needs a look is open.
+    const card = element("details", ""), body = element("div", "");
+    card.className = "citation";
+    body.className = "body";
+    card.append(element("summary", original.text), body);
+    rows.append(card);
     const { issues, actions } = settings.fields[at];
-    if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
+    card.open = !!(issues.length || actions.length || original.damaged);
+    if (issues.length) body.append(element("small", issues.map(id => words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);
       choice.onclick = () => perform(() => change(action, { field: original.id, original }));
-      rows.append(choice);
+      body.append(choice);
     }
-    if (original.damaged) rows.append(element("small", words.broken));
+    if (original.damaged) body.append(element("small", words.broken));
     if (original.damaged || original.held) continue;
     original.items.forEach((item, index) => {
       const pageInput = element("input", "");
@@ -246,7 +274,7 @@ async function listDocument(result, doc = googleDocument()) {
       const choose = element("button", words.chooseAgain);
       choose.onclick = () => perform(() => chooseAgain(original, index, shown));
       line.append(pageInput, save, choose);
-      rows.append(element("small", item.title || words.untitled), line);
+      body.append(element("small", item.title || words.untitled), line);
     });
   }
   if (!result) return;
@@ -310,6 +338,7 @@ function pick() {
       if (data.ready && !started) {
         started = true;
         clearTimeout(timer);
+        if (frame) frame.focus();
         source.postMessage({id, token, style:currentStyle || styles.value}, ibis);
       } else if (started && !data.ready) finish(data);
     }
@@ -321,8 +350,9 @@ function pick() {
     } else {
       frame.title = words.cite;
       frame.src = ibis + "/scene";
+      // Typing goes to the search at once. The page can't reach into the frame.
+      frame.onload = () => frame.focus();
       host.replaceChildren(frame);
-      frame.scrollIntoView({block:"nearest"});
     }
   });
 }
@@ -465,7 +495,8 @@ async function openSidebar() {
   if (!token) throw damaged;
 
   main.hidden = false;
-  get("connect").hidden = true;
+  document.body.removeAttribute("data-waiting");
+  get("start").hidden = get("connect").hidden = get("bridge").hidden = true;
   tell("");
   if (damaged) failed(damaged);
   get("cite").focus();
@@ -478,7 +509,8 @@ async function connectToIbis() {
   }
   // Ibis shows the same number, so nobody allows another page by mistake.
   const code = String(crypto.getRandomValues(new Uint16Array(1))[0] % 10_000).padStart(4, "0");
-  tell(words.pairing.replace("{code}", () => code));
+  start(words.pairingTitle, words.pairing, code);
+  tell(`${words.pairing} ${code}`);
   try {
     const answer = await post("/pair", { code }).catch(error => { throw error.message === "connect" ? Error("denied") : error; });
     const reply = await answer.json();
@@ -494,10 +526,10 @@ get("connect").onclick = () => perform(connectToIbis);
 get("bridge").onclick = () => perform(async () => {
   await openBridge();
   await connectToIbis();
-  get("bridge").hidden = true;
 });
 get("disconnect").onclick = () => perform(async () => {
   try { await rpc("disconnect", {}); }
   finally { remembered.key = null; stored.set("ibis-cited", null); disconnect(); }
 });
+start(words.startTitle, words.startLine);
 if (remembered.key) get("connect").onclick();
