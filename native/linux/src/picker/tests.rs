@@ -602,6 +602,52 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
     window.destroy();
 }
 
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn return_during_menu_filtering_keeps_the_drawn_command_once() {
+    let (window, picker, mut rx) = recording("MenuReturn");
+    window.present();
+    let show = |number, filter: &str, id: &str| {
+        let mut drawn = scene(number, 1);
+        drawn.main = Some(id.into());
+        drawn.panel = Some(PickerPanel::Menu {
+            title: "Lanterns".into(),
+            about: None,
+            filter: filter.into(),
+            preview: None,
+            marked: Some(id.into()),
+            groups: vec![PickerButtonGroup {
+                label: None,
+                buttons: vec![id.into()],
+            }],
+        });
+        picker.draw(Arc::new(drawn));
+    };
+    show(1, "se", "Send");
+    picker.filter.set_text("send");
+    let press = |code| picker.key(gdk::Key::Return, code, gdk::ModifierType::empty());
+    assert!(press(36).is_stop());
+    assert!(press(36).is_stop());
+    show(2, "sen", "Send");
+    show(3, "send", "Send");
+    show(4, "send", "Send");
+    picker.filter.set_text("keep");
+    assert!(press(37).is_stop());
+    show(5, "keep", "Keep");
+    let pressed = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|message| match message {
+            Message::Press(PickerPress {
+                scene,
+                what: PickerTouch::Button { id, .. },
+                ..
+            }) => Some((scene, id)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    window.destroy();
+    assert_eq!(pressed, [(3, "Send".to_owned())]);
+}
+
 #[test]
 fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
     use key_presses::{Shortcut, shortcut};

@@ -918,7 +918,10 @@ fn undo_returns_a_citation_to_the_text_only_while_its_note_is_bare() {
     assert_eq!(paper.noted, [true, true]);
     let now = paper.read().unwrap();
     let another = ibis_core::contract::Fingerprint::of_bytes(b"another change");
-    assert_eq!(paper.take_back(&now, Some(&another), &mut ask(&engine)), Err(Problem::Changed));
+    assert_eq!(
+        paper.take_back(&now, Some(&another), &mut ask(&engine)),
+        Err(Problem::Changed)
+    );
     assert_eq!(paper.read().unwrap(), now);
     paper.prose.insert("n1.1".into(), "Other words".into());
     let left = run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();

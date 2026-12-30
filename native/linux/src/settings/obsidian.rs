@@ -6,56 +6,56 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     row.set_activatable(true);
     let (title, help) = (words[declared.label].clone(), words[declared.help_line].clone());
-    row.connect_activated(glib::clone!(
-        #[weak]
-        window,
-        move |_| {
-            let group = adw::PreferencesGroup::builder().description(&help).build();
-            let dialog = integration_dialog(&title, &group);
-            let view = Rc::new(Vaults {
-                group,
-                rows: RefCell::default(),
-                focus: Focus::default(),
-            });
-            dialog.present(Some(&window));
-            view.ask(IntegrationAction::ObsidianStatus {});
-            dialog.connect_closed(move |_| drop(Rc::clone(&view)));
-        }
-    ));
+    let weak = window.downgrade();
+    row.connect_activated(move |_| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let group = adw::PreferencesGroup::builder().description(&help).build();
+        let dialog = integration_dialog(&title, &group);
+        let list = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
+        group.add(&list);
+        let view = Rc::new(Vaults {
+            list,
+            focus: Focus::default(),
+        });
+        dialog.present(Some(&window));
+        view.ask(IntegrationAction::ObsidianStatus {});
+        dialog.connect_closed(move |_| view.list.remove_all());
+    });
     row
 }
 
 struct Vaults {
-    group: adw::PreferencesGroup,
-    rows: RefCell<Vec<adw::ActionRow>>,
+    list: gtk::ListBox,
     focus: Focus,
 }
 
 impl Vaults {
     fn ask(self: &Rc<Self>, action: IntegrationAction) {
-        if !self.group.is_sensitive() {
+        if !self.list.is_sensitive() {
             return;
         }
-        let focused = self.focus.current(&self.group);
-        self.group.set_sensitive(false);
+        let focused = self.focus.current(&self.list);
+        self.list.set_sensitive(false);
         let view = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = integration(action).await;
             let Some(view) = view.upgrade() else { return };
-            view.group.set_sensitive(true);
+            view.list.set_sensitive(true);
             view.focus.controls.borrow_mut().clear();
-            for row in view.rows.take() {
-                view.group.remove(&row)
-            }
-            let mut rows = Vec::new();
+            view.list.remove_all();
             for line in result
                 .problem
                 .into_iter()
                 .chain([result.status])
                 .filter(|s| !s.is_empty())
             {
-                rows.push(
-                    adw::ActionRow::builder()
+                view.list.append(
+                    &adw::ActionRow::builder()
                         .title(line)
                         .title_lines(0)
                         .use_markup(false)
@@ -71,15 +71,8 @@ impl Vaults {
                     .use_markup(false)
                     .build();
                 if let Some(update) = vault.update {
-                    let button = gtk::Button::builder()
-                        .label(update.label)
-                        .valign(gtk::Align::Center)
-                        .build();
-                    button.connect_clicked(glib::clone!(
-                        #[weak]
-                        view,
-                        move |_| view.ask(update.action.clone())
-                    ));
+                    let button = action_button(&update.label);
+                    clicked(&button, &view, move |view| view.ask(update.action.clone()));
                     view.focus.track(&vault.path, 1, &button);
                     row.add_suffix(&button);
                 }
@@ -101,13 +94,9 @@ impl Vaults {
                 view.focus.track(&vault.path, 0, &switch);
                 row.add_suffix(&switch);
                 row.set_activatable_widget(Some(&switch));
-                rows.push(row);
+                view.list.append(&row);
             }
-            for row in &rows {
-                view.group.add(row)
-            }
-            view.rows.replace(rows);
-            if view.group.root().is_some_and(|root| root.focus().is_none()) {
+            if view.list.root().is_some_and(|root| root.focus().is_none()) {
                 view.focus.restore(focused);
             }
         });

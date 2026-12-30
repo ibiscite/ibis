@@ -1682,33 +1682,41 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
     Ok(page)
 }
 
+pub(super) fn backup_picker(importing: bool) -> SettingsFilePicker {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    if importing {
+        SettingsFilePicker {
+            title: say("settings-import"),
+            ..picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"])
+        }
+    } else {
+        let today = crate::online::today();
+        SettingsFilePicker {
+            kind: SettingsFileKind::Save,
+            title: say("settings-export"),
+            name: Some(format!("ibis-settings-{today}.json")),
+            ..picker(
+                SettingsEntry::ExportSettings {
+                    replace: !cfg!(target_os = "macos"),
+                },
+                "settings-export-button",
+                &["json"],
+            )
+        }
+    }
+}
+
 fn backup(importing: bool) -> Page {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
-    let (title, help, button, picker) = if importing {
-        let picker = picker(SettingsEntry::ImportSettings {}, "settings-import-button", &["json"]);
+    let picker = backup_picker(importing);
+    let (title, help, button) = if importing {
         (
             "settings-import-confirm",
             "settings-import-confirm-line",
             "settings-import-button",
-            SettingsFilePicker {
-                title: say("settings-import"),
-                ..picker
-            },
         )
     } else {
-        let picker = picker(SettingsEntry::ExportSettings {}, "settings-export-button", &["json"]);
-        let today = crate::online::today();
-        (
-            "settings-export",
-            "settings-export-line",
-            "settings-export-button",
-            SettingsFilePicker {
-                kind: SettingsFileKind::Save,
-                title: say("settings-export"),
-                name: Some(format!("ibis-settings-{today}.json")),
-                ..picker
-            },
-        )
+        ("settings-export", "settings-export-line", "settings-export-button")
     };
     Page::new(
         title,

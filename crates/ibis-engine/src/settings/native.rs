@@ -1189,10 +1189,10 @@ fn enter(
             }
             return told("settings-import-done");
         }
-        SettingsEntry::ExportSettings {} => {
+        SettingsEntry::ExportSettings { replace } => {
             let file = file()?;
             crate::settings_backup::export_file(owner.path().to_owned(), ibis_core::VERSION)
-                .and_then(|text| crate::settings_backup::save(&file, &text, true))
+                .and_then(|text| crate::settings_backup::save(&file, &text, replace))
                 .map_err(|error| crate::settings_backup::code(&error))?;
             return told("settings-export-done");
         }
@@ -1412,6 +1412,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             note: editor_on.then(|| crate::catalogue::say(None, "citations-editor-unavailable", &[])),
         },
         file: SettingsFile {
+            recovery: vec![],
             path: file.to_string_lossy().into_owned(),
             note: unknown_note(settings),
         },
@@ -1718,6 +1719,21 @@ pub fn settings_file(owner: &Owner) -> Result<SettingsFile, EngineError> {
         Err(problem) => crate::catalogue::text("settings-file-unreadable", None, &[("reason", &problem.to_string())]),
     };
     Ok(SettingsFile {
+        recovery: declaration::platform_pages(Platform::HERE)
+            .iter()
+            .flat_map(page_rows)
+            .filter(|r| {
+                matches!(
+                    r.binding,
+                    Binding::Native {
+                        key: declaration::Native::LoginItem
+                    } | Binding::Action {
+                        key: declaration::Action::OpenSettingsFile | declaration::Action::OpenLanguageSettings
+                    }
+                )
+            })
+            .map(|r| r.id)
+            .collect(),
         path: owner.path().to_string_lossy().into_owned(),
         note,
     })
