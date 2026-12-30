@@ -22,6 +22,9 @@ pub struct Asked {
     pub addition: Option<Fingerprint>,
     pub status: AskedStatus,
     pub title: String,
+    /// What the change leaves out, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -168,8 +171,8 @@ impl Engine {
             return Ok(Asked {
                 addition: None,
                 status: AskedStatus::Nothing,
-                // The notices tell what stands in the document.
                 title,
+                notices: plan.notices,
             });
         }
         let mut change = Change::by_person(ability.id, title.clone(), plan.steps)?;
@@ -178,9 +181,10 @@ impl Engine {
         may(&settings, &change)?;
         let logbook = Proposals::beside(&settings).logbook();
         Ok(Asked {
-            addition: Some(logbook.propose(source.name, change)?),
+            addition: Some(logbook.propose(source.name, change, plan.notices.clone())?),
             status: AskedStatus::Pending,
             title,
+            notices: plan.notices,
         })
     }
 
@@ -303,18 +307,24 @@ pub(crate) fn confirmations(settings: &Path, language: Language) -> Vec<AiAdditi
             label: word("ai-change-no", &[]),
             decision: AiAdditionDecision::DontAdd { id: id.clone() },
         }];
-        if may(settings, &asked.change).is_ok() {
+        let mut change = told(&asked.change);
+        for notice in &asked.notices {
+            change = format!("{change}\n{notice}");
+        }
+        if may(settings, &asked.change).is_ok() && project::still_fits(&asked.change).is_ok() {
             choices.push(AiReviewChoice {
                 label: word("ai-change-yes", &[]),
                 decision: AiAdditionDecision::Add { id: id.clone() },
             });
+        } else {
+            change = format!("{change}\n{}", word("ai-change-too-late", &[]));
         }
         AiAdditionConfirmation {
             id,
             title: word("ai-change-title", &[("app", &asked.app)]),
             explanation: word(
                 "ai-change-message",
-                &[("title", &asked.change.title), ("change", &told(&asked.change))],
+                &[("title", &asked.change.title), ("change", &change)],
             ),
             choices,
         }
@@ -347,6 +357,7 @@ pub fn asked_by(settings: &Path, app: &str) -> Vec<Asked> {
             addition: Some(addition),
             status: status(&waiting, logbook.made(&waiting).map(|record| record.states)),
             title: logbook.made(&waiting).map_or(waiting.change.title, |r| r.change.title),
+            notices: waiting.notices,
         })
         .collect()
 }

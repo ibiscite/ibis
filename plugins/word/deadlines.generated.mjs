@@ -87,7 +87,6 @@ export const deadlineMs = {
   "system/integration": 1800000,
   "system/maintenance": 1800000,
   "settings/search": 10000,
-  "settings/detail": 10000,
   "settings/file": 10000,
   "app/updates": 1800000,
   "settings/catalogue": 10000,

@@ -632,6 +632,7 @@ fn text(proposal: &ReferenceRequest, made: Option<Fingerprint>) -> Result<Vec<u8
             decided_ms: proposal.decided_ms,
             retry,
         },
+        notices: Vec::new(),
         became,
     };
     let mut bytes = serde_json::to_vec(&waiting).map_err(|_| WriteProblem::NotSaved)?;

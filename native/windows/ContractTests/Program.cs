@@ -152,9 +152,10 @@ try
     var selected = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, page.Query with { Selected = row.Item }), token);
     if (selected.Selected?.Item != row.Item) throw new Exception("The opened reference changed.");
 
-    var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
-    if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-            .OfType<SettingsDetailControlText>().Any(text => text.Typed == SettingsTextKind.Secret))
+    var account = await engine.SettingsReadAsync(new SettingsReadRequestAct(
+        new SettingsActShow(SettingsPageId.Sync, new SettingsDetailTargetZoteroWeb())), token);
+    if (account.Screen is not { } accountPage || !accountPage.Body.SelectMany(section => section.Rows).SelectMany(row => row.Parts)
+            .OfType<SettingsPartField>().Any(field => field.Typed == SettingsTextKind.Secret))
         throw new Exception("Missing secure account control.");
 
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);

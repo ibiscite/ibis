@@ -571,7 +571,7 @@ impl<'a> Connection<'a> {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone();
                 let screen = window.act(input, &saved, |request| {
-                    settings::detail::from_snapshot(request, &saved, &recent, &self.engine, || {
+                    settings::detail::read(request, &saved, &recent, &self.engine, || {
                         let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
                         self.ai_settings(crate::agent_apps::settings(&home))
                     })
@@ -777,23 +777,6 @@ impl<'a> Connection<'a> {
                 let file = settings::native::settings_file(&self.owner())?;
                 self.settings_window.opening(&file);
                 Ok(file)
-            }),
-            ShellMethod::SettingsDetail => answer::<shell_methods::SettingsDetail>(params, |request| {
-                let saved = settings::native::read_settings(
-                    ibis_core::contract::settings::SettingsReadRequest::Read {},
-                    &self.owner(),
-                    self.opened().as_ref(),
-                )?;
-                let recent = self
-                    .history()
-                    .formats
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                settings::detail::read(request, saved, &recent, &self.engine, || {
-                    let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-                    self.ai_settings(crate::agent_apps::settings(&home))
-                })
             }),
             ShellMethod::SettingsCatalogue => {
                 answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)

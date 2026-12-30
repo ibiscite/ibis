@@ -239,6 +239,28 @@ fn an_app_only_asks_and_a_person_answers() {
 }
 
 #[test]
+fn a_question_names_what_it_leaves_out_and_offers_no_yes_that_would_fail() {
+    let desk = Desk::new();
+    let asked = desk.ask(&["lantern"]).unwrap();
+    desk.decide(AiAdditionDecision::Add { id: id(&asked) }).unwrap();
+    let asked = desk.ask(&["lantern", "bridge"]).unwrap();
+    let left = "lantern is already in Thesis.";
+    assert_eq!(plain(&asked.notices.join(" ")), left);
+    let question = || confirmations(&desk.settings, Language::English).remove(0);
+    assert!(plain(&question().explanation).contains(left));
+    assert_eq!(question().choices.len(), 2);
+    std::fs::write(
+        &desk.project,
+        format!("{}\n@book{{bridge,title={{Other}}}}\n", desk.text()),
+    )
+    .unwrap();
+    let question = question();
+    assert_eq!(question.choices.len(), 1, "only no is left");
+    assert!(plain(&question.explanation).contains("any more"));
+    assert!(desk.decide(AiAdditionDecision::Add { id: id(&asked) }).is_err());
+}
+
+#[test]
 fn an_app_loses_its_question_with_its_permission() {
     let desk = Desk::new();
     let asked = desk.ask(&["lantern"]).unwrap();

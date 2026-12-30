@@ -48,15 +48,30 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
         search["hits"][0],
         json!({"page":"libraries","row":"reload-library","title":"Reload Library"})
     );
-    let links = s
-        .request::<SettingsDetail>(json!({"target":{"kind":"about-links"}}))
-        .unwrap();
-    let rows = links["groups"][0]["rows"].as_array().unwrap();
+    let mut act = |input| {
+        let request = json!({"operation":"act","input":input});
+        s.run(ShellMethod::SettingsRead, request)["screen"].clone()
+    };
+    let links = act(json!({"act":"show","page":"about","detail":{"kind":"about-links"}}));
+    let sections = links["body"].as_array().unwrap();
+    let rows: Vec<_> = sections
+        .iter()
+        .flat_map(|section| section["rows"].as_array().unwrap())
+        .collect();
     assert!(!rows.is_empty());
+    let mut screen = links["number"].clone();
     for row in rows {
-        assert_eq!(row["controls"][0]["label"], row["label"]);
-        assert_eq!(row["controls"][0]["action"]["kind"], "open-link");
-        assert_eq!(row["controls"][0]["action"]["url"], row["id"]);
+        let button = &row["parts"][0];
+        assert_eq!(button["label"], row["label"]);
+        let pressed = act(json!({"act":"press","screen":screen,"id":button["id"]}));
+        assert_eq!(pressed["effect"]["kind"], "open-link");
+        assert!(
+            row["id"]
+                .as_str()
+                .unwrap()
+                .ends_with(pressed["effect"]["url"].as_str().unwrap())
+        );
+        screen = act(json!({"act":"finished","screen":pressed["number"],"success":true}))["number"].clone();
     }
     let ai = s.request::<SettingsAi>(json!({})).unwrap();
     assert!(!ai["apps"].as_array().unwrap().is_empty());

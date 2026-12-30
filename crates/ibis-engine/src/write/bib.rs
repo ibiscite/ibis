@@ -297,4 +297,49 @@ mod tests {
             }
         }
     }
+
+    proptest::proptest! {
+        /// Ten minutes of it: PROPTEST_CASES=200000 in a release build.
+        #[test]
+        fn a_reference_added_to_a_damaged_file_changes_nothing_else(
+            hurt in proptest::collection::vec((proptest::prelude::any::<proptest::sample::Index>(), 0..40_usize, "[{}\"@,=#%\\\\\n a]{0,3}"), 1..4),
+            which in 0..3_usize,
+        ) {
+            use ibis_core::contract::{LibraryId, LibraryObject};
+            let whole = [
+                include_str!("../../../../fixtures/bibtex/real-world.bib"),
+                include_str!("../../../../fixtures/bibtex/jabref.bib"),
+                include_str!("../../../../fixtures/bibtex/mendeley.bib"),
+            ][which];
+            let mut before = whole.to_owned();
+            for (at, gone, new) in hurt {
+                let places: Vec<_> = before.char_indices().map(|(place, _)| place).chain([before.len()]).collect();
+                let at = at.index(places.len());
+                before.replace_range(places[at]..places[(at + gone).min(places.len() - 1)], &new);
+            }
+            let read = |text: &str| {
+                let read = ibis_sources::load_text(LibraryId::digest(b"invented"), "damaged.bib", text).unwrap();
+                read.snapshot
+                    .objects()
+                    .iter()
+                    .filter_map(|held| match &held.object {
+                        LibraryObject::Record(record) => Some(record.csl.to_map()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let loaded = ibis_sources::load_text(LibraryId::digest(b"invented"), "damaged.bib", &before).unwrap();
+            // Refusing is always right.
+            let Ok(file) = to_add(&loaded, &before) else { return Ok(()) };
+            let fields = serde_json::json!({"type": "book", "title": "Invented addition"});
+            let entry = entry(&file, "invented-new", fields.as_object().unwrap()).unwrap();
+            let Ok(after) = appended(&file, &entry, &["invented-new"]) else { return Ok(()) };
+            proptest::prop_assert!(after.starts_with(before.trim_end()), "{}", after);
+            let (old, mut new) = (read(&before), read(&after));
+            let place = new.iter().position(|record| record["id"] == "invented-new").unwrap();
+            let added = new.remove(place);
+            proptest::prop_assert_eq!(&added["title"], "Invented addition");
+            proptest::prop_assert_eq!(old, new);
+        }
+    }
 }

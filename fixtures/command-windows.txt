@@ -36,7 +36,7 @@ word insert | deliver
 word bibliography | word-bibliography
 word refresh | word-refresh word-restyle
 word, word setup, word status, word remove | settings:word-pane
-settings, settings get | settings settings/read settings/catalogue settings/detail settings/search settings/file
+settings, settings get | settings settings/read settings/catalogue settings/search settings/file
 settings set | enable-online-lookup settings/change
 settings export | settings:export-settings
 settings import | settings:import-settings

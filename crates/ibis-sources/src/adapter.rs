@@ -243,7 +243,7 @@ impl SourceAdapter {
 
     /// Check what the program wrote and make it a library: the second half
     /// of [`Self::read`], after the program exited successfully. Any bytes
-    /// give a library or a fixed error; the parsers are fuzzed through here.
+    /// give a library or a fixed error.
     pub fn answer(&self, stdout: &[u8]) -> Result<AdapterLoad, AdapterError> {
         let response = response::decode(stdout).map_err(|_| AdapterError::Failed)?;
         if response.ibis != ADAPTER_PROTOCOL {

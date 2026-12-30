@@ -10,6 +10,8 @@ use std::path::PathBuf;
 
 /// Undecided ones at a time, and decided ones an app can still ask about.
 const MAX_WAITING: usize = 50;
+/// One app leaves room for the others.
+const MAX_OF_ONE: usize = 25;
 const MAX_DECIDED: usize = 100;
 const MAX_BYTES: u64 = 256 * 1024;
 pub(super) const NAME: &str = "waiting-";
@@ -21,6 +23,9 @@ pub(crate) struct Waiting<C = Change> {
     /// The app's name as a person reads it.
     pub app: String,
     pub change: C,
+    /// What the change leaves out, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
     pub became: Became,
 }
 
@@ -67,7 +72,7 @@ impl Logbook {
         self.dir.join(format!("{NAME}{}.json", id.as_str()))
     }
 
-    pub fn propose(&self, app: String, change: Change) -> Result<Fingerprint, WriteError> {
+    pub fn propose(&self, app: String, change: Change, notices: Vec<String>) -> Result<Fingerprint, WriteError> {
         let _turn = self.turn()?;
         let mut kept = self.waiting();
         let same = |(_, held): &&(Fingerprint, Waiting)| {
@@ -79,7 +84,9 @@ impl Logbook {
         if let Some((id, _)) = kept.iter().find(same) {
             return Ok(id.clone());
         }
-        if kept.iter().filter(|(_, held)| held.became == Became::Undecided).count() >= MAX_WAITING {
+        let open = || kept.iter().filter(|(_, held)| held.became == Became::Undecided);
+        let own = open().filter(|(_, held)| held.change.proposed_by == change.proposed_by);
+        if open().count() >= MAX_WAITING || own.count() >= MAX_OF_ONE {
             return Err(WriteProblem::TooMany.into());
         }
         kept.retain(|(_, held)| held.became != Became::Undecided);
@@ -91,6 +98,7 @@ impl Logbook {
             at: now(),
             app,
             change,
+            notices,
             became: Became::Undecided,
         };
         self.keep_waiting(&id, &waiting)?;

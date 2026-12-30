@@ -102,6 +102,10 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         assert!(!serde_json::to_string(&rows).unwrap().contains(token));
         // Accounts nobody added are not offered.
         assert_eq!(rows.len(), 1);
+        // A program reads the names the service gets, with no folder in them.
+        let files = pack.sending.files_for(&SENDS.to[slot]);
+        assert!(files.iter().all(|file| !file.path.contains('/')));
+        assert_eq!(files.iter().any(|file| file.path.ends_with(".pdf")), slot != 2);
         let row = &rows[0];
         assert!(row.review.contains("Reading list.html") && row.review.contains("Key ID"));
         let account = SENDS.to[slot].account;

@@ -3818,6 +3818,7 @@ ai-change-message = { $title }. Nothing has changed yet.
 ai-change-mcp-nothing = There is nothing to add. Tell the user that the project has it already.
 ai-change-mcp-unknown = Ibis can’t tell whether this change is in the document. Ask the user to look there.
 ai-change-no = Don’t Change
+ai-change-too-late = This can’t be done any more. The document has changed since, or the app’s permission has ended.
 home-change-made = Done: { $change }.
 ai-change-yes = Make This Change
 ai-add-confirm-title = { $app } wants to add a reference

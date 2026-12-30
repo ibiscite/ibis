@@ -1475,11 +1475,13 @@ fn a_loaded_custom_style_can_be_pinned_and_used() {
         "settings/change",
         json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
     );
-    let page = picker.call(
-        "settings/detail",
-        json!({"target":{"kind":"pinned-styles"},"query":"invented title style"}),
+    let page = settings_page(
+        &mut picker,
+        json!({"kind":"pinned-styles"}),
+        Some("invented title style"),
     );
-    let style = page["groups"][0]["rows"][0]["id"].as_str().unwrap();
+    let row = &settings_rows(&page)[0];
+    let style = row["id"].as_str().unwrap().rsplit('/').next().unwrap();
     assert!(style.starts_with("custom-"));
     let changed = picker.call(
         "settings/change",
@@ -1509,6 +1511,43 @@ fn shell_action(id: ActionId) -> &'static str {
         panic!("{id:?} requires a shell handler")
     };
     method.as_str()
+}
+
+/// A Settings page as the window shows it, with only the rows that match `query`.
+fn settings_page(engine: &mut PrivateEngine, target: Value, query: Option<&str>) -> Value {
+    let page = settings_act(engine, json!({"act":"show","page":"citing","detail":target}));
+    match query {
+        Some(query) => settings_act(engine, json!({"act":"filter","query":query})),
+        None => page,
+    }
+}
+
+fn settings_act(engine: &mut PrivateEngine, input: Value) -> Value {
+    engine.call("settings/read", json!({"operation":"act","input":input}))["screen"].clone()
+}
+
+/// Uses a control the page shows and makes the change it asks for, as every window does.
+fn settings_change(engine: &mut PrivateEngine, input: Value) -> Value {
+    let screen = settings_act(engine, input);
+    assert_eq!(screen["effect"]["kind"], "change", "{screen}");
+    let changed = engine.call("settings/change", screen["effect"]["request"].clone());
+    settings_act(
+        engine,
+        json!({"act":"finished","screen":screen["number"],"success":true}),
+    );
+    changed
+}
+
+fn settings_rows(page: &Value) -> Vec<Value> {
+    let sections = page["body"].as_array().unwrap_or_else(|| panic!("{page}"));
+    let rows = sections.iter().flat_map(|section| section["rows"].as_array().unwrap());
+    rows.cloned().collect()
+}
+
+/// The end of a row's id is the id of what it stands for.
+fn settings_row<'a>(rows: &'a [Value], id: &str) -> &'a Value {
+    let named = |row: &&Value| row["id"].as_str().unwrap().rsplit('/').next() == Some(id);
+    rows.iter().find(named).unwrap_or_else(|| panic!("{id}: {rows:?}"))
 }
 
 /// One request and its reply, as transcript entries.
@@ -2410,30 +2449,6 @@ fn shell_replies_are_captured_for_the_shells() {
         "{formats:?}"
     );
     transcripts.push(("settings-catalogue", formats));
-    let detail = shell_turn(
-        engine,
-        shell_action(ActionId::SettingsDetail),
-        json!({"target":{"kind":"pinned-styles"},"query":"apa"}),
-    );
-    let detail_reply = reply(&detail);
-    let rows = detail_reply["result"]["groups"][0]["rows"].as_array().unwrap();
-    let apa = rows.iter().find(|row| row["id"] == "apa").unwrap();
-    assert_eq!(apa["settings_key"], "pinned_styles");
-    assert_eq!(
-        apa["controls"][0]["action"]["request"],
-        json!({"operation":"set-pinned-style","pinned":true,"style":"apa"})
-    );
-    transcripts.push(("settings-detail", detail));
-    let key_format = shell_turn(
-        engine,
-        shell_action(ActionId::SettingsDetail),
-        json!({"target":{"kind":"default-key-format"},"query":"typst"}),
-    );
-    assert_eq!(
-        reply(&key_format)["result"]["groups"][0]["rows"][0]["controls"][0]["action"]["request"],
-        json!({"operation":"set-default-key-format","format":"typst"})
-    );
-    transcripts.push(("settings-detail.key-format", key_format));
     let backup_file = home.0.path().join("invented-backup.json");
     let export = shell_turn(
         engine,
@@ -3154,42 +3169,53 @@ fn a_project_is_made_and_changed_from_its_settings_page() {
     std::fs::write(&bib, "").unwrap();
     let mut engine = PrivateEngine::start(&home);
     let page = |engine: &mut PrivateEngine, target: Value| {
-        let page = engine.call("settings/detail", json!({"target":target,"query":null}));
-        page["groups"][0]["rows"].as_array().unwrap().clone()
+        let page = settings_page(engine, target, None);
+        (page["number"].clone(), settings_rows(&page))
     };
     let list = json!({"kind":"projects"});
     let atlas = json!({"kind":"project","name":"Atlas"});
     let name = |name: &str, existing: Value| json!({"operation":"enter","entry":{"kind":"project-name","existing":existing},"text":name});
 
-    let empty = page(&mut engine, list.clone());
+    let (_, empty) = page(&mut engine, list.clone());
     assert_eq!(empty.len(), 1, "a project can be made: {empty:?}");
-    assert_eq!(empty[0]["controls"][0]["entry"]["kind"], "project-name");
-    engine.call("settings/change", name(" Atlas ", Value::Null));
+    let new = &empty[0]["parts"][0]["id"];
+    settings_change(&mut engine, json!({"act":"enter","id":new,"text":" Atlas "}));
     let taken = engine.reply("settings/change", name("atlas", Value::Null));
     assert_eq!(taken["error"]["data"]["reason"], "project-name", "{taken}");
-    let rows = page(&mut engine, list.clone());
-    assert_eq!(rows[0]["controls"][0]["action"]["target"], atlas);
+    let (screen, rows) = page(&mut engine, list.clone());
+    let open = settings_act(
+        &mut engine,
+        json!({"act":"press","screen":screen,"id":rows[0]["parts"][0]["id"]}),
+    );
+    assert_eq!(open["detail"], atlas);
 
-    let formats = page(&mut engine, json!({"kind":"project-format","name":"Atlas"}));
-    let pandoc = formats.iter().find(|row| row["id"] == "pandoc").unwrap();
-    engine.call("settings/change", pandoc["controls"][0]["action"]["request"].clone());
-    assert_eq!(page(&mut engine, atlas.clone()).len(), 4, "nothing to add to yet");
+    let (screen, formats) = page(&mut engine, json!({"kind":"project-format","name":"Atlas"}));
+    let pandoc = settings_row(&formats, "pandoc");
+    settings_change(
+        &mut engine,
+        json!({"act":"press","screen":screen,"id":pandoc["parts"][0]["id"]}),
+    );
+    assert_eq!(page(&mut engine, atlas.clone()).1.len(), 4, "nothing to add to yet");
     let file = json!({"operation":"enter","entry":{"kind":"project-file","name":"Atlas"},"text":bib});
     engine.call("settings/change", file);
-    let rows = page(&mut engine, atlas.clone());
-    let append = &rows[3]["controls"][0];
+    let (_, rows) = page(&mut engine, atlas.clone());
+    let append = &rows[3]["parts"][0];
     assert_eq!(append["on"], true, "a chosen file takes the cited references: {rows:?}");
-    engine.call("settings/change", append["action"]["request"].clone());
-    let rows = page(&mut engine, atlas);
-    assert_eq!(rows[1]["value"], pandoc["label"]);
-    assert_eq!(rows[2]["value"], "refs.bib");
-    assert_eq!(rows[3]["controls"][0]["on"], false);
+    settings_change(&mut engine, json!({"act":"set","id":append["id"],"on":false}));
+    let (_, rows) = page(&mut engine, atlas);
+    let says = |row: &Value, value: &str| row["description"].as_str().unwrap().lines().any(|line| line == value);
+    assert!(says(&rows[1], pandoc["label"].as_str().unwrap()), "{rows:?}");
+    assert!(says(&rows[2], "refs.bib"), "{rows:?}");
+    assert_eq!(rows[3]["parts"][0]["on"], false);
 
     engine.call("settings/change", name("Quay", json!("Atlas")));
-    let rows = page(&mut engine, json!({"kind":"project","name":"Quay"}));
-    assert_eq!(rows[3]["controls"][0]["on"], false, "a new name changes nothing else");
-    engine.call("settings/change", rows[4]["controls"][0]["action"]["request"].clone());
-    assert_eq!(page(&mut engine, list).len(), 1);
+    let (screen, rows) = page(&mut engine, json!({"kind":"project","name":"Quay"}));
+    assert_eq!(rows[3]["parts"][0]["on"], false, "a new name changes nothing else");
+    settings_change(
+        &mut engine,
+        json!({"act":"press","screen":screen,"id":rows[4]["parts"][0]["id"]}),
+    );
+    assert_eq!(page(&mut engine, list).1.len(), 1);
     engine.close();
 }
 
@@ -3198,20 +3224,24 @@ fn the_default_key_format_is_saved_separately_from_the_document_style() {
     let home = Home::new();
     let file = home.library();
     let mut engine = PrivateEngine::start(&home);
-    let key_format = |query| json!({"target":{"kind":"default-key-format"},"query":query});
+    let key_format = |engine: &mut PrivateEngine, query| {
+        let page = settings_page(engine, json!({"kind":"default-key-format"}), Some(query));
+        (page["number"].clone(), settings_rows(&page))
+    };
     engine.call(
         "settings/change",
         json!({"operation":"set-default-format","format":"ieee"}),
     );
-    let search = engine.call("settings/detail", key_format("typst"));
-    let row = &search["groups"][0]["rows"][0];
-    assert_eq!(row["id"], "typst");
-    let request = row["controls"][0]["action"]["request"].clone();
-    let changed = engine.call("settings/change", request);
+    let (screen, rows) = key_format(&mut engine, "typst");
+    let row = settings_row(&rows, "typst");
+    let changed = settings_change(
+        &mut engine,
+        json!({"act":"press","screen":screen,"id":row["parts"][0]["id"]}),
+    );
     assert_eq!(changed["default_key_format"], "typst");
     assert_eq!(changed["default_format"], "ieee");
-    let no_style = engine.call("settings/detail", key_format("chicago"));
-    assert_eq!(no_style["groups"][0]["rows"][0]["id"], "empty");
+    let (_, no_style) = key_format(&mut engine, "chicago");
+    settings_row(&no_style, "empty");
     let refused = engine.reply(
         "settings/change",
         json!({"operation":"set-default-key-format","format":"apa"}),
@@ -3231,8 +3261,8 @@ fn the_default_key_format_is_saved_separately_from_the_document_style() {
     assert_eq!(String::from_utf8_lossy(&citation.stdout).trim(), "@lantern");
 
     let mut reopened = PrivateEngine::start(&home);
-    let saved = reopened.call("settings/detail", key_format("typst"));
-    assert_eq!(saved["groups"][0]["rows"][0]["value"], "Selected");
+    let (_, saved) = key_format(&mut reopened, "typst");
+    assert_eq!(settings_row(&saved, "typst")["selected"], true);
     let reset = reopened.call(
         "settings/change",
         json!({"operation":"reset-row","row":"default-key-format"}),
@@ -3606,38 +3636,23 @@ fn an_app_that_reads_files_reads_highlights_only_after_its_own_switch() {
             .contains(r#""name":"highlights""#)
     };
     let page = |shell: &mut PrivateEngine| {
-        let page = shell.call("settings/detail", json!({"target":{"kind":"assistant","id":"cursor"}}));
-        let rows: Vec<Value> = page["groups"]
-            .as_array()
-            .unwrap_or_else(|| panic!("{page}"))
-            .iter()
-            .flat_map(|group| group["rows"].as_array().unwrap().clone())
-            .collect();
-        rows
+        settings_rows(&settings_page(shell, json!({"kind":"assistant","id":"cursor"}), None))
     };
-    // Send the change a row's own control holds, as every shell does.
-    let press = |shell: &mut PrivateEngine, action: &Value| {
-        assert_eq!(action["kind"], "change", "{action}");
-        shell.call("settings/change", action["request"].clone());
-    };
-    let toggle = |rows: &[Value]| {
-        let row = rows.iter().find(|row| row["id"] == "highlights").unwrap();
-        row["controls"][0].clone()
+    let set = |shell: &mut PrivateEngine, rows: &[Value], on: bool| {
+        let id = &settings_row(rows, "highlights")["parts"][0]["id"];
+        settings_change(shell, json!({"act":"set","id":id,"on":on}));
     };
 
     let rows = page(&mut shell);
     let files = rows.iter().find(|row| row["label"] == "Read files").unwrap();
-    let remember = files["controls"][0]["options"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|option| option["id"] == "remember")
-        .unwrap();
-    press(&mut shell, &remember["action"]);
+    settings_change(
+        &mut shell,
+        json!({"act":"choose","id":files["parts"][0]["id"],"option":"remember"}),
+    );
     let read = tool("attachments");
     assert_eq!(read["isError"], false, "{read}");
     let rows = page(&mut shell);
-    assert_eq!(toggle(&rows)["on"], false);
+    assert_eq!(settings_row(&rows, "highlights")["parts"][0]["on"], false);
     assert!(!listed());
     let refused = tool("highlights");
     assert_eq!(
@@ -3645,14 +3660,14 @@ fn an_app_that_reads_files_reads_highlights_only_after_its_own_switch() {
         "{refused}"
     );
 
-    press(&mut shell, &toggle(&rows)["action"]);
+    set(&mut shell, &rows, true);
     let rows = page(&mut shell);
-    assert_eq!(toggle(&rows)["on"], true);
+    assert_eq!(settings_row(&rows, "highlights")["parts"][0]["on"], true);
     assert!(listed());
     let read = tool("highlights");
     assert_eq!(read["structuredContent"]["total"], 0, "{read}");
 
-    press(&mut shell, &toggle(&rows)["action"]);
+    set(&mut shell, &rows, false);
     assert!(!listed() && tool("highlights")["isError"] == true);
     assert_eq!(tool("attachments")["isError"], false);
     shell.close();
@@ -3880,11 +3895,9 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             "settings/change",
             json!({"operation":"enter","entry":{"kind":"style"},"text":file}),
         );
-        let page = engine.call(
-            "settings/detail",
-            json!({"target":{"kind":"pinned-styles"},"query":title}),
-        );
-        let style = page["groups"][0]["rows"][0]["id"].as_str().unwrap();
+        let page = settings_page(&mut engine, json!({"kind":"pinned-styles"}), Some(&title));
+        let row = &settings_rows(&page)[0];
+        let style = row["id"].as_str().unwrap().rsplit('/').next().unwrap();
         engine.call(
             "settings/change",
             json!({"operation":"set-default-format","format":style}),

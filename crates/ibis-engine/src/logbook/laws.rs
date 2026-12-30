@@ -886,7 +886,7 @@ fn documents_of_other_kinds() {
 #[test]
 fn private_words_end_with_the_question_or_undo() {
     let t = trial::<Bib>();
-    let request = t.book.propose("App".into(), t.change()).unwrap();
+    let request = t.book.propose("App".into(), t.change(), Vec::new()).unwrap();
     t.book.decide(&request, waiting::Became::Declined).unwrap();
     let abandoned = t.book.begin(t.change()).unwrap();
     t.twice();

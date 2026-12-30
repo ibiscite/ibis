@@ -291,6 +291,22 @@ pub(crate) fn still_new(change: &Change) -> Result<(), WriteError> {
     Ok(())
 }
 
+/// Whether a change that waited still brings only what is new, each under a key
+/// nobody took meanwhile.
+pub(crate) fn still_fits(change: &Change) -> Result<(), WriteError> {
+    still_new(change)?;
+    for step in &change.steps {
+        let Some(path) = step.document.file() else { continue };
+        let file = fresh(path, None)?;
+        let file = BibFile::read(&file.text).map_err(bib::problem)?;
+        let mut new = step.edits.iter().filter(|edit| edit.before.is_none());
+        if new.any(|edit| !file.key_unused(&edit.spot)) {
+            return Err(WriteProblem::KeyTaken.into());
+        }
+    }
+    Ok(())
+}
+
 /// Make a change in files. An older Undo must not take out what it brings.
 pub(crate) fn make(
     store: &Locked,

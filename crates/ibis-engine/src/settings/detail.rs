@@ -42,16 +42,6 @@ use std::path::Path;
 
 pub(crate) fn read(
     request: SettingsDetailRequest,
-    saved: SettingsResult,
-    recent_formats: &[String],
-    engine: &crate::Engine,
-    assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
-) -> Result<Page, EngineError> {
-    from_snapshot(request, &saved, recent_formats, engine, assistants)
-}
-
-pub(crate) fn from_snapshot(
-    request: SettingsDetailRequest,
     saved: &SettingsResult,
     recent_formats: &[String],
     engine: &crate::Engine,
@@ -2047,7 +2037,7 @@ fn about_copies_the_displayed_version_and_opens_notices_by_name_version_and_lice
         let saved = super::native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
         read(
             SettingsDetailRequest { target, query },
-            saved,
+            &saved,
             &[],
             &engine,
             || unreachable!(),
@@ -2310,7 +2300,7 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
                 target: Target::PauseAi {},
                 query: None,
             },
-            saved,
+            &saved,
             &[],
             &engine,
             || unreachable!(),
