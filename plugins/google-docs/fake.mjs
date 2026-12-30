@@ -8,6 +8,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+/** What Ibis answers the sidebar that asks whether it is Ibis, and the pass both make. */
+export function greeting({ nonce }, key = "invented") {
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const salt = hash("invented salt"), made = nonce + salt + hash(key);
+  return { salt, proof: hash("ibis app " + made), pass: hash("ibis sidebar " + made) };
+}
+
 /** Docs' positions for a table's start, a row, a cell and a table's end. */
 export const TABLE = "\u0010", ROW = "\u0011", CELL = "\u0012", END = "\u0013";
 export const table = (...rows) => TABLE + rows.map(cells => ROW + cells.map(text => CELL + text + "\n").join("")).join("") + END;
