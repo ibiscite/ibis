@@ -63,11 +63,12 @@ impl Home {
     }
 
     fn style_row(self: &Rc<Self>, model: &HomeModel, section: HomeSection, items: Vec<ItemRef>) -> adw::ComboRow {
-        let names: Vec<_> = std::iter::once(model.words.default_style.as_str())
+        let default_style = word("settings-format-default");
+        let names: Vec<_> = std::iter::once(default_style.as_str())
             .chain(model.styles.iter().map(|style| style.label.as_str()))
             .collect();
         let row = adw::ComboRow::builder()
-            .title(&model.words.citation_style)
+            .title(&word("home-citation-style"))
             .model(&gtk::StringList::new(&names))
             .enable_search(true)
             .build();
@@ -100,12 +101,14 @@ impl Home {
         }
     }
 
-    pub(super) fn show_bibliography(self: &Rc<Self>, words: &HomeWords, section: HomeSection) {
+    pub(super) fn show_bibliography(self: &Rc<Self>, section: HomeSection) {
         let bibliographies = self.bibliographies.borrow();
         let Some(bibliography) = &bibliographies[slot(section)] else {
             return;
         };
-        let shown = adw::PreferencesGroup::builder().title(&words.bibliography).build();
+        let shown = adw::PreferencesGroup::builder()
+            .title(&word("settings-project-bibliography"))
+            .build();
         let row = adw::ActionRow::builder()
             .title(&bibliography.text)
             .title_selectable(true)
@@ -147,7 +150,6 @@ impl Home {
         line: &adw::WrapBox,
         tools: &HomeDocumentTools,
     ) {
-        let words = &model.words;
         let section = HomeSection::ThisDocument;
         if !tools.items.is_empty() || tools.finish.is_some() {
             document.add(&self.style_row(model, section, tools.items.clone()));
@@ -155,7 +157,7 @@ impl Home {
         if !tools.exports.is_empty() {
             let path = tools.path.clone();
             line.append(
-                &self.export_menu(actions, words, "document", &tools.exports, move |home, export| {
+                &self.export_menu(actions, "document", &tools.exports, move |home, export| {
                     let (path, format, style) = (path.clone(), export.format, home.style(section));
                     home.save(filename(&export.file), move |destination, replace| {
                         HomeWork::ExportDocument {
@@ -172,7 +174,7 @@ impl Home {
         if let Some(file) = &tools.finish {
             let name = filename(file);
             let path = tools.path.clone();
-            let finish = button(&words.finish_document, false);
+            let finish = button(&word("home-finish-document"), false);
             self.on_click(&finish, move |home| {
                 let (path, style) = (path.clone(), home.style(section));
                 home.save(name.clone(), move |destination, replace| HomeWork::FinishDocument {

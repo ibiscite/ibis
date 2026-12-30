@@ -133,25 +133,23 @@ impl Home {
     pub(super) fn report(
         self: &Rc<Self>,
         page: &gtk::Box,
-        model: &HomeModel,
         actions: &gio::SimpleActionGroup,
         report: &HomeReport,
         output: bool,
     ) {
-        let words = &model.words;
         let line = buttons();
         let message = label(&report.message);
         message.set_hexpand(true);
         line.append(&message);
         if let Some(path) = report.saved.clone() {
             if output {
-                let open = button(&words.open_document, false);
+                let open = button(&word("home-open-document"), false);
                 open.set_valign(gtk::Align::Center);
                 let path = path.clone();
                 self.on_click(&open, move |home| home.launch_file(&path));
                 line.append(&open);
             }
-            let reveal = button(&words.reveal_file, false);
+            let reveal = button(&word("home-reveal-file"), false);
             reveal.set_valign(gtk::Align::Center);
             self.on_click(&reveal, move |home| home.reveal(&path));
             line.append(&reveal);
@@ -237,14 +235,14 @@ impl Home {
             } else {
                 page.append(&control);
             }
-            if let Some(review) = self.inline_review(model, None) {
+            if let Some(review) = self.inline_review(None) {
                 page.append(&review);
             }
         }
         if !report.findings.is_empty() {
             let group = adw::PreferencesGroup::new();
             if report.tools.is_some() || output {
-                group.set_title(&words.needs_attention);
+                group.set_title(&word("home-needs-attention"));
                 group.set_header_suffix(review_next.as_ref());
             }
             for (index, finding) in report.findings.iter().enumerate() {
@@ -263,7 +261,7 @@ impl Home {
                     detail.push_str(&format!("\u{2212} {}\n+ {}", line.before, line.after));
                 }
                 row.set_subtitle(&glib::markup_escape_text(&detail));
-                if !output && let Some(review) = self.inline_review(model, Some(index)) {
+                if !output && let Some(review) = self.inline_review(Some(index)) {
                     group.add(&row);
                     review.set_margin_top(design::GAP_RELATED);
                     review.set_margin_bottom(design::GAP_RELATED);
@@ -287,7 +285,7 @@ impl Home {
             page.append(&group);
         }
         if !report.citations.is_empty() {
-            let group = adw::PreferencesGroup::builder().title(&words.citations).build();
+            let group = adw::PreferencesGroup::builder().title(&word("home-citations")).build();
             for (group_index, citation) in report.citations.iter().enumerate() {
                 let detail = std::iter::once(citation.place.as_str())
                     .chain(citation.works.iter().map(String::as_str))
@@ -304,11 +302,8 @@ impl Home {
                     let menu = gio::Menu::new();
                     for (index, item) in citation.items.iter().enumerate() {
                         let action = format!("citation{group_index}-open{index}");
-                        let title = citation
-                            .works
-                            .get(index)
-                            .map(String::as_str)
-                            .unwrap_or(&words.open_reference);
+                        let open_reference = word("home-open-reference");
+                        let title = citation.works.get(index).map(String::as_str).unwrap_or(&open_reference);
                         menu.append(Some(title), Some(&format!("home.{action}")));
                         let item = item.clone();
                         self.action(actions, &action, move |home| {
@@ -316,7 +311,7 @@ impl Home {
                         });
                     }
                     let open = gtk::MenuButton::builder()
-                        .label(&words.open_reference)
+                        .label(&word("home-open-reference"))
                         .menu_model(&menu)
                         .valign(gtk::Align::Center)
                         .build();
@@ -330,7 +325,7 @@ impl Home {
             page.append(&label(file));
         }
         if report.tools.is_some() {
-            self.show_bibliography(words, HomeSection::ThisDocument);
+            self.show_bibliography(HomeSection::ThisDocument);
         }
     }
 }
