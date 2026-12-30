@@ -855,15 +855,31 @@ fn documents_in_text() {
     let (t, id) = made::<Output>();
     assert!(!t.book.record(&id).unwrap().undoable());
     check::<Bib>();
+}
+
+#[test]
+fn documents_in_latex() {
     check::<Latex>();
+}
+
+#[test]
+fn documents_in_markdown_and_typst() {
     check::<Markdown>();
     check::<Typst>();
 }
 
 #[test]
-fn documents_changed_together() {
+fn documents_merged() {
     check::<Merge>();
+}
+
+#[test]
+fn documents_removed() {
     check::<Removing>();
+}
+
+#[test]
+fn documents_renamed() {
     check::<Renaming>();
 }
 
