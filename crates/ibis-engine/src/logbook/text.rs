@@ -185,6 +185,9 @@ struct Side {
     edge: bool,
     /// How many words stand between the edge of the paragraph and the citation.
     words: usize,
+    /// Whether another citation stood on this side. With the changed one gone,
+    /// that one can have taken its place.
+    cites: bool,
     /// Up to and with the next edit of the same paragraph, as it was before
     /// and after the change.
     next: Option<[(usize, Fingerprint); 2]>,
@@ -379,7 +382,7 @@ pub(crate) fn following(
         let first = keys.next().ok_or(Changed)?;
         let last = keys.last().unwrap_or_else(|| first.clone());
         let beside = |old: Range<usize>, new: Range<usize>| [&before[old], &after[new]].map(|s| (s.len(), print(s)));
-        let side = |gap: &str, edge: bool, words: &str, next| Side {
+        let side = |gap: &str, edge: bool, words: &str, at: Range<usize>, next: Option<_>| Side {
             bytes: gap.len(),
             print: print(gap),
             edge,
@@ -387,6 +390,7 @@ pub(crate) fn following(
                 .split(|c: char| !c.is_alphanumeric())
                 .filter(|w| !w.is_empty())
                 .count(),
+            cites: next.is_some() || old.part(at).next().is_some(),
             next,
         };
         let earlier = (from > bom && lo == from)
@@ -401,6 +405,7 @@ pub(crate) fn following(
                 left,
                 from == bom || lo > from,
                 &after[piece.new.start - left.len()..piece.new.start + first.start],
+                lo..piece.old.start,
                 earlier,
             ),
             right: side(
@@ -409,6 +414,7 @@ pub(crate) fn following(
                 after
                     .get(piece.new.start + last.end..piece.new.end + right.len())
                     .unwrap_or_default(),
+                piece.old.end..hi,
                 later,
             ),
             original: original.clone(),
@@ -512,7 +518,7 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
             let part = end.checked_add(bytes).and_then(|i| text.get(end..i));
             part.is_some_and(|s| print(s) == seen)
         });
-        // One intact side needs words of its own, and both paragraphs beside it as
+        // One intact side needs no other citation on the other, words of its own, and both paragraphs beside it as
         // they were: the same words can begin a paragraph typed next to one of
         // them. Two intact sides without a word need one of them too, and the edge
         // of the file is none. A short piece can also stand in the entire
@@ -525,12 +531,15 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
                 .iter()
                 .zip(&here)
                 .any(|(was, here)| was == here && *was != print(""));
-        let words = left && at.left.words > 1 || right && at.right.words > 1;
+        let one = |side: bool, next: bool, this: &Side, other: &Side| {
+            (next || side && this.words > 1 && between) && !other.cites
+        };
         let expected = if now == Now::Before { at.original } else { at.written };
         if !(left && right && (at.left.words + at.right.words > 0 || beside)
-            || earlier
-            || later
-            || words && between
+            || (earlier && (right || later))
+            || (later && left)
+            || one(left, earlier, &at.left, &at.right)
+            || one(right, later, &at.right, &at.left)
             || lo.and_then(|i| text.get(i..hi)).is_some_and(|s| print(s) == expected))
         {
             return None;
@@ -838,6 +847,37 @@ mod tests {
     }
 
     /// The one we changed is gone, and the same words begin or end another paragraph.
+    #[test]
+    fn a_citation_beside_the_deleted_one_is_not_the_one_we_changed() {
+        for (file, cite) in [("paper.md", ["[@", "]"]), ("paper.tex", ["\\cite{", "}"])] {
+            let text = |s: &str| s.replace('<', cite[0]).replace('>', cite[1]);
+            // Each: at first, with the renamed one deleted by hand, and after Undo.
+            for (original, left, undone) in [
+                ("shore north <lake> <bay>.", "shore north <bay>.", "shore north <sea>."),
+                // Another one typed after it hides nothing.
+                (
+                    "shore north <lake> <bay>.",
+                    "shore north <bay> <elm>.",
+                    "shore north <sea> <elm>.",
+                ),
+                ("<bay> <lake> shore north.", "<bay> shore north.", "<sea> shore north."),
+                // The one renamed with it proves its own side only.
+                (
+                    "First <lake> and north <lake> <bay>.",
+                    "First <sea> and north <bay>.",
+                    "First <lake> and north <sea>.",
+                ),
+            ] {
+                let t = Trial::new(file, &text(original));
+                let id = t.rename(1, "lake", "sea");
+                t.put(&text(left));
+                t.rename(1, "bay", "sea");
+                let _ = t.undo(&id);
+                assert_eq!(t.read(), text(undone));
+            }
+        }
+    }
+
     #[test]
     fn the_same_words_typed_elsewhere_are_not_the_one_we_changed() {
         let original = "Intro of the paper.\n\nThe north shore [@lake] was very cold.\n\nEast.\n\nWest.";
