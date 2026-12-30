@@ -54,8 +54,26 @@ fn project(reply: &Value, isbn: &str) -> Result<Value, EngineError> {
 fn differs(authors: &[&str], statement: &str) -> bool {
     use ibis_core::search::normalize;
     const OTHER: [&str; 20] = [
-        "and", "by", "dr", "ed", "edited", "eds", "foreword", "ii", "iii", "illustrated", "introduction", "iv", "jr",
-        "ph", "phd", "prof", "professor", "sr", "the", "with",
+        "and",
+        "by",
+        "dr",
+        "ed",
+        "edited",
+        "eds",
+        "foreword",
+        "ii",
+        "iii",
+        "illustrated",
+        "introduction",
+        "iv",
+        "jr",
+        "ph",
+        "phd",
+        "prof",
+        "professor",
+        "sr",
+        "the",
+        "with",
     ];
     let listed: Vec<_> = authors.iter().flat_map(|name| words(name)).map(normalize).collect();
     // Behind a semicolon stand those who illustrated or translated it.
@@ -75,7 +93,8 @@ fn differs(authors: &[&str], statement: &str) -> bool {
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty())
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
 }
 
 #[cfg(test)]
@@ -101,7 +120,10 @@ mod tests {
         assert!(differs(&[], "Bo Fen"));
         // One person is listed twice.
         assert!(differs(&["Ada C. Vale", "Ada C. Vale Jr."], "Ada C. Vale, Jr."));
-        assert!(!differs(&["Ada Vale", "Bo Fén"], "by Ada Vale and Bo Fen ; edited by the authors."));
+        assert!(!differs(
+            &["Ada Vale", "Bo Fén"],
+            "by Ada Vale and Bo Fen ; edited by the authors."
+        ));
         assert!(!differs(&["Ada Vale"], ""));
     }
 
