@@ -339,7 +339,7 @@ class WordApp:
         """The end of the last paragraph before the bibliography and its heading."""
         self.front()
         self.ask("""$last = $null
-            foreach ($p in $d.Paragraphs) { if ($p.Range.Text -ceq "References`r") { break }; if ($p.Range.Text.Trim()) { $last = $p.Range } }
+            foreach ($p in $d.Paragraphs) { if ("References`r", "Bibliography`r", "Works Cited`r" -ccontains $p.Range.Text) { break }; if ($p.Range.Text.Trim()) { $last = $p.Range } }
             Go ($d.Range($last.End - 1, $last.End - 1))""")
 
     def after(self, words):

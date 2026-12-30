@@ -294,7 +294,7 @@ class WriterApp:
         """The end of the last paragraph before the bibliography and its heading."""
         self.front()
         own = [part for part in self.body() if part.supportsService("com.sun.star.text.Paragraph") and part.TextSection is None
-               and part.getString() not in ("", "References")]
+               and part.getString() not in ("", *papers.HEADINGS)]
         self.cursor.gotoRange(own[-1].getEnd(), False)
 
     def count(self):

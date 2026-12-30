@@ -30,6 +30,7 @@ FOLDER = ROOT / "fixtures/paper"
 BIB = FOLDER / "paper.bib"
 TRUTH = FOLDER / "sources.json"  # The same works as CSL, checked by hand, so no .bib reader is trusted.
 KEPT = FOLDER / "expected.json"
+HEADINGS = ("References", "Bibliography", "Works Cited")  # What Ibis may write over the list. The style decides.
 LABELS = {"p.": "page", "pp.": "page", "ch.": "chapter"}
 
 Ref = namedtuple("Ref", "key label locator")
@@ -100,6 +101,11 @@ class Paper:
     @property
     def notes(self):
         return "note" in self.style
+
+    @property
+    def heading(self):
+        """What Ibis writes over the list in this style, and renames with it."""
+        return HEADINGS[2] if self.style.startswith("modern-language-association") else HEADINGS[self.notes]
 
     def markdown(self):
         def show(cite):
@@ -447,7 +453,7 @@ def shown(refs):
     return "; ".join(" ".join(filter(None, ref)) for ref in refs) or "nothing"
 
 
-def compare(paper, document, heading="References"):
+def compare(paper, document, heading=None):
     """(how many citations are right, every fault). A citation is right when it cites the same works and pages at its
     place, and shows what it should."""
     want = paper.expected()
@@ -472,7 +478,7 @@ def compare(paper, document, heading="References"):
     if paper.notes:  # A note's number stands where the citation did, without the space.
         body = [line.replace(f" {NOTE}", NOTE) for line in body]
     if paper.bibliography:
-        body.append(heading)
+        body.append(heading or paper.heading)
         faults += differ("bibliography", document.bibliography, want["bibliography"])
     elif document.bibliography:
         faults.append("a bibliography nobody asked for")

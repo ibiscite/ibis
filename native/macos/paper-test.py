@@ -477,7 +477,7 @@ class WordApp(App):
     def last(self):
         """The last paragraph before the bibliography and its heading."""
         lines = self.paragraphs()
-        stop = lines.index("References") if "References" in lines else len(lines)
+        stop = next((number for number, line in enumerate(lines) if line in papers.HEADINGS), len(lines))
         return max(number for number, line in enumerate(lines[:stop]) if line.strip())
 
     def end(self):
