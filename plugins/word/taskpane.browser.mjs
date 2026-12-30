@@ -130,7 +130,7 @@ test("the picker names the library and holds the removal receipt under the point
   assert.equal(await page.locator("#add use").getAttribute("href"), "#icon-add");
   assert.equal(await page.locator("#insert use").getAttribute("href"), "#icon-checkmark");
   await page.locator("#add").click();
-  await page.locator('#basket-items [data-action="remove"]').click();
+  await page.locator('#basket-items [data-action^="remove:"]').click();
   const undo = page.locator('#cite [data-action^="undo-remove-"]');
   await undo.hover();
   await undo.focus();

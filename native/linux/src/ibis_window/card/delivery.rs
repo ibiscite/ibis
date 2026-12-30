@@ -174,10 +174,7 @@ impl Home {
                 };
                 let name = file_name(&path).to_owned();
                 let reveal: Run = Box::new(move |home| home.reveal(&path));
-                self.say(
-                    &name,
-                    Some((&self.words(|w| w.reveal_file.clone()).unwrap_or_default(), reveal)),
-                );
+                self.say(&name, Some((&word("home-reveal-file"), reveal)));
             }
             ShareText | ShareFiles | ShareFolder => {
                 // The desktop OpenURI portal takes a file, including for formatted text.

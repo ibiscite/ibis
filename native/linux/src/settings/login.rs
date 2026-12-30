@@ -13,12 +13,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
         if let Some(switch) = weak.upgrade()
             && switch.is_sensitive()
         {
-            let key = glib::KeyFile::new();
-            let on = key.load_from_file(entry(), glib::KeyFileFlags::NONE).is_ok()
-                && !key.boolean("Desktop Entry", "Hidden").unwrap_or(false)
-                && key
-                    .boolean("Desktop Entry", "X-GNOME-Autostart-enabled")
-                    .unwrap_or(true);
+            let on = enabled(&entry()).unwrap_or(false);
             switch.set_sensitive(false);
             switch.set_active(on);
             switch.set_state(on);
@@ -57,7 +52,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
     row
 }
 
-pub(super) async fn request(surface: Option<gdk::Surface>, enabled: bool, help: &str) -> Result<bool, portal::Failure> {
+pub(crate) async fn request(surface: Option<gdk::Surface>, enabled: bool, help: &str) -> Result<bool, portal::Failure> {
     // The portal and the autostart folder know Ibis by its application ID alone.
     if !ibis_os::own::may_touch() {
         return Err(portal::Failure::Unavailable);
@@ -105,4 +100,39 @@ fn own_entry(enabled: bool) -> Option<bool> {
         .and_then(|file| file.replace())
         .ok()?;
     Some(true)
+}
+
+fn enabled(path: &std::path::Path) -> Option<bool> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+        Ok(text) => autostart(&text),
+    }
+}
+
+fn autostart(text: &str) -> Option<bool> {
+    let key = glib::KeyFile::new();
+    key.load_from_data(text, glib::KeyFileFlags::NONE).ok()?;
+    let flag = |name, fallback| {
+        let group = "Desktop Entry";
+        if key.has_key(group, name).ok()? {
+            key.boolean(group, name).ok()
+        } else {
+            Some(fallback)
+        }
+    };
+    Some(!flag("Hidden", false)? && flag("X-GNOME-Autostart-enabled", true)?)
+}
+
+pub(crate) fn can_enable() -> bool {
+    ibis_os::own::may_touch() && enabled(&entry()) == Some(false)
+}
+
+#[test]
+fn desktop_overrides_and_unreadable_entries_are_distinct() {
+    let state = |flags: &str| autostart(&format!("[Desktop Entry]\nType=Application\n{flags}"));
+    assert_eq!(state(""), Some(true));
+    assert_eq!(state("Hidden=true"), Some(false));
+    assert_eq!(state("X-GNOME-Autostart-enabled=false"), Some(false));
+    assert_eq!(state("Hidden=broken"), None);
 }

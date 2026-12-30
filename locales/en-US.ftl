@@ -1956,6 +1956,8 @@ home-pack-summary = { $references ->
     [one] 1 attachment
    *[other] { $attachments } attachments
     }
+home-current-draft = Current Draft
+home-choose-references = Choose in Picker
 home-start-references = Start a References File…
 home-paste-to-add = Paste to Add…
 home-reference-input = Enter an identifier, reference, or title.
@@ -3268,10 +3270,6 @@ picker-sort-relevance = Relevance
 picker-sort-year = Year
 picker-sort-date-added = Date Added
 # A search filter in words, on a small button that takes it away. $value is a name or a year.
-picker-query-unknown-field = Unknown prefix, searched as words: “{ $token }”
-picker-query-missing-value = Filter needs a value: “{ $token }”
-picker-query-invalid-value = Ignored invalid filter or sort: “{ $token }”
-picker-query-unclosed-quote = Treated the text after the open quote as a phrase: “{ $token }”
 picker-filter-author = by { $value }
 picker-filter-journal = published in { $value }
 picker-filter-since = since { $value }
@@ -4483,7 +4481,6 @@ preview-since-cited = From your last citation through this page
 preview-selection-no-text = Page { $page } has no text to read. Select text on one side of that page.
 preview-selection-gap = Ibis can’t read text on page { $page }. Select text on one side of that page.
 pdf-selection-required = Ibis needs the selected passage. Select it again or clear the selection.
-pdf-no-words = There are no words here. Select text or clear the selection.
 pdf-last-action = Ibis will use only the last command for this passage.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy

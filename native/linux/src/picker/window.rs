@@ -118,6 +118,7 @@ impl Picker {
         );
         window.add_breakpoint(compact);
         let picker = Rc::new(Picker {
+            report: crash::Report::latest(),
             search,
             fields,
             filter,
@@ -151,12 +152,15 @@ impl Picker {
             outside: Cell::default(),
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
+            escapes: Cell::default(),
             tasks: RefCell::default(),
             share: OnceCell::new(),
             pending_drag: RefCell::default(),
             active_drag: glib::WeakRef::new(),
             quick_look: glib::WeakRef::new(),
             screen_on_open: Cell::default(),
+            clue: RefCell::default(),
+            reading_clue: RefCell::default(),
             reader_page: RefCell::default(),
             process: RefCell::default(),
             sender: RefCell::default(),
@@ -165,6 +169,7 @@ impl Picker {
             library_file: RefCell::default(),
             library_extensions: RefCell::default(),
             offering_sources: Cell::default(),
+            choose: Cell::default(),
             editor: RefCell::default(),
             writer_token: RefCell::default(),
             can_suggest_manuscript: Cell::default(),
@@ -300,6 +305,12 @@ impl Picker {
         self.search.set_position(-1);
         self.assigning.set(false);
         self.send_text();
+    }
+
+    // The engine returns this opaque guard with work caused by the press.
+    // Escape invalidates waiting work without faking a clipboard change.
+    pub(super) fn press_guard(&self) -> u64 {
+        self.clipboard_changes.get().wrapping_add(self.escapes.get())
     }
 
     pub(super) fn send_text(&self) {

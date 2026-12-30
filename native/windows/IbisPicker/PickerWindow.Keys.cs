@@ -100,7 +100,7 @@ public sealed partial class PickerWindow
             // Nothing is on screen to act on yet. A Return must never cite what the person has not seen.
             if (pressed == "Escape" && !repeat)
                 DismissPopup(returnFocus: true);
-            return pressed is "Escape" or "Return" or "Up" or "Down";
+            return pressed is "Escape" or "Return" or "Up" or "Down" || !repeat && HoldEarlyMenu(pressed);
         }
         if (pressed is "Return" or "Space" && focused is ButtonBase or Microsoft.UI.Xaml.Documents.Hyperlink && repeat)
             return true;
@@ -183,7 +183,7 @@ public sealed partial class PickerWindow
                 target = new PickerSpotRow(rows[index]);
             }
             var at = Drawn();
-            if (match.Id is "cmd-Actions" or "cmd-ChooseFormat" && shown.Panel is null) HoldLetters();
+            if (OpensMenu(match) && shown.Panel is null) HoldLetters();
             Press(at, new PickerTouchButton(match.Id, target));
             if (pressed is not ("Return" or "Escape"))
                 Press(at, new PickerTouchUsed(Mouse: false, Button: match.Id));

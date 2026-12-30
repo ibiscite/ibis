@@ -1761,6 +1761,8 @@ home-pack-summary = { $references ->
     [many] { $attachments } مرفقًا
    *[other] { $attachments } مرفق
     }
+home-current-draft = المسودة الحالية
+home-choose-references = اختر في المنتقي
 home-start-references = ابدأ ملف مراجع…
 home-paste-to-add = الصق للإضافة…
 home-reference-input = أدخل معرّفًا أو مرجعًا أو عنوانًا.

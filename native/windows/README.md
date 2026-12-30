@@ -80,11 +80,9 @@ The launch keeps its development profile under the bundle directory, so
 settings carry over between builds. Choose the `sample.bib` in that directory
 when Welcome opens. The staged `IbisOCR.exe` handles PDF pages and OCR.
 
-This is an unpackaged build with the Windows App SDK runtime beside it. The
-bundled CLI relays the picker session to the warm engine, or runs one of its
-own when none can be reached, so search, preview, checked delivery and
-acknowledgement share one turn sequence. The relay holds the engine's delivery
-fence until the paste has finished. Each showing captures the app then in
+This is an unpackaged build with the Windows App SDK runtime beside it. The app
+talks to the engine through `ibis_native_ffi.dll`, by the one connection that
+[every app uses](../../docs/architecture.md#the-apps-connection). Each showing captures the app then in
 front and can resume a recently dismissed draft.
 
 ## Check the engine contract

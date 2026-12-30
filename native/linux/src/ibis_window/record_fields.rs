@@ -78,11 +78,10 @@ impl People {
     }
 
     fn add(self: &Rc<Self>, creator: Option<&RecordCreator>, focus: &mut Option<gtk::Widget>) {
-        let w = &self.form.words;
         let person = creator.map(|c| &c.person);
         let roles = &self.form.roles;
         let role = choice(
-            &w.role,
+            &word("record-role"),
             &roles.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(),
             roles
                 .iter()
@@ -94,10 +93,14 @@ impl People {
             Some(RecordName::Organization { name }) => ("", "", name.as_str(), true),
             None => ("", "", "", false),
         };
-        let kind = choice(&w.kind, &[&w.person, &w.organization], usize::from(org));
-        let family = entry(&w.family, family);
-        let given = entry(&w.given, given);
-        let name = entry(&w.name, name);
+        let kind = choice(
+            &word("peek-type"),
+            &[&word("record-person"), &word("record-organization")],
+            usize::from(org),
+        );
+        let family = entry(&word("record-family"), family);
+        let given = entry(&word("record-given"), given);
+        let name = entry(&word("home-local-name"), name);
         let group = adw::PreferencesGroup::new();
         group.add(&role);
         group.add(&kind);
@@ -134,7 +137,11 @@ impl People {
         let handle = gtk::Image::from_icon_name("list-drag-handle-symbolic");
         handle.set_cursor_from_name(Some("grab"));
         actions.append(&handle);
-        for (title, delta) in [(&w.up, Some(-1)), (&w.down, Some(1)), (&w.remove, None)] {
+        for (title, delta) in [
+            (&word("record-up"), Some(-1)),
+            (&word("record-down"), Some(1)),
+            (&word("session-remove"), None),
+        ] {
             let action = button(title, false);
             action.add_css_class("flat");
             action.connect_clicked(glib::clone!(
@@ -219,8 +226,7 @@ impl Home {
 
     pub(super) fn draw_record(self: &Rc<Self>, dialog: &adw::Dialog, form: RecordForm) {
         let form = Rc::new(form);
-        let w = &form.words;
-        dialog.set_title(&w.heading);
+        dialog.set_title(&word("home-add-reference"));
 
         let view = adw::ToolbarView::new();
         let header = adw::HeaderBar::builder()
@@ -229,9 +235,9 @@ impl Home {
             .build();
         let source = self.library.form_destination.borrow();
         if let Some(current) = source.as_ref() {
-            header.set_title_widget(Some(&adw::WindowTitle::new(&w.heading, &current.name)));
+            header.set_title_widget(Some(&adw::WindowTitle::new(&word("home-add-reference"), &current.name)));
         }
-        let cancel = button(&w.cancel, false);
+        let cancel = button(&word("home-cancel"), false);
         cancel.connect_clicked(glib::clone!(
             #[weak]
             dialog,
@@ -239,14 +245,14 @@ impl Home {
                 dialog.close();
             }
         ));
-        let save = button(&w.save, true);
+        let save = button(&word("picker-online-confirm-save"), true);
         header.pack_start(&cancel);
         header.pack_end(&save);
         view.add_top_bar(&header);
         let page = adw::PreferencesPage::new();
-        let types = group(&page, &w.kind);
+        let types = group(&page, &word("peek-type"));
         let kind = choice(
-            &w.kind,
+            &word("peek-type"),
             &form.types.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(),
             form.types.iter().position(|t| t.id == form.item_type).unwrap_or(0),
         );
@@ -256,7 +262,7 @@ impl Home {
         let mut focus = None;
         let mut opened: Option<gtk::Widget> = None;
         issue(&types, &kind, &form.problem, &mut focus);
-        let group_people = group(&page, &w.people);
+        let group_people = group(&page, &word("record-people"));
         let people = Rc::new(People {
             form: form.clone(),
             list: gtk::ListBox::builder()
@@ -269,7 +275,7 @@ impl Home {
         for person in &form.people {
             people.add(Some(person), &mut focus);
         }
-        let add = button(&w.add_person, false);
+        let add = button(&word("record-add-person"), false);
         add.connect_clicked(glib::clone!(
             #[strong]
             people,
@@ -277,8 +283,8 @@ impl Home {
         ));
         group_people.add(&add);
         group_people.set_visible(!form.roles.is_empty());
-        let details = group(&page, &w.details);
-        let longer = group(&page, &w.longer);
+        let details = group(&page, &word("picker-details"));
+        let longer = group(&page, &word("record-longer"));
         longer.set_visible(
             form.fields
                 .iter()

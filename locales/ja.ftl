@@ -1323,6 +1323,8 @@ home-pack-summary = { $references ->
     } · { $attachments ->
    *[other] 添付ファイル{ $attachments }件
     }
+home-current-draft = 現在の原稿
+home-choose-references = ピッカーで選択
 home-start-references = 参考文献ファイルを作成…
 home-paste-to-add = ペーストして追加…
 home-reference-input = 識別子、参考文献のデータ、またはタイトルを入力してください。

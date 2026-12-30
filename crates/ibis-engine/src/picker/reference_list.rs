@@ -1,7 +1,7 @@
 //! A settings profile's current picker app run, independent of its saved recents.
 use super::draft::KeptItem;
 use crate::{Engine, MAX_CITATION_ITEMS};
-use ibis_core::contract::{ItemRef, Snapshot};
+use ibis_core::contract::{Fingerprint, ItemRef, Snapshot};
 use ibis_core::destination::AppId;
 use ibis_os::sync::MutexExt;
 use std::collections::BTreeSet;
@@ -12,20 +12,26 @@ pub(super) struct AppRuns(Mutex<Option<(String, Cited)>>);
 
 const MAX_APPS: usize = 20;
 
-/// The references cited in each app, in the order first cited there; memory only.
+#[derive(Clone, PartialEq, Eq)]
+enum Scope {
+    App(String),
+    Writer(Fingerprint),
+}
+
+/// The references cited in each app or Writer document, in the order first cited there; memory only.
 #[derive(Default)]
 struct Cited {
     epoch: Arc<()>,
-    apps: Vec<(String, Vec<KeptItem>)>,
+    apps: Vec<(Scope, Vec<KeptItem>)>,
 }
 
 impl Cited {
-    fn note(&mut self, app: &str, items: &[KeptItem]) {
+    fn note(&mut self, app: &Scope, items: &[KeptItem]) {
         let at = self.apps.iter().position(|(id, _)| id == app).unwrap_or_else(|| {
             if self.apps.len() >= MAX_APPS {
                 self.apps.remove(0);
             }
-            self.apps.push((app.into(), Vec::new()));
+            self.apps.push((app.clone(), Vec::new()));
             self.apps.len() - 1
         });
         let cited = &mut self.apps[at].1;
@@ -39,7 +45,12 @@ impl Cited {
 }
 
 impl AppRuns {
-    pub(super) fn open(self: &Arc<Self>, run: &str, app: Option<&AppId>) -> Option<AppReferenceList> {
+    pub(super) fn open(
+        self: &Arc<Self>,
+        run: &str,
+        app: Option<&AppId>,
+        writer_id: Option<&Fingerprint>,
+    ) -> Option<AppReferenceList> {
         if run.len() != 32 || !run.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
             return None;
         }
@@ -47,14 +58,19 @@ impl AppRuns {
         if active.as_ref().is_none_or(|(id, _)| id != run) {
             *active = Some((run.into(), Cited::default()));
         }
-        let app = app?.normalized();
+        let target = app?;
+        let app = target.normalized();
         if app.is_empty() || app.len() > 512 || app.chars().any(char::is_control) {
             return None;
         }
         Some(AppReferenceList {
             runs: Arc::clone(self),
             run: run.into(),
-            app,
+            app: if cfg!(target_os = "linux") && super::delivery::is_writer(target) {
+                Scope::Writer(writer_id?.clone())
+            } else {
+                Scope::App(app)
+            },
         })
     }
 
@@ -69,7 +85,7 @@ impl AppRuns {
 pub(crate) struct AppReferenceList {
     runs: Arc<AppRuns>,
     run: String,
-    app: String,
+    app: Scope,
 }
 
 pub(super) struct ResolvedList {
@@ -156,7 +172,7 @@ mod tests {
         };
         let runs = Arc::new(AppRuns::default());
         let app = AppId::named("invented.editor", ibis_core::destination::System::Macos);
-        let list = runs.open(&"a".repeat(32), Some(&app)).unwrap();
+        let list = runs.open(&"a".repeat(32), Some(&app), None).unwrap();
         let epoch = list.epoch().unwrap();
         let moon = "@book{moon,title={Invented moon},author={Vale, Mira},year={2020}}\n";
         list.record(

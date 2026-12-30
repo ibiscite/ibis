@@ -164,7 +164,11 @@ impl Picker {
         }
         self.finish_menu_return(&scene);
         if let Some(change) = scene.announcement.as_ref() {
-            self.announce_change(&self.search.text(), change);
+            let order = old
+                .and_then(|s| s.citation.as_ref())
+                .zip(scene.citation.as_ref())
+                .and_then(|(before, after)| citation::new_order(before, after));
+            self.announce_change(&self.search.text(), change, order);
         }
         // The tray opens a fresh picker. Ask for the same command as the menu,
         // once its first scene is ready, never through an earlier drawing.
@@ -186,6 +190,26 @@ impl Picker {
                 },
             );
         }
+        if let Some(source) = self.clue.take()
+            && self.can_take_clue()
+        {
+            let weak = Rc::downgrade(self);
+            let at = Drawn::new(&scene, self);
+            self.reading_clue.replace(Some(glib::spawn_future_local(async move {
+                if let Some(fact) = source.read().await
+                    && let Some(picker) = weak.upgrade()
+                    && picker.can_take_clue()
+                    && picker.opening.get() == Some(at.opening)
+                    && picker
+                        .search
+                        .root()
+                        .and_downcast::<gtk::Window>()
+                        .is_some_and(|window| window.is_active())
+                {
+                    picker.press(at, fact);
+                }
+            })));
+        }
         // The capture belongs to this open reply. Only a drawing can
         // receive it, and typing or composition takes precedence.
         if !scene.searching
@@ -196,6 +220,28 @@ impl Picker {
         {
             self.press(Drawn::new(&scene, self), PickerTouch::Page { page: *page });
         }
+    }
+
+    pub(super) fn cancel_clue(&self) {
+        self.clue.take();
+        if let Some(read) = self.reading_clue.take() {
+            read.abort();
+        }
+    }
+
+    fn can_take_clue(&self) -> bool {
+        !self.closed.get()
+            && self.delivery.enabled.get()
+            && self.typed.get() == 0
+            && !self.composing.get()
+            && self.search.is_mapped()
+            && self.search.text().is_empty()
+            && self.welcome.get().is_none_or(|w| !w.is_visible())
+            && self
+                .scene
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.panel.is_none() && s.citation.is_none())
     }
 
     fn draw_above(self: &Rc<Self>, scene: &PickerScene) {
