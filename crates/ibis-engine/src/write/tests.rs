@@ -658,7 +658,7 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
     let with = text();
     // Stopped just before the file is replaced: the same file takes the next try.
     let begun = begun_undo(&store, &first);
-    assert_eq!(undo(&first.id).unwrap().status, ReviewState::Undone);
+    assert_eq!(undo(&first.id).unwrap().0.status, ReviewState::Undone);
     assert_eq!(text(), MESSY);
     // Stopped just after it, and the person pastes the entry back.
     begun.leave(&store);
@@ -674,7 +674,7 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
     assert_eq!(text(), with);
     assert_eq!(undo(&first.id).unwrap_err().kind(), WriteProblem::Decided);
     assert_eq!(text(), with);
-    assert_eq!(undo(&second.id).unwrap().status, ReviewState::Undone);
+    assert_eq!(undo(&second.id).unwrap().0.status, ReviewState::Undone);
     assert_eq!(text(), MESSY);
 }
 
@@ -698,7 +698,7 @@ fn a_stopped_undo_of_an_absent_entry_spares_the_next_addition() {
     let retried = undo(&first.id);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
     assert_eq!(retried.unwrap_err().kind(), WriteProblem::Decided);
-    assert_eq!(undo(&second.id).unwrap().status, ReviewState::Undone);
+    assert_eq!(undo(&second.id).unwrap().0.status, ReviewState::Undone);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 

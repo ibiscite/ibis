@@ -1008,7 +1008,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             Task {
                 do {
                     let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
-                    NoticeHUD.shared.show(result.undone ? SettingsDeclaration.text("picker-online-undone")
+                    NoticeHUD.shared.show(result.undone ? SettingsDeclaration.text("claim-addition-back")
                                                         : SettingsDeclaration.text("picker-project-notice"))
                 } catch { NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice")) }
             }

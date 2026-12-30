@@ -1714,7 +1714,7 @@ impl Session {
                     && let Some(back) = self.person.draft.apply(edit)
                 {
                     self.feedback
-                        .push(crate::catalogue::say(self.language, "palette-undone", &[]));
+                        .push(crate::catalogue::say(self.language, "claim-draft-undo", &[]));
                     self.person.redo.push(back);
                     self.save(out);
                 }
@@ -1724,7 +1724,7 @@ impl Session {
                     && let Some(back) = self.person.draft.apply(edit)
                 {
                     self.feedback
-                        .push(crate::catalogue::say(self.language, "palette-redone", &[]));
+                        .push(crate::catalogue::say(self.language, "claim-draft-redo", &[]));
                     self.person.undo.push(back);
                     self.save(out);
                 }
@@ -1746,7 +1746,14 @@ impl Session {
         };
         let text = self
             .shelf_row(item)
-            .map(|row| crate::catalogue::say(self.language, "undo-removed", &[("reference", &row.title)]))
+            .map(|row| {
+                crate::catalogue::left(
+                    Some(self.language),
+                    &[],
+                    &[ibis_core::contract::write::Became::TakenBack.at(&row.title)],
+                )
+                .unwrap_or_default()
+            })
             .unwrap_or_else(|| crate::catalogue::say(self.language, "palette-removed", &[]));
         self.edit(Edit::Take(vec![occurrence]), out);
         self.removed = Some((screen, text));

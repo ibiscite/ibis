@@ -644,7 +644,7 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.UndoProjectAppend:
                 if (selection.Append is { } append && notificationArea?.ProjectAppend == append)
                     RunTrayChange(async client => (await client.UndoProjectAppendAsync(append, closing.Token)).Undone
-                        ? SettingsDeclaration.Text("picker-online-undone")
+                        ? SettingsDeclaration.Text("claim-addition-back")
                         : SettingsDeclaration.Text("picker-project-notice"));
                 break;
             case NotificationArea.Command.DecideProject when selection.Decide is { } decide:

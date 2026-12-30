@@ -363,23 +363,23 @@ pub(super) fn copies(files: &Locked, record: &super::Record) -> Result<bool, Wri
         return Ok(false);
     }
     let states = record.states.last().ok_or(WriteProblem::Invalid)?;
-    let message = if states.iter().all(|state| *state == State::Done) {
-        "attachments-written"
-    } else if states.iter().all(|state| *state == State::NotDone) {
+    let entries = if states.iter().all(|s| *s == State::Done) {
+        super::Became::Done
+    } else if states.iter().all(|s| *s == State::NotDone) {
         if present.is_empty() {
             return Ok(false);
         }
-        "attachments-unwritten"
+        super::Became::NotDone
     } else {
-        "attachments-interrupted"
+        super::Became::Unknown
     };
-    let mut lines = vec![(message.into(), vec![("file".into(), write::place(path))])];
-    for (id, mut names) in [("attachments-present", present), ("attachments-missing", missing)] {
-        if !names.is_empty() {
-            names.sort();
-            lines.push((id.into(), vec![("files".into(), names.join(", "))]));
-        }
-    }
-    files.report(&lines)?;
+    present.sort();
+    missing.sort();
+    files.report(crate::catalogue::Notice::Copies {
+        file: write::place(path),
+        entries,
+        present,
+        missing,
+    })?;
     Ok(true)
 }

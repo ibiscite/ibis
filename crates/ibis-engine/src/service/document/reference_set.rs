@@ -52,7 +52,9 @@ pub enum ReferenceSetResult {
     ZoteroCollection {
         report: Box<CollectionReport>,
     },
-    ZoteroCollectionUndone {},
+    ZoteroCollectionUndone {
+        claim: ibis_core::contract::write::Claim,
+    },
     Reviewed {
         review: Box<RevisionReview>,
     },
@@ -321,8 +323,8 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<ReferenceSetResult, EngineError> {
         if let ReferenceSetEdit::UndoZoteroCollection { operation } = &request.edit {
-            self.undo_collection(operation)?.ok_or(WriteProblem::Changed)?;
-            return Ok(ReferenceSetResult::ZoteroCollectionUndone {});
+            let claim = self.undo_collection(operation)?.ok_or(WriteProblem::Changed)?;
+            return Ok(ReferenceSetResult::ZoteroCollectionUndone { claim });
         }
         if let ReferenceSetEdit::ZoteroCollection { library, confirm } = &request.edit {
             let report = self.manuscript_collection(&request.path, library, confirm.as_ref(), cancel)?;

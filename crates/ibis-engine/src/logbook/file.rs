@@ -306,9 +306,10 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
                 match error.kind() {
                     WriteProblem::Changed => {}
                     WriteProblem::OtherSave => {
-                        let args =
-                            [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), write::place(path)));
-                        store.report(&[("recovered-other-save".into(), args.into())])?;
+                        store.report(crate::catalogue::Notice::OtherSave {
+                            file: write::place(path),
+                            kept: write::place(&kept),
+                        })?;
                     }
                     _ => return Err(error),
                 }
@@ -335,8 +336,10 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
             |file| holds(file, after),
         );
         if let Replaced::Kept(kept) = kept.map_err(failed)? {
-            let args = [("file", path), ("kept", &kept)].map(|(name, path)| (name.into(), write::place(path)));
-            store.report(&[("recovered-other-save".into(), args.into())])?;
+            store.report(crate::catalogue::Notice::OtherSave {
+                file: write::place(path),
+                kept: write::place(&kept),
+            })?;
         }
     }
     Ok(())
@@ -397,15 +400,10 @@ pub(super) fn recover_names(files: &Locked, path: &Path, renamed: &[Rename], war
             .flat_map(|one| [Some(one.name), one.conflict])
             .flatten()
             .collect::<Vec<_>>();
-        let message = if places.is_empty() {
-            "recovered-rename"
-        } else {
-            "rename-interrupted"
-        };
-        files.report(&[(
-            message.into(),
-            vec![("file".into(), write::place(path)), ("files".into(), places.join(", "))],
-        )])?;
+        files.report(crate::catalogue::Notice::Names {
+            file: write::place(path),
+            files: places.into_iter().map(str::to_owned).collect(),
+        })?;
     }
     Ok(!waiting)
 }

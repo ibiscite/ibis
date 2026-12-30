@@ -379,8 +379,187 @@ fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
     ];
     let counts = [("count", pdfs.len())];
     match language {
-        Some(language) => counted_in(language, "undone-pdfs-stay", &args, &counts),
-        None => counted("undone-pdfs-stay", &args, &counts),
+        Some(language) => counted_in(language, "claim-pdfs-stay", &args, &counts),
+        None => counted("claim-pdfs-stay", &args, &counts),
+    }
+}
+
+pub(crate) fn batch(language: Language, batch: &crate::write::Batch) -> Vec<String> {
+    let mut words = vec![count_in(language, "claim-intake", batch.added).unwrap_or_default()];
+    if batch.without_pdf > 0 {
+        words.push(count_in(language, "intake-no-pdf", batch.without_pdf).unwrap_or_default());
+    }
+    words
+}
+
+pub(crate) fn stayed(count: usize) -> String {
+    say(None, "claim-citations-stayed", &[("count", &count.to_string())])
+}
+
+pub(crate) fn collection(language: Language, report: &crate::write::zotero::CollectionReport) -> Vec<String> {
+    let say = |id, args: &[(&str, &str)]| say(language, id, args);
+    let title = match &report.receipt {
+        Some(r) if r.version.is_none() => "claim-collection-unknown",
+        Some(r) if r.added != r.expected => "claim-collection-partial",
+        Some(_) => "claim-collection-saved",
+        None if report.existing.is_some() => "collection-existing",
+        None if report.confirm.is_none() => "collection-empty",
+        None => "collection-review",
+    };
+    let mut lines = vec![say(title, &[("name", &report.name), ("library", &report.library)])];
+    if let Some(r) = &report.receipt {
+        lines.push(say(
+            "claim-collection-receipt",
+            &[
+                ("key", &r.key),
+                ("added", &r.added.len().to_string()),
+                ("total", &r.expected.len().to_string()),
+            ],
+        ));
+    }
+    lines
+}
+
+pub(crate) fn library_undo(
+    language: Language,
+    step: &crate::write::undo::Step,
+    pdfs: &[String],
+    claims: &[Claim],
+) -> String {
+    use crate::write::undo::Step;
+    let done = Claim::all_back(claims);
+    let summary = match step {
+        Step::Named { action, title, .. } if done && action == "attach-pdf" => {
+            Some(say(language, "claim-detached", &[("file", title)]))
+        }
+        Step::Named { action, .. } if done && matches!(action.as_str(), "add-reference" | "import") => {
+            Some(say(language, "claim-addition-back", &[]))
+        }
+        Step::Zotero { .. } if done => Some(say(language, "claim-addition-back", &[])),
+        _ => None,
+    };
+    let detail = left(Some(language), pdfs, if summary.is_some() { &[] } else { claims });
+    summary.into_iter().chain(detail).collect::<Vec<_>>().join(" ")
+}
+
+pub(crate) fn addition(language: Option<Language>, added: &crate::online::Added) -> Option<String> {
+    use crate::online::Added;
+    let (key, library, pdf) = match added {
+        Added::Bibtex {
+            key, attachment_saved, ..
+        } => (key, "BibTeX", attachment_saved),
+        Added::Zotero {
+            item, attachment_saved, ..
+        } => (&item.key, "Zotero", attachment_saved),
+        Added::Preview { .. } | Added::Existing { .. } => return None,
+    };
+    let args = [
+        ("spots", key.as_str()),
+        ("library", library),
+        (
+            "pdf",
+            match pdf {
+                Some(true) => "saved",
+                Some(false) => "missing",
+                None => "none",
+            },
+        ),
+    ];
+    match language {
+        Some(language) => said(language, "claim-addition", &args),
+        None => text("claim-addition", None, &args),
+    }
+}
+
+/// Evidence kept until a window can report it in the person's language.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) enum Notice {
+    File {
+        file: String,
+        undo: bool,
+        claims: Vec<Claim>,
+    },
+    List {
+        file: String,
+        parts: Vec<Notice>,
+    },
+    Copies {
+        file: String,
+        entries: Became,
+        present: Vec<String>,
+        missing: Vec<String>,
+    },
+    OtherSave {
+        file: String,
+        kept: String,
+    },
+    Names {
+        file: String,
+        files: Vec<String>,
+    },
+    Lost,
+    Damaged(String),
+}
+
+impl Notice {
+    pub(crate) fn words(&self, language: Language) -> String {
+        let line = |id, args: &[(&str, &str)]| say(language, id, args);
+        match self {
+            Self::File { file, undo, claims } => {
+                let what = left(Some(language), &[], claims).unwrap_or_default();
+                line(
+                    if *undo { "claim-undo-in" } else { "claim-in" },
+                    &[("file", file), ("what", &what)],
+                )
+            }
+            Self::List { file, parts } => {
+                let mut words = parts.iter().map(|p| p.words(language)).collect::<Vec<_>>();
+                words.push(line(
+                    if parts.is_empty() {
+                        "claim-merge-interrupted"
+                    } else {
+                        "claim-check-citations"
+                    },
+                    &[("file", file)],
+                ));
+                words.join(" ")
+            }
+            Self::Copies {
+                file,
+                entries,
+                present,
+                missing,
+            } => {
+                let mut words = vec![line(
+                    match entries {
+                        Became::Done => "claim-attachments-written",
+                        Became::NotDone => "claim-attachments-unwritten",
+                        _ => "claim-attachments-interrupted",
+                    },
+                    &[("file", file)],
+                )];
+                for (id, names) in [
+                    ("claim-attachments-present", present),
+                    ("claim-attachments-missing", missing),
+                ] {
+                    if !names.is_empty() {
+                        words.push(line(id, &[("files", &names.join(", "))]));
+                    }
+                }
+                words.join(" ")
+            }
+            Self::OtherSave { file, kept } => line("claim-other-save", &[("file", file), ("kept", kept)]),
+            Self::Names { file, files } => line(
+                if files.is_empty() {
+                    "claim-names-checked"
+                } else {
+                    "claim-rename-interrupted"
+                },
+                &[("file", file), ("files", &files.join(", "))],
+            ),
+            Self::Lost => line("claim-no-logbook", &[]),
+            Self::Damaged(file) => line("claim-damaged", &[("file", file)]),
+        }
     }
 }
 
@@ -676,7 +855,7 @@ pub(crate) fn message_in(language: Language, message: &ibis_core::contract::Mess
     let said = render_in(language, &message.id, audience, message.context, &args);
     // The one thing a refused save leaves behind, whatever refused it.
     match message.args.get("pdfs") {
-        Some(pdfs) => format!("{said} {}", say(language, "failed-pdfs-stay", &[("files", pdfs)])),
+        Some(pdfs) => format!("{said} {}", say(language, "claim-failed-pdfs-stay", &[("files", pdfs)])),
         None => said,
     }
 }

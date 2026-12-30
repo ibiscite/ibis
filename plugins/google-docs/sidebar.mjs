@@ -227,6 +227,7 @@ async function listDocument(result, doc = googleDocument()) {
   get("return-word").hidden = !snapshot.source;
   const surveyed = await survey(doc);
   const { citations: listed, bibliography } = surveyed;
+  get("style-comments").textContent = listed.length ? words.styleComments : "";
   const settings = await reviewCitations("google-docs", surveyed, rpc);
   currentStyle = documentStyle(settings);
   get("delay-updates").checked = documentOptions(settings).delayUpdates;

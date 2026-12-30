@@ -187,7 +187,7 @@ impl PickerApplication {
                         glib::spawn_future_local(async move {
                             let result = engine::system_call(move |stream| stream.undo_project(append.change)).await;
                             let message = if result.is_ok_and(|done| done.undone) {
-                                "picker-online-undone"
+                                "claim-addition-back"
                             } else {
                                 "picker-project-notice"
                             };

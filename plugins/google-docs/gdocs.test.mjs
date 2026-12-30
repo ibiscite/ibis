@@ -958,6 +958,14 @@ for (const [name, kinds] of [["a list item", [4]], ["a paragraph after an equati
   });
 }
 
+test("the style choice warns about comments only when the document has citations", async () => {
+  const empty = await openedSidebar(new FakeDoc());
+  assert.equal(empty.elements["style-comments"].textContent, "");
+  const { elements, words } = await openedSidebar(await Doc.cited());
+  assert.match(words.styleComments, /comments/);
+  assert.equal(elements["style-comments"].textContent, words.styleComments);
+});
+
 test("the sidebar can choose a style outside the first hundred", async () => {
   const { elements: { style } } = await openedSidebar(new FakeDoc());
   const { styles } = await call(binary, [], "styles", { limit: 5000, query: "elsevier-harvard" });

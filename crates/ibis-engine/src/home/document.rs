@@ -302,8 +302,12 @@ impl Work {
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
         use crate::write::{WriteProblem, undo};
         let collection = self.engine.undo_collection(change);
-        if collection.map_err(|error| self.words.error(error.into()))?.is_some() {
-            return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
+        if let Some(claim) = collection.map_err(|error| self.words.error(error.into()))? {
+            return Ok(report(
+                self.words.left(&[], &[claim]).unwrap_or_default(),
+                Vec::new(),
+                None,
+            ));
         }
         let undo = |store: crate::write::Proposals| {
             let offer = undo::offer(&store, change).ok_or(WriteProblem::Changed)?;

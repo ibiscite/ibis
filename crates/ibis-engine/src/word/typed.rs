@@ -9,6 +9,95 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+/// The pane measures the ranges. The same rules as Writer decide which
+/// rows can be ticked, and whether the fields still say what was shown.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Review {
+    Rows(Vec<TypedCitation>),
+    Check {
+        selected: Vec<Choice>,
+        edits: Vec<FieldEdit>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Choice {
+    index: usize,
+    records: Vec<Value>,
+    says: String,
+    italic: bool,
+}
+
+impl Review {
+    pub fn answer(self) -> Value {
+        let (selected, edits) = match self {
+            Self::Rows(citations) => {
+                return Value::Array(
+                    citations
+                        .into_iter()
+                        .map(|citation| {
+                            let row = Row::new(
+                                citation,
+                                Place {
+                                    kind: Kind::Text,
+                                    before: 0,
+                                    plain: true,
+                                    italic: vec![],
+                                },
+                            );
+                            json!({"sure":row.sure, "picks":row.picks, "doubts":row.doubts()})
+                        })
+                        .collect(),
+                );
+            }
+            Self::Check { selected, edits } => (selected, edits),
+        };
+        let answer = FieldsAnswer {
+            edits,
+            ..Default::default()
+        };
+        let distinct = answer
+            .edits
+            .iter()
+            .map(|e| &e.id)
+            .collect::<std::collections::HashSet<_>>();
+        if distinct.len() != answer.edits.len() || distinct.len() < selected.len() {
+            return Value::Null;
+        }
+        let mut rows = Vec::new();
+        let count = answer.edits.len() - selected.len();
+        for Choice {
+            index,
+            records,
+            says,
+            italic,
+        } in selected
+        {
+            let edit = match checked(&answer, &format!("clue-{index}"), &records.iter().collect::<Vec<_>>()) {
+                Ok(edit) => edit,
+                Err(Problem::Refused(_)) => return json!({"changed":index}),
+                Err(_) => return Value::Null,
+            };
+            let text = words(edit);
+            let same = same_words(&text, &says);
+            let formatted = italic
+                && (!same
+                    || !records.first().and_then(|r| r["title"].as_str()).is_some_and(|title| {
+                        let end = title.chars().count();
+                        edit.paragraphs
+                            .iter()
+                            .flatten()
+                            .flat_map(|r| r.text.chars().map(|_| r.italic))
+                            .enumerate()
+                            .all(|(i, on)| on == (1..=end).contains(&i))
+                    }));
+            rows.push((index, text, same, formatted));
+        }
+        json!({"rows":rows,"count":count})
+    }
+}
+
 /// A reviewed replacement in the pane, in projected field order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -542,6 +631,19 @@ impl Row {
                 })
     }
 
+    fn doubts(&self) -> Vec<TypedDoubt> {
+        let mut doubts = Vec::new();
+        for doubt in self.citation.references.iter().filter_map(|r| r.doubt) {
+            if !doubts.contains(&doubt) {
+                doubts.push(doubt);
+            }
+        }
+        if doubts.contains(&TypedDoubt::Several) {
+            doubts.retain(|d| *d != TypedDoubt::NoList);
+        }
+        doubts
+    }
+
     fn records(&self) -> Option<Vec<&Value>> {
         self.citation
             .references
@@ -593,13 +695,7 @@ impl Row {
     fn notes(&self) -> Vec<String> {
         let id = match self.place.kind {
             Kind::Text | Kind::Live => {
-                let doubts: Vec<_> = self
-                    .citation
-                    .references
-                    .iter()
-                    .filter_map(|reference| reference.doubt)
-                    .collect();
-                let several = doubts.contains(&TypedDoubt::Several);
+                let doubts = self.doubts();
                 let mut notes: Vec<String> = Vec::new();
                 for doubt in doubts {
                     let name = serde_json::to_value(doubt).unwrap_or_default();
@@ -611,7 +707,7 @@ impl Row {
                             &[],
                         )
                     };
-                    if !(several && doubt == TypedDoubt::NoList || notes.contains(&note)) {
+                    if !notes.contains(&note) {
                         notes.push(note);
                     }
                 }

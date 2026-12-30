@@ -1179,7 +1179,7 @@ fn intake_mixes_sources_reviews_without_writing_and_undoes_once() {
         panic!()
     };
     assert_eq!(items.len(), 5);
-    assert_eq!(message, page.work.words.counted("intake-saved", &[("count", 5)]));
+    assert_eq!(message, page.work.words.counted("claim-intake", &[("count", 5)]));
     let view = page.all();
     assert_eq!(view.total, 6);
     let key = page.key("Invented plain");

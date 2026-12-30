@@ -88,13 +88,15 @@ impl Problem {
     pub fn sentence(&self) -> String {
         match self {
             Self::Damaged(message) => message.clone(),
-            Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
-            Self::Word(None) => "Word did not do it.".to_owned(),
-            Self::ReadTimedOut => "Word did not finish reading the document in time.".to_owned(),
-            Self::NoDocument => "Open a document in Word first.".to_owned(),
-            Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
-            Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
-            Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            Self::Word(Some(code)) => {
+                crate::catalogue::say(None, "claim-word-error-code", &[("code", &code.to_string())])
+            }
+            Self::Word(None) => crate::catalogue::say(None, "claim-word-error", &[]),
+            Self::ReadTimedOut => crate::catalogue::say(None, "word-read-timeout", &[]),
+            Self::NoDocument => crate::catalogue::say(None, "word-open-document", &[]),
+            Self::Switched => crate::catalogue::say(None, "word-document-switched", &[]),
+            Self::Changed => crate::catalogue::say(None, "word-pane-action-document-changed", &[]),
+            Self::ChangeUnconfirmed => crate::catalogue::say(None, "claim-word-unknown", &[]),
             Self::TrackingOff => crate::catalogue::text("word-pane-action-tracking", None, &[])
                 .unwrap_or_else(|| Self::Halfway.sentence()),
             Self::Halfway => crate::catalogue::text("word-pane-action-halfway", None, &[])

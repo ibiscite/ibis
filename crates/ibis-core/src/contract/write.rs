@@ -116,10 +116,26 @@ pub enum Became {
     Unknown,
 }
 
+impl Became {
+    pub fn at(self, spot: impl Into<String>) -> Claim {
+        Claim {
+            spot: spot.into(),
+            is: self,
+            by: None,
+            folder_asked: false,
+        }
+    }
+}
+
 impl Claim {
     /// Whether a change that was asked for is whole.
     pub fn all_done(claims: &[Self]) -> bool {
         claims.iter().all(|claim| claim.is == Became::Done)
+    }
+
+    /// Evidence for saying that Undo took every named change back.
+    pub fn all_back(claims: &[Self]) -> bool {
+        !claims.is_empty() && claims.iter().all(|claim| claim.is == Became::TakenBack)
     }
 
     /// Whether an Undo with these claims took nothing back. Without any claim it

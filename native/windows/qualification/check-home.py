@@ -90,7 +90,7 @@ class LibraryPage:
     def undo(self, _button):
         self.bar("LibraryUndo")
         # A PDF warning stays open and hides the next save confirmation.
-        notices = [say("picker-online-undone"), say("home-pdf-detached", file="tide.pdf")]
+        notices = [say("claim-addition-back"), say("claim-detached", file="tide.pdf")]
         self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus", dismiss=notices).get("dismissed"),
                   "the Library to report what happened to the PDF after Undo")
 
