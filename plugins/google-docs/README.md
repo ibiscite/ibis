@@ -19,7 +19,7 @@ permission for what it needs. The script uses only the document it is in, and a
 changed one need not. So use it only in documents whose editors you trust. A
 published add-on would not have this problem.
 
-Then choose **Ibis › Ibis** in the document's menu bar and **Connect to Ibis**.
+Then choose **Ibis › Ibis** in the document's menu bar and **Connect**.
 Ibis asks whether to allow it. Allow it if both show the same number.
 
 **Cite** opens the picker of Ibis itself, in the document's style. What you pick
