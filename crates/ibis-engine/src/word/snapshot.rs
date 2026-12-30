@@ -203,63 +203,14 @@ impl Snapshot {
             }
         }
         for (before, now) in self.fields.iter().zip(&moved.fields) {
-            if before.held != now.held || before.code.trim() != now.code.trim() || before.text != now.text {
+            if before.held != now.held || !super::record::same_field(before, now)? {
                 return Err(Problem::Halfway);
             }
         }
-        self.remap(moved, answer, None).ok_or(Problem::Halfway)
+        self.remap(moved, answer).ok_or(Problem::Halfway)
     }
 
-    /// Reuses a projected insertion's `answer` for `next` when the new field
-    /// `id` landed at the end with the projected flags and every other field
-    /// kept its order and flags.
-    pub(super) fn reuse(
-        &self,
-        next: &Self,
-        id: &str,
-        app: FieldsApp,
-        code: &str,
-        answer: FieldsAnswer,
-    ) -> Option<FieldsAnswer> {
-        if next.notes != self.notes
-            || next.tracked != self.tracked
-            || next.name != self.name
-            || next.prefs != self.prefs
-            || next.fields.len() != self.fields.len()
-        {
-            return None;
-        }
-        let (added, rest) = next.fields.split_last()?;
-        let (pending, before) = self.fields.split_last()?;
-        if added.id != id
-            || added.note != pending.note
-            || added.fixed != pending.fixed
-            || added.held != pending.held
-            || endnote(&added.id)
-        {
-            return None;
-        }
-        let suffix = if added.code == code {
-            None
-        } else if app == FieldsApp::Libreoffice {
-            Some(writer_suffix(&added.code, code)?)
-        } else {
-            return None;
-        };
-        if rest.iter().zip(before).any(|(now, before)| {
-            now.code != before.code
-                || now.text != before.text
-                || now.note != before.note
-                || now.fixed != before.fixed
-                || now.held != before.held
-                || endnote(&now.id) != endnote(&before.id)
-        }) {
-            return None;
-        }
-        self.remap(next, answer, suffix.map(|suffix| (id, suffix)))
-    }
-
-    fn remap(&self, next: &Self, mut answer: FieldsAnswer, writer: Option<(&str, &str)>) -> Option<FieldsAnswer> {
+    fn remap(&self, next: &Self, mut answer: FieldsAnswer) -> Option<FieldsAnswer> {
         let mut seen = std::collections::HashSet::with_capacity(next.fields.len());
         if !next.fields.iter().all(|field| seen.insert(field.id.as_str())) {
             return None;
@@ -281,15 +232,6 @@ impl Snapshot {
             let now = ids.get(edit.id.as_str())?;
             edit.id.clone_from(&now.id);
             edit.expect.clone_from(&now.code);
-            if let Some((id, suffix)) = writer
-                && edit.id == id
-            {
-                let (base, tail) = edit.code.rsplit_once(" RND")?;
-                if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    return None;
-                }
-                edit.code = format!("{base} {suffix}");
-            }
         }
         for kept in &mut answer.kept {
             map_id(&mut kept.id)?;

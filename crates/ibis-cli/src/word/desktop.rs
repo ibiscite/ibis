@@ -1156,8 +1156,9 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
       set p to start of content of body
     end if
     set initialText to shown
-    -- Quotes and switches are field syntax. Write those as literal result text.
-    if shown contains quote or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
+    -- A list separator, quotes and switches can be field syntax.
+    -- Put those citations directly in the result as literal text.
+    if shown contains ";" or shown contains quote or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
     set instruction to ""
     if initialText is not "" then set instruction to quote & initialText & quote
     try
@@ -1928,6 +1929,17 @@ on run argv
     }
 
     impl Word {
+        fn body_point(&self) -> Option<i64> {
+            let selection = &self.selection.as_ref()?.0;
+            if !self.story.is_empty() || selection.enclosing > 0 {
+                return None;
+            }
+            if self.last.as_ref().is_some_and(read::Survey::body_only) {
+                return self.preceding_fields;
+            }
+            Some(selection.end)
+        }
+
         fn put(&mut self, insert: WordInsertion, ready: &str, prefs: &[(String, String)]) -> Result<String, Problem> {
             self.check_foreground()?;
             let bibliography = matches!(&insert, WordInsertion::Bibliography { .. });
@@ -2106,17 +2118,6 @@ on run argv
                 }
             });
             field.map(|f| Some(f.id.clone())).ok_or(Problem::Changed)
-        }
-
-        fn body_point(&self) -> Option<i64> {
-            let selection = &self.selection.as_ref()?.0;
-            if !self.story.is_empty() || selection.enclosing > 0 {
-                return None;
-            }
-            if self.last.as_ref().is_some_and(read::Survey::body_only) {
-                return self.preceding_fields;
-            }
-            Some(selection.end)
         }
 
         fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {

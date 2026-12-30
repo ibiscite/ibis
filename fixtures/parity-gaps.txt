@@ -1,20 +1,16 @@
 # One line per refusal, checked against the native picker handlers in tests/parity.rs.
-# Keep platform-only tasks visible here too. A refusal does not mean a button is offered.
+# What a system has no use for is in not-on-this-system.txt instead.
 gnome picker capture-screenshot
 gnome picker capture-selection
 gnome picker chosen
 gnome picker copy-crash-report
 gnome picker copy-file
 gnome picker enable-login
-gnome picker permission-automation
 gnome picker permission-files
 gnome picker permission-screen-recording
-gnome picker restart
 gnome picker restart-update
 gnome picker share-file
 gnome picker word
-windows picker permission-automation
-windows picker restart
 
 # Other differences within a handler or at opening.
 gnome picker browser-clue

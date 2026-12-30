@@ -387,7 +387,10 @@ pub(super) fn undo_locked(
         if record.change.answers.is_some() {
             for step in &record.change.steps {
                 if matches!(step.document, Document::Bib { .. }) && !reviewed(step)? {
-                    return Err(WriteProblem::Changed.into());
+                    return Ok(Undone {
+                        claims: step.changed(),
+                        pdfs: vec![],
+                    });
                 }
             }
         }
@@ -441,21 +444,10 @@ fn reviewed(step: &crate::logbook::Step) -> Result<bool, WriteError> {
         .is_some_and(|prefix| prefix.ends_with(added) && print(prefix) == step.mark))
 }
 
-/// Whether the earlier file change can still be taken back.
+/// Which change this Undo names. The press checks what stands then.
 pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
-    if let Some(record) = store.logbook().record(named) {
-        let Ok(real) = ibis_sources::real_path(path) else {
-            return false;
-        };
-        return store.logbook().can_undo(store, named)
-            && belongs(&record.change, &real)
-            && (record.change.answers.is_none()
-                || record
-                    .change
-                    .steps
-                    .iter()
-                    .filter(|step| matches!(step.document, Document::Bib { .. }))
-                    .all(|step| reviewed(step).unwrap_or(false)));
-    }
-    false
+    store
+        .logbook()
+        .record(named)
+        .is_some_and(|record| record.undoable() && belongs(&record.change, &ibis_sources::disk_path(path)))
 }

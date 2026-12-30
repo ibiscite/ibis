@@ -382,6 +382,13 @@ impl Edit {
 }
 
 impl Step {
+    pub(crate) fn changed(&self) -> Vec<Claim> {
+        self.edits
+            .iter()
+            .map(|edit| State::Left(Why::Changed).claim(&self.document, edit))
+            .collect()
+    }
+
     fn limit(&self) -> Duration {
         match self.document {
             Document::App { .. } => LIMIT + Duration::from_secs((self.edits.len() as u64 * 5).min(270)),
@@ -469,7 +476,11 @@ impl State {
             Self::Planned | Self::Started | Self::TakingBack | Self::Unknown => (Became::Unknown, None),
         };
         Claim {
-            spot: edit.spot.clone(),
+            spot: if matches!(document, Document::App { .. }) {
+                crate::word::spot_name(edit)
+            } else {
+                edit.spot.clone()
+            },
             is,
             by,
             folder_asked: *self == Self::TakenBack && document.asks_folder(edit),
@@ -690,7 +701,8 @@ impl Record {
         self.edits().any(|(_, state)| state.open())
     }
 
-    /// Whether a person is offered to take it back.
+    /// Keep offering Undo while the record can take something back.
+    /// A draft or a later edit can stand in the way for a while.
     pub fn undoable(&self) -> bool {
         self.edits().any(|(edit, state)| state.stands() && edit.has_way_back())
     }

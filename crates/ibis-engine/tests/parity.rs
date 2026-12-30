@@ -138,15 +138,23 @@ fn picker_task_refusals_match_the_gap_ledger() {
             gaps.insert(gap.to_owned());
         }
     }
-    let listed = include_str!("../../../fixtures/parity-gaps.txt")
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    let lines = |file: &'static str| {
+        file.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    };
+    let mut listed = lines(include_str!("../../../fixtures/parity-gaps.txt"))
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
+    // What a system has no use for is not a gap. Each says why.
+    for line in lines(include_str!("../../../fixtures/not-on-this-system.txt")) {
+        let (task, reason) = line.split_once(": ").expect("a task and its reason");
+        assert!(!reason.is_empty(), "{task} needs its reason");
+        assert!(listed.insert(task.to_owned()), "{task} is on both lists");
+    }
     assert!(
         gaps == listed,
-        "fixtures/parity-gaps.txt needs {:?}, remove {:?}",
+        "the lists of gaps need {:?}, remove {:?}",
         gaps.difference(&listed).collect::<Vec<_>>(),
         listed.difference(&gaps).collect::<Vec<_>>()
     );

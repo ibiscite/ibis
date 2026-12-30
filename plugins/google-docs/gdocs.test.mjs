@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { table, FakeDoc, mountSidebar } from "./fake.mjs";
-import { call, citations, documentStyle, located, run, stepping, survey, returnToWord } from "../word/client.mjs";
+import { call, citations, documentStyle, editText, located, run, stepping, survey, returning } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
 import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
 
@@ -53,7 +53,7 @@ class Doc extends FakeDoc {
         this.beforeWrite?.();
       }
       return structuredClone(this.context[name](...structuredClone(args)));
-    }, ask);
+    }, (method, params) => method === "edit" ? edit(params) : ask(method, params));
   }
   command(command, values = {}) {
     return run(command, { style: "apa", defaultStyle: true, ...values }, this.adapter(), edit);
@@ -129,6 +129,52 @@ test("spaces, neighbours and hand-edited wording come through a note style and b
   assert.equal(doc.line.value, "Lanterns light the way\ufffc\ufffc");
   assert.equal(doc.data.notes[first], " Reed, as I put it. See also the maps.\n");
   assert.equal(doc.data.notes[second], " (Fen, 2023) See also the maps.\n");
+});
+
+test("three Ibis Undos return a Chicago note and a pair to the original words", async () => {
+  const doc = await Doc.cited("Atlas");
+  const read = async () => {
+    const { prefs, fields } = await doc.adapter().read();
+    return { prefs, fields, text: doc.data.text, notes: doc.data.notes };
+  };
+  const one = await read();
+  const resolvedReferences = ["Oak", "Reed"].map((family, i) => {
+    const identity = "urn:ibis:" + String(i).repeat(64);
+    const item_data = JSON.stringify({ id: identity, type: "book", title: "Invented " + family,
+      author: [{ family }], issued: { "date-parts": [[2020]] } });
+    return { identity, item_data };
+  });
+  const inserted = await doc.command("insert", { resolvedReferences });
+  assert.equal(inserted.claims[0].is, "done");
+  const two = await read();
+  assert.match(two.text, /Oak, 2020; Reed, 2020/);
+  await doc.command("refresh", { style: "ieee", defaultStyle: false });
+  const three = await read();
+  await doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false });
+  assert.equal(Object.keys(doc.data.marks).length, 2);
+  for (const expected of [three, two, one]) {
+    const result = await doc.command("undo");
+    assert.equal(result.claims[0].is, "taken-back", result.warning);
+    assert.deepEqual(await read(), expected);
+  }
+});
+
+test("Ibis Undo removes the bibliography with its own heading and spacing", async () => {
+  const doc = await Doc.cited("Atlas");
+  const before = doc.data.text;
+  await doc.command("bibliography");
+  const result = await doc.command("undo");
+  assert.equal(doc.data.text, before, JSON.stringify(result));
+  assert.equal((await doc.adapter().read()).fields.length, 1);
+});
+
+test("Undo leaves a heading the author rewrote", async () => {
+  const doc = await Doc.cited("Atlas");
+  await doc.command("bibliography");
+  doc.data.text = doc.data.text.replace("References", "More books");
+  await doc.command("undo");
+  assert.match(doc.data.text, /More books/);
+  assert.equal((await doc.adapter().read()).fields.length, 1);
 });
 
 test("the shared placement steps, bibliography formatting and metadata undo together", async () => {
@@ -302,13 +348,20 @@ for (const name of ["ibis-apa", "notes"]) {
     await doc.command("revise", { original: second, field: second.id, references: located(second, 0, { term: "page", value: "41" }) });
     const returned = await doc.adapter().read();
     let result;
-    const word = { read: () => original, apply: (_, answer) => { result = answer; return {}; } };
-    await returnToWord(word, returned, ibis);
+    const word = {
+      read: () => !result ? original : { ...original, prefs: result.prefs, fields: original.fields.map(field => {
+        const edit = result.edits.find(edit => edit.id === field.id);
+        return { ...field, text: edit.code_only ? field.text : editText(edit), code: edit.code };
+      }) },
+      apply: (_, answer) => { result = answer; },
+    };
+    await run("transfer", await returning(original, returned), word, edit);
     assert.ok(result.edits[1].text.includes("41"));
     assert.ok(result.edits.at(-1).code.startsWith(" ADDIN ZOTERO_BIBL "));
     assert.deepEqual(result.edits.map(e => e.expect), original.fields.map(f => f.code));
+    result = null;
     original.fields[0].text += "!";
-    await assert.rejects(returnToWord(word, returned, ibis), /changed/);
+    await assert.rejects(returning(original, returned), /changed/);
   });
 }
 
@@ -721,6 +774,23 @@ test("a co-author typing while citations move into notes leaves no empty notes b
     `the paper read ${JSON.stringify(text)} and now has ${Object.values(doc.data.notes).filter(n => n === " \n").length} empty notes: ${JSON.stringify(doc.data.text)}`);
 });
 
+test("a new revision alone interrupts neither insertion nor Undo", async () => {
+  const doc = new Doc("Atlas");
+  const original = doc.data.text;
+  doc.beforeWrite = () => { doc.revision++; };
+  doc.advance = () => {};
+  await doc.insert();
+  assert.equal(doc.line.value, "Atlas (Vale, 2024)");
+  doc.advance = () => {};
+  await doc.command("undo");
+  assert.equal(doc.data.text, original);
+  assert.equal(doc.batches.length, 2);
+  doc.advance = data => { data.text = data.text.replace("Atlas", "Marsh"); };
+  await assert.rejects(doc.insert());
+  assert.equal(doc.line.value, "Marsh");
+  assert.equal(doc.batches.length, 2);
+});
+
 test("a co-author typing elsewhere does not refuse a citation", async () => {
   const doc = new Doc("First. Second.", 5);
   doc.beforeWrite = () => { doc.data.text = doc.data.text.replace(/\n$/, " Third.\n"); doc.revision++; };
@@ -1070,6 +1140,27 @@ test("a citation that was cut and pasted comes back as itself, and a copy as ano
   await repair(doc, copy.plain);
   assert.equal((await citations(doc.adapter())).length, 2);
   assert.deepEqual((await offered(doc, copy.seen)).plain, []);
+});
+
+test("copies in a caption and note keep their own places through Undo", async () => {
+  const doc = await Doc.cited("Maps");
+  const { seen } = await offered(doc, []);
+  const words = seen[0].text;
+  doc.paste(doc.data.text.length - 1, "\nFigure 1. " + words + "\ufffc");
+  doc.data.marks[doc.data.text.length - 2] = "note";
+  doc.data.notes.note = " See " + words + "\n";
+  const copies = await offered(doc, seen);
+  assert.equal(copies.plain.length, 2);
+  await repair(doc, copies.plain);
+  const before = await doc.adapter().held();
+  assert.equal(new Set(before.fields.map(f => f.id)).size, 3);
+  await doc.command("refresh", { style: "ieee", defaultStyle: false });
+  const { from, to } = (await doc.adapter().held()).fields[1];
+  doc.edit(from, to);
+  await doc.command("undo");
+  const after = await doc.adapter().held();
+  assert.deepEqual(after.fields.map(f => [f.code, f.text, f.note]),
+    [before.fields[0], before.fields[2]].map(f => [f.code, f.text, f.note]));
 });
 
 test("a pasted number comes back only beside its own words", async () => {

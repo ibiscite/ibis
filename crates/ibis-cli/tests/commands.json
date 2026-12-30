@@ -140,7 +140,7 @@
   "ibis word serve": ["--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--with-app SetTrue default=false","--language <TAG> Set","--test-certificate <CERTIFICATE_DIRECTORY> Set","--help Help -h"],
   "ibis word setup": ["--help Help -h"],
   "ibis word status": ["--help Help -h"],
-  "ibis word steps": ["--mac-writer SetTrue default=false","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],
+  "ibis word steps": ["--front SetTrue default=false","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],
   "ibis word undo": ["--document <document> Set","--window-title <window-title> Set","--window-handle <window-handle> Set","--document-digest <document-digest> Set","--help Help -h"],
   "ibis zotero-link": ["[KEY] Set conflicts=id","--id <ID_JSON> Set","--pdf SetTrue default=false","--attachment <KEY> Set","--page <N> Set","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],
   "ibis zotero-web": ["<ACTION> Set required","[LIBRARY]... Append","--key SetTrue default=false","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],

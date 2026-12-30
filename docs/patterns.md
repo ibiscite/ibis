@@ -525,6 +525,8 @@ a declaration before copying it.
 - `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
   deletes its line. While a part is rebuilt, what a system lacks gets a line;
   none is left before a release.
+- `fixtures/not-on-this-system.txt` names what a system has no use for, with
+  the reason. The same test reads both lists.
 - Offer a command only where the app can run it. For example, Windows and
   GNOME declare PDF copy and share separately in `PickerPresentation`.
   The picker test reads the handlers in `SceneDriver.swift`, `PickerTasks.cs`,
