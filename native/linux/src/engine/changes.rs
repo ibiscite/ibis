@@ -70,7 +70,7 @@ impl Session {
                 if !ANNOUNCED.swap(true, Ordering::Relaxed) {
                     gtk::glib::idle_add_once(|| {
                         gtk::AlertDialog::builder()
-                            .message(crate::word("picker-native-private-engine"))
+                            .message(crate::word("picker-private-engine"))
                             .build()
                             .show(None::<&gtk::Window>);
                     });

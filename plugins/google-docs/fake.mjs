@@ -219,7 +219,7 @@ function splice(data, start, end, insert, segment) {
 }
 
 /** `kept` is what this browser still has from an earlier sidebar. */
-export async function mountSidebar(html, doc, events, fetch, kept = new Map()) {
+export async function mountSidebar(html, doc, events, fetch, kept = new Map(), choose) {
   const script = {
     withSuccessHandler(resolve) {
       return { withFailureHandler(reject) {
@@ -250,15 +250,31 @@ export async function mountSidebar(html, doc, events, fetch, kept = new Map()) {
     scrollIntoView() {}
   }
   const elements = Object.fromEntries([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, new Element()]));
+  // The frame is a different origin. The sidebar can exchange messages
+  // with this window, but cannot see or operate its controls.
+  let heard;
+  function iframe() {
+    const frame = new Element();
+    const origin = "http://127.0.0.1:37478";
+    const send = data => heard?.({origin,source:frame.contentWindow,data:{ibis:"picker",...data}});
+    frame.contentWindow = {async postMessage(request, to) {
+      if (to !== origin) throw Error("wrong recipient");
+      send(await choose(request));
+    }};
+    queueMicrotask(() => send({ready:true}));
+    return frame;
+  }
   const main = { hidden: true };
   const document = {
     documentElement: {}, body: new Element(), getElementById: id => elements[id],
-    createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
+    createElement: tag => tag === "iframe" ? iframe() : new Element(), querySelector: () => main, querySelectorAll: () => [],
   };
   await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
     document, google: { script: { run: script } }, crypto, performance, AbortController, TextEncoder, TextDecoderStream, setTimeout, clearTimeout,
     Option: class { constructor(title, value) { this.title = title; this.value = value; } },
     fetch,
+    addEventListener(name, handler) { if (name === "message") heard = handler; },
+    removeEventListener(name, handler) { if (heard === handler) heard = null; },
     localStorage: {
       getItem: name => kept.get(name) ?? null,
       setItem: (name, value) => kept.set(name, String(value)),

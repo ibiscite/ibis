@@ -38,15 +38,13 @@ use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, PasteUncertainty, PickerAnnouncement, PickerForm,
-    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, PickerSectionKind,
-    TrayLibraryCommand,
+    PickerLibraryCondition, PickerOpenResult, PickerReaderPage, PickerResultAnnouncement, TrayLibraryCommand,
 };
 use ibis_core::contract::picking::*;
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsChangeRequest as Change,
     SettingsResult, TextSize,
 };
-use ibis_core::contract::system_actions::RecentAction;
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -103,17 +101,20 @@ impl Drop for Outside {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Drawn {
+    // Opening and scene numbers can both be reused after an engine restart.
+    connection: Option<u64>,
     opening: u64,
     scene: u64,
     clipboard: u64,
 }
 
 impl Drawn {
-    fn new(scene: &PickerScene, clipboard: u64) -> Self {
+    fn new(scene: &PickerScene, picker: &Picker) -> Self {
         Self {
+            connection: picker.process.borrow().as_ref().map(Process::id),
             opening: scene.opening,
             scene: scene.number,
-            clipboard,
+            clipboard: picker.clipboard_changes.get(),
         }
     }
 
@@ -206,10 +207,7 @@ fn only_close(layout: &str) -> &'static str {
 
 impl Picker {
     fn drawn(&self) -> Option<Drawn> {
-        self.scene
-            .borrow()
-            .as_deref()
-            .map(|scene| Drawn::new(scene, self.clipboard_changes.get()))
+        self.scene.borrow().as_deref().map(|scene| Drawn::new(scene, self))
     }
 
     fn close(&self) {

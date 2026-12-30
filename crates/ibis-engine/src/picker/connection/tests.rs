@@ -13,26 +13,9 @@ fn the_settings_window_asks_zotero_without_a_library_of_its_own() {
         (200, 1, json!(null))
     });
     crate::write::allow_in_zotero(false);
-    let home = crate::test_support::TestHome::new().unwrap();
-    let settings = home.path().join("settings.json");
-    std::fs::write(&settings, r#"{"library":{"zotero":"user"}}"#).unwrap();
-    let owner = Arc::new(Owner::open(settings.clone()));
-    let services = Services {
-        engine: &|| Ok(Engine::with_zotero_port(server.port)?.without_file_watches()),
-        settings: &|_| owner.clone(),
-        histories: &Histories::default(),
-        problems: &Problems::default(),
-        checks: &Checks::default(),
-        wake_changes: Arc::new(|| {}),
-        library_changed: Arc::new(|_| {}),
-    };
-    let mut window = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
-    let answer = window.answer(
-        ShellMethod::SettingsChange,
-        &json!({"operation":"ask-zotero"}),
-        Instant::now(),
-    );
-    assert!(matches!(answer, Ok(Turned::Reply(Ok(_)))));
+    let rig = zotero_rig(&server);
+    rig.picker()
+        .call(ShellMethod::SettingsChange, json!({"operation":"ask-zotero"}));
     assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
 }
 
@@ -41,39 +24,20 @@ fn the_settings_window_asks_zotero_without_a_library_of_its_own() {
 #[test]
 fn a_read_that_a_save_made_out_of_date_is_done_again() {
     let server = crate::service::sources::zotero_fixture::Server::new();
-    let home = crate::test_support::TestHome::new().unwrap();
-    let settings = home.path().join("settings.json");
-    std::fs::write(&settings, r#"{"library":{"zotero":"user"}}"#).unwrap();
-    let owner = Arc::new(Owner::open(settings.clone()));
-    let (send, loaded) = std::sync::mpsc::channel();
-    let services = Services {
-        engine: &|| Ok(Engine::with_zotero_port(server.port)?.without_file_watches()),
-        settings: &|_| owner.clone(),
-        histories: &Histories::default(),
-        problems: &Problems::default(),
-        checks: &Checks::default(),
-        wake_changes: Arc::new(|| {}),
-        library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
-    };
-    let mut picker = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
-    let call = |picker: &mut Connection, method, args| match picker.answer(method, &args, Instant::now()).unwrap() {
-        Turned::Reply(result) => result.unwrap(),
-        _ => unreachable!(),
-    };
-    let opening = call(&mut picker, ShellMethod::Open, json!({"language":"en-US"}))["revision"].clone();
-    let read = loaded.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-    picker.complete_library(read).unwrap();
+    let rig = zotero_rig(&server);
+    let mut p = rig.picker();
+    let opening = p.open(false);
     let mut search = |query: &str| {
-        call(
-            &mut picker,
-            ShellMethod::Type,
-            json!({"number":query.len(),"text":query,"opening":opening}),
-        );
+        p.type_in(opening, query.len() as u64, query);
+        let picker = &mut p.picker;
         picker.finish_check();
-        let found = picker.found.lock().unwrap().take();
         picker.check = None;
-        *picker.found.lock().unwrap() = Some((SystemTime::now(), Found::Retired));
-        found.is_some()
+        picker
+            .found
+            .lock()
+            .unwrap()
+            .replace((SystemTime::now(), Found::Retired))
+            .is_some()
     };
     search("a");
     assert!(search("at"), "Zotero was not read again");
@@ -81,32 +45,12 @@ fn a_read_that_a_save_made_out_of_date_is_done_again() {
 
 #[test]
 fn open_pdf_uses_the_explicit_picker_publication_without_a_reader_file_argument() {
-    let home = crate::test_support::TestHome::new().unwrap();
-    let settings = home.path().join("settings.json");
-    let owner = Arc::new(Owner::open(settings.clone()));
-    let file = home.path().join("picker.bib");
-    let pdf = home.path().join("atlas.pdf");
-    std::fs::write(&file, "@book{atlas,title={Island Atlas},file={:atlas.pdf:PDF}}").unwrap();
-    std::fs::write(&pdf, b"%PDF-1.7\ninvented").unwrap();
-    let (send, loaded) = std::sync::mpsc::channel();
-    let services = Services {
-        engine: &|| Ok(Engine::new()?.without_file_watches()),
-        settings: &|_| owner.clone(),
-        histories: &Histories::default(),
-        problems: &Problems::default(),
-        checks: &Checks::default(),
-        wake_changes: Arc::new(|| {}),
-        library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
-    };
-    let mut picker = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
-    let call = |picker: &mut Connection, method, args| match picker.answer(method, &args, Instant::now()).unwrap() {
-        Turned::Reply(result) => result.unwrap(),
-        _ => unreachable!(),
-    };
-    call(&mut picker, ShellMethod::Open, json!({"language":"en-US","file":file}));
-    picker
-        .complete_library(loaded.recv_timeout(Duration::from_secs(5)).unwrap())
-        .unwrap();
+    let rig = Switching::new();
+    let file = rig.file("picker.bib", "@book{atlas,title={Island Atlas},file={:atlas.pdf:PDF}}");
+    let pdf = PathBuf::from(rig.file("atlas.pdf", "%PDF-1.7\ninvented"));
+    let mut p = rig.picker();
+    p.open_with(json!({"language":"en-US","file":file}));
+    let picker = &mut p.picker;
     let item = picker
         .engine
         .snapshot()
@@ -121,7 +65,7 @@ fn open_pdf_uses_the_explicit_picker_publication_without_a_reader_file_argument(
                 cx.library.is_none(),
                 "an attachment must not reload the explicit file as the saved library"
             );
-            assert_eq!(cx.links.selection, Some(Selection::file(file)));
+            assert_eq!(cx.links.selection, Some(Selection::file(file.into())));
             let target = PreviewTarget::Item {
                 item: ItemSelector::Id(item.clone()),
                 attachment: None,
@@ -154,13 +98,13 @@ impl Switching {
     fn new() -> Self {
         let home = crate::test_support::TestHome::new().unwrap();
         let settings = home.path().join("settings.json");
-        let owner = Arc::new(Owner::open(settings.clone()));
+        let owner = OnceLock::new();
         let (send, loaded) = std::sync::mpsc::channel();
         Self {
             engine: Box::new(|| Ok(Engine::new()?.without_file_watches())),
             home,
             settings,
-            owners: Box::new(move |_| owner.clone()),
+            owners: Box::new(move |path| owner.get_or_init(|| Arc::new(Owner::open(path))).clone()),
             histories: Histories::default(),
             problems: Problems::default(),
             checks: Checks::default(),
@@ -219,6 +163,7 @@ impl Switcher<'_> {
     fn open(&mut self, reload: bool) -> u64 {
         self.open_with(json!({"language":"en-US","reload":reload}))
     }
+
     fn open_with(&mut self, params: Value) -> u64 {
         if self.picker.changes.is_none() {
             self.call(ShellMethod::ChangesSubscribe, json!({}));
@@ -274,13 +219,44 @@ impl Switcher<'_> {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
+
+    #[track_caller]
     fn scene(&mut self) -> Arc<PickerScene> {
         let (scene, tasks) = self.settle();
         assert!(tasks.is_empty());
         scene
     }
+
+    fn search(&mut self, opening: u64, number: u64, text: &str) -> Arc<PickerScene> {
+        self.type_in(opening, number, text);
+        self.scene()
+    }
+
+    fn start(&mut self, text: &str) -> Arc<PickerScene> {
+        let opening = self.open(false);
+        self.search(opening, 1, text)
+    }
+
+    #[track_caller]
+    fn touch(&mut self, scene: &PickerScene, what: Value, guard: u64) -> Arc<PickerScene> {
+        self.press(scene, what, guard);
+        self.scene()
+    }
+
+    #[track_caller]
+    fn task(&mut self, scene: &PickerScene, what: Value, guard: u64) -> (Arc<PickerScene>, Arc<PickerTaskNews>) {
+        self.press(scene, what, guard);
+        let (scene, mut tasks) = self.settle();
+        assert_eq!(tasks.len(), 1, "{}", json!(scene.says));
+        (scene, tasks.pop().unwrap())
+    }
+
+    fn done(&mut self, task: &PickerTaskNews, outcome: Value) {
+        self.call(ShellMethod::Done, json!({"id":task.id,"outcome":outcome}));
+    }
+
     fn choose(&mut self, file: &str) {
-        let request = ibis_core::contract::settings::SettingsChangeRequest::ChooseFile { file: file.to_owned() };
+        let request = SettingsChangeRequest::ChooseFile { file: file.to_owned() };
         self.call(ShellMethod::SettingsChange, json!(request));
     }
 }
@@ -297,6 +273,29 @@ fn books(rig: &Switching) -> Switcher<'_> {
     picker
 }
 
+fn handover(task: &PickerTaskNews) -> &ibis_core::contract::picking::PickerHandOver {
+    let PickerTask::Deliver { delivery } = &task.task else {
+        panic!("expected a delivery")
+    };
+    delivery
+}
+
+fn cited(scene: &PickerScene) -> &[ibis_core::contract::picking::PickerReference] {
+    &scene.citation.as_ref().unwrap().references
+}
+
+fn citation_text(scene: &PickerScene) -> Option<&str> {
+    scene.citation.as_ref().unwrap().text.as_deref()
+}
+
+fn row(id: &str, row: usize) -> Value {
+    json!({"touch":"button","id":id,"on":{"at":"row","row":row}})
+}
+
+fn reference_button(id: &str, reference: usize) -> Value {
+    json!({"touch":"button","id":id,"on":{"at":"reference","reference":reference}})
+}
+
 fn button(id: &str) -> Value {
     json!({"touch":"button","id":id})
 }
@@ -308,49 +307,25 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
     let opening = p.open(false);
     let empty = p.scene();
     p.type_in(opening, 1, "atlas");
-    p.press(&empty, button("cite"), 1);
-    let atlas = p.scene();
+    let atlas = p.touch(&empty, button("cite"), 1);
     assert!(atlas.main.is_some());
     p.type_in(opening, 2, "tide");
-    p.press(&atlas, button("cite"), 2);
-    let tide = p.scene();
-    assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    let tide = p.touch(&atlas, button("cite"), 2);
+    assert_eq!(cited(&tide)[0].label, "Tide Tables");
     p.type_in(opening, 3, "tide, p. 41");
-    p.press(&tide, button("cite"), 32);
-    let with_page = p.scene();
-    p.press(&with_page, button("cite"), 33);
-    let (sending, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let task = &tasks[0];
+    let with_page = p.touch(&tide, button("cite"), 32);
+    let (sending, task) = p.task(&with_page, button("cite"), 33);
     assert_eq!(task.clipboard_guard, Some(33));
-    let PickerTask::Deliver { delivery } = &task.task else {
-        panic!()
-    };
-    assert_eq!(
-        sending.citation.as_ref().unwrap().text.as_deref(),
-        Some(delivery.text.as_str())
-    );
+    let delivery = handover(&task);
+    assert_eq!(citation_text(&sending), Some(delivery.text.as_str()));
     assert!(crate::logbook::Logbook::beside(&rig.settings).contains(&task.id));
-    p.call(
-        ShellMethod::Done,
-        json!({"id":task.id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Stopped{}}}),
-    );
+    p.done(&task, json!({"outcome":"delivered","effect":DeliveryEffect::Stopped{}}));
     let stopped = p.scene();
-    assert_eq!(
-        stopped.citation.as_ref().unwrap().references[0]
-            .details
-            .locator
-            .as_ref()
-            .unwrap()
-            .value,
-        "41"
-    );
-    p.press(&tide, button("cite"), 34);
-    p.scene();
-    p.press(&stopped, button("cite"), 35);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let done = json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}});
+    assert_eq!(cited(&stopped)[0].details.locator.as_ref().unwrap().value, "41");
+    p.touch(&tide, button("cite"), 34);
+    let (_, task) = p.task(&stopped, button("cite"), 35);
+
+    let done = json!({"id":task.id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}});
     p.call(ShellMethod::Done, done.clone());
     p.call(ShellMethod::Done, done);
     assert!(p.scene().citation.is_none());
@@ -367,24 +342,20 @@ fn shift_return_adds_one_clear_match_pages_stay_with_the_work_and_undo_removes_o
     let opening = p.open(false);
     let empty = p.scene();
     p.type_in(opening, 1, "vale");
-    p.press(&empty, button("add"), 1);
-    let many = p.scene();
+    let many = p.touch(&empty, button("add"), 1);
     assert!(!many.says.is_empty() && many.field.set.is_none());
     p.type_in(opening, 2, "atlas, p. 7");
-    p.press(&many, button("add"), 2);
-    let first = p.scene();
+    let first = p.touch(&many, button("add"), 2);
     assert_eq!(first.field.set.as_ref().unwrap().after, 2);
     p.type_in(opening, 3, "tide");
-    p.press(&first, button("add"), 3);
-    let both = p.scene();
-    assert_eq!(both.citation.as_ref().unwrap().references.len(), 2);
-    p.press(&both, button("undo"), 4);
-    let one = p.scene();
-    let refs = &one.citation.as_ref().unwrap().references;
+    let both = p.touch(&first, button("add"), 3);
+    assert_eq!(cited(&both).len(), 2);
+    let one = p.touch(&both, button("undo"), 4);
+    let refs = cited(&one);
     assert_eq!(refs.len(), 1);
     assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "7");
     p.press(&one, button("redo"), 5);
-    assert_eq!(p.scene().citation.as_ref().unwrap().references.len(), 2);
+    assert_eq!(cited(&p.scene()).len(), 2);
 }
 
 #[test]
@@ -396,8 +367,7 @@ fn retry_saves_the_latest_draft_after_a_write_failure() {
     let path = rig.settings.with_file_name("picker-draft.json");
     std::fs::create_dir(&path).unwrap();
     p.type_in(opening, 1, "atlas");
-    p.press(&empty, button("add"), 1);
-    let first = p.scene();
+    let first = p.touch(&empty, button("add"), 1);
     assert!(
         first
             .says
@@ -405,28 +375,24 @@ fn retry_saves_the_latest_draft_after_a_write_failure() {
             .any(|line| line.buttons.iter().any(|b| b == "retry-save"))
     );
     p.type_in(opening, 2, "tide");
-    p.press(&first, button("add"), 2);
-    let both = p.scene();
-    assert_eq!(both.citation.as_ref().unwrap().references.len(), 2);
+    let both = p.touch(&first, button("add"), 2);
+    assert_eq!(cited(&both).len(), 2);
     std::fs::remove_dir(&path).unwrap();
     p.press(&both, button("retry-save"), 3);
     assert!(!p.scene().buttons.iter().any(|b| b.id == "retry-save"));
     drop(p);
     let mut reopened = rig.picker();
     reopened.open_with(json!({"language":"en-US","resume":true}));
-    assert_eq!(reopened.scene().citation.as_ref().unwrap().references.len(), 2);
+    assert_eq!(cited(&reopened.scene()).len(), 2);
 }
 
 #[test]
 fn escape_before_dispatch_cancels_and_a_missing_receipt_does_not_repeat_the_write() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let offer = p.scene();
+    let offer = p.start("atlas");
     p.press(&offer, button("cite"), 1);
-    p.press(&offer, button("escape"), 1);
-    let kept = p.scene();
+    let kept = p.touch(&offer, button("escape"), 1);
     assert!(kept.citation.is_some());
     p.press(&kept, button("cite"), 2);
     let (sent, tasks) = p.settle();
@@ -449,11 +415,9 @@ fn escape_before_dispatch_cancels_and_a_missing_receipt_does_not_repeat_the_writ
 fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let atlas = p.scene();
+    let atlas = p.start("atlas");
     p.press(&atlas, button("add"), 1);
-    assert!(p.scene().citation.as_ref().unwrap().references[0].added);
+    assert!(cited(&p.scene())[0].added);
     drop(p);
     let book = rig.settings.with_file_name("logbook");
     std::fs::create_dir_all(&book).unwrap();
@@ -461,7 +425,7 @@ fn an_unreadable_record_restores_the_shelf_and_warns_instead_of_sending() {
     let mut p = rig.picker();
     p.open_with(json!({"language":"en-US", "resume":true}));
     let back = p.scene();
-    assert_eq!(back.citation.as_ref().unwrap().references[0].label, "Island Atlas");
+    assert_eq!(cited(&back)[0].label, "Island Atlas");
     assert!(back.says.iter().any(|s| s.text.contains("Check the document")));
 }
 
@@ -473,11 +437,9 @@ fn a_pane_inserts_the_reviewed_page_in_its_documents_style() {
     let opening = p.open_with(json!({"language":"en-US","presentation":{"word_pane":true}}));
     let first = p.scene();
     p.press(&first, json!({"touch":"document-style","id":"apa"}), 0);
-    p.type_in(opening, 1, "atlas");
-    let atlas = p.scene();
+    let atlas = p.search(opening, 1, "atlas");
     let page = &atlas.citation.as_ref().unwrap().add_page.as_ref().unwrap().button;
-    p.press(&atlas, button(page), 0);
-    let edit = p.scene();
+    let edit = p.touch(&atlas, button(page), 0);
     assert!(edit.panel.is_some());
     p.press(
         &edit,
@@ -486,20 +448,15 @@ fn a_pane_inserts_the_reviewed_page_in_its_documents_style() {
         0,
     );
     let editing = p.scene();
-    p.press(&editing, button("escape"), 0);
-    let offered = p.scene();
-    p.press(&offered, button(offered.main.as_deref().unwrap()), 0);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let offered = p.touch(&editing, button("escape"), 0);
+    let (_, task) = p.task(&offered, button(offered.main.as_deref().unwrap()), 0);
+    let delivery = handover(&task);
     assert_eq!(delivery.action, DeliveryAction::SendToEditor);
     assert!(delivery.text.contains("23"));
     assert_eq!(delivery.word.as_ref().unwrap().style, "apa");
-    p.call(
-        ShellMethod::Done,
-        json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::WordInserted{}}}),
+    p.done(
+        &task,
+        json!({"outcome":"delivered","effect":DeliveryEffect::WordInserted{}}),
     );
     assert!(p.scene().citation.is_none());
 }
@@ -512,13 +469,11 @@ fn changing_the_text_or_starting_composition_releases_a_waiting_key() {
     let empty = p.scene();
     p.type_in(opening, 1, "atlas");
     p.press(&empty, button("add"), 1);
-    p.type_in(opening, 2, "tide");
-    let tide = p.scene();
-    assert!(!tide.citation.as_ref().unwrap().references[0].added);
+    let tide = p.search(opening, 2, "tide");
+    assert!(!cited(&tide)[0].added);
     p.type_in(opening, 3, "tide, p. 4");
     p.press(&tide, button("cite"), 7);
-    p.press(&tide, json!({"touch":"composing"}), 8);
-    let current = p.scene();
+    let current = p.touch(&tide, json!({"touch":"composing"}), 8);
     assert!(current.citation.is_some());
     p.type_in(opening, 4, "tide, p. 42");
     p.press(&current, button("cite"), 9);
@@ -537,28 +492,16 @@ fn typing_during_a_grant_survives_the_receipt_even_if_the_new_text_names_the_sam
             let rig = Switching::new();
             let mut p = books(&rig);
             let open = p.open(false);
-            p.type_in(open, 1, "atlas, p. 2");
-            let shown = p.scene();
-            p.press(&shown, button("copy"), 7);
-            let (_, tasks) = p.settle();
-            let [task] = tasks.as_slice() else { panic!() };
-            let PickerTask::Deliver { delivery } = &task.task else {
-                panic!()
-            };
-            assert_eq!(
-                Some(delivery.text.as_str()),
-                shown.citation.as_ref().unwrap().text.as_deref()
-            );
-            p.type_in(open, 2, query);
-            p.scene();
-            p.call(
-                ShellMethod::Done,
-                json!({"id":task.id,"outcome":{"outcome":"delivered","effect":effect}}),
-            );
+            let shown = p.search(open, 1, "atlas, p. 2");
+            let (_, task) = p.task(&shown, button("copy"), 7);
+            let delivery = handover(&task);
+            assert_eq!(Some(delivery.text.as_str()), citation_text(&shown));
+            p.search(open, 2, query);
+            p.done(&task, json!({"outcome":"delivered","effect":effect}));
             let after = p.scene();
             assert_eq!(after.field.typed, 2);
             assert!(after.field.set.is_none());
-            let entry = &after.citation.as_ref().unwrap().references[0];
+            let entry = &cited(&after)[0];
             assert_eq!(entry.label, label);
             assert_eq!(entry.details.locator.as_ref().unwrap().value, "4");
         }
@@ -578,8 +521,7 @@ fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
         "@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}",
     );
     let entry = p.scene();
-    p.press(&entry, button("save-entry"), 1);
-    let preview = p.scene();
+    let preview = p.touch(&entry, button("save-entry"), 1);
     assert!(
         matches!(
             preview.panel,
@@ -589,15 +531,11 @@ fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
         json!(preview)
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    p.press(&preview, button("escape"), 1);
-    let _ = p.scene();
-    p.press(&preview, button("confirm-save"), 1);
-    let _ = p.scene();
+    p.touch(&preview, button("escape"), 1);
+    p.touch(&preview, button("confirm-save"), 1);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    p.press(&entry, button("save-entry"), 1);
-    let review = p.scene();
-    p.press(&review, button("confirm-save"), 1);
-    let saved = p.scene();
+    let review = p.touch(&entry, button("save-entry"), 1);
+    let saved = p.touch(&review, button("confirm-save"), 1);
     assert!(saved.field.set.is_none() && saved.main.is_none(), "{}", json!(saved));
     assert!(
         std::fs::read_to_string(&path).unwrap().contains("Northern Caves"),
@@ -605,8 +543,7 @@ fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
         json!(saved)
     );
     assert!(saved.buttons.iter().any(|b| b.id == "undo-entry"));
-    p.press(&saved, button("undo-entry"), 1);
-    let _ = p.scene();
+    p.touch(&saved, button("undo-entry"), 1);
     assert!(!std::fs::read_to_string(&path).unwrap().contains("Northern Caves"));
 }
 
@@ -738,7 +675,7 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
     picker.type_in(opening, 1, "Atlas");
     let found = picker.scene();
     picker.press(&found, button("add"), 1);
-    let selected = picker.scene().citation.as_ref().unwrap().references[0].item.clone();
+    let selected = cited(&picker.scene())[0].item.clone();
     let mut window = rig.picker();
     window.call(ShellMethod::HomeOverview, json!({"language":"en-US"}));
     let rows = window.call(
@@ -880,11 +817,8 @@ fn proposed_edits_use_the_desktop_grant_and_only_the_reviewed_row_changes() {
 fn a_format_menu_owns_return_and_one_undo_restores_the_original_format() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let atlas = p.scene();
-    p.press(&atlas, button(atlas.format_button.as_deref().unwrap()), 0);
-    let menu = p.scene();
+    let atlas = p.start("atlas");
+    let menu = p.touch(&atlas, button(atlas.format_button.as_deref().unwrap()), 0);
     assert!(!menu.buttons.iter().any(|b| b.id == "cite"));
     let other = menu
         .buttons
@@ -892,12 +826,10 @@ fn a_format_menu_owns_return_and_one_undo_restores_the_original_format() {
         .find(|b| b.id.starts_with("style-") && b.checked == Some(false))
         .unwrap();
     p.press(&menu, json!({"touch":"filter","text":other.label}), 0);
-    p.press(&menu, button(&other.id), 0);
-    let filtered = p.scene();
+    let filtered = p.touch(&menu, button(&other.id), 0);
     assert_eq!(json!(filtered.panel)["filter"], other.label);
     assert_eq!(filtered.format, atlas.format);
-    p.press(&filtered, button(&other.id), 0);
-    let changed = p.scene();
+    let changed = p.touch(&filtered, button(&other.id), 0);
     assert_ne!(changed.format, atlas.format);
     p.press(&changed, button("undo"), 0);
     assert_eq!(p.scene().format, atlas.format);
@@ -907,29 +839,19 @@ fn a_format_menu_owns_return_and_one_undo_restores_the_original_format() {
 fn a_repeat_has_its_own_page_and_undo_leaves_the_first_one() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas, p. 7");
-    let first = p.scene();
-    p.press(&first, button("add"), 1);
-    let shelf = p.scene();
-    let on =
-        |id: &str, reference: usize| json!({"touch":"button","id":id,"on":{"at":"reference","reference":reference}});
-    p.press(&shelf, on("repeat", 0), 1);
-    let repeated = p.scene();
-    assert_eq!(repeated.citation.as_ref().unwrap().references.len(), 2);
-    p.press(&repeated, on("details", 1), 1);
-    let edit = p.scene();
-    p.press(&edit,json!({"touch":"details","reference":1,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"12"}}}),1);
-    let changed = p.scene();
-    let refs = &changed.citation.as_ref().unwrap().references;
+    let first = p.start("atlas, p. 7");
+    let shelf = p.touch(&first, button("add"), 1);
+    let repeated = p.touch(&shelf, reference_button("repeat", 0), 1);
+    assert_eq!(cited(&repeated).len(), 2);
+    let edit = p.touch(&repeated, reference_button("details", 1), 1);
+    let changed = p.touch(&edit,json!({"touch":"details","reference":1,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"12"}}}),1);
+    let refs = cited(&changed);
     assert_ne!(refs[0].id, refs[1].id);
     assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "7");
     assert_eq!(refs[1].details.locator.as_ref().unwrap().value, "12");
-    p.press(&changed, button("escape"), 1);
-    let closed = p.scene();
-    p.press(&closed, button("undo"), 1);
-    let undone = p.scene();
-    assert_eq!(undone.citation.as_ref().unwrap().references.len(), 1);
+    let closed = p.touch(&changed, button("escape"), 1);
+    let undone = p.touch(&closed, button("undo"), 1);
+    assert_eq!(cited(&undone).len(), 1);
 }
 
 #[test]
@@ -939,17 +861,15 @@ fn a_late_selection_cannot_replace_the_persons_search() {
     let opening = p.open(false);
     let first = p.scene();
     p.type_in(opening, 1, "tide");
-    p.press(&first, json!({"touch":"selected","text":"atlas"}), 1);
-    let tide = p.scene();
+    let tide = p.touch(&first, json!({"touch":"selected","text":"atlas"}), 1);
     assert!(tide.field.set.is_none());
-    assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    assert_eq!(cited(&tide)[0].label, "Tide Tables");
     let inline = &tide.row_menus[0].inline;
     for key in ["picker-add-named", "picker-peek-named"] {
         let name = crate::catalogue::say(None, key, &[("name", "Tide Tables")]);
         assert!(tide.buttons.iter().any(|b| inline.contains(&b.id) && b.label == name));
     }
-    p.press(&tide, button("cmd-Peek"), 1);
-    let peek = p.scene();
+    let peek = p.touch(&tide, button("cmd-Peek"), 1);
     let paper = &peek;
     assert!(matches!(
         paper.panel,
@@ -969,21 +889,22 @@ fn a_late_selection_cannot_replace_the_persons_search() {
             .as_ref()
             .is_some_and(|entry| entry.text.to_lowercase().contains("tide tables"))
     );
-    p.press(&peek, button("peek-copy-key"), 1);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    assert!(matches!(&tasks[0].task, PickerTask::Copy { text, .. } if text == "tide"));
+    let (_, task) = p.task(&peek, button("peek-copy-key"), 1);
+
+    assert!(matches!(&task.task, PickerTask::Copy { text, .. } if text == "tide"));
 }
 
 #[test]
 fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
     let rig = Switching::new();
+    let turn = Mutex::new(());
+    let draining = AtomicBool::new(false);
+    let editors = OnceLock::new();
     let mut p = books(&rig);
     let open = p.open(false);
-    p.type_in(open, 1, "tide, p. 27");
-    let tide = p.scene();
+    let tide = p.search(open, 1, "tide, p. 27");
     p.press(&tide, button("add"), 1);
-    assert!(p.scene().citation.as_ref().unwrap().references[0].added);
+    assert!(cited(&p.scene())[0].added);
     let other = rig.file(
         "other.bib",
         "@book{other,title={Other Atlas},author={Lind, Bo},year={2022}}",
@@ -1005,11 +926,11 @@ fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
     p.choose(&other);
     let number = reload(&mut p, None);
     p.type_in(number, 1, "atlas");
-    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Other Atlas");
+    assert_eq!(cited(&p.scene())[0].label, "Other Atlas");
     p.choose(rig.home.path().join("atlas.bib").to_str().unwrap());
     reload(&mut p, None);
     let back = p.scene();
-    let refs = &back.citation.as_ref().unwrap().references;
+    let refs = cited(&back);
     let tide = refs.iter().find(|r| r.label == "Tide Tables" && r.added).unwrap();
     assert_eq!(tide.details.locator.as_ref().unwrap().value, "27");
     assert!(refs.iter().any(|r| r.label == "Island Atlas" && !r.added));
@@ -1017,15 +938,35 @@ fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
     reload(&mut p, Some("tide"));
     let after = p.scene();
     assert_eq!(after.field.typed, 1);
-    assert!(
-        !after
-            .citation
-            .as_ref()
-            .unwrap()
-            .references
-            .iter()
-            .any(|r| r.label == "Island Atlas")
-    );
+    assert!(!cited(&after).iter().any(|r| r.label == "Island Atlas"));
+
+    // A vault can add a second file for this opening on the owner-only link.
+    let vault = |file: &str| {
+        json!({
+            "language":"en-US","presentation":{"word_pane":true},
+            "vault":{"files":[rig.home.path().join("atlas.bib"),file],"zotero":false}
+        })
+    };
+    assert!(p.reply(ShellMethod::Open, vault(&other)).is_err());
+    p.picker.access = Access::Warm {
+        turn: &turn,
+        draining: &draining,
+        paste: false,
+        editors: &editors,
+    };
+    for invalid in [
+        "relative.bib",
+        rig.home.path().join("missing.bib").to_str().unwrap(),
+        &rig.file("note.md", "Note"),
+    ] {
+        assert!(p.reply(ShellMethod::Open, vault(invalid)).is_err());
+    }
+    p.open_with(vault(&other));
+    let read = p.picker.engine.snapshot().unwrap();
+    assert!(read.unique_key_owner("atlas").is_some());
+    assert!(read.unique_key_owner("other").is_some());
+    p.open(false);
+    assert!(p.picker.engine.snapshot().unwrap().unique_key_owner("other").is_none());
 }
 
 fn editing(rig: &Switching) -> Switcher<'_> {
@@ -1058,9 +999,7 @@ fn correcting_at_the_caret_or_over_a_selection_preserves_the_whole_citation() {
         p.press(&scene, button("cite"), 0);
         let (scene, tasks) = p.settle();
         assert_eq!(tasks.len(), 1, "{}", json!(scene.says));
-        let PickerTask::Deliver { delivery } = &tasks[0].task else {
-            panic!()
-        };
+        let delivery = handover(&tasks[0]);
         assert_eq!(delivery.action, DeliveryAction::Paste);
         let over = delivery.over.as_ref().unwrap();
         assert_eq!(over.text, text);
@@ -1081,8 +1020,7 @@ fn correcting_never_falls_through_to_a_fresh_insertion() {
         let mut p = editing(&rig);
         let opening = p.open_with(json!({"language":"en-US","app":"com.apple.TextEdit",
             "presentation":{"paste_ready":true,"document":document}}));
-        p.type_in(opening, 1, "atlas");
-        let scene = p.scene();
+        let scene = p.search(opening, 1, "atlas");
         assert!(!scene.says.is_empty());
         p.press(&scene, button("cite"), 0);
         assert!(p.settle().1.is_empty());
@@ -1116,10 +1054,7 @@ fn correcting_word_previews_its_style_and_returns_each_original_reference() {
         "document":{"kind":"word","style":"apa","citation":serde_json::to_string(&asked).unwrap()}}}));
     let s = p.scene();
     assert!(
-        s.citation
-            .as_ref()
-            .unwrap()
-            .references
+        cited(&s)
             .iter()
             .all(|r| r.problem.as_deref().is_some_and(|p| p.contains("library")))
     );
@@ -1132,9 +1067,7 @@ fn correcting_word_previews_its_style_and_returns_each_original_reference() {
     p.press(&s, button("cite"), 0);
     let (scene, tasks) = p.settle();
     assert_eq!(tasks.len(), 1, "{}", json!(scene.says));
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let delivery = handover(&tasks[0]);
     let field = delivery.word.as_ref().unwrap();
     assert_eq!(field.style, "apa");
     let change: crate::Corrected = serde_json::from_str(field.change.as_ref().unwrap()).unwrap();
@@ -1159,28 +1092,18 @@ fn correcting_one_work_keeps_prefix_but_the_page_belongs_to_the_work() {
     );
     let original = p.scene();
     p.type_in(opening, 1, "tide");
-    p.press(&original, button("cite"), 0);
-    let changed = p.scene();
-    assert_eq!(changed.citation.as_ref().unwrap().text.as_deref(), Some("[see @tide]"));
-    let references = &changed.citation.as_ref().unwrap().references;
+    let changed = p.touch(&original, button("cite"), 0);
+    assert_eq!(citation_text(&changed), Some("[see @tide]"));
+    let references = cited(&changed);
     assert_eq!(references.len(), 1);
     assert!(references[0].problem.is_none());
-    p.press(&changed, button("add"), 1);
-    let shelf = p.scene();
-    assert_eq!(shelf.citation.as_ref().unwrap().references.len(), 1);
-    p.press(&shelf, button("undo"), 1);
-    let restored = p.scene();
-    assert_eq!(
-        restored.citation.as_ref().unwrap().text.as_deref(),
-        Some("[see @atlas, p. 3]")
-    );
-    p.type_in(opening, 2, "tide, p. 41");
-    let changed = p.scene();
-    p.press(&changed, button("cite"), 2);
-    let (_, tasks) = p.settle();
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let shelf = p.touch(&changed, button("add"), 1);
+    assert_eq!(cited(&shelf).len(), 1);
+    let restored = p.touch(&shelf, button("undo"), 1);
+    assert_eq!(citation_text(&restored), Some("[see @atlas, p. 3]"));
+    let changed = p.search(opening, 2, "tide, p. 41");
+    let (_, task) = p.task(&changed, button("cite"), 2);
+    let delivery = handover(&task);
     assert_eq!(delivery.over.as_ref().unwrap().text, "[see @atlas, p. 3]");
     assert_eq!(delivery.text, "[see @tide, p. 41]");
 }
@@ -1196,13 +1119,11 @@ fn only_the_current_pdf_handle_can_drag_a_copy_of_its_file() {
         "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}\n@book{other,title={Other book}}",
     ));
     let opening = p.open(false);
-    p.type_in(opening, 1, "lanterns");
-    let one = p.scene();
+    let one = p.search(opening, 1, "lanterns");
     assert!(one.row_menus[0].drag_file.is_some());
     let drag = json!({"touch":"drag-file","provider":"file","row":0});
-    p.press(&one, drag.clone(), 1);
-    let (earlier, tasks) = p.settle();
-    let PickerTask::Drag { content, provider } = &tasks[0].task else {
+    let (earlier, task) = p.task(&one, drag.clone(), 1);
+    let PickerTask::Drag { content, provider } = &task.task else {
         panic!("missing PDF drag")
     };
     assert_eq!(provider, "file");
@@ -1212,8 +1133,7 @@ fn only_the_current_pdf_handle_can_drag_a_copy_of_its_file() {
         .unwrap();
     assert_ne!(path, PathBuf::from(original));
     assert_eq!(std::fs::read_to_string(path).unwrap(), bytes);
-    p.type_in(opening, 2, "Other");
-    let other = p.scene();
+    let other = p.search(opening, 2, "Other");
     assert!(other.row_menus[0].drag_file.is_none());
     p.press(&earlier, drag.clone(), 2);
     assert!(p.settle().1.is_empty());
@@ -1226,33 +1146,24 @@ fn dragging_a_row_or_the_shelf_carries_exactly_the_references_on_that_drawing() 
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let one = p.scene();
-    p.press(&one, button("add"), 1);
-    p.scene();
-    p.type_in(opening, 2, "tide");
-    let two = p.scene();
-    p.press(&two, json!({"touch":"drag","provider":"row","row":0}), 2);
-    let (current, tasks) = p.settle();
-    let PickerTask::Drag { content, provider } = &tasks[0].task else {
+    let one = p.search(opening, 1, "atlas");
+    p.touch(&one, button("add"), 1);
+    let two = p.search(opening, 2, "tide");
+    let (current, task) = p.task(&two, json!({"touch":"drag","provider":"row","row":0}), 2);
+    let PickerTask::Drag { content, provider } = &task.task else {
         panic!()
     };
     assert_eq!(provider, "row");
     let row = content.text.clone();
-    p.press(&current, json!({"touch":"drag","provider":"shelf"}), 3);
-    let (current, tasks) = p.settle();
-    let PickerTask::Drag { content, .. } = &tasks[0].task else {
+    let (current, task) = p.task(&current, json!({"touch":"drag","provider":"shelf"}), 3);
+    let PickerTask::Drag { content, .. } = &task.task else {
         panic!()
     };
-    assert_eq!(
-        Some(content.text.as_str()),
-        two.citation.as_ref().unwrap().text.as_deref()
-    );
+    assert_eq!(Some(content.text.as_str()), citation_text(&two));
     assert_ne!(row, content.text);
     p.press(&current, button("undo"), 4);
-    p.press(&two, json!({"touch":"drag","provider":"late","row":0}), 5);
-    let last = p.scene();
-    assert_eq!(Some(row.as_str()), last.citation.as_ref().unwrap().text.as_deref());
+    let last = p.touch(&two, json!({"touch":"drag","provider":"late","row":0}), 5);
+    assert_eq!(Some(row.as_str()), citation_text(&last));
 }
 
 #[test]
@@ -1281,9 +1192,8 @@ fn a_field_keeps_its_page_for_the_same_work_under_another_library_key() {
         (2, "tide", None),
         (3, "tide, p. 7", Some("7")),
     ] {
-        p.type_in(opening, n, query);
-        let scene = p.scene();
-        let details = &scene.citation.as_ref().unwrap().references[0].details;
+        let scene = p.search(opening, n, query);
+        let details = &cited(&scene)[0].details;
         assert_eq!(details.locator.as_ref().map(|l| l.value.as_str()), page, "{query}");
         assert_eq!(details.prefix.as_deref().map(str::trim), Some("see"));
         assert_eq!(details.suffix.as_deref().map(str::trim), Some("here"));
@@ -1294,11 +1204,8 @@ fn a_field_keeps_its_page_for_the_same_work_under_another_library_key() {
 fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
     let rig = Switching::new();
     let mut p = editing(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "tide, p. 90");
-    let first = p.scene();
-    p.press(&first, button("add"), 0);
-    p.scene();
+    let first = p.start("tide, p. 90");
+    p.touch(&first, button("add"), 0);
     let item =
         json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
     let code = json!({"citationID":"invented","properties":{"noteIndex":0,"unsorted":true},"ibisManaged":true,"citationItems":[
@@ -1332,18 +1239,11 @@ fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
             .unwrap();
     }
     let scene = p.scene();
-    assert_eq!(scene.citation.as_ref().unwrap().references.len(), 2);
-    p.press(
-        &scene,
-        json!({"touch":"button","id":"details","on":{"at":"reference","reference":0}}),
-        1,
-    );
-    let edit = p.scene();
-    p.press(&edit,json!({"touch":"details","reference":0,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"27"}}}),1);
-    let editing = p.scene();
-    p.press(&editing, button("escape"), 1);
-    let changed = p.scene();
-    let preview = changed.citation.as_ref().unwrap().text.as_deref().unwrap();
+    assert_eq!(cited(&scene).len(), 2);
+    let edit = p.touch(&scene, reference_button("details", 0), 1);
+    let editing = p.touch(&edit,json!({"touch":"details","reference":0,"control":"locator-value","locator_kind":"page","details":{"locator":{"term":"page","value":"27"}}}),1);
+    let changed = p.touch(&editing, button("escape"), 1);
+    let preview = citation_text(&changed).unwrap();
     assert!(
         preview.contains("27") && preview.contains("42") && preview.contains("see"),
         "{preview}"
@@ -1367,7 +1267,7 @@ fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
             "app":app,"writer_token":token,"presentation":{"paste_ready":true}}),
         );
         let refreshed = p.scene();
-        assert_eq!(refreshed.citation.as_ref().unwrap().text.as_deref(), Some(preview));
+        assert_eq!(citation_text(&refreshed), Some(preview));
     }
     for missing in [Value::Null, json!("b".repeat(32))] {
         let reload = serde_json::from_value(json!({"language":"en-US","resume":true,"reload":true,
@@ -1377,7 +1277,7 @@ fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
     }
     p.open_with(json!({"language":"en-US","resume":true}));
     let resumed = p.scene();
-    let refs = &resumed.citation.as_ref().unwrap().references;
+    let refs = cited(&resumed);
     assert_eq!(refs.len(), 1);
     assert_eq!(refs[0].details.locator.as_ref().unwrap().value, "90");
 }
@@ -1395,12 +1295,10 @@ fn an_old_place_or_a_partial_selection_never_authorizes_a_replacement() {
     p.open_with(open("", "[@tide]", ""));
     let second = p.scene();
     p.press(&first, button("cite"), 1);
-    p.press(&second, json!({"touch":"cursor","before":"[@at","after":"las]"}), 2);
-    let still = p.scene();
-    assert_eq!(still.citation.as_ref().unwrap().text.as_deref(), Some("[@tide]"));
+    let still = p.touch(&second, json!({"touch":"cursor","before":"[@at","after":"las]"}), 2);
+    assert_eq!(citation_text(&still), Some("[@tide]"));
     let open = p.open_with(open("[see ", "@atlas", "; @tide]"));
-    p.type_in(open, 1, "tide");
-    let partial = p.scene();
+    let partial = p.search(open, 1, "tide");
     assert!(!partial.says.is_empty());
     assert!(partial.main.is_none());
     p.press(&partial, button("cite"), 3);
@@ -1419,27 +1317,23 @@ fn the_first_new_word_preview_uses_the_document_style_and_refusal_keeps_the_text
     };
     let opening = p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
         "document":{"kind":"word","style":"apa"}}}));
-    p.type_in(opening, 1, "atlas, p. 23");
-    let original = p.scene();
-    let preview = original.citation.as_ref().unwrap().text.as_deref().unwrap();
+    let original = p.search(opening, 1, "atlas, p. 23");
+    let preview = citation_text(&original).unwrap();
     assert!(preview.contains("Vale") && preview.contains("2021") && preview.contains("23"));
-    p.press(&original, button("cite"), 7);
-    let (_, tasks) = p.settle();
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let (_, task) = p.task(&original, button("cite"), 7);
+    let delivery = handover(&task);
     let field = delivery.word.as_ref().unwrap();
     assert_eq!(delivery.text, preview);
     assert!(field.change.is_none());
     assert_eq!(field.style, "apa");
-    p.call(
-        ShellMethod::Done,
-        json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::WriteFailed{},
-        "word":{"outcome":"refused","reason":"changed"}}}),
+    p.done(
+        &task,
+        json!({"outcome":"delivered","effect":DeliveryEffect::WriteFailed{},
+        "word":{"outcome":"refused","reason":"changed"}}),
     );
     let kept = p.scene();
     assert!(kept.field.set.is_none());
-    assert_eq!(kept.citation.as_ref().unwrap().text.as_deref(), Some(preview));
+    assert_eq!(citation_text(&kept), Some(preview));
     p.press(&original, button("cite"), 8);
     assert!(p.settle().1.is_empty());
 }
@@ -1456,47 +1350,31 @@ fn replacing_one_work_in_a_group_preserves_the_other_but_not_the_old_page() {
         json!({"language":"en-US","app":"com.apple.TextEdit","presentation":{"paste_ready":true,
         "document":{"kind":"text","before":"[see @at","after":"las, p. 3; @tide]"}}}),
     );
-    p.type_in(opening, 1, "moon");
-    let three = p.scene();
-    p.press(
-        &three,
-        json!({"touch":"button","id":"replace","on":{"at":"reference","reference":0}}),
-        1,
-    );
-    let changed = p.scene();
-    assert_eq!(
-        changed.citation.as_ref().unwrap().text.as_deref(),
-        Some("[see @moon; @tide]")
-    );
-    p.press(&changed, button("undo"), 2);
-    let original = p.scene();
-    assert_eq!(
-        original.citation.as_ref().unwrap().text.as_deref(),
-        Some("[see @atlas, p. 3; @tide]")
-    );
+    let three = p.search(opening, 1, "moon");
+    let changed = p.touch(&three, reference_button("replace", 0), 1);
+    assert_eq!(citation_text(&changed), Some("[see @moon; @tide]"));
+    let original = p.touch(&changed, button("undo"), 2);
+    assert_eq!(citation_text(&original), Some("[see @atlas, p. 3; @tide]"));
 }
 
-#[test]
-fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
-    let rig = Switching::new();
+fn reader(rig: &Switching) -> Switcher<'_> {
     let mut p = rig.picker();
     rig.file("first.pdf", "%PDF-1.7\nfirst");
     p.choose(&rig.file(
         "reader.bib",
         "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}",
     ));
+    p
+}
+
+#[test]
+fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
+    let rig = Switching::new();
+    let mut p = reader(&rig);
     let open = p.open(false);
-    p.type_in(open, 1, "lanterns, p. 14");
-    let scene = p.scene();
-    p.press(
-        &scene,
-        json!({"touch":"button","id":"read-paper","on":{"at":"row","row":0}}),
-        1,
-    );
-    let (_, tasks) = p.settle();
-    let [task] = tasks.as_slice() else {
-        panic!("Expected a reader")
-    };
+    let scene = p.search(open, 1, "lanterns, p. 14");
+    let (_, task) = p.task(&scene, row("read-paper", 0), 1);
+
     let PickerTask::Read {
         item,
         attachment: None,
@@ -1528,26 +1406,13 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
     session.stage_page(&p.picker.engine, item, None).unwrap();
     p.picker.reader_changed();
     let still = p.scene();
-    assert_eq!(still.citation.as_ref().unwrap().text.as_deref(), Some(text.as_str()));
-    p.press(&still, button("undo"), 2);
-    let previous = p.scene();
-    assert_eq!(
-        previous.citation.as_ref().unwrap().references[0]
-            .details
-            .locator
-            .as_ref()
-            .unwrap()
-            .value,
-        "14"
-    );
+    assert_eq!(citation_text(&still), Some(text.as_str()));
+    let previous = p.touch(&still, button("undo"), 2);
+    assert_eq!(cited(&previous)[0].details.locator.as_ref().unwrap().value, "14");
     p.press(&previous, button("redo"), 3);
-    assert_eq!(
-        p.scene().citation.as_ref().unwrap().text.as_deref(),
-        Some(text.as_str())
-    );
+    assert_eq!(citation_text(&p.scene()), Some(text.as_str()));
     // Opened again for the same work, the reader still leaves Search empty.
-    p.type_in(open, 4, "lanterns");
-    let again = p.scene();
+    let again = p.search(open, 4, "lanterns");
     assert!(again.field.set.as_ref().is_none_or(|set| set.after < 4));
     let session = &mut p.picker.runner.as_mut().unwrap().session;
     session
@@ -1557,7 +1422,7 @@ fn reading_a_pdf_stages_the_reviewed_page_once_and_never_delivers_on_its_own() {
     let back = p.scene();
     let set = back.field.set.as_ref().unwrap();
     assert_eq!((set.text.as_str(), set.after), ("", 4));
-    let references = &back.citation.as_ref().unwrap().references;
+    let references = cited(&back);
     assert_eq!(references.len(), 1);
     assert_eq!(references[0].details.locator.as_ref().unwrap().value, "20");
     assert!(
@@ -1580,12 +1445,7 @@ fn a_reader_clue_only_carries_a_printed_label_and_must_still_name_the_opened_fil
         (None, Some("58"), Some("58"), false),
     ] {
         let rig = Switching::new();
-        let mut p = rig.picker();
-        rig.file("first.pdf", "%PDF-1.7\nfirst");
-        p.choose(&rig.file(
-            "reader.bib",
-            "@book{vale,title={Imaginary lanterns},file={:first.pdf:PDF}}",
-        ));
+        let mut p = reader(&rig);
         p.open(false);
         let first = p.scene();
         let target = PreviewTarget::Item {
@@ -1599,14 +1459,12 @@ fn a_reader_clue_only_carries_a_printed_label_and_must_still_name_the_opened_fil
             .unwrap();
         let mut page = source.reader_page(&revision, 17, printed).unwrap();
         page.typed = typed.map(str::to_owned);
-        p.press(&first, json!({"touch":"page","page":page}), 1);
-        let clue = p.scene();
+        let clue = p.touch(&first, json!({"touch":"page","page":page}), 1);
         assert!(clue.clue.is_some());
         if changed {
             rig.file("first.pdf", "%PDF-1.7\nchanged");
         }
-        p.press(&clue, button("use-page"), 2);
-        let added = p.scene();
+        let added = p.touch(&clue, button("use-page"), 2);
         if changed {
             assert!(added.citation.is_none());
             continue;
@@ -1629,12 +1487,10 @@ fn shell_observations_do_not_consume_a_held_press_or_its_clipboard_guard() {
     p.type_in(opening, 1, "atlas");
     p.press(&empty, button("add"), 7);
     p.press(&empty, json!({"touch":"shown","say":1}), 8);
-    p.press(&empty, json!({"touch":"used","button":"add","mouse":false}), 9);
-    let added = p.scene();
-    assert!(added.citation.as_ref().unwrap().references[0].added);
-    p.press(&added, json!({"touch":"drag","provider":"invented"}), 10);
-    let (_, tasks) = p.settle();
-    let failure = json!({"id":tasks[0].id,"outcome":{"outcome":"failed"}});
+    let added = p.touch(&empty, json!({"touch":"used","button":"add","mouse":false}), 9);
+    assert!(cited(&added)[0].added);
+    let (_, task) = p.task(&added, json!({"touch":"drag","provider":"invented"}), 10);
+    let failure = json!({"id":task.id,"outcome":{"outcome":"failed"}});
     p.call(ShellMethod::Done, failure.clone());
     let problem = p.scene();
     assert!(!problem.says.is_empty());
@@ -1678,26 +1534,15 @@ fn a_pane_quotation_needs_a_new_press_and_the_same_file_through_delivery() {
         assert_eq!(outline.attachments[0].text, crate::service::TextAvailability::Available);
         let attachment = &outline.attachments[0].id;
         p.press(&first, json!({"touch":"document-style","id":"apa"}), 0);
-        p.type_in(opening, 1, "atlas");
-        let atlas = p.scene();
-        p.press(&atlas,json!({"touch":"passage","attachment":attachment,"pdf_page":1,"words":"The atlas holds a brass lantern.","quoting":true}),0);
-        let review = p.scene();
+        let atlas = p.search(opening, 1, "atlas");
+        let review = p.touch(&atlas,json!({"touch":"passage","attachment":attachment,"pdf_page":1,"words":"The atlas holds a brass lantern.","quoting":true}),0);
         assert!(
             review.says.iter().any(|s| s.text.contains("brass lantern")),
             "{}",
             json!(review.says)
         );
-        assert_eq!(
-            review.citation.as_ref().unwrap().references[0]
-                .details
-                .locator
-                .as_ref()
-                .unwrap()
-                .value,
-            "17"
-        );
-        p.press(&atlas, button("cite"), 0);
-        let same = p.scene();
+        assert_eq!(cited(&review)[0].details.locator.as_ref().unwrap().value, "17");
+        let same = p.touch(&atlas, button("cite"), 0);
         assert!(same.says.iter().any(|s| s.text.contains("brass lantern")));
         if changed {
             rig.file("atlas.pdf", "%PDF-1.7\nreplaced");
@@ -1708,9 +1553,7 @@ fn a_pane_quotation_needs_a_new_press_and_the_same_file_through_delivery() {
             assert!(tasks.is_empty());
             continue;
         }
-        let PickerTask::Deliver { delivery } = &tasks[0].task else {
-            panic!()
-        };
+        let delivery = handover(&tasks[0]);
         assert_eq!(delivery.before.as_deref(), Some("“The atlas holds a brass lantern.” "));
         assert!(delivery.text.contains("17"));
     }
@@ -1761,9 +1604,8 @@ fn cite_selection_stages_the_shown_zotero_order_and_waits_for_a_new_press() {
             shown.clue.as_ref().unwrap().detail,
             "Invented lanterns · Invented atlas"
         );
-        p.press(&shown, button("cite-selection"), 0);
-        let staged = p.scene();
-        let rows = &staged.citation.as_ref().unwrap().references;
+        let staged = p.touch(&shown, button("cite-selection"), 0);
+        let rows = cited(&staged);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].label, "Invented lanterns");
         assert_eq!(rows[1].label, "Invented atlas");
@@ -1810,20 +1652,16 @@ fn zotero_keys_are_written_only_for_the_exact_offer_and_an_unchanged_library() {
         let rig = zotero_rig(&server);
         let mut p = rig.picker();
         let opening = p.open(false);
-        p.type_in(opening, 1, "lanterns");
-        let book = p.scene();
+        let book = p.search(opening, 1, "lanterns");
         assert!(!book.buttons.iter().any(|b| b.id == "save-keys"));
-        p.press(&book, button(book.format_button.as_deref().unwrap()), 0);
-        let menu = p.scene();
-        p.press(&menu, json!({"touch":"filter","text":"Pandoc"}), 0);
-        let menu = p.scene();
+        let menu = p.touch(&book, button(book.format_button.as_deref().unwrap()), 0);
+        let menu = p.touch(&menu, json!({"touch":"filter","text":"Pandoc"}), 0);
         assert!(
             menu.buttons.iter().any(|b| b.id == "style-pandoc"),
             "{}",
             json!(menu.buttons)
         );
-        p.press(&menu, button("style-pandoc"), 0);
-        let mut offer = p.scene();
+        let mut offer = p.touch(&menu, button("style-pandoc"), 0);
         assert!(
             offer.says.iter().any(|s| s.text.contains("vale2024invented")),
             "{}",
@@ -1855,8 +1693,7 @@ fn zotero_keys_are_written_only_for_the_exact_offer_and_an_unchanged_library() {
             _ => (),
         }
         *server.added.lock().unwrap() = Some(item.clone());
-        p.press(&offer, button("save-keys"), 0);
-        let result = p.scene();
+        let result = p.touch(&offer, button("save-keys"), 0);
         let now = server.added.lock().unwrap().clone().unwrap();
         if matches!(change, "none" | "permission") {
             assert_eq!(
@@ -1865,32 +1702,38 @@ fn zotero_keys_are_written_only_for_the_exact_offer_and_an_unchanged_library() {
                 "{change} {}",
                 json!(result.says)
             );
-            assert_eq!(
-                result.citation.as_ref().unwrap().text.as_deref(),
-                Some("[@vale2024invented]")
-            );
+            assert_eq!(citation_text(&result), Some("[@vale2024invented]"));
         } else {
             assert_eq!(now, item, "{change}");
         }
     }
 }
 
+fn project_app(rig: &Switching, file: &str) -> String {
+    let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
+    let settings = json!({"schema_version":2,
+        "writings":[{"name":"Paper","format":"pandoc","bibliography":file}],
+        "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
+    std::fs::write(&rig.settings, settings.to_string()).unwrap();
+    app.id
+}
+
+fn project_preview<'a>(rig: &'a Switching, entry: &str) -> (Switcher<'a>, String, Arc<PickerScene>) {
+    let project = rig.file("project.bib", "% Original\n");
+    let source = rig.file("source.bib", entry);
+    let app = project_app(rig, &project);
+    let mut p = rig.picker();
+    let opening = p.open_with(json!({"language":"en-US","file":source,"app":app}));
+    let scene = p.search(opening, 1, "atlas");
+    assert_eq!(citation_text(&scene), Some("[@atlas]"));
+    (p, project, scene)
+}
+
 #[test]
 fn a_project_key_taken_after_preview_stops_return_and_drag_even_without_a_doi() {
     for owner in ["atlas", "shore,ids={other,atlas}"] {
         let rig = Switching::new();
-        let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
-        let project = rig.file("project.bib", "% Original\n");
-        let source = rig.file("source.bib", "@book{atlas,title={Island Atlas}}");
-        let settings = json!({"schema_version":2,
-            "writings":[{"name":"Paper","format":"pandoc","bibliography":project}],
-            "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
-        std::fs::write(&rig.settings, settings.to_string()).unwrap();
-        let mut p = rig.picker();
-        let opening = p.open_with(json!({"language":"en-US","file":source,"app":app.id}));
-        p.type_in(opening, 1, "atlas");
-        let scene = p.scene();
-        assert_eq!(scene.citation.as_ref().unwrap().text.as_deref(), Some("[@atlas]"));
+        let (mut p, project, scene) = project_preview(&rig, "@book{atlas,title={Island Atlas}}");
         let taken = format!("@book{{{owner},title={{Misty Shore}},doi={{10.5555/shore}}}}");
         std::fs::write(&project, &taken).unwrap();
         p.press(&scene, json!({"touch":"drag","provider":"held","row":0}), 1);
@@ -1907,29 +1750,17 @@ fn a_project_key_taken_after_preview_stops_return_and_drag_even_without_a_doi() 
 #[test]
 fn a_drag_checks_the_project_and_source_again_for_both_the_row_and_the_citation() {
     let rig = Switching::new();
-    let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
-    let project = rig.file("project.bib", "% Original\n");
-    let path = rig.file("source.bib", "@book{atlas,title={Island Atlas},doi={10.5555/atlas}}");
-    let settings = |file: &str| {
-        let saved = json!({"schema_version":2,
-            "writings":[{"name":"Paper","format":"pandoc","bibliography":file}],
-            "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
-        std::fs::write(&rig.settings, saved.to_string()).unwrap();
-    };
-    settings(&project);
-    let mut p = rig.picker();
-    let opening = p.open_with(json!({"language":"en-US","file":path,"app":app.id}));
-    p.type_in(opening, 1, "atlas");
-    let mut scene = p.scene();
-    assert_eq!(scene.citation.as_ref().unwrap().text.as_deref(), Some("[@atlas]"));
+    let (mut p, project, mut scene) = project_preview(&rig, "@book{atlas,title={Island Atlas},doi={10.5555/atlas}}");
     for changed in 0..4 {
         match changed {
             1 => std::fs::write(&project, "@book{shore,ids={atlas},title={Shore},doi={10.5555/shore}}").unwrap(),
-            2 => settings(&rig.file("second.bib", "% New\n")),
+            2 => {
+                project_app(&rig, &rig.file("second.bib", "% New\n"));
+            }
             3 => {
-                settings(&project);
+                project_app(&rig, &project);
                 std::fs::write(&project, "% Original\n").unwrap();
-                std::fs::write(&path, "@book{atlas,title={Other book}}").unwrap();
+                rig.file("source.bib", "@book{atlas,title={Other book}}");
             }
             _ => (),
         }
@@ -1966,21 +1797,15 @@ fn saving_to_zotero_needs_a_fresh_confirmation_and_never_cites() {
     let mut p = rig.picker();
     let opening = p.open(false);
     let text = "@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}";
-    p.type_in(opening, 1, text);
-    let entry = p.scene();
-    p.press(&entry, button("save-entry"), 0);
-    let first = p.scene();
+    let entry = p.search(opening, 1, text);
+    let first = p.touch(&entry, button("save-entry"), 0);
     assert!(first.panel.is_some(), "{}", json!(first.says));
     p.type_in(opening, 2, "changed");
-    p.press(&first, button("confirm-save"), 0);
-    let _ = p.scene();
+    p.touch(&first, button("confirm-save"), 0);
     assert!(server.added.lock().unwrap().is_none());
-    p.type_in(opening, 3, text);
-    let entry = p.scene();
-    p.press(&entry, button("save-entry"), 0);
-    let preview = p.scene();
-    p.press(&preview, button("confirm-save"), 0);
-    let saved = p.scene();
+    let entry = p.search(opening, 3, text);
+    let preview = p.touch(&entry, button("save-entry"), 0);
+    let saved = p.touch(&preview, button("confirm-save"), 0);
     assert!(server.added.lock().unwrap().is_some(), "{}", json!(saved.says));
     assert!(saved.field.set.is_none());
 }
@@ -2019,16 +1844,14 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
         let path = rig.file("study.pdf", pdf);
         let bib = rig.home.path().join("atlas.bib");
         let before = std::fs::read_to_string(&bib).unwrap();
-        p.press(&first, json!({"touch":"drop","what":{"kind":"file","path":path}}), 0);
-        let proposed = p.scene();
+        let proposed = p.touch(&first, json!({"touch":"drop","what":{"kind":"file","path":path}}), 0);
         assert_eq!(
             proposed.clue.as_ref().map(|c| c.title.as_str()),
             Some("Invented brass lanterns"),
             "{}",
             json!(proposed.says)
         );
-        p.press(&proposed, button("review-pdf"), 0);
-        let review = p.scene();
+        let review = p.touch(&proposed, button("review-pdf"), 0);
         assert!(
             json!(review.panel).to_string().contains("study.pdf"),
             "{}",
@@ -2038,8 +1861,7 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
         if changed {
             rig.file("study.pdf", "%PDF-1.7\ndifferent\n");
         }
-        p.press(&review, button("confirm-save"), 0);
-        let result = p.scene();
+        let result = p.touch(&review, button("confirm-save"), 0);
         assert!(result.field.set.is_none());
         let after = std::fs::read_to_string(&bib).unwrap();
         if changed {
@@ -2048,8 +1870,7 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
         } else {
             assert!(after.contains("Invented brass lanterns"), "{}", json!(result.says));
             assert!(after.contains(".pdf"));
-            p.press(&result, button("undo-entry"), 0);
-            let undone = p.scene();
+            let undone = p.touch(&result, button("undo-entry"), 0);
             let left = std::fs::read_to_string(&bib).unwrap();
             assert_eq!(left, before, "{}", json!(undone.says));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), pdf);
@@ -2080,8 +1901,7 @@ fn a_manuscript_needs_both_presses_and_the_same_declaration_and_window() {
             continue;
         }
         assert!(first.clue.is_some(), "{}", json!(first.says));
-        p.press(&first, button("document-library"), 0);
-        let reviewed = p.scene();
+        let reviewed = p.touch(&first, button("document-library"), 0);
         assert_eq!(
             reviewed.clue.as_ref().map(|c| c.detail.as_str()),
             Some("local.bib"),
@@ -2108,15 +1928,11 @@ fn a_manuscript_needs_both_presses_and_the_same_declaration_and_window() {
             ask["history_document"]["identity"] = json!("b".repeat(64));
         }
         let opening = p.open_with(ask);
-        p.type_in(opening, 1, "beacon");
-        let result = p.scene();
+        let result = p.search(opening, 1, "beacon");
         if change == "window" {
             assert!(result.main.is_none());
         } else {
-            assert_eq!(
-                result.citation.as_ref().unwrap().text.as_deref(),
-                Some(r"\cite{beacon}")
-            );
+            assert_eq!(citation_text(&result), Some(r"\cite{beacon}"));
             rig.file("Ink draft.tex", r"\bibliography{other}");
             p.press(&result, button("cite"), 0);
             let (_, tasks) = p.settle();
@@ -2135,18 +1951,14 @@ fn only_this_document_can_stage_a_whole_previous_citation_with_its_pages() {
             "history_document":{"name":"Draft.tex","identity":letter.repeat(64)}})
         };
         let opening = p.open_with(ask("a"));
-        p.type_in(opening, 1, "atlas, p. 7");
-        let atlas = p.scene();
-        p.press(&atlas, button("add"), 0);
-        let _ = p.scene();
-        p.type_in(opening, 2, "tide, p. 12");
-        let both = p.scene();
-        assert_eq!(both.citation.as_ref().unwrap().references.len(), 2);
-        p.press(&both, button("cite"), 0);
-        let (_, tasks) = p.settle();
-        p.call(
-            ShellMethod::Done,
-            json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}}),
+        let atlas = p.search(opening, 1, "atlas, p. 7");
+        p.touch(&atlas, button("add"), 0);
+        let both = p.search(opening, 2, "tide, p. 12");
+        assert_eq!(cited(&both).len(), 2);
+        let (_, task) = p.task(&both, button("cite"), 0);
+        p.done(
+            &task,
+            json!({"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}),
         );
         let _ = p.scene();
         p.open_with(ask("b"));
@@ -2168,13 +1980,9 @@ fn only_this_document_can_stage_a_whole_previous_citation_with_its_pages() {
             json!(offered.clue)
         );
         let label = &offered.buttons.iter().find(|b| b.id == "cited-0").unwrap().label;
-        assert!(
-            label.starts_with(both.citation.as_ref().unwrap().text.as_deref().unwrap()),
-            "{label}"
-        );
-        p.press(&offered, button("cited-0"), 0);
-        let staged = p.scene();
-        let refs = &staged.citation.as_ref().unwrap().references;
+        assert!(label.starts_with(citation_text(&both).unwrap()), "{label}");
+        let staged = p.touch(&offered, button("cited-0"), 0);
+        let refs = cited(&staged);
         assert_eq!(
             refs.iter()
                 .map(|r| r.details.locator.as_ref().unwrap().value.as_str())
@@ -2191,8 +1999,7 @@ fn only_this_document_can_stage_a_whole_previous_citation_with_its_pages() {
                     ShellMethod::SettingsChange,
                     json!(SettingsChangeRequest::ClearHistory {}),
                 );
-                p.press(&staged, button("cite"), 0);
-                let cleared = p.scene();
+                let cleared = p.touch(&staged, button("cite"), 0);
                 assert!(cleared.clue.is_none() && cleared.citation.is_none());
             }
             _ => {
@@ -2266,9 +2073,7 @@ fn text_size_commands_persist_without_changing_the_search() {
     use ibis_core::contract::settings::TextSize::*;
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas, p. 19");
-    let mut scene = p.scene();
+    let mut scene = p.start("atlas, p. 19");
     let citation = scene.citation.as_ref().unwrap().text.clone();
     for (id, size) in [
         ("cmd-LargerText", Larger),
@@ -2301,9 +2106,7 @@ fn text_size_commands_persist_without_changing_the_search() {
 fn keyboard_help_leaves_the_offer_and_field_alone() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas, p. 19");
-    let atlas = p.scene();
+    let atlas = p.start("atlas, p. 19");
     let help = atlas.buttons.iter().find(|b| b.id == "cmd-KeyboardHelp").unwrap();
     assert!(!help.keys.is_empty());
     let delivery = atlas.shortcuts.iter().find(|g| g.title == "Deliver").unwrap();
@@ -2321,8 +2124,7 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
         same.citation.as_ref().unwrap().text,
         atlas.citation.as_ref().unwrap().text
     );
-    p.press(&same, button("cmd-Actions"), 0);
-    let menu = p.scene();
+    let menu = p.touch(&same, button("cmd-Actions"), 0);
     p.press(&menu, button(&help.id), 0);
     let (menu, tasks) = p.settle();
     assert!(matches!(tasks.as_slice(),[task] if matches!(task.task,PickerTask::Help{})));
@@ -2340,28 +2142,19 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
 fn browsing_a_format_shows_a_sample_page_without_replacing_the_citation_ticket() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas, p. 7");
-    let atlas = p.scene();
-    p.press(&atlas, button(atlas.format_button.as_deref().unwrap()), 0);
-    let menu = p.scene();
-    p.press(&menu, json!({"touch":"filter","text":"APA"}), 0);
-    let formats = p.scene();
+    let atlas = p.start("atlas, p. 7");
+    let menu = p.touch(&atlas, button(atlas.format_button.as_deref().unwrap()), 0);
+    let formats = p.touch(&menu, json!({"touch":"filter","text":"APA"}), 0);
     assert!(formats.buttons.iter().any(|b| b.id == "style-apa"));
-    p.press(&formats, json!({"touch":"mark","id":"style-apa"}), 0);
-    let page = p.scene();
+    let page = p.touch(&formats, json!({"touch":"mark","id":"style-apa"}), 0);
     let panel = json!(page.panel);
     let preview = &panel["preview"];
     assert_eq!(preview["sample"]["heading"], "References", "{preview}");
     assert!(preview["citation"]["text"].as_str().unwrap().contains("7"));
     assert!(preview["entry"]["text"].as_str().unwrap().contains("Island"));
-    p.press(&page, button("escape"), 0);
-    let back = p.scene();
-    p.press(&back, button("cite"), 1);
-    let (_, tasks) = p.settle();
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let back = p.touch(&page, button("escape"), 0);
+    let (_, task) = p.task(&back, button("cite"), 1);
+    let delivery = handover(&task);
     assert_eq!(Some(&delivery.text), atlas.citation.as_ref().unwrap().text.as_ref());
 }
 
@@ -2371,8 +2164,7 @@ fn an_expired_writer_menu_command_cannot_offer_a_fresh_insertion_or_drag() {
     let mut p = editing(&rig);
     let opening = p.open_with(json!({"language":"en-US","app":"soffice.bin",
       "writer_token":"f".repeat(32),"summoned":true,"presentation":{"paste_ready":true}}));
-    p.type_in(opening, 1, "atlas");
-    let shown = p.scene();
+    let shown = p.search(opening, 1, "atlas");
     assert!(p.picker.runner.as_ref().unwrap().session.refused.is_some());
     p.press(&shown, button("cite"), 1);
     assert!(p.settle().1.is_empty());
@@ -2383,10 +2175,8 @@ fn a_draft_resumed_over_another_app_names_the_change_and_keeps_the_page() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open_with(json!({"language":"en-US","app":"org.example.Ink"}));
-    p.type_in(opening, 1, "atlas, p. 19");
-    let typed = p.scene();
-    p.press(&typed, button("add"), 1);
-    let _ = p.scene();
+    let typed = p.search(opening, 1, "atlas, p. 19");
+    p.touch(&typed, button("add"), 1);
     p.open_with(json!({"language":"en-US","resume":true,"app":"org.example.Page"}));
     let resumed = p.scene();
     assert!(
@@ -2395,15 +2185,7 @@ fn a_draft_resumed_over_another_app_names_the_change_and_keeps_the_page() {
             .iter()
             .any(|s| s.text.contains("different app") && s.text.contains("just now"))
     );
-    assert_eq!(
-        resumed.citation.as_ref().unwrap().references[0]
-            .details
-            .locator
-            .as_ref()
-            .unwrap()
-            .value,
-        "19"
-    );
+    assert_eq!(cited(&resumed)[0].details.locator.as_ref().unwrap().value, "19");
 }
 
 #[test]
@@ -2427,33 +2209,25 @@ fn undo_library_uses_only_the_live_settings_receipt() {
     assert!(tasks.iter().any(|t| matches!(t.task, PickerTask::Reload {})));
     let opening = p.open(true);
     p.type_in(opening, 1, "tide");
-    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    assert_eq!(cited(&p.scene())[0].label, "Tide Tables");
 }
 
 #[test]
 fn details_keep_the_same_reference_from_first_letter_to_shelf() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas, p. 12");
-    let first = p.scene();
-    p.press(
-        &first,
-        json!({"touch":"button","id":"details","on":{"at":"reference","reference":0}}),
-        1,
-    );
-    let edit = p.scene();
-    let id = &edit.citation.as_ref().unwrap().references[0].id;
+    let first = p.start("atlas, p. 12");
+    let edit = p.touch(&first, reference_button("details", 0), 1);
+    let id = &cited(&edit)[0].id;
     p.press(
         &edit,
         json!({"touch":"details","reference":0,"control":"prefix","locator_kind":"page","details":{"prefix":"s"}}),
         1,
     );
     let typed = p.scene();
-    assert_eq!(&typed.citation.as_ref().unwrap().references[0].id, id);
-    p.press(&typed, button("finish-details"), 1);
-    let shelf = p.scene();
-    let added = &shelf.citation.as_ref().unwrap().references[0];
+    assert_eq!(&cited(&typed)[0].id, id);
+    let shelf = p.touch(&typed, button("finish-details"), 1);
+    let added = &cited(&shelf)[0];
     assert!(added.added);
     assert_eq!(&added.id, id);
     assert_eq!(added.details.prefix.as_deref(), Some("s"));
@@ -2465,39 +2239,23 @@ fn add_from_details_only_takes_the_proposal_that_was_opened() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let first = p.scene();
-    p.press(&first, button("add"), 1);
-    let _ = p.scene();
-    p.type_in(opening, 2, "tide, p. 28");
-    let two = p.scene();
+    let first = p.search(opening, 1, "atlas");
+    p.touch(&first, button("add"), 1);
+    let two = p.search(opening, 2, "tide, p. 28");
     let details = |scene: &PickerScene, added: bool| {
-        let reference = scene
-            .citation
-            .as_ref()
-            .unwrap()
-            .references
-            .iter()
-            .position(|r| r.added == added)
-            .unwrap();
-        json!({"touch":"button","id":"details","on":{"at":"reference","reference":reference}})
+        let reference = cited(scene).iter().position(|r| r.added == added).unwrap();
+        reference_button("details", reference)
     };
-    p.press(&two, details(&two, true), 1);
-    let edit = p.scene();
-    p.press(&edit, button("finish-details"), 1);
-    let back = p.scene();
-    assert!(back.citation.as_ref().unwrap().references.iter().any(|r| !r.added));
-    p.press(&back, details(&back, false), 1);
-    let proposal = p.scene();
+    let edit = p.touch(&two, details(&two, true), 1);
+    let back = p.touch(&edit, button("finish-details"), 1);
+    assert!(cited(&back).iter().any(|r| !r.added));
+    let proposal = p.touch(&back, details(&back, false), 1);
     p.type_in(opening, 3, "tide, p. 31");
-    p.press(&proposal, button("finish-details"), 1);
-    let changed = p.scene();
-    assert!(changed.citation.as_ref().unwrap().references.iter().any(|r| !r.added));
-    p.press(&changed, details(&changed, false), 1);
-    let ready = p.scene();
-    p.press(&ready, button("finish-details"), 1);
-    let shelf = p.scene();
-    assert!(shelf.citation.as_ref().unwrap().references.iter().all(|r| r.added));
+    let changed = p.touch(&proposal, button("finish-details"), 1);
+    assert!(cited(&changed).iter().any(|r| !r.added));
+    let ready = p.touch(&changed, details(&changed, false), 1);
+    let shelf = p.touch(&ready, button("finish-details"), 1);
+    assert!(cited(&shelf).iter().all(|r| r.added));
     assert_eq!(shelf.field.set.as_ref().unwrap().after, 3);
 }
 
@@ -2510,13 +2268,9 @@ fn choosing_a_manuscript_reviews_the_named_bib_and_rechecks_it_before_switching(
         rig.file("local.bib", "@book{beacon,title={Beacon Hall},year={2026}}");
         p.open(false);
         let scene = p.scene();
-        p.press(&scene, button("cmd-ChooseManuscript"), 1);
-        let (_, tasks) = p.settle();
-        assert!(matches!(tasks[0].task, PickerTask::ChooseFile { .. }));
-        p.call(
-            ShellMethod::Done,
-            json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}),
-        );
+        let (_, task) = p.task(&scene, button("cmd-ChooseManuscript"), 1);
+        assert!(matches!(task.task, PickerTask::ChooseFile { .. }));
+        p.done(&task, json!({"outcome":"chosen","path":path}));
         let review = p.scene();
         assert_eq!(review.clue.as_ref().unwrap().detail, "local.bib");
         if change {
@@ -2530,10 +2284,7 @@ fn choosing_a_manuscript_reviews_the_named_bib_and_rechecks_it_before_switching(
             assert!(matches!(tasks[0].task, PickerTask::Reload {}));
             let opening = p.open_with(json!({"language":"en-US","resume":true,"reload":true,"summoned":false}));
             p.type_in(opening, 1, "beacon");
-            assert_eq!(
-                p.scene().citation.as_ref().unwrap().text.as_deref(),
-                Some(r"\cite{beacon}")
-            );
+            assert_eq!(citation_text(&p.scene()), Some(r"\cite{beacon}"));
             assert_eq!(
                 settings::load(&rig.settings).settings.device.document_libraries.len(),
                 1
@@ -2553,25 +2304,17 @@ fn clipboard_match_requires_one_exact_local_work_and_preserves_the_search() {
 @book{coast,title={Island Coast},author={Vale, Ann},year={2022}}
 @book{coast2,title={Island Coast},author={Beck, Mo},year={2014}}",
     ));
-    let opening = p.open(false);
-    p.type_in(opening, 1, "tide, p. 8");
-    let mut scene = p.scene();
+    let mut scene = p.start("tide, p. 8");
     for (text, exact) in [("Island", false), ("Island Coast", false), ("Island Atlas", true)] {
-        p.press(&scene, button("cmd-SuggestClipboard"), 9);
-        let (_, tasks) = p.settle();
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].clipboard_guard, Some(9));
-        p.call(
-            ShellMethod::Done,
-            json!({"id":tasks[0].id,"outcome":{"outcome":"text","text":text}}),
-        );
+        let (_, task) = p.task(&scene, button("cmd-SuggestClipboard"), 9);
+        assert_eq!(task.clipboard_guard, Some(9));
+        p.done(&task, json!({"outcome":"text","text":text}));
         scene = p.scene();
         assert_eq!(scene.clue.as_ref().unwrap().title == text, exact);
     }
-    p.press(&scene, button("cite-selection"), 0);
-    let added = p.scene();
+    let added = p.touch(&scene, button("cite-selection"), 0);
     assert!(added.field.set.is_none());
-    let rows = &added.citation.as_ref().unwrap().references;
+    let rows = cited(&added);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].label, "Island Atlas");
     assert_eq!(rows[1].label, "Tide Tables");
@@ -2582,15 +2325,12 @@ fn pasted_identifier_opens_only_on_a_press_for_that_exact_destination() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "10.1234/wharf");
-    let old = p.scene();
+    let old = p.search(opening, 1, "10.1234/wharf");
     p.type_in(opening, 2, "10.1234/lantern");
-    p.press(&old, button("open-identifier"), 0);
-    let shown = p.scene();
-    p.press(&shown, button("open-identifier"), 0);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    assert!(matches!(&tasks[0].task, PickerTask::Open { uri, .. } if uri == "https://doi.org/10.1234/lantern"));
+    let shown = p.touch(&old, button("open-identifier"), 0);
+    let (_, task) = p.task(&shown, button("open-identifier"), 0);
+
+    assert!(matches!(&task.task, PickerTask::Open { uri, .. } if uri == "https://doi.org/10.1234/lantern"));
 }
 
 #[test]
@@ -2599,14 +2339,11 @@ fn checking_the_clipboard_is_local_and_a_late_capture_cannot_replace_a_search() 
         let rig = Switching::new();
         let mut p = books(&rig);
         let opening = p.open(false);
-        p.type_in(opening, 1, "tide, p. 8");
-        let first = p.scene();
-        p.press(&first, button("cmd-CheckCopiedCitation"), 9);
-        let (_, tasks) = p.settle();
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].clipboard_guard, Some(9));
+        let first = p.search(opening, 1, "tide, p. 8");
+        let (_, task) = p.task(&first, button("cmd-CheckCopiedCitation"), 9);
+        assert_eq!(task.clipboard_guard, Some(9));
         assert!(matches!(
-            tasks[0].task,
+            task.task,
             PickerTask::Capture {
                 source: ibis_core::contract::picking::PickerCapture::Clipboard
             }
@@ -2614,16 +2351,13 @@ fn checking_the_clipboard_is_local_and_a_late_capture_cannot_replace_a_search() 
         if late {
             p.type_in(opening, 2, "atlas");
         }
-        p.call(
-            ShellMethod::Done,
-            json!({"id":tasks[0].id,"outcome":{"outcome":"text","text":"[@atlas]"}}),
-        );
+        p.done(&task, json!({"outcome":"text","text":"[@atlas]"}));
         let (after, tasks) = p.settle();
         assert!(tasks.is_empty());
         assert!(after.field.set.is_none());
         assert_eq!(after.clue.is_some(), !late);
         assert_eq!(
-            after.citation.as_ref().unwrap().references[0].label,
+            cited(&after)[0].label,
             if late { "Island Atlas" } else { "Tide Tables" }
         );
     }
@@ -2634,29 +2368,24 @@ fn welcome_practice_keeps_the_page_and_returns_to_the_unfinished_search() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "tide, p. 8");
-    let typed = p.scene();
-    p.press(&typed, button("add"), 0);
-    p.scene();
-    p.type_in(opening, 2, "atlas");
-    let prior = p.scene();
+    let typed = p.search(opening, 1, "tide, p. 8");
+    p.touch(&typed, button("add"), 0);
+    let prior = p.search(opening, 2, "atlas");
     let sample = p.open_with(json!({"language":"en-US","practice":{"language":"en-US","words":"Turing 433"}}));
     let guide = p.scene();
     assert!(guide.field.set.as_ref().unwrap().text.is_empty());
     assert!(guide.clue.as_ref().unwrap().detail.contains("Turing 433"));
     assert!(!guide.buttons.iter().any(|b| b.id.starts_with("cmd-")));
-    p.type_in(sample, 1, "Turing 433");
-    let preview = p.scene();
+    let preview = p.search(sample, 1, "Turing 433");
     assert!(
         preview
             .buttons
             .iter()
             .any(|b| b.id == "cite" && b.label == "Practice Citation")
     );
-    p.press(&preview, button("cite"), 0);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let PickerTask::PracticeComplete { citation, items } = &tasks[0].task else {
+    let (_, task) = p.task(&preview, button("cite"), 0);
+
+    let PickerTask::PracticeComplete { citation, items } = &task.task else {
         panic!()
     };
     assert!(citation.contains("433"));
@@ -2664,16 +2393,15 @@ fn welcome_practice_keeps_the_page_and_returns_to_the_unfinished_search() {
     p.open_with(json!({"language":"en-US","practice":{"language":"en-US"}}));
     let fresh = p.scene();
     assert!(fresh.field.prompt.contains("Shannon"));
-    p.press(&fresh, button("own-library"), 0);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    assert!(matches!(tasks[0].task, PickerTask::UseOwnLibrary {}));
+    let (_, task) = p.task(&fresh, button("own-library"), 0);
+
+    assert!(matches!(task.task, PickerTask::UseOwnLibrary {}));
     p.open_with(json!({"language":"en-US","resume":true}));
     let back = p.scene();
     assert_eq!(back.field.set.as_ref().unwrap().text, "atlas");
-    let restored = &back.citation.as_ref().unwrap().references;
+    let restored = cited(&back);
     assert_eq!(restored.len(), 2);
-    for (now, earlier) in restored.iter().zip(&prior.citation.as_ref().unwrap().references) {
+    for (now, earlier) in restored.iter().zip(cited(&prior)) {
         assert_eq!(now.item, earlier.item);
         assert_eq!(now.details, earlier.details);
         assert_eq!(now.added, earlier.added);
@@ -2685,22 +2413,20 @@ fn library_selection_says_use_references_and_only_returns_the_selected_work() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open_with(json!({"language":"en-US","choose":"many"}));
-    p.type_in(opening, 1, "atlas");
-    let shown = p.scene();
+    let shown = p.search(opening, 1, "atlas");
     assert!(
         shown
             .buttons
             .iter()
             .any(|b| b.id == "cite" && b.label == "Use References")
     );
-    p.press(&shown, button("cite"), 0);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let PickerTask::Chosen { works } = &tasks[0].task else {
+    let (_, task) = p.task(&shown, button("cite"), 0);
+
+    let PickerTask::Chosen { works } = &task.task else {
         panic!()
     };
     assert_eq!(works.len(), 1);
-    assert_eq!(works[0].item, shown.citation.as_ref().unwrap().references[0].item);
+    assert_eq!(works[0].item, cited(&shown)[0].item);
 }
 
 #[test]
@@ -2708,40 +2434,31 @@ fn share_reviews_only_the_staged_references_from_the_pressed_scene() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let typed = p.scene();
+    let typed = p.search(opening, 1, "atlas");
     assert!(!typed.buttons.iter().any(|b| b.id == "cmd-ShareReferences"));
-    p.press(&typed, button("add"), 0);
-    p.scene();
-    p.type_in(opening, 2, "tide, p. 8");
-    let shown = p.scene();
-    p.press(&shown, button("cmd-ShareReferences"), 0);
-    let (still, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let PickerTask::Share { works } = &tasks[0].task else {
+    p.touch(&typed, button("add"), 0);
+    let shown = p.search(opening, 2, "tide, p. 8");
+    let (still, task) = p.task(&shown, button("cmd-ShareReferences"), 0);
+
+    let PickerTask::Share { works } = &task.task else {
         panic!()
     };
     assert_eq!(works.len(), 1);
-    assert_eq!(works[0].item, shown.citation.as_ref().unwrap().references[0].item);
+    assert_eq!(works[0].item, cited(&shown)[0].item);
     assert_eq!(still.field, shown.field);
     assert_eq!(still.field.typed, 2);
     assert!(still.field.set.as_ref().is_none_or(|set| set.after < still.field.typed));
-    p.call(
-        ShellMethod::Done,
-        json!({"id":tasks[0].id,"outcome":{"outcome":"done"}}),
-    );
-    p.press(&still, button("add"), 0);
-    let both = p.scene();
+    p.done(&task, json!({"outcome":"done"}));
+    let both = p.touch(&still, button("add"), 0);
     p.press(&shown, button("cmd-ShareReferences"), 0);
-    assert_eq!(p.scene().citation.as_ref().unwrap().references.len(), 2);
-    p.press(&both, button("cmd-ShareReferences"), 0);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let PickerTask::Share { works } = &tasks[0].task else {
+    assert_eq!(cited(&p.scene()).len(), 2);
+    let (_, task) = p.task(&both, button("cmd-ShareReferences"), 0);
+
+    let PickerTask::Share { works } = &task.task else {
         panic!()
     };
     assert_eq!(works.len(), 2);
-    for (work, staged) in works.iter().zip(&both.citation.as_ref().unwrap().references) {
+    for (work, staged) in works.iter().zip(cited(&both)) {
         assert_eq!(work.item, staged.item);
     }
 }
@@ -2750,9 +2467,7 @@ fn share_reviews_only_the_staged_references_from_the_pressed_scene() {
 fn add_reference_from_no_matches_keeps_the_query_local_and_intact() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "Unlisted marbles");
-    let shown = p.scene();
+    let shown = p.start("Unlisted marbles");
     assert!(
         shown
             .empty
@@ -2762,12 +2477,11 @@ fn add_reference_from_no_matches_keeps_the_query_local_and_intact() {
             .iter()
             .any(|id| id == "add-reference")
     );
-    p.press(&shown, button("add-reference"), 0);
-    let (scene, tasks) = p.settle();
+    let (scene, task) = p.task(&shown, button("add-reference"), 0);
     assert!(scene.field.set.is_none());
     assert_eq!(scene.empty, shown.empty);
-    assert_eq!(tasks.len(), 1);
-    assert!(matches!(&tasks[0].task, PickerTask::Home { page } if page == "add-reference"));
+
+    assert!(matches!(&task.task, PickerTask::Home { page } if page == "add-reference"));
 }
 
 #[test]
@@ -2775,8 +2489,7 @@ fn the_picker_opens_the_named_library_list_without_staging_it() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "tide");
-    let mut first = p.scene();
+    let mut first = p.search(opening, 1, "tide");
     for (id, expected) in [
         ("cmd-CitedSinceOpening", "cited-since-opening"),
         ("cmd-CheckLibrary", "check-library"),
@@ -2789,7 +2502,7 @@ fn the_picker_opens_the_named_library_list_without_staging_it() {
                 .iter()
                 .any(|t| matches!(&t.task, PickerTask::Home { page } if page == expected))
         );
-        assert!(!scene.citation.as_ref().unwrap().references[0].added);
+        assert!(!cited(&scene)[0].added);
         first = scene;
         p.call(
             ShellMethod::Done,
@@ -2810,42 +2523,30 @@ fn placeholder_only_takes_one_unfiltered_literal_search_and_never_a_newer_one() 
         p.type_in(open, i as u64 + 1, query);
         assert!(!p.scene().buttons.iter().any(|b| b.id == "cmd-LeavePlaceholder"));
     }
-    p.type_in(open, 5, "unlisted marsh");
-    let miss = p.scene();
+    let miss = p.search(open, 5, "unlisted marsh");
     assert!(miss.buttons.iter().any(|b| b.id == "cmd-LeavePlaceholder"));
     p.type_in(open, 6, "marsh maps, p. 42");
-    p.press(&miss, button("cmd-LeavePlaceholder"), 7);
-    let newer = p.scene();
-    p.press(&newer, button("cmd-LeavePlaceholder"), 8);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let newer = p.touch(&miss, button("cmd-LeavePlaceholder"), 7);
+    let (_, task) = p.task(&newer, button("cmd-LeavePlaceholder"), 8);
+    let delivery = handover(&task);
     assert_eq!(delivery.text, "[cite: marsh maps, p. 42]");
     assert!(delivery.word.is_none());
-    assert_eq!(tasks[0].clipboard_guard, Some(8));
+    assert_eq!(task.clipboard_guard, Some(8));
 }
 
 #[test]
 fn why_format_offers_a_reversible_pin_and_a_way_back_to_references() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "atlas");
-    let atlas = p.scene();
-    p.press(&atlas, button("cmd-WhyFormat"), 0);
-    let menu = p.scene();
+    let atlas = p.start("atlas");
+    let menu = p.touch(&atlas, button("cmd-WhyFormat"), 0);
     let label = |scene: &PickerScene| scene.buttons.iter().find(|b| b.id == "pin").unwrap().label.clone();
     let before = label(&menu);
-    p.press(&menu, button("pin"), 0);
-    let pinned = p.scene();
+    let pinned = p.touch(&menu, button("pin"), 0);
     assert_ne!(label(&pinned), before);
-    p.press(&pinned, button("pin"), 0);
-    let restored = p.scene();
+    let restored = p.touch(&pinned, button("pin"), 0);
     assert_eq!(label(&restored), before);
-    p.press(&restored, button("references"), 0);
-    let back = p.scene();
+    let back = p.touch(&restored, button("references"), 0);
     assert!(back.panel.is_none());
     assert_eq!(back.format, atlas.format);
     assert_eq!(
@@ -2859,12 +2560,9 @@ fn removal_names_the_work_and_a_dismissed_undo_cannot_change_a_later_edit() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open_with(json!({"language":"en-US","presentation":{"word_pane":true}}));
-    p.type_in(opening, 1, "atlas, p. 9");
-    let hit = p.scene();
-    p.press(&hit, button("add"), 2);
-    let added = p.scene();
-    p.press(&added, json!({"touch":"backspace"}), 3);
-    let removed = p.scene();
+    let hit = p.search(opening, 1, "atlas, p. 9");
+    let added = p.touch(&hit, button("add"), 2);
+    let removed = p.touch(&added, json!({"touch":"backspace"}), 3);
     let receipt = removed.says.first().unwrap();
     assert!(receipt.text.contains("Island Atlas"));
     let undo = &receipt.buttons[0];
@@ -2878,21 +2576,10 @@ fn removal_names_the_work_and_a_dismissed_undo_cannot_change_a_later_edit() {
         let after = p.picker.runner.as_ref().unwrap().deadline().unwrap();
         assert_eq!(after > deadline + Duration::from_secs(30), paused);
     }
-    p.press(&removed, button(undo), 3);
-    let restored = p.scene();
-    assert_eq!(
-        restored.citation.as_ref().unwrap().references[0]
-            .details
-            .locator
-            .as_ref()
-            .unwrap()
-            .value,
-        "9"
-    );
-    p.press(&restored, json!({"touch":"backspace"}), 3);
-    let second = p.scene();
-    p.press(&removed, button(undo), 4);
-    let unchanged = p.scene();
+    let restored = p.touch(&removed, button(undo), 3);
+    assert_eq!(cited(&restored)[0].details.locator.as_ref().unwrap().value, "9");
+    let second = p.touch(&restored, json!({"touch":"backspace"}), 3);
+    let unchanged = p.touch(&removed, button(undo), 4);
     assert_ne!(second.says.first().unwrap().id, receipt.id);
     assert!(unchanged.citation.is_none());
 }
@@ -2902,21 +2589,18 @@ fn removing_one_filter_keeps_the_other_and_never_changes_later_typing() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, r#"author:"Ann Vale" atlas type:book "#);
-    let filtered = p.scene();
+    let filtered = p.search(opening, 1, r#"author:"Ann Vale" atlas type:book "#);
     assert_eq!(filtered.filters.len(), 2);
     let remove = button(&filtered.filters[0].button);
-    p.press(&filtered, remove.clone(), 0);
-    let lifted = p.scene();
+    let lifted = p.touch(&filtered, remove.clone(), 0);
     assert_eq!(lifted.field.set.as_ref().unwrap().text, "atlas type:book ");
     assert_eq!(lifted.filters.len(), 1);
     p.type_in(opening, 2, "tide");
-    p.press(&filtered, remove, 0);
-    let tide = p.scene();
+    let tide = p.touch(&filtered, remove, 0);
     // A set stays in later scenes. Only a new id could overwrite the new typing.
     assert_eq!(tide.field.set, lifted.field.set);
     assert_eq!(tide.field.typed, 2);
-    assert_eq!(tide.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    assert_eq!(cited(&tide)[0].label, "Tide Tables");
 }
 
 #[test]
@@ -2931,19 +2615,13 @@ fn choosing_another_bib_requires_review_of_that_file() {
         "@book{newbook,title={Northern Caves},author={Vale, Jo},year={2017}}",
     );
     let entry = p.scene();
-    p.press(&entry, button("save-entry"), 1);
-    let first = p.scene();
-    p.press(&first, button("choose-bib"), 1);
-    let (_, tasks) = p.settle();
-    assert!(matches!(tasks[0].task, PickerTask::ChooseFile { .. }));
-    p.call(
-        ShellMethod::Done,
-        json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}),
-    );
+    let first = p.touch(&entry, button("save-entry"), 1);
+    let (_, task) = p.task(&first, button("choose-bib"), 1);
+    assert!(matches!(task.task, PickerTask::ChooseFile { .. }));
+    p.done(&task, json!({"outcome":"chosen","path":path}));
     let other = p.scene();
     assert!(json!(other.panel).to_string().contains("other.bib"));
-    p.press(&first, button("confirm-save"), 1);
-    let _ = p.scene();
+    p.touch(&first, button("confirm-save"), 1);
     assert!(!std::fs::read_to_string(path).unwrap().contains("Northern Caves"));
 }
 
@@ -2967,7 +2645,7 @@ fn remembered_search_is_selected_and_never_replaces_new_typing() {
     assert!(recalled.selected && recalled.text == "atlas" && recalled.after == 0);
     p.type_in(again, 1, "tide");
     p.press(&scene, button("cite"), 1);
-    assert_eq!(p.scene().citation.as_ref().unwrap().references[0].label, "Tide Tables");
+    assert_eq!(cited(&p.scene())[0].label, "Tide Tables");
 }
 
 #[test]
@@ -2978,13 +2656,10 @@ fn a_paper_named_like_a_command_keeps_return_and_commands_match_synonyms() {
         "actions.bib",
         "@book{settings,title={Settings},author={Vale, Tim},year={2021}}",
     ));
-    let opening = p.open(false);
-    p.type_in(opening, 1, "settings");
-    let results = p.scene();
+    let results = p.start("settings");
     assert_eq!(results.main.as_deref(), Some("cite"));
     assert!(results.footer.iter().any(|id| id == "cmd-Settings"));
-    p.press(&results, button("cmd-Actions"), 0);
-    let menu = p.scene();
+    let menu = p.touch(&results, button("cmd-Actions"), 0);
     p.press(&menu, json!({"touch":"filter","text":"preferences"}), 0);
     assert_eq!(p.scene().main.as_deref(), Some("cmd-Settings"));
 }
@@ -3003,11 +2678,9 @@ fn return_does_not_accept_an_online_question_or_a_later_query() {
     .unwrap();
     let mut p = rig.picker();
     let opening = p.open(false);
-    p.type_in(opening, 1, "10.1234/imaginary");
-    let miss = p.scene();
+    let miss = p.search(opening, 1, "10.1234/imaginary");
     assert!(miss.buttons.iter().any(|b| b.id == "lookup" && b.keys.is_empty()));
-    p.press(&miss, button("lookup"), 0);
-    let question = p.scene();
+    let question = p.touch(&miss, button("lookup"), 0);
     assert!(matches!(
         question.panel,
         Some(ibis_core::contract::picking::PickerPanel::Ask { .. })
@@ -3019,11 +2692,9 @@ fn return_does_not_accept_an_online_question_or_a_later_query() {
             .iter()
             .all(|b| b.keys.iter().all(|k| k.key != "Return"))
     );
-    p.press(&question, button("cite"), 0);
-    let _ = p.scene();
+    p.touch(&question, button("cite"), 0);
     p.type_in(opening, 2, "tide");
-    p.press(&question, button("enable-online"), 0);
-    let now = p.scene();
+    let now = p.touch(&question, button("enable-online"), 0);
     assert_eq!(now.main.as_deref(), Some("cite"));
     assert!(
         !crate::settings::load(&rig.settings)
@@ -3066,18 +2737,13 @@ fn a_proposal_needs_its_own_press_and_a_stale_save_panel_cannot_export() {
             .any(|b| b.id == "assistant-review" && b.keys.is_empty())
     );
     assert!(shown.main.is_none());
-    p.press(&shown, button("cite"), 0);
-    let again = p.scene();
-    p.press(&again, button("assistant-review"), 0);
-    let (_, tasks) = p.settle();
-    assert!(matches!(&tasks[0].task, PickerTask::SaveFile { replace: false, .. }));
+    let again = p.touch(&shown, button("cite"), 0);
+    let (_, task) = p.task(&again, button("assistant-review"), 0);
+    assert!(matches!(&task.task, PickerTask::SaveFile { replace: false, .. }));
     p.type_in(opening, 1, "atlas");
     p.type_in(opening, 2, "");
     let path = rig.home.path().join("not-approved.zip");
-    p.call(
-        ShellMethod::Done,
-        json!({"id":tasks[0].id,"outcome":{"outcome":"chosen","path":path}}),
-    );
+    p.done(&task, json!({"outcome":"chosen","path":path}));
     let _ = p.scene();
     assert!(!path.exists());
     assert!(crate::picker::assistant::next(&p.picker.engine, &rig.settings).is_some());
@@ -3086,23 +2752,12 @@ fn a_proposal_needs_its_own_press_and_a_stale_save_panel_cannot_export() {
 #[test]
 fn a_failed_project_append_names_the_work_and_retries_only_once() {
     let rig = Switching::new();
-    let app = ibis_core::destination::AppId::named("com.invented.writer", crate::SYSTEM);
-    let project = rig.file("project.bib", "% Original\n");
-    let source = rig.file("source.bib", "@book{atlas,title={Island Atlas},year={2020}}");
-    let settings = json!({"schema_version":2,
-        "writings":[{"name":"Paper","format":"pandoc","bibliography":project}],
-        "writing_apps":{(crate::app_context::app_key(&app)):"Paper"}});
-    std::fs::write(&rig.settings, settings.to_string()).unwrap();
-    let mut p = rig.picker();
-    let opening = p.open_with(json!({"language":"en-US","file":source,"app":app.id}));
-    p.type_in(opening, 1, "atlas");
-    let shown = p.scene();
-    p.press(&shown, button("cite"), 1);
-    let (_, tasks) = p.settle();
+    let (mut p, project, shown) = project_preview(&rig, "@book{atlas,title={Island Atlas},year={2020}}");
+    let (_, task) = p.task(&shown, button("cite"), 1);
     std::fs::remove_file(&project).unwrap();
-    p.call(
-        ShellMethod::Done,
-        json!({"id":tasks[0].id,"outcome":{"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}}),
+    p.done(
+        &task,
+        json!({"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}),
     );
     let until = Instant::now() + Duration::from_secs(10);
     let problem = loop {
@@ -3129,8 +2784,7 @@ fn a_failed_project_append_names_the_work_and_retries_only_once() {
         assert!(Instant::now() < until, "no retry");
         std::thread::sleep(Duration::from_millis(5));
     }
-    p.press(&problem, button("project-0"), 1);
-    let _ = p.scene();
+    p.touch(&problem, button("project-0"), 1);
     assert_eq!(
         std::fs::read_to_string(&project)
             .unwrap()
@@ -3144,17 +2798,14 @@ fn a_failed_project_append_names_the_work_and_retries_only_once() {
 fn saving_and_sending_a_lookup_requires_the_explicit_combined_button() {
     let rig = Switching::new();
     let mut p = books(&rig);
-    let opening = p.open(false);
-    p.type_in(opening, 1, "a distant moon");
-    let _ = p.scene();
+    p.start("a distant moon");
     let r = p.picker.runner.as_mut().unwrap();
     r.session
         .offer_lookup(Arc::new(json!({"id":"moon","type":"book","title":"A distant moon",
         "author":[{"family":"Shore","given":"June"}],"issued":{"date-parts":[[2021]]}})));
     r.draw();
     let hits = p.scene();
-    p.press(&hits, button("review-0"), 1);
-    let review = p.scene();
+    let review = p.touch(&hits, button("review-0"), 1);
     assert!(review.main.is_none());
     assert!(review.buttons.iter().any(|b| b.id == "save-cite" && b.keys.is_empty()));
     p.press(&review, button("save-cite"), 2);
@@ -3165,9 +2816,7 @@ fn saving_and_sending_a_lookup_requires_the_explicit_combined_button() {
             .contains("A distant moon")
     );
     assert_eq!(tasks.len(), 1, "{}", json!(saved.says));
-    let PickerTask::Deliver { delivery } = &tasks[0].task else {
-        panic!()
-    };
+    let delivery = handover(&tasks[0]);
     assert!(delivery.text.contains("Shore"), "{}", delivery.text);
     assert_eq!(tasks[0].clipboard_guard, Some(2));
 }
@@ -3177,18 +2826,14 @@ fn one_row_copies_only_the_displayed_work_under_the_original_clipboard_guard() {
     let rig = Switching::new();
     let mut p = books(&rig);
     let opening = p.open(false);
-    p.type_in(opening, 1, "tide");
-    let tide = p.scene();
-    let copy = json!({"touch":"button","id":"copy-bibtex","on":{"at":"row","row":0}});
+    let tide = p.search(opening, 1, "tide");
+    let copy = row("copy-bibtex", 0);
     p.type_in(opening, 2, "atlas");
-    p.press(&tide, copy.clone(), 7);
-    let atlas = p.scene();
-    p.press(&atlas, copy, 8);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].clipboard_guard, Some(8));
+    let atlas = p.touch(&tide, copy.clone(), 7);
+    let (_, task) = p.task(&atlas, copy, 8);
+    assert_eq!(task.clipboard_guard, Some(8));
     assert!(
-        matches!(&tasks[0].task, PickerTask::Copy {text,..} if text.contains("Island Atlas") && !text.contains("Tide Tables"))
+        matches!(&task.task, PickerTask::Copy {text,..} if text.contains("Island Atlas") && !text.contains("Tide Tables"))
     );
 }
 
@@ -3218,11 +2863,10 @@ fn screen_capture_never_replaces_typing() {
             p.type_in(opening, 1, "tide, p. 8");
         }
         let shown = p.scene();
-        p.press(&shown, button("cmd-SearchFromScreen"), 4);
-        let (reading, tasks) = p.settle();
+        let (reading, task) = p.task(&shown, button("cmd-SearchFromScreen"), 4);
         assert!(reading.says.iter().any(|s| s.text == "Reading…"));
         assert!(matches!(
-            tasks[0].task,
+            task.task,
             PickerTask::Capture {
                 source: ibis_core::contract::picking::PickerCapture::Screen,
             }
@@ -3230,14 +2874,11 @@ fn screen_capture_never_replaces_typing() {
         if during {
             p.type_in(opening, 1, "tide, p. 8");
         }
-        p.call(
-            ShellMethod::Done,
-            json!({"id":tasks[0].id,"outcome":{"outcome":"text","text":words}}),
-        );
+        p.done(&task, json!({"outcome":"text","text":words}));
         let after = p.scene();
         assert_eq!(after.field.set.as_ref().map(|s| s.text.as_str()), expected);
         if before || during {
-            assert_eq!(after.citation.as_ref().unwrap().references[0].label, "Tide Tables");
+            assert_eq!(cited(&after)[0].label, "Tide Tables");
             assert_eq!(
                 after.clue.as_ref().map(|c| c.detail.as_str()),
                 before.then_some("Island Atlas")
@@ -3260,11 +2901,9 @@ fn a_notice_answer_only_applies_to_its_visible_report_and_its_opening() {
     let old = button(&first.says[0].buttons[0]);
     let next = show(&mut p, 13);
     p.press(&next, old, 11);
-    p.press(&next, button(&next.says[0].buttons[0]), 12);
-    let (_, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].clipboard_guard, Some(12));
-    assert!(matches!(tasks[0].task, PickerTask::CopyCrashReport { written: 13 }));
+    let (_, task) = p.task(&next, button(&next.says[0].buttons[0]), 12);
+    assert_eq!(task.clipboard_guard, Some(12));
+    assert!(matches!(task.task, PickerTask::CopyCrashReport { written: 13 }));
     let after = show(&mut p, 13);
     assert!(after.says[0].text.contains("1.2.3"));
 }
@@ -3296,8 +2935,7 @@ fn login_needs_three_deliveries_and_only_a_visible_milestone_counts() {
         .unwrap();
     let login = show(&mut p);
     assert_eq!(login.says[0].text, "Open Ibis at login?");
-    p.press(&login, button(login.says[0].close.as_deref().unwrap()), 1);
-    p.scene();
+    p.touch(&login, button(login.says[0].close.as_deref().unwrap()), 1);
     let next = show(&mut p);
     assert_eq!(next.says[0].text, "First citation");
     p.press(&next, json!({"touch":"shown","say":next.says[0].id}), 1);
@@ -3319,19 +2957,16 @@ fn a_moved_library_offers_locate_and_replace_and_keeps_typing() {
     let rig = Switching::new();
     let mut p = books(&rig);
     std::fs::rename(rig.home.path().join("atlas.bib"), rig.home.path().join("moved.bib")).unwrap();
-    let opening = p.open(false);
-    p.type_in(opening, 1, "Island");
-    let missing = p.scene();
+    let missing = p.start("Island");
     let offer = missing
         .says
         .iter()
         .find(|s| s.text.contains("atlas"))
         .unwrap_or_else(|| panic!("{}", json!(missing)));
     assert_eq!(offer.buttons.len(), 2);
-    p.press(&missing, button(&offer.buttons[0]), 1);
-    let (scene, tasks) = p.settle();
-    assert_eq!(tasks.len(), 1);
-    assert!(matches!(tasks[0].task, PickerTask::LocateLibrary {}));
+    let (scene, task) = p.task(&missing, button(&offer.buttons[0]), 1);
+
+    assert!(matches!(task.task, PickerTask::LocateLibrary {}));
     assert_eq!(scene.field.typed, 1);
     assert!(scene.field.set.is_none());
 
@@ -3346,9 +2981,8 @@ fn a_moved_library_offers_locate_and_replace_and_keeps_typing() {
             .iter()
             .any(|b| b.id == "cmd-Reload" && b.symbol.as_deref() == Some("refresh"))
     );
-    p.press(&pane, button(&notice.buttons[0]), 0);
-    let (_, tasks) = p.settle();
-    assert!(matches!(tasks[0].task, PickerTask::Reload {}));
+    let (_, task) = p.task(&pane, button(&notice.buttons[0]), 0);
+    assert!(matches!(task.task, PickerTask::Reload {}));
 }
 
 #[test]
@@ -3385,8 +3019,7 @@ fn locating_a_file_is_offered_only_while_the_last_check_says_it_is_missing() {
     for (number, found) in [(1, Found::Failed(gone)), (2, Found::Healthy)] {
         p.picker.stop_check();
         *p.picker.found.lock().unwrap() = Some((SystemTime::now(), found));
-        p.type_in(opening, number, "atlas");
-        let scene = p.scene();
+        let scene = p.search(opening, number, "atlas");
         assert_eq!(
             scene
                 .buttons

@@ -10,7 +10,6 @@ final class EngineClientTests: XCTestCase {
     func testHeldWordWritePrecedesItsMatchingReceipt() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
         let document = fixture.root.appendingPathComponent("invented-document")
         let client = fixture.client()
         let presentation = PickerPresentation(copy: nil, crashReport: nil, document: nil, foregroundDocument: nil, hasPreviousZotero: nil,
@@ -18,7 +17,7 @@ final class EngineClientTests: XCTestCase {
                                               wordPane: nil, zoteroPresence: nil)
         let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, choose: nil, editor: nil, file: fixture.library.path,
                                         historyDocument: nil, identity: nil, language: .enUS, practice: nil, presentation: presentation,
-                                        reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
+                                        reload: nil, resume: nil, site: nil, summoned: nil, vault: nil, writerToken: nil)
         let result = try await client.openWhenRead(opening)
         let first = try await client.find("north", in: result.revision)
         try await client.press(try XCTUnwrap(first.formatButton), in: first)
@@ -31,13 +30,14 @@ final class EngineClientTests: XCTestCase {
             guard case let .task(news) = event else { continue }
             guard case let .deliver(delivery) = news.task else { return XCTFail("Expected a delivery") }
             XCTAssertNotNil(delivery.word)
-            let before = try String(contentsOf: ledger, encoding: .utf8)
-            XCTAssertTrue(before.contains(news.id) && before.contains("unknown"))
+            let before = try await client.sendRead(WriteLookupMethod.self, .init(operation: news.id))
+            XCTAssertEqual(before.outcome.status, .unknown)
             XCTAssertTrue(FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)))
             let outcome = PickerOutcome.delivered(effect: .wordInserted, word: .written(edited: 0, stale: nil))
             try await client.pickerInput(PickerDoneMethod.self, .init(id: news.id, outcome: outcome))
-            let recorded = try String(contentsOf: ledger, encoding: .utf8)
-            XCTAssertTrue(recorded.contains(news.id) && recorded.contains("word-inserted"))
+            let recorded = try await client.sendRead(WriteLookupMethod.self, .init(operation: news.id))
+            XCTAssertEqual(recorded.outcome.status, .committed)
+            XCTAssertEqual(recorded.outcome.effect, .wordInserted)
             return
         }
         XCTFail("No delivery")
@@ -826,12 +826,12 @@ final class EngineClientTests: XCTestCase {
         let picker = fixture.client()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
-                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: false, writerToken: nil)
+                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: false, vault: nil, writerToken: nil)
         let regular = try await picker.openWhenRead(opening)
         XCTAssertEqual(regular.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let practice = try await picker.openWhenRead(.init(app: nil, appRun: nil, choose: nil, editor: nil, file: nil,
             historyDocument: nil, identity: nil, language: .enUS, practice: .init(language: .enUS, output: "apa", words: nil),
-            presentation: nil, reload: nil, resume: nil, site: nil, summoned: false, writerToken: nil))
+            presentation: nil, reload: nil, resume: nil, site: nil, summoned: false, vault: nil, writerToken: nil))
         let search = try await picker.find("shannon", in: practice.revision)
         XCTAssertEqual(search.citation?.text, "(Shannon, 1948)")
         try await picker.press(try XCTUnwrap(search.main), in: search)
@@ -847,7 +847,7 @@ final class EngineClientTests: XCTestCase {
         // The next opening asks this first, on the connection practice used.
         _ = try await picker.requestPickerCapturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
-                                         presentation: nil, reload: nil, resume: true, site: nil, summoned: false, writerToken: nil)
+                                         presentation: nil, reload: nil, resume: true, site: nil, summoned: false, vault: nil, writerToken: nil)
         let empty = try await picker.openWhenRead(resuming)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         _ = try await settings.chooseLibrary(fixture.library)
@@ -865,7 +865,7 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
-                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil)
+                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, vault: nil, writerToken: nil)
         let empty = try await settings.openWhenRead(opening)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let saved = try await settings.chooseLibrary(fixture.library)
@@ -1185,7 +1185,7 @@ final class EngineClientTests: XCTestCase {
 
         func browser(_ site: String) -> PickerOpenRequest {
             PickerOpenRequest(app: "com.apple.Safari", appRun: nil, choose: nil, editor: nil, file: fixture.library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
-                              presentation: nil, reload: nil, resume: nil, site: site, summoned: nil, writerToken: nil)
+                              presentation: nil, reload: nil, resume: nil, site: site, summoned: nil, vault: nil, writerToken: nil)
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")
@@ -1406,7 +1406,7 @@ private final class ClosedLink: EngineLink {
 }
 
 extension EngineProcess: EngineSession {
-    func request(_ body: Data) throws -> Data {
+    public func request(_ body: Data) throws -> Data {
         deadline = .now + .seconds(10)
         try send(body)
         return try receive()

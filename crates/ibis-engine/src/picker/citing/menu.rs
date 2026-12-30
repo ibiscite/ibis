@@ -103,7 +103,7 @@ impl Session {
     pub(super) fn examples_asked(&self) -> Option<(String, String, usize)> {
         let target = self.panel.as_ref()?;
         let question = self.citation_asked(self.citation())?;
-        let at = question.cites.iter().position(|c| c.0.token == *target)?;
+        let at = question.cites.iter().position(|c| c.token == *target)?;
         let shown = &self.known.citation_for(&question)?.as_ref().ok()?.shown;
         Some((shown.ticket.clone(), shown.content_hash.clone(), at))
     }
@@ -172,7 +172,7 @@ impl Session {
 
     pub(super) fn word_format(&self, id: Id) -> Option<Option<String>> {
         if !cfg!(any(windows, target_os = "macos"))
-            || !self.can_use_library
+            || !self.desktop()
             || self.sent().is_some()
             || self.refused.is_some()
             || self.correction.is_some()
@@ -223,7 +223,7 @@ impl Session {
         let menu = self.menu.as_ref();
         let shown = &screen.shown;
         let ready = scene.main.is_some();
-        let pane = self.known.front.pane || self.known.front.editor.is_some();
+        let pane = self.embedded();
         let mut ranked = Vec::new();
         let filter = menu.map_or("", Menu::filter).trim();
         let (page_filter, page_number) = page_input(filter);
@@ -291,10 +291,7 @@ impl Session {
                 Some(Press::Command(LargerPicker)) => Some(scene.size == PickerSize::Large),
                 _ => None,
             };
-            let key = spec
-                .existing
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("cmd-{id:?}"));
+            let key = spec.button_id();
             let mut label = say(spec.label);
             if id == OpenSource
                 && let Some(source) = &self.source
@@ -427,15 +424,8 @@ impl Session {
         let mut about = None;
         let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
             scene.buttons.push(PickerButton {
-                id: key.clone(),
-                label,
-                short: None,
-                symbol: None,
-                description: None,
-                keys: vec![],
                 checked,
-                off: None,
-                repeats: false,
+                ..super::wire::button(&key, label)
             });
             bindings.push(Binding(key.clone(), None, press));
             key

@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use ibis_core::contract::picker::{PickerPickRequest, PickerPickResult};
 use ibis_engine::ShellMethod;
 use serde_json::{Value, json};
 
@@ -209,6 +208,7 @@ fn allowed(frame: &Value) -> bool {
             p["presentation"] == json!({"word_pane":true})
                 && [
                     "file",
+                    "vault",
                     "editor",
                     "site",
                     "identity",
@@ -261,56 +261,6 @@ fn allowed(frame: &Value) -> bool {
     }
 }
 
-/// The citation a Google document asks for. The person picks it in Ibis's own
-/// window, so the document's script never sees a search or its results.
-pub(super) struct Picks {
-    open: Mutex<Option<(String, Shell)>>,
-}
-
-/// A sidebar that is gone gives up its request this long after its last turn.
-const ABANDONED: Duration = Duration::from_secs(10);
-
-impl Picks {
-    pub(super) fn new() -> Self {
-        Self { open: Mutex::default() }
-    }
-
-    /// One turn of the request `session` names. None says that Ibis is gone.
-    pub(super) fn turn(&self, session: &str, ask: &PickerPickRequest) -> Option<PickerPickResult> {
-        let mut open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let own = open.as_ref().is_some_and(|(owner, _)| owner == session);
-        if matches!(ask, PickerPickRequest::Begin { .. }) {
-            if !own && open.as_ref().is_some_and(|(_, shell)| shell.used.elapsed() < ABANDONED) {
-                return Some(PickerPickResult::Busy {});
-            }
-            // The one before ends first, or it would be in the way.
-            *open = None;
-            *open = Some((session.to_owned(), Shell::start(None).ok()?));
-        } else if !own {
-            return Some(PickerPickResult::Ended {});
-        }
-        let frame = json!({"jsonrpc":"2.0", "id":1, "method":ShellMethod::Pick.as_str(), "params":ask});
-        let result = open.as_mut().and_then(|(_, shell)| {
-            let mut reply = shell.turn(frame)?;
-            serde_json::from_value(reply["result"].take()).ok()
-        });
-        if result != Some(PickerPickResult::Waiting {}) {
-            *open = None;
-        }
-        result
-    }
-
-    pub(super) fn revoke(&self) {
-        *self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
-
-    pub(super) fn release_abandoned(&self) {
-        if let Ok(mut open) = self.open.try_lock() {
-            open.take_if(|(_, shell)| shell.used.elapsed() >= ABANDONED);
-        }
-    }
-}
-
 fn valid(id: &str) -> bool {
     (16..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
@@ -322,6 +272,9 @@ mod tests {
     #[test]
     fn pane_receipts_and_refusals_cannot_supply_native_task_results() {
         let touch = |kind| allowed(&json!({"method":"picker/press","params":{"what":{"touch":kind}}}));
+        assert!(!allowed(&json!({"method":"library/open","params":{
+            "presentation":{"word_pane":true},"vault":{"files":[],"zotero":true}
+        }})));
         assert!(touch("pause-notice"));
         assert!(!touch("manager"));
         let answer = |outcome| allowed(&json!({"method":"picker/done","params":{"outcome":outcome}}));

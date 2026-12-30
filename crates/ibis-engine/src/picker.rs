@@ -32,7 +32,7 @@ pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
 mod written;
-pub use delivery::{DocumentEnd, disconnected_receipt};
+pub use delivery::DocumentEnd;
 pub mod design;
 mod draft;
 pub mod editors;
@@ -1724,12 +1724,12 @@ impl Entries {
 fn preview(
     engine: &Engine,
     rendered: &mut Entries,
-    entries: &[PickerEntry],
-    draft: Draft,
-    format: &str,
-    language: Language,
+    asked: &citing::known::CitationAsked,
     lookup: Option<&Arc<Snapshot>>,
 ) -> Result<RenderedPreview, PickerStatus> {
+    let entries = &asked.cites;
+    let language = asked.language;
+    let draft = asked.draft(None);
     let keep_order = draft.keep_order;
     let output_locale = draft.output_locale.clone();
     let result = engine
@@ -1749,7 +1749,7 @@ fn preview(
             .info
             .citation_index
             .and_then(|index| entries.get(index))
-            .and_then(|entry| entry.edit_target.occurrence);
+            .and_then(|entry| entry.occurrence());
         let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,
@@ -1787,7 +1787,7 @@ fn preview(
             engine,
             rendered,
             entries.iter().map(|entry| &entry.row),
-            format,
+            &asked.format,
             keep_order,
             output_locale.as_deref(),
             language,
