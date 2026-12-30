@@ -195,8 +195,8 @@ through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and
 Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
-`DeliveryId`. Before granting a delivery, `ibis_engine::delivered` claims it in
-`deliveries.json` under a lock all processes share. A repeat of a recorded ID
+`DeliveryId`. Before granting a delivery, `ibis_engine::logbook` claims it in
+the logbook under a lock all processes share. A repeat of a recorded ID
 returns `already-delivered`, even after a restart. That a collected citation
 leaves for a document is flushed to disk before it goes. After a power cut Ibis
 then never offers one that went out; with a damaged record it offers it and
