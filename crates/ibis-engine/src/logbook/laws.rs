@@ -472,6 +472,21 @@ pub(super) mod disk {
     use super::*;
     thread_local! {
         static KEPT: RefCell<HashMap<PathBuf, Option<Vec<u8>>>> = RefCell::default();
+        static FULL: RefCell<Option<usize>> = const { RefCell::new(None) };
+    }
+    /// The disk is full in the middle of the line that comes after `lines` more.
+    pub fn fill(lines: usize) {
+        FULL.set(Some(lines));
+    }
+    pub fn write(file: &mut fs::File, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        let lines = FULL.take();
+        FULL.set(lines.and_then(|lines| lines.checked_sub(1)));
+        if lines == Some(0) {
+            file.write_all(&bytes[..bytes.len() / 2])?;
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
+        file.write_all(bytes)
     }
     pub fn touched(path: &Path) {
         KEPT.with_borrow_mut(|kept| {

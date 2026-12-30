@@ -68,6 +68,28 @@ fn the_last_change_stays_the_last_when_the_clock_is_put_back() {
 }
 
 #[test]
+fn a_disk_full_in_the_middle_of_a_line_costs_no_record() {
+    for lines in 0..6 {
+        let p = Project::new();
+        let other = p.path.with_file_name("other.bib");
+        fs::write(&other, "").unwrap();
+        let steps = [&p.path, &other].map(|path| bib::step(path, Some(""), OAK).unwrap());
+        let change = Change::by_person("add", "Add".into(), steps.into()).unwrap();
+        laws::disk::fill(lines);
+        let _ = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(()));
+        // There is room again.
+        assert!(p.book.scan().unwrap().blocked.is_empty(), "{lines}");
+        p.book.settle(&p.files.lock().unwrap());
+        for (id, _) in p.book.undoable() {
+            p.undo(&id).unwrap();
+        }
+        for path in [&p.path, &other] {
+            assert_eq!(fs::read_to_string(path).unwrap(), "", "{lines}");
+        }
+    }
+}
+
+#[test]
 fn a_slow_save_offers_undo_as_soon_as_the_written_file_is_confirmed() {
     let p = Project::new();
     let change = p.change();
