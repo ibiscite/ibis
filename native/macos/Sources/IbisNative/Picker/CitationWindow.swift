@@ -90,6 +90,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private(set) var target: NSRunningApplication?
     let field = NSSearchField()
     private let menuSearch = NSSearchField()
+    private var menuReturn = MenuReturn()
     private let search = NSStackView()
     private let glyph = NSHostingView(rootView: SearchGlyph())
     private var glyphBaseline: NSLayoutConstraint?
@@ -292,6 +293,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        menuReturn.cancel()
         quickLookPanel?.orderOut(nil)
         opening = false
         companion = nil
@@ -306,6 +308,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     func windowDidBecomeKey(_ notification: Notification) { bodyView.rootView.active = true }
 
     func windowDidResignKey(_ notification: Notification) {
+        menuReturn.cancel()
         bodyView.rootView.active = false
         if let companion {
             // Becoming key and resigning key are two notifications. Let the
@@ -385,10 +388,15 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             glyphBaseline?.isActive = true
         }
         glyphBaseline?.constant = -font.capHeight / 2
+        if let press = menuReturn.drawn(scene, generation: store.openingGeneration, text: menuSearch.stringValue,
+                                        composing: composing) {
+            store.send(press)
+        }
         if let message = scene.says.first?.outside, !isVisible { NoticeHUD.shared.show(message) }
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        menuReturn.cancel()
         if composing {
             if let scene = store.scene { store.press(.composing, on: scene) }
         } else if notification.object as? NSSearchField === menuSearch {
@@ -397,10 +405,12 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { menuReturn.cancel() }
         if event.type == .flagsChanged {
             store.numbering = !composing && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
         }
         guard event.type == .keyDown, let scene = store.scene else { return super.sendEvent(event) }
+        if composing || !event.isARepeat { menuReturn.cancel() }
         if composing {
             store.press(.composing, on: scene)
             return super.sendEvent(event)
@@ -445,7 +455,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             guard !event.isARepeat else { return true }
             touch = .button(id: "escape", on: nil)
         } else if case let .menu(_, _, groups, marked, _, _) = scene.panel {
-            guard acceptsMenuChoice(scene) else { return [36, 76, 125, 126].contains(event.keyCode) }
+            guard acceptsMenuChoice(scene) else {
+                if flags.isEmpty, [36, 76].contains(event.keyCode), !event.isARepeat, !composing {
+                    menuReturn.remember(scene, generation: store.openingGeneration, text: menuSearch.stringValue,
+                                        clipboardGuard: store.clipboardGuard(button: true))
+                }
+                return [36, 76, 125, 126].contains(event.keyCode)
+            }
             let options = groups.flatMap(\.buttons).filter { id in
                 scene.buttons.contains { $0.id == id && $0.off == nil }
             }
@@ -502,6 +518,36 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
                 if let self, let sheet = attachedSheet { endSheet(sheet) }
             }))
         beginSheet(sheet)
+    }
+}
+
+/// Return belongs to the command the person saw. Only its drawing number
+/// may advance while the engine catches up with the native field.
+struct MenuReturn {
+    private var pending: (opening: UInt64, generation: UInt64, title: String, text: String,
+                          button: PickerButton, clipboardGuard: UInt64?)?
+
+    mutating func cancel() { pending = nil }
+
+    mutating func remember(_ scene: PickerScene, generation: UInt64, text: String, clipboardGuard: @autoclosure () -> UInt64?) {
+        guard case let .menu(_, _, _, marked?, _, title) = scene.panel, marked == scene.main,
+              let button = scene.buttons.first(where: { $0.id == marked && $0.off == nil }) else { return }
+        pending = (scene.opening, generation, title, text, button, clipboardGuard())
+    }
+
+    mutating func drawn(_ scene: PickerScene, generation: UInt64, text: String, composing: Bool) -> PickerPress? {
+        guard let saved = pending else { return nil }
+        pending = nil
+        guard !composing, saved.generation == generation, saved.opening == scene.opening,
+              case let .menu(_, filter, _, marked, _, title) = scene.panel, title == saved.title,
+              text.utf8.elementsEqual(saved.text.utf8) else { return nil }
+        guard filter.utf8.elementsEqual(saved.text.utf8) else {
+            pending = saved
+            return nil
+        }
+        guard marked == saved.button.id, marked == scene.main, scene.buttons.contains(saved.button) else { return nil }
+        return PickerPress(clipboardGuard: saved.clipboardGuard, opening: saved.opening, scene: scene.number,
+                           what: .button(id: saved.button.id, on: nil))
     }
 }
 

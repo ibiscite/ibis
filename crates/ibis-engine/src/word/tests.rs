@@ -918,7 +918,10 @@ fn undo_returns_a_citation_to_the_text_only_while_its_note_is_bare() {
     assert_eq!(paper.noted, [true, true]);
     let now = paper.read().unwrap();
     let another = ibis_core::contract::Fingerprint::of_bytes(b"another change");
-    assert_eq!(paper.take_back(&now, Some(&another)), Err(Problem::Changed));
+    assert_eq!(
+        paper.take_back(&now, Some(&another), &mut ask(&engine)),
+        Err(Problem::Changed)
+    );
     assert_eq!(paper.read().unwrap(), now);
     paper.prose.insert("n1.1".into(), "Other words".into());
     let left = run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
@@ -984,6 +987,25 @@ fn taking_back_a_later_edit_leaves_the_earlier_style_and_insertion_undoable() {
     assert_eq!(paper.fields, apa);
     run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
     assert!(paper.fields.is_empty());
+}
+
+#[test]
+fn undo_restores_the_formatted_bibliography() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let original = paper.written.iter().find(|e| e.code.contains("ZOTERO_BIBL ")).unwrap();
+    let paragraphs = original.paragraphs.clone();
+    assert!(paragraphs.iter().flatten().any(|r| r.italic));
+    let before = paper.fields.clone();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let first = paper.read().unwrap().fields.remove(0);
+    let change = Command::Revise(first, FieldSet::Citation(cite("muller2019")));
+    run(&mut paper, change, None, false, &mut ask(&engine)).unwrap();
+    assert_ne!(paper.fields.last(), before.last());
+    run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.fields, before);
+    let restored = paper.written.iter().find(|e| e.code.contains("ZOTERO_BIBL ")).unwrap();
+    assert_eq!(restored.paragraphs, paragraphs);
 }
 
 #[test]
