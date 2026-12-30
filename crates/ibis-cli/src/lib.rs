@@ -851,7 +851,8 @@ fn first_screen(chosen: bool) -> String {
         .to_owned()
 }
 
-/// The help `ibis <command> --help` prints.
+/// What `ibis help <command>` prints: for an everyday command what it takes and
+/// lines to copy, for any other the whole of `ibis <command> --help`.
 fn command_help(program: &str, target: Option<&String>) -> DispatchResult {
     let mut root = command().bin_name(program);
     root.build();
@@ -860,7 +861,13 @@ fn command_help(program: &str, target: Option<&String>) -> DispatchResult {
         .and_then(|target| root.find_subcommand(target).cloned())
         .unwrap_or(root);
     let help = shown.render_help().to_string();
-    local(success(json!({"help":help}), Some(help.trim_end().to_owned())))
+    let everyday = target.is_some_and(|name| EVERYDAY.contains(&name.as_str()));
+    let text = if everyday {
+        usage::short_help(program, &shown)
+    } else {
+        help.trim_end().to_owned()
+    };
+    local(success(json!({"help":help}), Some(text)))
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -2342,6 +2349,12 @@ mod tests {
                 .get_after_help()
                 .map(ToString::to_string);
             let example = help.is_some_and(|help| help.contains(&format!("  ibis {name} ")));
+            let short = command_help("ibis", Some(&name.to_owned())).text.unwrap();
+            assert!(
+                short.lines().count() <= 16 && short.ends_with(&format!("ibis {name} --help")),
+                "{short}"
+            );
+            assert_eq!(short.contains("Examples:"), example, "{short}");
             assert_eq!(text.contains("For example: ibis "), example, "{text}");
         }
     }

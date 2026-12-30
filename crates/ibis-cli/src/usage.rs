@@ -35,12 +35,7 @@ fn meant(program: &str, words: &[String]) -> Meant {
 impl Meant {
     fn example(&self) -> Option<String> {
         let start = format!("{} ", self.typed);
-        // The first one is the simplest.
-        let examples = self
-            .help
-            .split_once("Examples:")
-            .map_or(self.help.as_str(), |(_, after)| after);
-        let line = examples.lines().map(str::trim).find(|line| line.starts_with(&start))?;
+        let line = examples(&self.help, &start).next()?;
         Some(cli("cli-usage-example", &[("command", line)]))
     }
     /// `ibis help` names a command of the first level.
@@ -55,7 +50,6 @@ impl Meant {
     /// Each thing a missing place takes, with its line from the help.
     fn needs(&self, missing: &[String]) -> Vec<(String, String)> {
         // The same place is written <KEY>... where it is needed and [KEY]... in the help.
-        let bare = |text: &str| text.replace(['<', '>', '[', ']', '.'], "");
         let line = |arg: &Arg| {
             let name = arg.to_string();
             (
@@ -80,6 +74,17 @@ impl Meant {
             })
             .collect()
     }
+}
+
+/// A place's name without the signs of the help: `KEY` for `<KEY>...`.
+fn bare(text: &str) -> String {
+    text.replace(['<', '>', '[', ']', '.'], "")
+}
+
+/// The lines to copy that a command's help holds, the simplest first.
+fn examples<'a>(help: &'a str, start: &'a str) -> impl Iterator<Item = &'a str> {
+    let after = help.split_once("Examples:").map_or(help, |(_, after)| after);
+    after.lines().map(str::trim).filter(move |line| line.starts_with(start))
 }
 
 fn texts(error: &clap::Error, kind: ContextKind) -> Vec<String> {
@@ -161,4 +166,35 @@ fn quoted(word: &str) -> String {
     } else {
         word.to_owned()
     }
+}
+
+/// What an everyday command does, what it takes and lines to copy. Its many
+/// options are one step further, in `ibis <command> --help`.
+pub(super) fn short_help(program: &str, command: &Command) -> String {
+    let name = command.get_name();
+    let whole = command.get_after_help().map(ToString::to_string).unwrap_or_default();
+    let mut lines = vec![cli(&format!("cli-everyday-{name}"), &[]), String::new()];
+    let row = |name: &str, help: Option<String>| (name.to_owned(), help.unwrap_or_default());
+    let mut rows: Vec<_> = command
+        .get_positionals()
+        .filter(|arg| !arg.is_hide_set())
+        .map(|arg| row(&bare(&arg.to_string()), arg.get_help().map(ToString::to_string)))
+        .collect();
+    let actions = command
+        .get_subcommands()
+        .filter(|c| !c.is_hide_set() && c.get_name() != "help");
+    rows.extend(actions.map(|c| row(c.get_name(), c.get_about().map(ToString::to_string))));
+    let wide = rows.iter().map(|(name, _)| name.chars().count()).max().unwrap_or(0);
+    lines.extend(rows.iter().map(|(name, help)| format!("  {name:wide$}  {help}")));
+    let start = format!("{program} {name} ");
+    // The first are the simplest, and nobody starts with JSON.
+    let examples = examples(&whole, &start).filter(|line| !line.contains("--json"));
+    let examples: Vec<_> = examples.take(3).map(|line| format!("  {line}")).collect();
+    if !examples.is_empty() {
+        lines.extend([String::new(), cli("cli-usage-examples", &[])]);
+        lines.extend(examples);
+    }
+    let command = format!("{start}--help");
+    lines.extend([String::new(), cli("cli-usage-options", &[("command", &command)])]);
+    lines.join("\n")
 }

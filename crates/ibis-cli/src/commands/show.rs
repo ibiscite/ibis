@@ -7,6 +7,7 @@ pub(super) fn declare_show(method: Method, subcommand: Command) -> Command {
     if method == Method::Show {
         command
             .about("Show one reference")
+            .after_help("Examples:\n  ibis show vale2024lanterns\n  ibis show vale2024lanterns --page 12")
             .group(clap::ArgGroup::new("location").args(["at", "text", "page", "question"]))
             .arg(
                 Arg::new("at")
