@@ -28,35 +28,13 @@ pub fn run(arguments: &[std::ffi::OsString]) -> Option<u8> {
 /// Makes a Demo's settings folder, prints its path, and removes it once the
 /// app closes this process's input, which also happens when the app crashes.
 fn profile(source: Option<&Path>) -> io::Result<()> {
-    let refused = || io::Error::from(io::ErrorKind::PermissionDenied);
-    // In a test build the Demo stays inside the profile the test tools marked.
-    let base = if ibis_os::own::may_touch() {
-        std::env::temp_dir()
-    } else if ibis_os::paths::test_profile() {
-        std::env::var_os("IBIS_CONFIG_DIR")
-            .map(PathBuf::from)
-            .ok_or_else(refused)?
-    } else {
-        return Err(refused());
-    };
-    // The manuscript reader opens every folder on the way without following links.
-    #[cfg(unix)]
-    let base = std::fs::canonicalize(base)?;
-    let folder = tempfile::Builder::new().prefix("IbisDemo-").tempdir_in(base)?;
-    let own = ibis_os::paths::settings_file().map(|file| ibis_engine::settings::load(&file));
-    let own = own.and_then(|own| own.cites().ok().cloned()).unwrap_or_default();
-    demo::prepare(folder.path(), source, &own)?;
+    let folder = demo::profile(source)?;
     let mut output = io::stdout().lock();
     writeln!(output, "{}", folder.path().display())?;
     output.flush()?;
     drop(output);
     io::copy(&mut io::stdin().lock(), &mut io::sink())?;
-    // The Demo's own engine may still be writing its last file.
-    let path = folder.keep();
-    let until = Instant::now() + Duration::from_secs(5);
-    while std::fs::remove_dir_all(&path).is_err() && path.exists() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    drop(folder);
     Ok(())
 }
 

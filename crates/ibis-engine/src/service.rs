@@ -318,6 +318,7 @@ impl Engine {
     }
 
     pub fn new() -> Result<Self, EngineError> {
+        crate::demo::recover();
         reading::recover_shares();
         let _ = crate::home::clear_old_packs();
         Self::empty()
