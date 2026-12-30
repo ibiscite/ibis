@@ -185,10 +185,22 @@ public sealed partial class PickerWindow
 
     private void HoldForMenu(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
     {
-        if (heldForMenu is not { } held || composing) return;
+        if (composing) return;
         string now = Search.Text, next = args.NewText;
         int start = Search.SelectionStart, after = now.Length - start - Search.SelectionLength;
         int typedLetters = next.Length - start - after;
+        if (heldForMenu is not { } held)
+        {
+            // Pressed before the menu took the keyboard, a letter can still arrive here after it. The engine would take
+            // it for a new search and close the menu.
+            if (scene?.Panel is not PickerPanelMenu || typedLetters != 1 || next.Remove(start, 1) != now) return;
+            args.Cancel = true;
+            int caret = MenuFilter.SelectionStart;
+            MenuFilter.Text = MenuFilter.Text.Insert(caret, next.Substring(start, 1));
+            MenuFilter.Select(caret + 1, 0);
+            SendFilter();
+            return;
+        }
         if (typedLetters < 0) held = held.Length > 0 ? held[..^1] : held;
         else if (next.StartsWith(now[..start], StringComparison.Ordinal)) held += next.Substring(start, typedLetters);
         heldForMenu = held;

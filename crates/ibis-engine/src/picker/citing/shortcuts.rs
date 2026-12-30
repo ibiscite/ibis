@@ -4,7 +4,6 @@ use ibis_core::contract::{
     picker::{KeyModifier, PickerKeyChord},
     picking::{PickerPanel, PickerScene, PickerShortcut, PickerShortcutGroup},
 };
-use ibis_core::destination::System;
 
 impl Session {
     pub(super) fn shortcuts(&self, scene: &mut PickerScene, bindings: &[Binding], pastes: bool) {
@@ -46,8 +45,9 @@ impl Session {
                 if self.person.field.is_empty() {
                     fixed("picker-key-remove-last", &["Backspace"], &[]);
                 }
-                if crate::SYSTEM == System::Macos {
-                    fixed("picker-key-move-token", &["Left", "Right"], &[]);
+                fixed("picker-key-move-token", &["Left", "Right"], &[]);
+                if self.person.draft.items.len() > 1 {
+                    fixed("picker-key-reorder-token", &["Up", "Down"], &[]);
                 }
             }
         }
