@@ -390,7 +390,7 @@ final class HomeStore: ObservableObject {
         case .checkedDocument, .document: .thisDocument
         case .draft, .selection, .shown: .library
         }
-        run(.shareCard(source: source, style: style?.id), in: .library, on: basis(page))
+        run(.shareCard(source: source, style: style?.id, way: nil), in: .library, on: basis(page))
     }
 
     func shareDraft() { share(draft, asDraft: true) }
@@ -1266,7 +1266,7 @@ final class HomeStore: ObservableObject {
                 if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
                 pendingBibliography = (destination, tools.items)
             }
-        case .share, .delivery: messages[destination] = PickerWords.text(.requestFailed)
+        case .delivery: messages[destination] = PickerWords.text(.requestFailed)
         case let .copied(html, message, rtf, text):
             if write(text, html: html, rtf: rtf, token: copyToken) {
                 if destination == .library { libraryNotice = LibraryNotice(text: message) }

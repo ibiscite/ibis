@@ -800,18 +800,20 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
         language: Language::English,
         library_file: None,
         basis: serde_json::from_value(page["basis"].clone()).unwrap(),
-        work: HomeWork::PrepareShare {
+        work: HomeWork::ShareCard {
             source: HomePackSource::Selection {
                 items: vec![selected, view.rows[0].item.clone()],
             },
-            choice: HomeShareChoice {
-                way: Some(HomeShareAs::Pack),
-                ..Default::default()
-            },
+            style: None,
+            way: Some(HomeShareAs::Pack),
         },
     };
     let result = run_home_job(&mut window, request);
-    assert!(matches!(result, HomeResult::Share { share } if share.preview.len() == 2));
+    let HomeResult::Card { card } = result else {
+        panic!("no share card")
+    };
+    let row = card.rows.iter().find(|row| row.preview.is_some()).unwrap();
+    assert_eq!(row.preview.as_ref().unwrap().entries, 2, "{:?}", row.details);
 }
 
 fn run_home_job(

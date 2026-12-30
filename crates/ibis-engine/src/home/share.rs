@@ -571,6 +571,8 @@ impl Screen {
         rows.push(CardRow {
             id: "SharePreview".into(),
             preview: Some(CardPreview {
+                first: share.exclusions.len(),
+                entries: share.preview.len(),
                 selectable: share.handoff.is_some(),
                 monospaced: current.way == Some(ReferenceFile),
                 styled: share.styled.clone(),
@@ -706,13 +708,15 @@ pub(super) fn begin(
 ) -> Result<Option<HomeJobState>, EngineError> {
     use HomeWork::*;
     let bad = || EngineError::from(ErrorCode::BadInput);
-    let screen = if let ShareCard { source, style } = &request.work {
+    let screen = if let ShareCard { source, style, way } = &request.work {
         Screen {
             source: source.clone(),
             base: offers::revision()?,
             focus: "ShareAs".into(),
             draft: HomeShareChoice {
+                way: *way,
                 style: style.clone(),
+                reference_files: *way == Some(Pack),
                 ..Default::default()
             },
             styles: Default::default(),
@@ -906,8 +910,9 @@ mod card_tests {
     }
 
     #[test]
-    fn no_app_can_ask_to_send_or_release_past_the_card() {
+    fn no_app_can_prepare_release_or_send_past_the_card() {
         for work in [
+            serde_json::json!({"action": "prepare-share", "source": {"source": "draft", "items": []}, "choice": {}}),
             serde_json::json!({"action": "send", "confirmation": "invented"}),
             serde_json::json!({"action": "acknowledge-share", "revision": 1}),
         ] {
@@ -928,8 +933,9 @@ mod card_tests {
             report.status
         );
         let first = card(f.run(HomeWork::ShareCard {
-            source: HomePackSource::CheckedDocument { path },
+            source: HomePackSource::CheckedDocument { path: path.clone() },
             style: None,
+            way: None,
         }));
         let act = |act| HomeWork::Card {
             revision: first.base,

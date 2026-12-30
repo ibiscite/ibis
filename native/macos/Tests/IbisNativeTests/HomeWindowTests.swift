@@ -496,7 +496,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertFalse(preview.selectable)
         XCTAssertNil(preview.save)
         XCTAssertEqual(requests.count, 1, "Sharing the checked document should not reopen it.")
-        guard case .shareCard(.checkedDocument(path: manuscript.path), _)? = requests.first else {
+        guard case .shareCard(.checkedDocument(path: manuscript.path), _, nil)? = requests.first else {
             return XCTFail("\(requests)")
         }
         requests.removeAll()

@@ -62,9 +62,9 @@ final class DemoTests: XCTestCase {
             XCTAssertTrue(report.findings.contains { $0.text.contains("harlow2021") })
             session.document.selected = .share
             let packed = try await session.runScene(share)
-            guard case let .share(pack) = packed.result else { return XCTFail(packed.status) }
-            XCTAssertEqual(pack.choice.way, .pack)
-            XCTAssertTrue(pack.preview.contains { $0.contains("Computing Machinery") })
+            guard case let .card(pack) = packed.result else { return XCTFail(packed.status) }
+            let shown = try XCTUnwrap(pack.rows.first { $0.preview?.cloud == true }?.details)
+            XCTAssertTrue(shown.contains { $0.contains("Computing Machinery") })
             session.reset()
             XCTAssertEqual(session.document.selected, .latex)
             XCTAssertTrue(session.tour.done.isEmpty && session.sceneResults.isEmpty)

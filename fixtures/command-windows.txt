@@ -30,7 +30,7 @@ verify | verify-citations check-copied-citation
 carry | document:answered
 format | document:finish-document
 reference-set | document:save-revision
-pack | share-references document:export-document document:export-references document:prepare-share home/save-share
+pack | share-references document:export-document document:export-references document:share-card home/save-share
 archive-link | archive-link save-archive-link
 word insert | deliver
 word bibliography | word-bibliography
@@ -79,6 +79,6 @@ The local file is there, and the command line names it directly | open-pdf revea
 A local file chooser and what the photo's text selects | read-page-photo
 Notices and other windows | respond-to-notice dismiss-notice open-ibis-window library library/open home/model home/start home/cancel
 What the system allows | allow-paste allow-file-access picker/capture-policy
-The document page: choosing, one ability by its command, a press on a card, the Share card | document:choose-document document:ability document:card document:share-card document:library-change
+The document page: choosing, one ability by its command, a press on a card | document:choose-document document:ability document:card document:library-change
 The Reader | preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close preview/cancel preview/keys preview/words
 The app and its system | write/lookup system/action system/spotlight-change system/shortcuts-change app/updates

@@ -14,8 +14,7 @@ use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::{
     events::Event,
     home::{
-        HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice,
-        HomeWork,
+        HomeCard, HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShareAs, HomeWork,
     },
     picking::PickerScene,
 };
@@ -116,7 +115,7 @@ pub struct DemoWindow {
     /// Each draft's citations, by its file name.
     citations: RefCell<BTreeMap<String, Vec<HomeCitation>>>,
     report: RefCell<Option<HomeReport>>,
-    pack: RefCell<Option<HomeShare>>,
+    pack: RefCell<Option<HomeCard>>,
     done: RefCell<BTreeSet<DemoEvent>>,
     marks: OnceCell<Vec<(DemoEvent, gtk::Image, adw::ActionRow)>>,
     tour_progress: gtk::Label,
@@ -1143,11 +1142,15 @@ impl DemoWindow {
                 outcome.append(&line("object-select-symbolic", "success", work));
             }
         } else if let Some(pack) = pack {
-            outcome.append(&label(&pack.scope, &["heading"]));
-            for entry in &pack.preview {
-                outcome.append(&line("x-office-document-symbolic", "accent", entry));
-            }
-            if let Some(detail) = &pack.detail {
+            outcome.append(&label(pack.message.as_deref().unwrap_or_default(), &["heading"]));
+            let made = pack.rows.iter().find_map(|row| Some((row.preview.as_ref()?, &row.details)));
+            // The last line says what kind of file it is, and how large.
+            if let Some((preview, details)) = made
+                && let Some(detail) = details.last()
+            {
+                for entry in details.iter().skip(preview.first).take(preview.entries) {
+                    outcome.append(&line("x-office-document-symbolic", "accent", entry));
+                }
                 outcome.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
                 outcome.append(&label(detail, &["dim-label"]));
             }
@@ -1227,13 +1230,10 @@ impl DemoWindow {
         let work = if id == DemoTabId::Check {
             HomeWork::CheckDocumentLocal { path }
         } else {
-            HomeWork::PrepareShare {
-                choice: HomeShareChoice {
-                    way: Some(HomeShareAs::Pack),
-                    reference_files: true,
-                    ..Default::default()
-                },
+            HomeWork::ShareCard {
                 source: HomePackSource::Document { path },
+                style: None,
+                way: Some(HomeShareAs::Pack),
             }
         };
         let result = home_job(work).await.and_then(|job| job.result);
@@ -1242,7 +1242,7 @@ impl DemoWindow {
         }
         match result {
             Some(HomeResult::Report { report }) => drop(self.report.replace(Some(report))),
-            Some(HomeResult::Share { share }) => drop(self.pack.replace(Some(share))),
+            Some(HomeResult::Card { card }) => drop(self.pack.replace(Some(*card))),
             _ => return Err("picker-native-request-failed"),
         }
         Ok(())

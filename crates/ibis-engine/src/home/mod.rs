@@ -912,8 +912,13 @@ impl Work {
             None
         };
         let result = self.execute(request, target, opened.clone())?;
-        crate::wire::serialized_size(&(&result, opened), crate::protocol::MAX_RESULT_BYTES - 8192)
-            .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
+        let most = crate::protocol::MAX_RESULT_BYTES - 8192;
+        // A prepared share has no form for an app. The card shows what is in it.
+        match &result {
+            HomeResult::Share { share } => crate::wire::serialized_size(&(share, opened), most),
+            other => crate::wire::serialized_size(&(other, opened), most),
+        }
+        .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
         Ok(result)
     }
 

@@ -281,6 +281,7 @@ mod tests {
                 },
                 HomeWork::ShareCard {
                     source: HomePackSource::CheckedDocument { path },
+                    way: None,
                     style: None,
                 },
             ]

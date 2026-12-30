@@ -17,7 +17,7 @@ const LANGUAGES = {};
 // Each language's words, every one in English where a translation lacks it.
 const WORDS = {
   "ar": {
-    "addGone": "\u2068{key}\u2069 was already gone.",
+    "addGone": "There was nothing to undo for \u2068{key}\u2069: it was already removed or changed back.",
     "addTo": "أضف إلى \u2068{library}\u2069",
     "addUndone": "Took back \u2068{key}\u2069.",
     "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
@@ -326,7 +326,7 @@ const WORDS = {
     "zoteroFailed": "\u200fIbis: تعذّر على Zotero فتح \u2068{key}\u2069."
   },
   "en-US": {
-    "addGone": "\u2068{key}\u2069 was already gone.",
+    "addGone": "There was nothing to undo for \u2068{key}\u2069: it was already removed or changed back.",
     "addTo": "Add to \u2068{library}\u2069",
     "addUndone": "Took back \u2068{key}\u2069.",
     "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
@@ -623,7 +623,7 @@ const WORDS = {
     "zoteroFailed": "Ibis: Zotero couldn’t open \u2068{key}\u2069."
   },
   "es": {
-    "addGone": "\u2068{key}\u2069 was already gone.",
+    "addGone": "There was nothing to undo for \u2068{key}\u2069: it was already removed or changed back.",
     "addTo": "Añadir a \u2068{library}\u2069",
     "addUndone": "Took back \u2068{key}\u2069.",
     "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
@@ -920,7 +920,7 @@ const WORDS = {
     "zoteroFailed": "Ibis: Zotero no pudo abrir \u2068{key}\u2069."
   },
   "ja": {
-    "addGone": "\u2068{key}\u2069 was already gone.",
+    "addGone": "There was nothing to undo for \u2068{key}\u2069: it was already removed or changed back.",
     "addTo": "\u2068{library}\u2069 に追加",
     "addUndone": "Took back \u2068{key}\u2069.",
     "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
@@ -1214,7 +1214,7 @@ const WORDS = {
     "zoteroFailed": "Ibis：Zoteroで \u2068{key}\u2069 を開けませんでした。"
   },
   "zh-Hans": {
-    "addGone": "\u2068{key}\u2069 was already gone.",
+    "addGone": "There was nothing to undo for \u2068{key}\u2069: it was already removed or changed back.",
     "addTo": "添加到 \u2068{library}\u2069",
     "addUndone": "Took back \u2068{key}\u2069.",
     "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",

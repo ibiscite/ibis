@@ -208,9 +208,12 @@ pub enum HomeWork {
     ShareCard {
         source: HomePackSource,
         style: Option<String>,
+        /// None starts with the bibliography. A pack starts with its reference files.
+        way: Option<HomeShareAs>,
     },
-    /// Fill the Share sheet: the preview, and the same rendering ready to copy or save. A later
-    /// choice replaces one that is still being prepared.
+    /// Fill the share card: the preview, and the same rendering ready to copy or save. A later
+    /// choice replaces one that is still being prepared. Only the card asks for it; no app can.
+    #[serde(skip)]
     PrepareShare {
         source: HomePackSource,
         choice: HomeShareChoice,
@@ -276,8 +279,7 @@ pub enum HomeShareAs {
 }
 
 /// What the person chose in the sheet. The answer gives it back with the gaps filled in.
-#[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Default, Serialize)]
 pub struct HomeShareChoice {
     /// None starts with the bibliography.
     pub way: Option<HomeShareAs>,
@@ -290,14 +292,14 @@ pub struct HomeShareChoice {
     pub reference_files: bool,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HomeShareMain {
     Copy,
     Save,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize)]
 pub struct HomeShareWay {
     pub way: HomeShareAs,
     pub label: String,
@@ -322,7 +324,7 @@ pub struct HomeShareHandoff {
     pub sends: Vec<HomeSendOffer>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize)]
 pub struct HomeShare {
     /// Such as “3 selected references”.
     pub scope: String,
@@ -425,6 +427,8 @@ pub enum HomeResult {
         title: String,
         payload: HomeShareHandoff,
     },
+    /// What the share card is drawn from. No app sees it.
+    #[serde(skip)]
     Share {
         share: HomeShare,
     },
@@ -761,6 +765,9 @@ pub struct HomeCard {
 /// Native preview presentation. Only a press of save releases the actual paths.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CardPreview {
+    /// The lines of `details` that are references: `entries` of them from line `first`.
+    pub first: usize,
+    pub entries: usize,
     pub selectable: bool,
     pub monospaced: bool,
     /// The lines of `details` that have italics or other type of their own.

@@ -1118,7 +1118,7 @@ impl Home {
             HomePackSource::Draft { .. } => None,
             _ => self.basis(self.section.get()),
         };
-        self.run_from(HomeWork::ShareCard { source, style }, self.section.get(), basis);
+        self.run_from(HomeWork::ShareCard { source, style, way: None }, self.section.get(), basis);
     }
 
     fn run(self: &Rc<Self>, work: HomeWork) {
@@ -1492,7 +1492,7 @@ impl Home {
                 }
             }
             HomeResult::Delivery { .. } => unreachable!("delivered before ending the job"),
-            HomeResult::Share { .. } => unreachable!("only the demo asks for a prepared share"),
+            HomeResult::Share { .. } => unreachable!("the engine draws it as a card"),
             HomeResult::Copied {
                 text,
                 html,
