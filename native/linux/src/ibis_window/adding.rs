@@ -17,40 +17,29 @@ impl Home {
             false
         });
         self.window.add_controller(drop);
-        let keys = gtk::EventControllerKey::new();
-        let weak = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, state| {
-            if key == gdk::Key::v
-                && state.contains(gdk::ModifierType::CONTROL_MASK)
-                && let Some(home) = weak.upgrade()
-                && home.section.get() == HomeSection::Library
-                && !home.busy.get()
-                && !GtkWindowExt::focus(&home.window).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>())
+    }
+
+    pub(super) fn paste_references(self: &Rc<Self>) {
+        let home = self.clone();
+        let source = home.library.source_generation.get();
+        glib::spawn_future_local(async move {
+            let clip = home.window.clipboard();
+            if let Ok(value) = clip
+                .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
+                .await
+                && let Ok(files) = value.get::<gdk::FileList>()
+                && source == home.library.source_generation.get()
             {
-                let source = home.library.source_generation.get();
-                glib::spawn_future_local(async move {
-                    let clip = home.window.clipboard();
-                    if let Ok(value) = clip
-                        .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
-                        .await
-                        && let Ok(files) = value.get::<gdk::FileList>()
-                        && source == home.library.source_generation.get()
-                    {
-                        home.import_paths(files.files().into_iter().filter_map(crate::local_path).collect());
-                    } else if let Ok(Some(text)) = clip.read_text_future().await
-                        && source == home.library.source_generation.get()
-                    {
-                        home.queue_files(HomeLibraryChange::ReadIntake {
-                            paths: vec![],
-                            text: text.into(),
-                        });
-                    }
+                home.import_paths(files.files().into_iter().filter_map(crate::local_path).collect());
+            } else if let Ok(Some(text)) = clip.read_text_future().await
+                && source == home.library.source_generation.get()
+            {
+                home.queue_files(HomeLibraryChange::ReadIntake {
+                    paths: vec![],
+                    text: text.into(),
                 });
-                return glib::Propagation::Stop;
             }
-            glib::Propagation::Proceed
         });
-        self.window.add_controller(keys);
     }
 
     pub(super) fn intake_dialog(self: &Rc<Self>) {

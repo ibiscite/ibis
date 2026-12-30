@@ -644,7 +644,14 @@ impl Home {
                 return glib::Propagation::Proceed;
             };
             let library = home.section.get() == HomeSection::Library && !home.busy.get();
+            let editing =
+                GtkWindowExt::focus(&home.window).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>());
             match command {
+                HomeCommand::SelectAll if library && !editing => home.select_all(),
+                HomeCommand::UndoChange if library && !editing => {
+                    let _ = home.menu.activate_action("library.undo", None);
+                }
+                HomeCommand::PasteReferences if library && !editing => home.paste_references(),
                 HomeCommand::FindReferences => {
                     home.select(HomeSection::Library);
                     home.find_in_library();
@@ -2277,6 +2284,49 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn library_edit_keys_follow_remaps_and_leave_text_alone() {
+        use ibis_core::destination::System;
+        let (_app, home) = test_home("org.ibiscite.Test.LibraryKeys");
+        home.section.set(HomeSection::Library);
+        // These three currently have fixed defaults. Exercise the shell with
+        // different chords supplied on the same Settings wire.
+        let defaults = ibis_engine::keys::home_shortcuts(&Default::default(), System::Linux);
+        let mut remapped = defaults.clone();
+        for row in &mut remapped {
+            if matches!(
+                row.command,
+                HomeCommand::SelectAll | HomeCommand::PasteReferences | HomeCommand::UndoChange
+            ) {
+                row.keys[0]
+                    .modifiers
+                    .push(ibis_core::contract::picker::KeyModifier::Alt);
+            }
+        }
+        crate::keys::set_home(&remapped);
+        let pressed = |key: gdk::Key, modifiers: gdk::ModifierType| {
+            home.window
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .filter_map(|c| c.ok()?.downcast::<gtk::EventControllerKey>().ok())
+                .any(|controller| controller.emit_by_name::<bool>("key-pressed", &[&key, &0u32, &modifiers]))
+        };
+        let control = gdk::ModifierType::CONTROL_MASK;
+        let changed = control | gdk::ModifierType::ALT_MASK;
+        let entry = gtk::Entry::new();
+        home.page.append(&entry);
+        for key in [gdk::Key::a, gdk::Key::z, gdk::Key::v] {
+            entry.grab_focus();
+            assert!(!pressed(key, changed));
+            GtkWindowExt::set_focus(&home.window, None::<&gtk::Widget>);
+            assert!(!pressed(key, control));
+            assert!(pressed(key, changed));
+        }
+        crate::keys::set_home(&defaults);
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn a_picker_check_waits_for_the_overview_after_another_job() {
         let (app, home) = test_home("org.ibiscite.Test.PendingCheck");
         let picker = adw::ApplicationWindow::builder().application(&app).build();
@@ -2392,20 +2442,6 @@ mod tests {
         // Typed words are the search at once: a list drawn right after a key must not bring back the words from before.
         home.busy.set(true);
         assert_eq!(home.library_words_typed("DNA"), "DNA");
-        // A click leaves the keyboard on Copy Citation. Its shortcut must reach the library.
-        let select = gtk::ShortcutTrigger::parse_string("<Control>a").unwrap();
-        assert!(
-            home.cite
-                .observe_controllers()
-                .iter::<glib::Object>()
-                .filter_map(|c| c.unwrap().downcast::<gtk::ShortcutController>().ok())
-                .any(|keys| keys.iter::<glib::Object>().any(|s| s
-                    .unwrap()
-                    .downcast::<gtk::Shortcut>()
-                    .unwrap()
-                    .trigger()
-                    .is_some_and(|t| t.to_str() == select.to_str())))
-        );
         home.new_reference();
         let form = home.window.visible_dialog().unwrap();
         assert!(form.is_sensitive());
