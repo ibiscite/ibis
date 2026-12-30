@@ -48,6 +48,8 @@ pub(crate) struct Inputs {
     named: BTreeMap<Fingerprint, String>,
     /// What was asked for by words alone. What was found for it is a best guess.
     guessed: BTreeSet<String>,
+    /// What was asked for where the record found may lack an author.
+    differs: BTreeSet<String>,
 }
 
 /// What a row came from that can be looked up. A file is its bytes: one that
@@ -100,6 +102,7 @@ impl Inputs {
             found: BTreeMap::new(),
             named: BTreeMap::new(),
             guessed: BTreeSet::new(),
+            differs: BTreeSet::new(),
         })
     }
 }
@@ -1028,7 +1031,10 @@ impl Read<'_> {
             note = self.work.words.get("ai-add-online-off");
         } else if let Some(id) = stated {
             match self.lookup(&id, send) {
-                Some(Ok(record)) => found = Some(record),
+                Some(Ok(record)) => {
+                    note = self.differs(&id);
+                    found = Some(record);
+                }
                 Some(Err(reason)) => note = reason,
                 None => self.look_up = true,
             }
@@ -1047,6 +1053,7 @@ impl Read<'_> {
                 if let Some(Ok(record)) = record
                     && this.possible_pdf_owner(&Identity::of(&record), None)
                 {
+                    note = self.differs(&id);
                     fields.insert(place(&id).into(), json!(id));
                     found = Some(record);
                     break;
@@ -1105,6 +1112,9 @@ impl Read<'_> {
                 works.pop().map(|work| work.record)
             }
         });
+        if matches!(&found, Ok(Some(value)) if online::authors_differ(value)) {
+            self.proposal.inputs.differs.insert(input.to_owned());
+        }
         let record = found
             .and_then(|value| online::lookup_snapshot(&value.ok_or(ErrorCode::NotFound)?))
             .and_then(|snapshot| {
@@ -1124,6 +1134,13 @@ impl Read<'_> {
         }
         Some(record)
     }
+    /// What to say of the record found for `input` where it may lack an author.
+    fn differs(&self, input: &str) -> String {
+        if !self.proposal.inputs.differs.contains(input) {
+            return String::new();
+        }
+        crate::write::Unverified::AuthorsDiffer.message(self.work.words.0)
+    }
     fn paste(&mut self, line: &str) {
         if online::lookup_input::grant_query(&online::outgoing(line)).is_some() {
             self.reject(line.chars().take(80).collect(), "intake-grant-search");
@@ -1132,7 +1149,10 @@ impl Read<'_> {
         let send = self.proposal.inputs.may_send(&Lead::Line(line.to_owned()));
         let lines = vec![line.to_owned()];
         match self.lookup(line, send) {
-            Some(Ok(record)) => self.offer_from(record, None, vec![], lines, Origin::Entry, String::new()),
+            Some(Ok(record)) => {
+                let note = self.differs(line);
+                self.offer_from(record, None, vec![], lines, Origin::Entry, note);
+            }
             other => {
                 let note = if online::lookup_input::identifier_title(line) {
                     if self.work.engine.online_actions_enabled() {

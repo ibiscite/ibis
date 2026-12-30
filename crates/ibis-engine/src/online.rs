@@ -171,6 +171,10 @@ pub struct LookedUp {
     pub citation: String,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
+    /// The catalogue names other people on the title page than in its list of
+    /// authors, so `record` may lack one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authors_differ: bool,
 }
 
 /// One work a search offers.
@@ -473,7 +477,11 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
         .map(|(direction, digits)| lookup_openalex::related(&engine.online_http(cancel)?, digits, direction))
         .transpose()?;
     cancel.check()?;
-    let text = found.citation.clone();
+    let mut text = found.citation.clone();
+    if found.authors_differ {
+        let warning = crate::write::Unverified::AuthorsDiffer.message(crate::catalogue::language());
+        text.push_str(&format!("\n\n{warning}"));
+    }
     let result = LookupResult {
         related,
         found: Some(found),
@@ -525,11 +533,15 @@ pub fn offered(choices: &[LookupChoice]) -> String {
 
 pub(crate) fn preview_lookup(
     engine: &Engine,
-    record: Value,
+    mut record: Value,
     open_pdf: Option<String>,
     style: Option<String>,
     cancel: &Cancellation,
 ) -> Result<LookedUp, EngineError> {
+    let authors_differ = authors_differ(&record);
+    if let Some(fields) = record.as_object_mut() {
+        fields.remove(AUTHORS_DIFFER);
+    }
     let style = style.unwrap_or_else(|| "apa".into());
     let form = ibis_csl::reference_form(&style).unwrap_or(CitationForm::BibliographyOnly);
     let citation = engine.cite_records(
@@ -556,7 +568,16 @@ pub(crate) fn preview_lookup(
         record,
         citation: text,
         open_pdf,
+        authors_differ,
     })
+}
+
+/// Set on a looked-up record whose catalogue names other people on the title
+/// page than in its list of authors. No library keeps it.
+pub(crate) const AUTHORS_DIFFER: &str = "authors-differ";
+
+pub(crate) fn authors_differ(record: &Value) -> bool {
+    record[AUTHORS_DIFFER] == true
 }
 
 /// Resolve one identifier to its record, the same way a lookup does.
