@@ -241,6 +241,41 @@ fn return_sends_the_citation_its_screen_offered_once() {
 }
 
 #[test]
+fn return_on_a_match_whose_citation_is_being_written_waits_and_cites_once() {
+    let shown = |text: &str| {
+        let mut desk = Desk::new(LIBRARY);
+        over_an_app(&mut desk, |_| {});
+        desk.type_only(text);
+        let screen = desk.settle_rows();
+        assert!(screen.writing && screen.shown.offer.as_ref().unwrap().arrives.is_none());
+        desk.press_on(screen.shown.number, Press::Cite(Way::Main));
+        assert!(desk.orders.is_empty(), "sent before it was written");
+        desk
+    };
+    let mut desk = shown("atlas");
+    desk.settle();
+    assert_eq!(desk.orders.len(), 1);
+    assert_eq!(desk.session.known.citation_now().unwrap().shown.text, "(Vale, 2021)");
+    desk.settle();
+    assert_eq!(desk.orders.len(), 1);
+
+    // Typing on, another format, another window or Escape ends the wait.
+    let mut desk = shown("atlas");
+    desk.type_only("atlas, p. 4");
+    desk.settle();
+    assert!(desk.orders.is_empty());
+    for press in [Press::Style(Some("ieee".into())), Press::Move(1), Press::ClearSearch] {
+        let mut desk = shown("atlas");
+        desk.press(press);
+        assert!(desk.orders.is_empty());
+    }
+    let mut desk = shown("atlas");
+    over_an_app(&mut desk, |front| front.writer = true);
+    desk.settle();
+    assert!(desk.orders.is_empty());
+}
+
+#[test]
 fn sending_waits_for_a_fresh_press_after_the_page_or_signal_changes() {
     for (text, way) in [("atlas, p. 42", Way::Main), ("see atlas, p. 4", Way::Copy)] {
         let mut desk = Desk::new(LIBRARY);

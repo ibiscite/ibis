@@ -104,12 +104,8 @@ async function search(page, query) {
 async function cite(page, query) {
   await search(page, query);
   const before = await page.evaluate(() => word.main.length);
-  // Return before the answer to the last letter is drawn cites nothing.
-  const cited = () => page.waitForFunction((count) => word.main.length > count, before, { timeout: 1000 }).then(() => true, () => false);
-  for (let turn = 0; turn < 10; turn += 1) {
-    await page.locator("#query input").press("Enter");
-    if (await cited()) break;
-  }
+  await page.locator("#query input").press("Enter");
+  await page.waitForFunction((count) => word.main.length > count, before);
   await idle(page);
   // The pane starts the next search by itself once the citation is in.
   for (let turn = 0; turn < 50 && await page.locator("#query input").inputValue(); turn += 1) await page.waitForTimeout(50);
@@ -131,6 +127,28 @@ test("Office colours survive a system change", { skip }, async () => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+});
+
+test("one Return on a match that stands there cites it once, however early", { skip }, async () => {
+  const page = await pane();
+  // Pressed in the drawing itself, before the citation is prepared.
+  await page.evaluate(() => {
+    const list = document.querySelector("#results");
+    window.early = [];
+    new MutationObserver((_, watch) => {
+      if (!list.querySelector(".choice")?.textContent.includes("Clouds")) return;
+      watch.disconnect();
+      early.push(document.querySelector("#preview").getAttribute("aria-busy"));
+      document.querySelector("#query input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    }).observe(list, { childList: true });
+  });
+  await page.locator("#query input").fill("clouds");
+  await page.waitForFunction(() => word.main.length > 0);
+  await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => early), ["true"]);
+  assert.deepEqual(await texts(page), ["(Fen, 2023)"]);
+  assert.equal(await page.locator("#query input").inputValue(), "");
+  await page.context().close();
 });
 
 test("the picker names the library and holds the removal receipt under the pointer or focus", { skip }, async () => {

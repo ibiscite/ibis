@@ -730,7 +730,15 @@ impl Session {
     /// nothing, so only a press that does asks what would arrive.
     fn stands(&self, press: &Press, offer: &Offer) -> bool {
         self.offer().is_some_and(|now| match press {
-            Press::Cite(_) => now == *offer && now.arrives.is_some(),
+            Press::Cite(_) if offer.arrives.is_some() => now == *offer,
+            Press::Cite(_) => {
+                now.arrives.is_some()
+                    && now
+                        == Offer {
+                            arrives: now.arrives.clone(),
+                            ..offer.clone()
+                        }
+            }
             _ => {
                 now.excerpt == offer.excerpt
                     && now.works == offer.works
@@ -808,7 +816,8 @@ impl Session {
             return;
         }
         let Some(offer) = &screen.offer else { return };
-        if matches!(press, Press::Cite(_)) && offer.arrives.is_none() {
+        // The match stood there, only its citation was still being written.
+        if matches!(press, Press::Cite(_)) && offer.arrives.is_none() && !screen.writing {
             return;
         }
         if self.waits(&press) {

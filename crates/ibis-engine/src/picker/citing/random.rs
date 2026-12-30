@@ -114,6 +114,14 @@ impl Desk {
         });
     }
 
+    /// Everything but the citation, which is still being written.
+    pub fn settle_rows(&mut self) -> Arc<Screen> {
+        while let Some(at) = self.jobs.iter().position(|(_, q)| !matches!(q, Question::Citation(_))) {
+            self.answer(at);
+        }
+        self.screen()
+    }
+
     pub fn screen(&mut self) -> Arc<Screen> {
         let screen = Arc::new(self.session.view());
         self.session.remember(screen.shown.clone());
@@ -316,7 +324,11 @@ fn run(seed: u64) -> usize {
                     Press::Remove(_) | Press::Backspace | Press::Undo | Press::Redo | Press::Again(false)
                 );
                 grant = match &press {
-                    Press::Cite(_) => screen.shown.offer.clone(),
+                    Press::Cite(_) => screen
+                        .shown
+                        .offer
+                        .clone()
+                        .filter(|offer| offer.arrives.is_some() || screen.writing),
                     Press::Again(true) => screen
                         .shown
                         .unknown
@@ -375,9 +387,13 @@ fn run(seed: u64) -> usize {
             );
         }
         if let Some(order) = desk.orders.get(orders) {
-            let expected = grant
+            let mut expected = grant
                 .take()
                 .unwrap_or_else(|| panic!("{place}: a citation went without a press"));
+            // The press may have waited for the words alone, never for other works.
+            if expected.arrives.is_none() {
+                expected.arrives = desk.session.sent().and_then(|s| s.offer.arrives.clone());
+            }
             assert_eq!(desk.session.sent().map(|s| &s.offer), Some(&expected), "{place}");
             assert!(desk.session.still_offered(order), "{place}");
             let prepared = desk

@@ -343,7 +343,9 @@ impl Session {
             offer.works.push(work);
         }
         self.ask(out);
-        self.hold(Press::Cite(way), offer);
+        if offer.arrives.is_some() {
+            self.hold(Press::Cite(way), offer);
+        }
     }
 
     pub(super) fn sent(&self) -> Option<&Sent> {
