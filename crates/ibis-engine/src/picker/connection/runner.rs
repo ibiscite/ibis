@@ -1117,15 +1117,16 @@ impl Runner {
                     }
                     editor_sent = cx.editors.answer(
                         &editor.id,
+                        &id,
                         grant.text,
                         grant.word,
                         Instant::now() + Deadline::Delivery.duration(),
                     );
-                    return Ok(if editor_sent.is_some() {
-                        delivery::Dispatch::Written
-                    } else {
-                        delivery::Dispatch::Stopped
-                    });
+                    return match editor_sent {
+                        Some(false) if !editor.docs => Err(std::io::ErrorKind::ConnectionAborted.into()),
+                        Some(_) => Ok(delivery::Dispatch::Written),
+                        None => Ok(delivery::Dispatch::Stopped),
+                    };
                 }
                 task = Some(PickerHandOver {
                     before: before.clone(),

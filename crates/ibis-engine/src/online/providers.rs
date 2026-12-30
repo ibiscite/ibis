@@ -1,5 +1,12 @@
 use super::*;
 
+pub(super) fn searchers() -> impl Iterator<Item = (OnlineService, super::SearchWorks)> {
+    CATALOGUES.iter().filter_map(|source| match source.access {
+        Access::Search(service, search) => Some((service, search)),
+        _ => None,
+    })
+}
+
 /// The works `accept` takes, from the first switched-on service that has
 /// any `prefer` also takes: Crossref's bibliographic search, then OpenAlex's.
 /// Failing that, the first service's that `accept` takes. Each is a CSL
@@ -17,10 +24,7 @@ pub(crate) fn search_works(
     place::may_leave(query)?;
     let mut unreached = None;
     let mut fallback = None;
-    for source in CATALOGUES {
-        let Access::Search(service, search) = source.access else {
-            continue;
-        };
+    for (service, search) in searchers() {
         if !http.allows(service) {
             continue;
         }

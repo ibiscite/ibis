@@ -7,12 +7,12 @@ namespace IbisPicker;
 public sealed partial class IbisWindow
 {
     // A tray or picker command can arrive before Navigation loads or during a Home job.
-    private void RunWhenReady(Func<PickerEngine, HomeWords, Task> command)
+    private void RunWhenReady(Func<PickerEngine, Task> command)
     {
         if (busy || model is null)
             pendingCommand = command;
         else
-            _ = RunAsync(client => command(client, model.Words));
+            _ = RunAsync(command);
     }
 
     private ContentDialog ReferenceDialog(string title, FrameworkElement content) => new()
@@ -29,7 +29,7 @@ public sealed partial class IbisWindow
     {
         var list = new HomeLibraryListIdAddedByAi();
         if (model is null) libraryQuery = new(0, "", list);
-        RunWhenReady(async (client, _) =>
+        RunWhenReady(async client =>
         {
             await ConfirmAdditionsAsync(client);
             await ShowLibraryListAsync(client, list);

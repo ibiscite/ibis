@@ -1423,7 +1423,7 @@ enum Alongside<'a> {
 
 fn new_target(path: &Path) -> Result<Target, WriteError> {
     let parent = path.parent().ok_or(WriteProblem::Invalid)?;
-    let resolved = std::fs::canonicalize(parent)
+    let resolved = ibis_sources::real_path(parent)
         .map_err(|_| WriteProblem::Unreadable)?
         .join(path.file_name().ok_or(WriteProblem::Invalid)?);
     // A new file can be one Better BibTeX is yet to write.
@@ -1491,7 +1491,7 @@ mod tests {
 
     /// A Mac's temporary folder is itself behind a link, and callers name the real place.
     fn real(dir: &tempfile::TempDir) -> PathBuf {
-        dir.path().canonicalize().unwrap_or_else(|error| panic!("{error}"))
+        ibis_sources::real_path(dir.path()).unwrap_or_else(|error| panic!("{error}"))
     }
 
     fn engine(dir: &Path) -> Engine {
@@ -1976,7 +1976,7 @@ mod tests {
     #[test]
     fn entries_without_a_key_get_one_nothing_else_has_and_undo_takes_it_back() {
         let dir = crate::test_support::scratch().unwrap();
-        let path = dir.path().canonicalize().unwrap().join("refs.bib");
+        let path = ibis_sources::real_path(dir.path()).unwrap().join("refs.bib");
         let text = "@book{vale2024,title={Harbour lanterns},author={Vale, Ada},year={2024}}\n\
                     @book{fen2023,title={Cloud ladders},author={Fen, Mira},year={2023},crossref={vale2024a}}\n\n\
                     @article{, title={Quiet orchards}, author={Vale, Bo}, year={2024}}\n\
@@ -2039,7 +2039,7 @@ mod tests {
     #[test]
     fn two_entries_that_read_the_same_each_get_a_key() {
         let dir = crate::test_support::scratch().unwrap();
-        let path = dir.path().canonicalize().unwrap().join("refs.bib");
+        let path = ibis_sources::real_path(dir.path()).unwrap().join("refs.bib");
         let twin = "@book{, title={Tide songs}, author={Moss, Lee}, year={2020}}\n";
         let text = twin.repeat(2);
         std::fs::write(&path, &text).unwrap();
@@ -2346,7 +2346,7 @@ mod tests {
     fn extract_writes_the_same_cited_file_each_time_and_undo_removes_it() {
         let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         // macOS reaches its temporary folder through a link; documents are read without following one.
-        let dir = folder.path().canonicalize().unwrap_or_else(|error| panic!("{error}"));
+        let dir = ibis_sources::real_path(folder.path()).unwrap_or_else(|error| panic!("{error}"));
         let path = dir.join("library.bib");
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         let document = dir.join("thesis.tex");
@@ -2424,7 +2424,7 @@ mod tests {
             assert!(matches!(
                 engine.bib(&undo, &cancel),
                 Ok(BibResult::Refused {
-                    refusal: WriteProblem::Changed,
+                    refusal: WriteProblem::NotWritten,
                     ..
                 })
             ));

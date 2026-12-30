@@ -410,9 +410,15 @@ fn keep_folder(
     skip: &BTreeSet<String>,
     cancel: &Cancellation,
 ) -> Result<ibis_engine::write::Kept, Problem> {
-    engine
-        .keep_folder(&ibis_engine::write::Proposals::beside(settings), folder, skip, cancel)
-        .map_err(|error| error.problem().clone())
+    let (_, keep) = ibis_engine::abilities::bib::folder().ok_or(EngineError::new(ErrorCode::Usage))?;
+    keep(
+        engine,
+        &ibis_engine::write::Proposals::beside(settings),
+        folder,
+        skip,
+        cancel,
+    )
+    .map_err(|error| error.problem().clone())
 }
 
 fn encode(value: impl Serialize) -> Result<Value, EngineError> {
@@ -847,11 +853,6 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["path", "other", "document", "to"]
         }
         Method::Check => &["document", "set"],
-        Method::ImportPreflight => &["file"],
-        Method::Format | Method::CorrectPages => &["document", "output"],
-        Method::Authorities => &["document", "output"],
-        Method::Trials => &["document"],
-        Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
                 absolute_fields(edit, &["bibliography"])?;
@@ -863,20 +864,18 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             return absolute_fields(&mut params["send"]["pack"], &["document"]);
         }
         Method::Ability => &["document"],
-        Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
-            if params["target"]["scope"] == "manuscript" =>
-        {
-            return absolute_fields(&mut params["target"], &["document"]);
-        }
-        Method::RetractionCheck
-        | Method::DeadLinkCheck
-        | Method::OpenAccess
-        | Method::CheckIdentifiers
-        | Method::SuggestNames
-            if params["target"]["scope"] == "bib" =>
-        {
-            return absolute_fields(&mut params["target"], &["path"]);
-        }
+        method if method.online_check().is_some() => match params["target"]["scope"].as_str() {
+            Some("manuscript")
+                if !matches!(
+                    method.online_check(),
+                    Some((ibis_engine::actions::CheckInput::Library, _))
+                ) =>
+            {
+                return absolute_fields(&mut params["target"], &["document"]);
+            }
+            Some("bib") => return absolute_fields(&mut params["target"], &["path"]),
+            _ => &[],
+        },
         Method::AddLookup => {
             if params["destination"]["kind"] == "bibtex" {
                 absolute_fields(&mut params["destination"], &["path"])?;
@@ -884,7 +883,12 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["pdf"]
         }
         Method::Lookup => &["pdf", "cff"],
-        _ => return Ok(()),
+        _ => {
+            for field in crate::commands::file_fields(method) {
+                absolute_fields(params, &[field])?;
+            }
+            return Ok(());
+        }
     };
     absolute_fields(params, fields)
 }

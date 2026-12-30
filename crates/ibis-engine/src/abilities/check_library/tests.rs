@@ -284,5 +284,7 @@ fn an_entry_without_a_key_is_named_and_offered_one() {
         .unwrap();
     let action = finding.action.as_ref().unwrap();
     assert_eq!(action.label_id, "home-give-keys");
-    assert!(matches!(fixture.target(action), Target::GiveKeys { .. }));
+    assert!(
+        matches!(fixture.target(action), Target::Bib(review) if matches!(review.request,crate::request::BibRequest::Fix{missing_keys:true,..}))
+    );
 }

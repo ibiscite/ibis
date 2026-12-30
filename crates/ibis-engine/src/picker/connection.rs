@@ -130,13 +130,14 @@ pub struct Connection<'a> {
     last_search: String,
     pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<ibis_os::atomic_file::FileLock>> + Sync)>,
     home: crate::home::Session,
+    settings_window: settings::screen::Window,
     /// Whose last known references the Library window shows.
     last_known: Option<Selection>,
     /// What the window's rows come from changed since its last overview.
     rows_changed: bool,
     /// The last check read something out of date and has to read again.
     retired: bool,
-    preview: crate::preview::shell::Shell,
+    preview: crate::preview::reader::Readers,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
     before_practice: Option<Box<BeforePractice>>,
@@ -213,6 +214,7 @@ impl<'a> Connection<'a> {
             last_search: String::new(),
             delivery_fence: None,
             home: crate::home::Session::default(),
+            settings_window: Default::default(),
             last_known: None,
             rows_changed: false,
             retired: false,
@@ -314,8 +316,8 @@ impl<'a> Connection<'a> {
         &mut self,
         settings: bool,
         run: impl FnOnce(
-            &mut crate::preview::shell::Shell,
-            crate::preview::shell::Context<'_>,
+            &mut crate::preview::reader::Readers,
+            crate::preview::reader::Context<'_>,
         ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError>,
     ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError> {
         use ibis_core::contract::preview::{PreviewEffect, PreviewReply};
@@ -337,7 +339,7 @@ impl<'a> Connection<'a> {
                 .and_then(|s| s.chosen().cloned())
                 .map(|source| Selection::new(source, chosen))
         };
-        let cx = crate::preview::shell::Context {
+        let cx = crate::preview::reader::Context {
             links: self.services.checks.session(link_source),
             settings: &self.settings,
             engine: &self.engine,
@@ -537,9 +539,29 @@ impl<'a> Connection<'a> {
                     |shell, cx| shell.call(method, params.clone(), cx),
                 )
                 .map(|reply| serde_json::json!(reply)),
-            ShellMethod::SettingsRead => {
-                answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
-            }
+            ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
+                use ibis_core::contract::settings::SettingsReadRequest;
+                let SettingsReadRequest::Act { input } = request else {
+                    return self.read_settings(request);
+                };
+                let mut saved = self.read_settings(SettingsReadRequest::Read {})?;
+                let mut window = std::mem::take(&mut self.settings_window);
+                let recent = self
+                    .history()
+                    .formats
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                let screen = window.act(input, &saved, |request| {
+                    settings::detail::from_snapshot(request, &saved, &recent, &self.engine, || {
+                        let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                        self.ai_settings(crate::agent_apps::settings(&home))
+                    })
+                });
+                self.settings_window = window;
+                saved.screen = Some(screen?);
+                Ok(saved)
+            }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntry};
                 // Secret entry and removal never reach the settings owner or its history.

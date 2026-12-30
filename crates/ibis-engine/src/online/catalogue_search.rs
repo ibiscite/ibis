@@ -4,7 +4,7 @@ mod configuration;
 mod sru;
 
 use configuration::CKAN_SEARCH;
-pub(crate) use configuration::{LAB, validate_endpoint};
+pub(crate) use configuration::validate_endpoint;
 pub use configuration::{LabCatalogue, Standard};
 
 use super::{
@@ -34,47 +34,18 @@ pub struct Source {
     protocol: Protocol,
 }
 
-// Each SRU endpoint's operation=explain advertises its own index and Dublin Core schema.
-pub const DNB: Source = Source {
-    service: OnlineService::Dnb,
-    name: "Deutsche Nationalbibliothek",
-    endpoint: "https://services.dnb.de/sru/dnb",
-    protocol: Protocol::Sru {
-        version: "1.1",
-        index: "dnb.woe",
-        schema: "oai_dc",
-    },
-};
-pub const BNF: Source = Source {
-    service: OnlineService::Bnf,
-    name: "Bibliothèque nationale de France",
-    endpoint: "https://catalogue.bnf.fr/api/SRU",
-    protocol: Protocol::Sru {
-        version: "1.2",
-        index: "bib.anywhere",
-        schema: "dublincore",
-    },
-};
-// https://slsp.ch/en/metadata/ — the Swiss Library Service Platform, not Helveticat.
-pub const SWISSCOVERY: Source = Source {
-    service: OnlineService::Swisscovery,
-    name: "swisscovery (Swiss Library Service Platform)",
-    endpoint: "https://swisscovery.slsp.ch/view/sru/41SLSP_NETWORK",
-    protocol: Protocol::Sru {
-        version: "1.2",
-        index: "alma.all_for_ui",
-        schema: "dc",
-    },
-};
-// https://open.canada.ca/en/access-our-application-programming-interface-api
-pub const CANADA: Source = Source {
-    service: OnlineService::Canada,
-    name: "Government of Canada Open Government Portal",
-    endpoint: "https://open.canada.ca/data/en/api/3/action/package_search",
-    protocol: Protocol::Ckan,
-};
-
-pub const SOURCES: [Source; 5] = [DNB, BNF, SWISSCOVERY, CANADA, LAB];
+macro_rules! sources {
+    ($($key:ident $variant:ident $id:literal $name:literal $hosts:tt $url:literal $kind:ident $options:tt,)*) => {
+        $(pub const $key: Source = Source {
+            service: OnlineService::$variant, name: $name, endpoint: $url, protocol: Protocol::$kind $options,
+        };)*
+        pub const SOURCES: [Source; [$($id),*].len()] = [$($key,)*];
+        pub(super) const OWNERS: &[super::Catalogue] = &[
+            $(super::Catalogue::service($id, OnlineService::$variant, &$hosts),)*
+        ];
+    };
+}
+ibis_core::catalogue_table!(sources);
 
 pub struct Search {
     source: Source,

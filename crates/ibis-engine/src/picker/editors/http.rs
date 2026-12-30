@@ -24,6 +24,7 @@ pub(super) struct Listener {
 }
 
 pub(super) struct Answer {
+    pub(super) delivery: ibis_core::contract::picker::DeliveryId,
     pub(super) text: String,
     /// The same citation with its records, as a document's field holds it.
     pub(super) live: Option<ibis_core::contract::picker::PickerWordCitation>,
@@ -211,7 +212,7 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                     *answering.recover_lock() = true;
                     match result {
                         Ok(answer) => {
-                            written = Some((editors, id, answer.until, answer.written));
+                            written = Some((editors, id, answer.delivery, answer.until, answer.written));
                             Ok(answer.text)
                         }
                         Err(_) => {
@@ -228,41 +229,28 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
     };
     // Queueing is not a send. Recheck the live request at the socket and
     // spend one budget across all short writes, including the HTTP header.
-    let until = written
-        .as_ref()
-        .map_or_else(|| Instant::now() + WRITE_DEADLINE, |(_, _, until, _)| *until);
-    let sent = write_by(
-        &bytes,
-        until,
-        || !stopped.load(Ordering::Acquire) && written.as_ref().is_none_or(|(editors, id, ..)| editors.waiting(id)),
-        |rest, left| {
-            stream.set_write_timeout(Some(left))?;
-            stream.write(rest)
-        },
-    ) && stream.take_error().is_ok_and(|error| error.is_none());
+    let write = |rest: &[u8], left| {
+        stream.set_write_timeout(Some(left))?;
+        stream.write(rest)
+    };
+    let running = || !stopped.load(Ordering::Acquire);
+    let sent = if let Some((editors, id, delivery, until, _)) = &written {
+        cayw::reply(
+            editors.owner.path(),
+            delivery,
+            &bytes,
+            *until,
+            || running() && editors.waiting(id),
+            write,
+        )
+    } else {
+        // Probes, refusals and cancellation carry no citation.
+        cayw::write_by(&bytes, Instant::now() + WRITE_DEADLINE, running, write)
+    } && stream.take_error().is_ok_and(|error| error.is_none());
     let _ = stream.shutdown(Shutdown::Both);
-    if let Some((_, _, _, written)) = written {
+    if let Some((.., written)) = written {
         let _ = written.send(sent);
     }
-}
-
-fn write_by(
-    mut bytes: &[u8],
-    until: Instant,
-    live: impl Fn() -> bool,
-    mut write: impl FnMut(&[u8], Duration) -> io::Result<usize>,
-) -> bool {
-    while !bytes.is_empty() && live() {
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return false;
-        }
-        match write(bytes, left) {
-            Ok(0) | Err(_) => return false,
-            Ok(n) => bytes = &bytes[n..],
-        }
-    }
-    bytes.is_empty()
 }
 
 #[cfg(test)]
@@ -273,6 +261,7 @@ mod tests {
     #[test]
     fn an_outside_revocation_blocks_an_answer_before_the_settings_watch_fires() {
         let dir = tempfile::tempdir().unwrap();
+        crate::test_support::mark_test_profile(dir.path()).unwrap();
         let path = dir.path().join("settings.json");
         let port = 43210;
         let saved = serde_json::json!({"schema_version":2, "editor_endpoint":{"port":port,"token":"a".repeat(32)}});
@@ -305,11 +294,14 @@ mod tests {
         assert!(editors.claim(&id, false).is_none());
         assert!(editors.claim(&id, true).is_some());
         let until = Instant::now() + WRITE_DEADLINE;
+        let delivery = cayw::invented::claim(&path);
         thread::scope(|scope| {
-            let sending = scope.spawn(|| editors.answer(&id, "invented".to_owned(), None, until));
+            let sending = scope.spawn(|| editors.answer(&id, &delivery, "invented".to_owned(), None, until));
             let answer = answers.recv_timeout(WRITE_DEADLINE).unwrap();
-            std::fs::write(path, r#"{"schema_version":2}"#).unwrap();
-            let sent = write_by(
+            std::fs::write(&path, r#"{"schema_version":2}"#).unwrap();
+            let sent = cayw::reply(
+                &path,
+                &answer.delivery,
                 answer.text.as_bytes(),
                 answer.until,
                 || editors.waiting(&id),
@@ -317,14 +309,21 @@ mod tests {
             );
             answer.written.send(sent).unwrap();
             assert_eq!(sending.join().unwrap(), Some(false));
+            assert!(editors.answer(&id, &delivery, "again".into(), None, until).is_none());
         });
+        cayw::invented::check(&path, &delivery, crate::logbook::State::NotDone);
     }
 
     #[test]
     fn no_late_or_repeated_editor_bytes_after_expiry_or_disconnect() {
         let mut written = Vec::new();
-        assert!(!write_by(b"text", Instant::now(), || true, |_, _| panic!("expired")));
-        assert!(!write_by(
+        assert!(!cayw::write_by(
+            b"text",
+            Instant::now(),
+            || true,
+            |_, _| panic!("expired")
+        ));
+        assert!(!cayw::write_by(
             b"text",
             Instant::now() + WRITE_DEADLINE,
             || true,

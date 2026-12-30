@@ -6,7 +6,7 @@ pub(super) const SOURCE: Catalogue = Catalogue::service(
     &["api.ncbi.nlm.nih.gov", "eutils.ncbi.nlm.nih.gov"],
 );
 
-pub(super) fn record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+pub(super) fn record(http: &Http, pmid: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://api.ncbi.nlm.nih.gov/lit/ctxp/v1/pubmed/")?;
     endpoint
         .query_pairs_mut()
@@ -25,7 +25,7 @@ pub(super) fn record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<V
             Err(_) => {}
         }
     }
-    cancel.check()?;
+    http.cancel.check()?;
     summary(http, "pubmed", pmid)
 }
 

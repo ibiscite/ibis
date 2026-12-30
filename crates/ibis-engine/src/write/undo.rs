@@ -361,7 +361,7 @@ pub(super) fn undo_locked(
 ) -> Result<Undone, WriteError> {
     let logbook = store.logbook();
     if let Some(record) = logbook.record(named) {
-        let real = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
+        let real = ibis_sources::real_path(path).map_err(|_| WriteProblem::Unreadable)?;
         if !belongs(&record.change, &real) {
             return Err(WriteProblem::Changed.into());
         }
@@ -444,7 +444,9 @@ fn reviewed(step: &crate::logbook::Step) -> Result<bool, WriteError> {
 /// Whether the earlier file change can still be taken back.
 pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
     if let Some(record) = store.logbook().record(named) {
-        let Ok(real) = path.canonicalize() else { return false };
+        let Ok(real) = ibis_sources::real_path(path) else {
+            return false;
+        };
         return store.logbook().can_undo(store, named)
             && belongs(&record.change, &real)
             && (record.change.answers.is_none()

@@ -1,4 +1,5 @@
-use super::{EngineError, State, library_name};
+use super::{CollectionMatch, EngineError, State, library_name};
+use crate::request::{SearchRequest, ZoteroLibrary};
 use crate::{Cancellation, Engine};
 use ibis_core::{
     contract::{Collection, ErrorCode, ItemRef, LibraryId, LibraryObject},
@@ -268,7 +269,7 @@ fn unambiguous_name<'a>(state: &State, name: &'a str, qualified: &str) -> Option
     }
 }
 
-pub(super) fn collections<'a>(state: &'a State, value: &str, libraries: Option<&[LibraryId]>) -> Vec<&'a Collection> {
+fn collections<'a>(state: &'a State, value: &str, libraries: Option<&[LibraryId]>) -> Vec<&'a Collection> {
     let value = value.trim();
     let snapshot = state.index.snapshot();
     let qualified = value
@@ -298,7 +299,7 @@ pub(super) fn collections<'a>(state: &'a State, value: &str, libraries: Option<&
     if keys.is_empty() { names } else { keys }
 }
 
-pub(super) fn collection_key(id: &ItemRef) -> &str {
+fn collection_key(id: &ItemRef) -> &str {
     id.key.strip_prefix("collection:").unwrap_or(&id.key)
 }
 
@@ -595,4 +596,77 @@ pub(super) fn hints(
     counts.sort_by_key(|(name, count)| (std::cmp::Reverse(*count), normalize(name)));
     counts.truncate(5);
     Ok(counts)
+}
+
+/// Explicit tag and collection options, before filters in the query itself.
+pub(super) fn scope<'a>(
+    state: &'a State,
+    request: &SearchRequest,
+    cancel: &Cancellation,
+) -> Result<(Option<HashSet<&'a ItemRef>>, Vec<CollectionMatch>), EngineError> {
+    let tag = request.tag.as_ref().map(|tag| tag.trim().to_lowercase());
+    // The resolver folds names and keys, but library IDs are case sensitive.
+    let collection = request.collection.as_deref();
+    if tag.is_none() && collection.is_none() {
+        return Ok((None, Vec::new()));
+    }
+    let snapshot = state.index.snapshot();
+    let mut tagged = HashSet::new();
+    if let Some(tag) = &tag {
+        for object in snapshot.objects() {
+            cancel.check()?;
+            if let LibraryObject::Tag(found) = &object.object
+                && request
+                    .libraries
+                    .as_ref()
+                    .is_none_or(|scope| scope.contains(&found.id.library))
+                && *tag == found.name.to_lowercase()
+            {
+                tagged.extend(&found.items);
+            }
+        }
+    }
+    let matched = collection.map_or_else(Vec::new, |value| {
+        collections(state, value, request.libraries.as_deref())
+    });
+    let choices = if matched.len() > 1 {
+        matched
+            .iter()
+            .map(|found| CollectionMatch {
+                key: collection_key(&found.id).to_owned(),
+                name: found.name.clone(),
+                library: found.id.library.clone(),
+                library_name: state.libraries.get(&found.id.library).map_or_else(
+                    || "Library".into(),
+                    |info| {
+                        if info.zotero == Some(ZoteroLibrary::User) {
+                            "My Library".into()
+                        } else {
+                            library_name(info, None)
+                        }
+                    },
+                ),
+                parent: found
+                    .parent
+                    .as_ref()
+                    .and_then(|id| snapshot.get(id))
+                    .and_then(|parent| match &parent.object {
+                        LibraryObject::Collection(parent) => Some(parent.name.clone()),
+                        _ => None,
+                    }),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let items = if collection.is_some() {
+        matched
+            .into_iter()
+            .flat_map(|found| &found.items)
+            .filter(|item| tag.is_none() || tagged.contains(*item))
+            .collect()
+    } else {
+        tagged
+    };
+    Ok((Some(items), choices))
 }

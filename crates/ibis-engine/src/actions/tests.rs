@@ -36,7 +36,7 @@ fn declared_actions() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = ibis_sources::real_path(dir.path()).unwrap();
     let library = root.join("invented.bib");
     let file = library.to_str().unwrap();
     std::fs::write(

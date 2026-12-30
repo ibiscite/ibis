@@ -172,12 +172,7 @@ def library(app, step):
     is Escape until the picker is gone.
     page_text(title, words) opens a paper's PDF and its Page Text, and waits for these words of it. leave_reader() closes both.
     """
-    title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
-    add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
     shelf = app.folder / "Invented empty shelf.bib"
-
-    def save_count(n):
-        return say("intake-save-count", count=str(n))
 
     def switch_to(file):
         app.picker()
@@ -198,6 +193,40 @@ def library(app, step):
         switch_to(shelf)
         until(lambda: app.offered(*opens), "the empty library again")
         look(app.picture)  # Last, for Undo is offered only for a few seconds.
+    library_edits(app, step, shelf)
+    app.leave_library()
+    with step("matches", alone=True) as look:
+        matches(app, look)
+    with step("library-left", alone=True) as look:
+        left_library(app, look, switch_to)
+    with step("library-undo", alone=True) as look:
+        refused_undo(app, look, switch_to)
+    with step("picker-typed", alone=True) as look:
+        # What is typed before the chosen library has opened is a search in that library.
+        shelf = app.folder / "Invented slow shelf.bib"
+        shelf.write_text("@book{slow, title = {Invented pebble ledger}, year = {2025}}\n", encoding="utf-8")
+        for words in ("pebble", "ledger"):  # The second time there is a search from before, which must go.
+            app.picker()
+            app.command(say("picker-choose-library-menu"))
+            app.take(say("choice-library-file"))
+            with app.engine_held():
+                app.choose_library(shelf)
+                app.typed(words)
+            until(lambda: app.listed("Invented pebble ledger"), f"{words}, typed while the library opened")
+        look(app.picture)
+    if hasattr(app, "drop"):
+        with step("picker-drop", alone=True) as look:
+            dropped(app, look, switch_to)
+
+
+def library_edits(app, step, shelf):
+    """From the newly chosen empty library through the last import, on all three desktops."""
+    title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
+    add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
+
+    def save_count(n):
+        return say("intake-save-count", count=str(n))
+
     with step("library-add") as look:
         app.to_library()
         app.menu(add, say("home-add-reference"))
@@ -335,29 +364,6 @@ def library(app, step):
         app.search(ledgers[-1])
         app.row(ledgers[-1])
         app.search("")
-    app.leave_library()
-    with step("matches", alone=True) as look:
-        matches(app, look)
-    with step("library-left", alone=True) as look:
-        left_library(app, look, switch_to)
-    with step("library-undo", alone=True) as look:
-        refused_undo(app, look, switch_to)
-    with step("picker-typed", alone=True) as look:
-        # What is typed before the chosen library has opened is a search in that library.
-        shelf = app.folder / "Invented slow shelf.bib"
-        shelf.write_text("@book{slow, title = {Invented pebble ledger}, year = {2025}}\n", encoding="utf-8")
-        for words in ("pebble", "ledger"):  # The second time there is a search from before, which must go.
-            app.picker()
-            app.command(say("picker-choose-library-menu"))
-            app.take(say("choice-library-file"))
-            with app.engine_held():
-                app.choose_library(shelf)
-                app.typed(words)
-            until(lambda: app.listed("Invented pebble ledger"), f"{words}, typed while the library opened")
-        look(app.picture)
-    if hasattr(app, "drop"):
-        with step("picker-drop", alone=True) as look:
-            dropped(app, look, switch_to)
 
 
 def until(condition, description=None, seconds=15):

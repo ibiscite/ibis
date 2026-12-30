@@ -1,105 +1,449 @@
+using Microsoft.Win32;
+using System.Runtime.InteropServices;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.System;
 
 namespace IbisPicker;
 
-/// <summary>
-/// Settings as Windows draws them: a page per engine pane, a card per row,
-/// and a search over every row's words. The engine declares the panes, rows
-/// and words; this window only lays them out and sends what the person changes.
-/// </summary>
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, Grid Content)> pages = [];
-    private readonly Dictionary<(SettingsPageId, SettingsRowId), SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
     private readonly Func<Task<bool>> copyDiagnostics;
     private readonly Action<SettingsResult> confirmSaved;
-    private readonly Dictionary<SettingsPageId, string> titles = [];
-    private NavigationViewItem? displayedPageItem;
-    private long searchRevision;
+    private readonly Dictionary<SettingsPageId, NavigationViewItem> pages = [];
     private readonly PressCard additions;
+    private readonly SemaphoreSlim turns = new(1);
+    private readonly CancellationTokenSource closing = new();
+    private readonly Dictionary<string, string> drafts = [], unsubmitted = [];
+    private readonly TextBox filter = new();
+    private readonly StackPanel content = new() { MaxWidth = 648, Spacing = DesignTokens.GapTight,
+        HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
+    private PickerEngine? engine;
+    private SettingsScreen? screen;
+    private bool drawing, active, closePending;
+    private string? filterQuery;
+    private long searchRevision;
+    private static string Text(string id) => SettingsDeclaration.Text(id);
+    private static SettingsRow Declared(SettingsRowId id) => SettingsDeclaration.Pages.SelectMany(p => p.Groups)
+        .SelectMany(group => group.Rows).First(row => row.Id == id);
     internal SettingsRows Rows { get; }
     internal event Action? DiscoveryPageChanged;
-    internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
+    internal bool ShowsLibrarySetup => screen?.Open == SettingsPageId.Libraries;
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved, Action reviewAiAdditions)
     {
         InitializeComponent();
-        // Keep search visible at the default window width, even below WinUI's default breakpoint.
-        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWindowsWidth;
-        SettingsDeclaration.Mirror(this);
         this.search = search;
         this.copyDiagnostics = copyDiagnostics;
         this.confirmSaved = confirmSaved;
-        additions = new PressCard
-        {
-            Content = Text("reviewAdditions"),
-            Visibility = Visibility.Collapsed,
-            Press = reviewAiAdditions,
-        };
-        AutomationProperties.SetAutomationId(additions, "ReviewAiAdditions");
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
+        SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
-        SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
+        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWindowsWidth;
+        SearchBox.PlaceholderText = Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
-        BuildPages();
-        Activated += (_, args) =>
+        additions = new PressCard { Content = Text("reviewAdditions"), Press = reviewAiAdditions, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetAutomationId(additions, "ReviewAiAdditions");
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile);
+        Rows.ZoteroWeb = () => ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
+        Rows.OnSaved = () => { if (!active && Rows.Saved != null) Turn(new SettingsActRefresh()); };
+        Layout.Content = content;
+        filter.TextChanged += async (_, _) =>
         {
-            if (args.WindowActivationState != WindowActivationState.Deactivated)
-                FocusLayoutWhenNothingIs();
+            if (drawing || filter.Text == filterQuery || filter.Parent == null) return;
+            string query = filter.Text;
+            await Task.Delay(150);
+            if (!Rows.IsClosed && filter.Text == query && filter.Parent != null) Turn(new SettingsActFilter(query));
         };
-        AppWindow.Closing += (_, args) => args.Cancel = !Rows.CanClose();
-        Closed += (_, _) => Rows.Close();
+        Activated += (_, args) => { if (args.WindowActivationState != WindowActivationState.Deactivated) FocusLayoutWhenNothingIs(); };
+        AppWindow.Closing += (_, args) =>
+        {
+            if (active || drafts.Count > 0 && Rows.CanContinue)
+            {
+                args.Cancel = closePending = true;
+                if (!active && drafts.FirstOrDefault() is { Key: not null } draft)
+                    Turn(new SettingsActEnter(draft.Key, draft.Value));
+            }
+        };
+        Closed += (_, _) => { Rows.Close(); closing.Cancel(); engine?.Dispose(); };
+        Turn(new SettingsActShow(SettingsPageId.General));
     }
 
     internal void ShowAiAdditions(string? label)
     {
         additions.Header = label ?? "";
-        AutomationProperties.SetName(additions, label is null ? "" : $"{label} {additions.Content}");
-        additions.Visibility = label is null ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(additions, label == null ? "" : $"{label} {additions.Content}");
+        additions.Visibility = label == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>A row the search finds, and what it brings into view.</summary>
-    private sealed record SearchHit(SettingsPageId Page, string Label, FrameworkElement Card, Control? Focus, Expander? Fold = null)
+    private async void Turn(SettingsAct input, SettingsRowId? reveal = null, string? secret = null)
+    {
+        await turns.WaitAsync();
+        try
+        {
+            if (Rows.IsClosed) return;
+            active = true;
+            engine ??= SettingsDeclaration.OpenEngine();
+            async Task<SettingsScreen> Ask(SettingsAct act) =>
+                (await engine.SettingsReadAsync(new SettingsReadRequestAct(act), closing.Token)).Screen ?? throw new IOException();
+            if (drafts.Count > 0 && input is SettingsActShow or SettingsActBack or SettingsActPress)
+            {
+                // A refused edit stays on its page until corrected or reverted.
+                drawing = true;
+                Navigation.SelectedItem = pages[screen!.Open];
+                closePending = false;
+                return;
+            }
+            var next = await Ask(input);
+            if (next.Effect is { } effect)
+            {
+                bool ok = false;
+                try
+                {
+                    // Keep secrets out of read requests and screen replies.
+                    if (secret != null && effect is SettingsDetailActionChange { Request: SettingsChangeRequestEnter field } change)
+                        effect = change with { Request = field with { Text = secret } };
+                    ok = await Perform(effect);
+                }
+                catch (Exception error) when (PickerWindow.IsShellError(error)) { Problem(error); }
+                if (Rows.IsClosed) return;
+                next = await Ask(new SettingsActFinished(next.Number, ok));
+                if (ok && input is SettingsActEnter entry)
+                {
+                    if (drafts.GetValueOrDefault(entry.Id) == entry.Text) drafts.Remove(entry.Id);
+                    if (unsubmitted.GetValueOrDefault(entry.Id)?.Trim() == entry.Text) unsubmitted.Remove(entry.Id);
+                }
+                if (!ok) closePending = false;
+            }
+            if (Rows.IsClosed) return;
+            Draw(next, reveal, input is not (SettingsActShow or SettingsActBack) && next.Open == screen?.Open && next.Title == screen.Title);
+        }
+        catch (Exception error) when (PickerWindow.IsShellError(error))
+        {
+            Problem(error);
+        }
+        finally
+        {
+            drawing = active = false;
+            turns.Release();
+            if (closePending && !Rows.IsClosed && drafts.Count == 0) Close();
+        }
+    }
+
+    private void Problem(Exception error)
+    {
+        closePending = false;
+        if (!Rows.IsClosed) Rows.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
+    }
+
+    private void Draw(SettingsScreen next, SettingsRowId? reveal, bool keep)
+    {
+        drawing = true;
+        var before = screen;
+        screen = next;
+        var focus = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as FrameworkElement : null;
+        var restore = keep ? focus?.Tag as string : null;
+        if (keep && focus is SegmentedItem segment) restore = ItemsControl.ItemsControlFromItemContainer(segment)?.Tag as string;
+        double offset = keep ? Layout.VerticalOffset : 0;
+        foreach (var tab in next.Pages.Where(tab => !pages.ContainsKey(tab.Id)))
+        {
+            var item = new NavigationViewItem { Tag = tab.Id, Content = tab.Title,
+                Icon = new SymbolIcon(Enum.TryParse<Symbol>(tab.Symbol, out var symbol) ? symbol : Symbol.Setting) };
+            AutomationProperties.SetName(item, tab.Title);
+            AutomationProperties.SetAutomationId(item, $"SettingsPage{tab.Id}");
+            pages.Add(tab.Id, item);
+            if (tab.Id == SettingsPageId.About) Navigation.FooterMenuItems.Add(item);
+            else Navigation.MenuItems.Add(item);
+        }
+        Navigation.SelectedItem = pages[next.Open];
+        PageTitle.Text = next.Title;
+        WindowTitleBar.IsBackButtonVisible = next.Back;
+        bool expanded = keep && content.Children.OfType<Expander>().Any(e => e.IsExpanded);
+        content.Children.Clear();
+        if (next.Search != null)
+        {
+            if (!keep) filter.Text = "";
+            filterQuery = filter.Text;
+            filter.PlaceholderText = next.Search;
+            AutomationProperties.SetName(filter, next.Search);
+            content.Children.Add(filter);
+        }
+        var updates = new SettingsUpdates();
+        Control? target = null;
+        foreach (var group in next.Body)
+        {
+            var panel = content;
+            if (group.Collapsed)
+            {
+                panel = new StackPanel { Spacing = DesignTokens.GapTight };
+                var fold = new Expander { Header = group.Title, Content = panel, HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = expanded || reveal != null && group.Rows.Any(r => r.Origin == reveal) };
+                AutomationProperties.SetName(fold, group.Title);
+                content.Children.Add(fold);
+            }
+            else if (group.Title != null) panel.Children.Add(Themed.Heading(group.Title));
+            foreach (var row in group.Rows)
+            {
+                Control? control = row.Parts is [SettingsPartNative native] ? Native(panel, row, native.Slot, updates)
+                    : Render(panel, row, next.Number, restore);
+                if (control != null && (reveal != null && row.Origin == reveal || restore != null && Equals(control.Tag, restore))) target = control;
+            }
+            if (group.Footer != null) panel.Children.Add(new TextBlock { Text = group.Footer, TextWrapping = TextWrapping.Wrap });
+        }
+        drawing = false;
+        if (before?.Open != next.Open) DiscoveryPageChanged?.Invoke();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (Rows.IsClosed || next != screen) return;
+            Layout.ChangeView(null, offset, null, true);
+            if (focus == filter && keep) filter.Focus(FocusState.Keyboard);
+            else if (target != null) { target.StartBringIntoView(); target.Focus(FocusState.Keyboard); }
+            else if (next.Back && !keep) (FocusManager.FindFirstFocusableElement(content) as Control)?.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private Control? Native(Panel parent, SettingsLine line, SettingsSlot slot, SettingsUpdates updates)
+    {
+        switch (slot)
+        {
+            case SettingsSlot.Brand:
+                parent.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/AboutIcon.png")),
+                    Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Left });
+                return null;
+            case SettingsSlot.Additions: parent.Children.Add(additions); return additions;
+            case SettingsSlot.Palette:
+                var palette = CommandPaletteCard();
+                parent.Children.Add(palette);
+                return palette;
+            case SettingsSlot.Sample:
+                if (Rows.Saved is not { } saved) return null;
+                var look = saved.Preferences;
+                var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
+                double scale = PickerWindow.ScaleFor(look.TextSize);
+                var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
+                    Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale, TextWrapping = TextWrapping.Wrap },
+                    Description = new TextBlock { Text = result.Byline, FontSize = DesignTokens.BylineText * scale, TextWrapping = TextWrapping.Wrap } };
+                AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
+                parent.Children.Add(sample);
+                return sample;
+            default:
+                var control = Rows.Add(Declared(line.Origin!.Value), parent, updates);
+                if (control != null) control.Tag = line.Origin.ToString();
+                return control;
+        }
+    }
+
+    private Control? Render(Panel parent, SettingsLine line, ulong number, string? restore)
+    {
+        string label = line.Label;
+        string description = line.Description;
+        if (line.Timestamp is { } time) description += "\n" + DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture);
+        var card = new PressCard { Header = label, Description = description, IsEnabled = !line.Disabled };
+        SettingsRows.Describe(card, label, line.Help ?? description, line.Key);
+        parent.Children.Add(card);
+        if (line.Link && line.Parts is [SettingsPartButton link])
+        {
+            card.Press = () => Turn(new SettingsActPress(link.Id, number));
+            card.Tag = link.Id;
+            card.Content = new TextBlock { Text = line.Trailing, MaxWidth = 180, TextWrapping = TextWrapping.Wrap };
+            AutomationProperties.SetItemStatus(card, line.Trailing);
+            AutomationProperties.SetAutomationId(card, $"SettingsLink{line.Origin}");
+            return card;
+        }
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+        void Add(Control control, string id, string? name = null)
+        {
+            control.Tag = id;
+            AutomationProperties.SetName(control, name == null ? label : $"{name} · {label}");
+            AutomationProperties.SetHelpText(control, description);
+            controls.Children.Add(control);
+        }
+        foreach (var part in line.Parts)
+        {
+            switch (part)
+            {
+                case SettingsPartButton press:
+                    var button = SettingsRows.Button(press.Label, () => Turn(new SettingsActPress(press.Id, number)));
+                    if (press.Main) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+                    Add(button, press.Id, press.Label);
+                    break;
+                case SettingsPartSwitch flag:
+                    var toggle = new ToggleSwitch { IsOn = flag.On, IsEnabled = flag.Enabled, OnContent = "", OffContent = "", MinWidth = 0 };
+                    toggle.Toggled += (_, _) => { if (!drawing) Turn(new SettingsActSet(flag.Id, toggle.IsOn)); };
+                    Add(toggle, flag.Id);
+                    break;
+                case SettingsPartChoice choice:
+                    Microsoft.UI.Xaml.Controls.Primitives.Selector menu = choice.Segmented ? new Segmented() : new ComboBox { MinWidth = 160 };
+                    foreach (var item in choice.Options)
+                    {
+                        ContentControl option = choice.Segmented ? new SegmentedItem() : new ComboBoxItem();
+                        option.Content = item.Label;
+                        option.Tag = item.Id;
+                        AutomationProperties.SetName(option, $"{label} · {item.Label}");
+                        menu.Items.Add(option);
+                        if (item.Id == choice.Selected) menu.SelectedItem = option;
+                    }
+                    menu.SelectionChanged += (_, _) =>
+                    {
+                        if (!drawing && menu.SelectedItem is ContentControl { Tag: string id }) Turn(new SettingsActChoose(choice.Id, id));
+                    };
+                    Add(menu, choice.Id);
+                    break;
+                case SettingsPartField field:
+                    Button? send = field.Submit == null ? null : new Button { Content = field.Submit, IsEnabled = false };
+                    Control input;
+                    Action save;
+                    if (field.Typed == SettingsTextKind.Secret)
+                    {
+                        var password = new PasswordBox { PlaceholderText = field.Placeholder, MinWidth = 200 };
+                        password.Unloaded += (_, _) => password.Password = "";
+                        password.PasswordChanged += (_, _) => send!.IsEnabled = !string.IsNullOrWhiteSpace(password.Password);
+                        save = () => { var secret = password.Password; password.Password = ""; Turn(new SettingsActEnter(field.Id, ""), secret: secret); };
+                        input = password;
+                    }
+                    else
+                    {
+                        var edits = send == null ? drafts : unsubmitted;
+                        var box = new TextBox { Text = edits.GetValueOrDefault(field.Id, field.Value), MinWidth = 180, PlaceholderText = field.Placeholder,
+                            InputScope = new InputScope { Names = { new InputScopeName(field.Typed switch {
+                                SettingsTextKind.Email => InputScopeNameValue.EmailSmtpAddress, SettingsTextKind.Address => InputScopeNameValue.Url,
+                                _ => InputScopeNameValue.Default }) } } };
+                        void Edited()
+                        {
+                            if (send != null) send.IsEnabled = box.Text.Trim().Length > 0 && box.Text != field.Value;
+                            if (box.Text != field.Value) edits[field.Id] = box.Text;
+                            else edits.Remove(field.Id);
+                        }
+                        Edited();
+                        box.TextChanged += (_, _) => Edited();
+                        save = () => { if (send != null || drafts.ContainsKey(field.Id)) Turn(new SettingsActEnter(field.Id, send == null ? box.Text : box.Text.Trim())); };
+                        if (send == null) box.LostFocus += (_, _) => { if (!drawing) save(); };
+                        input = box;
+                    }
+                    input.KeyDown += (_, args) => { if (args.Key == VirtualKey.Enter && send?.IsEnabled != false) { args.Handled = true; save(); } };
+                    Add(input, field.Id);
+                    if (send != null) { send.Click += (_, _) => save(); Add(send, field.Id + "/submit", field.Submit); }
+                    break;
+            }
+        }
+        if (controls.Children.Count == 0) { card.IsTabStop = true; card.Tag = line.Origin?.ToString(); return card; }
+        card.Content = controls;
+        return controls.Children.OfType<Control>().FirstOrDefault(c => Equals(c.Tag, restore)) ?? (Control)controls.Children[0];
+    }
+
+    private async Task<bool> Perform(SettingsDetailAction action)
+    {
+        switch (action)
+        {
+            case SettingsDetailActionCommand command:
+                Rows.Command(((SettingsBinding.Action)Declared(command.Row).Binding).Key);
+                break;
+            case SettingsDetailActionCopy copy:
+                if (!Copying.Put(copy.Text)) throw new IOException();
+                break;
+            case SettingsDetailActionCopyDiagnostics:
+                bool copied = await copyDiagnostics();
+                Rows.ShowProblem(Text(copied ? "diagnosticsCopied" : "requestFailed"), copied ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+                break;
+            case SettingsDetailActionReveal path:
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path.Path}\"");
+                break;
+            case SettingsDetailActionOpenLink link:
+                if (!await PickerWindow.LaunchAsync(link.Url)) throw new IOException();
+                break;
+            case SettingsDetailActionInstallUserPath install:
+                AddUserPath(install.Directory);
+                Rows.ShowProblem(Text("settings-tool-path-installed"), InfoBarSeverity.Success);
+                break;
+            case SettingsDetailActionPickFile { Picker: var picker }:
+                string? file = picker.Kind == SettingsFileKind.Folder ? LibraryFilePicker.PickFolder(this, picker.Button)
+                    : LibraryFilePicker.Pick(this, [.. picker.Extensions], null, save: picker.Kind == SettingsFileKind.Save, name: picker.Name, button: picker.Button);
+                if (file == null) return false;
+                if (picker.Entry is not { } entry)
+                    ShowDetailWhenReady(screen!.Open, new SettingsDetailTargetImportPreflight(file));
+                else return await Perform(new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry, file), false));
+                break;
+            case SettingsDetailActionChange { Request: var request }
+                when request is SettingsChangeRequestClearHistory or SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint:
+                return await Rows.Apply(request);
+            case SettingsDetailActionChange change:
+                var saved = await engine!.SettingsChangeAsync(change.Request, closing.Token);
+                confirmSaved(saved);
+                if (saved.ResetUndo is { } undo) Rows.ShowUndo(undo);
+                else Rows.ShowProblem(saved.Notice, InfoBarSeverity.Informational);
+                if (change.Request is SettingsChangeRequestAskZotero) _ = RefreshAnswer();
+                break;
+            case SettingsDetailActionAgent agent:
+                var reply = await engine!.SettingsAiChangeAsync(agent.Request, closing.Token);
+                Rows.ShowProblem(reply.Outcome, InfoBarSeverity.Informational);
+                break;
+            default: throw new IOException();
+        }
+        return true;
+    }
+
+    private async Task RefreshAnswer()
+    {
+        await Task.Delay(1000);
+        if (!Rows.IsClosed) Turn(new SettingsActRefresh());
+    }
+
+    private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
+        WindowTitleBar.IsPaneToggleButtonVisible = args.DisplayMode != NavigationViewDisplayMode.Expanded;
+    private void TitleBarPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+    private void TitleBarBackRequested(TitleBar sender, object args)
+    {
+        if (screen != null) Turn(new SettingsActBack(screen.Number));
+        FocusPage();
+    }
+    private void RevealSelectedPage(NavigationView sender, object args) => (Navigation.SelectedItem as NavigationViewItem)?.StartBringIntoView();
+    private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (!drawing && args.SelectedItem is NavigationViewItem { Tag: SettingsPageId page } && page != screen?.Open)
+            ShowPageWhenReady(page);
+    }
+    internal void ShowPageWhenReady(SettingsPageId page) => Turn(new SettingsActShow(page));
+    internal void ShowDetailWhenReady(SettingsPageId page, SettingsDetailTarget target) => Turn(new SettingsActShow(page, target));
+
+    private sealed record Hit(SettingsHit Target, string Label)
     {
         public override string ToString() => Label;
     }
 
-    private static string Text(string id) => SettingsDeclaration.Text(id);
-
-    private static Style Style(string key) => (Style)Application.Current.Resources[key];
-
-    // Narrow, the sidebar folds away and its button moves into the title bar, as Windows Settings does.
-    private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
-        WindowTitleBar.IsPaneToggleButtonVisible = args.DisplayMode != NavigationViewDisplayMode.Expanded;
-
-    private void TitleBarPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
-
-    private void TitleBarBackRequested(TitleBar sender, object args)
+    private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        DismissSearch();
-        PopDetail();
-        // Hiding the focused Back button can return focus to the previous search.
-        FocusPage();
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        long revision = ++searchRevision;
+        string query = sender.Text.Trim();
+        if (query.Length == 0) { sender.Header = sender.ItemsSource = null; return; }
+        var hits = await search(query) ?? [];
+        if (Rows.IsClosed || revision != searchRevision) return;
+        sender.Header = SettingsDeclaration.Text("settings-matching", query);
+        sender.ItemsSource = hits.Length > 0 ? hits.Select(h => new Hit(h, Text(Declared(h.Row).Label))).ToArray()
+            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") };
     }
-
-    private void ShowBack(bool visible) => WindowTitleBar.IsBackButtonVisible = visible;
-
-    private void RevealSelectedPage(NavigationView sender, object args)
+    private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
     {
-        if (sender.DisplayMode != NavigationViewDisplayMode.Expanded && sender.SelectedItem is NavigationViewItem item)
-            item.StartBringIntoView();
+        if (args.SelectedItem is not Hit) sender.Text = "";
     }
-
+    private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        long revision = ++searchRevision;
+        var hit = (args.ChosenSuggestion as Hit)?.Target ?? (await search(args.QueryText))?.FirstOrDefault();
+        if (hit == null || revision != searchRevision || Rows.IsClosed) return;
+        sender.IsSuggestionListOpen = false;
+        sender.Header = null;
+        Turn(new SettingsActShow(hit.Page), hit.Row);
+    }
     // Refresh on opening the menu so a changed library never inherits another's checkmark.
     private CommunityToolkit.WinUI.Controls.SettingsCard CommandPaletteCard()
     {
@@ -145,287 +489,6 @@ public sealed partial class SettingsWindow : Window
         return new() { Header = Text("commandPalette"), Description = Text("commandPaletteHelp"), Content = choose };
     }
 
-    private void BuildPages()
-    {
-        Rows.ShowDetail = ShowDetail;
-        Rows.CopyDiagnostics = async () =>
-        {
-            bool copied = await copyDiagnostics();
-            if (!Rows.IsClosed)
-                Rows.ShowProblem(Text(copied ? "diagnosticsCopied" : "requestFailed"),
-                    copied ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
-        };
-        Rows.ZoteroWeb = () =>
-        {
-            ShowPage(SettingsPageId.Libraries);
-            ShowDetail(new SettingsDetailTargetZoteroWeb());
-        };
-        foreach (var page in SettingsDeclaration.Pages)
-        {
-            string title = Text(page.Title);
-            // The page title stays above the scrolling rows, as Windows Settings pins it. Both keep to the left
-            // edge, with the content at most 600 wide.
-            var content = new StackPanel
-            {
-                Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage), Spacing = DesignTokens.GapTight,
-            };
-            titles[page.Id] = title;
-            if (page.Id == SettingsPageId.Ai)
-                content.Children.Add(additions);
-            foreach (var group in page.Groups)
-            {
-                // The rarer settings fold into one expander under the page's everyday ones, as Windows Settings does.
-                Panel target = content;
-                Expander? fold = null;
-                if (group.Collapsed)
-                {
-                    var inner = new StackPanel { Spacing = DesignTokens.GapTight };
-                    // Its title, and the group's line under it, as Windows Settings writes an expander.
-                    var header = new StackPanel { Padding = new Thickness(0, DesignTokens.GapRelated, 0, DesignTokens.GapRelated) };
-                    header.Children.Add(new TextBlock { Text = Text(group.Title ?? "settings-more") });
-                    if (group.Footer is { } line)
-                    {
-                        var caption = Themed.SecondaryText("CaptionTextBlockStyle");
-                        caption.Text = Text(line);
-                        caption.TextWrapping = TextWrapping.Wrap;
-                        header.Children.Add(caption);
-                    }
-                    fold = new Expander
-                    {
-                        Header = header,
-                        Content = inner,
-                        HorizontalAlignment = HorizontalAlignment.Stretch,
-                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                        Margin = new Thickness(0, DesignTokens.GapGroup, 0, 0),
-                    };
-                    AutomationProperties.SetName(fold, Text(group.Title ?? "settings-more"));
-                    content.Children.Add(fold);
-                    target = inner;
-                }
-                else if (group.Title is { } groupTitle)
-                {
-                    content.Children.Add(Themed.Heading(Text(groupTitle)));
-                }
-                SettingsPreference? previous = null;
-                foreach (var row in group.Rows)
-                {
-                    // A row that only works while the switch above it is on sits indented under it.
-                    bool follows = row.EnabledWhen is SettingsCondition.On condition && previous == condition.Key;
-                    previous = row.Binding is SettingsBinding.Preference bound ? bound.Key : null;
-                    if (row.Binding is not SettingsBinding.DetailLink && row.Control is SettingsControl.Detail { Button: null } detail)
-                    {
-                        var view = DetailContent(detail.Target, inline: true);
-                        target.Children.Add(view);
-                        rows[(page.Id, row.Id)] = new SearchHit(page.Id, Text(row.Label), view, null, fold);
-                        continue;
-                    }
-                    if (Rows.Add(row, target) is not { } rendered)
-                        continue;
-                    if (follows)
-                        rendered.Card.Margin = new Thickness(DesignTokens.GapPage, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
-
-                    rows[(page.Id, row.Id)] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
-                    if (row.Id == SettingsRowId.SearchLibrary)
-                        target.Children.Add(CommandPaletteCard());
-                }
-                if (group.Id == "appearance")
-                {
-                    var sample = new CommunityToolkit.WinUI.Controls.SettingsCard();
-                    content.Children.Add(sample);
-                    Rows.OnSaved = () =>
-                    {
-                        if (Rows.Saved is not { } saved)
-                            return;
-                        var look = saved.Preferences;
-                        var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
-                        double scale = PickerWindow.ScaleFor(look.TextSize);
-                        sample.Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale, TextWrapping = TextWrapping.Wrap };
-                        sample.Description = new TextBlock { Text = result.Byline, FontSize = DesignTokens.BylineText * scale, TextWrapping = TextWrapping.Wrap };
-                        sample.MinHeight = PickerWindow.RowHeight(look.Density, scale);
-                        AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
-                    };
-                }
-                if (fold is null && group.Footer is { } footer)
-                {
-                    var note = Themed.SecondaryText("CaptionTextBlockStyle");
-                    note.Text = Text(footer);
-                    note.TextWrapping = TextWrapping.Wrap;
-                    note.Margin = new Thickness(0, DesignTokens.GapTight, 0, 0);
-                    content.Children.Add(note);
-                }
-            }
-
-            var label = new TextBlock
-            {
-                Text = title,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight),
-            };
-            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
-            var item = new NavigationViewItem
-            {
-                Content = label,
-                Tag = page.Id,
-                Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
-            };
-            AutomationProperties.SetName(item, title);
-            AutomationProperties.SetAutomationId(item, $"SettingsPage{page.Id}");
-            pages[page.Id] = (item, FrameSettingsContent(content));
-        }
-        foreach (var page in SettingsDeclaration.Pages)
-        {
-            var item = pages[page.Id].Item;
-            if (page.Id == SettingsPageId.About)
-                Navigation.FooterMenuItems.Add(item);
-            else
-                Navigation.MenuItems.Add(item);
-        }
-        SelectPage(SettingsPageId.General);
-    }
-
-    private static Grid FrameSettingsContent(UIElement content)
-    {
-        // Keep the padded 600-wide column on the left and let it shrink with the viewport.
-        var frame = new Grid();
-        frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
-        frame.Children.Add(content);
-        return frame;
-    }
-
-    private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
-    {
-        // SelectPage already displayed the page for its own selection, which may be reported later.
-        if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id } item &&
-            ReferenceEquals(item, sender.SelectedItem) && item != displayedPageItem)
-        {
-            DismissSearch();
-            DisplayPage(id);
-        }
-    }
-
-    private void ShowPage(SettingsPageId id)
-    {
-        DismissSearch();
-        SelectPage(id);
-    }
-
-    private void SelectPage(SettingsPageId id)
-    {
-        if (!pages.ContainsKey(id))
-            return;
-        DisplayPage(id);
-        Navigation.SelectedItem = displayedPageItem;
-    }
-
-    private void DisplayPage(SettingsPageId id)
-    {
-        detailPath.Clear();
-        activePage = id;
-        displayedPageItem = pages[id].Item;
-        ShowBack(false);
-        PageTitle.Text = titles[id];
-        Layout.Content = pages[id].Content;
-        Layout.ChangeView(null, 0, null, disableAnimation: true);
-        DiscoveryPageChanged?.Invoke();
-    }
-
-    private void DismissSearch()
-    {
-        ++searchRevision;
-        SearchBox.Header = null;
-        SearchBox.ItemsSource = null;
-        SearchBox.IsSuggestionListOpen = false;
-    }
-
-    /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>
-    private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
-            return;
-        // Typing moves on from any search submitted before.
-        long revision = ++searchRevision;
-        string query = sender.Text.Trim();
-        if (query.Length == 0)
-        {
-            sender.Header = null;
-            sender.ItemsSource = null;
-            return;
-        }
-        var hits = await Search(query);
-        // A later search has the list.
-        if (Rows.IsClosed || revision != searchRevision || sender.Text.Trim() != query)
-            return;
-        sender.Header = SettingsDeclaration.Text("settings-matching", query);
-        sender.ItemsSource = hits.Count > 0
-            ? hits
-            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") };
-    }
-
-    private async Task<List<SearchHit>> Search(string query)
-    {
-        var hits = await search(query) ?? [];
-        return hits.Select(hit => rows.GetValueOrDefault((hit.Page, hit.Row))).OfType<SearchHit>().ToList();
-    }
-
-    private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is not SearchHit)
-            sender.Text = "";
-    }
-
-    private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
-    {
-        long revision = ++searchRevision;
-        var hit = args.ChosenSuggestion as SearchHit;
-        if (hit is null && args.QueryText.Trim() is { Length: > 0 } query)
-            hit = (await Search(query)).FirstOrDefault();
-        // Only the latest search moves the page and the keyboard.
-        if (hit is null || Rows.IsClosed || revision != searchRevision)
-            return;
-        sender.IsSuggestionListOpen = false;
-        sender.Header = null;
-        SelectPage(hit.Page);
-        // A row under More options shows once its expander opens. A page just shown loads its
-        // expander first, and an expander opened before it loads stays shut, so open it then;
-        // the row inside only loads once it is open.
-        if (hit.Fold is { IsLoaded: false } pending)
-        {
-            void FoldLoaded(object sender, RoutedEventArgs loaded)
-            {
-                pending.Loaded -= FoldLoaded;
-                if (revision == searchRevision)
-                    pending.IsExpanded = true;
-            }
-            pending.Loaded += FoldLoaded;
-        }
-        else if (hit.Fold is { } fold)
-            fold.IsExpanded = true;
-        if (hit.Card.IsLoaded)
-            DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
-        else
-        {
-            // A page just shown lays out its rows first.
-            void Loaded(object sender, RoutedEventArgs loaded)
-            {
-                hit.Card.Loaded -= Loaded;
-                DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
-            }
-            hit.Card.Loaded += Loaded;
-        }
-    }
-
-    private void Reveal(SearchHit hit, long revision)
-    {
-        if (Rows.IsClosed || revision != searchRevision)
-            return;
-        if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded)
-            Navigation.IsPaneOpen = false;
-        hit.Card.StartBringIntoView();
-        var control = hit.Focus is { IsEnabled: true } enabled ? enabled : FocusManager.FindFirstFocusableElement(hit.Card) as Control;
-        if (control?.Focus(FocusState.Programmatic) is not true && !hit.Card.Focus(FocusState.Programmatic))
-            FocusPage();
-    }
-
     private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
         Navigation.Loaded -= SizeOnOpen;
@@ -453,7 +516,7 @@ public sealed partial class SettingsWindow : Window
             args.Handled = true;
             if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded && Navigation.IsPaneOpen)
                 Navigation.IsPaneOpen = false;
-            else if (Rows.CanClose())
+            else
                 Close();
         }
     }
@@ -468,26 +531,28 @@ public sealed partial class SettingsWindow : Window
 
     private void FocusPage() => (Navigation.SelectedItem as Control)?.Focus(FocusState.Programmatic);
 
-    /// <summary>A page from the notification area's Help: the window lays out first.</summary>
-    internal void ShowPageWhenReady(SettingsPageId page)
+    private static void AddUserPath(string directory)
     {
-        if (Navigation.IsLoaded)
-            ShowPage(page);
-        else
-            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => ShowPage(page));
+        if (!Path.IsPathFullyQualified(directory) || directory.Contains(';') ||
+            !File.Exists(Path.Combine(directory, "ibis.exe")))
+            throw new IOException();
+        using var key = Registry.CurrentUser.CreateSubKey("Environment") ?? throw new IOException();
+        var saved = key.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if (saved is not null && saved is not string)
+            throw new IOException();
+        string path = (string?)saved ?? "";
+        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+        if (path.Split(';', StringSplitOptions.RemoveEmptyEntries).Any(entry =>
+            Environment.ExpandEnvironmentVariables(entry.Trim().Trim('"')).TrimEnd(separators)
+                .Equals(directory.TrimEnd(separators), StringComparison.OrdinalIgnoreCase)))
+            return;
+        var kind = saved is null ? RegistryValueKind.ExpandString : key.GetValueKind("Path");
+        key.SetValue("Path", path.TrimEnd(';') is { Length: > 0 } old ? $"{old};{directory}" : directory, kind);
+        SendMessageTimeout(new nint(0xffff), 0x001a, 0, "Environment", 2, 1000, out _);
     }
 
-    /// <summary>One page's detail, opened from outside Settings, with Back to the page.</summary>
-    internal void ShowDetailWhenReady(SettingsPageId page, SettingsDetailTarget target)
-    {
-        void Show()
-        {
-            ShowPage(page);
-            ShowDetail(target);
-        }
-        if (Navigation.IsLoaded)
-            Show();
-        else
-            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Show);
-    }
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, string lParam,
+        uint flags, uint timeout, out nint result);
+
 }

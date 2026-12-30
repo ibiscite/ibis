@@ -79,7 +79,7 @@ fn exported(path: &Path) -> Result<AdapterRead, AdapterRefusal> {
         crate::SourceError::Missing => AdapterRefusal::LibraryNotFound,
         _ => AdapterRefusal::Unreadable,
     })?;
-    let path = path.canonicalize().map_err(|_| AdapterRefusal::LibraryNotFound)?;
+    let path = crate::real_path(path).map_err(|_| AdapterRefusal::LibraryNotFound)?;
     let records = xml::records(&text).map_err(|_| AdapterRefusal::Unreadable)?;
     let scope = Fingerprint::of_bytes(&[b"xml\0", path.as_os_str().as_encoded_bytes()].concat());
     Ok(read(scope, records.iter().map(|record| (None, record))))

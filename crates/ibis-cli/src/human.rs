@@ -270,34 +270,8 @@ fn summary_reply(
             }
             Some(lines.join("\n"))
         }
-        // `ibis pack` writes its own report, naming the keys it was given.
-        Reply::Read(_)
-        | Reply::Citation(_)
-        | Reply::Quote(_)
-        | Reply::PageImage(_)
-        | Reply::Schema(_)
-        | Reply::Format(_)
-        | Reply::CorrectPages(_)
-        | Reply::ReferenceSet(_)
-        | Reply::Share(_)
-        | Reply::ExportBib(_)
-        | Reply::Fields(_)
-        | Reply::Placement(_)
-        | Reply::Clues(_)
-        | Reply::Typed(_)
-        | Reply::Lookup(_)
-        | Reply::Added(_)
-        | Reply::Undone(_)
-        | Reply::Retractions(_)
-        | Reply::Links(_)
-        | Reply::Verify(_)
-        | Reply::PdfIndex(_)
-        | Reply::ImportPreflight(_)
-        | Reply::IndexStatus(_)
-        | Reply::Choices(_)
-        | Reply::Carry(_)
-        | Reply::OpenAccess(_)
-        | Reply::Changes(_) => None,
+        // Other rows supply their own text or have no terminal report.
+        _ => None,
     }
 }
 

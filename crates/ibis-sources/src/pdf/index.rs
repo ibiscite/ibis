@@ -404,7 +404,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn check_enqueue_unlocks(fail_save: bool) {
         let folder = tempfile::tempdir().unwrap();
-        let scratch = folder.path().canonicalize().unwrap();
+        let scratch = crate::real_path(&folder.path()).unwrap();
         let queue = scratch.join("index");
         let index = PdfIndex::new(queue.clone(), PdfReader::new(scratch.join("unused-extractor")));
         // Keep the worker idle so only the two enqueues touch the queue.
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn queued_pdf_survives_a_disconnected_request_and_a_reopened_queue() {
         let folder = tempfile::tempdir().unwrap();
-        let scratch = folder.path().canonicalize().unwrap();
+        let scratch = crate::real_path(&folder.path()).unwrap();
         let queue = scratch.join("index");
         fs::create_dir(&queue).unwrap();
         let lock = open_private(&queue.join("worker.lock")).unwrap();
