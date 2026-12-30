@@ -10,6 +10,8 @@ pub(crate) const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={
 
 pub(crate) struct Fixture {
     http: Option<Arc<crate::online::http::Http>>,
+    /// The port of an invented Zotero.
+    pub(crate) zotero: Option<u16>,
     pub(crate) reader: Option<PathBuf>,
     _folder: tempfile::TempDir,
     pub(crate) settings: PathBuf,
@@ -37,6 +39,7 @@ impl Fixture {
             changes: Arc::new(changes),
             ready,
             http: None,
+            zotero: None,
             reader: None,
             _folder: folder,
             settings,
@@ -90,7 +93,12 @@ impl Fixture {
                     work,
                 },
                 || {
-                    let mut engine = Self::engine()?;
+                    let mut engine = match self.zotero {
+                        Some(port) => Engine::with_zotero_port(port)?
+                            .without_file_watches()
+                            .with_documents_in_process(),
+                        None => Self::engine()?,
+                    };
                     engine.online_test_http = self.http.clone();
                     if let Some(path) = &self.reader {
                         engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(path.clone()));
