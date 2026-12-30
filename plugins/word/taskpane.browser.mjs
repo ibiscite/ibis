@@ -87,16 +87,32 @@ const status = async (page) => (await page.locator("#status").isVisible())
   ? page.evaluate(() => `${document.querySelector("#status").getAttribute("intent")}: ${document.querySelector("#status-text").textContent}`) : "";
 const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert && !document.querySelector("[data-busy]"));
 
+// The list that stood there before never counts: Return on it cites nothing.
 async function search(page, query) {
+  const heard = page.waitForResponse((response) => {
+    const frame = response.url().endsWith("/rpc") && response.request().postDataJSON()?.params?.frame;
+    return frame && frame.method === "picker/typed" && frame.params.text === query;
+  });
   await page.locator("#query input").fill(query);
-  await page.locator("#results .choice").first().waitFor();
+  await heard;
+  await page.waitForFunction((word) => {
+    const list = document.querySelector("#results");
+    return !list.closest("[aria-busy=true]") && list.querySelector(".choice")?.textContent.toLowerCase().includes(word);
+  }, query.split(" ")[0]);
   await page.waitForFunction(() => !document.querySelector("#insert").disabled);
 }
 async function cite(page, query) {
   await search(page, query);
-  await page.locator("#query input").press("Enter");
-  await page.waitForTimeout(100);
+  const before = await page.evaluate(() => word.main.length);
+  // Return before the answer to the last letter is drawn cites nothing.
+  const cited = () => page.waitForFunction((count) => word.main.length > count, before, { timeout: 1000 }).then(() => true, () => false);
+  for (let turn = 0; turn < 10; turn += 1) {
+    await page.locator("#query input").press("Enter");
+    if (await cited()) break;
+  }
   await idle(page);
+  // The pane starts the next search by itself once the citation is in.
+  for (let turn = 0; turn < 50 && await page.locator("#query input").inputValue(); turn += 1) await page.waitForTimeout(50);
 }
 async function restyle(page, id) {
   await page.locator("#tab-document").click();
@@ -262,8 +278,13 @@ test("a quotation without a printed page brings its paper into a citation the se
   await cite(page, "fen clouds");
   // After a finished search, the paper cited before is offered for the next one.
   await page.locator("#query input").fill("vale;");
-  await page.locator("#find-pdf").waitFor();
-  await page.locator("#find-pdf").click();
+  // The button may still stand there for the paper before.
+  for (let turn = 0; turn < 20; turn += 1) {
+    await page.locator("#find-pdf").click();
+    if (/Clouds/.test(await page.locator("#pdf-reference").textContent())) break;
+    await page.locator("#pdf-back").click();
+    await page.waitForTimeout(100);
+  }
   assert.match(await page.locator("#pdf-reference").textContent(), /Clouds/);
   await page.locator("#pdf-query input").fill("harbour");
   await page.locator(".passage-actions fluent-button").nth(1).click();

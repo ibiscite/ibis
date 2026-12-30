@@ -966,7 +966,7 @@ class StoppedEditTest(unittest.TestCase):
         code, text, _ = paper.fields[0]
         for i in range(2):
             paper.fields.append([code.split(" RND")[0] + f" RNDcopy{i}", text, bool(i)])
-        writer = Mock(wraps=paper, document=paper)
+        writer = Mock(wraps=paper, document=paper, selected=None, beside=None, project=None)
         self.assertIsNone(self.addon["run"](writer, "refresh")[1])
         def identity(code):
             return json.JSONDecoder().raw_decode(code, code.index("{"))[0]["citationID"]
@@ -993,7 +993,7 @@ class StoppedEditTest(unittest.TestCase):
         three = read()
         self.assertIsNone(self.restyle(paper, "chicago notes"))
         self.assertTrue(all(noted for _, _, noted in paper.fields))
-        writer = Mock(wraps=paper, document=paper)
+        writer = Mock(wraps=paper, document=paper, selected=None, beside=None, project=None)
         for expected in (three, two, one):
             self.assertIsNone(self.addon["run"](writer, "undo", title="Undo")[1])
             self.assertEqual(read(), expected)
