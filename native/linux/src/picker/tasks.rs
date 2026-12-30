@@ -14,7 +14,11 @@ impl Picker {
                 _ => PickerOutcome::Failed {},
             }
         } else {
-            self.perform(&news.task, news.clipboard_guard).await
+            let count = news
+                .clipboard_guard
+                .filter(|guard| *guard == self.press_guard())
+                .map(|_| self.clipboard_changes.get());
+            self.perform(&news.task, count).await
         };
         // A chooser may outlive the transport that requested it.
         if connection != self.process.borrow().as_ref().map(Process::id) {
@@ -368,9 +372,11 @@ impl Picker {
                 DeliveryEffect::WriteFailed {}
             };
         }
+        let turn = self.escapes.get();
+        let pending = || self.escapes.get() == turn;
         let deadline = Instant::now() + Duration::from_millis(PASTE_DEADLINE_MS);
         let _write = self.delivery.clipboard.write.lock().await;
-        let can_paste = || can_copy() && self.delivery.focus.captured();
+        let can_paste = || can_copy() && pending() && self.delivery.focus.captured();
         if !can_paste() {
             return DeliveryEffect::Stopped {};
         }
@@ -404,7 +410,8 @@ impl Picker {
             self.delivery
                 .focus
                 .paste(&display, &content, keyboard.as_deref(), deadline, grant.reopen, || {
-                    !window.is_visible()
+                    pending()
+                        && !window.is_visible()
                         && !self.closed.get()
                         && self.delivery.enabled.get()
                         && self.opening.get() == opening
@@ -414,6 +421,7 @@ impl Picker {
         } else {
             desktop_focus::Paste::Refused(CopyReason::PasteUnavailable)
         };
+        // Once dispatch started, Escape cannot change the receipt or restoration.
         let effect = match pasted {
             desktop_focus::Paste::Sent | desktop_focus::Paste::Partial => {
                 let received = crate::give_back::received(&clipboard, target, || {

@@ -995,6 +995,46 @@ fn a_pinned_picker_cannot_paste_after_a_tab_switch() {
             }),
         },
     };
+    // Escape may only fold a panel or clear the field. Test both a late
+    // grant and one already waiting for the clipboard writer.
+    let mut task = task;
+    for (index, id) in ["d", "e"].into_iter().enumerate() {
+        task.id = DeliveryId::try_from(id.repeat(32)).unwrap();
+        task.clipboard_guard = Some(picker.press_guard());
+        let before = picker.clipboard_changes.get();
+        glib::MainContext::default().block_on(async {
+            let lock = picker.delivery.clipboard.write.lock().await;
+            let escape = || {
+                let _ = picker.key(gdk::Key::Escape, 9, gdk::ModifierType::empty());
+                picker.held.borrow_mut().remove(&9);
+            };
+            if index == 0 {
+                escape();
+                drop(lock);
+                picker.task(&task).await;
+            } else {
+                let withdraw = async {
+                    escape();
+                    drop(lock);
+                };
+                futures_util::join!(picker.task(&task), withdraw);
+            }
+        });
+        assert!(window.is_visible());
+        assert_eq!(picker.clipboard_changes.get(), before);
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|message| matches!(
+            message,
+            Message::Done(PickerDone {
+                outcome: PickerOutcome::Delivered {
+                    effect: DeliveryEffect::Stopped {},
+                    ..
+                },
+                ..
+            })
+        )));
+    }
+    task.id = DeliveryId::try_from("c".repeat(32)).unwrap();
+    task.clipboard_guard = Some(picker.press_guard());
     focus_x11(&editor);
     tabs.set_current_page(Some(1));
     second.grab_focus();
