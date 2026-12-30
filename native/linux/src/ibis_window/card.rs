@@ -433,6 +433,18 @@ impl Sheet {
                 item.set_child(None::<&gtk::Widget>);
             }
         });
+        // Tab from outside asks for a row that a scrolled list hasn't drawn, so its frame gets
+        // the keyboard. The first row with a control is the one that was meant.
+        let entered = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(&sheet);
+        entered.connect_is_focus_notify(move |entered| {
+            if entered.is_focus()
+                && let Some(sheet) = weak.upgrade()
+            {
+                sheet.enter();
+            }
+        });
+        sheet.scroll.add_controller(entered);
         let weak = sheet.dialog.downgrade();
         sheet.cancel.connect_clicked(move |_| {
             if let Some(dialog) = weak.upgrade() {
@@ -511,6 +523,25 @@ impl Sheet {
             typed: typed.collect(),
         };
         home.save_from(self.dialog.clone(), self.error.clone(), work);
+    }
+
+    /// Give the keyboard to the first row that has a control.
+    fn enter(&self) {
+        let first = (0..self.rows.n_items()).find_map(|place| {
+            let data = self.rows.item(place).and_downcast::<glib::BoxedAnyObject>()?;
+            let row = data.borrow::<CardRow>();
+            (row.tick.is_some() || row.choice.is_some() || row.input.is_some()).then(|| (place, row.id.clone()))
+        });
+        let Some((place, id)) = first else { return };
+        self.list.scroll_to(place, gtk::ListScrollFlags::NONE, None);
+        let control = self.controls.borrow().get(&id).and_then(glib::WeakRef::upgrade);
+        match control.filter(|control| control.is_mapped()) {
+            Some(control) => {
+                control.grab_focus();
+            }
+            // Drawing the row gives it the keyboard.
+            None => drop(self.focus.replace(Some(id))),
+        }
     }
 
     /// Give `widget` the keyboard if this row is to have it.
@@ -989,7 +1020,7 @@ mod tests {
             found.map(|(id, _)| id.clone())
         };
         let context = glib::MainContext::default();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while active().is_none() {
             assert!(std::time::Instant::now() < deadline, "the card did not take the keyboard");
             context.iteration(false);
@@ -1024,6 +1055,17 @@ mod tests {
         assert_eq!(walk(gtk::DirectionType::TabForward), wanted);
         wanted.reverse();
         assert_eq!(walk(gtk::DirectionType::TabBackward), wanted);
+        // Round the whole card and into the list again, as Tab goes.
+        wanted.reverse();
+        sheet.cancel.grab_focus();
+        while !sheet.scroll.child_focus(gtk::DirectionType::TabForward) {
+            assert!(std::time::Instant::now() < deadline, "the list took no Tab");
+        }
+        while sheet.scroll.is_focus() {
+            assert!(std::time::Instant::now() < deadline, "the keyboard stayed on the frame");
+            context.iteration(false);
+        }
+        assert_eq!(walk(gtk::DirectionType::TabForward), wanted);
         home.window.destroy();
     }
 
