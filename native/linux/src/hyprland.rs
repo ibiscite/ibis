@@ -19,7 +19,6 @@ pub struct Window {
     pub address: String,
     pub pid: Option<u32>,
     pub class: Option<String>,
-    pub title: Option<String>,
 }
 
 /// Hyprland's request socket for this session, when Ibis runs inside one.
@@ -71,6 +70,17 @@ pub fn active() -> Option<Window> {
     active_at(&socket()?)
 }
 
+/// The title of the window named by its address, while it is in front. Hyprland
+/// sends it with every answer; only an editor's is taken from there.
+pub fn title(address: &str) -> Option<String> {
+    title_in(ask(&socket()?, "j/activewindow")?.as_bytes(), address)
+}
+
+fn title_in(reply: &[u8], address: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(reply).ok()?;
+    (value["address"].as_str() == Some(address)).then(|| value["title"].as_str().map(str::to_owned))?
+}
+
 fn active_at(socket: &Path) -> Option<Window> {
     window(ask(socket, "j/activewindow")?.as_bytes())
 }
@@ -86,7 +96,6 @@ fn window(reply: &[u8]) -> Option<Window> {
             .and_then(|pid| u32::try_from(pid).ok())
             .filter(|pid| *pid > 0),
         class: crate::desktop_focus::app_class(value["class"].as_str()),
-        title: value["title"].as_str().map(str::to_owned),
     })
 }
 
@@ -201,9 +210,10 @@ mod tests {
                 address: "0x5581a2b3c4d0".into(),
                 pid: Some(4242),
                 class: Some("obsidian".into()),
-                title: Some("Invented notes".into()),
             })
         );
+        assert_eq!(title_in(reply, "0x5581a2b3c4d0").as_deref(), Some("Invented notes"));
+        assert_eq!(title_in(reply, "0x1"), None);
         assert_eq!(window(b"{}"), None);
         assert_eq!(window(b"not json"), None);
         assert_eq!(
@@ -212,7 +222,6 @@ mod tests {
                 address: "0x1".into(),
                 pid: None,
                 class: None,
-                title: None,
             })
         );
     }
@@ -239,7 +248,6 @@ mod tests {
                 address: "0xabc".into(),
                 pid: Some(77),
                 class: None,
-                title: None,
             })
         );
         server.join().unwrap();

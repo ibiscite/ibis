@@ -160,7 +160,8 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Wayland). It keeps only the kind of file the title names, LaTeX, Typst or
   Markdown, so the citation has a form that file can use. Ibis discards the
   title immediately and neither sends, saves nor logs it. It reads no other
-  app's title for this.
+  app's title for this. Hyprland sends the title along whenever Ibis asks which
+  window is in front; Ibis passes over it unless that window is such an editor.
 - **Windows paste:** checks foreground window/process, integrity and password
   field status through UI Automation. Uncertain or disallowed targets copy
   instead. Delivery safeguards are in [architecture](docs/architecture.md#desktop-app).
