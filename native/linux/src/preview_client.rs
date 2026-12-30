@@ -265,12 +265,16 @@ mod tests {
 
     #[test]
     fn reused_document_numbers_do_not_reach_a_new_connection() {
-        let client = Client::standalone();
-        let old = client.clone();
-        assert!(client.current());
-        STANDALONE.with_borrow_mut(Option::take);
-        assert!(!old.current());
-        assert!(Client::standalone().current());
+        glib::MainContext::new()
+            .with_thread_default(|| {
+                let client = Client::standalone();
+                let old = client.clone();
+                assert!(client.current());
+                STANDALONE.with_borrow_mut(Option::take);
+                assert!(!old.current());
+                assert!(Client::standalone().current());
+            })
+            .unwrap();
     }
 
     #[test]
