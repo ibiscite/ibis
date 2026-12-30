@@ -443,6 +443,14 @@ fn a_replaced_list_that_waits_goes_after_a_restart() {
     p.files.watch_replaced();
     assert!(waits() && !p.kept());
     drop(program);
+    // A note about a drive that isn't there stays until somebody can look.
+    let away = p.path.with_file_name("drive").join("refs.bib");
+    file::note_replaced(&p.files, &away);
+    p.files.watch_replaced();
+    let noted = |id: &String| p.files.read_note::<std::path::PathBuf>("replaced-", id).as_ref() == Some(&away);
+    assert!(p.files.notes("replaced-").iter().any(noted), "the drive is away");
+    fs::create_dir(away.parent().unwrap()).unwrap();
+    p.files.watch_replaced();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(200);
     while waits() || !p.files.notes("replaced-").is_empty() {
         assert!(std::time::Instant::now() < until);

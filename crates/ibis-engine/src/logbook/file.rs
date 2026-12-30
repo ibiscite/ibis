@@ -289,21 +289,25 @@ pub(super) fn wait(path: &Path, file: &Path, print: &str) {
     }
 }
 
-/// The files that [`wait`] beside `path`, with their prints.
-fn waiting(path: &Path) -> Vec<(PathBuf, String)> {
+/// The files that [`wait`] beside `path`, with their prints. An error says that
+/// nobody could look, as on a drive that is not there.
+fn waiting(path: &Path) -> std::io::Result<Vec<(PathBuf, String)>> {
     let (Some(folder), Some(start)) = (path.parent(), asides(path)) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let start = format!("{start}{WAITING}-");
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let (print, number) = name.to_str()?.strip_prefix(&start)?.split_once('-')?;
-            number.parse::<u16>().ok()?;
-            is_print(print).then(|| (entry.path(), print.to_owned()))
-        })
-        .collect()
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if let Some((print, number)) = (name.to_str()).and_then(|name| name.strip_prefix(&start)?.split_once('-'))
+            && number.parse::<u16>().is_ok()
+            && is_print(print)
+        {
+            files.push((entry.path(), print.to_owned()));
+        }
+    }
+    Ok(files)
 }
 
 /// Delete a file that waits, once nobody can save into it. A save that did reach
@@ -365,7 +369,7 @@ pub(crate) fn watch_again(store: &Proposals) {
     for id in store.notes(NOTE) {
         if let Some(path) = store.read_note::<PathBuf>(NOTE, &id) {
             watch(&path, Some(store));
-            if waiting(&path).is_empty() {
+            if waiting(&path).is_ok_and(|files| files.is_empty()) {
                 store.drop_note(NOTE, &id);
             }
         }
@@ -378,7 +382,7 @@ static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 #[cfg(test)]
 pub(super) fn watched(path: &Path) -> Vec<PathBuf> {
     let asked = WATCHED.recover_lock().contains(path);
-    let files = waiting(path).into_iter().map(|(file, _)| file);
+    let files = waiting(path).into_iter().flatten().map(|(file, _)| file);
     files.filter(|_| asked).collect()
 }
 
@@ -386,7 +390,7 @@ pub(super) fn watched(path: &Path) -> Vec<PathBuf> {
 /// thread does it for each path. Where the process ends first, the next start
 /// or the next writer goes on.
 pub(super) fn watch(path: &Path, store: Option<&Proposals>) {
-    if waiting(path).is_empty() || !WATCHED.recover_lock().insert(path.to_owned()) {
+    if waiting(path).map_or(true, |files| files.is_empty()) || !WATCHED.recover_lock().insert(path.to_owned()) {
         return;
     }
     let (watched, store) = (path.to_owned(), store.cloned());
@@ -396,13 +400,15 @@ pub(super) fn watch(path: &Path, store: Option<&Proposals>) {
     let started = std::thread::Builder::new().name("replaced-file".into()).spawn(move || {
         let mut pause = Duration::from_secs(1);
         loop {
-            for file in waiting(&watched) {
+            for file in waiting(&watched).into_iter().flatten() {
                 put_away(&watched, &file, store.as_ref(), ibis_os::atomic_file::idle);
             }
             {
                 let mut all = WATCHED.recover_lock();
-                if waiting(&watched).is_empty() {
-                    if let Some(store) = &store {
+                let left = waiting(&watched);
+                if !left.as_ref().is_ok_and(|files| !files.is_empty()) {
+                    // Without its drive, the note stays for the next start.
+                    if let (Some(store), Ok(_)) = (&store, &left) {
                         store.drop_note(NOTE, &note(&watched));
                     }
                     all.remove(&watched);
@@ -515,7 +521,7 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         }
     }
     // A process that ends soon still finds a late save. Deleting can take longer.
-    for file in waiting(path) {
+    for file in waiting(path).map_err(failed)? {
         put_away(path, &file, Some(store), |_| false);
     }
     watch(path, Some(store));
