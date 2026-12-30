@@ -784,10 +784,14 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     };
     show(1, ["a", "b"]);
     let strip = picker.citation_strip().unwrap();
-    strip.set_direction(gtk::TextDirection::Ltr);
     assert!(strip.first_child().unwrap().grab_focus());
+    let down = || picker.key(gdk::Key::Down, 116, gdk::ModifierType::empty());
     let right = || picker.key(gdk::Key::Right, 114, gdk::ModifierType::empty());
-    assert!(right().is_stop());
+    assert!(
+        !right().is_stop() && rx.try_recv().is_err(),
+        "Right only goes to the next part"
+    );
+    assert!(down().is_stop());
     assert!(matches!(
         rx.try_recv(),
         Ok(Message::Press(PickerPress {
@@ -801,7 +805,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert_eq!(strip.focus_child(), strip.last_child());
     let after = picker.scene.borrow().clone().unwrap();
     assert!(citation::new_order(before.citation.as_ref().unwrap(), after.citation.as_ref().unwrap()).is_some());
-    assert!(picker.key(gdk::Key::Left, 113, gdk::ModifierType::empty()).is_stop());
+    assert!(picker.key(gdk::Key::Up, 111, gdk::ModifierType::empty()).is_stop());
     assert!(matches!(
         rx.try_recv(),
         Ok(Message::Press(PickerPress {
@@ -844,7 +848,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     entry.set_text("14");
     entry.set_position(1);
     let _ = rx.try_recv().unwrap();
-    assert!(!right().is_stop());
+    assert!(!down().is_stop());
     draw(4, 1, vec![occurrence("b"), occurrence("a")]);
     assert_eq!(entry.text(), "14");
     assert_eq!(entry.position(), 1);

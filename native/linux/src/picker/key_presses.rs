@@ -146,7 +146,7 @@ impl Picker {
             .is_none_or(|w| w.is_ancestor(&self.search) || w == &self.search);
         let editing = focus.as_ref().and_then(|f| f.downcast_ref::<gtk::Text>());
         if mods.is_empty()
-            && matches!(key, gdk::Key::Left | gdk::Key::Right)
+            && matches!(key, gdk::Key::Up | gdk::Key::Down)
             && scene.panel.is_none()
             && editing.is_none()
             && let Some(change) = self.move_chip(scene, key)

@@ -146,14 +146,15 @@ impl Picker {
         panels::contents(&scroll)
     }
 
+    /// Up and Down move the marked part, as on the Mac. Left and Right are
+    /// GTK's own way from part to part.
     pub(super) fn move_chip(&self, scene: &PickerScene, key: gdk::Key) -> Option<PickerTouch> {
         let strip = self.citation_strip()?;
         let reference = focused_index(&strip)?;
         let item = scene.citation.as_ref()?.references.get(reference)?;
-        let forward = (key == gdk::Key::Right) != (strip.direction() == gtk::TextDirection::Rtl);
         item.added.then_some(PickerTouch::Reorder {
             reference,
-            steps: if forward { 1 } else { -1 },
+            steps: if key == gdk::Key::Down { 1 } else { -1 },
         })
     }
 
