@@ -206,7 +206,7 @@ impl Logbook {
                     let users: std::collections::BTreeSet<_> = (review.needed.iter())
                         .filter_map(|(_, why)| match why {
                             Why::Used(by) | Why::CantTell(Some(by)) => Some(by.as_str()),
-                            Why::Changed | Why::CantTell(None) => None,
+                            Why::Changed | Why::Gone | Why::CantTell(None) => None,
                         })
                         .collect();
                     return Err(WriteError::naming(WriteProblem::StillUsed, users.into_iter()));

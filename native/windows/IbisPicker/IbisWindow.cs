@@ -251,7 +251,7 @@ public sealed partial class IbisWindow : Window
         {
             if (!ReferenceEquals(inlinePreview, rows)) return;
             ClearPreview();
-            ReadSavedDocument();
+            ReadSaved();
         };
         actions.Children.Add(cancel);
         rows.Children.Add(actions);
@@ -676,15 +676,37 @@ public sealed partial class IbisWindow : Window
         {
             if (client != engine) return;
             savedDocument = path;
-            ReadSavedDocument();
+            ReadSaved();
+        });
+        client.LibrarySaved += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (client != engine) return;
+            librarySaved = true;
+            ReadSaved();
         });
         return client;
     }
 
     // The checked document was saved again. Its list is read again once nothing else runs.
     private string? savedDocument;
+    // Something else wrote the list the Library page shows. Any reading of that page settles it.
+    private bool librarySaved;
     // The list on screen is being read again. It stays there until the new one takes its place.
     private bool refreshing;
+
+    private void ReadSaved()
+    {
+        if (librarySaved && !busy && inlinePreview is null && !closing.IsCancellationRequested &&
+            ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+            _ = RunAsync(async client =>
+            {
+                double? place = FindScroll(LibraryRows)?.VerticalOffset;
+                await ReadLibraryAsync(client);
+                LibraryRows.UpdateLayout();
+                FindScroll(LibraryRows)?.ChangeView(null, place, null, disableAnimation: true);
+            }, reading: true);
+        else ReadSavedDocument();
+    }
 
     /// <summary>Asks nothing online, and leaves any other report or an open review alone.</summary>
     private void ReadSavedDocument()
@@ -787,7 +809,7 @@ public sealed partial class IbisWindow : Window
                     _ = FilterLibraryAsync(query);
                 else if (pendingSearch is { } text)
                     _ = SearchLibraryAsync(text);
-                else ReadSavedDocument();
+                else ReadSaved();
             }
         }
     }

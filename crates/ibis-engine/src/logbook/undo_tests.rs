@@ -790,3 +790,36 @@ fn an_addition_taken_back_after_a_restart_ends_its_record() {
     assert_eq!(p.list(), "");
     assert!(!p.book.is_open() && !p.kept());
 }
+
+#[test]
+fn an_old_copy_written_over_an_addition_leaves_it_gone_not_changed() {
+    const ELM: &str = "@book{elm,title={Lamps}}\n";
+    let old = format!("{OAK}\n@misc{{ash, title = {{Invented Ash}}}}\n");
+    // Added to a list, then the old list again; the first entry of a new list, then an empty one.
+    for (before, after, now) in [
+        (Some(&*old), format!("{old}{ELM}"), &*old),
+        (None, ELM.to_owned(), ""),
+        (None, ELM.to_owned(), &*old),
+        // The words of an entry were changed, and then the entry left.
+        (Some(&*old), old.replace("Ash", "Elm"), OAK),
+    ] {
+        let p = Project::new();
+        match before {
+            Some(text) => fs::write(&p.path, text).unwrap(),
+            None => fs::remove_file(&p.path).unwrap(),
+        }
+        let step = bib::step(&p.path, before, &after).unwrap();
+        let change = Change::by_person("add", "Add".into(), vec![step]).unwrap();
+        let id = p
+            .book
+            .make(&p.files.lock().unwrap(), change, &|| Ok(()))
+            .unwrap()
+            .change;
+        // As an editor saves: a new file under the name.
+        let beside = p.path.with_extension("tmp");
+        fs::write(&beside, now).unwrap();
+        fs::rename(&beside, &p.path).unwrap();
+        assert_eq!(p.undo(&id).unwrap(), Became::Gone, "{after:?} then {now:?}");
+        assert_eq!(fs::read_to_string(&p.path).unwrap(), now);
+    }
+}

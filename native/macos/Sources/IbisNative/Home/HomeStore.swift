@@ -243,6 +243,11 @@ final class HomeStore: ObservableObject {
         self.useLibrary = useLibrary
         self.dropPDF = dropPDF
         recentDocuments = Self.recents()
+        let written = engine.savedLibraries.stream
+        Task { [weak self] in
+            // Another page reads the list again when it comes back to it.
+            for await _ in written { self?.refreshLibrary() }
+        }
         let saved = engine.savedDocuments.stream
         Task { [weak self] in
             for await path in saved {

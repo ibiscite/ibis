@@ -254,6 +254,8 @@ pub(crate) enum State {
 pub(crate) enum Why {
     /// Someone changed it since.
     Changed,
+    /// Someone took it out since. It can come back with an older copy of the file.
+    Gone,
     /// This, for a person, still uses it.
     Used(String),
     /// Nobody can tell whether something uses it, such as this.
@@ -268,6 +270,8 @@ pub(crate) enum Now {
     Split(bool),
     /// Someone else's.
     Changed,
+    /// What Ibis wrote was taken out, and nothing is in its place.
+    Gone,
 }
 
 /// What a carrier gets to do: all of `moves` in one go, or none.
@@ -510,7 +514,7 @@ impl State {
             Self::Done => (Became::Done, None),
             Self::NotDone => (Became::NotDone, None),
             Self::TakenBack => (Became::TakenBack, None),
-            Self::Gone => (Became::Gone, None),
+            Self::Gone | Self::Left(Why::Gone) => (Became::Gone, None),
             Self::Left(Why::Changed) => (Became::Changed, None),
             Self::Left(Why::Used(by)) => (Became::Used, Some(by.clone())),
             Self::Left(Why::CantTell(by)) => (Became::CantTell, by.clone()),
@@ -976,7 +980,7 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
         (State::TakingBack, Now::After) => State::Done,
         (State::TakingBack, Now::Before) if all(Now::Before) && written => State::TakenBack,
         (State::TakingBack, Now::Before) => State::Unknown,
-        (State::TakingBack, Now::Changed) => State::Left(Why::Changed),
+        (State::TakingBack, Now::Changed | Now::Gone) => State::Left(Why::Changed),
         (State::Planned, _) | (State::Started, Now::Before) => State::NotDone,
         // The words alone can be someone else's.
         (State::Started, Now::After) if all(Now::After) && written => State::Done,

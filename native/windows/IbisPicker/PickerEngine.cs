@@ -210,6 +210,7 @@ internal sealed class PickerEngine : IDisposable
     internal event Action<string?>? EditorChanged;
     /// <summary>The checked document, or a bibliography behind it, was saved again.</summary>
     internal event Action<string>? DocumentSaved;
+    internal event Action? LibrarySaved;
     internal Language InterfaceLanguage { get; }
     private int nextId;
     private bool greeted;
@@ -536,6 +537,9 @@ internal sealed class PickerEngine : IDisposable
                 break;
             case EventDocument saved:
                 DocumentSaved?.Invoke(saved.Path);
+                break;
+            case EventLibrary:
+                LibrarySaved?.Invoke();
                 break;
             case EventJob update:
                 home?.Writer.TryWrite(update.Job);

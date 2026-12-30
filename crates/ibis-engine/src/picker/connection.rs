@@ -270,10 +270,8 @@ impl<'a> Connection<'a> {
         let _speaking = crate::catalogue::speak(self.language);
         self.check_history();
         let mut events = Vec::new();
-        if let Some(changes) = &self.changes
-            && let Some(path) = self.home.outdated(changes)
-        {
-            events.push(Event::Document { path });
+        if let Some(changes) = &self.changes {
+            events.extend(self.home.outdated(changes));
         }
         for job in self.preview.ready() {
             let reply = self

@@ -42,6 +42,7 @@ use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::ability::AbilityAnswer;
+use ibis_core::contract::events::Event;
 use ibis_core::contract::home::*;
 use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
@@ -100,8 +101,22 @@ impl Session {
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
+        let earlier = self.library_files.as_ref().map(live::Sources::again);
         let read = work.engine.open_chosen(source.as_ref(), profile, &work.cancel);
-        self.show(work, source.as_ref(), read.err(), Some(saved))
+        let shown = self.show(work, source.as_ref(), read.err(), Some(saved))?;
+        // A list that can't be read now is read again once it is saved.
+        let chosen = match &source {
+            Some(settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
+            _ => None,
+        };
+        let read = self
+            .browse
+            .libraries
+            .values()
+            .filter_map(|library| library.file.clone());
+        let files: std::collections::BTreeSet<_> = read.chain(chosen).collect();
+        self.library_files = Some(live::Sources::new(files).since(&earlier.unwrap_or_default()));
+        Ok(shown)
     }
 
     /// The overview of a library that is open in `engine`, or still `reading`.
@@ -123,6 +138,7 @@ impl Session {
             overview.references = None;
         }
         self.browse.reading = reading;
+        self.library_files = None;
         Ok(overview)
     }
 
@@ -174,6 +190,11 @@ pub(crate) struct Session {
     here: Option<(Option<String>, Fingerprint)>,
     state: Arc<Mutex<State>>,
     watch: live::Watch,
+    library_watch: live::Watch,
+    /// The files behind the Library page.
+    library_files: Option<live::Sources>,
+    /// The last job whose own writing the page was told of by its result.
+    told: u64,
 }
 
 #[derive(Default)]
@@ -669,14 +690,21 @@ impl Session {
         Ok((*job.state).clone())
     }
 
-    /// The document whose report is out of date, because it or a bibliography
-    /// behind it was saved again. While a job runs this waits: the job may be
-    /// the very check that is needed.
-    pub(crate) fn outdated(&mut self, changes: &Arc<Subscription>) -> Option<String> {
+    /// What is on screen and out of date, because a file behind it was saved
+    /// again. While a job runs this waits: the job may be the very reading
+    /// that is needed.
+    pub(crate) fn outdated(&mut self, changes: &Arc<Subscription>) -> Vec<Event> {
+        let mut out = Vec::new();
         let sources = {
             let state = self.state.recover_lock();
-            if state.last.as_ref().is_some_and(|job| job.state.running) {
-                return None;
+            if let Some(job) = &state.last {
+                if job.state.running {
+                    return out;
+                }
+                if job.writes && self.told != job.state.id {
+                    self.told = job.state.id;
+                    self.library_files = self.library_files.as_ref().map(live::Sources::again);
+                }
             }
             state.memory.sources.clone()
         };
@@ -687,12 +715,22 @@ impl Session {
                 changes.wake();
             }
         };
-        if !self.watch.stirred(sources.as_ref(), wake) {
-            return None;
+        if self.watch.stirred(sources.as_ref(), wake.clone())
+            && let Some(sources) = &mut self.state.recover_lock().memory.sources
+            && sources.saved_again()
+            && let Some(document) = sources.first()
+        {
+            out.push(Event::Document {
+                path: document.to_string_lossy().into_owned(),
+            });
         }
-        let mut state = self.state.recover_lock();
-        let sources = state.memory.sources.as_mut()?;
-        sources.saved_again().then(|| sources.document.clone())
+        if self.library_watch.stirred(self.library_files.as_ref(), wake)
+            && let Some(files) = &mut self.library_files
+            && files.saved_again()
+        {
+            out.push(Event::Library {});
+        }
+        out
     }
 
     pub(crate) fn cancel(&mut self, id: u64, switched: bool) -> Result<HomeJobState, EngineError> {
@@ -714,6 +752,7 @@ impl Session {
         state.memory = Memory::default();
         self.card = Default::default();
         self.page = Default::default();
+        self.library_files = None;
     }
 }
 

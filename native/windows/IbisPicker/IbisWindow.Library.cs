@@ -100,6 +100,7 @@ public sealed partial class IbisWindow
     {
         var previous = overview;
         var sourceGeneration = libraryGeneration;
+        librarySaved = false;
         try
         {
             var loaded = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);

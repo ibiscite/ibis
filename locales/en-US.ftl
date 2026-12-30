@@ -2484,8 +2484,8 @@ claim-cant-tell-in =
     }
 claim-gone =
     { $count ->
-        [one] { $spots } was already gone.
-       *[other] These were already gone: { $spots }.
+        [one] There was nothing to undo for { $spots }: it was already removed or changed back.
+       *[other] There was nothing to undo for these, already removed or changed back: { $spots }.
     }
 claim-unknown =
     { $count ->

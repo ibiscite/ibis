@@ -63,6 +63,8 @@ final class EngineClient: @unchecked Sendable {
     let pickerChanges = AsyncStream<Event>.makeStream()
     /// The checked document, each time it or a bibliography behind it was saved again.
     let savedDocuments = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    /// Something else wrote the list the Library page shows.
+    let savedLibraries = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
@@ -266,6 +268,7 @@ final class EngineClient: @unchecked Sendable {
         case let .preview(job, reply): previews[job]?.complete(reply)
         case .scene, .task: pickerChanges.continuation.yield(change)
         case let .document(path): savedDocuments.continuation.yield(path)
+        case .library: savedLibraries.continuation.yield(())
         default: break
         }
     }

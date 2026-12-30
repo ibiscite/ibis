@@ -4743,8 +4743,8 @@ fn a_checked_document_asks_for_another_look_once_per_save() {
     let seen = |fixture: &mut Fixture| {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            if let Some(path) = fixture.jobs.outdated(&changes) {
-                return Some(path);
+            if let Some(event) = fixture.jobs.outdated(&changes).pop() {
+                return Some(event);
             }
             if Instant::now() > deadline {
                 return None;
@@ -4754,19 +4754,29 @@ fn a_checked_document_asks_for_another_look_once_per_save() {
     };
     let report = fixture.report(HomeWork::CheckDocument { path: path.clone() });
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(fixture.jobs.outdated(&changes), None);
+    assert!(fixture.jobs.outdated(&changes).is_empty());
 
     fs::write(&bib, entry("lamps") + &entry("harbour")).unwrap();
-    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
-    assert_eq!(fixture.jobs.outdated(&changes), None);
+    assert!(matches!(seen(&mut fixture), Some(Event::Document { path: saved }) if saved == path));
+    assert!(fixture.jobs.outdated(&changes).is_empty());
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     assert!(report.findings.is_empty(), "{}", report.message);
 
     fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps; @absent].\n").unwrap();
-    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
+    assert!(matches!(seen(&mut fixture), Some(Event::Document { path: saved }) if saved == path));
+    // The Library page asks too, once its own file is written by something else.
+    let saved = fixture.library.clone();
+    fs::write(&saved, entry("lamps")).unwrap();
     fixture.jobs.clear();
+    fixture.overview();
+    assert!(fixture.jobs.outdated(&changes).is_empty());
+    fs::write(&saved, entry("harbour") + &entry("dunes")).unwrap();
+    assert!(matches!(seen(&mut fixture), Some(Event::Library {})));
+    assert!(fixture.jobs.outdated(&changes).is_empty());
+    fixture.jobs.clear();
+    fs::write(&saved, entry("closed")).unwrap();
     fs::write(&path, "Closed.\n").unwrap();
-    assert_eq!(fixture.jobs.outdated(&changes), None);
+    assert!(fixture.jobs.outdated(&changes).is_empty());
 }
 
 #[test]

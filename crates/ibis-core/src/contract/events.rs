@@ -64,6 +64,9 @@ pub enum Event {
     Document {
         path: String,
     },
+    /// A file behind the Library page was written by something else, or by
+    /// another part of Ibis. Send `home/overview` again if the page is shown.
+    Library {},
     Preview {
         job: u64,
         reply: Arc<super::preview::PreviewReply>,

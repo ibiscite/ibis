@@ -440,6 +440,8 @@ impl<'a> List<'a> {
             Now::After
         } else if self.locate(edit, false).is_some() {
             Now::Before
+        } else if edit.spot != WHOLE && edit.after.is_some() && matches!(self.at(&edit.spot), Ok(None)) {
+            Now::Gone
         } else {
             Now::Changed
         }
@@ -452,7 +454,7 @@ impl<'a> List<'a> {
         let mut changed: Vec<_> = edits
             .iter()
             .zip(&now)
-            .filter(|(_, state)| **state == Now::Changed)
+            .filter(|(_, state)| matches!(state, Now::Changed | Now::Gone))
             .map(|(edit, _)| edit)
             .collect();
         while let Some(parent) = changed.pop() {
@@ -616,8 +618,17 @@ impl Carrier for Bib<'_> {
             let (now, mark) = if missing(self.0) {
                 (Now::Before, file::absent())
             } else if step.created.is_none() || file::identity(self.0) != step.created {
+                // Someone else's file. Whether it has any of Ibis's entries still is the question.
+                let text = write::bib::read(self.0)?;
+                let list = List::read(&text)?;
+                let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
+                let ours = ours.and_then(|text| BibFile::for_adding(text).ok());
+                let gone = ours.is_some_and(|ours| {
+                    let ours = ours.pieces();
+                    !ours.is_empty() && ours.iter().all(|piece| matches!(list.at(&spot(piece)), Ok(None)))
+                });
                 return Ok(Seen {
-                    now: vec![Now::Changed],
+                    now: vec![if gone { Now::Gone } else { Now::Changed }],
                     marked: false,
                 });
             } else {

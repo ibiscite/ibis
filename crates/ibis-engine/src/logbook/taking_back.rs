@@ -185,6 +185,9 @@ impl Logbook {
                 });
                 record.states[at][place] = match (now, needed) {
                     (Now::Before, _) => State::Gone,
+                    // An addition is over. What Ibis changed can still come back with an older copy.
+                    (Now::Gone, _) if step.edits[place].before.is_none() => State::Gone,
+                    (Now::Gone, _) => State::Left(Why::Gone),
                     (Now::Split(result), None) if was[at][place] == State::Interrupted(result) => State::TakingBack,
                     _ if matches!(was[at][place], State::Interrupted(_)) => was[at][place].clone(),
                     (Now::Split(_) | Now::Changed, _) => State::Left(Why::Changed),

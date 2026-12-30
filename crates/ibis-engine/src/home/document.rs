@@ -471,7 +471,7 @@ impl Work {
         } else {
             own
         };
-        super::live::Sources::new(&document.path, files)
+        super::live::Sources::new(std::iter::once(PathBuf::from(&document.path)).chain(files))
     }
 
     /// “Paragraph 5” in Word and OpenDocument, “Line 5” in text files.

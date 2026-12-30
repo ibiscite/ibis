@@ -2,7 +2,7 @@
 mod changes;
 mod requests;
 
-pub use changes::{Completion, shutdown};
+pub use changes::{Completion, Saved, shutdown};
 use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
@@ -100,7 +100,7 @@ pub struct Stream {
     subscribed: bool,
     pub changes: Option<changes::Changes>,
     /// Taken once by the window that listens.
-    pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
+    pub saved: Option<tokio::sync::broadcast::Receiver<Saved>>,
     id: u64,
     choose: Option<ibis_core::contract::picking::PickerChoose>,
     editor: Option<String>,

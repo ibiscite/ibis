@@ -527,7 +527,7 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
   assert.equal(notices.at(-1).text, "Added \u2068@nowhere2026\u2069 to \u2068~/Invented/references.bib\u2069. Undo");
   plugin.engine.call = async () => ({ claims: [{ spot: "nowhere2026", is: "gone" }] });
   await notices.at(-1).buttons[0].click();
-  assert.equal(notices.at(-1), "\u2068@nowhere2026\u2069 was already gone.");
+  assert.equal(notices.at(-1), "There was nothing to undo for \u2068@nowhere2026\u2069: it was already removed or changed back.");
   notices.length = 0;
 });
 

@@ -1,7 +1,7 @@
 //! The Ibis window uses native navigation for the Library, documents and review.
 //! The engine owns the sections, words and jobs. The window draws updates from the engine.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
-use crate::engine::{Process, Stream};
+use crate::engine::{Process, Saved, Stream};
 use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
@@ -1296,8 +1296,8 @@ impl Home {
         glib::spawn_future_local(async move {
             use tokio::sync::broadcast::error::RecvError;
             loop {
-                let path = match saved.recv().await {
-                    Ok(path) => path,
+                let written = match saved.recv().await {
+                    Ok(written) => written,
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => {
                         // The old job and its cancel id ended with this connection.
@@ -1317,8 +1317,18 @@ impl Home {
                 let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) else {
                     return;
                 };
-                home.saved_document.replace(Some(path));
-                home.read_saved_document();
+                match written {
+                    Saved::Document(path) => {
+                        home.saved_document.replace(Some(path));
+                        home.read_saved_document();
+                    }
+                    Saved::Library => {
+                        home.overview_stale.set(true);
+                        if !home.busy.get() && home.section.get() == HomeSection::Library {
+                            home.read_library();
+                        }
+                    }
+                }
             }
         });
     }
