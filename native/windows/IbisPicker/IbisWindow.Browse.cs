@@ -230,13 +230,11 @@ public sealed partial class IbisWindow
     private Task SelectAllLibraryAsync() => libraryView is { CanSelectAll: true }
         ? RunAsync(client => ReadLibraryBrowseAsync(client, all: true)) : Task.CompletedTask;
 
-    private async void LibraryKeyDown(object sender, KeyRoutedEventArgs args)
+    private void LibraryKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.A && PickerKeys.IsDown(VirtualKey.Control))
-        {
+        // Suppress ListView's own page-only Select All when the binding was removed or moved.
+        if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) == "Control+a")
             args.Handled = true;
-            await SelectAllLibraryAsync();
-        }
         else if (args.Key == VirtualKey.Escape && libraryPane == LibraryPaneKind.None && inlinePreview is null)
         {
             args.Handled = true;
@@ -440,9 +438,9 @@ public sealed partial class IbisWindow
         Command("LibraryAttachPdf", view.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, view.AttachPdf)).IsEnabled = single is { CanAttach: true };
         foreach (var ability in view.OnReferences)
             Command("LibraryAbility-" + ability.Id, ability.Title, Symbol.Add, () => ShowAbilityAsync(ability.Id, ids)).IsEnabled = ids.Length > 0;
-        Command("LibrarySelectAll", SettingsDeclaration.Text("home-local-select-all"), Symbol.SelectAll, SelectAllLibraryAsync, "Ctrl+A").IsEnabled = view.CanSelectAll;
+        Command("LibrarySelectAll", SettingsDeclaration.Text("home-local-select-all"), Symbol.SelectAll, SelectAllLibraryAsync, Keys(HomeCommand.SelectAll)).IsEnabled = view.CanSelectAll;
         if (view.Undo is { } undo)
-            Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), receipt: undo);
+            Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), Keys(HomeCommand.UndoChange), receipt: undo);
         more.Add(new AppBarSeparator());
         Command("LibraryBibliography", SettingsDeclaration.Text("session-copy"), Symbol.List, () => CopyBibliographyAsync(ids), list: true).IsEnabled = view.Total > 0;
         Menu("LibraryStyle", SettingsDeclaration.Text("home-citation-style"), styles);
@@ -467,6 +465,9 @@ public sealed partial class IbisWindow
         foreach (var ability in view.Abilities)
             Command("LibraryAbility-" + ability.Id, ability.Title, Symbol.List, () => ShowAbilityAsync(ability.Id));
         Command("LibraryRefresh", SettingsDeclaration.Text("home-refresh"), Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
+
+        string Keys(HomeCommand command) => string.Join(", ",
+            Shortcuts.Where(row => row.Command == command).SelectMany(row => row.Keys).Select(PickerKeys.Shown));
 
         AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false,
             UndoOffer? receipt = null)
