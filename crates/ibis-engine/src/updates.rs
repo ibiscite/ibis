@@ -608,7 +608,7 @@ pub fn answer(
         owner
             .read()
             .cites()
-            .map(Clone::clone)
+            .cloned()
             .map_err(crate::settings::SettingsError::code)
     };
     let change = |edit: &dyn Fn(&mut crate::settings::Settings)| {
