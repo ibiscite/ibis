@@ -265,7 +265,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             {"section":"this-document","title":"This Document"}
         ]}),
     );
-    snapshot(&model["words"], json!({"open_sent":"Open on service"}));
+    assert!(model.get("words").is_none() && model.get("share").is_none());
     let overview = json!({"language":language});
     let before = s.request::<HomeOverview>(overview.clone()).unwrap();
     assert_eq!(before["path"], file);

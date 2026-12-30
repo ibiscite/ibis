@@ -193,6 +193,10 @@ function checkNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
       const source = read(path).replace(tokens, (token, comment) => comment ? token.replace(/[^\r\n]/g, " ") : token);
       for (const match of source.matchAll(calls)) {
         const id = match[1].slice(match[1].indexOf('"') + 1, match[1].lastIndexOf('"'));
+        // Bind literal catalogue ids directly, keeping platform overrides and aliases.
+        for (const language of languages) {
+          if (Object.hasOwn(gtkWords[language], id)) words[language][id] ??= gtkWords[language][id];
+        }
         const unresolved = languages.filter((language) =>
           typeof words[language]?.[id] !== "string" || words[language][id].trim() === ""
           || !Object.hasOwn(words["en-US"] ?? {}, id));
