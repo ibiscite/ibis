@@ -3006,7 +3006,7 @@ cli-check-near = 你指的是 { $keys } 吗？
 cli-check-candidate = 可能是：{ $work }
 cli-check-add = 将 { $source } 添加到所引键下：ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = 多篇文献对应此键
-cli-check-duplicate = 文献库中此键出现两次，Ibis 均不使用
+cli-check-duplicate = 文献库中有多个条目使用此键{ $at }，可能会引用错误的条目
 cli-check-damaged = 无法读取文献库条目
 cli-check-cut-short = 文献库太大，无法完整读取，其中可能有此键
 cli-check-invalid = Ibis 无法查询此键

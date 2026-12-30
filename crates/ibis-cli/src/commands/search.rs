@@ -96,6 +96,11 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         }),
     });
     let mut notes = human::search_notes(&search.source_health, &libraries.libraries, names);
+    if left_out {
+        let found = search.hits.iter().filter_map(|hit| hit.item.object.as_record());
+        let keys = found.filter_map(|record| record.citation_key().ok().flatten());
+        notes.extend(engine.repeated(keys.map(str::to_owned).collect(), Some(query)));
+    }
     if args.get_flag("explain") {
         notes.push(format!("Parsed query {}", json!(search.parsed_query)));
     }

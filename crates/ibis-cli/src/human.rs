@@ -1046,7 +1046,10 @@ fn check_finding(finding: &Finding, show_revision: bool, person: bool) -> String
         DocumentProblem::TooLong => cli("cli-check-too-long", &[]),
         DocumentProblem::Missing => cli("cli-check-missing", &[]),
         DocumentProblem::Ambiguous => cli("cli-check-ambiguous", &[]),
-        DocumentProblem::Duplicate => cli("cli-check-duplicate", &[]),
+        DocumentProblem::Duplicate => {
+            let at = finding.current.as_ref().map(|lines| format!(" (lines {lines})"));
+            cli("cli-check-duplicate", &[("at", &at.unwrap_or_default())])
+        }
         DocumentProblem::Damaged => cli("cli-check-damaged", &[]),
         DocumentProblem::CutShort => cli("cli-check-cut-short", &[]),
         DocumentProblem::Invalid => cli("cli-check-invalid", &[]),
@@ -1399,6 +1402,8 @@ pub(super) struct Citing {
     pub flags: Vec<Vec<&'static str>>,
     pub output: String,
     pub form: CitationForm,
+    /// What to say of the keys that several entries share.
+    pub repeated: Vec<String>,
 }
 impl Citing {
     fn label(&self, item: usize) -> String {
@@ -1613,6 +1618,24 @@ pub(super) fn zotero_failure(error: EngineError, profiles: &[String]) -> String 
     cli("cli-zotero-unreadable", &[("reason", &reason)])
 }
 
+/// Where the entries that share a key are, in brackets.
+fn on_lines(lines: &[usize]) -> String {
+    match lines {
+        [] => String::new(),
+        [line] => format!(" (line {line})"),
+        [rest @ .., last] => format!(
+            " (lines {} and {last})",
+            rest.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+/// A key several entries share, of which the first was used.
+pub(super) fn repeated_key(repeated: &ibis_engine::RepeatedKey) -> String {
+    let at = on_lines(&repeated.lines);
+    cli("cli-key-repeated", &[("key", &field(&repeated.key)), ("at", &at)])
+}
+
 /// Why a citation key did not select exactly one reference.
 pub(super) fn key_failure(
     key: &str,
@@ -1624,17 +1647,7 @@ pub(super) fn key_failure(
     let shown = field(&key.chars().take(80).collect::<String>());
     let lines: Vec<usize> = warnings.iter().filter_map(|warning| warning.line).collect();
     match (error.code, error.reason) {
-        (_, Some(ErrorReason::DuplicateKey)) => {
-            let at = match lines.as_slice() {
-                [] => String::new(),
-                [line] => format!(" (line {line})"),
-                [rest @ .., last] => format!(
-                    " (lines {} and {last})",
-                    rest.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
-                ),
-            };
-            cli("cli-key-duplicate", &[("key", &shown), ("at", &at)])
-        }
+        (_, Some(ErrorReason::DuplicateKey)) => cli("cli-key-duplicate", &[("key", &shown), ("at", &on_lines(&lines))]),
         (_, Some(ErrorReason::DamagedEntry)) => {
             let at = lines.first().map(|line| format!(" on line {line}")).unwrap_or_default();
             let why = warnings

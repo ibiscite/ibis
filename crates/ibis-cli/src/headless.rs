@@ -1,7 +1,7 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
 use crate::app_libraries::Selection;
-use crate::{Failure, keys, settings_backup, sources, writings};
+use crate::{Failure, human, keys, settings_backup, sources, writings};
 use ibis_core::contract::{
     CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
 };
@@ -9,8 +9,8 @@ use ibis_engine::health::Checked;
 use ibis_engine::request::{KeyCitationRequest, ShowRequest};
 use ibis_engine::settings::{Owner, Watching, backup, writings::Writing};
 use ibis_engine::{
-    Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, Reply,
-    SourceWarning, WritingCitation,
+    Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, RepeatedKey,
+    Reply, SourceWarning, WritingCitation,
 };
 use ibis_link::transport::{Connection, Endpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -115,6 +115,10 @@ pub(super) enum Intent {
     KeyAdvice {
         key: String,
         reason: Option<ErrorReason>,
+    },
+    Repeated {
+        keys: Vec<String>,
+        words: Option<String>,
     },
     Edit {
         edit: writings::Edit,
@@ -234,6 +238,21 @@ fn key_advice(engine: &Engine, key: &str, reason: Option<ErrorReason>) -> KeyAdv
         suggestions,
         libraries,
     }
+}
+
+/// Of `keys`, those several entries share, and any whose left-out entries hold `words`.
+fn repeated(engine: &Engine, keys: &[String], words: Option<&str>) -> Vec<RepeatedKey> {
+    let mut found: Vec<RepeatedKey> = vec![];
+    for library in engine.libraries().map(|result| result.libraries).unwrap_or_default() {
+        let named = keys.iter().filter_map(|key| library.repeated(key));
+        let left_out = words.into_iter().flat_map(|words| library.repeated_with(words));
+        for repeated in named.chain(left_out) {
+            if !found.contains(&repeated) {
+                found.push(repeated);
+            }
+        }
+    }
+    found
 }
 
 fn cite_keys(
@@ -390,7 +409,8 @@ impl Host {
             | Intent::OpenFile { .. }
             | Intent::CiteKeys { .. }
             | Intent::CiteWriting { .. }
-            | Intent::KeyAdvice { .. } => answer_here(engine, &intent, cancel),
+            | Intent::KeyAdvice { .. }
+            | Intent::Repeated { .. } => answer_here(engine, &intent, cancel),
             Intent::KeepFolder { folder, skip } => {
                 let (_, settings) =
                     settings_backup::settings_file().map_err(|failure| EngineError::new(failure.code()))?;
@@ -442,6 +462,7 @@ fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Resul
         Intent::CiteKeys { request, writing } => encode(cite_keys(engine, request, writing.as_ref(), cancel)?),
         Intent::CiteWriting { request, writing } => encode(engine.cite_writing(writing, request, cancel)?),
         Intent::KeyAdvice { key, reason } => encode(key_advice(engine, key, *reason)),
+        Intent::Repeated { keys, words } => encode(repeated(engine, keys, words.as_deref())),
         Intent::Select { selection, .. } => encode(selection.open(engine, cancel)?),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } | Intent::StartMcp(_) => {
             Err(offline())
@@ -579,7 +600,9 @@ fn request<T: DeserializeOwned>(
         Intent::Method { method, params } => method.requested(params).deadline(),
         Intent::Search { .. } => Method::Search.deadline(),
         Intent::OpenFile { .. } | Intent::OpenSource { .. } | Intent::Select { .. } => Method::Libraries.deadline(),
-        Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } => Method::Cite.deadline(),
+        Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } | Intent::Repeated { .. } => {
+            Method::Cite.deadline()
+        }
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
         Intent::StartMcp(_) => ibis_engine::Deadline::Startup,
     };
@@ -796,6 +819,21 @@ impl<'a> Backend<'a> {
                 )
                 .unwrap_or_default(),
         }
+    }
+
+    /// What to say of the repeated keys an answer used, or whose left-out entries
+    /// hold the words of a search.
+    pub fn repeated(&self, keys: Vec<String>, words: Option<&str>) -> Vec<String> {
+        let found = match self {
+            Self::Local(engine) => repeated(engine, &keys, words),
+            Self::Remote(remote) => {
+                let words = words.map(str::to_owned);
+                let ask = Intent::Repeated { keys, words };
+                locked(remote).call(&ask, true).unwrap_or_default()
+            }
+        };
+        // A few are a warning; a whole library of them is what `ibis libraries` lists.
+        found.iter().take(5).map(human::repeated_key).collect()
     }
 
     pub fn edit(&self, path: PathBuf, edit: writings::Edit) -> Result<Writing, Failure> {

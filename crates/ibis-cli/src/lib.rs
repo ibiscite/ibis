@@ -2239,6 +2239,9 @@ fn emit(
                 for line in human::citation_report(citation, citing, result.text.is_some()) {
                     say(&line);
                 }
+                for line in &citing.repeated {
+                    say(line);
+                }
             }
             if let Some(project) = writing.and_then(|writing| writing.bibliography.as_ref()) {
                 say(&human::project_report(project));

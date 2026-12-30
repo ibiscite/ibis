@@ -374,15 +374,15 @@ pub(crate) fn load_with_budget(
 
 /// BibTeX and Biber both use the first entry under a key and skip the rest. A
 /// word-for-word copy costs nothing and goes. A different one is named, and
-/// kept beside the library for a person who adds from the file: the answer says
-/// where each of those starts.
+/// kept beside the library for a person who adds from the file: `keys` says where
+/// each entry under such a key starts, the first one included.
 fn drop_copies(
     blocks: &mut Vec<Block<'_>>,
     keys: &mut BTreeMap<String, Vec<SourceWarning>>,
     repeats: &mut Vec<SourceWarning>,
 ) -> HashSet<*const u8> {
     let mut spellings = HashMap::new();
-    let mut first: HashMap<&str, &str> = HashMap::new();
+    let mut first: HashMap<&str, (&str, SourceWarning)> = HashMap::new();
     let mut later = HashSet::new();
     blocks.retain(|block| {
         let entry = !matches!(block.kind.as_str(), "comment" | "preamble" | "string");
@@ -393,8 +393,8 @@ fn drop_copies(
             key: Some(crate::diagnostic_label(key)),
             ..SourceWarning::at(WarningCode::RepeatedKey, Some(block.line))
         };
-        let Some(kept) = first.get(key) else {
-            first.insert(key, block.text);
+        let Some((kept, answers)) = first.get(key) else {
+            first.insert(key, (block.text, warning.clone()));
             let spelling = *spellings.entry(key.to_lowercase()).or_insert(key);
             if spelling != key {
                 // Case-sensitive tools can cite both. This is only a portability warning.
@@ -408,7 +408,9 @@ fn drop_copies(
         if block.text.split_whitespace().eq(kept.split_whitespace()) {
             return false;
         }
-        keys.entry(key.to_owned()).or_default().push(warning.clone());
+        keys.entry(key.to_owned())
+            .or_insert_with(|| vec![answers.clone()])
+            .push(warning.clone());
         repeats.push(warning);
         later.insert(block.text.as_ptr());
         true

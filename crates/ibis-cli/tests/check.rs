@@ -620,3 +620,32 @@ fn a_cited_reference_without_a_pdf_is_named_and_the_check_still_passes() {
     assert!(stdout.contains("No PDF: harbour"), "{stdout}");
     assert!(stdout.contains("Problems: 0."), "{stdout}");
 }
+
+/// The first entry under a key answers, as in LaTeX. It is not always the one
+/// meant, so every way to use the key names it and the lines.
+#[test]
+fn citing_searching_and_checking_all_name_a_repeated_key() {
+    let project = Project::new();
+    project.write(
+        "refs.bib",
+        "@book{fen2020, title = {Tides of the fen}, author = {Fen, Ada}, year = {2020}}\n\n\
+         @book{fen2020, title = {Lanterns of the marsh}, author = {Fen, Bo}, year = {2020}}\n\
+         @book{lee2021, title = {Salt roads}, author = {Lee, Ada}, year = {2021}}\n",
+    );
+    project.write("draft.md", "As shown [@fen2020].\n");
+    let named = "'fen2020' (lines 1 and 3); Ibis uses the first, as LaTeX does";
+    let (_, cited, said) = project.run(&["cite", "fen2020", "--style", "apa"]);
+    assert_eq!(cited.trim(), "(Fen, 2020)");
+    assert!(said.contains(named), "{said}");
+    for words in ["fen2020", "tides", "lanterns marsh"] {
+        let (_, _, said) = project.run(&["search", words]);
+        assert!(said.contains(named), "{words}: {said}");
+    }
+    let (_, checked, _) = project.run(&["check", "draft.md"]);
+    assert!(checked.contains("(lines 1, 3)"), "{checked}");
+    // Nothing is said of a key that one entry has.
+    for args in [["cite", "lee2021"], ["search", "salt"]] {
+        let (_, _, said) = project.run(&args);
+        assert!(!said.contains("LaTeX"), "{said}");
+    }
+}

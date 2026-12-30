@@ -3319,7 +3319,7 @@ cli-check-near = هل تقصد { $keys }؟
 cli-check-candidate = ربما: { $work }
 cli-check-add = لإضافة { $source } بالمفتاح المستشهد به: ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = عدة مراجع بهذا المفتاح
-cli-check-duplicate = المفتاح مكرر مرتين في المكتبة فلا يستخدم Ibis أيًا منهما
+cli-check-duplicate = يحمل أكثر من مدخل في المكتبة هذا المفتاح{ $at }، فقد يُستشهد بالمرجع الخطأ
 cli-check-damaged = تعذّرت قراءة مدخل المكتبة
 cli-check-cut-short = تعذّرت قراءة مكتبة كاملة لكبرها وقد يكون المفتاح فيها
 cli-check-invalid = لا يستطيع Ibis البحث عن هذا المفتاح

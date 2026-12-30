@@ -3175,7 +3175,7 @@ cli-check-near = { $keys } のことですか？
 cli-check-candidate = 候補：{ $work }
 cli-check-add = 引用キーに { $source } を追加：ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = 複数の文献に一致するキーです
-cli-check-duplicate = ライブラリ内でキーが重複するため、どちらも使いません
+cli-check-duplicate = ライブラリの複数の項目がこのキーを使っているため{ $at }、別の文献を引用するおそれがあります
 cli-check-damaged = ライブラリの項目を読み取れません
 cli-check-cut-short = 大きすぎて読み切れなかったライブラリにキーがある可能性があります
 cli-check-invalid = Ibisで検索できないキーです

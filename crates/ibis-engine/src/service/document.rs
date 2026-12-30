@@ -266,7 +266,8 @@ pub struct Finding {
     pub key: Option<String>,
     /// For a renamed key, the key the library uses now; for a changed title,
     /// the library's; for a mark, its words; for a case-only
-    /// duplicate key in a bibliography, the second spelling.
+    /// duplicate key in a bibliography, the second spelling; for a key several
+    /// entries share, their lines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
     /// For a bibliography problem, the 1-based line in the bibliography file.
@@ -393,7 +394,7 @@ pub enum Problem {
     Missing,
     /// Several references answer to it.
     Ambiguous,
-    /// Its library holds the key twice and Ibis reads neither.
+    /// Several entries of its library share the key, so the text may mean another one.
     Duplicate,
     /// Its library entry could not be read.
     Damaged,
@@ -727,6 +728,11 @@ fn resolve(
             let (problem, current) = match &keys[index].1 {
                 Ok(found) if found.current == cite.key || cited.scan || cited.live.is_some() => continue,
                 Ok(found) => (Problem::Renamed, Some(found.current.clone())),
+                Err(Problem::Duplicate) => {
+                    let lines = state.libraries.values().flat_map(|info| info.repeated_lines(&cite.key));
+                    let lines: Vec<_> = lines.map(|line| line.to_string()).collect();
+                    (Problem::Duplicate, (!lines.is_empty()).then(|| lines.join(", ")))
+                }
                 Err(problem) => (*problem, None),
             };
             findings.push(Finding {

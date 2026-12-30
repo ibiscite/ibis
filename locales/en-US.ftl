@@ -2682,7 +2682,7 @@ mcp-note-problems = { $count ->
     [1] { $library } has 1 problem, so a reference may be missing or incomplete. The libraries tool says which.
    *[other] { $library } has { $count } problems, so references may be missing or incomplete. The libraries tool lists them.
 }
-mcp-note-repeated-key = More than one entry has the key { $key }. Ibis uses the first, as LaTeX does. Tell the user.
+mcp-note-repeated-key = More than one entry has the key { $key } (lines { $lines }). Ibis uses the first, as LaTeX does. Tell the user.
 mcp-error-target = Send only one of { $value }, path (absolute) or library. With none, every open library is checked.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.
@@ -3029,6 +3029,7 @@ cli-file-unopened = can’t open { $path }: { $reason }
 cli-zotero-unreadable-profiles = can’t read the Zotero library: { $reason } Profiles: { $profiles }.
 cli-zotero-unreadable = can’t read the Zotero library: { $reason }
 cli-key-duplicate = the citation key '{ $key }' is used by more than one entry{ $at }, so Ibis skips them all; give each entry its own key.
+cli-key-repeated = note: more than one entry has the key '{ $key }'{ $at }; Ibis uses the first, as LaTeX does. Give each entry its own key.
 cli-key-damaged = the entry '{ $key }'{ $at } couldn’t be read, so Ibis skips it{ $reason }; fix it in your library.
 cli-key-library-incomplete = can’t find '{ $key }': { $reason }
 cli-key-ambiguous = several references use the citation key '{ $key }'; give each one its own key in your library.
@@ -3135,7 +3136,7 @@ cli-check-near = Did you mean { $keys }?
 cli-check-candidate = Perhaps: { $work }
 cli-check-add = To add { $source } under the cited key: ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = Several references answer to this key
-cli-check-duplicate = Its library holds this key twice, so Ibis uses neither
+cli-check-duplicate = More than one entry in its library has this key{ $at }, so it may cite the wrong one
 cli-check-damaged = Its library entry couldn’t be read
 cli-check-cut-short = A library was too large to read whole, so the key may be there
 cli-check-invalid = Not a key Ibis can look up

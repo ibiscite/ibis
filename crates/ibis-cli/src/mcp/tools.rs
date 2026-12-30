@@ -834,10 +834,12 @@ fn library_notes(engine: &Engine, health: &SourceHealth, about: &About) -> Resul
         let library = libraries.iter().find(|library| library.id == record.id.library);
         if let Some(library) = library
             && let Some(key) = record.citation_key().ok().flatten()
-            && library.duplicate_keys.contains_key(key)
+            && let Some(shared) = library.repeated(key)
             && repeated.insert(key)
         {
-            notes.push(note("mcp-note-repeated-key", &[("key", &view::clean(key))]));
+            let lines: Vec<_> = shared.lines.iter().map(usize::to_string).collect();
+            let named = [("key", &*view::clean(key)), ("lines", &*lines.join(", "))];
+            notes.push(note("mcp-note-repeated-key", &named));
         }
     }
     Ok(notes)

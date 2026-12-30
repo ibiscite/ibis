@@ -3273,7 +3273,7 @@ cli-check-near = ¿Querías decir { $keys }?
 cli-check-candidate = Quizá sea { $work }
 cli-check-add = Para añadir { $source } con la clave citada: ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = Varias referencias tienen esta clave
-cli-check-duplicate = La clave se repite en la biblioteca. Ibis no usa ninguna de las dos entradas
+cli-check-duplicate = Más de una entrada de la biblioteca tiene esta clave{ $at }, así que podría citarse la equivocada
 cli-check-damaged = No se pudo leer la entrada de la biblioteca
 cli-check-cut-short = La biblioteca era demasiado grande para leerla completa y podría contener la clave
 cli-check-invalid = Ibis no puede buscar esta clave
