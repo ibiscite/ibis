@@ -18,10 +18,10 @@ function story_(content) {
       for (const row of block.table?.tableRows || []) for (const cell of row.tableCells) walk(cell.content, true);
       if (!block.paragraph) continue;
       // Docs leaves out a position of 0, where each footnote starts.
-      block.startIndex ??= 0;
+      block.startIndex = block.startIndex ?? 0;
       block.inside = inside;
       block.text = block.paragraph.elements.map(e => {
-        e.startIndex ??= 0;
+        e.startIndex = e.startIndex ?? 0;
         if (e.footnoteReference) story.refs.push(e);
         if (e.textRun?.textStyle?.baselineOffset === "SUPERSCRIPT") story.raised.push(e);
         if (e.textRun?.suggestedInsertionIds?.length || e.textRun?.suggestedDeletionIds?.length) story.suggested.push(e);
@@ -169,7 +169,8 @@ function snapshot_(ctx) {
       const from = first.startIndex ?? 0, to = last.endIndex;
       const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: false };
       // Docs can split a range when somebody edits inside it.
-      entry.held ||= named.ranges.length !== 1 || entry.from !== from || entry.to !== to || entry.segment !== segment;
+      entry.held = entry.held || named.ranges.length !== 1 || entry.from !== from || entry.to !== to ||
+        entry.segment !== segment;
       entry.parts.set(+n, chunk);
       grouped.set(key, entry);
     }
