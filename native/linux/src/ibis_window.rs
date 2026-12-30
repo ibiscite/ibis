@@ -1023,6 +1023,7 @@ impl Home {
         }
         // A newer result replaces an older one instead of waiting behind it.
         self.warning.take();
+        self.library.wrote.set(false);
         self.toast.dismiss_all();
         if seconds == 0 {
             self.warning.replace(Some(toast.clone()));
@@ -1227,8 +1228,7 @@ impl Home {
                         home.share_error(&work, problem(&error), error.kind() != io::ErrorKind::InvalidInput);
                     } else if !sharing || matches!(work, HomeWork::ShareCard { .. }) {
                         let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
-                        home.messages.borrow_mut()[slot(destination)] = Some(message);
-                        home.unread.set(home.refreshing.get());
+                        home.refused(destination, message);
                     }
                     home.end(destination);
                 }
@@ -1399,6 +1399,15 @@ impl Home {
         });
     }
 
+    /// Every press gets its answer, also when it is the one the last press got.
+    fn refused(&self, destination: HomeSection, message: String) {
+        if destination == HomeSection::Library {
+            self.library.problem.take();
+        }
+        self.messages.borrow_mut()[slot(destination)] = Some(message);
+        self.unread.set(self.refreshing.get());
+    }
+
     fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
         if let Some(document) = answer.opened_document {
             self.set_document(document);
@@ -1411,8 +1420,7 @@ impl Home {
                 self.share_error(&work, answer.status, false);
                 return self.end(destination);
             }
-            self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
-            self.unread.set(self.refreshing.get());
+            self.refused(destination, answer.status);
             if matches!(work, HomeWork::LibraryChange { .. }) {
                 // Refused when the reference changed: show it as it is now.
                 self.library.stale.set(true);
@@ -1461,6 +1469,7 @@ impl Home {
                     message.push_str(&finding.text);
                 }
                 self.toast_message(&message, offer, seconds);
+                self.library.wrote.set(true);
             }
             HomeResult::Report { report }
                 if matches!(
@@ -2392,6 +2401,65 @@ mod tests {
         assert!(home.busy.get() && home.overview_stale.get(), "the check started");
         home.window.close();
         picker.destroy();
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_refused_share_is_told_each_time_and_a_written_file_keeps_its_receipt() {
+        let (_app, home) = test_home("org.ibiscite.Test.Receipts");
+        home.section.set(HomeSection::Library);
+        let answer = |status: &str, result: Option<HomeResult>| HomeJobState {
+            id: 1,
+            running: false,
+            cancellable: false,
+            status: status.into(),
+            opened_document: None,
+            result,
+        };
+        for time in ["first", "second"] {
+            let work = HomeWork::ShareCard {
+                source: HomePackSource::Selection { items: vec![] },
+                way: None,
+                style: None,
+            };
+            home.complete(answer("“Lanterns” changed", None), work, HomeSection::Library);
+            assert!(home.warning.borrow().is_some(), "the {time} press got no answer");
+            home.toast.dismiss_all();
+            assert!(home.warning.borrow().is_none());
+        }
+
+        // The choice of library changes while a file is written. The file stays.
+        home.messages.borrow_mut()[slot(HomeSection::Library)] = None;
+        home.render();
+        home.library.basis.replace(Some(HomeBasis {
+            library: ibis_core::contract::Fingerprint::of_bytes(b"first"),
+            check: None,
+        }));
+        let report = serde_json::from_value(serde_json::json!({
+            "message": "Saved", "findings": [{"kind": "citation", "text": "No year", "place": null, "action": null}],
+            "files": [], "saved": "/invented/marsh.bib",
+        }))
+        .unwrap();
+        let export = HomeWork::ExportReferences {
+            view: None,
+            items: vec![],
+            format: ibis_core::contract::home::HomeExportFormat::Bibtex,
+            destination: "/invented/marsh.bib".into(),
+            style: None,
+            replace: false,
+        };
+        home.complete(
+            answer("Done.", Some(HomeResult::Report { report })),
+            export,
+            HomeSection::Library,
+        );
+        home.forget_library();
+        home.render();
+        assert!(home.warning.borrow().is_some(), "the receipt went with the library");
+        home.toast_message("Another", None, 0);
+        home.forget_library();
+        assert!(home.warning.borrow().is_none());
         home.window.destroy();
     }
 
