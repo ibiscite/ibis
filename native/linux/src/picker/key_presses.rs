@@ -102,12 +102,18 @@ impl Picker {
         text.add_controller(keys);
     }
 
-    pub(super) fn key(&self, key: gdk::Key, code: u32, mods: gdk::ModifierType) -> glib::Propagation {
+    pub(super) fn key(self: &Rc<Self>, key: gdk::Key, code: u32, mods: gdk::ModifierType) -> glib::Propagation {
         let repeat = !self.held.borrow_mut().insert(code);
         self.dispatch_key(key, code, mods, repeat)
     }
 
-    fn dispatch_key(&self, key: gdk::Key, code: u32, mods: gdk::ModifierType, repeat: bool) -> glib::Propagation {
+    fn dispatch_key(
+        self: &Rc<Self>,
+        key: gdk::Key,
+        code: u32,
+        mods: gdk::ModifierType,
+        repeat: bool,
+    ) -> glib::Propagation {
         use glib::Propagation::{Proceed, Stop};
         if self.composing.get()
             || self.row_menu_open.get()
@@ -168,6 +174,14 @@ impl Picker {
                     .is_some_and(|l| l.selection_bounds().is_some()))
         {
             return Proceed;
+        }
+        // The old scene's keys mean nothing for the menu that is coming.
+        if self.menu_coming.get().is_some() {
+            return if is_return(key) || matches!(key, gdk::Key::Escape | gdk::Key::Up | gdk::Key::Down) {
+                Stop
+            } else {
+                Proceed
+            };
         }
         // A menu's main button supersedes the citation shortcut behind it.
         if let Some(PickerPanel::Menu {
@@ -259,7 +273,7 @@ impl Picker {
                         used(id.into());
                         Stop
                     } else {
-                        Proceed
+                        self.pass_results(key, mods)
                     };
                 }
                 Shortcut::Button(id @ "row-menu") => {
@@ -286,10 +300,10 @@ impl Picker {
                     steps: self.page_steps(),
                 },
                 gdk::Key::BackSpace if self.search.text().is_empty() => PickerTouch::Backspace {},
-                _ => return Proceed,
+                _ => return self.pass_results(key, mods),
             }
         } else {
-            return Proceed;
+            return self.pass_results(key, mods);
         };
         let button = match &what {
             PickerTouch::Button { id, .. } if !mods.is_empty() || !(key == gdk::Key::Escape || is_return(key)) => {
@@ -297,11 +311,64 @@ impl Picker {
             }
             _ => None,
         };
+        if matches!(&what, PickerTouch::Button { id, .. } if id == "cmd-Actions" || id == "cmd-Format")
+            && scene.panel.is_none()
+            && searching
+        {
+            self.expect_menu(scene.opening);
+        }
         self.press(at, what);
         if let Some(button) = button {
             used(button);
         }
         Stop
+    }
+
+    /// A list takes the focus for a row even when the row can't have it, and
+    /// Tab would stop there. Let it go round the results.
+    fn pass_results(&self, key: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
+        let direction = match key {
+            gdk::Key::Tab if mods.is_empty() => gtk::DirectionType::TabForward,
+            gdk::Key::Tab | gdk::Key::ISO_Left_Tab if mods == gdk::ModifierType::SHIFT_MASK => {
+                gtk::DirectionType::TabBackward
+            }
+            _ => return glib::Propagation::Proceed,
+        };
+        let Some(root) = self.search.root() else {
+            return glib::Propagation::Proceed;
+        };
+        // The scrolled area does the same for its list, so leave out both.
+        let area = self.results.ancestor(gtk::ScrolledWindow::static_type());
+        let skip = |can| area.iter().for_each(|area| area.set_can_focus(can));
+        skip(false);
+        root.child_focus(direction);
+        skip(true);
+        glib::Propagation::Stop
+    }
+
+    /// Letters typed right after the key for a menu belong to its filter, not
+    /// to the search. If no menu comes, the search gets them back.
+    fn expect_menu(self: &Rc<Self>, opening: u64) {
+        let mine = (opening, Instant::now());
+        self.menu_coming.set(Some(mine));
+        self.assigning.set(true);
+        self.filter.set_text("");
+        self.assigning.set(false);
+        self.fields.set_visible_child(&self.filter);
+        self.filter.grab_focus();
+        let coming = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_millis(1500), move || {
+            let Some(picker) = coming.upgrade().filter(|p| p.menu_coming.get() == Some(mine)) else {
+                return;
+            };
+            picker.menu_coming.take();
+            let typed = picker.filter.text();
+            picker.fields.set_visible_child(&picker.search);
+            picker.search.grab_focus_without_selecting();
+            let mut at = picker.search.position();
+            picker.search.insert_text(&typed, &mut at);
+            picker.search.set_position(at);
+        });
     }
 
     fn page_steps(&self) -> i32 {

@@ -171,7 +171,7 @@ public sealed partial class PickerWindow
     private PickerButton[] menuKeys = [];
     private string? earlyMenu;
 
-    private static bool OpensMenu(PickerButton button) => button.Id is "cmd-Actions" or "cmd-ChooseFormat";
+    private static bool OpensMenu(PickerButton button) => button.Id is "cmd-Actions" or "cmd-Format";
 
     private bool HoldEarlyMenu(string pressed)
     {

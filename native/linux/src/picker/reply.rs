@@ -142,8 +142,20 @@ impl Picker {
         self.draw_panel(&scene, old);
         // The menu has its own input method and cursor. Filtering must
         // never change the citation search or consume a typing number.
+        let coming = self
+            .menu_coming
+            .get()
+            .is_some_and(|(opening, _)| opening == scene.opening);
         if let Some(PickerPanel::Menu { title, filter, .. }) = &scene.panel {
-            if !self.filter.is_child_visible() || self.filter.placeholder_text().as_deref() != Some(title) {
+            if coming {
+                self.menu_coming.take();
+                self.filter.set_placeholder_text(Some(title));
+                self.filter.update_property(&[gtk::accessible::Property::Label(title)]);
+                let typed = self.filter.text();
+                if !typed.is_empty() && !self.composing.get() {
+                    self.press(Drawn::new(&scene, self), PickerTouch::Filter { text: typed.into() });
+                }
+            } else if !self.filter.is_child_visible() || self.filter.placeholder_text().as_deref() != Some(title) {
                 // Commands can switch directly to Attachments. Do not keep
                 // the previous menu's filter, or send it back as new typing.
                 self.assigning.set(true);
@@ -156,10 +168,15 @@ impl Picker {
                 self.fields.set_visible_child(&self.filter);
                 self.filter.grab_focus();
             }
-        } else if self.filter.is_child_visible() {
+        } else if self.filter.is_child_visible() && !coming {
+            self.menu_coming.take();
+            let caret = self.search.position();
             self.fields.set_visible_child(&self.search);
             if !self.composing.get() && !matches!(scene.panel, Some(PickerPanel::Details { .. })) {
                 self.search.grab_focus_without_selecting();
+                // Hiding the filter may already have moved the focus here and selected
+                // every word, which the next letter would replace.
+                self.search.select_region(caret, caret);
             }
         }
         self.finish_menu_return(&scene);

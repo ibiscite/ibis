@@ -1402,8 +1402,8 @@ impl Settings {
                         .shortcut
                         .as_ref()
                         .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown);
-                    let button = gtk::Button::new();
-                    let labels = gtk::Stack::builder().hhomogeneous(false).build();
+                    let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+                    let labels = gtk::Stack::builder().hhomogeneous(false).vhomogeneous(false).build();
                     for (name, text) in [("binding", shown), ("record", word("shortcuts-record"))] {
                         let label = gtk::Label::new(Some(&text));
                         wrap_action(&label);

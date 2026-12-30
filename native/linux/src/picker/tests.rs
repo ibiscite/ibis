@@ -775,7 +775,11 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         problem: None,
         details: PickerDetails::default(),
         locator_kind: LocatorTerm::Page,
-        menu: vec![],
+        // Only a part with a menu, as every real one has, takes the focus.
+        menu: vec![PickerButtonGroup {
+            label: None,
+            buttons: vec!["remove".into()],
+        }],
     };
     window.present();
     let show = |n, ids: [&str; 2]| {
@@ -785,7 +789,10 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     };
     show(1, ["a", "b"]);
     let strip = picker.citation_strip().unwrap();
+    // A part says when it gets the focus.
+    let settled = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<Message>| while rx.try_recv().is_ok() {};
     assert!(strip.first_child().unwrap().grab_focus());
+    settled(&mut rx);
     let down = || picker.key(gdk::Key::Down, 116, gdk::ModifierType::empty());
     let right = || picker.key(gdk::Key::Right, 114, gdk::ModifierType::empty());
     assert!(
@@ -804,6 +811,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     let before = picker.scene.borrow().clone().unwrap();
     show(2, ["b", "a"]);
     assert_eq!(strip.focus_child(), strip.last_child());
+    settled(&mut rx);
     let after = picker.scene.borrow().clone().unwrap();
     assert!(citation::new_order(before.citation.as_ref().unwrap(), after.citation.as_ref().unwrap()).is_some());
     assert!(picker.key(gdk::Key::Up, 111, gdk::ModifierType::empty()).is_stop());
@@ -853,6 +861,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert_eq!(entry.text(), "14");
     assert_eq!(entry.position(), 1);
     assert_eq!(focus(), field);
+    settled(&mut rx);
     entry.insert_text("1", &mut 1);
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
         opening:8,scene:4,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
