@@ -3469,6 +3469,7 @@ google-docs-picking = Choose the paper in the Ibis window.
 google-docs-closed = Ibis can’t open its picker. Open Ibis, then try again.
 google-docs-busy = Ibis is already picking a citation for something else. Finish that first.
 google-docs-pending = Ibis is already asking you something. Answer that first.
+google-docs-answer = Ibis may ask you first. If it does, answer there.
 google-docs-refused = Nothing was changed. The update wasn’t allowed in Ibis.
 google-docs-start-title = Cite your papers here
 google-docs-start-line = Connect this document to Ibis on this computer. You do this once.
