@@ -2180,7 +2180,14 @@ impl Platform {
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
-            Capability::PickerPlacement => matches!(self, Self::MacOS),
+            Capability::PickerPlacement => {
+                !matches!(self, Self::Linux)
+                    || x11_session(
+                        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+                        std::env::var_os("DISPLAY").is_some_and(|s| !s.is_empty()),
+                        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty()),
+                    )
+            }
         }
     }
 
@@ -2363,6 +2370,15 @@ impl Declaration {
         hits.into_iter()
             .filter_map(|(_, hit)| seen.insert(hit.row).then_some(hit))
             .collect()
+    }
+}
+
+// XWayland also exports DISPLAY. Only use it as evidence without a session type or Wayland socket.
+fn x11_session(session: Option<&str>, display: bool, wayland: bool) -> bool {
+    match session {
+        Some("x11") => true,
+        None | Some("") => display && !wayland,
+        _ => false,
     }
 }
 
@@ -2812,13 +2828,25 @@ mod tests {
     }
 
     #[test]
+    fn placement_requires_an_x11_session_on_linux() {
+        assert!(x11_session(Some("x11"), true, false));
+        assert!(x11_session(None, true, false));
+        assert!(!x11_session(Some("wayland"), true, true));
+        assert!(!x11_session(None, true, true));
+        assert!(!x11_session(None, false, false));
+    }
+
+    #[test]
     fn each_preference_has_exactly_one_row() {
         crate::resting::wake();
         use Preference::*;
         for platform in Platform::ALL {
             let omitted: &[Preference] = match platform {
                 Platform::MacOS => &[InterfaceLanguage, SearchLibrary],
-                Platform::Windows => &[MonochromeMenuBar, PickerPlacement],
+                Platform::Windows => &[MonochromeMenuBar],
+                Platform::Linux if platform.supports(Capability::PickerPlacement) => {
+                    &[MonochromeMenuBar, PreviewPanel, WordFields]
+                }
                 Platform::Linux => &[MonochromeMenuBar, PickerPlacement, PreviewPanel, WordFields],
             };
             let mut expected: Vec<_> = Preference::ALL
