@@ -1,6 +1,7 @@
 use super::*;
 use crate::zotero_local::closed::tests::{control, edit, fixture, read_fixture};
 use rusqlite::Connection;
+use std::fs;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -336,12 +337,182 @@ fn a_folder_with_any_name_is_read() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_sharing_violation_must_not_orphan_the_database() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    let data = fixture();
+    let root = tempfile::tempdir().unwrap();
+    let (path, scanner) = read_in(data.path(), root.path(), &control(), |source| {
+        let path = source.copy.path().to_owned();
+        let scanner = File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(path.join(DATABASE))
+            .unwrap();
+        Ok((path, scanner))
+    })
+    .unwrap();
+    drop(scanner);
+    assert!(path.join(DATABASE).is_file());
+    assert!(
+        path.with_extension("owner").is_file(),
+        "cleanup stripped proof from a whole copy"
+    );
+    read_in(data.path(), root.path(), &control(), title).unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
+fn the_directory_database_wal_and_sqlite_index_are_private() {
+    use super::super::scratch;
+    let dir = fixture();
+    let writer = running(dir.path());
+    save(&writer, "Invented");
+    let root = tempfile::tempdir().unwrap();
+    read_in(dir.path(), root.path(), &control(), |source| {
+        let path = source.copy.path();
+        let db = source.connect().unwrap();
+        assert_eq!(db.query_row(TITLE, [], |r| r.get::<_, String>(0)).unwrap(), "Invented");
+        scratch::directory(path).unwrap();
+        for name in [DATABASE, LOG, "zotero.sqlite-shm"] {
+            let file = File::open(path.join(name)).unwrap();
+            assert!(scratch::private(&file, &file.metadata().unwrap()), "{name}");
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert!(fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn no_copy_for_rejected_inputs_or_empty_wal() {
+    let dir = fixture();
+    let root = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(LOG), []).unwrap();
+    read_in(dir.path(), root.path(), &control(), |source| {
+        assert!(!source.copy.path().join(LOG).exists());
+        title(source)
+    })
+    .unwrap();
+    fs::write(dir.path().join(JOURNAL), [1]).unwrap();
+    assert_eq!(
+        read_in(dir.path(), root.path(), &control(), title),
+        Err(ClosedError::NeedsRecovery)
+    );
+    assert!(fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn interrupted_readers_leave_nothing_on_restart() {
+    use std::process::Command;
+    const STAGE: &str = "IBIS_TEST_ZOTERO_STOP";
+    if let Some(stage) = std::env::var_os(STAGE) {
+        if stage == "restart" {
+            // No successful file read, or even a configured library, required.
+            let _source = crate::zotero_source::ZoteroSource::default();
+            return;
+        }
+        let data = PathBuf::from(std::env::var_os("IBIS_TEST_INVENTED_DATA").unwrap());
+        read(&data, &control(), |source| {
+            super::super::scratch::stop("copied");
+            assert_eq!(title(source).unwrap(), "An invented save");
+            // Leave two files even when SQLite checkpointed the WAL on close.
+            fs::write(source.copy.path().join(JOURNAL), []).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        panic!("reader missed the requested interruption");
+    }
+    let data = fixture();
+    edit(
+        data.path(),
+        "CREATE TABLE pad(x BLOB); INSERT INTO pad VALUES(zeroblob(1200000));",
+    );
+    let writer = running(data.path());
+    save(&writer, "An invented save");
+    let root = tempfile::tempdir().unwrap();
+    let start = |stage| {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg("interrupted_readers_leave_nothing_on_restart")
+            .env("TMP", root.path())
+            .env("TEMP", root.path())
+            .env("TMPDIR", root.path())
+            .env("IBIS_TEST_INVENTED_DATA", data.path())
+            .env(STAGE, stage)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(if stage == "restart" { 0 } else { 77 }),
+            "{stage}: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    for stage in ["reserved", "folder", "marked", "copying", "copied", "deleting", "empty"] {
+        start(stage);
+        let marker = fs::read_dir(root.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|s| s == "owner"))
+            .unwrap();
+        let path = marker.with_extension("");
+        let database = path.join(DATABASE);
+        match stage {
+            "reserved" | "empty" => assert!(!path.exists()),
+            "folder" | "marked" => assert!(fs::read_dir(&path).unwrap().next().is_none()),
+            "copying" => assert_eq!(database.metadata().unwrap().len(), CHUNK as u64),
+            "copied" => {
+                assert_eq!(
+                    database.metadata().unwrap().len(),
+                    data.path().join(DATABASE).metadata().unwrap().len()
+                );
+                assert!(path.join(LOG).is_file());
+            }
+            _ => assert!(fs::read_dir(&path).unwrap().next().is_some()),
+        }
+        start("restart");
+        assert!(fs::read_dir(root.path()).unwrap().next().is_none(), "{stage}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn cleanup_retries_before_the_next_reader() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+    let root = tempfile::tempdir().unwrap();
+    let copy = Scratch::new(root.path()).unwrap();
+    let path = copy.path().to_owned();
+    let scanner = File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(path.with_extension("owner"))
+        .unwrap();
+    // Only release the last file once deletion has actually started.
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let until = std::time::Instant::now() + Duration::from_secs(3);
+            while path.exists() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            drop(scanner);
+        });
+        drop(copy);
+    });
+    assert!(fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
 #[test]
 fn a_read_leaves_no_copy_behind() {
     let dir = fixture();
     let root = tempfile::tempdir().unwrap();
     let failed = read_in(dir.path(), root.path(), &control(), |source| {
-        remove_left_behind(root.path(), SystemTime::now() + LEFT_BEHIND * 2);
+        remove_left_behind(root.path());
         assert_eq!(title(source).unwrap(), "The Synthetic Atlas");
         Err::<(), _>(ClosedError::Cancelled)
     });
@@ -351,30 +522,39 @@ fn a_read_leaves_no_copy_behind() {
 
 /// A killed reader loses its lock without removing its temporary folder.
 fn abandoned(root: &Path) -> PathBuf {
-    let (copy, _owner) = new_copy(root).unwrap();
+    let copy = Scratch::new(root).unwrap();
     fs::write(copy.path().join(DATABASE), "invented").unwrap();
-    copy.keep()
+    let path = copy.path().to_owned();
+    // An unexpected file keeps the guard from removing the fixture.
+    fs::write(path.join("keep"), []).unwrap();
+    drop(copy);
+    fs::remove_file(path.join("keep")).unwrap();
+    path
 }
 
 #[test]
-fn only_an_old_abandoned_copy_is_removed() {
+fn only_an_abandoned_copy_is_removed() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let copy = abandoned(root);
     for name in [LOG, JOURNAL, "zotero.sqlite-shm"] {
         fs::write(copy.join(name), "invented").unwrap();
     }
-    remove_left_behind(root, SystemTime::now());
-    assert!(copy.join(DATABASE).is_file());
 
     let unrelated = abandoned(root);
-    fs::remove_file(unrelated.join(OWNER)).unwrap();
+    fs::remove_file(unrelated.with_extension("owner")).unwrap();
     let wrong = abandoned(root);
-    fs::write(wrong.join(OWNER), "another folder").unwrap();
+    fs::write(wrong.with_extension("owner"), "another folder").unwrap();
     let extra = abandoned(root);
     fs::write(extra.join("notes"), "keep me").unwrap();
     let nested = abandoned(root);
     fs::create_dir(nested.join(LOG)).unwrap();
+    let replacement = abandoned(root);
+    fs::rename(&replacement, root.join("moved")).unwrap();
+    super::super::scratch::create_directory(&replacement).unwrap();
+    fs::write(replacement.join(DATABASE), "invented").unwrap();
+    let linked_marker = abandoned(root);
+    fs::hard_link(linked_marker.with_extension("owner"), root.join("other")).unwrap();
     let linked = abandoned(root);
     fs::hard_link(linked.join(DATABASE), linked.join(LOG)).unwrap();
     #[cfg(unix)]
@@ -384,9 +564,25 @@ fn only_an_old_abandoned_copy_is_removed() {
         folder
     };
 
-    remove_left_behind(root, SystemTime::now() + LEFT_BEHIND * 2);
+    let redirected = abandoned(root);
+    let outside = root.join("outside");
+    fs::rename(&redirected, &outside).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, &redirected).unwrap();
+    #[cfg(windows)]
+    platform::windows::tests::junction(&redirected, &outside);
+    remove_left_behind(root);
+    assert_eq!(fs::read(outside.join(DATABASE)).unwrap(), b"invented");
     assert!(!copy.exists());
-    for folder in [&unrelated, &wrong, &extra, &nested, &linked] {
+    for folder in [
+        &unrelated,
+        &wrong,
+        &extra,
+        &nested,
+        &linked,
+        &replacement,
+        &linked_marker,
+    ] {
         assert_eq!(fs::read(folder.join(DATABASE)).unwrap(), b"invented");
     }
     assert_eq!(fs::read(extra.join("notes")).unwrap(), b"keep me");
