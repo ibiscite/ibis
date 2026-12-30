@@ -1156,8 +1156,9 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
       set p to start of content of body
     end if
     set initialText to shown
-    -- Quotes and switches are field syntax. Write those as literal result text.
-    if shown contains quote or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
+    -- A list separator, quotes and switches can be field syntax.
+    -- Put those citations directly in the result as literal text.
+    if shown contains ";" or shown contains quote or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
     set instruction to ""
     if initialText is not "" then set instruction to quote & initialText & quote
     try

@@ -24,6 +24,18 @@ fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
     serde_json::to_string(&held).map(text).map_err(|_| Problem::Engine)
 }
 
+pub(crate) fn spot_name(edit: &Edit) -> String {
+    if !edit.spot.starts_with("citation ") {
+        return edit.spot.clone();
+    }
+    [&edit.after, &edit.before]
+        .into_iter()
+        .flatten()
+        .filter_map(|side| serde_json::from_str::<(String, String, bool)>(side.text.as_ref()?).ok())
+        .find(|(_, words, _)| !words.trim().is_empty())
+        .map_or_else(|| "citation".into(), |(_, words, _)| super::steps::clipped(&words))
+}
+
 fn parts(value: &str) -> Option<(Fingerprint, Fingerprint)> {
     let (id, mark) = value.split_once(':')?;
     let print = |s: &str| serde_json::from_value(serde_json::Value::from(s)).ok();
@@ -98,7 +110,11 @@ impl Plan {
                 && before.fields.get(&name) == Some(&None)
             {
                 let claim = ibis_core::contract::write::Claim {
-                    spot: name,
+                    spot: if name.starts_with("citation ") {
+                        super::steps::clipped(&unique(&now.fields, &edit.id)?.text)
+                    } else {
+                        name
+                    },
                     is: ibis_core::contract::write::Became::Changed,
                     by: None,
                     folder_asked: false,
@@ -425,9 +441,10 @@ pub(super) fn back(
     app: FieldsApp,
     now: &Snapshot,
     tab: Option<&Fingerprint>,
+    named: Option<&Fingerprint>,
 ) -> Result<app::Reversal<Back>, Problem> {
     let page = read(app, now, tab)?;
-    Pending::back(settings, &page, |step| {
+    Pending::back(settings, &page, named, |step| {
         let Document::App { id, .. } = &step.document else {
             return None;
         };
@@ -563,11 +580,12 @@ impl StyleUndo {
         let [step] = record.change.steps.as_slice() else {
             return Err(Problem::Changed);
         };
+        // A later Undo leaves its own mark. As for every other Undo,
+        // check the document and the fields, then require this exact offer.
         let page = read(app, &now, None)?;
         if now.tracked
             || now.notes != 0
             || step.edits.len() != now.fields.len() + 1
-            || !page.marks.contains(&step.mark)
             || !page
                 .look(step)
                 .is_ok_and(|seen| seen.now.iter().all(|n| *n == crate::logbook::Now::After))
@@ -603,7 +621,7 @@ impl StyleUndo {
 
     pub fn apply(self, doc: &mut impl StyleDocument, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         let now = self.check(doc, fields, true)?;
-        doc.take_back(&now).map_err(|e| {
+        doc.take_back(&now, Some(&self.0)).map_err(|e| {
             if matches!(e, Problem::Word(_) | Problem::ChangeUnconfirmed) {
                 Problem::Halfway
             } else {

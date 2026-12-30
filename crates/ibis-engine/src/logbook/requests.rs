@@ -207,7 +207,7 @@ impl Proposals {
                     };
                     Some(path.strip_prefix(file.resolved.parent()?).ok()?.to_str()?.to_owned())
                 });
-                let mut undo = record.undoable() || states.contains(&State::TakingBack);
+                let undo = record.undoable() || states.contains(&State::TakingBack);
                 request.status = if states.iter().all(|s| *s == State::NotDone) {
                     return Ok(Some(request));
                 } else if states.iter().any(|s| {
@@ -231,14 +231,6 @@ impl Proposals {
                 } else {
                     ReviewState::Writing
                 };
-                if request.edit.is_some()
-                    && request.status == ReviewState::Applied
-                    && !states.contains(&State::TakingBack)
-                    && !write::undo::still_undoes(self, &file.path, &change)
-                {
-                    request.status = ReviewState::Kept;
-                    undo = false;
-                }
                 request.receipt = Some(AddedTo::Bibtex {
                     key,
                     pdf,

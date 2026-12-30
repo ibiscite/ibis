@@ -151,6 +151,7 @@ impl Pending {
     pub fn back<T>(
         settings: &Path,
         page: &Page,
+        named: Option<&Fingerprint>,
         prepare: impl FnOnce(&Step) -> Option<T>,
     ) -> Result<Reversal<T>, WriteError> {
         let book = Logbook::beside(settings);
@@ -160,6 +161,7 @@ impl Pending {
             .into_iter()
             .rev()
             .find(|(_, record)| matches!(record.change.steps.as_slice(), [step] if step.document == page.document))
+            .filter(|(id, _)| named.is_none_or(|name| name == id))
             .ok_or(WriteProblem::Changed)?;
         let was = record.states.clone();
         Logbook::plan_undo(

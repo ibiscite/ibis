@@ -441,19 +441,10 @@ fn reviewed(step: &crate::logbook::Step) -> Result<bool, WriteError> {
         .is_some_and(|prefix| prefix.ends_with(added) && print(prefix) == step.mark))
 }
 
-/// Whether the earlier file change can still be taken back.
+/// Which change this Undo names. The press checks what stands then.
 pub(crate) fn still_undoes(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
-    if let Some(record) = store.logbook().record(named) {
-        let Ok(real) = path.canonicalize() else { return false };
-        return store.logbook().can_undo(store, named)
-            && belongs(&record.change, &real)
-            && (record.change.answers.is_none()
-                || record
-                    .change
-                    .steps
-                    .iter()
-                    .filter(|step| matches!(step.document, Document::Bib { .. }))
-                    .all(|step| reviewed(step).unwrap_or(false)));
-    }
-    false
+    store
+        .logbook()
+        .record(named)
+        .is_some_and(|record| record.undoable() && belongs(&record.change, path))
 }

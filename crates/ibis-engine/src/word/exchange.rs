@@ -168,7 +168,7 @@ impl Exchange {
             writing: &mut self.writing,
             back: &mut self.back,
             last: None,
-            verified: false,
+            verified: None,
             marks: vec![],
             adopted: match self.start.command.as_ref() {
                 Some(Command::Link(rows)) => rows.iter().map(|r| r.id.clone()).collect(),
@@ -198,7 +198,12 @@ impl Exchange {
             answer
         };
         let result = match &self.start.command {
-            Some(command) => run(&mut document, app, command.clone(), &self.start.look, &mut ask).map(Turn::Done),
+            Some(command) => run(&mut document, app, command.clone(), &self.start.look, &mut ask).map(|mut result| {
+                if let Some(claims) = document.verified {
+                    result.claims = claims;
+                }
+                Turn::Done(result)
+            }),
             None => document
                 .read()
                 .and_then(|now| entries(&now, app, &mut ask))
@@ -254,7 +259,7 @@ struct Remote<'a> {
     writing: &'a mut Option<(Pending, String)>,
     back: &'a mut Option<super::record::Back>,
     last: Option<Snapshot>,
-    verified: bool,
+    verified: Option<Vec<ibis_core::contract::write::Claim>>,
     marks: Vec<Fingerprint>,
     adopted: Vec<String>,
     inserted: Option<String>,
@@ -312,7 +317,6 @@ impl Remote<'_> {
         let mut seen = super::record::read(self.app, &after, self.tab.as_ref())?;
         seen.marks.append(&mut self.marks);
         let claims = pending.finish(&seen).map_err(|_| Problem::ChangeUnconfirmed)?;
-        self.verified = true;
         Ok((reply, claims))
     }
 }
@@ -332,7 +336,7 @@ impl Document for Remote<'_> {
     }
 
     fn read(&mut self) -> Result<Snapshot, Problem> {
-        if self.verified {
+        if self.verified.is_some() {
             return self.last.clone().ok_or(Problem::Engine);
         }
         let holds: Holds = understood(self.ask(|| Step::Read)?)?;
@@ -389,7 +393,11 @@ impl Document for Remote<'_> {
         result.map_err(|_| Problem::ChangeUnconfirmed)
     }
 
-    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+    fn take_back(
+        &mut self,
+        snapshot: &Snapshot,
+        named: Option<&ibis_core::contract::Fingerprint>,
+    ) -> Result<Outcome, Problem> {
         if self.back.is_none() {
             use crate::logbook::app::Reversal;
             let (pending, back) = match super::record::back(
@@ -397,6 +405,7 @@ impl Document for Remote<'_> {
                 self.app,
                 snapshot,
                 self.tab.as_ref(),
+                named,
             )? {
                 Reversal::Ready(pending, back) => (pending, back),
                 Reversal::Left(claims) => return Outcome::back(claims),
@@ -475,7 +484,10 @@ impl Document for Remote<'_> {
         }
         let (reply, claims) = self.result()?;
         match reply {
-            Err(Problem::ChangeUnconfirmed) | Ok(_) if ibis_core::contract::write::Claim::all_done(&claims) => Ok(()),
+            Err(Problem::ChangeUnconfirmed) | Ok(_) if ibis_core::contract::write::Claim::all_done(&claims) => {
+                self.verified = Some(claims);
+                Ok(())
+            }
             Err(problem) => Err(problem),
             Ok(_) => Err(Problem::ChangeUnconfirmed),
         }

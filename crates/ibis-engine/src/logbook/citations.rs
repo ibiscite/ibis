@@ -389,10 +389,7 @@ impl Additions {
 
     pub fn still_undoes(&self, token: &Fingerprint) -> bool {
         let store = Proposals::beside(&self.0.settings);
-        let Some(offer) = crate::write::undo::offer(&store, token) else {
-            return false;
-        };
-        crate::write::undo::still_undoes(&store, &offer.file, token)
+        crate::write::undo::offer(&store, token).is_some()
     }
 
     pub fn undone(&self, token: &Fingerprint) {
@@ -509,10 +506,7 @@ impl Shared {
         };
         let file = record.change.steps.first()?.document.file()?.to_owned();
         let writing = settings?.device.writings.iter().find(|w| w.name == project)?;
-        if writing.bibliography.as_ref() != Some(&file)
-            || !held.latest.contains(&(place(&file), delivery))
-            || !crate::write::undo::still_undoes(&store, &file, &change)
-        {
+        if writing.bibliography.as_ref() != Some(&file) || !held.latest.contains(&(place(&file), delivery)) {
             return None;
         }
         let label = catalogue::text_in(language, "picker-project-undo", None, &[("project", &project)])?;
@@ -850,7 +844,7 @@ impl Drop for Owed {
 
 /// A project's file by its place, which settings keep resolved: no disk is asked.
 fn place(path: &Path) -> Fingerprint {
-    Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes())
+    Fingerprint::of_bytes(ibis_sources::disk_path(path).as_os_str().as_encoded_bytes())
 }
 
 fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language: Language) -> Vec<Open> {
@@ -986,6 +980,7 @@ fn project_undo_survives_a_restart_until_the_next_citation() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path().canonicalize()?;
     let path = root.join("project.bib");
+    let chosen = ibis_sources::plain_path(&path);
     std::fs::write(&path, "% Invented\n")?;
     let settings = root.join("settings.json");
     std::fs::write(
@@ -1003,7 +998,7 @@ fn project_undo_survives_a_restart_until_the_next_citation() -> io::Result<()> {
             rows.push(Row {
                 delivery,
                 project: "Invented atlas".into(),
-                file: place(&path),
+                file: place(&chosen),
                 key: "oak".into(),
                 fields: Map::from_iter([
                     ("type".into(), "book".into()),
@@ -1024,7 +1019,18 @@ fn project_undo_survives_a_restart_until_the_next_citation() -> io::Result<()> {
             .last(settings::load_at_once(&settings).cites().ok(), Language::English)
     };
     cite("a")?;
-    assert!(offer().is_some());
+    assert!(
+        std::fs::read_to_string(&path)?.contains("oak"),
+        "the project never received the entry"
+    );
+    let book = Logbook::beside(&settings);
+    assert!(
+        book.undoable()
+            .iter()
+            .any(|(_, r)| matches!(r.change.undo, Undo::Picker { .. })),
+        "no project record"
+    );
+    assert!(offer().is_some(), "lost the offer on restart");
     cite("b")?;
     assert!(offer().is_none());
     Ok(())

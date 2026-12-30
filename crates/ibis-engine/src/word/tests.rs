@@ -43,6 +43,7 @@ struct Paper {
     /// Whether each new citation was said to be a raised number.
     raised: Vec<bool>,
     write_error: Option<Problem>,
+    lose_reply: bool,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
     stops_after: Option<usize>,
@@ -247,6 +248,12 @@ impl Document for Paper {
         for edit in edits {
             self.change()?;
             let index = self.index(&edit.id);
+            if edit.code.is_empty() && edit.text.is_empty() {
+                self.fields.remove(index);
+                self.noted.remove(index);
+                self.held.remove(index);
+                continue;
+            }
             let (code, text) = &mut self.fields[index];
             *code = edit.code.clone();
             if !edit.code_only {
@@ -256,6 +263,9 @@ impl Document for Paper {
         if let Some(prefs) = prefs {
             self.change()?;
             self.pieces = prefs.to_vec();
+        }
+        if self.lose_reply {
+            return Err(Problem::ChangeUnconfirmed);
         }
         Ok(())
     }
@@ -867,6 +877,34 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
 }
 
 #[test]
+fn a_pair_read_back_with_its_mark_outweighs_a_lost_reply() {
+    let engine = engine();
+    let mut pair = cite("vale2024");
+    pair.extend(cite("muller2019"));
+    for held in [false, true] {
+        let mut paper = Paper::new();
+        paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+        paper.lose_reply = true;
+        paper.hold_after = held.then_some(2);
+        let answer = run(
+            &mut paper,
+            Command::Insert(pair.clone()),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        );
+        assert_eq!(paper.fields.len(), 1);
+        let words = &paper.fields[0].1;
+        assert!(words.contains("Vale") && words.contains("Müller"), "{words}");
+        if held {
+            assert!(matches!(answer, Err(Problem::ChangeUnconfirmed)));
+        } else {
+            assert_eq!(answer.unwrap().written, 1);
+        }
+    }
+}
+
+#[test]
 fn undo_returns_a_citation_to_the_text_only_while_its_note_is_bare() {
     let engine = engine();
     let mut paper = body_citations(&engine);
@@ -874,10 +912,14 @@ fn undo_returns_a_citation_to_the_text_only_while_its_note_is_bare() {
     paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
     run(&mut paper, Command::Refresh, NOTES, true, &mut ask(&engine)).unwrap();
     assert_eq!(paper.noted, [true, true]);
+    let now = paper.read().unwrap();
+    let another = ibis_core::contract::Fingerprint::of_bytes(b"another change");
+    assert_eq!(paper.take_back(&now, Some(&another)), Err(Problem::Changed));
+    assert_eq!(paper.read().unwrap(), now);
     paper.prose.insert("n1.1".into(), "Other words".into());
     let left = run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
     assert_eq!(left.written, 0);
-    assert!(left.warning.is_some());
+    assert!(left.warning.as_deref().unwrap().contains("Vale"));
     assert_eq!(paper.noted, [true, true]);
     paper.prose.clear();
     run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
@@ -918,6 +960,27 @@ fn restyle_in_window(
 }
 
 const SAVED_PAPER: &str = "/Papers/Invented.docx";
+
+#[test]
+fn taking_back_a_later_edit_leaves_the_earlier_style_and_insertion_undoable() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let mut ask = ask(&engine);
+    let mut pair = cite("vale2024");
+    pair.extend(cite("muller2019"));
+    run(&mut paper, Command::Insert(pair), Some("apa"), false, &mut ask).unwrap();
+    let apa = paper.fields.clone();
+    let (_, offer) = restyle(&mut paper, Path::new(SAVED_PAPER), "ieee", &mut ask).unwrap();
+    let numbered = paper.fields.clone();
+    run(&mut paper, Command::Refresh, NOTES, true, &mut ask).unwrap();
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert_eq!(paper.fields, numbered);
+    offer.unwrap().apply(&mut paper, &mut ask).unwrap();
+    assert_eq!(paper.fields, apa);
+    run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+    assert!(paper.fields.is_empty());
+}
 
 #[test]
 fn restore_style_reformats_the_live_body_citations_once_more() {

@@ -36,11 +36,15 @@ pub trait Document {
         answer?;
         result.map_err(|_| Problem::ChangeUnconfirmed)
     }
-    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+    fn take_back(
+        &mut self,
+        snapshot: &Snapshot,
+        named: Option<&ibis_core::contract::Fingerprint>,
+    ) -> Result<Outcome, Problem> {
         let app = self.host().ok_or(Problem::Changed)?;
         let settings = self.settings().ok_or(Problem::Engine)?;
         use crate::logbook::app::Reversal;
-        let (pending, mut back) = match super::record::back(&settings, app, snapshot, None)? {
+        let (pending, mut back) = match super::record::back(&settings, app, snapshot, None, named)? {
             Reversal::Ready(pending, back) => (pending, back),
             Reversal::Left(claims) => return Outcome::back(claims),
         };
@@ -490,7 +494,7 @@ impl Steps<'_, '_> {
                     ..Outcome::default()
                 })
             }
-            Command::Undo => self.document.take_back(&snapshot),
+            Command::Undo => self.document.take_back(&snapshot, None),
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
                 let field = snapshot
@@ -802,6 +806,9 @@ fn write_fields(
     }
     if prefs.is_some() || !edits.is_empty() || document.linking() {
         match document.write(prefs.as_deref(), &edits) {
+            // The native host still has to return every field and this
+            // write's mark to Plan::apply. A lost reply alone decides nothing.
+            Err(Problem::ChangeUnconfirmed) if document.host().is_some() => {}
             Err(problem) if problem.tracking_off() => return Err(problem),
             Err(problem) if problem.refused() => return Err(problem),
             Err(problem)

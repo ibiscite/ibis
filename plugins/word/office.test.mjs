@@ -1519,7 +1519,7 @@ for (const property of ["code", "text"]) {
       // The copied ID cannot tell Ibis which field to renumber.
       const id = fen.code.match(/"citationID":"([^"]+)"/)[1];
       await assert.rejects(run("insert", { key: "reed2025" }, doc, edit, () => assert.fail("write started")),
-        error => error.message.includes(id));
+        error => error.message.includes("[1]") && !error.message.includes(id));
       assert.deepEqual(await doc.read(), before);
       vale.code = original;
     }
@@ -1650,11 +1650,12 @@ test("the pane's citation of several references keeps each locator, text around 
     const item_data = JSON.stringify({ id: identity, type: "book", title, author: [{ family }], issued: { "date-parts": [[year]] } });
     return { identity, item_data, ...details };
   }
-  await apa(word, "insert", { resolvedReferences: [
+  const result = await apa(word, "insert", { resolvedReferences: [
     resolved("a", "Fen", "Clouds over invented hills", 2023, { prefix: "see", locator: { term: "chapter", value: "3" } }),
     resolved("b", "Vale", "Lanterns of the North", 2024, { locator: { term: "page", value: "8" }, suppress_author: true }),
   ] });
   assert.equal(word.texts()[0], "(see Fen, 2023, Chapter 3; 2024, p. 8)");
+  assert.equal(result.claims[0].is, "done");
 });
 
 test("the citation language is kept in the document's preferences and back to the style's own", async () => {
@@ -2194,12 +2195,34 @@ test("a plain-text grant is written once even without a field or ledger", async 
   assert.deepEqual(sheet.values, {});
 });
 
+test("three Ibis Undos restore the exact fields before each change", async () => {
+  const word = new Word();
+  const read = async () => {
+    const { fields, prefs } = await document(word.context).read();
+    return { fields, prefs: prefs.replace(/<pref name="ibisStep" [^>]*\/>/, "") };
+  };
+  await apa(word, "insert", { key: "fen2023" });
+  const one = await read();
+  await apa(word, "insert", { key: "vale2024" });
+  const two = await read();
+  await run("refresh", { style: "ieee" }, document(word.context), edit);
+  const three = await read();
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), edit);
+  assert.equal((await read()).fields[0].note, 1);
+  for (const expected of [three, two, one]) {
+    const result = await apa(word, "undo");
+    assert.equal(result.claims[0].is, "taken-back", result.warning);
+    assert.deepEqual(await read(), expected);
+  }
+});
+
 test("Undo names a hand edit without writing anything over it", async () => {
   const word = new Word();
   await apa(word, "insert", { key: "fen2023" });
   word.main[0].result.insertText("Fen, with a note", "Replace");
   const result = await apa(word, "undo");
   assert.equal(result.claims[0].is, "changed");
+  assert.equal(result.claims[0].spot, "(Fen, 2023)");
   assert.ok(result.warning.includes(result.claims[0].spot));
   assert.equal(word.main[0].result.text, "Fen, with a note");
 });

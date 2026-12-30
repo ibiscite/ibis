@@ -67,17 +67,17 @@ fn stopping_before_publication_never_claims_an_identical_save() {
 }
 
 #[test]
-fn the_offer_follows_the_same_drafts_as_undo() {
+fn a_draft_holds_up_undo_without_losing_the_offer() {
     let p = Project::new();
     let id = p.add();
     let draft = p.path.with_file_name("paper.tex");
-    let offered = || p.book.can_undo(&p.files, &id);
-    assert!(offered());
+    let offered = || p.book.undoable().iter().any(|(name, _)| name == &id);
     fs::write(&draft, r"\cite{oak}").unwrap();
-    assert!(!offered());
-    fs::write(&draft, "Still writing").unwrap();
     assert!(offered());
-    fs::write(&p.path, OAK.replace("Trees", "Woods")).unwrap();
+    assert_eq!(p.undo(&id).unwrap(), Became::Used);
+    assert!(offered());
+    fs::write(&draft, "Still writing").unwrap();
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
     assert!(!offered());
 }
 

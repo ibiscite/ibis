@@ -128,6 +128,52 @@ test("spaces, neighbours and hand-edited wording come through a note style and b
   assert.equal(doc.data.notes[second], " (Fen, 2023) See also the maps.\n");
 });
 
+test("three Ibis Undos return a Chicago note and a pair to the original words", async () => {
+  const doc = await Doc.cited("Atlas");
+  const read = async () => {
+    const { prefs, fields } = await doc.adapter().read();
+    return { prefs, fields, text: doc.data.text, notes: doc.data.notes };
+  };
+  const one = await read();
+  const resolvedReferences = ["Oak", "Reed"].map((family, i) => {
+    const identity = "urn:ibis:" + String(i).repeat(64);
+    const item_data = JSON.stringify({ id: identity, type: "book", title: "Invented " + family,
+      author: [{ family }], issued: { "date-parts": [[2020]] } });
+    return { identity, item_data };
+  });
+  const inserted = await doc.command("insert", { resolvedReferences });
+  assert.equal(inserted.claims[0].is, "done");
+  const two = await read();
+  assert.match(two.text, /Oak, 2020; Reed, 2020/);
+  await doc.command("refresh", { style: "ieee", defaultStyle: false });
+  const three = await read();
+  await doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false });
+  assert.equal(Object.keys(doc.data.marks).length, 2);
+  for (const expected of [three, two, one]) {
+    const result = await doc.command("undo");
+    assert.equal(result.claims[0].is, "taken-back", result.warning);
+    assert.deepEqual(await read(), expected);
+  }
+});
+
+test("Ibis Undo removes the bibliography with its own heading and spacing", async () => {
+  const doc = await Doc.cited("Atlas");
+  const before = doc.data.text;
+  await doc.command("bibliography");
+  const result = await doc.command("undo");
+  assert.equal(doc.data.text, before, JSON.stringify(result));
+  assert.equal((await doc.adapter().read()).fields.length, 1);
+});
+
+test("Undo leaves a heading the author rewrote", async () => {
+  const doc = await Doc.cited("Atlas");
+  await doc.command("bibliography");
+  doc.data.text = doc.data.text.replace("References", "More books");
+  await doc.command("undo");
+  assert.match(doc.data.text, /More books/);
+  assert.equal((await doc.adapter().read()).fields.length, 1);
+});
+
 test("the shared placement steps, bibliography formatting and metadata undo together", async () => {
   const doc = await Doc.cited("📚");
   const before = await doc.adapter().read();
@@ -722,6 +768,23 @@ test("a co-author typing while citations move into notes leaves no empty notes b
   await doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false }).catch(() => {});
   assert.ok(!Object.values(doc.data.notes).includes(" \n"),
     `the paper read ${JSON.stringify(text)} and now has ${Object.values(doc.data.notes).filter(n => n === " \n").length} empty notes: ${JSON.stringify(doc.data.text)}`);
+});
+
+test("a new revision alone interrupts neither insertion nor Undo", async () => {
+  const doc = new Doc("Atlas");
+  const original = doc.data.text;
+  doc.beforeWrite = () => { doc.revision++; };
+  doc.advance = () => {};
+  await doc.insert();
+  assert.equal(doc.line.value, "Atlas (Vale, 2024)");
+  doc.advance = () => {};
+  await doc.command("undo");
+  assert.equal(doc.data.text, original);
+  assert.equal(doc.batches.length, 2);
+  doc.advance = data => { data.text = data.text.replace("Atlas", "Marsh"); };
+  await assert.rejects(doc.insert());
+  assert.equal(doc.line.value, "Marsh");
+  assert.equal(doc.batches.length, 2);
 });
 
 test("a co-author typing elsewhere does not refuse a citation", async () => {

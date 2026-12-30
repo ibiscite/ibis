@@ -6,6 +6,7 @@ import faulthandler
 import hashlib
 from io import BytesIO
 import json
+import re
 import os
 from pathlib import Path
 import runpy
@@ -686,7 +687,9 @@ class Paper:
     def apply(self, prefs, edits):
         for edit in edits:
             self.change()
-            if edit["id"] == "pending":
+            if not edit["code"]:
+                self.fields.pop(list(self.ids()).index(edit["id"]))
+            elif edit["id"] == "pending":
                 self.fields.append([edit["code"], edit["text"], False])
             else:
                 self.fields[list(self.ids()).index(edit["id"])][:2] = edit["code"], edit["text"]
@@ -752,12 +755,14 @@ class StoppedEditTest(unittest.TestCase):
         token = str(self.serial).zfill(32)
         path = self.requests / f"{token}.json"
         path.touch(mode=0o600)
-        if isinstance(book, str):
-            identity = "urn:ibis:" + hashlib.sha256(book.encode()).hexdigest()
-            book = {**CITATION["citationItems"][0]["itemData"], "title": book, "id": identity}
-        reference = {"identity": book["id"], "item_data": json.dumps(book)}
+        def reference(item):
+            if isinstance(item, str):
+                identity = "urn:ibis:" + hashlib.sha256(item.encode()).hexdigest()
+                item = {**CITATION["citationItems"][0]["itemData"], "title": item, "id": identity}
+            return {"identity": item["id"], "item_data": json.dumps(item)}
+        references = list(map(reference, book if isinstance(book, list) else [book]))
         path.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900,
-                                    "citation": {"style": style, "references": [reference]}, "corrected": corrected}))
+                                    "citation": {"style": style, "references": references}, "corrected": corrected}))
         _, failed = self.addon["run"](writer, "insert", token)
         # Ibis answers the picker after the add-on has closed the Undo step.
         until = time.monotonic() + 5
@@ -950,6 +955,27 @@ class StoppedEditTest(unittest.TestCase):
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]
+
+    def test_three_undos_return_the_pair_and_the_original_text(self):
+        paper = Paper()
+        paper.fields.clear()
+        self.insert(paper, "Island")
+        def read():
+            prefs = "".join(piece[1] for piece in paper.prefs)
+            return re.sub(r'<pref name="ibisStep" [^>]*/>', '', prefs), deepcopy(paper.fields)
+        one = read()
+        self.insert(paper, ["Map", "Bay"])
+        self.assertIn("Map", paper.fields[-1][0])
+        self.assertIn("Bay", paper.fields[-1][0])
+        two = read()
+        self.assertIsNone(self.restyle(paper, "apa"))
+        three = read()
+        self.assertIsNone(self.restyle(paper, "chicago notes"))
+        self.assertTrue(all(noted for _, _, noted in paper.fields))
+        writer = Mock(wraps=paper, document=paper)
+        for expected in (three, two, one):
+            self.assertIsNone(self.addon["run"](writer, "undo", title="Undo")[1])
+            self.assertEqual(read(), expected)
 
     def assert_whole_or_as_before(self, stop):
         cited = Paper()

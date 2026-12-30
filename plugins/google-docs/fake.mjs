@@ -143,7 +143,13 @@ export class FakeDoc {
   paste(at, text) { this.edit(at, at, text); }
   batch({ writeControl, requests }, id) {
     assert.equal(id, this.id);
-    assert.equal(writeControl.requiredRevisionId, String(this.revision));
+    if (this.advance) {
+      const change = this.advance;
+      this.advance = null;
+      change(this.data);
+      this.revision++;
+    }
+    if (writeControl.requiredRevisionId !== String(this.revision)) throw Error("The required revision does not match");
     const next = structuredClone(this.data);
     const replies = requests.map(request => {
       const [method, value] = Object.entries(request)[0];
