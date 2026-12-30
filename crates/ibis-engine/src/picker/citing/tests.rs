@@ -834,6 +834,41 @@ fn word_is_offered_the_citation_when_only_the_paste_keys_are_refused() {
     }
 }
 
+#[test]
+fn word_without_a_mac_permission_says_so_and_offers_it() {
+    use ibis_core::{contract::picker::PickerDocument, destination::CopyReason};
+    let opened = |refusal: Option<CopyReason>, fact| {
+        let mut desk = Desk::new(LIBRARY);
+        let mut front = desk.session.known.front.clone();
+        front.app = Some(app("com.microsoft.Word"));
+        front.pastes = refusal.is_none();
+        front.refusal = refusal;
+        desk.input(Input::Front(front.clone()));
+        desk.session.document(&desk.engine, fact, false);
+        (desk, front)
+    };
+
+    // Without Accessibility a citation is copied, as in TextEdit.
+    let (mut desk, mut front) = opened(Some(CopyReason::NoPermission), PickerDocument::Unavailable {});
+    assert_eq!(desk.session.refused, None);
+    assert!(desk.session.unread);
+    // Once it is given, the document this opening never read is not written to.
+    front.pastes = true;
+    front.refusal = None;
+    desk.input(Input::Front(front));
+    assert_eq!(desk.session.refused, Some("picker-document-unavailable"));
+
+    // Without Automation nothing can be cited, and the button asks for it.
+    let (mut desk, _) = opened(None, PickerDocument::NeedsAutomation {});
+    desk.settle();
+    let scene = serde_json::to_string(&desk.session.scene(None, false, "APA", &[])).unwrap();
+    assert!(scene.contains("allow-word"), "{scene}");
+
+    // Any other unreadable document stays refused.
+    let (desk, _) = opened(None, PickerDocument::Unavailable {});
+    assert_eq!(desk.session.refused, Some("picker-document-unavailable"));
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn word_restyle_is_bound_to_the_app_and_a_named_csl_style() {

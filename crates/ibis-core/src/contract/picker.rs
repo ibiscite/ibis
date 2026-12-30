@@ -866,6 +866,8 @@ pub enum PickerDocument {
         after: String,
         selected: Option<String>,
     },
+    /// The system hasn't let Ibis control the app that holds the document.
+    NeedsAutomation {},
     Unavailable {},
 }
 

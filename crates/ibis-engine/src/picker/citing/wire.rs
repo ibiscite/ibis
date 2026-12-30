@@ -339,7 +339,12 @@ impl Session {
             message(words, vec![]);
         }
         if let Some(reason) = self.refused {
-            message(say(reason), vec![]);
+            let mut actions = vec![];
+            if reason == crate::picker::correction::NEEDS_AUTOMATION {
+                let allow = Press::Permission(PickerPermission::Automation);
+                actions.push(controls.add("allow-word", say("picker-allow-word"), allow));
+            }
+            message(say(reason), actions);
         } else if let Some(change) = &self.correction {
             let (plan, live) =
                 self.known

@@ -317,6 +317,12 @@ final class SceneDriver: ObservableObject {
         send(PickerPress(clipboardGuard: count, opening: drawing.opening, scene: drawing.number, what: what))
     }
 
+    /// Whether macOS showed its own question. After a "no" only System Settings can change it.
+    private func asksForWord() async -> Bool {
+        guard let target = window?.target, target.bundleIdentifier?.lowercased() == "com.microsoft.word" else { return false }
+        return await WordReader.ask(target.processIdentifier)
+    }
+
     func send(_ press: PickerPress) {
         let save = Save()
         enqueue { [engine] revision in
@@ -582,6 +588,7 @@ final class SceneDriver: ObservableObject {
         case .permission(.paste): PermissionHelper.shared.show()
         case let .permission(permission):
             if permission == .screenRecording { ScreenSnip.requestAccessOnce() }
+            if permission == .automation, await asksForWord() { break }
             let pane = switch permission {
             case .automation: "Privacy_Automation"
             case .files: "Privacy_FilesAndFolders"

@@ -105,7 +105,18 @@ impl Correction {
     }
 }
 
+/// Why nothing can be cited in Word yet. The picker shows it with a button that asks the system.
+pub(super) const NEEDS_AUTOMATION: &str = "picker-word-needs-ok";
+const UNAVAILABLE: &str = "picker-document-unavailable";
+
 impl Session {
+    /// Ibis may paste now, but this opening never read Word's document.
+    pub(super) fn paste_allowed(&mut self) {
+        if self.unread && self.known.front.pastes {
+            self.refused = Some(UNAVAILABLE);
+        }
+    }
+
     /// Bind the opening before preparing tickets. An unreadable field is never an insertion.
     pub(super) fn document(&mut self, engine: &crate::Engine, fact: PickerDocument, writer: bool) {
         if self.correction.is_some() || self.refused.is_some() {
@@ -122,7 +133,6 @@ impl Session {
         fact: PickerDocument,
         writer: bool,
     ) -> Result<(), &'static str> {
-        const UNAVAILABLE: &str = "picker-document-unavailable";
         const FIELD: &str = "picker-citation-not-read";
         const TEXT: &str = "picker-text-citation-not-read";
         let front = &self.known.front;
@@ -130,7 +140,19 @@ impl Session {
             return Err(UNAVAILABLE);
         }
         match fact {
+            // Without the permission to paste Ibis can't read Word either. A citation is
+            // copied then, as in any other app, with the way to the permission beside it.
+            PickerDocument::Unavailable {}
+                if !writer
+                    && front.app.as_ref().is_some_and(|app| {
+                        ibis_core::destination::takes_word_fields(app)
+                            && super::delivery::permission_fix(app.system, front.refusal).is_some()
+                    }) =>
+            {
+                self.unread = true;
+            }
             PickerDocument::Unavailable {} => return Err(UNAVAILABLE),
+            PickerDocument::NeedsAutomation {} => return Err(NEEDS_AUTOMATION),
             PickerDocument::Word { style, citation, undo } => {
                 if !writer
                     && !front

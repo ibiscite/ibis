@@ -136,6 +136,8 @@ pub(crate) struct Session {
     pub(in crate::picker) choose: Option<ibis_core::contract::picking::PickerChoose>,
     pub stays: bool,
     pub fixed_style: bool,
+    /// Word's document couldn't be read for want of a permission, so a citation is only copied.
+    pub(in crate::picker) unread: bool,
     panel: Option<Token>,
     kind: Option<LocatorTerm>,
     pub(in crate::picker) notice: Option<String>,
@@ -551,6 +553,7 @@ impl Session {
                 if front != self.known.front {
                     self.held = None;
                     self.known.front = front;
+                    self.paste_allowed();
                 }
             }
             Input::Receipt { order, outcome } => self.receipt(order, outcome, &mut out),
