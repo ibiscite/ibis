@@ -52,7 +52,9 @@ fn a_paper_left_out_of_a_grant_report_is_named() {
     let quay = "@article{quay, author={Fen, Rui}, title={The invented quay}, year={2024}, doi={10.5555/QUAY}}\n";
     std::fs::write(&library, quay).unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
-    let document = ibis_sources::real_path(folder.path()).unwrap().join("private-report.md");
+    let document = ibis_sources::real_path(folder.path())
+        .unwrap()
+        .join("private-report.md");
     // A yes from a change is never an instruction to contact Crossref.
     std::fs::write(&document, "Private results").unwrap();
     let mut invalid = AbilityRequest::of(ABILITY.id);

@@ -1,5 +1,7 @@
 //! The engine's card, drawn once for every kind. The dialog, its rows and its
 //! place stay while the engine answers.
+mod delivery;
+
 use super::*;
 use ibis_core::contract::home::{
     CardAct, CardAsk, CardButton, CardRole, CardRow, CardTick, CardTyped, HomeCard, HomeLibraryChange,
@@ -7,12 +9,15 @@ use ibis_core::contract::home::{
 
 pub(super) struct Sheet {
     dialog: adw::Dialog,
+    sharing: bool,
+    live: Option<Rc<dyn Fn() -> bool>>,
+    return_focus: RefCell<Option<gtk::Widget>>,
     error: gtk::Label,
     message: gtk::Label,
     heading: gtk::Label,
-    apply: gtk::Button,
+    apply: adw::Bin,
     cancel: gtk::Button,
-    actions: gtk::Box,
+    actions: adw::WrapBox,
     list: gtk::ListView,
     rows: gio::ListStore,
     scroll: gtk::ScrolledWindow,
@@ -21,13 +26,15 @@ pub(super) struct Sheet {
     lost: RefCell<Vec<(CardRole, String)>>,
     /// The row that takes the keyboard once it is drawn.
     focus: RefCell<Option<String>>,
+    controls: RefCell<std::collections::HashMap<String, glib::WeakRef<gtk::Widget>>>,
+    drawing: Cell<bool>,
     /// A button was pressed, so the answer starts at its top.
     pressed: Cell<bool>,
     /// What was typed since the last answer.
     typed: RefCell<std::collections::BTreeMap<String, String>>,
 }
 
-fn check(row: &CardRow, tick: CardTick, answer: impl Fn(CardAct) + 'static) -> gtk::CheckButton {
+fn check(row: &CardRow, tick: CardTick, live: bool, answer: impl Fn(CardAct) + 'static) -> gtk::CheckButton {
     let check = gtk::CheckButton::new();
     let mut text = row.title.clone().unwrap_or_default();
     if let Some(line) = &row.line {
@@ -46,19 +53,31 @@ fn check(row: &CardRow, tick: CardTick, answer: impl Fn(CardAct) + 'static) -> g
     check.set_sensitive(tick.enabled);
     let id = row.id.clone();
     check.connect_toggled(move |check| {
-        if check.is_active() != tick.on {
-            check.set_active(tick.on);
-            answer(CardAct::Set {
-                row: id.clone(),
-                on: !tick.on,
-            });
+        let on = check.is_active();
+        if live || on != tick.on {
+            if !live {
+                check.set_active(tick.on);
+            }
+            answer(CardAct::Set { row: id.clone(), on });
         }
     });
     check
 }
 
 impl Home {
-    pub(super) fn lost_card(&self, work: &HomeWork) -> Option<String> {
+    pub(super) fn share_lost(&self) -> bool {
+        self.library
+            .card
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.sharing && s.rows.n_items() != 0 && !s.connected())
+    }
+
+    pub(super) fn sharing(&self) -> bool {
+        self.library.card.borrow().as_ref().is_some_and(|sheet| sheet.sharing)
+    }
+
+    fn lost_message(&self, work: &HomeWork) -> Option<String> {
         let HomeWork::Card {
             revision,
             act: CardAct::Press { button, .. },
@@ -71,12 +90,58 @@ impl Home {
         if sheet.revision.get() != *revision {
             return None;
         }
-        let lost = sheet.lost.borrow().iter().find(|(role, _)| role == button)?.1.clone();
+        Some(sheet.lost.borrow().iter().find(|(role, _)| role == button)?.1.clone())
+    }
+
+    pub(super) fn lost_card(&self, work: &HomeWork) -> Option<String> {
+        let lost = self.lost_message(work)?;
         self.library.saving.take();
         self.dismiss_card();
         self.library.stale.set(true);
         self.overview_stale.set(true);
         Some(lost)
+    }
+
+    pub(super) fn share_error(&self, work: &HomeWork, message: String, disconnected: bool) {
+        let lost = self.lost_message(work);
+        if disconnected || lost.is_some() {
+            self.library
+                .saves
+                .borrow_mut()
+                .retain(|(_, _, work)| !matches!(work, HomeWork::Card { .. }));
+            let message = lost.filter(|_| disconnected).unwrap_or(message);
+            self.share_report(&message, None);
+        } else if let Some(sheet) = self.library.card.borrow().as_ref() {
+            // No delivery can be made from an earlier preview.
+            sheet.hide_actions();
+            sheet.list.set_sensitive(true);
+            sheet.error.add_css_class("error");
+            sheet_problem(&sheet.error, &message);
+        }
+    }
+
+    pub(super) fn share_report(&self, message: &str, link: Option<&str>) {
+        if let Some(sheet) = self.library.card.borrow().as_ref() {
+            sheet.hide_actions();
+            sheet.dialog.set_can_close(true);
+            sheet.rows.remove_all();
+            sheet.return_focus.take();
+            sheet.message.set_visible(true);
+            sheet.message.set_label(message);
+            sheet.error.set_visible(false);
+            if let Some(link) = link
+                && let Some(label) = self.words(|w| w.open_sent.clone())
+            {
+                let open = gtk::LinkButton::with_label(link, &label);
+                sheet.actions.append(&open);
+                sheet.dialog.set_focus(Some(&open));
+            } else {
+                sheet.dialog.set_focus(Some(&sheet.cancel));
+            }
+            sheet
+                .message
+                .announce(message, gtk::AccessibleAnnouncementPriority::High);
+        }
     }
 
     pub(super) fn inline_card(self: &Rc<Self>, card: &HomeCard) -> gtk::Box {
@@ -139,7 +204,7 @@ impl Home {
             }
             if let Some(tick) = row.tick {
                 let home = Rc::downgrade(self);
-                let control = check(row, tick, move |act| {
+                let control = check(row, tick, false, move |act| {
                     if let Some(home) = home.upgrade() {
                         home.run(HomeWork::Card {
                             revision,
@@ -203,9 +268,11 @@ impl Home {
             sheet.error.remove_css_class("error");
             sheet.error.set_label(&job.status);
             sheet.error.set_visible(true);
-            sheet
-                .error
-                .announce(&job.status, gtk::AccessibleAnnouncementPriority::Medium);
+            if !sheet.sharing {
+                sheet
+                    .error
+                    .announce(&job.status, gtk::AccessibleAnnouncementPriority::Medium);
+            }
         }
     }
 
@@ -249,7 +316,7 @@ impl Home {
         });
     }
 
-    pub(super) fn show_card(self: &Rc<Self>, card: HomeCard) {
+    pub(super) fn show_card(self: &Rc<Self>, card: HomeCard, sharing: bool) {
         let current = self.library.card.borrow().clone();
         // What was filled in to get here is done.
         let from = self.library.saving.take();
@@ -263,7 +330,7 @@ impl Home {
         if let Some(sheet) = current {
             sheet.draw(self, card);
         } else {
-            let sheet = Sheet::new(self);
+            let sheet = Sheet::new(self, sharing);
             sheet.draw(self, card);
             self.library.card.replace(Some(sheet.clone()));
             sheet.dialog.present(Some(&self.window));
@@ -272,7 +339,7 @@ impl Home {
 }
 
 impl Sheet {
-    fn new(home: &Rc<Home>) -> Rc<Self> {
+    fn new(home: &Rc<Home>, sharing: bool) -> Rc<Self> {
         let dialog = adw::Dialog::builder().content_width(660).content_height(540).build();
         let view = adw::ToolbarView::new();
         let header = adw::HeaderBar::builder()
@@ -280,8 +347,11 @@ impl Sheet {
             .show_end_title_buttons(false)
             .build();
         let cancel = button("", false);
-        let apply = button("", true);
-        let actions = buttons();
+        let apply = adw::Bin::new();
+        let actions = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .build();
         actions.set_halign(gtk::Align::Start);
         let heading = label("");
         heading.add_css_class("heading");
@@ -310,15 +380,12 @@ impl Sheet {
         body.append(&scroll);
         body.append(&actions);
         header.pack_start(&cancel);
-        // The button itself says whether the choice can be used.
-        let main = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        main.append(&apply);
-        header.pack_end(&main);
+        header.pack_end(&apply);
         view.add_top_bar(&header);
         view.set_content(Some(&body));
         dialog.set_child(Some(&view));
         // While preparing, the list keeps its keyboard and accepts edits.
-        for part in [actions.upcast_ref::<gtk::Widget>(), main.upcast_ref()] {
+        for part in [actions.upcast_ref::<gtk::Widget>(), apply.upcast_ref()] {
             dialog
                 .bind_property("can-close", part, "sensitive")
                 .sync_create()
@@ -326,6 +393,9 @@ impl Sheet {
         }
         let sheet = Rc::new(Self {
             dialog,
+            sharing,
+            live: home.process.borrow().as_ref().map(Process::live),
+            return_focus: RefCell::default(),
             apply,
             cancel,
             actions,
@@ -339,6 +409,8 @@ impl Sheet {
             revision: Cell::default(),
             lost: RefCell::default(),
             focus: RefCell::default(),
+            controls: RefCell::default(),
+            drawing: Cell::default(),
             pressed: Cell::default(),
             typed: RefCell::default(),
         });
@@ -359,21 +431,21 @@ impl Sheet {
                 item.set_child(None::<&gtk::Widget>);
             }
         });
-        let weak = Rc::downgrade(&sheet);
-        home.on_click(&sheet.apply, move |home| {
-            if let Some(sheet) = weak.upgrade() {
-                sheet.press(home, CardRole::Main, None);
+        let weak = sheet.dialog.downgrade();
+        sheet.cancel.connect_clicked(move |_| {
+            if let Some(dialog) = weak.upgrade() {
+                dialog.close();
             }
         });
-        let weak = sheet.dialog.downgrade();
         let owner = Rc::downgrade(home);
-        sheet.cancel.connect_clicked(move |_| {
-            let (Some(dialog), Some(home)) = (weak.upgrade(), owner.upgrade()) else {
-                return;
-            };
-            if dialog.can_close() {
-                dialog.close();
-            } else if let Some(stop) = home.cancel_job.take() {
+        sheet.dialog.connect_close_attempt(move |dialog| {
+            let Some(home) = owner.upgrade() else { return };
+            if sharing && home.library.card.borrow().as_ref().is_some_and(|s| !s.pressed.get()) {
+                home.library.saves.borrow_mut().retain(|(d, _, _)| d != dialog);
+                home.library.saving.take();
+                home.dismiss_card();
+            }
+            if let Some(stop) = home.cancel_job.take() {
                 let _ = stop.send(());
             }
         });
@@ -381,22 +453,40 @@ impl Sheet {
         sheet.dialog.connect_closed(move |dialog| {
             if let Some(home) = owner.upgrade() {
                 let closed = home.library.card.borrow_mut().take_if(|s| s.dialog == *dialog);
-                if closed.is_some() && !home.busy.get() {
-                    home.resume_files();
+                if let Some(sheet) = closed
+                    && !home.busy.get()
+                {
+                    if sheet.sharing {
+                        home.end(home.section.get());
+                    } else {
+                        home.resume_files();
+                        home.show_pending_share();
+                    }
                 }
             }
         });
         sheet
     }
 
-    fn press(&self, home: &Rc<Home>, button: CardRole, file: Option<String>) {
-        self.answer(home, CardAct::Press { button, file });
+    fn connected(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| live())
+    }
+
+    fn press(&self, home: &Rc<Home>, revision: u64, button: CardRole, file: Option<String>) {
+        if self.revision.get() == revision && self.dialog.can_close() && self.dialog.is_mapped() {
+            self.answer(home, CardAct::Press { button, file });
+        }
     }
 
     fn answer(&self, home: &Rc<Home>, act: CardAct) {
         let pressing = matches!(act, CardAct::Press { .. });
         if !self.dialog.can_close() {
-            if pressing || !home.preparing_card() {
+            let editing = if self.sharing {
+                !self.pressed.get()
+            } else {
+                home.preparing_card()
+            };
+            if pressing || !editing {
                 return;
             }
             if let Some(stop) = home.cancel_job.take() {
@@ -404,7 +494,13 @@ impl Sheet {
             }
         }
         self.pressed.set(pressing);
-        self.error.set_visible(false);
+        if self.sharing && pressing {
+            self.return_focus.replace(self.dialog.focus());
+            self.list.set_sensitive(false);
+        }
+        if !self.sharing || !pressing {
+            self.error.set_visible(false);
+        }
         let typed = self.typed.borrow().clone();
         let typed = typed.into_iter().map(|(row, text)| CardTyped { row, text });
         let work = HomeWork::Card {
@@ -417,17 +513,19 @@ impl Sheet {
 
     /// Give `widget` the keyboard if this row is to have it.
     fn focus_row(&self, id: &str, widget: &impl IsA<gtk::Widget>) {
+        self.controls
+            .borrow_mut()
+            .insert(id.into(), widget.as_ref().downgrade());
         if self.focus.borrow().as_deref() != Some(id) {
             return;
         }
         self.focus.take();
-        let target = widget.downgrade();
-        glib::idle_add_local_once(move || {
-            if let Some(widget) = target.upgrade()
-                && widget.is_mapped()
-            {
-                widget.grab_focus();
+        // ListView can bind the row before its dialog is mapped.
+        widget.add_tick_callback(|target, _| {
+            if !crate::redraw::active(target) {
+                target.grab_focus();
             }
+            glib::ControlFlow::Break
         });
     }
 
@@ -442,7 +540,7 @@ impl Sheet {
         }
         if let Some(tick) = row.tick {
             let (weak, owner) = (Rc::downgrade(self), Rc::downgrade(home));
-            let check = check(row, tick, move |act| {
+            let check = check(row, tick, self.sharing, move |act| {
                 if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade()) {
                     sheet.answer(&home, act);
                 }
@@ -451,6 +549,37 @@ impl Sheet {
                 self.focus_row(&row.id, &check);
             }
             part.append(&check);
+        } else if let Some(choice) = &row.choice {
+            let names: Vec<_> = choice.options.iter().map(String::as_str).collect();
+            let title = row.title.as_deref().unwrap_or_default();
+            let menu = adw::ComboRow::builder()
+                .title(title)
+                .use_markup(false)
+                .use_subtitle(true)
+                .build();
+            crate::redraw::choices(&menu, &names, choice.selected as u32);
+            menu.upcast_ref::<gtk::Widget>()
+                .update_property(&[gtk::accessible::Property::Label(title)]);
+            let group = adw::PreferencesGroup::new();
+            group.add(&menu);
+            part.append(&group);
+            self.focus_row(&row.id, &menu);
+            let (weak, owner, id) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone());
+            menu.connect_selected_notify(move |menu| {
+                if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade())
+                    && !sheet.drawing.get()
+                    && menu.is_mapped()
+                    && menu.selected() != gtk::INVALID_LIST_POSITION
+                {
+                    sheet.answer(
+                        &home,
+                        CardAct::Choose {
+                            row: id.clone(),
+                            option: menu.selected() as usize,
+                        },
+                    );
+                }
+            });
         } else if let Some(title) = &row.title {
             part.append(&label(title));
         }
@@ -521,22 +650,39 @@ impl Sheet {
         part.upcast()
     }
 
-    /// A button other than the main one and Cancel.
+    fn hide_actions(&self) {
+        self.dialog.set_default_widget(gtk::Widget::NONE);
+        self.apply.set_child(gtk::Widget::NONE);
+        self.apply.set_visible(false);
+        self.actions.remove_all();
+    }
+
+    /// Bind even the default button to this draw. Return can activate it after a redraw.
     fn action(self: &Rc<Self>, home: &Rc<Home>, shown: CardButton) -> gtk::Button {
-        let press = button(&shown.label, false);
+        let revision = self.revision.get();
+        let press = button(&shown.label, shown.role == CardRole::Main);
+        if let Some(text) = press.child().and_downcast::<gtk::Label>() {
+            text.set_ellipsize(gtk::pango::EllipsizeMode::None);
+            text.set_wrap(true);
+            text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        }
         press.set_sensitive(shown.enabled);
         let weak = Rc::downgrade(self);
-        home.on_click(&press, move |home| {
-            let Some(sheet) = weak.upgrade() else { return };
-            let Some(CardAsk::Open { extensions }) = &shown.ask else {
-                return sheet.press(home, shown.role, None);
+        let owner = Rc::downgrade(home);
+        press.connect_clicked(move |button| {
+            let Some(home) = owner.upgrade().filter(|_| button.is_mapped() && button.is_sensitive()) else {
+                return;
             };
-            let (weak, revision, role) = (Rc::downgrade(&sheet), sheet.revision.get(), shown.role);
+            let Some(sheet) = weak.upgrade().filter(|s| s.revision.get() == revision) else {
+                return;
+            };
+            let Some(CardAsk::Open { extensions }) = &shown.ask else {
+                return sheet.press(&home, revision, shown.role, None);
+            };
+            let (weak, role) = (Rc::downgrade(&sheet), shown.role);
             home.pick_local_file(&shown.label, extensions, move |home, file| {
-                if let Some(sheet) = weak.upgrade()
-                    && revision == sheet.revision.get()
-                {
-                    sheet.press(home, role, Some(file));
+                if let Some(sheet) = weak.upgrade() {
+                    sheet.press(home, revision, role, Some(file));
                 }
             });
         });
@@ -556,17 +702,9 @@ impl Sheet {
         self.heading.set_label(&card.heading);
         self.message.set_visible(card.message.is_some());
         self.message.set_label(card.message.as_deref().unwrap_or_default());
-        if let Some(message) = &card.message {
-            self.message
-                .announce(message, gtk::AccessibleAnnouncementPriority::High);
-        }
-        while let Some(widget) = self.actions.first_child() {
-            self.actions.remove(&widget);
-        }
-        // A review can have only Cancel when everything is already in the project.
-        let main = card.buttons.iter().any(|button| button.role == CardRole::Main);
-        self.apply.set_visible(main);
-        self.dialog.set_default_widget(main.then_some(&self.apply));
+        self.return_focus.take();
+        self.list.set_sensitive(true);
+        self.hide_actions();
         self.lost.replace(
             card.buttons
                 .iter()
@@ -576,32 +714,105 @@ impl Sheet {
         for shown in card.buttons {
             match shown.role {
                 CardRole::Main => {
-                    self.apply.set_label(&shown.label);
-                    self.apply.set_sensitive(shown.enabled);
+                    let main = self.action(home, shown);
+                    self.apply.set_child(Some(&main));
+                    self.apply.set_visible(true);
+                    self.dialog.set_default_widget(Some(&main));
                 }
                 CardRole::Cancel => self.cancel.set_label(&shown.label),
-                CardRole::Back | CardRole::More => self.actions.append(&self.action(home, shown)),
+                CardRole::Back | CardRole::More | CardRole::Extra => self.actions.append(&self.action(home, shown)),
             }
         }
-        if self.pressed.take() {
+        let notice = if self.sharing {
+            card.rows
+                .iter()
+                .flat_map(|row| &row.details)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            card.message.unwrap_or_default()
+        };
+        if !notice.is_empty() && self.dialog.is_mapped() {
+            self.list.announce(&notice, gtk::AccessibleAnnouncementPriority::Medium);
+        }
+        let scroll = self.sharing.then(|| self.scroll.vadjustment().value());
+        if self.pressed.take() && !self.sharing {
             self.scroll.vadjustment().set_value(0.0);
         }
         let place = card.rows.iter().position(|row| Some(&row.id) == card.focus.as_ref());
+        self.drawing.set(true);
+        self.controls.borrow_mut().retain(|_, weak| weak.upgrade().is_some());
+        let active = self.controls.borrow().iter().find_map(|(id, weak)| {
+            let widget = weak.upgrade()?;
+            crate::redraw::active(&widget).then(|| (id.clone(), widget))
+        });
         self.focus.replace(card.focus);
-        self.update_rows(card.rows);
-        if let Some(place) = place {
+        self.update_rows(card.rows, active);
+        self.drawing.set(false);
+        // An explicit transition can target an already bound row. Do not
+        // force a second bind just to give that control the keyboard.
+        let requested = self.focus.borrow().clone();
+        if let Some(id) = requested
+            && let Some(widget) = self.controls.borrow().get(&id).and_then(glib::WeakRef::upgrade)
+            && widget.is_mapped()
+        {
+            self.focus.take();
+            if !crate::redraw::active(&widget) {
+                widget.grab_focus();
+            }
+        }
+        if let Some(at) = scroll {
+            // Splicing rows and focusing their replacement can both move the viewport.
+            let revision = card.revision;
+            let weak = Rc::downgrade(self);
+            self.list.add_tick_callback(move |_, _| {
+                if let Some(sheet) = weak.upgrade().filter(|s| s.revision.get() == revision) {
+                    sheet.scroll.vadjustment().set_value(at);
+                }
+                glib::ControlFlow::Break
+            });
+        } else if let Some(place) = place {
             self.list.scroll_to(place as u32, gtk::ListScrollFlags::NONE, None);
         }
     }
 
-    fn update_rows(&self, rows: Vec<CardRow>) {
+    fn update_rows(&self, rows: Vec<CardRow>, active: Option<(String, gtk::Widget)>) {
         let before = self.rows.n_items() as usize;
+        let old = |i: usize| self.rows.item(i as u32).and_downcast::<glib::BoxedAnyObject>().unwrap();
+        // Splice on either side of the interaction. One large splice can
+        // unbind an unchanged control between two changed neighbours.
+        if let Some((id, widget)) = active
+            && let Some(i) = (0..before).find(|i| old(*i).borrow::<CardRow>().id == id)
+            && let Some(j) = rows.iter().position(|row| row.id == id)
+        {
+            let stored = old(i);
+            let mut last = stored.borrow_mut::<CardRow>();
+            let next = &rows[j];
+            if let Some(combo) = widget.downcast_ref::<adw::ComboRow>()
+                && let Some(choice) = &next.choice
+            {
+                let names: Vec<_> = choice.options.iter().map(String::as_str).collect();
+                crate::redraw::choices(combo, &names, choice.selected as u32);
+                last.choice.clone_from(&next.choice);
+            }
+            if *last == *next {
+                drop(last);
+                self.focus.take();
+                self.patch(i + 1, before - i - 1, &rows[j + 1..]);
+                self.patch(0, i, &rows[..j]);
+                return;
+            }
+        }
+        self.patch(0, before, &rows);
+    }
+
+    fn patch(&self, offset: usize, before: usize, rows: &[CardRow]) {
         let same = |i: usize, row: &CardRow| {
             self.rows
-                .item(i as u32)
+                .item((offset + i) as u32)
                 .and_downcast::<glib::BoxedAnyObject>()
-                // The row that gets the keyboard is drawn again to take it.
-                .is_some_and(|old| *old.borrow::<CardRow>() == *row && self.focus.borrow().as_ref() != Some(&row.id))
+                .is_some_and(|old| *old.borrow::<CardRow>() == *row)
         };
         let start = rows
             .iter()
@@ -622,7 +833,10 @@ impl Sheet {
             .cloned()
             .map(glib::BoxedAnyObject::new)
             .collect();
-        self.rows.splice(start as u32, (before - start - end) as u32, &added);
+        let removed = before - start - end;
+        if removed != 0 || !added.is_empty() {
+            self.rows.splice((offset + start) as u32, removed as u32, &added);
+        }
     }
 }
 
@@ -630,6 +844,81 @@ impl Sheet {
 mod tests {
     use super::*;
     use ibis_core::contract::home::{CardInput, CardMore, CardTick};
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn preparation_keeps_the_open_choice_between_changed_rows() {
+        let (_app, home) = super::super::tests::new_home("org.ibiscite.Test.CardChoice");
+        home.window.present();
+        let show = |revision: u64, options: Vec<&str>| {
+            let note = |id: &str| CardRow {
+                id: id.into(),
+                details: vec![revision.to_string()],
+                ..Default::default()
+            };
+            home.show_card(
+                HomeCard {
+                    base: 1,
+                    revision,
+                    heading: "Share".into(),
+                    message: None,
+                    focus: Some("as".into()),
+                    buttons: vec![],
+                    rows: vec![
+                        note("first"),
+                        CardRow {
+                            id: "as".into(),
+                            title: Some("As".into()),
+                            choice: Some(ibis_core::contract::home::CardChoice {
+                                options: options.into_iter().map(String::from).collect(),
+                                selected: 0,
+                            }),
+                            ..Default::default()
+                        },
+                        note("last"),
+                    ],
+                },
+                true,
+            );
+        };
+        show(1u64, vec!["List", "Citation"]);
+        let sheet = home.library.card.borrow().clone().unwrap();
+        let menu = || {
+            sheet
+                .controls
+                .borrow()
+                .get("as")?
+                .upgrade()?
+                .downcast::<adw::ComboRow>()
+                .ok()
+        };
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while menu().is_none_or(|row| !row.is_mapped()) {
+            assert!(std::time::Instant::now() < deadline, "the card did not map");
+            context.iteration(false);
+        }
+        let row = menu().unwrap();
+        assert!(row.grab_focus());
+        let keys = row
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|item| item.ok()?.downcast::<gtk::EventControllerKey>().ok())
+            .find(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap();
+        assert!(keys.emit_by_name::<bool>("key-pressed", &[&gdk::Key::space, &65u32, &gdk::ModifierType::empty()]));
+        let open = || crate::redraw::popup(row.upcast_ref()).is_some();
+        assert!(open());
+        let model = row.model().unwrap();
+        show(2, vec!["List", "Citation"]);
+        assert_eq!(menu(), Some(row.clone()));
+        assert_eq!(row.model(), Some(model.clone()));
+        assert!(open());
+        show(3, vec!["List", "Citation", "Text"]);
+        assert_eq!(model.n_items(), 3);
+        assert!(open());
+        home.window.destroy();
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
@@ -717,16 +1006,16 @@ mod tests {
         let page = home.inline_card(&review);
         let menu = page.last_child().and_downcast::<gtk::DropDown>().unwrap();
         assert_eq!(menu.selected(), 1);
-        home.show_card(card.clone());
+        home.show_card(card.clone(), false);
         let sheet = home.library.card.borrow().clone().unwrap();
         let mut unchanged = card.clone();
         unchanged.buttons.retain(|button| button.role != CardRole::Main);
-        home.show_card(unchanged);
+        home.show_card(unchanged, false);
         assert!(!sheet.apply.is_visible());
         assert!(sheet.dialog.default_widget().is_none());
-        home.show_card(card.clone());
+        home.show_card(card.clone(), false);
         assert!(sheet.apply.is_visible());
-        assert_eq!(sheet.dialog.default_widget(), Some(sheet.apply.clone().upcast()));
+        assert_eq!(sheet.dialog.default_widget(), sheet.apply.child());
         assert_eq!(sheet.rows.n_items(), 5002);
         let row = |i| sheet.rows.item(i).and_downcast::<glib::BoxedAnyObject>().unwrap();
         let last = row(5000);
@@ -742,7 +1031,7 @@ mod tests {
             }),
             ..tick(0, false)
         };
-        home.show_card(card.clone());
+        home.show_card(card.clone(), false);
         assert_eq!(last, row(5000));
         let part = sheet.row(&home, &row(1).borrow::<CardRow>());
         let disclosure = part.last_child().unwrap().downcast::<gtk::Expander>().unwrap();
@@ -759,9 +1048,9 @@ mod tests {
         });
         card.buttons.push(role(CardRole::Back, "Back", true));
         card.buttons[1].enabled = false;
-        home.show_card(card.clone());
+        home.show_card(card.clone(), false);
         assert_eq!((sheet.revision.get(), sheet.rows.n_items()), (3, 2));
-        assert!(!sheet.apply.is_sensitive() && sheet.actions.first_child().is_some());
+        assert!(!sheet.apply.child().unwrap().is_sensitive() && sheet.actions.first_child().is_some());
         let part = sheet.row(&home, &row(1).borrow::<CardRow>());
         let input = part.observe_children().item(1);
         let entry = input.and_downcast::<gtk::Entry>().unwrap();

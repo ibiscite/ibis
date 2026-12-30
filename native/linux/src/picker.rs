@@ -146,6 +146,7 @@ struct Picker {
     assigned: RefCell<HashSet<u64>>,
     opening: Cell<Option<u64>>,
     scene: RefCell<Option<Arc<PickerScene>>>,
+    menu_return: RefCell<Option<key_presses::MenuReturn>>,
     held: RefCell<HashSet<u32>>,
     numbering: Cell<bool>,
     results: gtk::ListBox,
@@ -187,7 +188,7 @@ struct Picker {
     writer_token: RefCell<Option<String>>,
     can_suggest_manuscript: Cell<bool>,
     declaration: OnceCell<Rc<Declaration>>,
-    settings: OnceCell<settings::Settings>,
+    settings: OnceCell<Rc<settings::Settings>>,
     welcome: OnceCell<Rc<settings::Welcome>>,
     first_open: RefCell<Option<FirstOpen>>,
     undo_offered: Cell<u64>,
@@ -225,6 +226,7 @@ impl Picker {
         self.reader_page.take();
         self.placement.cancel();
         self.cancel_speech();
+        self.menu_return.take();
         self.held.borrow_mut().clear();
         self.hold_numbers(false);
         self.offering_sources.set(false);
