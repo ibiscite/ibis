@@ -260,7 +260,7 @@ pub(super) fn agreed(input: &mut impl BufRead, question: &str) -> bool {
     eprint!("{question} ");
     let _ = std::io::Write::flush(&mut std::io::stderr());
     let mut answer = String::new();
-    input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
+    input.read_line(&mut answer).is_ok() && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {

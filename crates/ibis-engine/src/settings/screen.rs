@@ -101,12 +101,15 @@ impl Window {
         }
         let effect = match input {
             Show { page, detail } => {
+                // What a key was refused for belongs to the visit it was pressed in.
+                self.key_refusal = None;
                 self.page = Some(page);
                 self.path = detail.into_iter().collect();
                 self.query.clear();
                 return Ok(None);
             }
             Back { screen } if screen == self.number => {
+                self.key_refusal = None;
                 self.path.pop();
                 self.query.clear();
                 return Ok(None);
@@ -1057,6 +1060,39 @@ mod tests {
         };
         assert!(!shown("empty"));
         assert!(shown("claude"));
+    }
+
+    #[test]
+    fn a_refused_key_is_forgotten_with_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Owner::open(dir.path().join("settings.json"));
+        let saved = native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        let mut window = Window::default();
+        let mut told = |input| {
+            window
+                .key_refusal
+                .get_or_insert((SettingsRowId::SearchLibrary, "Taken".into()));
+            let screen = window
+                .act(input, &saved, |_| {
+                    Ok(detail::SettingsDetailResult::new("settings-general", vec![]))
+                })
+                .unwrap();
+            let mut lines = screen.body.iter().flat_map(|section| &section.rows);
+            lines.any(|line| line.description == "Taken")
+        };
+        let page = d::platform_pages(d::Platform::HERE)
+            .into_iter()
+            .find(|page| {
+                page.groups
+                    .iter()
+                    .flat_map(|g| &g.rows)
+                    .any(|row| row.id == SettingsRowId::SearchLibrary)
+            })
+            .unwrap()
+            .id;
+        assert!(!told(SettingsAct::Show { page, detail: None }));
+        assert!(told(SettingsAct::Refresh {}));
+        assert!(!told(SettingsAct::Show { page, detail: None }));
     }
 
     #[test]

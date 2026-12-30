@@ -2290,9 +2290,7 @@ fn emit(
             }
         };
         let encoded = if json {
-            serde_json::to_value(&envelope)
-                .ok()
-                .and_then(|value| ibis_engine::wire::encode(&value, protocol::MAX_RESPONSE_BYTES).ok())
+            ibis_engine::wire::encode(&envelope, protocol::MAX_RESPONSE_BYTES).ok()
         } else if let Some(text) = text {
             Some(text.into_bytes())
         } else {
@@ -2304,7 +2302,7 @@ fn emit(
             return (
                 ExitCode::Internal.value(),
                 if json {
-                    b"{\"error\":{\"code\":\"internal\"},\"ibis\":1,\"ok\":false}\n".to_vec()
+                    format!("{}\n", json!(Envelope::<Value>::failure(ErrorCode::Internal))).into_bytes()
                 } else {
                     Vec::new()
                 },
