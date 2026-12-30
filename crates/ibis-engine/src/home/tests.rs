@@ -2218,7 +2218,7 @@ fn a_document_and_library_chosen_through_links_change_where_they_really_are() {
             .actions
             .iter()
             .filter(|action| matches!(action.target, HomeTarget::Change { .. }))
-            .any(|action| matches!(fixture.target(action), Target::Bib(review) if matches!(review.request, BibRequest::Fix { ref path, journals:true, capitals:true,..} if path == library))),
+            .any(|action| matches!(fixture.target(action), Target::Bib(review) if matches!(review.request, BibRequest::Fix { ref path, journals:true, capitals:true,..} if *path == library))),
         "{overview:?}"
     );
     for link in ["linked.bib", "current", "thesis/link.md"] {
