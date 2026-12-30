@@ -43,7 +43,7 @@ struct HomeSidebar: View {
 
     var body: some View {
         List(selection: selection) {
-            if let words = store.model?.words {
+            if store.model != nil {
                 if let library = store.model?.sections.first(where: { $0.section == .library }) {
                     row(library.title, symbol: icon(.library), selected: selection.wrappedValue == .section(.library),
                         anchor: HomeSection.library.rawValue)
@@ -70,12 +70,12 @@ struct HomeSidebar: View {
                             .tag(Item.document(url))
                     }
                     Button(action: store.chooseDocument) {
-                        Label(words.chooseDocument, systemImage: "plus")
+                        Label(SettingsDeclaration.text("home-choose-document"), systemImage: "plus")
                     }
                     .buttonStyle(.plain)
                     .selectionDisabled()
                 } header: {
-                    sidebarHeader(words.documents)
+                    sidebarHeader(SettingsDeclaration.text("home-documents"))
                 }
             }
         }
@@ -115,11 +115,11 @@ struct HomeContent: View {
 
     var body: some View {
         Group {
-            if let model = store.model {
+            if store.model != nil {
                 switch store.section {
                 case .library:
-                    HomeLibraryBrowser(store: store, homeWords: model.words)
-                case .thisDocument: HomeDocumentView(store: store, words: model.words)
+                    HomeLibraryBrowser(store: store)
+                case .thisDocument: HomeDocumentView(store: store)
                 }
             } else if let message = store.messages[store.section] {
                 ContentUnavailableView {
@@ -140,15 +140,12 @@ struct HomeContent: View {
         }
         .sheet(isPresented: $store.showingSheet, onDismiss: store.resumeFiles) {
             if let card = store.card { HomeCardView(store: store, card: card) }
-            else if store.addingReference, let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
+            else if store.addingReference, store.model != nil { AddReferenceSheet(store: store) }
             else { ProgressView().padding() }
         }
-        .sheet(isPresented: Binding { store.sharing != nil } set: { if !$0 { store.sharing = nil } }) {
-            if let model = store.model { HomeShareSheet(store: store, model: model) }
-        }
         .sheet(item: $store.batchReview) { review in
-            if let words = store.model?.words {
-                ReviewChangesView(store: store, review: review, words: words)
+            if store.model != nil {
+                ReviewChangesView(store: store, review: review)
                     .presentationSizing(.fitted)
                     .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
             }
@@ -159,10 +156,9 @@ struct HomeContent: View {
 /// Progress and receipts in a document.
 private struct HomeStatusRows: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
     var body: some View {
         // The Share sheet says itself what it is doing.
-        let busy = store.busy && store.sharing == nil && !store.refreshing
+        let busy = store.busy && !store.showingSheet && !store.refreshing
         let message = store.messages[store.section]
         if busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
             if let result = store.savedFiles[store.section] {
@@ -173,8 +169,8 @@ private struct HomeStatusRows: View {
                     }
                     if let path = result.saved {
                         LabeledContent(URL(fileURLWithPath: path).lastPathComponent) {
-                            Button(words.openDocument) { store.openDocument(path) }
-                            Button(words.revealFile) { store.reveal(path) }
+                            Button(SettingsDeclaration.text("home-open-document")) { store.openDocument(path) }
+                            Button(SettingsDeclaration.text("home-reveal-file")) { store.reveal(path) }
                         }
                     }
                 }
@@ -183,7 +179,7 @@ private struct HomeStatusRows: View {
                 if busy {
                     LabeledContent {
                         if store.job != nil {
-                            Button(words.cancel) { store.cancel() }
+                            Button(SettingsDeclaration.text("home-cancel")) { store.cancel() }
                                 .disabled(store.job?.cancellable == false)
                         }
                     } label: {
@@ -200,14 +196,14 @@ private struct HomeStatusRows: View {
                 if let receipt = store.receipt {
                     LabeledContent {
                         HStack {
-                            Button(words.undo, action: store.undoReceipt)
+                            Button(SettingsDeclaration.text("picker-undo"), action: store.undoReceipt)
                                 .keyboardShortcut("z", modifiers: .command)
                             Button(PickerWords.text(.dismissNotice), systemImage: "xmark", action: store.dismissReceipt)
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                         }
                     } label: {
-                        Label([words.applied, receipt.text].joined(separator: " "), systemImage: "checkmark.circle")
+                        Label([SettingsDeclaration.text("home-applied"), receipt.text].joined(separator: " "), systemImage: "checkmark.circle")
                     }
                 }
             }
@@ -219,7 +215,6 @@ private struct HomeStatusRows: View {
 /// document order, then the bibliography.
 private struct HomeDocumentView: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
 
     private var report: HomeReport? { store.reports[.thisDocument] }
 
@@ -249,13 +244,13 @@ private struct HomeDocumentView: View {
     var body: some View {
         if let report, report.tools == nil, (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
-                Label(words.noCitations, systemImage: "text.quote")
+                Label(SettingsDeclaration.text("home-document-no-citations"), systemImage: "text.quote")
             } description: {
                 if let note = report.note { Text(note) }
             }
         } else {
             Form {
-                HomeStatusRows(store: store, words: words)
+                HomeStatusRows(store: store)
                 if let report {
                     if let tools = report.tools, report.findings.isEmpty {
                         reviewControls(tools)
@@ -282,19 +277,19 @@ private struct HomeDocumentView: View {
                                     Text(batch.entries)
                                 }
                                 if let review = store.inlineReview() {
-                                    ReviewChangesView(store: store, review: review, words: words).id(review.id)
+                                    ReviewChangesView(store: store, review: review).id(review.id)
                                 }
                             }
                             ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
                                 if store.evidence == nil || store.evidence == index {
-                                    HomeFindingRow(store: store, index: index, finding: finding, words: words,
+                                    HomeFindingRow(store: store, index: index, finding: finding,
                                                    primary: store.evidence == index && report.tools?.review.evidence[index].primary.kind == .finding)
                                 }
                             }
                         } header: {
                             HStack {
                                 // New works are results, not problems.
-                                if report.findings.contains(where: { $0.kind != .newWork }) { Text(words.needsAttention) }
+                                if report.findings.contains(where: { $0.kind != .newWork }) { Text(SettingsDeclaration.text("home-needs-attention")) }
                                 Spacer()
                                 if let tools = report.tools { reviewControls(tools) }
                             }
@@ -302,9 +297,9 @@ private struct HomeDocumentView: View {
                     }
                     if let citations = report.citations, !citations.isEmpty {
                         Section {
-                            ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, words: words, citation: citations[$0]) }
+                            ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, citation: citations[$0]) }
                         } header: {
-                            Text(words.citations)
+                            Text(SettingsDeclaration.text("home-citations"))
                         } footer: {
                             if let note = report.note {
                                 Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
@@ -314,7 +309,7 @@ private struct HomeDocumentView: View {
                     if report.tools == nil, (report.citations ?? []).isEmpty, let note = report.note {
                         Section { Text(note).macTextStyle(.caption).foregroundStyle(supportingInk) }
                     }
-                    HomeBibliographySection(store: store, words: words)
+                    HomeBibliographySection(store: store)
                 }
             }
             .formStyle(.grouped)
@@ -359,16 +354,15 @@ private struct HomeReportForm: View {
 /// A citation as the document writes it, the work it names, and where it is.
 private struct HomeCitationRow: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
     let citation: HomeCitation
 
     var body: some View {
         LabeledContent {
             if let item = citation.items.first {
                 if citation.items.count == 1 {
-                    Button(words.openReference) { store.openReference(item) }.disabled(store.busy)
+                    Button(SettingsDeclaration.text("home-open-reference")) { store.openReference(item) }.disabled(store.busy)
                 } else {
-                    Menu(words.openReference) {
+                    Menu(SettingsDeclaration.text("home-open-reference")) {
                         ForEach(citation.items.indices, id: \.self) { index in
                             let item = citation.items[index]
                             let titles = citation.works ?? []
@@ -395,21 +389,20 @@ private struct HomeCitationRow: View {
 /// The shown list's bibliography, rendered in the toolbar's style.
 private struct HomeBibliographySection: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
 
     var body: some View {
         if !store.shownItems.isEmpty {
-            Section(words.bibliography) {
+            Section(SettingsDeclaration.text("settings-project-bibliography")) {
                 if let text = store.bibliography?.text {
                     Text(text)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contextMenu {
-                            Button(words.copyBibliography, action: store.copyBibliography)
-                            Menu(words.saveBibliography) {
-                                Button(words.exportRichText) { store.saveBibliography(rich: true) }
+                            Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
+                            Menu(SettingsDeclaration.text("home-save-bibliography")) {
+                                Button(SettingsDeclaration.text("home-export-rich-text")) { store.saveBibliography(rich: true) }
                                     .disabled(store.bibliography?.rtf == nil)
-                                Button(words.exportText) { store.saveBibliography(rich: false) }
+                                Button(SettingsDeclaration.text("home-export-text")) { store.saveBibliography(rich: false) }
                             }
                         }
                 } else if store.busy {

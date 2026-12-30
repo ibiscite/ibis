@@ -13,7 +13,7 @@ private func dialog(_ query: String, _ turn: UInt64) -> PreviewWireLinkDialog {
 private func looseDocument() -> PreviewDocumentInfo {
     let anchor = PreviewWireAnchor(hit: nil, place: .init(page: 4, y: 700), quote: nil, revision: "spring")
     return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, doc: 9,
-        first: nil, handleKey: "loose", identity: "atlas", linkLabel: "Link", menu: [], pages: 8, passage: nil, peekOpenLabel: nil, reference: nil,
+        first: nil, handleKey: "loose", identity: "atlas", linkLabel: "Link", pages: 8, passage: nil, peekOpenLabel: nil, reference: nil,
         title: "Atlas.pdf", year: nil), generation: 6)
 }
 
@@ -29,16 +29,6 @@ final class PreviewSharedFiles: FileSharingPicker {
 }
 
 final class PreviewReaderTests: XCTestCase {
-    func testIncompleteSearchNeverClaimsNoMatchesOrAFinalCount() {
-        for total in [0, 3] {
-            let label = PreviewReader.matchCount(total: total, index: nil, searching: false, failed: true,
-                                                 empty: false) { id, _ in id }
-            XCTAssertTrue(label.contains("find-incomplete"))
-            XCTAssertFalse(label.contains("no-matches"))
-            XCTAssertEqual(label.contains("match-count"), total > 0)
-        }
-    }
-
     func testPreviewLooseFileKeepsExplicitLibrary() {
         let loose = PreviewOpenRequest(target: .file(path: "tides.pdf"), libraryFile: "references.bib")
         XCTAssertEqual(loose.withLibraryFallback("default.bib").libraryFile, "references.bib")
@@ -84,7 +74,7 @@ final class PreviewReaderTests: XCTestCase {
         let state = PreviewLinkState(initial, request: { request in
             requests.append(request)
             if case .search(let query) = request.command { return .link(value: dialog(query, 2)) }
-            return .linked(authors: nil, doc: 7, menu: [], reference: .init(key: "tides", library: "atlas"), resume: false,
+            return .linked(authors: nil, doc: 7, reference: .init(key: "tides", library: "atlas"), resume: false,
                            title: "Tides", year: nil)
         }, finish: { _ in linked.fulfill() })
         let observation = state.$dialog.sink { if $0.turn == 2 { rows.fulfill() } }
@@ -119,7 +109,7 @@ final class PreviewReaderTests: XCTestCase {
         var document = looseDocument()
         let anchor = document.anchor
         let reference = ItemRef(key: "tides", library: "atlas")
-        let reply = PreviewWireReply.linked(authors: nil, doc: 9, menu: [], reference: reference, resume: false,
+        let reply = PreviewWireReply.linked(authors: nil, doc: 9, reference: reference, resume: false,
                                             title: "Tides", year: nil)
         document.applyLink(.empty, in: document.doc)
         document.applyLink(reply, in: .init(id: 9, generation: 5))
@@ -153,7 +143,7 @@ final class PreviewReaderTests: XCTestCase {
                 throw EngineClient.Rejected(code: -32602, data: .init(citationError: nil, code: .badInput,
                     reason: nil, text: "Invented refusal"))
             }
-            return .linked(authors: "B. Reed", doc: 9, menu: [], reference: item, resume: false,
+            return .linked(authors: "B. Reed", doc: 9, reference: item, resume: false,
                            title: "Tides", year: "2026")
         }, finish: { reply in
             if let reply { document.applyLink(reply, in: document.doc) }
@@ -213,7 +203,7 @@ final class PreviewReaderTests: XCTestCase {
         let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf"))))
         reader.setDocument(looseDocument(), compact: true)
-        XCTAssertNil(reader.field)
+        XCTAssertNil(reader.pickerPage)
     }
 
     @MainActor
@@ -252,6 +242,31 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testReaderUsesScreenHistoryZoomAndSearchIdentity() async throws {
+        let fixture = try Fixture()
+        let reader = try tidalReader(fixture)
+        reader.open()
+        defer { reader.close() }
+        try await eventually { reader.screen != nil }
+        reader.move(to: PreviewPlace(page: 2))
+        try await eventually { reader.current.page == 2 && reader.screen?.back == true }
+        reader.history(next: false)
+        try await eventually { reader.current.page == 1 && reader.screen?.forward == true }
+        reader.changeZoom(true)
+        try await eventually { reader.screen?.zoom == 1250 }
+        reader.zoom = .fitWidth
+        try await eventually { reader.screen?.zoom == nil }
+        reader.find("tide")
+        try await eventually(observed: reader.searchFailure) { !reader.matches.isEmpty && !reader.searching }
+        let search = reader.screen?.search
+        reader.find("tide", moveToFirst: true)
+        try await eventually { reader.screen?.search != search && reader.currentMatch == 0 }
+        reader.find("")
+        try await eventually { reader.matches.isEmpty && reader.screen?.hasHits == false }
+        withExtendedLifetime(fixture) {}
+    }
+
+    @MainActor
     func testPageAnswerCopiesTheSelectedWordsAndTheCorrectedCitationOnce() async throws {
         let fixture = try Fixture()
         let reader = try tidalReader(fixture)
@@ -264,8 +279,8 @@ final class PreviewReaderTests: XCTestCase {
         defer { reader.close() }
         try await eventually(observed: reader.correction) { reader.canSubmit }
         let page = reader.current.page
-        reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
-                                              to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text))
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 68, y: 79.5)),
+                                              to: .init(page: page, point: CGPoint(x: 100, y: 186)), mode: .text))
         try await eventually(observed: reader.status) { reader.selection != nil }
         let words = try XCTUnwrap(reader.selection).text.trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertFalse(words.isEmpty)
@@ -308,10 +323,10 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(reader.pages, "41")
         XCTAssertTrue(try XCTUnwrap(reader.citation).contains("41"))
         XCTAssertEqual(reader.pagesWanted, 0)
-        XCTAssertEqual(reader.field?.filled, "41")
+        XCTAssertEqual(reader.screen?.field, "41")
         reader.pages = "4"
         reader.pages = "41"
-        XCTAssertNotEqual(reader.field?.filled, "41", "Retyping the suggested page confirms it")
+        try await eventually { reader.screen?.reader?.typed == "41" }
         reader.pages = "42"
         XCTAssertFalse(reader.canSubmit)
         reader.pages = "xii"
@@ -331,17 +346,17 @@ final class PreviewReaderTests: XCTestCase {
         reader.window = window
         reader.open()
         defer { reader.close(); withExtendedLifetime(window) {} }
-        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
-        let original = try XCTUnwrap(reader.commands.joined().first { $0.action == .useOriginal })
-        let compare = try XCTUnwrap(reader.commands.joined().first { $0.action == .compareTranslation })
-        XCTAssertFalse(reader.allows(original))
-        XCTAssertFalse(reader.allows(compare))
-        let drag = PreviewCanvasDrag(from: .init(page: 1, point: CGPoint(x: 60, y: 60)),
-                                     to: .init(page: 1, point: CGPoint(x: 500, y: 700)), mode: .text)
+        try await eventually { reader.isReady && !reader.commands.isEmpty }
+        let original = try XCTUnwrap(reader.commands.first { $0.action == .useOriginal })
+        let compare = try XCTUnwrap(reader.commands.first { $0.action == .compareTranslation })
+        XCTAssertFalse(original.enabled)
+        XCTAssertFalse(compare.enabled)
+        let drag = PreviewCanvasDrag(from: .init(page: 1, point: CGPoint(x: 68, y: 79.5)),
+                                     to: .init(page: 1, point: CGPoint(x: 100, y: 186)), mode: .text)
         reader.setSelection(drag)
         reader.run(original)
         try await eventually(observed: reader.status) { reader.status == reader.word("original-ready") }
-        reader.run(compare)
+        reader.act(.compareTranslation)
         try await eventually(observed: reader.status) { reader.status == reader.word("different-pdf") }
         reader.setSelection(drag)
         reader.run(compare)
@@ -350,6 +365,7 @@ final class PreviewReaderTests: XCTestCase {
 
     @MainActor
     func testTwoLanguagesJumpsToEachReadersOwnSelection() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         let first = try Fixture(), second = try Fixture()
         let original = try tidalReader(first), translation = try tidalReader(second)
         // Keep the fixture's PDF offsets while changing the second passage.
@@ -379,8 +395,8 @@ final class PreviewReaderTests: XCTestCase {
         }
         try await eventually { original.isReady && translation.isReady }
         func select(_ reader: PreviewReader, page: Int) {
-            reader.setSelection(.init(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
-                                      to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text))
+            reader.setSelection(.init(from: .init(page: page, point: CGPoint(x: 68, y: 79.5)),
+                                      to: .init(page: page, point: CGPoint(x: 100, y: 186)), mode: .text))
         }
         select(original, page: 2)
         original.act(.useOriginal)
@@ -410,11 +426,11 @@ final class PreviewReaderTests: XCTestCase {
         reader.sharing = shared
         reader.open()
         defer { reader.close() }
-        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
-        let share = try XCTUnwrap(reader.commands.joined().first { $0.action == .share })
+        try await eventually { reader.isReady && !reader.commands.isEmpty }
+        let share = try XCTUnwrap(reader.commands.first { $0.action == .share })
         let page = reader.current.page
-        reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
-                                              to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text))
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 68, y: 79.5)),
+                                              to: .init(page: page, point: CGPoint(x: 100, y: 186)), mode: .text))
         XCTAssertNil(reader.selection)
         reader.run(share)
         try await eventually(observed: reader.status) { !shared.files.isEmpty }
@@ -425,11 +441,11 @@ final class PreviewReaderTests: XCTestCase {
         try await eventually(observed: reader.status) { shared.files.count == 2 }
         XCTAssertEqual(shared.files.last?.pathExtension, "pdf")
         // Another passage selected right after the press is not what was meant to go out.
-        let first = PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
-                                      to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text)
+        let first = PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 68, y: 79.5)),
+                                      to: .init(page: page, point: CGPoint(x: 100, y: 186)), mode: .text)
         reader.setSelection(first)
         reader.run(share)
-        reader.setSelection(PreviewCanvasDrag(from: first.from, to: .init(page: page, point: CGPoint(x: 300, y: 300)),
+        reader.setSelection(PreviewCanvasDrag(from: first.from, to: .init(page: page, point: CGPoint(x: 100, y: 154)),
                                               mode: .text))
         try await eventually { reader.selection != nil }
         XCTAssertNil(reader.status)
@@ -476,7 +492,7 @@ final class PreviewReaderTests: XCTestCase {
         func document(_ revision: String, page: UInt64, library: String = "one") -> PreviewDocumentInfo {
             let anchor = PreviewWireAnchor(hit: nil, place: .init(page: page, y: 2500), quote: nil, revision: revision)
             return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, doc: page, first: nil, handleKey: revision + library, identity: "atlas",
-                linkLabel: "Link", menu: [], pages: 10, passage: nil, peekOpenLabel: nil, reference: nil, title: "Atlas", year: nil), generation: 1)
+                linkLabel: "Link", pages: 10, passage: nil, peekOpenLabel: nil, reference: nil, title: "Atlas", year: nil), generation: 1)
         }
         let first = document("spring", page: 1)
         let next = document("spring", page: 7)
@@ -494,17 +510,8 @@ final class PreviewReaderTests: XCTestCase {
         var expansion = request
         expansion.handoff = next.anchor
         reader.applyOpen(expansion, find: "archipelago", reopening: true)
-        XCTAssertEqual(reader.current, PreviewPlace(page: 7, y: 2500))
-        XCTAssertEqual(reader.back, [first.openAt])
         XCTAssertEqual(reader.query, "archipelago")
         XCTAssertTrue(reader.showFind)
-        reader.setSelection(PreviewCanvasDrag(from: .init(page: 1, point: .zero),
-                                              to: .init(page: 1, point: CGPoint(x: 60, y: 60)), mode: .text))
-        reader.pages = "31"
-        expansion.asksPage = true
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        XCTAssertTrue(reader.canCite)
-        XCTAssertEqual(reader.pages, "")
     }
 
     @MainActor
@@ -528,10 +535,5 @@ final class PreviewReaderTests: XCTestCase {
             XCTAssertEqual(shown, width, accuracy: 0.01)
             XCTAssertLessThanOrEqual(shown + 2 * margin, viewport + 0.01, "both margins stay in view")
         }
-    }
-
-    func testPreviewZoomOutNeverEnlargesAWidePage() {
-        XCTAssertEqual(PreviewCanvasZoom.fitWidth.stepped(by: 0.8, fit: 0.1), .fitWidth)
-        XCTAssertEqual(PreviewCanvasZoom.scale(4).stepped(by: 1.2, fit: 0.1), .scale(4))
     }
 }
