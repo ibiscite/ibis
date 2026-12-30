@@ -3514,6 +3514,8 @@ google-docs-update-detail =
     }
 google-docs-update-more = and { $count } more
 google-docs-style-comments = Changing the style detaches comments from citations, but you can still read them in All comments.
+google-docs-use-style = Use This Style
+google-docs-style-waits = The document hasn’t changed yet. To change it, choose { google-docs-use-style }.
 google-docs-cite = Cite
 google-docs-again = Insert the Picked Citation
 google-docs-picking = Choose the paper in the Ibis window.

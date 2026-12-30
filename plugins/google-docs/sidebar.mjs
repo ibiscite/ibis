@@ -112,6 +112,7 @@ function disconnect() {
   for (const id of ["citations", "entry-editor", "adopt", "plain", "unlink-ask", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
   main.hidden = true;
+  styleWaits(false);
   get("connect").hidden = false;
   start(words.startTitle, words.startLine);
   get("connect").focus();
@@ -225,7 +226,7 @@ async function repairPlain(chosen, shown) {
 let listed, looking = false, pageTyped = false;
 const listing = ({ id, tab, prefs, fields }) => JSON.stringify([id, tab, prefs, fields.map(f => [f.id, f.code, f.text, f.held])]);
 async function lookAgain() {
-  if (busy || looking || main.hidden || pageTyped) return;
+  if (busy || looking || main.hidden || pageTyped || !get("use-style").hidden) return;
   looking = true;
   try {
     const doc = googleDocument(), now = await doc.held();
@@ -253,6 +254,7 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
+  styleWaits(false);
   get("edit-bibliography").hidden = !bibliography;
   get("bibliography").hidden = !!bibliography;
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
@@ -454,7 +456,31 @@ get("delay-updates").onchange = event => perform(async () => {
 get("undo-change").onclick = () => perform(() => command("undo"));
 get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
-styles.onchange = () => perform(async () => {
+// A list changes at each letter and arrow, before the person has settled on a
+// style. Only a choice with the mouse, or with Return, changes the document at
+// once. Any other waits for the button.
+let byKey = false;
+function styleWaits(waits) {
+  get("use-style").hidden = !waits;
+  if (waits) tell(words.styleWaits);
+  else if (get("status").textContent === words.styleWaits) tell("");
+}
+styles.onpointerdown = () => { byKey = false; };
+styles.onkeydown = event => {
+  const waits = !get("use-style").hidden;
+  byKey = event.key !== "Enter";
+  if (!waits || !["Enter", "Escape"].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === "Enter") return useStyle();
+  styles.value = currentStyle;
+  styleWaits(false);
+};
+styles.onchange = () => {
+  if (!byKey || !currentStyle) return useStyle();
+  styleWaits(styles.value !== currentStyle);
+};
+get("use-style").onclick = () => { styles.focus(); return useStyle(); };
+const useStyle = () => perform(async () => {
   try {
     if (currentStyle) {
       const result = await write("refresh", { defaultStyle: false });
@@ -463,6 +489,7 @@ styles.onchange = () => perform(async () => {
     }
   } finally {
     if (currentStyle) styles.value = currentStyle;
+    styleWaits(false);
   }
 });
 
