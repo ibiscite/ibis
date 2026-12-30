@@ -580,6 +580,21 @@ impl ExitCode {
     pub const fn value(self) -> u8 {
         self as u8
     }
+    /// What `ibis --help` and the command line guide say each code means.
+    pub const fn meaning(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Findings => "findings",
+            Self::Usage => "usage",
+            Self::BadInput => "bad input",
+            Self::NotFound => "not found",
+            Self::SourceUnavailable => "source unavailable, resource limit or timed out",
+            Self::NewerFormat => "newer format",
+            Self::Unconfirmed => "sent, but not confirmed",
+            Self::Internal => "internal",
+            Self::Cancelled => "cancelled or already delivered",
+        }
+    }
 }
 impl ErrorCode {
     pub const ALL: [Self; 10] = [

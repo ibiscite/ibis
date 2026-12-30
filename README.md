@@ -34,8 +34,8 @@ For an Intel Mac, [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13
    ID. When macOS asks once more, click **Open**. [Step by step](docs/first-run.md).
 3. Welcome opens. Choose where you write, practise with two sample papers,
    then choose Zotero or a library file.
-4. Your first real paste asks for Accessibility: turn on Ibis in the
-   list. Until then Ibis copies the citation for ⌘V.
+4. With automatic paste left on, macOS asks for permission when you finish:
+   turn on Ibis in the list. Until then Ibis copies the citation for ⌘V.
 
 Updates download in the background. A downloaded update
 installs by itself and restarts Ibis while you are not using it, or
@@ -45,7 +45,7 @@ Settings › General. If macOS turns off paste permission during an update, Ibis
 Accessibility after the restart, but only when the build it updated from had
 recorded the permission as on. If pasting stops after an update, open System
 Settings › Privacy & Security › Accessibility and turn Ibis on, or add
-it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
+it with **+**. macOS 27.3 and later have their own page for this ([installation help](docs/compatibility.md#installation-blocks)).
 To report a problem, choose Help › **Copy Diagnostics**,
 then paste it into the report.
 
@@ -89,7 +89,9 @@ To add your own **Copy as** action to the highlighted reference’s menu,
 [write a text template](docs/cli.md#copy-the-highlighted-reference). Your
 citation and its format stay as they are.
 
-Formatted citations are static text. Keys need a matching bibliography in
+A formatted citation you paste is static text. In Word and LibreOffice Writer,
+Ibis inserts [editable citations](docs/compatibility.md#word-and-libreoffice)
+that update with their bibliography. Keys need a matching bibliography in
 your document's tools, or the [Pandoc and Quarto filter](plugins/pandoc/README.md),
 which fills one in from your library. Obsidian has its own
 [plugin](plugins/obsidian/README.md). [Writing-app limits](docs/compatibility.md#writing-apps)
@@ -123,7 +125,7 @@ Ibis reads local changes automatically where file notifications work.
 
 ## Command line
 
-The `ibis` command installs through Homebrew, winget, Nix or a download and
+The `ibis` command installs through Homebrew, Nix or a download and
 works without the desktop app:
 
 ```sh

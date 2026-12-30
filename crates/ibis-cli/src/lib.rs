@@ -129,10 +129,20 @@ Examples:
   ibis search lantern --zotero --json
 
 Add --json to any command for one versioned JSON envelope on stdout (serve and
-mcp speak their own protocols instead). Messages go to stderr. Exit codes: 0 ok, 1 findings, 2 usage, 3 bad input, 4 not found,
-5 source unavailable or resource limit, 6 newer format, 70 internal, 130 cancelled.
+mcp speak their own protocols instead). Messages go to stderr.
 
+Exit codes:
+{exits}
 Reference for scripts and agents: https://github.com/ibiscite/ibis/blob/main/docs/cli.md";
+
+/// The help of `ibis` itself, with every exit code there is.
+fn root_help() -> String {
+    let exits: String = ExitCode::ALL
+        .into_iter()
+        .map(|code| format!("  {:<4} {}\n", code.value(), code.meaning()))
+        .collect();
+    ROOT_HELP.replace("{exits}", &exits)
+}
 
 /// A number of search results a person can ask for.
 fn search_limit(text: &str) -> Result<usize, String> {
@@ -298,7 +308,7 @@ fn tree() -> Command {
     let mut root = Command::new("ibis")
         .version(ibis_core::VERSION)
         .about("Find references and cite them anywhere.")
-        .after_help(ROOT_HELP)
+        .after_help(root_help())
         .subcommand_required(true)
         .arg_required_else_help(true)
         // Our own help command takes the global options, so `ibis help search --json` works.
@@ -2457,6 +2467,17 @@ mod tests {
                 assert!(text.contains(&format!("ibis help {name}")), "{text}");
                 assert_eq!(text.contains("For example:  ibis "), example, "{text}");
             }
+        }
+    }
+
+    #[test]
+    fn the_help_and_the_guide_name_every_exit_code() {
+        let guide = include_str!("../../../docs/cli.md");
+        let help = root_help();
+        for code in ExitCode::ALL {
+            let (value, meaning) = (code.value(), code.meaning());
+            assert!(help.contains(&format!("  {value:<4} {meaning}\n")), "{value}");
+            assert!(guide.contains(&format!("| {value} | {meaning} |")), "{value}");
         }
     }
 

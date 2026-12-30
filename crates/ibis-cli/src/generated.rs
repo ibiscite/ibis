@@ -1,5 +1,6 @@
 //! Files made from the command line itself; `node scripts/gen.mjs` writes them.
 use clap::{Arg, Command};
+use ibis_core::contract::{ErrorCode, ExitCode};
 use std::fmt::Write as _;
 
 /// Every command's options as a Markdown section for `docs/cli.md`.
@@ -92,15 +93,21 @@ fn spelling(arg: &Arg) -> String {
 fn write_generated() {
     let directory = std::env::var_os("IBIS_GEN_DIR").unwrap_or_else(|| panic!("set IBIS_GEN_DIR"));
     let directory = std::path::Path::new(&directory);
-    // Export the runtime's code-to-exit mapping rather than parsing Rust in gen.mjs.
-    let errors: Vec<_> = ibis_core::contract::ErrorCode::ALL
+    // Every exit code with the errors that end in it, so the guide's table lacks none.
+    let exits: Vec<_> = ExitCode::ALL
         .into_iter()
-        .map(|code| serde_json::json!({ "code": code, "exit": code.exit_code().value() }))
+        .map(|exit| {
+            let errors: Vec<_> = ErrorCode::ALL
+                .into_iter()
+                .filter(|code| code.exit_code() == exit)
+                .collect();
+            serde_json::json!({ "exit": exit, "meaning": exit.meaning(), "errors": errors })
+        })
         .collect();
     // Building fills in what each option takes, as `--help` shows it.
     let mut root = super::command();
     root.build();
-    let errors = serde_json::to_string(&errors).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::write(directory.join("errors.json"), errors).unwrap_or_else(|e| panic!("{e}"));
+    let exits = serde_json::to_string(&exits).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(directory.join("exits.json"), exits).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(directory.join("cli-options.md"), reference(&root)).unwrap_or_else(|e| panic!("{e}"));
 }

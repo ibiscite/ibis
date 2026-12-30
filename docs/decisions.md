@@ -89,8 +89,8 @@ in too: the maintainer tries them with a test account on all three systems. Wher
 
 ## Online, privacy and AI apps
 
-- Lookups by DOI are on from the start, said in Welcome with a switch. Everything else
-  online is off until chosen. The exact text that leaves is shown first.
+- The basic lookups (by DOI, PubMed ID, arXiv ID, ISBN or title) are on from the start, said in
+  Welcome with a switch. Everything else online is off until chosen. The exact text that leaves is shown first.
 - "Not found" is said only when every identifier was really tried, otherwise "Not checked".
   A name Ibis doesn't know is refused, never searched as words.
 - No Ibis server, no automatic crash reports, no AI inside Ibis.

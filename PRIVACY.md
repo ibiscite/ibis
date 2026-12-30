@@ -390,7 +390,7 @@ time.
 | Google Docs | Off until you turn it on in Settings › Editors. While it is on and Ibis is running, Ibis listens on `127.0.0.1:37478`. It answers only the sidebar of the document you allowed in Ibis's own notice, until you disconnect it. The sidebar runs in your browser and sends Ibis the document's citations, which stay on this computer. Your library is shown only in Ibis's own frame, which Google's page can't read. Updating citations from your library asks you in Ibis first. The citations you choose go into the document with their reference data, so Google and everyone with access to the document receive them. |
 | Share as Link | When you choose a cloud folder for a pack, Ibis saves the pack there, PDFs included if you added them. The cloud service on your computer uploads it. Ibis itself sends nothing. |
 | Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background while **Keep Ibis up to date** in Settings › General is on, as it is at first. Turned off, Ibis checks only when you choose Check for Updates… yourself. A downloaded update installs while Ibis is idle if that switch is on, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
-| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
+| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. While **Keep Ibis up to date** is on, Ibis also downloads a newer version and installs it while you aren’t using it. A download is kept only when its size and SHA-256 match the release’s feed. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
 | Find works by grant | With Crossref enabled, an explicit `grant:` search sends the award number and, if supplied, the funder DOI to Crossref. Ibis checks the returned awards on this computer. |
 | Compare a report with a grant | Only when you press **Send Number and Compare** in a document’s report or run `ibis grant-report`, with Crossref on. Crossref receives the award number and, if you add it, the funder DOI. The document is read and compared on this computer, and the result isn’t kept. |
@@ -448,7 +448,11 @@ filesystem audit.
 Turn off start at login and quit through More › Quit. Closing only hides the
 picker. Save a settings backup if wanted. **Remove Ibis** in Settings ›
 General › More Options, or `ibis uninstall`, takes out what Ibis added to other apps.
-Then uninstall the package or delete the app, and remove the folders above.
+Keys and tokens you saved stay in the system's password store. To take
+them out too, before you remove Ibis run `ibis zotero-web forget --key`, and
+`ibis accounts forget NAME` for each name `ibis accounts list` shows, or delete the entries that begin with
+`com.ibiscite.ibis` in Keychain Access, Credential Manager or your desktop's
+password app. Then uninstall the package or delete the app, and remove the folders above.
 
 On Linux, remove `org.ibiscite.Ibis.desktop` from `$XDG_CONFIG_HOME/autostart` (default
 `~/.config/autostart`) if present. Windows startup uses the `Ibis` value under

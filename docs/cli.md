@@ -135,14 +135,15 @@ accepts the request. The Reader shows the match or explains why it refused the r
 
 ## Install
 
-The Mac app includes the matching `ibis` command. Install a standalone copy
+The app includes the matching `ibis` command. Install a standalone copy
 to use `ibis` from your terminal and run `ibis agents setup` for your AI apps.
 See [AI agents](#ai-agents-mcp).
 
-Standalone downloads, Homebrew and winget remain available. Download the CLI
-archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/ibis/releases/latest) or
-[Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true). The
-[0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) has the Windows and Linux archives. Unpack it onto PATH. From a checkout:
+With Homebrew on Mac or Linux, `brew install ibiscite/tap/ibis` installs the
+newest numbered release. Or download the CLI archive for your system from the
+newest [Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
+and unpack it onto PATH. The [0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13)
+is the last with an archive for Intel Macs. From a checkout:
 `cargo run -p ibis -- --help`.
 
 With Nix, `nix profile add github:ibiscite/ibis#ibis` installs the CLI and
@@ -185,7 +186,8 @@ with `--file` or choose it as a library in Ibis.
 
 Without explicit libraries, `search`, `show`, `cite`, `libraries` and `call`
 of the first three use the library chosen in the app. Without a choice they
-exit with code 2 and say to choose one or name a file. Commands leave the source
+read the one `.bib` in the current folder and say so. With several there, or
+none, they exit with code 2 and say what to name. Commands leave the source
 unchanged. Explicit libraries and a manuscript's own bibliography are read on
 their own.
 
@@ -1427,34 +1429,36 @@ and `last_successful_read_ms`. `source-warnings` gives the `count` of entries
 skipped or read with problems. Later refreshes cannot change a result's health.
 
 Exit 0 means success, including empty results. Exit 1 means findings: refusals,
-losses, source warnings or `source_health` problems in libraries read.
+losses, or a library that couldn’t be read again. Damaged entries that the
+answer doesn’t use leave exit 0, except in `libraries` and the checks.
 Closing the output pipe early preserves the command's exit status. Other
 output-write failures and unexpected panics exit 70 (`internal`). With `--json`,
 a panic produces an internal error envelope if stdout is still empty.
 
 <!-- gen:errors -->
 
-| Exit | Error code |
-| --- | --- |
-| 2 | `usage` |
-| 3 | `bad-input` |
-| 4 | `not-found` |
-| 5 | `source-unavailable` |
-| 5 | `resource-limit` |
-| 6 | `newer-format` |
-| 70 | `internal` |
-| 130 | `cancelled` |
-| 5 | `timed-out` |
-| 130 | `already-delivered` |
+| Exit | Meaning | Error codes |
+| --- | --- | --- |
+| 0 | ok |  |
+| 1 | findings |  |
+| 2 | usage | `usage` |
+| 3 | bad input | `bad-input` |
+| 4 | not found | `not-found` |
+| 5 | source unavailable, resource limit or timed out | `source-unavailable`, `resource-limit`, `timed-out` |
+| 6 | newer format | `newer-format` |
+| 7 | sent, but not confirmed |  |
+| 70 | internal | `internal` |
+| 130 | cancelled or already delivered | `cancelled`, `already-delivered` |
 
 <!-- /gen:errors -->
 
 Exit 0 is success and exit 1 is findings: the command ran and found something to
-act on, or a library could not be read again, so the answer may be out of date. A
-broken entry elsewhere in the library leaves exit 0; `source_health` still counts it.
+act on, or a library could not be read again, so the answer may be out of date.
+`source_health` counts damaged entries even when the exit code is 0.
 Findings come from `check`, `check --online`, `bib check`, `project`, `libraries`,
 `agents status` when an app is stale, and a write that left some references out.
-Every other code is a failure.
+Exit 7 means that something was sent and Ibis couldn’t confirm all of it: look
+before you try again. Every other code is a failure.
 
 [Release notes](https://github.com/ibiscite/ibis/releases) call out contract changes;
 `ibis schema` describes the version you have.
@@ -1897,8 +1901,8 @@ ibis lookup path/to/CITATION.cff     # read locally; no request is made
 
 Each online source sends only the name to its own registry: pypi.org, crandb
 (CRAN), registry.npmjs.org, raw.githubusercontent.com and api.github.com,
-zenodo.org. They are Online actions like any other lookup and stay off until
-you turn them on. A CITATION.cff file's own top-level reference is the
+zenodo.org. They need only **Online actions**, which is on in a new profile,
+because you name the package or record yourself. A CITATION.cff file's own top-level reference is the
 software; its `preferred-citation` is not used.
 
 See [Privacy](../PRIVACY.md#network-and-diagnostics) for the destinations and
@@ -1917,7 +1921,7 @@ list. Otherwise it appears at the end. Ibis accepts Pandoc citations and
 the five-field Zotero Scan markers produced by `cite --format scannable-cite`.
 Open the Zotero libraries named by those markers to resolve them by item ID.
 Markers in headers and notes are reported for review. Run `format` again
-on the original to change the style. The Mac's **Finish Document…** action
+on the original to change the style. **Finish Document…** in the Ibis window
 uses the same formatter.
 
 ### Checking a manuscript
@@ -2405,7 +2409,7 @@ Reindex Item for a file with no text. In `.bib` libraries, plain text, Markdown,
 web pages and EPUB books are read by the document reader, without pages.
 
 AI apps need a separate choice for each library, off by default. In the Ibis
-settings file (**Settings › General › More options › Settings file**), set
+settings file (**Settings › General › More options › Settings file**),
 `"attachment_text": ["lib_example_library"]` names complete opaque library
 ids from `ibis libraries --json`, including the Zotero profile's identity.
 Choosing one profile's personal library or group never opens another profile's.
@@ -2544,8 +2548,8 @@ and `csl` front matter, using plain or quoted scalars. It selects a unique match
 project; ambiguity refuses. Nearby files, names, titles and URLs never select one.
 
 Only key outputs check the bibliography. When a project has a `.bib`, Ibis
-appends missing entries when you cite unless you turn off appending. On Mac,
-use Ibis's menu-bar Undo action for the latest append. Missing, uncertain or unreadable entries keep citation
+appends missing entries when you cite unless you turn off appending. Undo
+the latest append from Ibis's menu in the menu bar or tray. Missing, uncertain or unreadable entries keep citation
 text with exit 1. A known conflicting DOI withholds it. `--strict`
 returns an error unless a complete current read finds every emitted key
 unambiguously. It changes no setting and grants no paste permission.

@@ -40,7 +40,8 @@ LIMIT = 30 * 60  # No check takes this long, so one that does hangs and nobody m
 
 # Tests that compare the whole repository with a list. Any app, plugin or word
 # can break them.
-LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|command_line|catalogue)::|declared_actions$/))"
+LISTS = ("(package(=ibis-engine) & test(/^(design_scale|parity|catalogue)::|declared_actions$/)) | "
+         "(package(=ibis) & test(/^commands::windows::/))")
 
 # Slow tests, and the only places a change can break them. Everything else in a
 # changed crate always runs.
