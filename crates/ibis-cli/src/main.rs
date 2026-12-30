@@ -10,7 +10,7 @@ fn main() -> std::process::ExitCode {
     if let [_, ask, file] = arguments.as_slice()
         && ask == ibis_os::atomic_file::ASK_ARGUMENT
     {
-        return ibis_os::atomic_file::answer_idle(file.as_ref()).into();
+        return ibis_engine::write::answer_idle(file.as_ref()).into();
     }
     #[cfg(target_os = "macos")]
     ibis_os::atomic_file::ask_in_child();

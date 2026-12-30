@@ -616,7 +616,7 @@ pub fn ask_in_child() {
 }
 
 /// The exit codes of the child: no other program ends with them by accident.
-const IDLE: u8 = 86;
+pub const IDLE: u8 = 86;
 const OPEN: u8 = 87;
 
 /// What `ibis` with [`ASK_ARGUMENT`] ends with.

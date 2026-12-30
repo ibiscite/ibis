@@ -325,6 +325,35 @@ fn put_away(path: &Path, (file, print): &(PathBuf, String), store: Option<&Propo
     }
 }
 
+/// Answer another `ibis` that asked whether anybody has `file` open. macOS can
+/// take minutes, and the one that asked may have ended by then. A file that waits
+/// is put away here instead, so that no old text stays until the next start.
+pub fn answer_idle(file: &Path) -> u8 {
+    let answer = ibis_os::atomic_file::answer_idle(file);
+    #[cfg(target_os = "macos")]
+    if answer == ibis_os::atomic_file::IDLE && std::os::unix::process::parent_id() == 1 {
+        put_away_alone(file);
+    }
+    answer
+}
+
+/// Delete `file`, which nobody has open, if its own name says that it waits and
+/// still holds the text it had. Any other text is for the next start to report.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn put_away_alone(file: &Path) {
+    let print = || {
+        let (path, rest) = file.file_name()?.to_str()?.strip_prefix(".ibis-")?.split_once('-')?;
+        let (print, number) = rest.strip_prefix(WAITING)?.strip_prefix('-')?.split_once('-')?;
+        (is_print(path) && is_print(print) && number.parse::<u16>().is_ok()).then_some(print)
+    };
+    if let Some(print) = print()
+        && fingerprint(file).is_some_and(|now| short(&now) == print)
+        && std::fs::remove_file(file).is_ok()
+    {
+        sync_directory(file);
+    }
+}
+
 /// The longest pause between two questions about a file that a program has open.
 const PAUSE: Duration = Duration::from_secs(60);
 

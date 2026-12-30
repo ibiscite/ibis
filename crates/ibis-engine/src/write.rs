@@ -14,6 +14,7 @@ pub(crate) mod manuscript;
 pub(crate) mod project;
 mod saved;
 pub(crate) mod undo;
+pub use crate::logbook::file::answer_idle;
 use crate::logbook::requests;
 #[cfg(test)]
 mod tests;

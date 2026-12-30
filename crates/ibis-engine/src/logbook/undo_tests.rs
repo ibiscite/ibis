@@ -400,6 +400,27 @@ fn a_replaced_file_waits_until_nobody_can_save_into_it() {
     }
 }
 
+/// The process that asked macOS can outlive Ibis, and then deletes only a file
+/// that waits and still holds its text.
+#[test]
+fn a_late_answer_puts_away_only_the_file_that_waits() {
+    let p = Project::new();
+    fs::write(&p.path, ELM).unwrap();
+    let print = |text: &str| file::short(&Fingerprint::of_bytes(text.as_bytes())).to_owned();
+    let start = format!(".ibis-{}", print("refs.bib"));
+    for (name, text, goes) in [
+        (format!("{start}-waiting-{}-1", print(OAK)), OAK, true),
+        (format!("{start}-waiting-{}-2", print(OAK)), ELM, false),
+        (format!("{start}-{}-{}", print(OAK), print(ELM)), OAK, false),
+        ("refs.bib".into(), ELM, false),
+    ] {
+        let file = p.path.with_file_name(&name);
+        fs::write(&file, text).unwrap();
+        file::put_away_alone(&file);
+        assert_eq!(!file.exists(), goes, "{name}");
+    }
+}
+
 /// With Citation history off the old list waits no longer than it has to, also
 /// when Ibis ended meanwhile.
 #[test]
