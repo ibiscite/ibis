@@ -726,6 +726,7 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.gs"), "utf8"));
   const events = [], requests = [];
   let expired = false, pass;
+  const kept = new Map();
   const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
     const { method, params } = JSON.parse(options.body);
     requests.push(method ?? url.split("/").at(-1));
@@ -742,7 +743,7 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
     if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
     if (method === "disconnect") return ok(null);
     throw Error(method);
-  }, new Map(), () => ({error:expired ? "connect" : "closed"}));
+  }, kept, () => ({error:expired ? "connect" : "closed"}));
   const { connect, cite, disconnect } = elements;
   assert.deepEqual(events, []);
   await connect.onclick();
@@ -755,9 +756,11 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   await cite.onclick();
   assert.match(elements.status.textContent, /Open Ibis/);
   assert.equal(main.hidden, false);
+  kept.set("ibis-cited", "[]");
   expired = true;
   await cite.onclick();
   assert.equal(main.hidden, true);
+  assert.ok(!kept.has("ibis-cited"), "what it cited is gone once Ibis disconnected");
   assert.equal(document.activeElement, connect);
   assert.equal(requests.filter(method => method === "pair").length, 1);
   expired = false;
