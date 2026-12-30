@@ -289,6 +289,53 @@ fn the_only_bib_in_the_folder_is_read_when_nothing_is_chosen() {
 }
 
 #[test]
+fn an_added_work_is_cited_by_its_year_however_its_date_was_written() {
+    let home = Home::new();
+    let folder = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| crate::decode(home.command(args).current_dir(folder.path()).output().unwrap());
+    for (at, (date, cited)) in [
+        ("October 27, 2009", "2009"),
+        ("3 January 2017", "2017"),
+        ("Jan 2017", "2017"),
+        ("2017-01-03", "2017"),
+        ("2017", "2017"),
+        ("c2017", "2017"),
+        ("[2017]", "2017"),
+        ("\u{a9} 2017", "2017"),
+        ("Spring 2017", "2017"),
+        ("ca. 1850", "ca. 1850"),
+        ("1998-2001", "1998–2001"),
+        ("October 2009 - January 2010", "2009"),
+        ("in press", "in press"),
+        ("2017a", "2017a"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let work = json!([{"id": "x", "citation-key": "x", "type": "book", "title": "Dunes", "issued": {"raw": date},
+            "author": [{"family": "Moor", "given": "Ida"}]}])
+        .to_string();
+        let bib = format!("{at}.bib");
+        std::fs::write(folder.path().join(&bib), "").unwrap();
+        let (code, stdout, stderr) = run(&["add", &work, "--bib", &bib, "--yes"]);
+        assert_eq!(code, 0, "{date}: {stdout}{stderr}");
+        let text = std::fs::read_to_string(folder.path().join(&bib)).unwrap();
+        let key = text.split_once('{').unwrap().1.split_once(',').unwrap().0;
+        let (code, stdout, stderr) = run(&["cite", key, "--file", &bib, "--style", "apa"]);
+        assert_eq!(code, 0, "{date}: {stderr}");
+        assert_eq!(stdout.trim(), format!("(Moor, {cited})"), "{date}: {text}");
+        // The key shown for it has the year too.
+        if cited == "2017" {
+            assert!(key.contains("2017"), "{date}: {key}");
+        }
+        // A library of CSL JSON says the same without a .bib between.
+        std::fs::write(folder.path().join("library.json"), &work).unwrap();
+        let (_, stdout, stderr) = run(&["cite", "x", "--file", "library.json", "--style", "apa"]);
+        assert_eq!(stdout.trim(), format!("(Moor, {cited})"), "library, {date}: {stderr}");
+    }
+}
+
+#[test]
 fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
     let home = Home::new();
     let library = home.library("refs.bib");

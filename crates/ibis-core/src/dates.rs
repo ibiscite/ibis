@@ -3,16 +3,16 @@
 //! Ported from zotero/utilities date.js and utilities_item.js, revision
 //! 4051881d59c6c12d34417d4c226f37218051be90.
 //! Copyright © Corporation for Digital Scholarship. AGPL-3.0-or-later.
-//! See ../../vendor/zotero/COPYING and the upstream notices.
+//! See crates/ibis-sources/vendor/zotero/COPYING and the upstream notices.
 
 use serde_json::{Value, json};
 
 /// Natural-language fallback does not run on arbitrarily long source text.
-pub(super) const MAX_PARSE_BYTES: usize = 4096;
+pub const MAX_PARSE_BYTES: usize = 4096;
 
 /// Source dates are data: no operating-system locale, timezone or current year
 /// participates in their interpretation. Ambiguous two-digit years stay literal.
-pub(super) fn to_csl(value: &str, accessed: bool) -> Value {
+pub fn to_csl(value: &str, accessed: bool) -> Value {
     if value.len() > MAX_PARSE_BYTES {
         return json!({"literal": value});
     }
@@ -34,10 +34,79 @@ pub(super) fn to_csl(value: &str, accessed: bool) -> Value {
     natural_date(text).unwrap_or_else(|| json!({"literal": text}))
 }
 
+/// The dates of a record that a catalogue or a file gives only as text (CSL's
+/// `raw`), read once and for every use: its citation, key, year and `.bib` entry.
+pub fn read_raw<'a>(dates: impl Iterator<Item = (&'a String, &'a mut Value)>) {
+    for (name, date) in dates {
+        if crate::citable::is_date(name)
+            && date.pointer("/date-parts/0/0").is_none()
+            && let Some(raw) = date.get("raw").and_then(Value::as_str)
+            && !raw.trim().is_empty()
+        {
+            *date = from_raw(raw);
+        }
+    }
+}
+
+/// The year, with month and day where they are clear, and the text as it stands
+/// only where no year can be read.
+pub fn from_raw(raw: &str) -> Value {
+    let read = to_csl(without_copyright(raw), false);
+    let Some(parts) = read.get("date-parts") else {
+        return match read.get("literal").and_then(Value::as_str) {
+            // Quotation marks say to take the words as they stand.
+            Some(text) if raw.trim().starts_with(['"', '“']) => json!({"literal": text}),
+            _ => json!({"literal": raw.trim()}),
+        };
+    };
+    let mut parts = parts.clone();
+    crate::citable::valid_date_parts(&mut parts);
+    // "October 2009 - January 2010" has its first year; its month can't be told.
+    let years = numbers(raw, true)
+        .iter()
+        .filter(|(start, end)| end - start == 4)
+        .count();
+    if years > 1 && parts.as_array().is_some_and(|dates| dates.len() == 1) {
+        return json!({"date-parts": [[parts[0][0]]]});
+    }
+    let mut date = json!({"date-parts": parts});
+    if read["circa"] == true {
+        date["circa"] = json!(true);
+    }
+    // Other words beside a year, such as "2nd ed.", are not a season.
+    if let Some(season) = read["season"].as_str()
+        && ["spring", "summer", "autumn", "fall", "winter"].contains(&season.to_ascii_lowercase().as_str())
+    {
+        date["season"] = json!(season);
+    }
+    date
+}
+
+/// "c2017", "cop. 2017", "© 2017" and "[2017]" are how a library writes 2017.
+/// "c. 1850" is about 1850 and stays.
+fn without_copyright(raw: &str) -> &str {
+    let text = raw.trim();
+    let text = text
+        .strip_prefix('[')
+        .and_then(|text| text.strip_suffix(']'))
+        .unwrap_or(text)
+        .trim();
+    ["©", "copyright ", "cop. ", "cop.", "c"]
+        .iter()
+        .filter_map(|mark| {
+            let start = text.get(..mark.len())?;
+            start
+                .eq_ignore_ascii_case(mark)
+                .then(|| text[mark.len()..].trim_start_matches(' '))
+        })
+        .find(|year| year.len() == 4 && year.bytes().all(|byte| byte.is_ascii_digit()) && !text.starts_with("c "))
+        .unwrap_or(text)
+}
+
 /// Quoted literals and valid EDTF follow Zotero. Source year letters and
 /// publication status also stay literal, avoiding citeproc's numeric truncation.
 /// Other Extra date lines remain in `note` for its field-hack parser.
-pub(super) fn extra_date(value: &str) -> Option<Value> {
+pub fn extra_date(value: &str) -> Option<Value> {
     if value.len() > MAX_PARSE_BYTES {
         return None;
     }
@@ -49,7 +118,7 @@ pub(super) fn extra_date(value: &str) -> Option<Value> {
             return Some(json!({"literal": literal}));
         }
     }
-    if ibis_core::citable::literal_date(text) {
+    if crate::citable::literal_date(text) {
         return Some(json!({"literal":text}));
     }
     edtf(text)
@@ -146,8 +215,18 @@ fn era_edtf(value: &str) -> Option<String> {
     Some(result)
 }
 
-fn days_in_month(year: i32, month: i32) -> i32 {
-    i32::from(u8::try_from(month).map_or(31, |month| crate::days_in_month(year, month)))
+/// Days in a month of the proleptic Gregorian calendar; months outside 1–12 have 31.
+pub fn days_in_month(year: i32, month: u8) -> u8 {
+    match month {
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn last_day(year: i32, month: i32) -> i32 {
+    i32::from(u8::try_from(month).map_or(31, |month| days_in_month(year, month)))
 }
 
 fn edtf_parts(value: &str) -> Option<(Vec<i32>, bool)> {
@@ -186,7 +265,7 @@ fn edtf_parts(value: &str) -> Option<(Vec<i32>, bool)> {
                 return None;
             }
             let day = day_text.parse::<i32>().ok()?;
-            if !(1..=days_in_month(year, month)).contains(&day) {
+            if !(1..=last_day(year, month)).contains(&day) {
                 return None;
             }
             parts.push(day);
@@ -684,9 +763,9 @@ fn access_normalize_calendar(mut year: i32, mut month: i32, mut day: i32) -> (i3
             year -= 1;
             month = 12;
         }
-        day += days_in_month(year, month);
-    } else if day > days_in_month(year, month) {
-        day -= days_in_month(year, month);
+        day += last_day(year, month);
+    } else if day > last_day(year, month) {
+        day -= last_day(year, month);
         month += 1;
         if month == 13 {
             year += 1;
@@ -699,6 +778,34 @@ fn access_normalize_calendar(mut year: i32, mut month: i32, mut day: i32) -> (i3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_written_as_text_gives_its_year_and_what_is_clear() {
+        for (raw, read) in [
+            ("October 27, 2009", json!({"date-parts": [[2009, 10, 27]]})),
+            ("3 January 2017", json!({"date-parts": [[2017, 1, 3]]})),
+            ("Jan 2017", json!({"date-parts": [[2017, 1]]})),
+            ("c2017", json!({"date-parts": [[2017]]})),
+            ("[c2017]", json!({"date-parts": [[2017]]})),
+            ("cop. 2017", json!({"date-parts": [[2017]]})),
+            ("c. 1850", json!({"date-parts": [[1850]], "circa": true})),
+            ("[2017?]", json!({"date-parts": [[2017]], "circa": true})),
+            ("Spring 2017", json!({"date-parts": [[2017]], "season": "Spring"})),
+            ("2nd ed. 2017", json!({"date-parts": [[2017]]})),
+            ("1998-2001", json!({"date-parts": [[1998], [2001]]})),
+            ("October 2009 - January 2010", json!({"date-parts": [[2009]]})),
+            ("1998, c1997", json!({"date-parts": [[1998]]})),
+            ("February 30, 2017", json!({"date-parts": [[2017, 2]]})),
+            ("in press", json!({"literal": "in press"})),
+            ("2017a", json!({"literal": "2017a"})),
+            ("1890s", json!({"literal": "1890s"})),
+            ("5/6/17", json!({"literal": "5/6/17"})),
+            ("[n.d.]", json!({"literal": "[n.d.]"})),
+            ("\"May 2017\"", json!({"literal": "May 2017"})),
+        ] {
+            assert_eq!(from_raw(raw), read, "{raw}");
+        }
+    }
 
     #[test]
     fn edtf_dates_intervals_eras_and_qualifiers() {

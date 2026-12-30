@@ -369,7 +369,7 @@ fn normalize_date_parts(value: &mut Value) -> bool {
     true
 }
 
-fn valid_date_parts(value: &mut Value) -> Option<&mut Vec<Value>> {
+pub(crate) fn valid_date_parts(value: &mut Value) -> Option<&mut Vec<Value>> {
     let dates = value.as_array_mut()?;
     dates.truncate(2);
     dates.retain_mut(|date| {
@@ -485,6 +485,10 @@ fn normalize_raw_date(date: &mut Map<String, Value>, has_raw: bool) {
         // that processor would replace (literal, circa and season).
         date.retain(|part, _| part == "raw");
     }
+}
+
+pub(crate) fn is_date(name: &str) -> bool {
+    DATES.contains(&name)
 }
 
 /// Fields allowed in the bibliographic projection. Ibis also accepts an

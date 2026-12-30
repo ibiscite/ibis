@@ -642,6 +642,7 @@ fn normalize_record(record: Value, id: &str) -> Result<Value, EngineError> {
         fields.insert("publisher".into(), json!("arXiv"));
         fields.insert("DOI".into(), json!(id));
     }
+    ibis_core::dates::read_raw(fields.iter_mut());
     let fields = CitableFields::new(fields);
     let mut record = serde_json::to_value(&fields).map_err(|_| service())?;
     if record["type"].as_str().is_none()

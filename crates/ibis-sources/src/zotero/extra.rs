@@ -2,7 +2,8 @@
 // Copyright © 2021 Corporation for Digital Scholarship. See vendor/zotero.
 use std::collections::BTreeMap;
 
-use super::{Schema, dates};
+use super::Schema;
+use ibis_core::dates;
 use serde_json::Value;
 
 const STANDARD: &str = "abstract accessed annote archive archive-place author authority call-number chapter-number citation-label citation-number collection-editor collection-number collection-title composer container container-author container-title container-title-short dimensions director edition editor editorial-director event event-date event-place first-reference-note-number genre illustrator interviewer issue issued jurisdiction keyword language locator medium note number number-of-pages number-of-volumes original-author original-date original-publisher original-publisher-place original-title page page-first publisher publisher-place recipient references reviewed-author reviewed-title scale section source status submitted title title-short translator type version volume year-suffix";
