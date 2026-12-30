@@ -49,13 +49,16 @@ fn not_after(der: &[u8]) -> Option<jiff::civil::Date> {
     jiff::civil::Date::new(end.year().try_into().ok()?, end.month() as i8, end.day() as i8).ok()
 }
 
-/// The add-in manifest this Ibis serves, for its port.
-#[cfg(any(target_os = "macos", windows))]
-pub(super) fn manifest() -> String {
-    versioned(
+/// The add-in manifest this Ibis serves, for its port and with the key its
+/// pane shows.
+#[cfg(any(target_os = "macos", windows, test))]
+pub(super) fn manifest(directory: &std::path::Path) -> Result<String, crate::Failure> {
+    let key = super::pane_key(directory)?;
+    Ok(versioned(
         &include_str!("../../../../plugins/word/manifest.xml")
-            .replace("localhost:37477", &format!("localhost:{}", super::PORT)),
-    )
+            .replace("localhost:37477", &format!("localhost:{}", super::PORT))
+            .replace("/taskpane.html\"", &format!("/taskpane.html?key={key}\"")),
+    ))
 }
 
 /// Word for Mac keeps an add-in's buttons by its id and version, so a manifest
@@ -85,7 +88,7 @@ pub(super) fn versioned(manifest: &str) -> String {
 pub(super) fn write_manifest(directory: &std::path::Path) -> Result<std::path::PathBuf, crate::Failure> {
     use ibis_os::atomic_file::AtomicFile;
     let path = directory.join("manifest.xml");
-    AtomicFile::new(&path, manifest().as_bytes())
+    AtomicFile::new(&path, manifest(directory)?.as_bytes())
         .and_then(AtomicFile::replace)
         .map_err(|_| super::unavailable("Ibis could not save its Word add-in manifest."))?;
     Ok(path)
