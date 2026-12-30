@@ -237,11 +237,20 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                 && csl == "issued"
                 && let Some(year) = date.pointer("/date-parts/0/0").and_then(Value::as_i64)
             {
-                field(out, "year", &year.to_string(), classic)?;
+                // A bare "-44" is printed as it stands, and biblatex reads it as 45 BC.
+                let year = if year < 0 {
+                    format!("{} BC", -year)
+                } else {
+                    year.to_string()
+                };
+                field(out, "year", &year, classic)?;
                 if let Some(month) = date.pointer("/date-parts/0/1").and_then(Value::as_u64) {
                     field(out, "month", &month.to_string(), classic)?;
                 }
-                if date.pointer("/date-parts/0/2").is_none() && date.pointer("/date-parts/1").is_none() {
+                if date.pointer("/date-parts/0/2").is_none()
+                    && date.pointer("/date-parts/1").is_none()
+                    && date.get("circa").and_then(Value::as_bool) != Some(true)
+                {
                     continue;
                 }
             }

@@ -264,3 +264,33 @@ pub(super) fn create_plan(
     }
     Ok(receipt.change)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_date_added_to_a_bib_reads_back_as_the_same_date() {
+        for issued in [
+            json!({"date-parts":[[-350]]}),
+            json!({"date-parts":[[-350,5,3]]}),
+            json!({"date-parts":[[-1]]}),
+            json!({"date-parts":[[-1000],[-900]]}),
+            json!({"date-parts":[[-100],[50]]}),
+            json!({"date-parts":[[1650,3]],"circa":true}),
+            json!({"date-parts":[[-350]],"circa":true}),
+            json!({"date-parts":[[2020,5]]}),
+        ] {
+            let work = json!({"type":"book","title":"Tides","issued":issued});
+            for file in ["", "@article{old,title={x},journaltitle={J},date={2020-01}}\n"] {
+                let file = BibFile::read(file).unwrap();
+                let after = file.append(&entry(&file, "tides", work.as_object().unwrap()).unwrap());
+                let library = ibis_core::contract::LibraryId::new("bib").unwrap();
+                let read = ibis_sources::load_text(library, "library.bib", &after).unwrap();
+                let record = read.snapshot.objects().iter().filter_map(|row| row.object.as_record());
+                assert_eq!(record.last().unwrap().csl.get("issued"), work.get("issued"), "{after}");
+            }
+        }
+    }
+}
