@@ -976,6 +976,7 @@ mod card_tests {
             let mut request = HomeStartRequest {
                 language: Default::default(),
                 library_file: None,
+                basis: None,
                 work: press(revision),
             };
             let mut state = f.jobs.state.recover_lock();

@@ -485,8 +485,15 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
             let ask = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
             write_frame(&mut window.input, &ask).ok()
         };
-        let start = |work: &Value| json!({"language":"en-US","work":work});
         ask(1, "changes/subscribe", json!({}))?;
+        ask(4, "home/overview", json!({"language":"en-US"}))?;
+        let basis = loop {
+            let frame = read_response_frame(&mut window.output).ok()??;
+            if frame["id"] == 4 {
+                break frame["result"]["basis"].clone();
+            }
+        };
+        let start = |work: &Value| json!({"language":"en-US","basis":basis,"work":work});
         ask(
             2,
             "home/start",

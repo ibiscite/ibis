@@ -347,6 +347,7 @@ impl Work {
             action
         });
         let tools = HomeDocumentTools {
+            basis: self.basis(),
             pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),

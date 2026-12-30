@@ -223,7 +223,7 @@ final class DemoSession: ObservableObject {
             if !homeWaiting.isEmpty { homeWaiting.removeFirst().resume() }
         }
         try Task.checkCancellation()
-        return try await engine.runHome(HomeStartRequest(language: PickerWords.language, libraryFile: nil, work: work))
+        return try await engine.runHome(HomeStartRequest(basis: nil, language: PickerWords.language, libraryFile: nil, work: work))
     }
 
     func togglePicker(over window: NSWindow?) {

@@ -173,7 +173,8 @@ final class HomeStore: ObservableObject {
     private var useLibrary: (URL) -> Void
     private let dropPDF: (String) -> Void
     private(set) var libraryFile: URL?
-    /// The window shows another library now. What is still running here finishes, and nothing else starts.
+    private var libraryBasis: HomeBasis?
+    /// The window shows another library now. What is still running here ends, and nothing else starts.
     private var retired = false
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
@@ -379,7 +380,12 @@ final class HomeStore: ObservableObject {
 
     private func beginShare(_ source: HomePackSource) {
         guard !showingSheet else { return }
-        run(.shareCard(source: source, style: style?.id), in: .library)
+        // The card opens over the Library page, also when it shares the document's references.
+        let page: HomeSection = switch source {
+        case .checkedDocument, .document: .thisDocument
+        case .draft, .selection, .shown: .library
+        }
+        run(.shareCard(source: source, style: style?.id), in: .library, on: basis(page))
     }
 
     func shareDraft() { share(draft, asDraft: true) }
@@ -387,6 +393,12 @@ final class HomeStore: ObservableObject {
     func share(_ items: [ItemRef], asDraft: Bool = false) {
         guard !items.isEmpty else { return }
         guard model != nil, !busy, !showingSheet else { pendingShare = (items, asDraft); return }
+        // References from the picker name a library this window may not have read yet.
+        guard asDraft || libraryBasis != nil else {
+            pendingShare = (items, asDraft)
+            readOverview()
+            return
+        }
         beginShare(asDraft ? .draft(items: items) : .selection(items: items))
     }
 
@@ -418,7 +430,12 @@ final class HomeStore: ObservableObject {
             libraryFilters.list = earlier.libraryFilters.list
             section = earlier.section
         }
+        if earlier.showingSheet || !earlier.pendingLibraryFiles.isEmpty { Self.sayLibrarySwitched() }
         earlier.retire()
+    }
+
+    static func sayLibrarySwitched() {
+        NoticeHUD.shared.show(SettingsDeclaration.text("home-library-switched"))
     }
 
     /// `busy` stays on from here, so no open dialog, file panel or late answer can change the library that was left.
@@ -435,7 +452,10 @@ final class HomeStore: ObservableObject {
         openQuote = nil
         useLibrary = { _ in }
         dropTask?.cancel()
-        guard !busy else { return }
+        guard !busy else {
+            if let job { engine.cancelHome(job.id, switched: true) }
+            return
+        }
         busy = true
         close()
     }
@@ -838,6 +858,11 @@ final class HomeStore: ObservableObject {
                         reports[.library] = nil
                     }
                     overview = result
+                    libraryBasis = result.basis
+                    if !busy, let pendingShare {
+                        self.pendingShare = nil
+                        share(pendingShare.references, asDraft: pendingShare.draft)
+                    }
                     if pendingLibraryCheck, !busy, result.readAgainMs == nil {
                         pendingLibraryCheck = false
                         if let check = result.actions.first(where: { $0.isLibraryReport }) {
@@ -854,6 +879,7 @@ final class HomeStore: ObservableObject {
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 overview = nil
                 pendingLibraryCheck = false
+                pendingShare = nil
                 reports[.library] = nil
                 messages[.library] = problem(error)
             }
@@ -1078,9 +1104,21 @@ final class HomeStore: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
-    func run(_ work: HomeWork, in section: HomeSection? = nil, checkOnlineAfterChoosing: Bool = false) {
+    /// What a page was drawn from. The engine refuses a job once another library
+    /// or a newer check has taken its place.
+    private func basis(_ section: HomeSection) -> HomeBasis? {
+        switch section {
+        case .library: libraryBasis
+        case .thisDocument: reports[.thisDocument]?.tools?.basis
+        }
+    }
+
+    /// `on` is the page as it was at the press, for work that waited for a file panel.
+    func run(_ work: HomeWork, in section: HomeSection? = nil, on pressed: HomeBasis? = nil,
+             checkOnlineAfterChoosing: Bool = false) {
         guard !busy else { return }
         let destination = section ?? self.section
+        let basis = pressed ?? self.basis(destination)
         reviewing = nil
         busy = true
         job = nil
@@ -1106,7 +1144,8 @@ final class HomeStore: ObservableObject {
         let source = libraryFile
         task = Task { [weak self, startHome] in
             do {
-                let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)
+                let request = HomeStartRequest(basis: basis, language: PickerWords.language,
+                                               libraryFile: source?.path, work: work)
                 for try await answer in try await startHome(request) {
                     try Task.checkCancellation()
                     if let opened = answer.openedDocument, self?.job?.openedDocument == nil {
@@ -1128,12 +1167,18 @@ final class HomeStore: ObservableObject {
                         return
                     }
                     self?.job = answer
+                    // The library was switched before the engine had answered.
+                    if let self, self.retired { self.engine.cancelHome(answer.id, switched: true) }
                     if case let .card(next) = answer.result, answer.cancellable,
                        self?.card?.base == next.base { self?.card = next }
                 }
                 throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
+                guard !retired else {
+                    Self.sayLibrarySwitched()
+                    return close()
+                }
                 if case let .card(.press(button, _), revision, _) = work,
                    let card, card.revision == revision,
                    let lost = card.buttons.first(where: { $0.role == button })?.lost {
@@ -1151,7 +1196,16 @@ final class HomeStore: ObservableObject {
 
     private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
                           checkOnlineAfterChoosing: Bool) {
-        guard !retired else { return close() }
+        guard !retired else {
+            // The window shows another library. What was written before the switch is said, and else why it ended.
+            switch answer.result {
+            case let .report(report): NoticeHUD.shared.show(report.message)
+            case let .libraryChanged(_, message, _, _): NoticeHUD.shared.show(message)
+            // The new page reads the document again by itself.
+            default: if !refreshing { Self.sayLibrarySwitched() }
+            }
+            return close()
+        }
         if !pendingEdits.isEmpty { return end(section: destination) }
         guard let result = answer.result else {
             messages[destination] = answer.status
@@ -1321,9 +1375,10 @@ final class HomeStore: ObservableObject {
     }
 
     private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String, Bool) -> HomeWork) {
+        let pressed = basis(section ?? self.section)
         chooseSaveDestination(name: name, ext: ext) { [weak self] url in
             // The panel asked before it gave the name of a file that is there.
-            self?.run(work(url.path, FileManager.default.fileExists(atPath: url.path)), in: section)
+            self?.run(work(url.path, FileManager.default.fileExists(atPath: url.path)), in: section, on: pressed)
         }
     }
 

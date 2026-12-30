@@ -54,6 +54,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         // A file panel can stand on a form that stands on the window: close the innermost first.
         var sheets = [NSWindow]()
         while let sheet = (sheets.last ?? old).attachedSheet { sheets.append(sheet) }
+        if !sheets.isEmpty { HomeStore.sayLibrarySwitched() }
         for sheet in sheets.reversed() { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
 
         let new = Self.window(showing: next)

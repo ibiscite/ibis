@@ -15,12 +15,12 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
-    private Func<PickerEngine, Task>? pendingCommand;
+    private (Func<PickerEngine, Task> Run, HomeBasis? Basis)? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     internal Action<string>? LookUpPdf { get; set; }
     internal Action? ShowSettings { get; set; }
     internal Action? StartReferences { get; set; }
-    private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
+    private readonly Queue<(Func<PickerEngine, Task> Run, HomeBasis? Basis)> pendingFiles = new();
     private HomeDocument? document;
     private HomeDocumentTools? tools;
     private HomeResultBibliography? documentList;
@@ -149,7 +149,7 @@ public sealed partial class IbisWindow : Window
     {
         panel.Visibility = Visibility.Collapsed;
         if (items is not { Length: > 0 } || model is null ||
-            await JobAsync(client, new HomeWorkReviewBibliography(items, style)) is not HomeResultBibliography bibliography)
+            await JobAsync(client, new HomeWorkReviewBibliography(items, style), basis: tools?.Basis) is not HomeResultBibliography bibliography)
             return null;
         panel.Children.Clear();
         var heading = ReviewText(SettingsDeclaration.Text("settings-project-bibliography"));
@@ -461,7 +461,6 @@ public sealed partial class IbisWindow : Window
     private void AddExports(IList<MenuFlyoutItemBase> menu, HomeExport[] choices, ItemRef[]? items)
     {
         var query = items is null ? null : libraryQuery;
-        int? source = items is null ? null : libraryGeneration;
         foreach (var choice in choices)
         {
             var item = new MenuFlyoutItem { Text = choice.Label };
@@ -469,24 +468,24 @@ public sealed partial class IbisWindow : Window
                 await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, (path, replace) => items is null
                     ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, Replace: replace, Style: StyleId(DocumentStyle))
                     : new HomeWorkExportReferences(path, choice.Format, items, Replace: replace, Style: libraryStyle,
-                        View: items.Length == 0 ? query : null), source), query, items is { Length: 0 }));
+                        View: items.Length == 0 ? query : null)), query, items is { Length: 0 }));
             menu.Add(item);
         }
     }
 
-    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request, int? source = null)
+    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request)
     {
-        bool IsCurrent() => source is null || source == libraryGeneration;
-        if (model is null || busy || closing.IsCancellationRequested || !IsCurrent())
+        var basis = PressBasis;
+        if (model is null || busy || closing.IsCancellationRequested)
             return;
         try
         {
-            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination || !IsCurrent())
+            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination)
                 return;
             await RunAsync(async client =>
             {
                 await client.EnsureSubscribedAsync(closing.Token);
-                if (destination.Confirm(closing.Token, IsCurrent) is not { } target)
+                if (destination.Confirm(closing.Token) is not { } target)
                     return;
                 if (await JobAsync(client, request(target.Path, target.Replace)) is not HomeResultReport result)
                     return;
@@ -497,7 +496,7 @@ public sealed partial class IbisWindow : Window
                 SaveReceipt.Severity = warning ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
                 SaveReceipt.ActionButton = report.Saved is { } saved ? FileActions(saved) : null;
                 Present(SaveReceipt, warning ? 0 : 3);
-            });
+            }, basis: basis);
         }
         catch (Exception error) when (PickerWindow.IsShellError(error))
         {
@@ -533,7 +532,7 @@ public sealed partial class IbisWindow : Window
             return;
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
-        var source = libraryGeneration;
+        var basis = PageBasis;
         // The container can be recycled while the provider supplies the files.
         var row = place == DropPlace.Library ? LibraryHit(args.OriginalSource as DependencyObject)?.Entry.Row : null;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
@@ -542,7 +541,7 @@ public sealed partial class IbisWindow : Window
         if (paths is { Length: 0 })
         {
             if (text is { Length: > 0 })
-                await QueueFilesAsync(client => source == libraryGeneration ? AddAsync(client, [], text) : Task.CompletedTask);
+                await QueueFilesAsync(client => AddAsync(client, [], text), basis);
             return;
         }
         if (paths is null)
@@ -555,7 +554,6 @@ public sealed partial class IbisWindow : Window
             switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
             {
                 case DroppedFilesImport import:
-                    if (source != libraryGeneration) return;
                     if (row is { CanAttach: true } && import.Paths is [var path]
                         && string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase))
                         await ApplyLibraryChangeAsync(client, Attachment(row, path));
@@ -572,7 +570,7 @@ public sealed partial class IbisWindow : Window
                     ShowProblem(refused.Text);
                     break;
             }
-        });
+        }, basis);
     }
 
     // The picker asks for a full check. Let Home validate the choice before changing the page.
@@ -591,11 +589,25 @@ public sealed partial class IbisWindow : Window
             ? OpenPathAsync(client, request.Target) : Task.CompletedTask);
 
     // Open with may arrive before Navigation loads or while a prior document is being checked.
-    private Task QueueFilesAsync(Func<PickerEngine, Task> operation)
+    private Task QueueFilesAsync(Func<PickerEngine, Task> operation, HomeBasis? basis = null)
     {
-        pendingFiles.Enqueue(operation);
-        return model is not null && !busy ? RunAsync(pendingFiles.Dequeue()) : Task.CompletedTask;
+        pendingFiles.Enqueue((operation, basis ?? PressBasis));
+        return model is not null && !busy ? RunNextFilesAsync() : Task.CompletedTask;
     }
+
+    private Task RunNextFilesAsync()
+    {
+        var (operation, basis) = pendingFiles.Dequeue();
+        return RunAsync(operation, basis: basis);
+    }
+
+    // What the page was drawn from. A press takes it along and every job gives it back:
+    // the engine refuses the job once another library or a newer check has taken its place.
+    private HomeBasis? libraryBasis;
+    private HomeBasis? PageBasis => ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? libraryBasis : tools?.Basis;
+    // Of a press that waited for the work before it, and of the work under way.
+    private HomeBasis? waitedBasis, jobBasis;
+    private HomeBasis? PressBasis => waitedBasis ?? PageBasis;
 
     private Task OpenPathAsync(string path) => RunAsync(client => OpenPathAsync(client, path));
 
@@ -704,20 +716,35 @@ public sealed partial class IbisWindow : Window
     private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false,
         UndoOffer? receipt = null)
     {
+        var basis = PageBasis;
         var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
-        if (closing.IsCancellationRequested || source != libraryGeneration ||
-            query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false) return;
-        if (wholeList && libraryView?.Limit is { } limit) ShowProblem(limit);
-        else await action();
+        if (closing.IsCancellationRequested) return;
+        if (query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false)
+        {
+            if (source != libraryGeneration) ShowProblem(SettingsDeclaration.Text("home-library-switched"));
+            return;
+        }
+        if (wholeList && libraryView?.Limit is { } limit)
+        {
+            ShowProblem(limit);
+            return;
+        }
+        waitedBasis = basis;
+        // It takes the basis along before it first waits.
+        Task running;
+        try { running = action(); }
+        finally { waitedBasis = null; }
+        await running;
     }
 
     /// <summary>Only a command replaces the last message. Reading the list can end after it, and leaves it.</summary>
-    private async Task RunAsync(Func<PickerEngine, Task> operation, bool reading = false)
+    private async Task RunAsync(Func<PickerEngine, Task> operation, bool reading = false, HomeBasis? basis = null)
     {
         if (busy || closing.IsCancellationRequested)
             return;
         busy = true;
+        jobBasis = basis ?? PressBasis;
         slow = false;
         ShowSlowJob(++jobs);
         JobStatus.Text = "";
@@ -748,10 +775,10 @@ public sealed partial class IbisWindow : Window
                 if (model is not null && pendingCommand is { } command)
                 {
                     pendingCommand = null;
-                    RunWhenReady(command);
+                    RunWhenReady(command.Run, command.Basis);
                 }
-                else if (model is not null && pendingFiles.TryDequeue(out var files))
-                    _ = RunAsync(files);
+                else if (model is not null && pendingFiles.Count > 0)
+                    _ = RunNextFilesAsync();
                 else if (pendingQuery is { } query)
                     _ = FilterLibraryAsync(query);
                 else if (pendingSearch is { } text)
@@ -761,13 +788,10 @@ public sealed partial class IbisWindow : Window
         }
     }
 
-    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null, Action<HomeJobState>? preparing = null, bool fromLibrary = false)
+    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, Action<HomeJobState>? preparing = null, HomeBasis? basis = null, bool fromLibrary = false)
     {
         var token = closing.Token;
-        var source = libraryGeneration;
-        bool Switched() => source != libraryGeneration && (fromLibrary || work is HomeWorkLibraryChange or HomeWorkCard or HomeWorkExportReferences
-            or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference
-            or HomeWorkSaveRevision or HomeWorkAbility);
+        basis ??= jobBasis;
         using var cancel = new CancellationTokenSource();
         bool showedDocument = false;
         void Draw(HomeJobState state)
@@ -783,21 +807,18 @@ public sealed partial class IbisWindow : Window
             canCancel = state.Cancellable;
             RefreshControls();
         }
-        async Task<HomeJobState?> Run()
+        async Task<HomeJobState> Run()
         {
             await client.EnsureSubscribedAsync(token);
-            if (Switched()) return null;
             cancelJob = cancel;
             if (work is HomeWorkCheckDocument or HomeWorkRecheckDocument or HomeWorkUndoRename)
                 ClearFindings();
-            if (work is HomeWorkSaveRevision) libraryFile = overview?.Path;
-            return await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
+            return await client.RunHomeAsync(work, basis, token, Draw, cancel.Token);
         }
         // The window's first request is part of the save: Quit and Close wait for both.
         var job = PickerEngine.Saves(work)
-            ? await HoldOpenAsync(Run(), answer => answer?.Result is not (null or HomeResultRecordProblems or HomeResultCard)) : await Run();
+            ? await HoldOpenAsync(Run(), answer => answer.Result is not (null or HomeResultRecordProblems or HomeResultCard)) : await Run();
         cancelJob = null;
-        if (job is null || Switched()) return null;
         Draw(job);
         if (job.Result is null)
             ShowProblem(job.Status);

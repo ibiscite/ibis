@@ -248,9 +248,14 @@ fn preview_cases(s: &mut Session<'_>) {
 
 fn job<'a>(s: &mut Session<'_>, file: impl Into<Option<&'a str>>, work: Value) -> Value {
     let _ = s.turn(ShellMethod::ChangesSubscribe, json!({}));
+    let file = file.into();
+    let page = s.run(
+        ShellMethod::HomeOverview,
+        json!({"language":Language::English,"library_file":file}),
+    );
     let mut reply = s.run(
         ShellMethod::HomeStart,
-        json!({"language":Language::English,"library_file":file.into(),"work":work}),
+        json!({"language":Language::English,"library_file":file,"work":work,"basis":page["basis"]}),
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     while reply["running"] == true {

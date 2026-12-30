@@ -2,7 +2,7 @@
 //! Check Library found, stand beside it while they are wanted.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibraryView, UndoOffer,
+    HomeBasis, HomeLibraryChange, HomeLibraryListId, HomeLibraryOverview, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibraryView, UndoOffer,
 };
 use ibis_core::contract::system_actions::AiAdditionConfirmation;
 
@@ -41,6 +41,8 @@ pub(super) struct Browser {
     pub reading: Cell<bool>,
     pub pending: RefCell<std::collections::VecDeque<HomeLibraryChange>>,
     pub source_generation: Cell<u64>,
+    /// Of the rows on the page. It outlives the overview, which goes before the rows do.
+    pub basis: RefCell<Option<HomeBasis>>,
     pub card: RefCell<Option<Rc<super::card::Sheet>>>,
     pub intake: RefCell<Option<adw::Dialog>>,
     pub saves: RefCell<std::collections::VecDeque<(adw::Dialog, gtk::Label, HomeWork)>>,
@@ -199,7 +201,11 @@ impl Home {
         self.library
             .source_generation
             .set(self.library.source_generation.get() + 1);
-        self.library.pending.take();
+        self.library.basis.take();
+        let ended = self.saving()
+            || self.library.card.borrow().is_some()
+            || self.library.intake.borrow().is_some()
+            || !self.library.pending.take().is_empty();
         self.dismiss_card();
         if let Some(dialog) = self.library.intake.take() {
             dialog.force_close();
@@ -214,7 +220,7 @@ impl Home {
         }
         let index = slot(HomeSection::Library);
         self.reports.borrow_mut()[index] = None;
-        self.messages.borrow_mut()[index] = None;
+        self.messages.borrow_mut()[index] = ended.then(|| word("home-library-switched"));
         self.library.pane.set(None);
         self.library.page.take();
         self.library.chosen.borrow_mut().clear();
@@ -234,6 +240,26 @@ impl Home {
             sort: query.sort,
             ..Default::default()
         };
+    }
+
+    /// Whether a file dialog or menu belongs to the library still shown, and says so if not.
+    pub(super) fn still_shows(self: &Rc<Self>, source: u64) -> bool {
+        let same = source == self.library.source_generation.get();
+        if !same {
+            self.toast_message(&word("home-library-switched"), None, 0);
+        }
+        same
+    }
+
+    /// The same file or choice can hold another library, as when Settings names another one.
+    fn show_overview(&self, overview: Option<HomeLibraryOverview>) {
+        let basis = overview.as_ref().map(|overview| overview.basis.clone());
+        let before = self.library.basis.borrow().clone();
+        if before.is_some() && basis != before {
+            self.forget_library();
+        }
+        self.library.basis.replace(basis);
+        self.overview.replace(overview);
     }
 
     pub(super) fn accept_files(self: &Rc<Self>) {
@@ -505,12 +531,15 @@ impl Home {
             {
                 match result {
                     Ok((None, overview, _)) => {
-                        home.overview.replace(overview);
+                        home.show_overview(overview);
                     }
                     Ok((Some(view), _, _)) if more && view.query.revision != query.revision => {
                         home.library.stale.set(true);
                     }
                     Ok((Some(mut view), overview, additions)) => {
+                        if overview.is_some() {
+                            home.show_overview(overview);
+                        }
                         if more && let Some(old) = home.library.view.take() {
                             let page = std::mem::replace(&mut view.rows, old.rows);
                             add_rows(&mut view.rows, page);
@@ -521,9 +550,6 @@ impl Home {
                             home.library.chosen.replace(view.selection.iter().cloned().collect());
                             let requests = additions.into_iter().flat_map(|state| state.confirmations).collect();
                             home.show_requests(requests);
-                        }
-                        if let Some(overview) = overview {
-                            home.overview.replace(Some(overview));
                         }
                         home.library.query.replace(view.query.clone());
                         home.library.view.replace(Some(view));
@@ -1436,7 +1462,7 @@ impl Home {
                 self.action(&actions, id, move |home| home.toast_message(&limit, None, 0));
             } else {
                 self.action(&actions, id, move |home| {
-                    if generation == home.library.source_generation.get() {
+                    if home.still_shows(generation) {
                         run(home);
                     }
                 });
@@ -1865,8 +1891,8 @@ impl Home {
         let source = self.library.source_generation.get();
         self.pick_files(prompt, extensions, move |paths| {
             if let Some(home) = weak.upgrade()
-                && source == home.library.source_generation.get()
                 && home.window.is_visible()
+                && home.still_shows(source)
             {
                 home.import_paths(paths);
             }
@@ -1878,8 +1904,8 @@ impl Home {
         let source = self.library.source_generation.get();
         self.pick_folder(move |path| {
             if let Some(home) = weak.upgrade()
-                && source == home.library.source_generation.get()
                 && home.window.is_visible()
+                && home.still_shows(source)
             {
                 home.import_paths(vec![path]);
             }
@@ -1910,8 +1936,8 @@ impl Home {
         let row = row.clone();
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if let Some(home) = home.upgrade()
-                && source == home.library.source_generation.get()
                 && home.window.is_visible()
+                && home.still_shows(source)
                 && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
                 home.change_library(attachment(row, path));

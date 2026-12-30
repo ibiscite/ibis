@@ -89,7 +89,23 @@ pub struct HomeStartRequest {
     pub language: Language,
     /// The same session-only file override the picker can open.
     pub library_file: Option<String>,
+    /// The basis of the page this was pressed on, as it was at the press. A
+    /// save panel or a queue keeps it, and never asks for a newer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<HomeBasis>,
     pub work: HomeWork,
+}
+
+/// What a page was drawn from. The Library page and a report give it out, and
+/// a job pressed there gives it back: the engine refuses the job once another
+/// library or a newer check has taken its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeBasis {
+    pub library: Fingerprint,
+    /// The check a document's report came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<u64>,
 }
 
 /// Save one file the Share sheet has ready.
@@ -122,6 +138,9 @@ pub struct HomeSaveShareResult {
 #[serde(deny_unknown_fields)]
 pub struct HomeJobRequest {
     pub id: u64,
+    /// The window shows another library now, so the job ends for that reason.
+    #[serde(default)]
+    pub switched: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -955,6 +974,8 @@ pub struct HomeLibraryOverview {
     pub read_again_ms: Option<u32>,
     /// What `home/browse` answers may have changed since the last overview.
     pub rows_changed: bool,
+    /// For every job pressed on this page.
+    pub basis: HomeBasis,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1015,6 +1036,8 @@ pub enum ReviewKind {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeDocumentTools {
+    /// For every job pressed on this report.
+    pub basis: HomeBasis,
     /// Offered independently of the export menu and the finished copy.
     pub pack: Option<HomePackSource>,
     pub review: HomeReview,

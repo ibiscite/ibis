@@ -86,9 +86,11 @@ impl<'a> Person<'a> {
     /// Whether the change was saved, or nothing when Ibis ended before it said so.
     fn change(&mut self, change: &Value) -> Option<bool> {
         let work = json!({"action":"library-change","change":change});
+        let page = self.window.ask("home/overview", &json!({"language":"en-US"}))?;
+        let basis = &page["result"]["basis"];
         let mut frame = self
             .window
-            .ask("home/start", &json!({"language":"en-US","work":work}))?;
+            .ask("home/start", &json!({"language":"en-US","basis":basis,"work":work}))?;
         let id = frame["result"]["id"].clone();
         loop {
             assert!(!frame["error"].is_object(), "{frame}");

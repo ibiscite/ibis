@@ -2,6 +2,7 @@
 //! Workers have no authority to publish after replacement or disconnect.
 
 mod ability;
+mod basis;
 mod card;
 #[path = "../write/carry/window.rs"]
 mod carry;
@@ -134,6 +135,7 @@ impl Session {
     ) -> Result<HomeLibraryOverview, EngineError> {
         self.browse.shown.library(source);
         let mut overview = work.library_overview(source, problem);
+        overview.basis.library = basis::library(source, saved);
         let tools = work.library_tools(&overview, source, saved);
         overview.actions = self.state.recover_lock().memory.overview(work.words, tools)?;
         self.browse.reading = false;
@@ -168,6 +170,8 @@ pub(crate) struct Session {
     card: card::Pending,
     page: ability::Page,
     next: u64,
+    /// The library file the window last named, and the library it works on.
+    here: Option<(Option<String>, Fingerprint)>,
     state: Arc<Mutex<State>>,
     watch: live::Watch,
 }
@@ -201,6 +205,10 @@ struct Job {
     share: bool,
     /// [`writes`]: what the work says happened stands, even after Cancel.
     writes: bool,
+    /// The library was switched, which is why this job was stopped.
+    switched: bool,
+    /// It reads only the bibliography its document names, so a switch is nothing to it.
+    own: bool,
 }
 
 /// Whether `work` changes anything that lasts. Cancelling can come too late
@@ -248,6 +256,8 @@ impl Job {
             replaceable,
             share: false,
             writes,
+            switched: false,
+            own: false,
         }
     }
 
@@ -300,7 +310,8 @@ impl Progress {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             let preparing = state.result.take().is_some();
-            if matches!(result, Ok(HomeResult::Card { .. }))
+            if !job.switched
+                && matches!(result, Ok(HomeResult::Card { .. }))
                 && let Some((held, mut proposal)) = job.prepared.take()
             {
                 let mut held = held.recover_lock();
@@ -318,9 +329,9 @@ impl Progress {
                 }
                 _ if job.cancel.is_cancelled()
                     && !(job.writes && result.is_ok())
-                    && !matches!(result, Ok(HomeResult::Card { .. })) =>
+                    && (job.switched || !matches!(result, Ok(HomeResult::Card { .. }))) =>
                 {
-                    state.status = job.words.get("home-cancelled")
+                    state.status = job.words.stopped(job.switched)
                 }
                 Ok(result) => {
                     // Changing the format or leaving out PDFs never forgets what was shown.
@@ -368,6 +379,7 @@ impl Session {
     ) -> Result<HomeJobState, EngineError> {
         // A new document can supersede a read, never an in-flight write.
         use HomeWork::*;
+        let here = self.arrive(request.library_file.as_ref(), &settings);
         let mut state = self.state.recover_lock();
         if let RecheckDocument { path } = &request.work {
             let path = path.clone();
@@ -377,8 +389,11 @@ impl Session {
                 CheckDocumentLocal { path }
             };
         }
+        let refused = basis::refusal(&state, &here, &request)?;
         let mut screen = None;
-        if let Some(reply) = share::begin(state.last.as_mut(), &mut request, &mut screen)? {
+        if refused.is_none()
+            && let Some(reply) = share::begin(state.last.as_mut(), &mut request, &mut screen)?
+        {
             return Ok(reply);
         }
         let file_button = match &request.work {
@@ -421,8 +436,10 @@ impl Session {
             }
             _ => None,
         });
+        let target = target.filter(|_| refused.is_none());
         let saves = state.memory.document.as_ref().and_then(|doc| doc.saves.as_ref());
         let offered = match &request.work {
+            _ if refused.is_some() => false,
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => {
@@ -503,6 +520,9 @@ impl Session {
         }
         let engine = engine()?.with_online_settings(settings.clone());
         let mut work = Work {
+            library: here,
+            library_file: request.library_file.clone(),
+            own: Default::default(),
             list: self.browse.list(&request.work),
             owner: self.owner.clone(),
             shown: self.browse.shown.clone(),
@@ -536,7 +556,7 @@ impl Session {
                 session: Arc::downgrade(&self.state),
             },
         };
-        if work.start_card(&request.work, &mut job) {
+        if refused.is_none() && work.start_card(&request.work, &mut job) {
             self.next = id;
             let job = state.last.insert(job);
             job.publish();
@@ -547,6 +567,7 @@ impl Session {
             None => offered && (checks_document || matches!(request.work, ChooseDocument { .. })),
         };
         let progress = work.progress.clone();
+        let writes = job.writes;
         let checked_documents = self.checked_documents.clone();
         let copied = match (&request.work, &self.cited) {
             (CopyCitation { items, app }, Some(cited)) => {
@@ -574,7 +595,7 @@ impl Session {
                         work.recheck_pack(&doc, reviewed_library)?;
                     }
                     if !offered {
-                        return Err(words.get("home-report-changed"));
+                        return Err(words.get(refused.unwrap_or("home-report-changed")));
                     }
                     if let AcknowledgeShare { .. } = request.work {
                         return acknowledged.ok_or_else(|| words.get("send-changed"));
@@ -582,22 +603,30 @@ impl Session {
                     if let Send { confirmation } = &request.work {
                         return work.send(sending, confirmation);
                     }
-                    work.run(request, target).inspect(|result| {
-                        if let Some(path) = work.checked_path.take()
-                            && settings::load(&work.settings)
-                                .cites()
-                                .is_ok_and(|saved| saved.portable.recent_citations())
-                        {
-                            checked_path = Some(path);
-                        }
-                        if let HomeResult::Document { .. } = result {
-                            selected = Some(work.file_buttons());
-                        }
-                        if let HomeResult::Report { report } = result {
-                            sources = work.sources.take();
-                            offers = Some(work.bind(report, library_offer.is_some()));
-                        }
-                    })
+                    work.run(request, target)
+                        .and_then(|result| {
+                            // A read is shown only in the library it was made for. What was written is said.
+                            if !writes {
+                                work.still_here()?;
+                            }
+                            Ok(result)
+                        })
+                        .inspect(|result| {
+                            if let Some(path) = work.checked_path.take()
+                                && settings::load(&work.settings)
+                                    .cites()
+                                    .is_ok_and(|saved| saved.portable.recent_citations())
+                            {
+                                checked_path = Some(path);
+                            }
+                            if let HomeResult::Document { .. } = result {
+                                selected = Some(work.file_buttons());
+                            }
+                            if let HomeResult::Report { report } = result {
+                                sources = work.sources.take();
+                                offers = Some(work.bind(report, library_offer.is_some()));
+                            }
+                        })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
                 if let (Ok(HomeResult::Copied { .. }), Some((cited, epoch, app, items))) = (&result, copied) {
@@ -666,27 +695,14 @@ impl Session {
         sources.saved_again().then(|| sources.document.clone())
     }
 
-    pub(crate) fn cancel(&mut self, id: u64) -> Result<HomeJobState, EngineError> {
+    pub(crate) fn cancel(&mut self, id: u64, switched: bool) -> Result<HomeJobState, EngineError> {
         let mut state = self.state.recover_lock();
         let job = state
             .last
             .as_mut()
             .filter(|job| job.state.id == id)
             .ok_or(ErrorCode::NotFound)?;
-        if job.state.cancellable {
-            let current = Arc::make_mut(&mut job.state);
-            current.cancellable = false;
-            if matches!(current.result, Some(HomeResult::Card { .. })) {
-                current.result = None;
-                current.running = false;
-                current.status = job.words.get("home-cancelled");
-                job.prepared = None;
-            } else {
-                current.status = job.words.get("home-cancelling");
-            }
-            job.cancel.cancel();
-            job.publish();
-        }
+        job.stop(switched);
         Ok((*job.state).clone())
     }
 
@@ -702,6 +718,11 @@ impl Session {
 }
 
 pub(crate) struct Work {
+    /// The library this work was started on.
+    library: Fingerprint,
+    library_file: Option<String>,
+    /// The document names its own bibliography, and nothing else is read.
+    own: std::cell::Cell<bool>,
     /// The whole list a query showed, when that is what is shared.
     list: Option<library::List>,
     owner: Option<Arc<settings::Owner>>,
@@ -735,6 +756,9 @@ pub(crate) struct Work {
 impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
+            library: basis::library(None, None),
+            library_file: None,
+            own: Default::default(),
             list: None,
             owner: None,
             shown: Default::default(),
@@ -829,6 +853,7 @@ impl Work {
                 .filter(|tools| !tools.exports.is_empty())
                 .map(|tools| (tools.path.clone(), tools.finish.is_some())),
             pages: self.pages_card,
+            own: self.own.get(),
             engine: (!library).then_some(self.engine),
         }
     }
@@ -885,6 +910,9 @@ impl Work {
             return self.check(self.document(path)?, false);
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        if basis::library(source.as_ref(), Some(saved)) != self.library {
+            self.still_here()?;
+        }
         // Check the selection before opening anything, including a web library.
         let displayed = match &target {
             Some(Target::LibraryReport { displayed, .. } | Target::SaveRevision { displayed, .. }) => {
@@ -941,6 +969,10 @@ impl Work {
                     .ok()
                     .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
                     .is_some_and(|(files, _)| !files.is_empty())
+                    && {
+                        self.own.set(true);
+                        true
+                    }
             };
             let optional = match &work {
                 CheckDocument { path }
@@ -969,6 +1001,9 @@ impl Work {
                 }
                 _ => false,
             };
+            if self.own.get() {
+                self.progress.update(|job, _| job.own = true);
+            }
             if let Err(error) = self
                 .engine
                 .open_chosen(real.as_ref().or(source.as_ref()), profile, &self.cancel)
@@ -995,6 +1030,9 @@ impl Work {
             return Err(self.words.get("reason-addition-changed"));
         }
         self.verify(&mut work, source.as_ref())?;
+        if writes(&work) {
+            self.still_here()?;
+        }
         if let ReviewBibliography {
             items, view: Some(_), ..
         }

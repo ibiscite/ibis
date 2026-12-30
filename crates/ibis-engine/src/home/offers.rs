@@ -155,6 +155,8 @@ pub(super) struct Offers {
     pub saves: Option<(String, bool)>,
     /// A document's changes read the library its check read.
     pub engine: Option<Engine>,
+    /// The document names its own bibliography, so another library changes nothing in it.
+    pub own: bool,
 }
 
 /// Unique across connections, so an offer made before a reconnect finds
@@ -216,6 +218,7 @@ impl Memory {
             targets,
             saves: None,
             checked: None,
+            own: false,
             engine: None,
         });
         Ok(actions)

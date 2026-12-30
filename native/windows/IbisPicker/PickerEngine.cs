@@ -297,15 +297,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<ProjectUndoResult> UndoProjectAppendAsync(UndoOffer append, CancellationToken cancellation) =>
         this.PickerProjectUndoAsync(new ProjectUndoRequest(InterfaceLanguage, append.Change), cancellation);
 
-    public Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
-        Action<HomeJobState>? draw = null, CancellationToken cancel = default)
+    public Task<HomeJobState> RunHomeAsync(HomeWork work, HomeBasis? basis, CancellationToken closing,
+        Action<HomeJobState>? draw = null, CancellationToken cancel = default, string? libraryFile = null)
     {
-        Task<HomeJobState> Run() => RunHomeJobAsync(work, closing, libraryFile, draw, cancel);
+        Task<HomeJobState> Run() => RunHomeJobAsync(work, basis, closing, draw, cancel, libraryFile);
         return Saves(work) ? HoldAsync(Run) : Run();
     }
 
-    private async Task<HomeJobState> RunHomeJobAsync(HomeWork work, CancellationToken closing, string? libraryFile,
-        Action<HomeJobState>? draw, CancellationToken cancel)
+    private async Task<HomeJobState> RunHomeJobAsync(HomeWork work, HomeBasis? basis, CancellationToken closing,
+        Action<HomeJobState>? draw, CancellationToken cancel, string? libraryFile)
     {
         await EnsureSubscribedAsync(closing);
         // Register before sending the request. A fast job can finish before
@@ -322,7 +322,7 @@ internal sealed class PickerEngine : IDisposable
         }
         try
         {
-            var request = new HomeStartRequest(InterfaceLanguage, work, libraryFile);
+            var request = new HomeStartRequest(InterfaceLanguage, work, basis, libraryFile);
             var job = await this.HomeStartAsync(request, closing);
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(closing, cancel);
             while (job.Running)

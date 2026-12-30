@@ -16,9 +16,11 @@ public sealed partial class IbisWindow
     internal void LibrarySourcesChanged()
     {
         libraryGeneration++;
+        bool ended = libraryDialog is not null || libraryShareDialog is not null;
         libraryDialog?.Hide();
         libraryShareDialog?.Hide();
         overview = null;
+        libraryBasis = null;
         libraryView = null;
         // A new query also retires delayed inspector, selection and Share requests.
         var list = libraryQuery.List is HomeLibraryListIdCitedIn or HomeLibraryListIdCollection ? null : libraryQuery.List;
@@ -40,6 +42,7 @@ public sealed partial class IbisWindow
         LibraryShare.IsEnabled = LibraryCite.IsEnabled = LibraryDetails.IsEnabled = false;
         LibraryCommands.IsOpen = false;
         LibraryCommands.SecondaryCommands.Clear();
+        if (ended) ShowProblem(SettingsDeclaration.Text("home-library-switched"));
         // Welcome can change the source while the initial Library read is still in flight.
         if (model is null || ReferenceEquals(Navigation.SelectedItem, LibraryItem))
             _ = QueueFilesAsync(ReadLibraryAsync);
@@ -103,6 +106,7 @@ public sealed partial class IbisWindow
             closing.Token.ThrowIfCancellationRequested();
             if (sourceGeneration != libraryGeneration) return;
             overview = loaded;
+            libraryBasis = loaded.Basis;
         }
         catch
         {
@@ -139,7 +143,7 @@ public sealed partial class IbisWindow
             return;
         ClearLibraryReport();
         var generation = libraryGeneration;
-        var result = await JobAsync(client, new HomeWorkOffered(offer), source.Path, fromLibrary: true);
+        var result = await JobAsync(client, new HomeWorkOffered(offer), basis: source.Basis, fromLibrary: true);
         if (generation != libraryGeneration) return;
         await ReadOverviewAsync(client);
         if (generation != libraryGeneration) return;

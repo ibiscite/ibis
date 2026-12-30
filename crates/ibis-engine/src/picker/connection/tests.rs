@@ -789,7 +789,7 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
     picker.press(&found, button("add"), 1);
     let selected = cited(&picker.scene())[0].item.clone();
     let mut window = rig.picker();
-    window.call(ShellMethod::HomeOverview, json!({"language":"en-US"}));
+    let page = window.call(ShellMethod::HomeOverview, json!({"language":"en-US"}));
     let rows = window.call(
         ShellMethod::HomeBrowse,
         json!({"language":"en-US","query":{"query":"Tide","offset":0}}),
@@ -799,6 +799,7 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
     let request = HomeStartRequest {
         language: Language::English,
         library_file: None,
+        basis: serde_json::from_value(page["basis"].clone()).unwrap(),
         work: HomeWork::PrepareShare {
             source: HomePackSource::Selection {
                 items: vec![selected, view.rows[0].item.clone()],

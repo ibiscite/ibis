@@ -9,7 +9,7 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState,
+    HomeAction, HomeBasis, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeFinding, HomeJobState,
     HomeLibraryListId, HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection,
     HomeTarget, HomeWork,
 };
@@ -482,6 +482,17 @@ impl IbisWindow {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
             self.0.forget_library();
+            if let Some(stop) = self.0.cancel_job.take() {
+                let _ = stop.send(());
+            }
+            // The report was made with the last library, and its buttons would only refuse.
+            let report = self.0.reports.borrow()[slot(HomeSection::ThisDocument)]
+                .as_ref()
+                .and_then(|report| Some(report.tools.as_ref()?.path.clone()));
+            if report.is_some() {
+                self.0.saved_document.replace(report);
+                self.0.read_saved_document();
+            }
         }
         if other || read {
             self.0.overview.take();
@@ -931,15 +942,15 @@ impl Home {
         let dialog = gtk::FileDialog::builder().initial_name(name).build();
         let home = self.clone();
         let generation = self.generation.get();
-        let source = self.library.source_generation.get();
         let section = self.section.get();
+        let basis = self.basis(section);
         dialog.save(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if generation == home.generation.get()
                 && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
                 // The system asked before it gave the name of a file that is there.
                 let replace = std::path::Path::new(&path).exists();
-                home.run_from(work(path, replace), section, source);
+                home.run_from(work(path, replace), section, basis);
             }
         });
     }
@@ -1102,7 +1113,12 @@ impl Home {
 
     fn share_card(self: &Rc<Self>, source: HomePackSource, section: Option<HomeSection>) {
         let style = section.and_then(|section| self.styles.borrow()[slot(section)].clone());
-        self.run(HomeWork::ShareCard { source, style });
+        // The picker's draft was drawn from no page here.
+        let basis = match source {
+            HomePackSource::Draft { .. } => None,
+            _ => self.basis(self.section.get()),
+        };
+        self.run_from(HomeWork::ShareCard { source, style }, self.section.get(), basis);
     }
 
     fn run(self: &Rc<Self>, work: HomeWork) {
@@ -1110,35 +1126,25 @@ impl Home {
     }
 
     fn run_in(self: &Rc<Self>, work: HomeWork, destination: HomeSection) {
-        self.run_from(work, destination, self.library.source_generation.get());
+        self.run_from(work, destination, self.basis(destination));
     }
 
-    // A save dialog or a list read may outlive the library whose rows the command uses.
-    fn run_from(self: &Rc<Self>, work: HomeWork, destination: HomeSection, source: u64) {
-        let uses_library = match &work {
-            HomeWork::LibraryChange { .. }
-            | HomeWork::Card { .. }
-            | HomeWork::SaveRevision { .. }
-            | HomeWork::Ability { .. }
-            | HomeWork::ExportReferences { .. }
-            | HomeWork::CopyCitation { .. }
-            | HomeWork::ReviewBibliography { view: Some(_), .. }
-            | HomeWork::ShareCard { .. } => true,
-            HomeWork::ReviewBibliography { .. } | HomeWork::OpenReference { .. } | HomeWork::Offered { .. } => {
-                destination == HomeSection::Library
-            }
-            _ => false,
-        };
-        if uses_library && source != self.library.source_generation.get() {
-            if !self.busy.get() {
-                self.resume_list();
-            }
-            return;
+    /// What the page a press stands on was drawn from.
+    fn basis(&self, section: HomeSection) -> Option<HomeBasis> {
+        match section {
+            HomeSection::Library => self.library.basis.borrow().clone(),
+            HomeSection::ThisDocument => (self.reports.borrow()[slot(section)].as_ref())
+                .and_then(|report| Some(report.tools.as_ref()?.basis.clone())),
         }
+    }
+
+    /// `basis` is the page as it was at the press. The engine compares it, so a save
+    /// dialog or a list read can outlive the library whose rows the work names.
+    fn run_from(self: &Rc<Self>, work: HomeWork, destination: HomeSection, basis: Option<HomeBasis>) {
         if self.model.borrow().is_none()
             || self.after_reading(|| {
-                let work = work.clone();
-                Box::new(move |home| home.run_from(work.clone(), destination, source))
+                let (work, basis) = (work.clone(), basis.clone());
+                Box::new(move |home| home.run_from(work.clone(), destination, basis.clone()))
             })
         {
             return;
@@ -1169,25 +1175,16 @@ impl Home {
         }
         let home = self.clone();
         let generation = self.generation.get();
-        let library = home.library_file.borrow().clone();
         glib::spawn_future_local(async move {
             if generation != home.generation.get() {
                 return;
             }
-            let answer = home
-                .run_job(library, work.clone(), generation, uses_library.then_some(source))
-                .await;
+            let answer = home.run_job(work.clone(), generation, basis).await;
             if generation != home.generation.get() {
                 return;
             }
             home.library.reading.set(false);
             home.cancel_job.take();
-            if uses_library && source != home.library.source_generation.get() {
-                // Undo remains on the originating library in the engine.
-                home.library.saving.take();
-                home.end(destination);
-                return;
-            }
             match answer {
                 Ok(_) if sharing && !matches!(work, HomeWork::ShareCard { .. }) && !home.sharing() => {
                     home.end(destination)
@@ -1224,31 +1221,37 @@ impl Home {
 
     async fn run_job(
         self: &Rc<Self>,
-        library: Option<String>,
         work: HomeWork,
         generation: u64,
-        source: Option<u64>,
+        basis: Option<HomeBasis>,
     ) -> io::Result<HomeJobState> {
         use futures_util::{FutureExt, select_biased};
 
         let _turn = self.wait_turn().await?;
-        if source.is_some_and(|source| source != self.library.source_generation.get()) {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
         // A reconnected watcher has no authority over a previous review.
         if self.share_lost() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
+        let library = self.library_file.borrow().clone();
+        let asked = library.clone();
+        let mut job = self
+            .ask(move |stream| stream.home_start(library, basis, work))
+            .await?;
+        let mut told = false;
         self.follow_saves();
         let (send, cancel) = oneshot::channel();
         let mut cancel = cancel.fuse();
         self.cancel_job.replace(Some(send));
         loop {
+            let id = job.id;
+            // The library was switched while the engine answered or worked.
+            if !told && *self.library_file.borrow() != asked {
+                told = true;
+                job = self.ask(move |stream| stream.home_cancel(id, true)).await?;
+            }
             if !job.running {
                 return Ok(job);
             }
-            let id = job.id;
             self.card_progress(&job);
             self.job.replace(Some(job.clone()));
             self.show_busy();
@@ -1264,7 +1267,10 @@ impl Home {
                 }
                 self.stream.set(Some(stream));
                 let Some(notices) = notices else {
-                    job = self.ask(move |stream| stream.home_cancel(id)).await?;
+                    if *self.library_file.borrow() != asked {
+                        break;
+                    }
+                    job = self.ask(move |stream| stream.home_cancel(id, false)).await?;
                     break;
                 };
                 for notice in notices {
@@ -2344,7 +2350,7 @@ mod tests {
         home.overview.replace(Some(
             serde_json::from_value(serde_json::json!({
                 "name": "Lanterns", "kind": "File", "references": "12 references",
-                "checked": "Never", "rows_changed": true,
+                "checked": "Never", "rows_changed": true, "basis": {"library": "0".repeat(64)},
                 "actions": [{"target": {"command": "library-report", "offer": {"revision": 1, "number": 0}}, "label_id": "home-check-library",
                              "label": "Check Library", "help": "Check identifiers"}]
             }))
@@ -2474,11 +2480,17 @@ mod tests {
             style: None,
             replace: false,
         };
+        let basis = |library: &[u8]| HomeBasis {
+            library: ibis_core::contract::Fingerprint::of_bytes(library),
+            check: None,
+        };
+        home.library.basis.replace(Some(basis(b"first")));
         home.run_in(export, HomeSection::Library);
-        let deferred = home.next.take().unwrap();
         home.forget_library();
-        deferred(&home);
-        assert!(home.next.borrow().is_none());
+        home.library.basis.replace(Some(basis(b"second")));
+        // Still reading: it waits again, and still names the page it was pressed on.
+        home.next.take().unwrap()(&home);
+        assert!(home.next.take().is_some());
         home.library.reading.set(false);
         form.force_close();
         home.busy.set(false);

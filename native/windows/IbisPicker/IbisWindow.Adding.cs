@@ -14,18 +14,16 @@ public sealed partial class IbisWindow
     {
         try
         {
-            var source = libraryGeneration;
             var data = Clipboard.GetContent();
             if (data.Contains(StandardDataFormats.StorageItems))
             {
                 var files = await data.GetStorageItemsAsync();
-                if (source != libraryGeneration) return;
                 await AddAsync(client, files.Select(f => f.Path).Where(p => p.Length > 0).ToArray(), "");
             }
             else if (data.Contains(StandardDataFormats.Text))
             {
                 var text = await data.GetTextAsync();
-                if (source == libraryGeneration) await AddAsync(client, [], text);
+                await AddAsync(client, [], text);
             }
         }
         catch (OperationCanceledException) { }

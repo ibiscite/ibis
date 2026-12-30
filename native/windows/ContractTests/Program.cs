@@ -130,7 +130,7 @@ try
     File.WriteAllText(draft, "Read [@lantern] and [@invented].\n");
     var draftSaved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.DocumentSaved += path => draftSaved.TrySetResult(path);
-    async Task<HomeReport> Check(HomeWork work) => (await engine.RunHomeAsync(work, token)).Result is HomeResultReport found
+    async Task<HomeReport> Check(HomeWork work) => (await engine.RunHomeAsync(work, null, token)).Result is HomeResultReport found
         ? found.Report : throw new Exception("The document was not checked.");
     if (!(await Check(new HomeWorkOpenDocument(draft))).Findings.Any(finding => finding.Text.Contains("invented")))
         throw new Exception("A key without a reference was not named.");
@@ -163,23 +163,23 @@ try
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
     var packWork = new HomeWorkPrepareShare(new HomeShareChoice(Way: HomeShareAs.Pack), new HomePackSourceDocument(manuscript));
-    var reviewPack = await engine.RunHomeAsync(packWork, token, file);
+    var reviewPack = await engine.RunHomeAsync(packWork, null, token, libraryFile: file);
     if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
     if (pack.Sends.Any(offer => offer.Confirmation != null || offer.Review.Length == 0))
         throw new Exception("A pack could be sent without an account.");
-    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
+    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), null, token, libraryFile: file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
         || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument },
                                                   { Target: HomeTargetReveal }, { Target: HomeTargetWithFile }])
         throw new Exception("Missing document controls.");
-    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
+    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), tools.Basis, token, libraryFile: file)).Result
         is not HomeResultOpen { Uri: "https://example.net/invented" })
         throw new Exception("Wrong document reference.");
     var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
     string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
-    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, Replace: false, Style: "apa"), token, file)).Result
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, Replace: false, Style: "apa"), tools.Basis, token, libraryFile: file)).Result
         is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
         throw new Exception("Missing reading list.");
 
@@ -189,10 +189,10 @@ try
     const string responseText = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)";
     File.WriteAllText(revisionPath, revisedPaper);
     File.WriteAllText(letterPath, responseText);
-    var openedRevision = await engine.RunHomeAsync(new HomeWorkOpenDocument(revisionPath), token, file);
+    var openedRevision = await engine.RunHomeAsync(new HomeWorkOpenDocument(revisionPath), null, token, libraryFile: file);
     var chooseFile = openedRevision.OpenedDocument?.Actions.Select(row => row.Target).OfType<HomeTargetWithFile>().Single()
         ?? throw new Exception("Missing file comparison.");
-    var comparison = await engine.RunHomeAsync(new HomeWorkAnswered(chooseFile.Offer, [new RecordValue("file", letterPath)]), token, file);
+    var comparison = await engine.RunHomeAsync(new HomeWorkAnswered(chooseFile.Offer, [new RecordValue("file", letterPath)]), null, token, libraryFile: file);
     if (comparison.Result is not HomeResultReport { Report.Findings: [
             { Action.Target: HomeTargetCopyText { Text: "“We counted six lanterns.” (Line 3)" } },
             { Action: null }
@@ -207,7 +207,7 @@ try
     File.WriteAllText(refs, "@book{kept2020, title={Kept}, year={2020}}\n");
     File.WriteAllText(document, @"\cite{vale2026lantern,kept2020}." + "\n" + @"\bibliography{refs}");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
+    var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), null, timeout.Token, libraryFile: library);
     if (job.Result is not HomeResultReport { Report: var report }
         || report.Findings.Select(f => f.Action).SingleOrDefault(a => a?.Target is HomeTargetChange)
             is not { Target: HomeTargetChange { Recheck: var recheck, Offer: var fix } } || recheck != document)
@@ -224,10 +224,11 @@ try
     File.WriteAllText(mergeList, originalList);
     File.WriteAllText(incomingList, "@book{fen,title={Mist},author={Lee, Eva},year=2025}\n@book{extra,title={Reeds}}");
     File.WriteAllText(incomingText, "[@fen]");
+    var mergePage = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage, LibraryFile: mergeList), token);
     async Task<HomeResult?> LibraryJob(HomeLibraryChange change) =>
-        (await engine.RunHomeAsync(new HomeWorkLibraryChange(change), token, mergeList)).Result;
+        (await engine.RunHomeAsync(new HomeWorkLibraryChange(change), mergePage.Basis, token, libraryFile: mergeList)).Result;
     async Task<HomeResult?> CardJob(ulong revision, CardAct act) =>
-        (await engine.RunHomeAsync(new HomeWorkCard(act, revision, []), token, mergeList)).Result;
+        (await engine.RunHomeAsync(new HomeWorkCard(act, revision, []), mergePage.Basis, token, libraryFile: mergeList)).Result;
     if (await LibraryJob(new HomeLibraryChangeDropFiles([incomingList])) is not HomeResultCard { Card: var returned }
         || returned.Buttons.All(button => button.Role != CardRole.More))
         throw new Exception("The dropped list did not show what it holds.");
@@ -249,7 +250,7 @@ try
         || !mergeUndo.Label.Contains("mine.bib")
         || File.ReadAllText(incomingText) != "[@fena]" || File.ReadAllText(mergeList).Contains("Reeds")
         || (await engine.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeUndo(mergeUndo.Change)),
-            token, library)).Result is not null
+            mergePage.Basis, token, libraryFile: library)).Result is not null
         || File.ReadAllText(incomingText) != "[@fena]"
         || await LibraryJob(new HomeLibraryChangeUndo(mergeUndo.Change)) is not HomeResultLibraryChanged
         || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
@@ -915,7 +916,7 @@ static async Task CheckQuitWaits(string binary, Process daemon, string file, Can
     Task<HomeJobState> save;
     try
     {
-        save = window.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeSave(draft, library.Destination)), token);
+        save = window.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeSave(draft, library.Destination)), library.Basis, token);
         await Task.Delay(500, token);
         if (held && (save.IsCompleted || !PickerEngine.Saving)) throw new Exception("Ibis would quit during a save.");
     }

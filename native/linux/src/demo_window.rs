@@ -268,7 +268,7 @@ fn tinted(draft: &str, citations: &[HomeCitation], checked: bool) -> String {
 async fn home_job(work: HomeWork) -> Option<HomeJobState> {
     let started = gio::spawn_blocking(move || {
         let (process, mut stream) = Process::start()?;
-        let job = stream.home_start(None, work)?;
+        let job = stream.home_start(None, None, work)?;
         Ok::<(Process, Stream, HomeJobState), std::io::Error>((process, stream, job))
     });
     let (_process, mut stream, mut job) = started.await.ok()?.ok()?;

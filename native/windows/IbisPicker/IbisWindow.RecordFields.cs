@@ -28,11 +28,6 @@ public sealed partial class IbisWindow
             args.Cancel = true;
             try
             {
-                if (generation != libraryGeneration)
-                {
-                    ShowError(SettingsDeclaration.Text("requestFailed"));
-                    return;
-                }
                 var change = new HomeLibraryChangeSave(read(), destination?.Destination);
                 switch (await JobAsync(client, new HomeWorkLibraryChange(change)))
                 {

@@ -304,6 +304,11 @@ impl<'a> Connection<'a> {
         }
         let mut pending = self.changes.as_ref().map(|changes| changes.drain()).unwrap_or_default();
         pending.extend(events);
+        if pending.iter().any(|event| matches!(event, Event::Settings { .. }))
+            && let Some(path) = self.home.settings_saved(&self.settings)
+        {
+            pending.push_back(Event::Document { path });
+        }
         self.drain_picker(&mut pending);
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c, Event::Settings { .. }));
@@ -828,7 +833,7 @@ impl<'a> Connection<'a> {
                     .save_share(request, &self.engine, self.services.engine, &self.settings, until))
             }),
             ShellMethod::HomeCancel => {
-                answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
+                answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id, request.switched))
             }
         };
         if let Err(error) = &result {

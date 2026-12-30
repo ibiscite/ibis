@@ -141,11 +141,11 @@ final class EngineClient: @unchecked Sendable {
         throw LinkError.changed
     }
 
-    func cancelHome(_ id: UInt64) {
+    func cancelHome(_ id: UInt64, switched: Bool = false) {
         queue.async {
             guard self.home?.id == id, let socket = self.socket else { return }
             do {
-                _ = try self.exchange(HomeCancelMethod.self, HomeJobRequest(id: id), on: socket)
+                _ = try self.exchange(HomeCancelMethod.self, HomeJobRequest(id: id, switched: switched), on: socket)
             } catch {
                 self.endHome(error)
             }

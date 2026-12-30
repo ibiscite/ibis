@@ -2241,7 +2241,9 @@ fn desktop_event(listener: &mut (impl PickerSession + ?Sized), kind: &str) -> Va
 }
 
 fn intake_job(engine: &mut PrivateEngine, frames: &mut Vec<Value>, work: Value) -> Value {
-    let start = shell_turn(engine, "home/start", json!({"language":"en-US","work":work}));
+    let page = engine.call("home/overview", json!({"language":"en-US"}));
+    let request = json!({"language":"en-US","basis":page["basis"],"work":work});
+    let start = shell_turn(engine, "home/start", request);
     let id = start[1]["engine"]["result"]["id"].clone();
     assert!(!id.is_null(), "{start:?}");
     frames.extend(start);

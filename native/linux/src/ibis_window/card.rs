@@ -302,9 +302,9 @@ impl Home {
         let source = self.library.source_generation.get();
         picker.open(Some(&self.window), gio::Cancellable::NONE, move |result| {
             if let Some(home) = weak.upgrade()
-                && source == home.library.source_generation.get()
                 && let Some(path) = result.ok().and_then(crate::local_path)
                 && home.window.is_visible()
+                && home.still_shows(source)
             {
                 answer(&home, path);
             }

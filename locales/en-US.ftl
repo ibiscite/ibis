@@ -4858,6 +4858,8 @@ home-export-short-dates = { $count ->
    *[other] RIS shortened or omitted { $count } publication dates.
 }
 home-document-changed = The document changed. Check it again.
+home-library-switched = The library was switched, so nothing was done. Try again in the library you use now.
+home-checked-again = The document was checked again in the meantime. Look at the new report, then try again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
 home-share-choose-references = Choose References…
 home-share-as = As

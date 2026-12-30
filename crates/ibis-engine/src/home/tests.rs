@@ -60,14 +60,33 @@ impl Fixture {
         self.run_from(Some(self.library.to_str().unwrap().into()), work)
     }
 
+    /// What the page on screen says it was drawn from.
+    pub(crate) fn basis(&self, library_file: Option<&String>) -> HomeBasis {
+        HomeBasis {
+            library: basis::chosen(library_file, &self.settings),
+            check: (self.jobs.state.recover_lock().memory.document.as_ref()).map(|report| report.revision),
+        }
+    }
+
     /// Without a file named, the window reads the saved library.
     pub(crate) fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
-        let job = self
-            .jobs
+        let basis = self.basis(library_file.as_ref());
+        self.press(library_file, basis, work)
+    }
+
+    /// Run what was pressed on a page that may be older than this turn.
+    pub(crate) fn press(&mut self, library_file: Option<String>, basis: HomeBasis, work: HomeWork) -> HomeJobState {
+        let job = self.begin(library_file, basis, work);
+        self.wait_for(job.id, |state| !state.running)
+    }
+
+    fn begin(&mut self, library_file: Option<String>, basis: HomeBasis, work: HomeWork) -> HomeJobState {
+        self.jobs
             .start(
                 HomeStartRequest {
                     language: Language::default(),
                     library_file,
+                    basis: Some(basis),
                     work,
                 },
                 || {
@@ -81,8 +100,7 @@ impl Fixture {
                 self.settings.clone(),
                 self.changes.clone(),
             )
-            .unwrap();
-        self.wait_for(job.id, |state| !state.running)
+            .unwrap()
     }
 
     fn wait_for(&self, id: u64, until: impl Fn(&HomeJobState) -> bool) -> HomeJobState {
@@ -192,6 +210,10 @@ fn the_window_runs_every_ability_and_never_on_another_library() {
         let request = HomeStartRequest {
             language: Language::English,
             library_file: None,
+            basis: Some(HomeBasis {
+                library: basis::chosen(None, &settings),
+                check: None,
+            }),
             work: work(),
         };
         let engine = || Engine::with_zotero_port(server.port);
@@ -250,6 +272,7 @@ fn a_change_waits_on_a_card_for_the_project_and_the_yes_and_can_be_undone() {
         let request = HomeStartRequest {
             language: Language::English,
             library_file: Some(fixture.library.to_str().unwrap().into()),
+            basis: Some(fixture.basis(Some(&fixture.library.to_str().unwrap().into()))),
             work,
         };
         let settings = fixture.settings.clone();
@@ -400,7 +423,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
         session: Arc::downgrade(&session.state),
     };
     worker.phase(|job| job.opened_document = Some(document("first.md")));
-    session.cancel(1).unwrap();
+    session.cancel(1, false).unwrap();
     changes.drain();
     late(&worker);
     let Some(Event::Job { job }) = changes.drain().pop_back() else {
@@ -421,7 +444,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     let path = fixture.path("second.md");
     let job = fixture.run(HomeWork::ChooseDocument { path: path.clone() });
     assert!(token.is_cancelled());
-    assert!(fixture.jobs.cancel(2).is_err());
+    assert!(fixture.jobs.cancel(2, false).is_err());
     late(&worker);
     assert!(changes.drain().is_empty());
     assert!(matches!(&job.result, Some(HomeResult::Document { document }) if document.path == path));
@@ -1400,6 +1423,7 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
             HomeStartRequest {
                 language: Language::default(),
                 library_file: None,
+                basis: None,
                 work: HomeWork::OpenDocument { path: path.clone() },
             },
             || Ok(Engine::new()?.with_document_reader(program)),
@@ -1410,7 +1434,7 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
     job = fixture.wait_for(job.id, |job| job.status.contains("Checking citations"));
     assert!(job.running && job.cancellable);
     assert_eq!(job.opened_document.as_ref().unwrap().path, path);
-    fixture.jobs.cancel(job.id).unwrap();
+    fixture.jobs.cancel(job.id, false).unwrap();
     job = fixture.wait_for(job.id, |job| !job.running);
     assert!(job.result.is_none());
     assert_eq!(job.status, "Canceled.");
@@ -1542,6 +1566,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
             json!(HomeStartRequest {
                 language: Language::default(),
                 library_file: Some(fixture.library.to_str().unwrap().into()),
+                basis: Some(fixture.basis(Some(&fixture.library.to_str().unwrap().into()))),
                 work,
             }),
         ))
@@ -1711,6 +1736,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
         let request = HomeStartRequest {
             language: Language::default(),
             library_file: Some(fixture.library.to_str().unwrap().into()),
+            basis: Some(fixture.basis(Some(&fixture.library.to_str().unwrap().into()))),
             work,
         };
         turn(window, ShellMethod::HomeStart, json!(request));
@@ -2705,7 +2731,7 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
             id,
             session: Arc::downgrade(&session.state),
         };
-        session.cancel(id).unwrap();
+        session.cancel(id, false).unwrap();
         worker.finish(saved, None, |_, _| {});
         let state = session.state.recover_lock().last.as_ref().unwrap().state.clone();
         assert!(!state.running);
@@ -3350,6 +3376,7 @@ fn changing_the_share_choice_supersedes_the_first_and_keeps_the_report() {
     f.jobs
         .start(
             HomeStartRequest {
+                basis: Some(f.basis(Some(&f.library.to_string_lossy().into_owned()))),
                 work: request,
                 library_file: Some(f.library.to_string_lossy().into_owned()),
                 language: Language::English,
@@ -3426,7 +3453,7 @@ fn sharing_compares_a_document_only_with_a_list_that_was_shown() {
     f.jobs = Session::default();
     let job = f.run(share(pack));
     assert!(
-        job.result.is_none() && job.status.contains("Check it again"),
+        job.result.is_none() && job.status.contains("Check the document again"),
         "{}",
         job.status
     );
@@ -3810,11 +3837,14 @@ mod merge {
         let mut f = Fixture::new();
         let path = f.path("incoming.bib");
         fs::write(&path, "@book{a,title={Waves}}").unwrap();
-        let review = f.compare(read(path));
+        let review = f.compare(read(path.clone()));
         let other = f.path("second.bib");
         fs::write(&other, LIBRARY).unwrap();
         let late = f.run_from(Some(other), tick(review.revision, 1, false));
         assert!(late.result.is_none());
+        // A switch ends the review, also for whoever comes back.
+        assert!(f.run(apply(review.revision)).result.is_none());
+        let review = f.compare(read(path));
         let undo = f.apply_list(review.revision);
         assert!(undo.label.contains("test.bib"));
         let original = f.library.clone();
@@ -4319,7 +4349,7 @@ mod merge {
             id,
             session: Arc::downgrade(&f.jobs.state),
         };
-        f.jobs.cancel(id).unwrap();
+        f.jobs.cancel(id, false).unwrap();
         progress.finish(Ok(HomeResult::Card { card }), None, |_, _| {});
         assert!(
             matches!(&f.jobs.state.recover_lock().last.as_ref().unwrap().state.result,

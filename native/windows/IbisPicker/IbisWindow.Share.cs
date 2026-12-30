@@ -16,26 +16,24 @@ public sealed partial class IbisWindow
     private void DocumentShareClicked(object sender, RoutedEventArgs args)
     {
         if (tools?.Pack is { } source)
-            ShowShare(source, null, StyleId(DocumentStyle));
+            ShowShare(source, StyleId(DocumentStyle));
     }
 
-    internal void ShareDraft(ItemRef[] items) => ShowShare(new HomePackSourceDraft(items), null, libraryStyle);
+    internal void ShareDraft(ItemRef[] items) => ShowShare(new HomePackSourceDraft(items), libraryStyle);
 
     internal Func<CancellationToken, Task<ItemRef[]?>>? ChooseReferences { get; init; }
 
     private bool sharing;
     private ContentDialog? libraryShareDialog;
 
-    private void ShowShare(HomePackSource source, string? file, string? style, int? generation = null) =>
+    private void ShowShare(HomePackSource source, string? style) =>
         RunWhenReady(async client =>
         {
-            if (generation is not null && generation != libraryGeneration) return;
             sharing = true;
             ShareReceipt.IsOpen = false;
             try
             {
-                if (await JobAsync(client, new HomeWorkShareCard(source, style), file) is HomeResultCard result &&
-                    (generation is null || generation == libraryGeneration))
+                if (await JobAsync(client, new HomeWorkShareCard(source, style)) is HomeResultCard result)
                     await CardAsync(client, result.Card, style);
             }
             finally { sharing = false; libraryShareDialog = null; }
