@@ -1180,6 +1180,28 @@ fn intake_attaches_pdfs_and_undo_takes_them_away() {
     assert!(papers.iter().all(|path| path.exists()));
 }
 
+/// Such as a list that another program holds open on Windows.
+#[test]
+fn an_undo_that_could_not_run_is_offered_again() {
+    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
+    let incoming = page.path("incoming");
+    std::fs::create_dir(&incoming).unwrap();
+    std::fs::write(incoming.join("reef.bib"), "@book{reef,title={Invented reef}}\n").unwrap();
+    let open = page.files(&[&incoming.join("reef.bib")]);
+    page.change(ticked(&open));
+    let change = page.all().undo.unwrap().change;
+    let other = page.path("second-name");
+    std::fs::hard_link(page.path("library.bib"), &other).unwrap();
+    let HomeResult::LibraryChanged { undo, problem, .. } = page.change(Undo { change: change.clone() }) else {
+        panic!("expected the refusal")
+    };
+    assert!(problem && undo.is_some_and(|undo| undo.change == change));
+    assert!(page.text().contains("reef"));
+    std::fs::remove_file(other).unwrap();
+    page.change(Undo { change });
+    assert!(!page.text().contains("reef"));
+}
+
 #[test]
 fn intake_mixes_sources_reviews_without_writing_and_undoes_once() {
     let mut page = Page::new("@book{moon,title={Invented moon}}\n");
