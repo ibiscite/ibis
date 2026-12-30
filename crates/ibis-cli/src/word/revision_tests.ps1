@@ -272,7 +272,8 @@ function Test-ConvertScan {
   $doc.StoryRanges | Add-Member ScriptMethod Item { $this.Reads++; $this.Main }
   $survey = @{}
   $scan = Read-Document $doc 'IBIS' @{} $survey
-  if ($doc.StoryRanges.Reads -ne 1 -or $scan.fields.Count -or $survey[1].items.Count -ne 1 -or
+  # One read for the revisions, one for the comments.
+  if ($doc.StoryRanges.Reads -ne 2 -or $scan.fields.Count -or $survey[1].items.Count -ne 1 -or
       !(Test-Tracked @{ Start = 3; End = 11 } $insertion $survey[1].items)) { throw 'Lost the body revision survey' }
   if ($timer -and ($null -eq $times.scan -or $null -eq $times.revisions)) { throw 'Missing scan timings' }
 }
