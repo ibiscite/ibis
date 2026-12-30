@@ -8,7 +8,9 @@ use super::super::{
     parse_entry,
     project::LINKS,
 };
-use super::{BibFile, Description, Entry, LibraryId, Part, parse_string, relinked_value, split_blocks};
+use super::{
+    BibFile, Description, Entry, Finding, FindingCode, LibraryId, Part, parse_string, relinked_value, split_blocks,
+};
 use crate::file::can_copy_link;
 use biblatex::{Bibliography, ChunksExt};
 use ibis_core::identifier::isbn13;
@@ -22,6 +24,10 @@ use unicode_normalization::UnicodeNormalization;
 pub struct Merged {
     pub text: String,
     pub added: Vec<NewReference>,
+    /// Unreadable entries, with their location in the original file.
+    pub unreadable_ours: Vec<Finding>,
+    pub unreadable_theirs: Vec<Finding>,
+    pub missing_links: Vec<(String, String)>,
     pub only_ours: Vec<(String, String)>,
     pub formatting_only: usize,
     pub separate: Vec<Vec<String>>,
@@ -320,6 +326,7 @@ struct Value {
 }
 
 struct Work {
+    unreadable: bool,
     effective_file: Option<String>,
     attachments: Vec<String>,
     invalid_day: bool,
@@ -591,7 +598,7 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
                 }
             }
         }
-        let (description, by, title, label) = panic_guard::attempt(|| {
+        let decoded = panic_guard::attempt(|| {
             let bib = Bibliography::parse(&resolved.source).ok()?;
             let parsed = bib.get(&entry.key)?;
             let record = convert::convert(&library, &entry.kind, parsed, &resolved.fields, &mut resolved.problems);
@@ -624,9 +631,11 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
             Some((Description::of(&record.csl), by, title, label))
         })
         .ok()
-        .flatten()
-        .unwrap_or_default();
+        .flatten();
+        let unreadable = decoded.is_none();
+        let (description, by, title, label) = decoded.unwrap_or_default();
         works.push(Work {
+            unreadable,
             effective_file: if !raw.has("file") && (inherit || raw.has("crossref") || raw.has("xdata")) {
                 attachment_field(&resolved.fields)
             } else {
@@ -1055,6 +1064,9 @@ fn matches(items: &[Item<'_>], ours: usize) -> (Vec<usize>, Vec<Vec<usize>>) {
         work.same(items[j].1, entry, items[j].0, shared_key)
     };
     for (i, &(entry, work)) in items.iter().enumerate() {
+        if work.unreadable {
+            continue;
+        }
         if i >= ours
             && let Some(found) = index.candidates(items[i]).find(|&j| {
                 // A stopped write may already have copied a sparse entry.
@@ -1116,18 +1128,65 @@ pub fn merge(
     merged.definitions_only = theirs.is_empty() && !their_strings.is_empty();
     let reserved = &into.links.targets;
     let their_targets = &other.links.targets;
-    let items: Vec<_> = into
-        .entries()
-        .iter()
-        .zip(&ours)
-        .chain(other.entries().iter().zip(&theirs))
-        .collect();
+    // Keep our original indexes for every field edit, including after an
+    // unreadable entry. Its names still belong to it, but it cannot match.
+    let mut items: Vec<_> = into.entries().iter().zip(&ours).collect();
+    let mut blocked = BTreeSet::new();
+    for (entry, work) in &items {
+        if work.unreadable {
+            merged
+                .unreadable_ours
+                .push(Finding::at(FindingCode::Malformed, work.line, Some(&entry.key)));
+            blocked.insert(entry.key.to_lowercase());
+            blocked.extend(work.aliases().map(str::to_lowercase));
+        }
+    }
+    let incoming = other.entries().iter().zip(&theirs);
+    let mut omitted = BTreeSet::new();
+    for (i, (entry, work)) in incoming.clone().enumerate() {
+        if work.unreadable {
+            merged
+                .unreadable_theirs
+                .push(Finding::at(FindingCode::Malformed, work.line, Some(&entry.key)));
+        }
+        if work.unreadable || blocked.contains(&entry.key.to_lowercase()) {
+            omitted.insert(i);
+        }
+    }
+    // A child must not silently acquire our different parent under a skipped key.
+    if !omitted.is_empty() {
+        let mut children = BTreeMap::<_, Vec<_>>::new();
+        for (i, work) in theirs.iter().enumerate() {
+            for link in work.links() {
+                children.entry(link.to_lowercase()).or_default().push(i);
+            }
+        }
+        let mut pending: Vec<_> = omitted.iter().copied().collect();
+        while let Some(i) = pending.pop() {
+            let key = other.entries()[i].key.as_str();
+            for name in std::iter::once(key).chain(theirs[i].aliases()) {
+                for child in children.remove(&name.to_lowercase()).unwrap_or_default() {
+                    if omitted.insert(child) {
+                        merged
+                            .missing_links
+                            .push((other.entries()[child].key.clone(), name.to_owned()));
+                        pending.push(child);
+                    }
+                }
+            }
+        }
+    }
+    items.extend(
+        incoming
+            .enumerate()
+            .filter_map(|(i, item)| (!omitted.contains(&i)).then_some(item)),
+    );
     let (matched, separate) = matches(&items, ours.len());
     let shared_keys: BTreeSet<_> = matched[ours.len()..].iter().copied().collect();
     merged.only_ours = ours
         .iter()
         .enumerate()
-        .filter(|(i, _)| !shared_keys.contains(i))
+        .filter(|(i, work)| !work.unreadable && !shared_keys.contains(i))
         .map(|(i, work)| (items[i].0.key.clone(), work.by.clone()))
         .collect();
     let mut owners = BTreeMap::new();
@@ -1315,7 +1374,7 @@ pub fn merge(
         here.get(name)
             .or_else(|| folded.get(&name.to_lowercase()).copied().flatten())
     };
-    for work in &theirs {
+    for &(_, work) in &items[ours.len()..] {
         for name in work.links() {
             let lower = name.to_lowercase();
             let mapped = destination(name);
