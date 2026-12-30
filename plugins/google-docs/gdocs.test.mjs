@@ -159,6 +159,34 @@ test("three Ibis Undos return a Chicago note and a pair to the original words", 
   }
 });
 
+test("Undo removes a new footnote with its mark only while it holds just that citation", async () => {
+  for (const own of ["", "My note."]) {
+    const doc = new Doc("Atlas");
+    await doc.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
+    const [note] = Object.keys(doc.data.notes);
+    if (own) doc.edit(1, 1, own, note);
+    await doc.command("undo");
+    assert.equal(doc.line.value, own ? "Atlas\ufffc" : "Atlas");
+    assert.deepEqual(Object.values(doc.data.notes).map(text => text.trim()), own ? [own] : []);
+  }
+});
+
+test("Undo restores the italic words of a Chicago note", async () => {
+  const doc = new Doc("Atlas");
+  const identity = "urn:ibis:" + "c".repeat(64);
+  const item_data = JSON.stringify({ id: identity, type: "book", title: "Glass Tides",
+    author: [{ family: "Dune", given: "Mina" }], issued: { "date-parts": [[2020]] } });
+  await doc.command("insert", { resolvedReferences: [{ identity, item_data }], style: "chicago-notes-bibliography" });
+  const italic = () => {
+    const [[id, text]] = Object.entries(doc.data.notes);
+    return [...text].filter((_, at) => doc.data.styles[id]?.[at]?.italic).join("");
+  };
+  assert.equal(italic(), "Glass Tides");
+  await doc.command("refresh", { style: "american-medical-association", defaultStyle: false });
+  await doc.command("undo");
+  assert.equal(italic(), "Glass Tides");
+});
+
 test("Ibis Undo removes the bibliography with its own heading and spacing", async () => {
   const doc = await Doc.cited("Atlas");
   const before = doc.data.text;
@@ -1038,6 +1066,22 @@ test("two citations share a note and leave it together", async () => {
   await doc.command("refresh", { style: "apa", defaultStyle: false });
   assert.deepEqual(doc.data.notes, {});
   assert.match(doc.line.value, /^Lanterns light the way \(Vale, 2024\).*\(Fen, 2023\)$/);
+});
+
+test("a suggestion holds the only citation without losing the chosen style", async () => {
+  const doc = await Doc.cited("Maps");
+  const get = doc.get, inside = doc.data.text.indexOf("Vale,") + 5;
+  doc.get = () => {
+    const data = get.call(doc);
+    const run = data.tabs[0].documentTab.body.content[1].paragraph.elements.find(e => e.startIndex === inside);
+    run.textRun.suggestedInsertionIds = ["invented"];
+    return data;
+  };
+  await doc.command("refresh", { style: "chicago-author-date", defaultStyle: false });
+  assert.ok(doc.data.text.includes("(Vale, 2024)"));
+  doc.get = get;
+  await doc.command("refresh", {});
+  assert.ok(doc.data.text.includes("(Vale 2024)"));
 });
 
 test("a citation with a line break or a suggestion in it is left alone and the others change", async () => {

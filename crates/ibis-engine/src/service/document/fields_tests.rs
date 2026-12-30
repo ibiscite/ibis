@@ -320,6 +320,7 @@ fn writer_changes_only_the_chosen_preferences() {
         style: None,
         locale,
         options: Some(options),
+        deferred: false,
     };
     let same = Prefs::read(xml, app, Some(change(options, None))).unwrap();
     assert_eq!(same.xml, xml);

@@ -999,7 +999,7 @@ fn undo_restores_the_formatted_bibliography() {
     let before = paper.fields.clone();
     paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
     let first = paper.read().unwrap().fields.remove(0);
-    let change = Command::Revise(first, FieldSet::Citation(cite("muller2019")));
+    let change = Command::Revise(first, crate::FieldSet::Citation(cite("muller2019")));
     run(&mut paper, change, None, false, &mut ask(&engine)).unwrap();
     assert_ne!(paper.fields.last(), before.last());
     run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();

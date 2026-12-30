@@ -94,7 +94,17 @@ pub(crate) fn run(
     if !pairing.turned_on() {
         return Ok(ExitCode::Ok);
     }
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, HTTP_PORT)).map_err(|_| fail())?;
+    // The integration test must never send its pairing request to a
+    // different running copy. Let the OS reserve a port for this pipe.
+    let isolated = ibis_os::paths::test_profile() && std::env::var_os("IBIS_TEST_DOCS").is_some();
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, if isolated { 0 } else { HTTP_PORT })).map_err(|_| fail())?;
+    if isolated {
+        let port = listener.local_addr().map_err(|_| fail())?.port();
+        writeln!(output, "{port}")
+            .and_then(|()| output.flush())
+            .map_err(|_| fail())?;
+    }
     let libraries = Libraries::new(engine, matches, defaults);
     let output = Mutex::new(output);
     std::thread::scope(|scope| {
@@ -302,6 +312,7 @@ fn own_page(path: &str) -> Option<(&'static str, String)> {
 }
 
 fn handle(
+    port: u16,
     reader: &mut impl BufRead,
     asked: &mut Option<String>,
     pairing: &Pairing,
@@ -314,7 +325,7 @@ fn handle(
     if !request.parse(&head).is_ok_and(|result| result.is_complete()) {
         return Err(refuse(BAD, "headers"));
     }
-    if only(&request, "host") != Some(format!("127.0.0.1:{HTTP_PORT}").as_bytes()) {
+    if only(&request, "host") != Some(format!("127.0.0.1:{port}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "host"));
     }
     if request.method == Some("GET") && request.path == Some("/scene") {
@@ -425,12 +436,13 @@ fn connection(
     libraries: &Libraries<'_>,
 ) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    let port = stream.local_addr()?.port();
     let mut socket = io::BufReader::new(Socket {
         stream,
         deadline: Instant::now() + Duration::from_secs(5),
     });
     let mut asked = None;
-    let reply = handle(&mut socket, &mut asked, pairing, output, libraries);
+    let reply = handle(port, &mut socket, &mut asked, pairing, output, libraries);
     // The browser reads an answer only where it names the page that asked.
     let cors = asked.as_ref().map_or(String::new(), |origin| {
         format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")
@@ -502,6 +514,7 @@ mod tests {
     fn send_request(raw: &str, pairing: &Pairing, output: &Mutex<Vec<u8>>) -> Result<Value, &'static str> {
         let engine = Engine::new().unwrap().without_file_watches();
         handle(
+            HTTP_PORT,
             &mut raw.as_bytes(),
             &mut None,
             pairing,

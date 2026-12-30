@@ -349,29 +349,33 @@ impl Plan {
     }
 }
 
-// Unlink removes the identity too. Only the open app can take it back.
-// A lost reply can never be proved by the absence of fields.
-pub(super) fn unlink(
+// Unlink and file conversion have no mark of their own. Only the open
+// app can reverse them. Require both its reply and the new reading.
+pub(super) fn one_way(
     settings: &Path,
     app: FieldsApp,
     now: &Snapshot,
     tab: Option<&Fingerprint>,
+    converted: Option<&Snapshot>,
 ) -> Result<Pending, Problem> {
     let mut page = read(app, now, tab)?;
     let spot = page.document.place();
-    let evidence = Text {
-        bytes: None,
-        text: None,
-        print: Fingerprint::of_bytes(&serde_json::to_vec(&(&now.prefs, &now.fields)).map_err(|_| Problem::Engine)?),
+    let evidence = |s: &Snapshot| -> Result<Text, Problem> {
+        let bytes = serde_json::to_vec(&(&s.prefs, &s.fields)).map_err(|_| Problem::Engine)?;
+        Ok(Text {
+            bytes: None,
+            text: None,
+            print: Fingerprint::of_bytes(&bytes),
+        })
     };
-    page.fields.clear();
-    page.add(spot.clone(), Some(evidence.clone()));
+    let before = evidence(now)?;
+    page.add(spot.clone(), Some(before.clone()));
     let step = Step {
         document: page.document.clone(),
         edits: vec![Edit {
             spot,
-            before: Some(evidence),
-            after: None,
+            before: Some(before),
+            after: converted.map(evidence).transpose()?,
             at: None,
             needs: vec![],
         }],
@@ -380,7 +384,13 @@ pub(super) fn unlink(
         created: None,
         staged: None,
     };
-    Pending::start(settings, &page, step, "unlink").map_err(|_| Problem::Changed)
+    Pending::start(
+        settings,
+        &page,
+        step,
+        if converted.is_some() { "convert" } else { "unlink" },
+    )
+    .map_err(|_| Problem::Changed)
 }
 
 fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem> {

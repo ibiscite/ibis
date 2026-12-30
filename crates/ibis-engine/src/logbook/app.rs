@@ -223,7 +223,7 @@ impl Pending {
             .collect())
     }
 
-    pub fn unlinked(self, confirmed: bool) -> Result<(), WriteError> {
+    pub fn confirmed(self, confirmed: bool) -> Result<(), WriteError> {
         self.permit.check()?;
         self.book
             .became(&self.permit, |_| if confirmed { State::Done } else { State::Unknown })?;
