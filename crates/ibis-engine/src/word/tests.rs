@@ -13,7 +13,7 @@ use std::path::Path;
 /// A stand-in for Word: fields written in place, each in the text or alone in
 /// a footnote at its place.
 #[derive(Default, Clone)]
-struct Paper {
+pub(crate) struct Paper {
     book: Option<std::sync::Arc<tempfile::TempDir>>,
     planned: Option<Projected>,
     track_after_insert: bool,
@@ -93,6 +93,22 @@ impl Paper {
         self.noted.insert(at, footnote);
         self.held.insert(at, false);
         Ok(self.id(at))
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn for_picker(name: &str) -> Self {
+        Self {
+            book: Some(std::sync::Arc::new(tempfile::tempdir().unwrap())),
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn insert_from_picker(&mut self, word: &ibis_core::contract::picker::PickerWordCitation) {
+        assert!(word.change.is_none());
+        let insert = Command::InsertResolved(word.references.clone());
+        run(self, insert, Some(&word.style), false, &mut ask(&engine())).unwrap();
     }
 
     fn new() -> Self {
