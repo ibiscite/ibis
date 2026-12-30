@@ -2483,7 +2483,7 @@ mod tests {
             assert!(matches!(
                 engine.bib(&undo, &cancel),
                 Ok(BibResult::Refused {
-                    refusal: WriteProblem::NotWritten,
+                    refusal: WriteProblem::OpenElsewhere,
                     ..
                 })
             ));
