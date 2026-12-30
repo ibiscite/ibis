@@ -303,7 +303,7 @@ so each recognized page can be checkpointed. Model startup and recognition
 share a three-minute per-page limit in the worker. File access and MCP
 attachment grants are checked again when a client requests passages.
 
-Both local readers require Zotero 10 and use the same pinned Zotero-to-CSL
+Both local readers require Zotero 10 or newer and use the same pinned Zotero-to-CSL
 mapping. An older local API or database prompts the person to update Zotero.
 
 - **Running:** Ibis checks the server ID and local transaction counters,
@@ -318,7 +318,7 @@ mapping. An older local API or database prompts the person to update Zotero.
   reads the same twice, and the database is still the same file; otherwise the
   copy starts again, at most three times. A refresh with no change since the
   last one copies nothing.
-  Userdata schemas below 129 predate Zotero 10. Schemas above 131 read with a
+  Userdata schemas below 129 predate Zotero 10. Schemas above 133 read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.
 

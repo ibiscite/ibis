@@ -115,8 +115,8 @@ where it acts as AltGr.
 
 ## Local Zotero libraries
 
-Ibis supports Zotero 10 only, open or closed, for personal and group libraries.
-If you have an older version, update to Zotero 10 and open your library in
+Ibis supports Zotero 10 and 11, open or closed, for personal and group libraries.
+If you have an older version, update Zotero and open your library in
 Zotero once before reloading it in Ibis. Better BibTeX is optional. Ibis
 reads Zotero’s citation key field and can use Better BibTeX keys for read-only
 groups.

@@ -175,7 +175,7 @@ fn newer_schema_refuses_missing_columns_and_changed_lookup_shapes() {
         ),
     ] {
         let dir = fixture();
-        edit(dir.path(), "UPDATE version SET version=132");
+        edit(dir.path(), "UPDATE version SET version=134");
         edit(dir.path(), change);
         let error = read_fixture(dir.path())
             .err()

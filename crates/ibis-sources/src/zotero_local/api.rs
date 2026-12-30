@@ -115,7 +115,8 @@ pub(super) fn checked(response: Response, group: bool) -> Result<Response, LiveE
         404 if group => return Err(LiveError::GroupNotFound),
         status => return Err(LiveError::Status(status)),
     }
-    if major != Some(10) || response.header("Zotero-API-Version") != Some("3") {
+    // Zotero updates itself, so a newer one is read for as long as it speaks this version of its API.
+    if !matches!(major, Some(10..)) || response.header("Zotero-API-Version") != Some("3") {
         return Err(LiveError::UnsupportedVersion);
     }
     Ok(response)
@@ -167,6 +168,27 @@ mod tests {
             presence(&mut Fake::default().fail(TransportError::Unreachable)),
             Presence::Absent
         );
+    }
+
+    #[test]
+    fn a_newer_zotero_is_read_while_its_api_stays_the_same() {
+        let ask = |zotero: &str, api: &str| {
+            let response = Response {
+                status: 200,
+                headers: vec![
+                    ("Zotero-API-Version".into(), api.into()),
+                    ("X-Zotero-Version".into(), zotero.into()),
+                ],
+                ..Response::default()
+            };
+            request(&mut Fake::default().answer(response), Library::User, "users/0/items").map(|_| ())
+        };
+        for zotero in ["10.0.11", "11.0", "12.1"] {
+            assert_eq!(ask(zotero, "3"), Ok(()), "{zotero}");
+            assert_eq!(ask(zotero, "4"), Err(LiveError::UnsupportedVersion), "{zotero}");
+        }
+        assert_eq!(ask("9.0.4", "3"), Err(LiveError::TooOld));
+        assert_eq!(ask("unknown", "3"), Err(LiveError::UnsupportedVersion));
     }
 
     #[test]

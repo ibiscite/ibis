@@ -97,7 +97,7 @@ and citation features explain the differences.
 
 ## Use with Zotero
 
-Ibis reads Zotero 10, open or closed, including selected group libraries.
+Ibis reads Zotero 10 and 11, open or closed, including selected group libraries.
 While sharing is off, the desktop offers the Zotero profile with a saved
 copy. You can search its personal library and see when Ibis last read it.
 For a running Zotero, enable Settings › Advanced › Allow other applications
