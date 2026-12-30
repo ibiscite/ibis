@@ -1464,6 +1464,29 @@ fn citing_everything_sends_only_the_documents_own_bibliography() {
     };
     open("private.bib", "private");
     open("paper.bib", "paper");
+    for (name, open, close) in [
+        ("draft.md", "<!--", "-->"),
+        ("draft.tex", "%", "\n"),
+        ("draft.typ", "/*", "*/"),
+    ] {
+        let draft = folder.path().join(name);
+        let hidden = "https://example.org/?q=private 10.5555/private";
+        std::fs::write(
+            &draft,
+            format!("See https://example.org/seen\n{open} {hidden} {close}\nand 10.5555/seen\n"),
+        )
+        .unwrap();
+        let links = engine
+            .online_manuscript(&draft, &Cancellation::default())
+            .unwrap()
+            .links;
+        assert_eq!(
+            links.urls.iter().collect::<Vec<_>>(),
+            ["https://example.org/seen"],
+            "{name}"
+        );
+        assert_eq!(links.dois.iter().collect::<Vec<_>>(), ["10.5555/seen"], "{name}");
+    }
     let cited = |text: &str| {
         let draft = folder.path().join("draft.tex");
         std::fs::write(&draft, text).unwrap();

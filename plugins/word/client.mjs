@@ -396,13 +396,15 @@ export function checkUnchanged(now, snapshot) {
  * only the first. `say` holds a pane's own sentence for each.
  */
 export function leftToSettle({ warning, kept = [], stale, listKept, outdated, unresolved }, say) {
-  const held = kept.filter(({ reason }) => reason === "held").length;
-  const edited = kept.length - held - Number(Boolean(listKept));
+  const held = kept.filter(({ reason }) => reason === "held");
+  const groups = new Map();
+  for (const { cause } of held) groups.set(cause, (groups.get(cause) ?? 0) + 1);
+  const edited = kept.length - held.length - Number(Boolean(listKept));
   return [
     warning,
     edited > 0 && say.edited(edited),
     stale,
-    held && say.held(held),
+    ...Array.from(groups, ([cause, count]) => say.held(count, cause)),
     listKept && say.list(),
     outdated && say.library(),
     unresolved,
@@ -509,8 +511,8 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
     async read() {
       last = await doc.read();
       const { prefs = null, fields, notes = 0, tracked = false } = last;
-      return { prefs, notes, tracked, tab: last.tab, marks: last.marks, adopted: last.adopted, fields: fields.map(({ id, code, text, note, held, fixed, new_note }) => ({
-        id, code, text, note, ...(new_note ? { new_note } : {}), ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
+      return { prefs, notes, tracked, tab: last.tab, marks: last.marks, adopted: last.adopted, fields: fields.map(({ id, code, text, note, held, cause, fixed, new_note }) => ({
+        id, code, text, note, ...(new_note ? { new_note } : {}), ...(held ? { held, cause } : {}), ...(fixed ? { fixed } : {}),
       })) };
     },
     async unlink({ until }) {

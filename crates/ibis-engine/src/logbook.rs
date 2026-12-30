@@ -25,6 +25,7 @@ pub(crate) mod bib;
 pub(crate) mod citations;
 pub(crate) mod delivery;
 pub(crate) mod file;
+mod held;
 #[cfg(test)]
 pub(crate) mod laws;
 mod making;
@@ -439,6 +440,15 @@ impl Change {
         })
     }
 
+    /// References in a `.bib`, with the texts and copies that go with them.
+    fn of_references(&self) -> bool {
+        self.steps.iter().all(|step| step.document.file().is_some())
+            && self
+                .steps
+                .iter()
+                .any(|step| matches!(step.document, Document::Bib { .. }))
+    }
+
     /// The print a person says yes to: the action and every spot, before and
     /// after. The rest of a document may change meanwhile, and the language of
     /// the title too, and the yes still stands.
@@ -594,6 +604,9 @@ pub(crate) struct Record {
     originals: Vec<Option<Fingerprint>>,
     #[serde(default)]
     warned: bool,
+    /// Citation history is off: the words stay in memory, never on the disk.
+    #[serde(skip)]
+    private: bool,
 }
 
 /// What happened since the line before. One that a stop cut short says nothing:
@@ -712,6 +725,40 @@ impl Record {
         self.edits().any(|(edit, state)| state.stands() && edit.has_way_back())
     }
 
+    /// Citation history is off. What Undo needs of a reference stays in this
+    /// process alone. Nothing else keeps its words.
+    fn hush(&mut self) {
+        self.private = self.change.of_references();
+        if !self.private {
+            self.quiet();
+        }
+    }
+
+    /// What the disk may have of a private record. A stop can come while it is
+    /// under way: the names to put back stay, and where each edit went.
+    fn bare(&self) -> Self {
+        let mut bare = self.clone();
+        bare.quiet();
+        if self.under_way() {
+            bare.change.undo.clone_from(&self.change.undo);
+            bare.change.renamed.clone_from(&self.change.renamed);
+            for (bare, step) in bare.change.steps.iter_mut().zip(&self.change.steps) {
+                if matches!(step.document, Document::Text { .. }) {
+                    let edits = bare.edits.iter_mut().zip(&step.edits);
+                    edits.for_each(|(bare, edit)| bare.at.clone_from(&edit.at));
+                }
+            }
+        }
+        bare
+    }
+
+    /// Read the words that the disk doesn't keep back from the `.bib`.
+    fn find_words(&mut self) {
+        for step in &mut self.change.steps {
+            self.private |= bib::find_words(step);
+        }
+    }
+
     /// Keep no text. What was only added to a `.bib` can still be taken out:
     /// its key and fingerprint find it in the file.
     fn quiet(&mut self) {
@@ -721,7 +768,7 @@ impl Record {
         if !self.change.renamed.is_empty() || !self.change.steps.iter().all(added) {
             return self.forget();
         }
-        self.drop_text(|state| *state != State::NotDone);
+        self.drop_text(offered);
         self.change.title.clear();
         if !matches!(self.change.undo, Undo::List { .. }) {
             self.change.undo = Undo::Here;
@@ -732,22 +779,31 @@ impl Record {
     }
 
     fn forget(&mut self) {
-        self.drop_text(|_| false);
+        self.drop_text(|_, _| false);
         self.change.title.clear();
         self.change.undo = Undo::Here;
         self.change.renamed.clear();
     }
 
     /// Drop the texts, but for the edits in a state to `keep`.
-    fn drop_text(&mut self, keep: impl Fn(&State) -> bool) {
-        let edits = self.change.steps.iter_mut().flat_map(|step| &mut step.edits);
-        let states = self.states.iter().flatten();
-        let edits = edits.zip(states).filter(|(_, state)| !keep(state));
-        edits.for_each(|(edit, _)| edit.drop_text());
+    fn drop_text(&mut self, keep: impl Fn(&Step, &State) -> bool) {
+        for (step, states) in self.change.steps.iter_mut().zip(&self.states) {
+            for (at, state) in states.iter().enumerate() {
+                if !keep(step, state) {
+                    step.edits[at].drop_text();
+                }
+            }
+        }
         if !self.undoable() && self.collection.as_ref().is_some_and(|made| !made.pending) {
             self.collection = None;
         }
     }
+}
+
+/// Words stay only while a change is under way or Undo is offered. Zotero can still confirm a request
+/// whose answer was lost, and Undo comes with that.
+fn offered(step: &Step, state: &State) -> bool {
+    state.stands() || state.open() || *state == State::Unknown && matches!(step.document, Document::Zotero { .. })
 }
 
 enum Read {
@@ -904,7 +960,11 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
 
 /// The whole record in one line, on the disk when this returns.
 fn write(path: &Path, record: &Record) -> Result<(), WriteError> {
-    let mut bytes = serde_json::to_vec(record).map_err(|_| WriteProblem::NotSaved)?;
+    let bare = record.private.then(|| {
+        held::keep(path, record);
+        record.bare()
+    });
+    let mut bytes = serde_json::to_vec(bare.as_ref().unwrap_or(record)).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
     disk::put(path, &bytes).map_err(|_| WriteProblem::NotSaved.into())
 }

@@ -14,6 +14,8 @@ use std::path::Path;
 /// a footnote at its place.
 #[derive(Default, Clone)]
 struct Paper {
+    /// Word, unless a test says otherwise.
+    app: Option<FieldsApp>,
     book: Option<std::sync::Arc<tempfile::TempDir>>,
     planned: Option<Projected>,
     track_after_insert: bool,
@@ -47,6 +49,9 @@ struct Paper {
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
     stops_after: Option<usize>,
+    interrupt: Option<usize>,
+    fail_move_read: bool,
+    fail_next_read: bool,
     /// A person changes the document just before the first move.
     typed_before_moves: bool,
     /// Another document comes to the front just before the first move.
@@ -111,6 +116,12 @@ impl Paper {
     }
 
     fn change(&mut self) -> Result<(), Problem> {
+        if let Some(left) = self.interrupt {
+            self.interrupt = left.checked_sub(1);
+            if left == 0 {
+                return Err(Problem::Word(Some(-1708)));
+            }
+        }
         match &mut self.stops_after {
             Some(0) => Err(Problem::Word(None)),
             Some(left) => {
@@ -154,7 +165,7 @@ impl StyleDocument for Paper {
 
 impl Document for Paper {
     fn host(&self) -> Option<FieldsApp> {
-        self.book.as_ref().map(|_| FieldsApp::Word)
+        self.book.as_ref().map(|_| self.app.unwrap_or(FieldsApp::Word))
     }
     fn settings(&self) -> Option<std::path::PathBuf> {
         Some(self.book.as_ref()?.path().join("settings"))
@@ -191,6 +202,9 @@ impl Document for Paper {
     }
 
     fn read(&mut self) -> Result<Snapshot, Problem> {
+        if std::mem::take(&mut self.fail_next_read) {
+            return Err(Problem::Word(Some(-1708)));
+        }
         self.reads += 1;
         if self.switched {
             return Err(Problem::Switched);
@@ -216,6 +230,7 @@ impl Document for Paper {
                 code: code.clone(),
                 text: text.clone(),
                 fixed: false,
+                cause: None,
                 held: (index == 0 && hold_first) || self.held.get(index).copied().unwrap_or(false),
             })
             .collect();
@@ -267,7 +282,9 @@ impl Document for Paper {
         }
         if self.lose_reply {
             // The host pads the instruction and rewrites JSON whitespace.
-            for (code, _) in &mut self.fields {
+            for edit in edits {
+                let index = self.index(&edit.id);
+                let code = &mut self.fields[index].0;
                 *code = format!("  {}  ", code.replacen('{', "{ ", 1));
             }
             return Err(Problem::ChangeUnconfirmed);
@@ -311,6 +328,10 @@ impl Document for Paper {
             };
             let index = self.index(id);
             self.noted[index] = noted;
+        }
+        self.fail_next_read = self.fail_move_read;
+        if self.interrupt == Some(0) {
+            self.change()?;
         }
         Ok(())
     }
@@ -1010,6 +1031,34 @@ fn taking_back_a_later_edit_leaves_the_earlier_style_and_insertion_undoable() {
 }
 
 #[test]
+fn a_citation_taken_back_leaves_no_words_in_the_record() {
+    let engine = engine();
+    for app in [FieldsApp::Word, FieldsApp::Libreoffice, FieldsApp::GoogleDocs] {
+        let mut paper = Paper::new();
+        let folder = std::sync::Arc::new(tempfile::tempdir().unwrap());
+        paper.book = Some(folder.clone());
+        paper.app = Some(app);
+        let kept = || {
+            let files = std::fs::read_dir(folder.path().join("logbook")).unwrap();
+            let files = files.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+            files
+                .filter(|text| text.contains("Vale") || text.contains("Müller"))
+                .count()
+        };
+        let mut ask = ask(&engine);
+        for key in ["vale2024", "muller2019"] {
+            run(&mut paper, Command::Insert(cite(key)), Some("apa"), false, &mut ask).unwrap();
+        }
+        assert_eq!(kept(), 2, "{app:?}");
+        run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+        assert_eq!((paper.fields.len(), kept()), (1, 1), "{app:?}");
+        // The first one can still be taken back, and then goes too.
+        run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+        assert_eq!((paper.fields.len(), kept()), (0, 0), "{app:?}");
+    }
+}
+
+#[test]
 fn restore_style_reformats_the_live_body_citations_once_more() {
     let engine = engine();
     let mut paper = body_citations(&engine);
@@ -1261,6 +1310,52 @@ fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
         answered += 1;
     }
     assert_eq!(answered, 2, "one answer names the moves, the other is the whole change");
+}
+
+#[test]
+fn an_interrupted_move_finishes_without_losing_a_comment_or_copying_a_citation() {
+    let engine = engine();
+    for from_notes in [false, true] {
+        let mut original = cited(&engine);
+        if from_notes {
+            run(&mut original, Command::Refresh, NOTES, true, &mut ask(&engine)).unwrap();
+        }
+        let style = if from_notes { Some("apa") } else { NOTES };
+        for comment in [false, true] {
+            original.held[0] = comment;
+            let mut target = original.clone();
+            run(&mut target, Command::Refresh, style, true, &mut ask(&engine)).unwrap();
+            let moves = if comment { 1 } else { 2 };
+            assert_eq!(
+                target.noted,
+                [if comment { from_notes } else { !from_notes }, !from_notes, false]
+            );
+            for stop in 0..=moves + target.written.len() + 1 {
+                let mut paper = original.clone();
+                paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+                paper.interrupt = Some(stop);
+                paper.fail_move_read = stop == moves + target.written.len() + 1;
+                paper.lose_reply = paper.fail_move_read;
+                let result = run(&mut paper, Command::Refresh, style, true, &mut ask(&engine));
+                if stop == 0 {
+                    assert!(result.is_err());
+                    assert_eq!(paper.read().unwrap(), original.read().unwrap());
+                    continue;
+                }
+                assert!(result.is_ok(), "{from_notes} {comment} stop {stop}: {result:?}");
+                let after = paper.read().unwrap();
+                assert_eq!(after.style(FieldsApp::Word).as_deref(), style);
+                assert_eq!(paper.noted, target.noted);
+                assert_eq!(paper.fields.len(), target.fields.len());
+                for (field, (code, text)) in after.fields.iter().zip(&target.fields) {
+                    assert!(field.shows(code, text), "stop {stop} {}", field.id);
+                }
+                if comment {
+                    assert_eq!(paper.fields[0], original.fields[0]);
+                }
+            }
+        }
+    }
 }
 
 #[test]

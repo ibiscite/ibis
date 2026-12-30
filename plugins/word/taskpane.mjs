@@ -101,7 +101,9 @@ const words = {
   cluesCited: (count) => fill("cluesCited", { count }),
   writeResult: (count) => count ? fill("updatesMade", { count }) : served.noUpdates,
   kept: (count) => fill("keptEdited", { count }),
-  keptHeld: (count) => fill("keptHeld", { count }),
+  keptHeld: (count, cause) => fill({
+    revision: "keptRevision", comment: "keptComment", note: "keptNote", picture: "keptPicture",
+  }[cause] ?? "keptHeld", { count }),
 };
 
 const savedView = "ibis-word-view";
@@ -1076,7 +1078,7 @@ export function mountPane(page, office, word, host, platform) {
       const restore = button("subtle", words.restore, () => void perform(restore,
         () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
       restore.setAttribute("size", "small");
-      cautionList.replaceChildren(statusNote(held ? words.held : words.listEdited), ...(held ? [] : [restore]));
+      cautionList.replaceChildren(statusNote(held ? words.keptHeld(1, surveyed.list.cause) : words.listEdited), ...(held ? [] : [restore]));
     }
     // Long documents read best under their own headings.
     const { headings, under } = surveyed.sections ?? { headings: [] };
@@ -1117,7 +1119,7 @@ export function mountPane(page, office, word, host, platform) {
       const { issues, actions } = settings.fields[index];
       if (issues.length) {
         const caution = element("div", "caution");
-        const note = statusNote(issues.map(id => words[id]).join(" · "));
+        const note = statusNote(issues.map(id => id === "held" ? words.keptHeld(1, citation.cause) : words[id]).join(" · "));
         caution.append(note);
         for (const command of actions) {
           const choice = button("subtle", words[command], () => void perform(choice,

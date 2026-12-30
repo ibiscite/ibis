@@ -1495,6 +1495,47 @@ fn a_pasted_link_shows_in_its_row_before_it_is_sent() {
     assert!(asked.contains("tides?token=private"), "{asked}");
 }
 
+/// It can belong to another work, so the person sees it before it goes out.
+#[test]
+fn a_doi_printed_in_a_pdf_shows_in_its_row_before_it_is_sent() {
+    use ibis_sources::pdf::{Answer as Reply, Said, Stated};
+    let mut page = Page::new("");
+    let (http, requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    read_papers(page.dir.path(), &mut page.work);
+    let said = Said {
+        pages: 1,
+        info: Stated {
+            title: Some("An invented tide".into()),
+            ..Default::default()
+        },
+        xmp: Stated::default(),
+        text: vec!["We follow https://doi.org/10.5555/reeds in this.".into()],
+    };
+    let path = page.dir.path().join("tide.pdf");
+    let answer = serde_json::to_string(&Reply::Details(Box::new(said))).unwrap();
+    std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+
+    let shown = page.files(&[&path]);
+    assert_eq!(requests.try_iter().count(), 0);
+    assert!(shown.look_up.is_some());
+    assert!(
+        shown.rows[0].reason.contains("10.5555/reeds"),
+        "{}",
+        shown.rows[0].reason
+    );
+
+    let found = page.look_up(&shown, &[0]);
+    assert!(requests.try_iter().all(|line| line.contains("reeds")));
+    assert_eq!(found.rows[0].title, "An invented tide");
+    assert!(
+        !found.rows[0].reason.contains("10.5555/reeds"),
+        "{}",
+        found.rows[0].reason
+    );
+}
+
 #[test]
 fn a_lookup_sends_only_the_ticked_rows() {
     let mut page = Page::new("");

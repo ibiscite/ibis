@@ -1038,9 +1038,12 @@ impl Read<'_> {
             // Ignore an unversioned work DOI here. The printed version must
             // independently match the title, just as in a picker lookup.
             let this = Identity::read(|field| fields.get(field), vec![]);
+            let mut waiting = vec![];
             for id in printed {
                 let record = self.lookup(&id, send);
-                self.look_up |= record.is_none();
+                if record.is_none() {
+                    waiting.push(id.clone());
+                }
                 if let Some(Ok(record)) = record
                     && this.possible_pdf_owner(&Identity::of(&record), None)
                 {
@@ -1048,6 +1051,10 @@ impl Read<'_> {
                     found = Some(record);
                     break;
                 }
+            }
+            if !waiting.is_empty() {
+                self.look_up = true;
+                note = (self.work.words).with("intake-printed", &[("id", &waiting.join(", "))]);
             }
         }
         if let Some(found) = found {

@@ -447,3 +447,135 @@ fn an_unknown_document_holds_all_writes_until_acknowledged() {
     p.book.let_go(&held[0].1, Some(&id)).unwrap();
     assert!(p.book.begin(other).is_ok());
 }
+
+impl Project {
+    fn history(&self, on: bool) {
+        let settings = self.path.with_file_name("settings.json");
+        let text = format!(r#"{{"schema_version":2,"recent_citations":{on}}}"#);
+        fs::write(&settings, text).unwrap();
+        crate::recents::clear_disabled(&settings).unwrap();
+    }
+
+    fn list(&self) -> String {
+        fs::read_to_string(&self.path).unwrap()
+    }
+
+    /// Whether any file but the list itself has a word of the references.
+    fn kept(&self) -> bool {
+        let mut folders = vec![self.path.parent().unwrap().to_owned()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path != self.path {
+                    let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+                    if text.contains("Invented") {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn offered(&self, id: &Fingerprint) -> bool {
+        let offers = crate::write::undo::offers(&self.files);
+        offers.iter().any(|offer| offer.change == *id)
+    }
+}
+
+const ELM: &str = "@book{elm,title={Invented Grove}}\n";
+
+/// Without Citation history an edit or a removal has its Undo until Ibis
+/// ends, and the words it needs are in no file.
+#[test]
+fn private_words_of_an_edit_or_removal_stay_in_memory() {
+    let list = format!("{OAK}{ELM}");
+    let edits = [
+        ELM.to_owned(),
+        list.replace("Trees", "Woods"),
+        list.replace("oak", "ash").replace("Trees", "Woods"),
+        format!("{ELM}{OAK}"),
+    ];
+    for after in &edits {
+        for restarted in [false, true] {
+            let p = Project::new();
+            p.history(false);
+            fs::write(&p.path, &list).unwrap();
+            laws::when(&p.path, "carry", |path| {
+                let book = Logbook::beside(&path.with_file_name("settings.json"));
+                let open = book.places().pop().unwrap().1;
+                assert!(!fs::read_to_string(open).unwrap().contains("Invented"));
+            });
+            let id = p.edit(after);
+            assert!(!p.kept() && p.offered(&id), "{after}");
+            // Another change on top, and back, leaves the offer.
+            let more = p.edit(&format!("{after}@book{{yew,title={{Invented Hedge}}}}\n"));
+            assert_eq!(p.undo(&more).unwrap(), Became::TakenBack);
+            assert!(!p.kept() && p.offered(&id), "{after}");
+            if restarted {
+                held::end();
+                assert!(!p.offered(&id) && !p.book.record(&id).unwrap().undoable());
+                assert!(p.undo(&id).is_err());
+                assert_eq!(&p.list(), after);
+            } else {
+                assert_eq!(p.undo(&id).unwrap(), Became::TakenBack, "{after}");
+                assert_eq!(p.list(), list);
+                assert!(!p.offered(&id) && !held::any());
+            }
+            assert!(!p.kept() && !p.book.is_open());
+        }
+    }
+}
+
+#[test]
+fn turning_history_off_moves_the_words_from_the_disk_to_memory() {
+    for restarted in [false, true] {
+        let p = Project::new();
+        fs::write(&p.path, format!("{OAK}{ELM}")).unwrap();
+        let id = p.edit(ELM);
+        assert!(p.kept());
+        p.history(false);
+        assert!(!p.kept() && p.offered(&id));
+        // Asked again, and with history on again, they stay where they are.
+        p.history(false);
+        p.history(true);
+        let more = p.edit(&format!("{ELM}@book{{yew,title={{Hedge}}}}\n"));
+        assert!(!p.kept() && p.offered(&id));
+        if restarted {
+            held::end();
+            assert!(!p.offered(&id) && p.offered(&more));
+        } else {
+            assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+            assert!(p.list().contains(OAK) && p.list().contains("Hedge"));
+        }
+        assert!(!p.kept());
+    }
+}
+
+/// The oldest of more than twenty goes from memory too.
+#[test]
+fn private_words_go_with_the_offer() {
+    let p = Project::new();
+    p.history(false);
+    fs::write(&p.path, OAK).unwrap();
+    let id = p.edit(ELM);
+    for i in 0..MAX_UNDO {
+        assert!(p.offered(&id));
+        p.edit(&format!("{}@book{{k{i},title={{Hedge {i}}}}}\n", p.list()));
+    }
+    assert!(!p.offered(&id) && !p.kept());
+}
+
+#[test]
+fn an_addition_taken_back_after_a_restart_ends_its_record() {
+    let p = Project::new();
+    p.history(false);
+    let id = p.add();
+    held::end();
+    assert!(p.offered(&id));
+    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+    assert_eq!(p.list(), "");
+    assert!(!p.book.is_open() && !p.kept());
+}
