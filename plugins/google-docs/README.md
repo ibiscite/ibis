@@ -5,7 +5,7 @@ citations and the bibliography up to date.
 
 ## Install
 
-In Ibis, open **Settings › Connections › Google Docs**, choose **Turn On** and
+In Ibis, open **Settings › Editors › Google Docs**, choose **Turn On** and
 then **Add to Google Docs**. The page that opens has the three files of the
 sidebar and says where each goes: **Extensions › Apps Script** in your document.
 `ibis gdocs files FOLDER` writes the same files.
