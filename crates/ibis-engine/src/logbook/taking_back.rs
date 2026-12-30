@@ -333,6 +333,9 @@ impl Logbook {
             let Err(error) = file::carry(carrier.as_ref(), &order, &record.change.renamed, &check) else {
                 // Not written down, the next look finds it. The person is told now.
                 let _ = self.ended(&permit, State::Done);
+                if let Some(path) = step.document.file() {
+                    file::watch(path, Some(files));
+                }
                 let going = record.states[at].iter_mut().filter(|state| state.runs(true));
                 going.for_each(|state| *state = State::TakenBack);
                 continue;

@@ -293,7 +293,12 @@ impl StoredFile {
             result => result?,
         }
         stage.placed = true;
-        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade))
+        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade), let_go)
+    }
+
+    /// The name it is for.
+    pub fn target(&self) -> &Path {
+        &self.0.path
     }
 
     /// Where the file can be identified before it takes its final name.
@@ -385,6 +390,9 @@ impl StoredFile {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Replaced {
     Yes,
+    /// The new text has the name. The old file is still under `aside`: the system
+    /// didn't say in time whether a program has it open and could save into it.
+    Unsure,
     /// Someone saved the file, and it is as they left it.
     No,
     /// Two saves came at once. One has the name, and the other this one.
@@ -475,7 +483,7 @@ pub fn settle_aside(
         fs::remove_file(aside)?;
         return Ok(Replaced::No);
     }
-    end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
+    end_trade(aside, path, seen, ours, None, or_one_by_one(trade), let_go)
 }
 
 /// Whether another program can still write to a file.
@@ -483,17 +491,23 @@ pub fn settle_aside(
 pub enum InUse {
     No,
     Yes,
-    /// The system didn't answer in time. That counts as a yes.
+    /// The system didn't answer in time.
     Unknown,
 }
 
-/// How long to wait for the system's answer.
-#[cfg(any(target_os = "macos", test))]
-const ANSWER: Duration = Duration::from_secs(1);
+/// How long a save waits for the system's answer. Without one it still goes
+/// ahead, so nobody has to wait long.
+#[cfg(all(target_os = "macos", not(test)))]
+const ANSWER: Duration = Duration::from_millis(300);
+/// The tests here ask what the answer leads to, on a Mac that is busy too.
+#[cfg(test)]
+const ANSWER: Duration = Duration::from_secs(60);
 
-/// macOS looks through every open file of every program, and one on a network
-/// drive that is slow holds it up for a minute. Nobody waits that long, and
-/// while one question hangs the next gets no thread of its own.
+/// macOS looks through every open file of every program: a second and more with
+/// many programs open, and a minute while one of them waits for a slow network
+/// drive. It has no question about one file alone (a lease is refused to all but
+/// Apple's programs). Nobody waits that long, and while one question hangs the
+/// next gets no thread of its own.
 #[cfg(any(target_os = "macos", test))]
 fn in_time(limit: Duration, ask: impl FnOnce() -> bool + Send + 'static) -> InUse {
     use std::sync::{Mutex, PoisonError, mpsc};
@@ -543,18 +557,27 @@ pub fn open_elsewhere(path: &Path) -> InUse {
     #[cfg(target_os = "macos")]
     {
         let path = path.to_owned();
-        in_time(ANSWER, move || idle_now(&path))
+        in_time(ANSWER, move || idle(&path))
     }
     // Linux and Windows are asked about this one file only.
     #[cfg(not(target_os = "macos"))]
-    if idle_now(path) { InUse::No } else { InUse::Yes }
+    if idle(path) { InUse::No } else { InUse::Yes }
 }
 
+/// macOS counts a reader as a possible writer too, so a brief read gets time to end.
+fn let_go(path: &Path) -> InUse {
+    let until = Instant::now() + Duration::from_millis(300);
+    loop {
+        let answer = open_elsewhere(path);
+        if !cfg!(target_os = "macos") || answer != InUse::Yes || Instant::now() >= until {
+            return answer;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Whether nobody can still write to the file, however long the answer takes.
 pub fn idle(path: &Path) -> bool {
-    open_elsewhere(path) == InUse::No
-}
-
-fn idle_now(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -647,14 +670,20 @@ fn end_trade(
     ours: impl Fn(&Path) -> bool,
     stage: Option<&Temporary>,
     trade: impl Fn(&Path, &Path) -> io::Result<()>,
+    ask: impl FnOnce(&Path) -> InUse,
 ) -> io::Result<Replaced> {
     let installed = ours(path);
-    let old = idle(out) && seen(out);
+    let open = ask(out);
+    let old = open != InUse::Yes && seen(out);
     let named = |name: &Path| stage.is_none_or(|stage| stage.named(name));
     // After a stop, another text at `path` is a save made since, and stays.
     let replaced = if old && (stage.is_none() || installed && named(path)) {
-        fs::remove_file(out)?;
-        Replaced::Yes
+        if open == InUse::Unknown {
+            Replaced::Unsure
+        } else {
+            fs::remove_file(out)?;
+            Replaced::Yes
+        }
     } else {
         // Even the staged name can have changed just before the trade.
         let back = stage.is_some() || installed;
@@ -673,7 +702,7 @@ fn end_trade(
 }
 
 /// Give a save of `path` that lost its name another one beside it.
-fn keep_beside(save: &Path, path: &Path) -> io::Result<PathBuf> {
+pub fn keep_beside(save: &Path, path: &Path) -> io::Result<PathBuf> {
     let stem = path.file_stem().ok_or(io::ErrorKind::InvalidInput)?;
     for number in 1..=1000 {
         let mut name = stem.to_owned();
@@ -2215,6 +2244,28 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(other)?, "one");
         assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn without_an_answer_the_change_stands_and_no_old_file_is_deleted() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        let directory = tempfile::tempdir()?;
+        let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
+        for (open, old, stays, replaced) in [
+            (InUse::Unknown, "seen", "ours", Replaced::Unsure),
+            (InUse::Unknown, "a late save", "a late save", Replaced::No),
+            (InUse::Yes, "seen", "seen", Replaced::No),
+            (InUse::No, "seen", "ours", Replaced::Yes),
+        ] {
+            fs::write(&aside, old)?;
+            fs::write(&path, "ours")?;
+            let unsure = replaced == Replaced::Unsure;
+            let ended = end_trade(&aside, &path, holds("seen"), holds("ours"), None, trade, |_| open)?;
+            assert_eq!(ended, replaced);
+            assert_eq!(fs::read_to_string(&path)?, stays);
+            assert_eq!(aside.exists(), unsure);
+        }
         Ok(())
     }
 

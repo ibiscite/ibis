@@ -1,9 +1,16 @@
 //! How a file that a person's other programs write too gets a new text: on the
 //! disk first, traded in one go, and never over a save that isn't the one read.
+use super::requests::Proposals;
 use crate::write::{self, Locked, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
-use ibis_os::atomic_file::{AtomicFile, OLD, Replaced, StoredFile, settle_aside, sync_directory};
+use ibis_os::atomic_file::{
+    AtomicFile, InUse, OLD, Replaced, StoredFile, open_elsewhere, settle_aside, sync_directory,
+};
+use ibis_os::sync::MutexExt;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 /// The object at a name, never a symlink. Check a staged file before
 /// creating it, or a directory before keeping the PDFs it contains.
@@ -181,6 +188,7 @@ impl super::Order<'_> {
 pub(crate) fn settings(staged: StoredFile, before: Option<&Fingerprint>, written: &str) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
     let Some(before) = before else { return staged.create() };
+    let path = &staged.target().to_owned();
     let aside = staged.staged_path().to_owned();
     let after = Fingerprint::of_bytes(written.as_bytes());
     match staged.replace_only(
@@ -189,6 +197,11 @@ pub(crate) fn settings(staged: StoredFile, before: Option<&Fingerprint>, written
         |file| fingerprint(file).as_ref() == Some(&after),
     )? {
         Replaced::Yes => Ok(()),
+        Replaced::Unsure => {
+            wait(path, &aside, short(before));
+            watch(path, None);
+            Ok(())
+        }
         Replaced::No => Err(ErrorKind::AlreadyExists.into()),
         Replaced::Kept(path) => Err(Error::other(write::place(&path))),
     }
@@ -235,51 +248,118 @@ pub(super) fn replace_if(
     // A disk that failed can have kept an earlier try there.
     match settle_aside(&aside, path, seen, ours) {
         Ok(Replaced::Yes | Replaced::No) => {}
+        Ok(Replaced::Unsure) => wait(path, &aside, short(before)),
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
         Err(_) => return Err(WriteProblem::NotWritten.into()),
     }
-    // macOS counts a reader as a possible writer too. Give a brief read
-    // time to finish before the last comparison. The trade still checks
-    // the handle on the file that actually came out.
-    #[cfg(target_os = "macos")]
-    {
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-        while let Some(problem) = open_elsewhere(path) {
-            if problem == WriteProblem::OpenUnknown || std::time::Instant::now() >= until {
-                return Err(problem.into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
     let held = |other| {
-        seen(path)
-            .then(|| open_elsewhere(path))
-            .flatten()
-            .unwrap_or(other)
-            .into()
+        let open = seen(path) && open_elsewhere(path) == InUse::Yes;
+        if open { WriteProblem::OpenElsewhere } else { other }.into()
     };
     match staged.replace_only(&aside, |file| seen(file) && check(file), ours) {
         Ok(Replaced::Yes) => Ok(()),
+        Ok(Replaced::Unsure) => {
+            wait(path, &aside, short(before));
+            Ok(())
+        }
         Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
         Ok(Replaced::No) => Err(held(WriteProblem::Changed)),
         Err(_) => Err(held(WriteProblem::NotWritten)),
     }
 }
 
-/// Why a file can't be replaced while another program may still write to it.
-fn open_elsewhere(path: &Path) -> Option<WriteProblem> {
-    use ibis_os::atomic_file::{InUse, open_elsewhere};
-    match open_elsewhere(path) {
-        InUse::No => None,
-        InUse::Yes => Some(WriteProblem::OpenElsewhere),
-        InUse::Unknown => Some(WriteProblem::OpenUnknown),
+/// The name of a replaced file that a program may still have open, before its print.
+const WAITING: &str = "waiting";
+
+/// Keep the replaced `file` beside `path` until the system has said that nobody
+/// can save into it. It held the text with this print.
+pub(super) fn wait(path: &Path, file: &Path, print: &str) {
+    let Some(name) = asides(path) else { return };
+    for number in 1..=1000 {
+        let to = path.with_file_name(format!("{name}{WAITING}-{print}-{number}"));
+        match ibis_os::atomic_file::rename_free(file, &to) {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // Under its old name the next writer finds it too.
+            _ => return,
+        }
     }
+}
+
+/// The files that [`wait`] beside `path`, with their prints.
+fn waiting(path: &Path) -> Vec<(PathBuf, String)> {
+    let (Some(folder), Some(start)) = (path.parent(), asides(path)) else {
+        return Vec::new();
+    };
+    let start = format!("{start}{WAITING}-");
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let (print, number) = name.to_str()?.strip_prefix(&start)?.split_once('-')?;
+            number.parse::<u16>().ok()?;
+            is_print(print).then(|| (entry.path(), print.to_owned()))
+        })
+        .collect()
+}
+
+/// Delete a file that waits, once nobody can save into it. A save that did reach
+/// it gets a name of its own, and the person is told.
+fn put_away(path: &Path, (file, print): &(PathBuf, String), store: Option<&Proposals>, idle: impl Fn(&Path) -> bool) {
+    let same = || fingerprint(file).is_some_and(|now| short(&now) == print);
+    if same() {
+        // Not deleted, the next look finds it.
+        if idle(file) && same() && std::fs::remove_file(file).is_ok() {
+            sync_directory(path);
+        }
+    } else if let Ok(kept) = ibis_os::atomic_file::keep_beside(file, path)
+        && let Some(store) = store
+    {
+        let _ = store.report(crate::catalogue::Notice::OtherSave {
+            file: write::place(path),
+            kept: write::place(&kept),
+        });
+    }
+}
+
+/// Ask about the files that wait beside `path` for as long as it takes. One
+/// thread does it for each path. Where the process ends first, the next writer
+/// starts again.
+pub(super) fn watch(path: &Path, store: Option<&Proposals>) {
+    static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    if waiting(path).is_empty() || !WATCHED.recover_lock().insert(path.to_owned()) {
+        return;
+    }
+    let (watched, store) = (path.to_owned(), store.cloned());
+    let started = std::thread::Builder::new().name("replaced-file".into()).spawn(move || {
+        let mut pause = Duration::from_secs(1);
+        loop {
+            for file in waiting(&watched) {
+                put_away(&watched, &file, store.as_ref(), ibis_os::atomic_file::idle);
+            }
+            {
+                let mut all = WATCHED.recover_lock();
+                if waiting(&watched).is_empty() {
+                    all.remove(&watched);
+                    return;
+                }
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_secs(600));
+        }
+    });
+    if started.is_err() {
+        WATCHED.recover_lock().remove(path);
+    }
+}
+
+fn is_print(s: &str) -> bool {
+    s.len() == PRINT && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// How much of a print names a text here.
 const PRINT: usize = 16;
 
-fn short(print: &Fingerprint) -> &str {
+pub(super) fn short(print: &Fingerprint) -> &str {
     let print = print.as_str();
     &print[print.len() - PRINT..]
 }
@@ -312,6 +392,9 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         else {
             continue;
         };
+        if before == WAITING {
+            continue;
+        }
         #[cfg(not(windows))]
         if before == "remove" {
             let print = |s: &str| serde_json::from_value::<Fingerprint>(s.into()).ok();
@@ -339,29 +422,29 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
         let holds = |file: &Path, text: &str| fingerprint(file).is_some_and(|now| short(&now) == text);
         let writing = after.split_once(WRITING);
         let after = writing.map_or(after, |(text, _)| text);
-        if ![before, after]
-            .iter()
-            .all(|s| s.len() == PRINT && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
+        if !is_print(before) || !is_print(after) {
             continue;
         }
         if writing.is_some() {
             settle_writing(&folder.join(name), path, |file| holds(file, after)).map_err(failed)?;
             continue;
         }
-        let kept = settle_aside(
-            &folder.join(name),
-            path,
-            |file| holds(file, before),
-            |file| holds(file, after),
-        );
-        if let Replaced::Kept(kept) = kept.map_err(failed)? {
-            store.report(crate::catalogue::Notice::OtherSave {
+        let aside = folder.join(name);
+        let kept = settle_aside(&aside, path, |file| holds(file, before), |file| holds(file, after));
+        match kept.map_err(failed)? {
+            Replaced::Unsure => wait(path, &aside, before),
+            Replaced::Kept(kept) => store.report(crate::catalogue::Notice::OtherSave {
                 file: write::place(path),
                 kept: write::place(&kept),
-            })?;
+            })?,
+            Replaced::Yes | Replaced::No => {}
         }
     }
+    // A process that ends soon still finds a late save. Deleting can take longer.
+    for file in waiting(path) {
+        put_away(path, &file, Some(store), |_| false);
+    }
+    watch(path, Some(store));
     Ok(())
 }
 
@@ -512,12 +595,16 @@ fn finish_removal(
     let mut problem = WriteProblem::Changed;
     if safe() && identity(aside).as_ref() == Some(id) {
         match open_elsewhere(aside) {
-            Some(open) => problem = open,
-            None if holds(aside, after) => {
-                std::fs::remove_file(aside).map_err(|_| WriteProblem::NotWritten)?;
+            InUse::Yes => problem = WriteProblem::OpenElsewhere,
+            open if holds(aside, after) => {
+                if open == InUse::Unknown {
+                    wait(path, aside, short(after));
+                } else {
+                    std::fs::remove_file(aside).map_err(|_| WriteProblem::NotWritten)?;
+                }
                 return Ok(());
             }
-            None => {}
+            _ => {}
         }
     }
     ibis_os::atomic_file::rename_free(aside, path).map_err(|_| WriteProblem::OtherSave)?;

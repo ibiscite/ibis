@@ -324,7 +324,17 @@ fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
     let list = p.list();
     let mut program = fs::File::options().append(true).open(&p.path).unwrap();
     let edit = format!("{list}{ELM}");
-    assert_eq!(p.try_edit(&edit).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    let edited = p.try_edit(&edit);
+    if cfg!(target_os = "macos") && edited.is_ok() {
+        // A busy Mac didn't say in time. The change stands, and the late save is kept.
+        program.write_all(b"% late").unwrap();
+        drop(program);
+        file::settle_beside(&p.files.lock().unwrap(), &p.path).unwrap();
+        let kept = fs::read_to_string(p.path.with_file_name("refs (other save 1).bib")).unwrap();
+        assert!(kept == format!("{list}% late") && p.list() == edit);
+        return;
+    }
+    assert_eq!(edited.unwrap_err().kind(), WriteProblem::OpenElsewhere);
     assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::OpenElsewhere);
     assert!(!p.book.is_open() && p.list() == list);
     program.write_all(OAK.replace("oak", "yew").as_bytes()).unwrap();
@@ -334,10 +344,56 @@ fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
     assert!(p.list().contains("yew") && p.list().contains("elm"));
     let beside = fs::read_dir(p.path.parent().unwrap()).unwrap();
     assert!(
-        beside
-            .flatten()
-            .all(|file| !file.file_name().to_string_lossy().starts_with(".ibis-"))
+        cfg!(target_os = "macos")
+            || beside
+                .flatten()
+                .all(|file| !file.file_name().to_string_lossy().starts_with(".ibis-"))
     );
+}
+
+/// The system didn't say in time whether a program has the replaced file open.
+#[test]
+fn a_replaced_file_waits_until_nobody_can_save_into_it() {
+    use std::io::Write;
+    let p = Project::new();
+    p.add();
+    let beside = || {
+        let files = fs::read_dir(p.path.parent().unwrap()).unwrap().flatten();
+        let mut names: Vec<_> = files.map(|file| file.file_name().into_string().unwrap()).collect();
+        names.retain(|name| name.starts_with(".ibis-") || name.contains("other save"));
+        names
+    };
+    let name = p.path.file_stem().unwrap().to_str().unwrap().to_owned();
+    for late in [false, true] {
+        let out = p.path.with_file_name("out");
+        fs::write(&out, OAK).unwrap();
+        let mut program = fs::File::options().append(true).open(&out).unwrap();
+        file::wait(&p.path, &out, file::short(&Fingerprint::of_bytes(OAK.as_bytes())));
+        let settle = || file::settle_beside(&p.files.lock().unwrap(), &p.path).unwrap();
+        settle();
+        assert!(!out.exists() && beside().len() == 1 && beside()[0].starts_with(".ibis-"));
+        if late {
+            program.write_all(ELM.as_bytes()).unwrap();
+            drop(program);
+            settle();
+            assert_eq!(beside(), [format!("{name} (other save 1).bib")]);
+            let kept = p.path.with_file_name(&beside()[0]);
+            assert_eq!(fs::read_to_string(kept).unwrap(), format!("{OAK}{ELM}"));
+            assert!(
+                p.files
+                    .interrupted(ibis_core::contract::Language::English)
+                    .unwrap()
+                    .contains("other save 1")
+            );
+        } else {
+            drop(program);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !beside().is_empty() {
+                assert!(std::time::Instant::now() < until, "{:?}", beside());
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    }
 }
 
 #[test]

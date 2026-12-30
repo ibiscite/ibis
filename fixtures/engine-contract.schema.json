@@ -3060,11 +3060,6 @@
           "const": "open-elsewhere"
         },
         {
-          "description": "The system didn't say in time whether another program has the file open.",
-          "type": "string",
-          "const": "open-unknown"
-        },
-        {
           "description": "Replacing one hard link would leave the other names behind.",
           "type": "string",
           "const": "hard-link"
