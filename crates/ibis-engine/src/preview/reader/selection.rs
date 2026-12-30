@@ -42,13 +42,16 @@ fn nearest(words: &PageText, point: Point, clicked: bool) -> Option<usize> {
     let mut found = None;
     for (i, (c, ch)) in words.chars.iter().zip(words.text.chars()).enumerate() {
         let r = match c.rect {
-            Some(r) if !clicked || (!ch.is_whitespace() && beside(r, point)) => r,
+            Some(r) if r.valid() && beside(r, point) && !(clicked && ch.is_whitespace()) => r,
             _ => continue,
         };
         let (x, y) = glyph_center(r);
         let dx = i64::from(point.x) - i64::from(x);
         let dy = i64::from(point.y) - i64::from(y);
         let distance = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
+        if distance == best && found.is_some_and(|j: usize| words.chars[j].rect == Some(r)) {
+            found = None;
+        }
         if distance < best {
             best = distance;
             found = Some(i);

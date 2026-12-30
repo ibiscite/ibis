@@ -42,7 +42,7 @@ public sealed partial class PreviewWindow : Window
     private bool moving, scrolling;
     private PreviewWireSelection? selection => screen?.Selection;
     private WinPreviewPoint? selectionOrigin;
-    private int navigationTurn, renderTurn, matchIndex = -1;
+    private int navigationTurn, renderTurn;
     private CancellationTokenSource? navigation, rendering, search, loadOperation;
     private double? rasterScale;
     private XamlRoot? xamlRoot;
@@ -171,6 +171,12 @@ public sealed partial class PreviewWindow : Window
         try
         {
             var previous = document;
+            ++navigationTurn;
+            navigation?.Cancel();
+            navigation = null;
+            navigating = false;
+            cancelPageField?.Invoke();
+            search?.Cancel();
             ForgetSelection();
             CancelDrag();
             screen = null;
@@ -204,6 +210,7 @@ public sealed partial class PreviewWindow : Window
             SetDocumentPages(opened);
             UpdateSidebar();
             await Navigate(opened.OpenAt, jump: false);
+            if (token.IsCancellationRequested || !opened.SameHandle(document)) return;
             // Enter cites while the page has the keyboard, so the page starts with it.
             Viewport.Focus(FocusState.Programmatic);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
@@ -496,7 +503,6 @@ public sealed partial class PreviewWindow : Window
         screen = next;
         ScanPages.Content = next.Scans;
         ScanPages.Visibility = next.Scans is null ? Visibility.Collapsed : Visibility.Visible;
-        matchIndex = (int)(next.Active ?? ulong.MaxValue);
         MatchCount.Text = next.Matches;
         if (Shown == Section.Matches) UpdateSidebar();
         if (next.More is null && next.Search != 0)
@@ -539,8 +545,7 @@ public sealed partial class PreviewWindow : Window
         try
         {
             var info = await ReadPageInfo(opened.Doc, where.Page, token);
-            if (turn != navigationTurn || token.IsCancellationRequested)
-                return;
+            if (turn != navigationTurn || token.IsCancellationRequested || !opened.SameHandle(document)) return;
             page = info;
             var loaded = await engine.Step(opened.Doc, new PreviewWireInputShow(), token);
             if (turn != navigationTurn || token.IsCancellationRequested || !opened.SameHandle(document)) return;

@@ -21,7 +21,7 @@ impl Screen {
                 if act.page != pending.page || act.selection != self.selection.as_ref().map(|s| s.id) {
                     return Err(ErrorCode::NotFound.into());
                 }
-                pending.pages.clone_from(&self.edit);
+                pending.pages = self.edit.take();
                 *act = pending;
             } else {
                 *act = self.after_link.take().filter(|_| linked).ok_or(ErrorCode::NotFound)?;
@@ -92,6 +92,7 @@ impl Screen {
             {
                 self.edit = None;
             }
+            self.number += 1;
             self.after_page = Some(Act {
                 page: Some(page),
                 ..act.clone()

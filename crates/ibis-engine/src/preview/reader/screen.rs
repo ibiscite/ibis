@@ -206,8 +206,7 @@ impl Screen {
                 self.attempt += 1;
             }
             Dismiss { screen } if screen == n => {
-                self.after_page = None;
-                self.attempt += 1;
+                self.changed();
             }
             _ => return Err(ErrorCode::Cancelled.into()),
         }
@@ -266,7 +265,9 @@ impl Screen {
                 .after_page
                 .as_ref()
                 .is_some_and(|a| a.action.quotes() || a.action == CiteSelection);
-        let mut reader = page.as_ref().and_then(|p| p.reader.clone()).filter(|_| can_cite);
+        // A page answer may belong to a selection on a different leaf.
+        let safe = can_cite && self.after_page.is_none() && !self.similar && self.unplaced != Some(place.page);
+        let mut reader = page.as_ref().and_then(|p| p.reader.clone()).filter(|_| safe);
         if let Some(r) = &mut reader {
             r.typed.clone_from(&self.edit);
         }

@@ -29,7 +29,7 @@ public sealed partial class PreviewWindow
             Sent.Add(action);
             if (action.Action is PreviewWireAction.CopyWithCitation or PreviewWireAction.Cite)
             {
-                Drawing = Drawing with { Submit = PreviewWireAction.Resume };
+                Drawing = Drawing with { Number = 4, Submit = PreviewWireAction.Resume };
                 return Task.FromResult<PreviewWireReply>(new PreviewWireReplyEffect([], new PreviewWireEffectPage("Page?")));
             }
             if (action.Action != PreviewWireAction.Resume)
@@ -58,7 +58,7 @@ public sealed partial class PreviewWindow
             {
                 replies.Sent.Clear();
                 replies.BeforeReply = null;
-                replies.Drawing = replies.Drawing with { Field = "", Submit = PreviewWireAction.Cite };
+                replies.Drawing = replies.Drawing with { Number = 3, Field = "", Submit = PreviewWireAction.Cite };
                 reader.screen = replies.Drawing;
                 reader.pages.Text = "";
                 if (cite) reader.citationRevision = "one";
@@ -75,7 +75,7 @@ public sealed partial class PreviewWindow
             reader.SubmitPages(false);
             reader.SubmitPages(true);
             if (reader.pageSubmission is not { IsCompletedSuccessfully: true } ||
-                replies.Sent is not [_, { Action: PreviewWireAction.Resume, Selection: 9, Page: 1, Screen: 3 }] ||
+                replies.Sent is not [_, { Action: PreviewWireAction.Resume, Selection: 9, Page: 1, Screen: 4 }] ||
                 copies is not ["“East wind” (Vale, 2020, p. 52)"])
                 throw new InvalidOperationException("Return must finish the requested quotation exactly once.");
 
@@ -90,6 +90,14 @@ public sealed partial class PreviewWindow
             reader.SubmitPages(false);
             if (reader.pageSubmission is not { IsCompletedSuccessfully: true } || replies.Sent.Count != 2 || copies.Count != 1)
                 throw new InvalidOperationException("A late quotation escaped after its selection changed.");
+
+            Ask();
+            var first = reader.document!;
+            replies.BeforeReply = () => reader.document = first with { Connection = new object() };
+            reader.SubmitPages(false);
+            if (copies.Count != 1)
+                throw new InvalidOperationException("A document number reused on a new connection received an old quote.");
+            reader.document = first;
 
             Ask(cite: true);
             int refreshed = 0;

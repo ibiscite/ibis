@@ -675,7 +675,9 @@ impl PreviewSource {
 impl Screen {
     fn new_attempt(&mut self) {
         self.attempt += 1;
-        self.after_page = None;
+        if self.after_page.take().is_some() {
+            self.edit = None;
+        }
         self.after_link = None;
     }
 

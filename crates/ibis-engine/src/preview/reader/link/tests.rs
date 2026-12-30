@@ -735,6 +735,7 @@ fn late_matches_and_drags_are_bound_to_the_question_page_and_handle() {
     let job = r.job(&f, PreviewSelect, drag(1, "word"));
     let next = r.draw(&f, json!({"kind":"scroll","place":{"page":1,"y":0}}));
     assert!(!next.can_cite && next.selection.is_none());
+    assert!(!next.buttons.iter().any(|b| b.action == Action::Share && b.enabled));
     assert!(matches!(r.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
     let job = r.job(&f, PreviewSelect, drag(1, "line"));
     r.close(1);
@@ -764,7 +765,17 @@ fn only_the_visible_page_and_a_proven_number_can_leave_the_reader() {
             ..
         }
     ));
-    let back = r.draw(&f, json!({"kind":"back","screen":1}));
+    let prompt = r.draw(&f, json!({"kind":"show"}));
+    assert!(matches!(prompt.submit, Action::Resume));
+    let edit = |screen| json!({"kind":"field","screen":screen,"text":"99"});
+    r.draw(&f, edit(prompt.number));
+    let dismissed = r.draw(&f, json!({"kind":"dismiss","screen":prompt.number}));
+    assert!(dismissed.field.is_empty());
+    assert!(
+        r.call(PlaceMethod, json!({"doc":1,"input":edit(prompt.number)}), f.context())
+            .is_err()
+    );
+    let back = r.draw(&f, json!({"kind":"back","screen":dismissed.number}));
     assert!(back.forward && back.place.page == 2 && back.field == "xiv");
     let mut act = Act::new(1, Action::Cite);
     act.selection = Some(9);

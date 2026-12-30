@@ -164,7 +164,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
         PreviewSelectAsync(new(doc, new(from.Page, from.X, from.Y), mode, new(to.Page, to.X, to.Y)), token);
 
     internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, ulong? selection,
-        CancellationToken token, bool? preview = null, string? revision = null, string? original = null, ulong screen = 0) =>
+        CancellationToken token, ulong screen, bool? preview = null, string? revision = null, string? original = null) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
             doc, screen, Original: original, Page: page, Preview: preview, Revision: revision, Selection: selection), token);
 

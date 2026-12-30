@@ -38,6 +38,7 @@ public sealed partial class PreviewWindow
         {
             if (fillingPages || screen is null) return;
             citationRevision = null;
+            actionTurn++;
             citationTurn++;
             _ = Step(new PreviewWireInputField(NumberShown, pages.Text), false);
         };

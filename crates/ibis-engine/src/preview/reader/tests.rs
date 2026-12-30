@@ -487,6 +487,10 @@ fn an_invisible_word_in_a_drag_is_never_quoted() {
     let request = drag(Mode::Text, (1, 5000, 5000), (1, 115000, 25000));
     let selected = |p| select_pages(1, &request, &[p]);
     assert_eq!(selected(page.clone()).unwrap().text, "Both lines read clearly");
+    let mut overlap = page.clone();
+    let chars = &mut overlap.1.as_mut().unwrap().chars;
+    chars[1].rect = chars[0].rect;
+    assert!(selected(overlap).is_err());
     page.1.as_mut().unwrap().chars[3].rect = None;
     assert!(selected(page).is_err());
 }

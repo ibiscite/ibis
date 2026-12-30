@@ -21,6 +21,7 @@ public sealed partial class PreviewWindow
             else if (reply is PreviewWireReplyLink proposal && proposal.Value.Doc == opened.Doc)
                 await LinkToReference(opened, proposal.Value);
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
     }
 
@@ -243,7 +244,7 @@ public sealed partial class PreviewWindow
         try { await ShowDialog(dialog); }
         finally { Cancel(); }
         // The citation that asked for the link goes on once the dialog is gone.
-        if (resume)
+        if (resume && opened.SameHandle(document))
             await RunAction("resume");
     }
 }
