@@ -488,6 +488,7 @@ pub struct PreviewLinkDialog {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "PreviewWireReply")]
 pub enum PreviewReply {
+    Screen { value: Box<PreviewScreen> },
     Started {
         job: u64,
         /// Extra time for a slow action, including delivery of the final reply.
@@ -569,4 +570,63 @@ pub enum PreviewReply {
     Words {
         words: Vec<PreviewCatalogueWord>,
     },
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireInput")]
+pub enum PreviewInput {
+    Show {},
+    Scroll { place: PreviewPlace },
+    Jump { screen: u64, place: PreviewPlace },
+    Back { screen: u64 },
+    Forward { screen: u64 },
+    Find { query: String, anchored: bool },
+    Match { screen: u64, index: u32 },
+    Next { screen: u64 },
+    Previous { screen: u64 },
+    Scans { screen: u64 },
+    Zoom { factor: Option<u32> },
+    Larger { screen: u64, factor: u32 },
+    Smaller { screen: u64, factor: u32 },
+    Field { screen: u64, text: String },
+    Dismiss { screen: u64 },
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireButton")]
+pub struct PreviewButton {
+    pub action: PreviewAction,
+    pub title: String,
+    pub enabled: bool,
+    pub separator: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireScreen")]
+pub struct PreviewScreen {
+    pub doc: u64,
+    pub number: u64,
+    pub place: PreviewPlace,
+    pub back: bool,
+    pub forward: bool,
+    pub zoom: Option<u32>,
+    pub search: u64,
+    pub more: Option<u64>,
+    pub active: Option<u32>,
+    pub matches: String,
+    pub has_hits: bool,
+    pub scans: Option<String>,
+    pub show_matches: bool,
+    pub review: bool,
+    pub selection: Option<PreviewSelection>,
+    pub buttons: Vec<PreviewButton>,
+    pub can_cite: bool,
+    pub quote: bool,
+    pub through: Option<String>,
+    pub field: String,
+    pub submit: PreviewAction,
+    pub reader: Option<Box<super::picker::PickerReaderPage>>,
 }

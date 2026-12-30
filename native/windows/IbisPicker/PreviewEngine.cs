@@ -22,7 +22,6 @@ internal sealed record WinPreviewShortcut(string Id, string Title, PickerKeyChor
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
 internal sealed record WinPreviewOutline(WinPreviewBookmark[] Entries, bool Inferred);
 internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rects, string Snippet);
-internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done, bool Review, string? Notice);
 internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Message)
 {
     internal PreviewWireReplyFailure Failure { get; } = failure;
@@ -69,7 +68,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
         return (reply ?? throw InvalidReply()).Match<PreviewWireReply>(
             onStarted: _ => throw InvalidReply(),
             onCancelled: _ => throw new OperationCanceledException(),
-            onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
+            onScreen: Keep, onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
             onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
             onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onHighlights: Keep, onSelection: Keep, onParallel: Keep,
             onCitation: Keep, onEffect: Keep, onKeys: Keep, onWords: Keep);
@@ -152,11 +151,9 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
         await PreviewTextAsync(new(doc, page), token) is PreviewWireReplyText { Value: not null } result
             ? result.Value : throw InvalidReply();
 
-    internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token) =>
-        await PreviewFindAsync(new(doc, query, from), token) is PreviewWireReplyHits { Value: not null } result
-            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done,
-                result.Value.Review, result.Value.Notice ?? result.Value.Incomplete)
-            : throw InvalidReply();
+    internal async Task<PreviewWireHits> Find(ulong doc, ulong question, CancellationToken token) =>
+        await PreviewFindAsync(new(doc, question), token) is PreviewWireReplyHits result
+            ? result.Value : throw InvalidReply();
 
     internal async Task<PreviewWireGoTo> GoTo(ulong doc, string printed, CancellationToken token) =>
         await PreviewGoToAsync(new(doc, printed), token) is PreviewWireReplyGoTo { Value: not null } result
@@ -175,9 +172,9 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
         };
 
     internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
-        CancellationToken token, bool? preview = null, string? revision = null, string? original = null) =>
+        CancellationToken token, bool? preview = null, string? revision = null, string? original = null, ulong screen = 0) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, Original: original, Page: page, Pages: pages, Preview: preview, Revision: revision, Selection: selection), token);
+            doc, screen, Original: original, Page: page, Pages: pages, Preview: preview, Revision: revision, Selection: selection), token);
 
     internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
         PreviewLinkAsync(request, CancellationToken.None);
@@ -188,8 +185,9 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
             throw InvalidReply();
     }
 
-    internal Task Place(ulong doc, WinPreviewPlace place, CancellationToken token) =>
-        Empty(PreviewPlaceAsync(new(doc, place.Page, place.Y), token));
+    internal async Task<PreviewWireScreen> Step(ulong doc, PreviewWireInput input, CancellationToken token) =>
+        await PreviewPlaceAsync(new(doc, input), token) is PreviewWireReplyScreen result && result.Value.Doc == doc
+            ? result.Value : throw InvalidReply();
 
     internal Task Release(ulong doc, ulong lease) =>
         Empty(PreviewReleaseAsync(new(doc, lease), CancellationToken.None));

@@ -29,7 +29,8 @@ public sealed partial class PreviewWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     private readonly Action? stopWatchingContrast;
-    private readonly List<WinPreviewPlace> back = [], forward = [];
+    private PreviewWireScreen? screen;
+    private ulong NumberShown => screen?.Number ?? 0;
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton linkButton, backButton, forwardButton, indicator, findButton, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
@@ -111,8 +112,8 @@ public sealed partial class PreviewWindow : Window
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760));
 
         var sidebar = Button("preview-sidebar", Symbol.List, ToggleSidebar, always: true);
-        backButton = Button("preview-back", Symbol.Back, () => MoveHistory(back, forward));
-        forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
+        backButton = Button("preview-back", Symbol.Back, () => _ = Step(new PreviewWireInputBack(NumberShown)));
+        forwardButton = Button("preview-forward", Symbol.Forward, () => _ = Step(new PreviewWireInputForward(NumberShown)));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
         findButton = Button("preview-find", Symbol.Find, () => ShowFind());
         Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage(), secondary: true);
@@ -232,8 +233,8 @@ public sealed partial class PreviewWindow : Window
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
-            back.Clear();
-            forward.Clear();
+            screen = null;
+            hits.Clear();
             SetDocumentPages(opened);
             UpdateSidebar();
             await Navigate(opened.OpenAt, jump: false);
@@ -362,7 +363,6 @@ public sealed partial class PreviewWindow : Window
                 {
                     cancelPageField?.Invoke();
                     handoff = anchor;
-                    moveToFirstMatch = false;
                     await Navigate(PreviewEngine.Place(anchor.Place), jump: true);
                     if (anchor.Quote is { Length: > 0 } quote)
                         SetNotice(quote);
@@ -477,8 +477,8 @@ public sealed partial class PreviewWindow : Window
             button.IsEnabled = document is { Doc: > 0 };
         indicator.IsEnabled = document is { Pages: > 0 };
         findButton.IsEnabled = document is not null;
-        backButton.IsEnabled = back.Count > 0;
-        forwardButton.IsEnabled = forward.Count > 0;
+        backButton.IsEnabled = screen?.Back == true;
+        forwardButton.IsEnabled = screen?.Forward == true;
         indicator.Visibility = document is { Pages: > 1 } ? Visibility.Visible : Visibility.Collapsed;
         Footer.Visibility = document is null ? Visibility.Collapsed : Visibility.Visible;
         CiteButton.IsEnabled = CanCite && (document?.LinkLabel is not null || citationRevision is not null);
@@ -493,22 +493,41 @@ public sealed partial class PreviewWindow : Window
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
         zotero.Visibility = document?.Offers(PreviewWireAction.Zotero) == true ? Visibility.Visible : Visibility.Collapsed;
-        PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
+        PreviousMatch.IsEnabled = NextMatch.IsEnabled = screen?.HasHits == true;
     }
 
     private void NavigateTo(WinPreviewPlace where) => _ = Navigate(where, jump: true);
 
-    private async Task Navigate(WinPreviewPlace where, bool jump, bool move = true)
+    private Task Navigate(WinPreviewPlace where, bool jump, bool move = true) =>
+        Step(jump ? new PreviewWireInputJump(new(where.Page, where.Y), NumberShown)
+            : new PreviewWireInputScroll(new(where.Page, where.Y)), move);
+
+    private async Task Step(PreviewWireInput input, bool move = true)
     {
-        if (document is not { Pages: > 0 } opened)
-            return;
-        where = where with { Page = Math.Clamp(where.Page, 1, opened.Pages) };
-        if (where.Page != place.Page) StopReading();
-        if (jump && where != place)
+        if (document is not { } opened) return;
+        PreviewWireScreen next;
+        try { next = await engine.Step(opened.Doc, input, lifetime.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
-            back.Add(place);
-            forward.Clear();
+            if (opened.SameHandle(document)) ShowProblem(Word("requestFailed"));
+            return;
         }
+        if (!opened.SameHandle(document) || lifetime.IsCancellationRequested) return;
+        if (screen?.Search != next.Search) hits.Clear();
+        if (next.ShowMatches && screen?.ShowMatches != true)
+        {
+            ShowSection(Section.Matches);
+            if (next.Review) Sidebar.Visibility = Visibility.Visible;
+        }
+        screen = next;
+        matchIndex = (int)(next.Active ?? ulong.MaxValue);
+        MatchCount.Text = next.Matches;
+        if (Shown == Section.Matches) UpdateSidebar();
+        if (next.More is null && next.Search != 0)
+            FrameworkElementAutomationPeer.CreatePeerForElement(MatchCount)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        var where = PreviewEngine.Place(next.Place);
+        if (where.Page != place.Page) StopReading();
         if (move && where != place)
         {
             CancelDrag();
@@ -521,8 +540,7 @@ public sealed partial class PreviewWindow : Window
             DrawMarks();
             UpdateActions();
             _ = DrawTiles();
-            if (selectionOrigin is null)
-                _ = Remember();
+            if (selectionOrigin is null) settled?.Invoke(opened);
             return;
         }
 
@@ -545,8 +563,7 @@ public sealed partial class PreviewWindow : Window
             UpdateIndicator(info.Indicator);
             ShowPageInSidebar();
             _ = DrawTiles();
-            if (selectionOrigin is null)
-                _ = Remember();
+            if (selectionOrigin is null) settled?.Invoke(opened);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
@@ -601,31 +618,6 @@ public sealed partial class PreviewWindow : Window
             Viewport.ChangeView(null, Math.Clamp(offset, 0, Viewport.ScrollableHeight), null, disableAnimation: true);
         }
         finally { layingOut = false; }
-    }
-
-    private void MoveHistory(List<WinPreviewPlace> from, List<WinPreviewPlace> to)
-    {
-        if (from.Count == 0)
-            return;
-        var where = from[^1];
-        from.RemoveAt(from.Count - 1);
-        to.Add(place);
-        _ = Navigate(where, jump: false);
-    }
-
-    private async Task Remember()
-    {
-        if (document is not { } opened || page is null || lifetime.IsCancellationRequested)
-            return;
-        var where = place;
-        try
-        {
-            await engine.Place(opened.Doc, where, lifetime.Token);
-            if (place == where && !lifetime.IsCancellationRequested)
-                settled?.Invoke(opened);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
     }
 
     private void RasterChanged(XamlRoot sender, XamlRootChangedEventArgs args)
@@ -703,12 +695,6 @@ public sealed partial class PreviewWindow : Window
         stopWatchingContrast?.Invoke();
         if (xamlRoot is not null)
             xamlRoot.Changed -= RasterChanged;
-        try
-        {
-            if (document is { Doc: > 0 } opened && page is not null)
-                await engine.Place(opened.Doc, place, CancellationToken.None);
-        }
-        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
-        finally { await Release(engine, ownConnection, document); }
+        await Release(engine, ownConnection, document);
     }
 }

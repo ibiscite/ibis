@@ -103,7 +103,7 @@ public sealed partial class PreviewWindow
             await Task.Delay(80, lifetime.Token);
             if (!Current()) return;
             var work = engine.ActionReply(opened.Doc, "cite", place.Page, PageInput,
-                selection?.Id, lifetime.Token, preview: true);
+                selection?.Id, lifetime.Token, preview: true, screen: NumberShown);
             if (await Task.WhenAny(work, Task.Delay(170, lifetime.Token)) != work && Current())
                 Citation.Text = Word("preview-loading");
             var reply = await work;

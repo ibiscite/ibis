@@ -217,11 +217,11 @@ fn preview_cases(s: &mut Session<'_>) {
         s.request::<PreviewPage>(page.clone()),
         s.request::<PreviewOutline>(json!({"doc":1})),
         s.request::<PreviewText>(page.clone()),
-        s.request::<PreviewFind>(json!({"doc":1,"query":"lantern"})),
+        s.request::<PreviewFind>(json!({"doc":1,"question":1})),
         s.request::<PreviewGoTo>(json!({"doc":1,"printed":"12"})),
         s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
-        s.request::<PreviewAct>(json!({"doc":1,"action":"print"})),
-        s.request::<PreviewPlace>(page),
+        s.request::<PreviewAct>(json!({"doc":1,"screen":0,"action":"print"})),
+        s.request::<PreviewPlace>(json!({"doc":1,"input":{"kind":"show"}})),
         s.request::<PreviewHighlights>(json!({"doc":1})),
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);

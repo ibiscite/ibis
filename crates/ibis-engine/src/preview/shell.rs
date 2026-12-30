@@ -1,5 +1,8 @@
 //! Connection-scoped handles for the native preview window and Peek.
 pub(super) mod link;
+mod screen;
+use screen::Search;
+use contract::{PreviewInput as Input, PreviewScreen, PreviewButton};
 use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 
 use super::contract::{
@@ -46,6 +49,7 @@ enum ReplyTo {
     Outline,
     Highlights,
     Find {
+        question: u64,
         query: String,
         from: u32,
         end: u32,
@@ -141,6 +145,13 @@ impl ScannedPages {
 
 #[derive(Default)]
 struct View {
+    number: u64,
+    back: Vec<PreviewPlace>,
+    forward: Vec<PreviewPlace>,
+    zoom: Option<u32>,
+    edit: Option<String>,
+    search: Search,
+    highlights: Vec<PreviewHighlight>,
     opening: u64,
     find: Option<(String, FindProgress)>,
     scans: ScannedPages,
@@ -341,94 +352,6 @@ fn commands() -> impl Iterator<Item = PreviewCommand> {
 }
 
 fn words() -> Vec<PreviewCatalogueWord> {
-    const WORDS: &[&str] = &[
-        "preview-window",
-        "preview-two-languages",
-        "preview-original-ready",
-        "preview-original-needed",
-        "preview-different-pdf",
-        "preview-show-original",
-        "preview-show-translation",
-        "preview-open",
-        "preview-recent",
-        "preview-contents",
-        "preview-pages",
-        "preview-sidebar",
-        "preview-back",
-        "preview-forward",
-        "preview-find",
-        "preview-find-hint",
-        "preview-highlights",
-        "preview-matches",
-        "preview-previous-match",
-        "preview-next-match",
-        "preview-previous-page",
-        "preview-next-page",
-        "preview-find-incomplete",
-        "preview-find-count",
-        "preview-match-count",
-        "preview-no-matches",
-        "preview-no-text",
-        "preview-page-text",
-        "preview-reading",
-        "preview-fit-width",
-        "preview-actual-size",
-        "preview-zoom-in",
-        "preview-zoom-out",
-        "preview-zoom-reset",
-        "preview-go-to-page",
-        "preview-cite",
-        "preview-unlinked",
-        "preview-cite-page",
-        "preview-cite-through-page",
-        "preview-cite-selection",
-        "preview-copy-selection",
-        "preview-copy",
-        "preview-copy-with-citation",
-        "preview-review-scan",
-        "preview-recognized",
-        "preview-error-print",
-        "preview-error-scan",
-        "preview-share",
-        "preview-print",
-        "preview-open-in",
-        "preview-open-original",
-        "preview-open-zotero",
-        "preview-save-as",
-        "preview-try-again",
-        "preview-retry",
-        "preview-loading",
-        "preview-page-loading",
-        "preview-page-failed",
-        "preview-page-thumbnail",
-        "preview-since-cited",
-        "preview-page-indicator",
-        "preview-page-unknown",
-        "preview-page-uncitable",
-        "preview-page-duplicate",
-        "preview-page-pdf-label",
-        "preview-page-confirmed-label",
-        "preview-error-no-pdf",
-        "preview-error-no-reference",
-        "preview-error-missing",
-        "preview-error-cloud",
-        "preview-error-password",
-        "preview-error-damaged",
-        "preview-error-large",
-        "preview-error-slow",
-        "preview-error-unavailable",
-        "preview-error-page",
-        "preview-error-image",
-        "preview-inferred",
-        "preview-choose-file",
-        "preview-copied",
-        "preview-shortcuts",
-        "preview-zoom",
-        "preview-pdf-page",
-        "reader-region",
-        "reader-selection",
-        "reader-page-of",
-    ];
     let args = [
         ("page", "{page}"),
         ("index", "{index}"),
@@ -436,10 +359,12 @@ fn words() -> Vec<PreviewCatalogueWord> {
         ("label", "{label}"),
         ("title", "{title}"),
     ];
-    WORDS
-        .iter()
+    catalogue::source(ibis_core::contract::Language::English)
+        .lines()
+        .filter_map(|line| line.split_once(" = ").map(|(id, _)| id))
+        .filter(|id| id.starts_with("preview-") || id.starts_with("reader-"))
         .map(|id| PreviewCatalogueWord {
-            id: (*id).to_owned(),
+            id: id.to_owned(),
             text: word(id, &args),
         })
         .collect()
@@ -548,53 +473,33 @@ impl Shell {
                 return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewPlace => {
-                let place: Place = decode(params)?;
-                if !(1..=count).contains(&place.page) {
-                    return Err(ErrorCode::BadInput.into());
+                let input = decode::<Place>(params)?.input;
+                let before = view.place;
+                view.update_destination(&cx);
+                view.step(input, count)?;
+                let place = view.place.ok_or(ErrorCode::NotFound)?;
+                let reply = view.view(doc, count);
+                if before != Some(place) {
+                    view.remember(place.page, None, &mut cx);
+                    self.cancel_reading(doc, Some(place.page));
                 }
-                view.after_page.take_if(|act| act.page != Some(place.page));
-                // A page-only report cannot confirm a move within the guessed page.
-                let guess = view
-                    .place
-                    .filter(|old| view.similar && !view.place_confirmed && old.page == place.page);
-                let current = PreviewPlace {
-                    page: place.page,
-                    y: place.y.or_else(|| guess.map(|old| old.y)).unwrap_or_default().max(0),
-                };
-                // Closing the Reader echoes its initial position even without a move.
-                if view.place != Some(current) {
-                    view.place_confirmed = true;
-                }
-                view.place = Some(current);
-                view.remember(place.page, None, &mut cx);
-                self.cancel_reading(doc, Some(place.page));
-                return Ok(Reply::Empty {});
+                return Ok(reply);
             }
             ShellMethod::PreviewFind => {
-                let find: Find = decode(params)?;
-                let from = find.from.unwrap_or_default();
-                let query = find.query.trim().to_owned();
-                if query.is_empty() || quotation(&query).is_some_and(str::is_empty) || from >= count {
-                    view.find = None;
-                    return Ok(Reply::Hits {
-                        value: PreviewHits {
-                            review: false,
-                            incomplete: None,
-                            hits: vec![],
-                            searched_pages: from.min(count),
-                            notice: None,
-                            scans: None,
-                            reading: None,
-                            done: true,
-                        },
-                    });
+                let question = decode::<Find>(params)?.question;
+                let search = &view.search;
+                if search.more != Some(question) {
+                    return Ok(Reply::Cancelled {});
                 }
+                let query = search.query.clone();
+                let from = search.from;
+                let recognize = search.recognize;
                 if quotation(&query).map_or(query.len() > 512, |quote| quote.chars().count() > 1024) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 view.scans.readable = cx.engine.pdf_reader().is_some_and(|reader| reader.recognizes_pages());
                 let limit = count.min(from + SEARCH_PAGES);
-                let (end, scan) = if find.recognize && view.scans.readable {
+                let (end, scan) = if recognize && view.scans.readable {
                     view.scans.batch(from, limit)
                 } else {
                     (limit, false)
@@ -607,10 +512,11 @@ impl Shell {
                         scans: if scan { Scans::All } else { Scans::Leave },
                     },
                     ReplyTo::Find {
+                        question,
                         query,
                         from,
                         end,
-                        recognize: find.recognize,
+                        recognize: recognize,
                     },
                 )
             }
@@ -628,11 +534,16 @@ impl Shell {
                 (PreviewWork::Shown, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
-                view.new_attempt();
+                view.changed();
                 view.selection = None;
                 view.selection_unresolved = true;
                 self.cancel_selection(doc);
                 let mut select: Select = decode(params)?;
+                if !matches!(select.mode, Mode::Word | Mode::Line) && select.from.page == select.to.page
+                    && select.from.x.abs_diff(select.to.x).saturating_add(select.from.y.abs_diff(select.to.y)) < 3000 {
+                    self.views.get_mut(&doc).unwrap().1.selection_unresolved = false;
+                    return Ok(Reply::Empty {});
+                }
                 if (select.to.page, select.to.y, select.to.x) < (select.from.page, select.from.y, select.from.x) {
                     std::mem::swap(&mut select.from, &mut select.to);
                 }
@@ -667,6 +578,9 @@ impl Shell {
             }
             ShellMethod::PreviewAct => {
                 let mut act: Act = decode(params)?;
+                if act.screen != view.number || act.page.is_some_and(|page| Some(page) != view.place.map(|p| p.page)) {
+                    return Ok(Reply::Cancelled {});
+                }
                 if (act.preview == Some(true) || act.revision.is_some())
                     && (!matches!(act.action, Action::Cite | Action::Add) || info.source.reference.is_none())
                 {
@@ -1382,13 +1296,15 @@ impl Shell {
                 value: PreviewOutline { entries, inferred },
             }),
             (ReplyTo::Highlights, PreviewResult::Highlights(found)) => {
-                let highlights = found.into_iter().map(highlight).collect();
+                view.highlights = found.into_iter().map(highlight).collect();
+                let highlights = view.highlights.clone();
                 Ok(Reply::Highlights {
                     value: PreviewHighlights { highlights },
                 })
             }
             (
                 ReplyTo::Find {
+                    question,
                     query,
                     from,
                     end,
@@ -1397,9 +1313,10 @@ impl Shell {
                 PreviewResult::Inspected(pages),
             ) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
-                Ok(Reply::Hits {
-                    value: view.find_batch(query, from, end, count, recognize, pages),
-                })
+                if view.search.more != Some(question) { return Ok(Reply::Cancelled {}); }
+                let value = view.find_batch(query, from, end, count, recognize, pages);
+                view.found(&value);
+                Ok(Reply::Hits { value })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
                 view.authorize(cx.engine)?;

@@ -260,8 +260,8 @@ public sealed partial class PreviewWindow
                 break;
             case "sidebar": ToggleSidebar(); break;
             case "print" when print.IsEnabled: _ = Print(); break;
-            case "back": MoveHistory(back, forward); break;
-            case "forward": MoveHistory(forward, back); break;
+            case "back": _ = Step(new PreviewWireInputBack(NumberShown)); break;
+            case "forward": _ = Step(new PreviewWireInputForward(NumberShown)); break;
             default: return false;
         }
         return true;
@@ -347,7 +347,6 @@ public sealed partial class PreviewWindow
     }
 
     private string? anchoredFind;
-    private bool moveToFirstMatch;
 
     private void ApplyFind(string? query, PreviewWireAnchor? anchor)
     {
@@ -374,69 +373,42 @@ public sealed partial class PreviewWindow
     private void PreviousMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(-1);
     private void NextMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(1);
 
-    private string? findNotice;
 
     private async void FindChanged(object sender, TextChangedEventArgs args)
     {
         search?.Cancel();
-        hits.Clear();
-        findNotice = null;
-        matchIndex = -1;
-        MatchCount.Text = "";
-        DrawMarks();
-        UpdateActions();
-        if (Shown == Section.Matches)
-            UpdateSidebar();
-        moveToFirstMatch = FindField.Text != anchoredFind;
+        if (document is not { } opened) return;
+        string query = FindField.Text;
+        bool anchored = query == anchoredFind;
         anchoredFind = null;
-        string query = FindField.Text.Trim();
-        OfferSection(Section.Matches, "preview-matches", query.Length > 0);
-        if (query.Length == 0 || document is not { } opened)
-            return;
+        OfferSection(Section.Matches, "preview-matches", !string.IsNullOrWhiteSpace(query));
+        await Search(new PreviewWireInputFind(anchored, query), opened);
+    }
+
+    private async Task Search(PreviewWireInput input, WinPreviewDoc opened)
+    {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         search = operation;
         FindProgress.IsActive = true;
         var token = operation.Token;
         try
         {
+            await Step(input, false);
             await Task.Delay(250, token);
-            uint from = 0;
-            do
+            while (screen?.More is { } question && opened.SameHandle(document))
             {
-                var batch = await engine.Find(opened.Doc, query, from, token);
-                if (token.IsCancellationRequested)
-                    return;
-                findNotice = batch.Notice ?? findNotice;
-                int previousCount = hits.Count;
-                hits.AddRange(batch.Hits);
-                if (batch.Review && previousCount == 0 && hits.Count > 0)
-                {
-                    ShowSection(Section.Matches);
-                    Sidebar.Visibility = Visibility.Visible;
-                }
-                else if (!batch.Review && previousCount < 2 && hits.Count > 1)
-                    ShowSection(Section.Matches);
-                bool done = batch.Done || batch.SearchedPages <= from;
-                if (!batch.Review && moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
-                    ChooseMatch(0, done);
-                else
-                    UpdateMatchCount(done);
-                if (Shown == Section.Matches)
-                    UpdateSidebar();
-                DrawMarks();
-                if (done)
-                    break;
-                from = batch.SearchedPages;
-            } while (!token.IsCancellationRequested);
+                var batch = await engine.Find(opened.Doc, question, token);
+                if (token.IsCancellationRequested || !opened.SameHandle(document)) return;
+                hits.AddRange(batch.Hits.Select(PreviewEngine.Hit));
+                await Step(new PreviewWireInputShow());
+                token.ThrowIfCancellationRequested();
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
-            if (!token.IsCancellationRequested)
-            {
-                findNotice = Word(hits.Count == 0 ? "requestFailed" : "preview-find-incomplete");
-                UpdateMatchCount(true);
-            }
+            if (!token.IsCancellationRequested && opened.SameHandle(document))
+                MatchCount.Text = Word("preview-find-incomplete");
         }
         finally
         {
@@ -448,34 +420,10 @@ public sealed partial class PreviewWindow
         }
     }
 
-    private void MoveMatch(int step)
-    {
-        if (hits.Count == 0)
-            return;
-        int current = matchIndex < 0 && step < 0 ? 0 : matchIndex;
-        ChooseMatch((current + hits.Count + step) % hits.Count);
-    }
+    private void MoveMatch(int step) => _ = Step(step > 0
+        ? new PreviewWireInputNext(NumberShown) : new PreviewWireInputPrevious(NumberShown));
 
-    private void ChooseMatch(int index, bool done = true)
-    {
-        if (index < 0 || index >= hits.Count)
-            return;
-        matchIndex = index;
-        NavigateTo(hits[matchIndex].Place);
-        UpdateMatchCount(done);
-    }
-
-    private void UpdateMatchCount(bool done)
-    {
-        MatchCount.Text = hits.Count == 0
-            ? (done ? findNotice ?? Word("reader-no-matches") : "")
-            : Phrase("preview-match-count", ("index", Number(matchIndex + 1)), ("count", Number(hits.Count)));
-        if (hits.Count > 0 && findNotice is not null)
-            MatchCount.Text += " · " + findNotice;
-        if (done)
-            FrameworkElementAutomationPeer.CreatePeerForElement(MatchCount)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        UpdateActions();
-    }
+    private void ChooseMatch(int index) => _ = Step(new PreviewWireInputMatch((ulong)index, NumberShown));
 
     private static string Number(long value) => value.ToString(SettingsDeclaration.Culture);
     private bool dialogOpen;
@@ -797,7 +745,7 @@ public sealed partial class PreviewWindow
             RefreshCitation();
         }
         DrawMarks();
-        _ = Remember();
+        await Step(new PreviewWireInputShow(), false);
 
         async Task<WinPreviewSelection?> ReadSelection()
         {
@@ -1010,7 +958,7 @@ public sealed partial class PreviewWindow
             }
             var originatingPicker = refreshPicker;
             var reply = await engine.ActionReply(opened.Doc, action, physical, field, selectionId, token,
-                revision: primary ? citationRevision : null);
+                revision: primary ? citationRevision : null, screen: NumberShown);
             // The engine has already staged this citation. Refresh the picker
             // it belongs to even if the reader has moved on since the request.
             if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectAdded })
@@ -1130,7 +1078,7 @@ public sealed partial class PreviewWindow
         try
         {
             var reply = await engine.ActionReply(opened.Doc, originalRevision is null ? "use-original" : "compare-translation",
-                null, null, chosen.Id, lifetime.Token, original: originalRevision);
+                null, null, chosen.Id, lifetime.Token, original: originalRevision, screen: NumberShown);
             return HasPassage(turn) && opened.SameHandle(document) && reply is PreviewWireReplyParallel result
                 ? result.Value : null;
         }

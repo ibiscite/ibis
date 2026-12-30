@@ -86,12 +86,7 @@ pub struct PreviewReleaseRequest {
 #[schemars(rename = "PreviewWireFindRequest")]
 pub struct PreviewFindRequest {
     pub doc: u64,
-    pub query: String,
-    pub from: Option<u32>,
-    /// Search again from the first page, reading the scanned pages on the way.
-    /// Send it with every batch once the button `PreviewHits.scans` names was pressed.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub recognize: bool,
+    pub question: u64,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -160,6 +155,7 @@ impl PreviewPageField {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireActRequest")]
 pub struct PreviewActRequest {
+    pub screen: u64,
     pub doc: u64,
     pub action: PreviewAction,
     pub page: Option<u32>,
@@ -201,6 +197,7 @@ impl PreviewActRequest {
     pub fn new(doc: u64, action: PreviewAction) -> Self {
         Self {
             doc,
+            screen: 0,
             action,
             page: None,
             pages: None,
@@ -218,8 +215,7 @@ impl PreviewActRequest {
 #[schemars(rename = "PreviewWirePlaceRequest")]
 pub struct PreviewPlaceRequest {
     pub doc: u64,
-    pub page: u32,
-    pub y: Option<i32>,
+    pub input: PreviewInput,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

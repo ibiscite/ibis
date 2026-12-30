@@ -489,7 +489,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         };
         let restore = start(Act::new(1, Action::RestoreLink));
         let mut act = Act::new(1, action);
-        act.page = Some(1);
+        act.page = Some(2);
         if !matches!(action, Action::CiteThrough) {
             act.selection = Some(9);
         }
@@ -710,6 +710,7 @@ fn drag(to: u32, mode: &str) -> Value {
 fn selection_action(id: u64, action: Action) -> Value {
     let mut act = Act::new(1, action);
     act.selection = Some(id);
+    act.screen = 1;
     serde_json::to_value(act).unwrap()
 }
 
@@ -719,7 +720,7 @@ fn late_page_labels_cannot_replace_a_newer_quotation_prompt() {
     let (mut view, _) = f.create();
     view.labels = None;
     let mut shell = selection_shell(&f, view);
-    let request = |action| serde_json::json!({"doc":1, "page":2, "action":action, "selection":9});
+    let request = |action| serde_json::json!({"doc":1, "screen":0, "page":2, "action":action, "selection":9});
     let Reply::Started { job, .. } = shell
         .call(ShellMethod::PreviewAct, request("cite"), f.context())
         .unwrap()
@@ -753,7 +754,7 @@ fn a_missing_selection_id_never_widens_a_passage_action() {
     let mut shell = selection_shell(&f, f.view());
     let refused = |shell: &mut Shell| {
         for action in ["share", "copy", "copy-with-citation", "cite", "cite-selection"] {
-            let params = serde_json::json!({"doc":1,"action":action,"page":1});
+            let params = serde_json::json!({"doc":1,"screen":shell.views[&1].1.number,"action":action,"page":2});
             assert!(
                 matches!(
                     shell.call(ShellMethod::PreviewAct, params, f.context()),
@@ -771,13 +772,13 @@ fn a_missing_selection_id_never_widens_a_passage_action() {
         panic!()
     };
     refused(&mut shell);
-    let clear = serde_json::json!({"doc":1,"action":"clear-selection"});
+    let clear = serde_json::json!({"doc":1,"screen":1,"action":"clear-selection"});
     assert!(matches!(
         shell.call(ShellMethod::PreviewAct, clear, f.context()),
         Ok(Reply::Empty {})
     ));
     assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
-    let share = serde_json::json!({"doc":1,"action":"share"});
+    let share = serde_json::json!({"doc":1,"screen":1,"action":"share"});
     let Ok(Reply::Effect {
         value: Effect::File { path, .. },
         ..
