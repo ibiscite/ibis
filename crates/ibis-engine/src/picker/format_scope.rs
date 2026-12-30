@@ -3,8 +3,7 @@ use crate::format::{self, FormatFrom};
 use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{
-    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatOption,
-    PickerFormatScope,
+    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatOption, PickerFormatScope,
 };
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::destination::{AppId, FormatKind};
@@ -102,19 +101,7 @@ fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
     saved.portable.pinned_styles = vec!["ieee".into(), "apa".into()];
     let lang = Language::English;
     let choices = menu_choices(lang, None, None, &[], &saved);
-    let menu = menu(
-        lang,
-        &PickerFormatMenuRequest {
-            query: String::new(),
-            revision: 1,
-            selection: Some("ieee".into()),
-        },
-        choices,
-        &for_destination(&saved, None, None),
-        Some("apa"),
-        &saved,
-        false,
-    );
+    let menu = menu(lang, "", choices, &for_destination(&saved, None, None), Some("apa"));
     let ids: Vec<_> = menu
         .groups
         .iter()
@@ -123,7 +110,7 @@ fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
         .collect();
     assert_eq!(ids.first(), Some(&"apa"));
     assert_eq!(ids.len(), ids.iter().collect::<BTreeSet<_>>().len());
-    assert_eq!(menu.preferred_selection.as_deref(), Some("ieee"));
+    assert_eq!(menu.preferred_selection.as_deref(), Some("apa"));
 }
 
 /// The groups that rank before the bundled catalogue in the format menu.
@@ -165,15 +152,12 @@ pub(super) fn menu_choices(
 
 pub(super) fn menu(
     language: Language,
-    request: &PickerFormatMenuRequest,
+    query: &str,
     choices: PickerFormatChoices,
     scope: &PickerFormatScope,
     current_format: Option<&str>,
-    saved: &Settings,
-    can_select_project: bool,
 ) -> PickerFormatMenu {
     use ibis_core::search::normalize;
-    let query = &request.query;
     let mut groups: Vec<PickerFormatGroup> = Vec::new();
     let mut formats = super::picker_formats(language);
     for id in choices
@@ -190,7 +174,6 @@ pub(super) fn menu(
             formats.push(ibis_core::contract::picker::PickerFormat {
                 id: id.to_owned(),
                 name: super::output_name(&entry, language),
-                forms: entry.forms.clone(),
                 group: crate::catalogue::say(language, "picker-formatted-styles", &[]),
                 once_only: entry.exports_records,
             });
@@ -270,40 +253,13 @@ pub(super) fn menu(
         }
     }
     let options = || groups.iter().flat_map(|group| &group.formats);
-    let preferred_selection = [request.selection.as_deref(), current_format]
-        .into_iter()
-        .flatten()
-        .find(|id| options().any(|option| option.id == *id))
+    let preferred_selection = current_format
+        .filter(|id| options().any(|option| option.id == *id))
         .or_else(|| options().next().map(|option| option.id.as_str()))
         .map(str::to_owned);
     PickerFormatMenu {
         groups,
         preferred_selection,
-        projects: if can_select_project {
-            saved
-                .device
-                .writings
-                .iter()
-                .map(|project| project.name.clone())
-                .collect()
-        } else {
-            Vec::new()
-        },
-        project_label: crate::catalogue::say(language, "settings-project", &[]),
-        no_project_label: crate::catalogue::say(language, "settings-project-none", &[]),
-        locales: crate::settings::native::settings_catalogue(
-            ibis_core::contract::settings::SettingsCatalogueRequest::Locales {
-                query: Some(query.into()),
-            },
-        )
-        .map_or_else(|_| Vec::new(), |catalogue| catalogue.options),
-        locale_label: crate::catalogue::say(language, "settings-citation-locale", &[]),
-        default_locale_label: crate::catalogue::say(language, "settings-citation-style-default", &[]),
-        remembered_format: scope
-            .remembered_for
-            .as_ref()
-            .and(scope.format.as_ref())
-            .and_then(|id| outputs::find(id).map(|format| super::output_name(&format, language))),
         remember_label: scope
             .remembers_for
             .as_deref()
@@ -415,16 +371,10 @@ fn chooser_names_the_app_default_and_one_time_choice() {
         scope.remembers_for = Some(app.into());
         menu(
             lang,
-            &PickerFormatMenuRequest {
-                query: String::new(),
-                revision: 1,
-                selection: None,
-            },
+            "",
             menu_choices(lang, None, None, &[], &saved),
             &scope,
             Some("apa"),
-            &saved,
-            false,
         )
         .remember_label
     };
@@ -453,16 +403,10 @@ fn chooser_opens_on_the_current_style_before_key_formats() {
     let lang = Language::English;
     let menu = menu(
         lang,
-        &PickerFormatMenuRequest {
-            query: String::new(),
-            revision: 1,
-            selection: None,
-        },
+        "",
         menu_choices(lang, None, None, &[], &saved),
         &for_destination(&saved, None, None),
         Some("apa"),
-        &saved,
-        false,
     );
     assert_eq!(menu.preferred_selection.as_deref(), Some("apa"));
     let position = |label: &str| {

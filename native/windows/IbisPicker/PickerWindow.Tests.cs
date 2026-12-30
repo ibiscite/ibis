@@ -369,7 +369,7 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("A recycled two-line row must keep its height without a blank third line.");
 
         scene = Scene(sections: [new(PickerSectionKind.Best, [hit.Row])]);
-        var peek = PeekPanel(new([], "close", hit.Row.Id, new PickerPeek("Preview", [], false, [],
+        var peek = PeekPanel(new([], "close", hit.Row.Id, new PickerPeek("Preview", false, [],
             Entry: new(new DisplayTree([]), "Entry", "Vale, 2026"), Sentence: match)));
         scene = null;
         if (peek.Child is not ScrollViewer { Content: StackPanel contents } ||

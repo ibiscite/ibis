@@ -428,14 +428,9 @@ impl<'a> Connection<'a> {
                 super::capture_policy(&request, &self.settings)
             }),
             ShellMethod::Pick => answer::<shell_methods::Pick>(params, |request| Ok(self.pick(&request))),
-            ShellMethod::WriteLookup => answer::<shell_methods::WriteLookup>(params, |request| {
-                delivery::resolve_write(
-                    &self.settings,
-                    request,
-                    self.language,
-                    &self.owner().view().settings.portable,
-                )
-            }),
+            ShellMethod::WriteLookup => {
+                answer::<shell_methods::WriteLookup>(params, |request| delivery::resolve_write(&self.settings, request))
+            }
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
                 let change = self.home.change(request)?;
                 let result = change
