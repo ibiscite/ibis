@@ -772,9 +772,11 @@ impl<'a> Connection<'a> {
                 }
                 result
             }),
-            ShellMethod::SettingsFile => {
-                answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
-            }
+            ShellMethod::SettingsFile => answer::<shell_methods::SettingsFile>(params, |_request| {
+                let file = settings::native::settings_file(&self.owner())?;
+                self.settings_window.opening(&file);
+                Ok(file)
+            }),
             ShellMethod::SettingsDetail => answer::<shell_methods::SettingsDetail>(params, |request| {
                 let saved = settings::native::read_settings(
                     ibis_core::contract::settings::SettingsReadRequest::Read {},

@@ -481,6 +481,9 @@ pub enum SettingsAct {
     Finished {
         screen: u64,
         success: bool,
+        /// Only a completed preflight chooser can supply a path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen: Option<String>,
     },
 }
 
@@ -1572,7 +1575,7 @@ pub struct SettingsUndo {
 }
 
 /// The one file every setting lives in.
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFile {
     pub path: String,
     /// What Ibis cannot use in the file: a mistake it cannot read, or settings it does not know.

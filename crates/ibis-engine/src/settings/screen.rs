@@ -14,9 +14,20 @@ pub(crate) struct Window {
     path: Vec<SettingsDetailTarget>,
     query: String,
     controls: HashMap<String, Answer>,
-    pending: Option<bool>,
+    pending: Option<Pending>,
+    opened: Option<(SettingsFile, bool)>,
     pub(crate) key_refusal: Option<(SettingsRowId, String)>,
     pub(crate) updates: Option<UpdatesResult>,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Stay,
+    Back,
+    Inspect,
+    OpenFile,
+    Update,
+    Key(SettingsRowId),
 }
 
 enum Answer {
@@ -43,19 +54,48 @@ fn bad() -> EngineError {
 }
 
 impl Window {
+    pub(crate) fn opening(&mut self, file: &SettingsFile) {
+        if matches!(self.pending, Some(Pending::OpenFile)) {
+            self.opened = Some((file.clone(), false));
+        }
+    }
+
     fn step(&mut self, input: SettingsAct) -> Result<Option<Effect>, EngineError> {
         use SettingsAct::*;
-        if let Some(back) = self.pending {
-            let Finished { screen, success } = input else {
+        if let Some(pending) = self.pending {
+            let Finished {
+                screen,
+                success,
+                chosen,
+            } = input
+            else {
                 return Err(bad());
             };
-            if screen != self.number {
+            if screen != self.number || (chosen.is_some() && !(success && matches!(pending, Pending::Inspect))) {
                 return Err(bad());
             }
             self.pending = None;
-            if success && back {
-                self.path.pop();
-                self.query.clear();
+            match pending {
+                Pending::Back if success => {
+                    self.path.pop();
+                    self.query.clear();
+                }
+                Pending::Inspect if chosen.is_some() => {
+                    self.path = vec![SettingsDetailTarget::ImportPreflight { file: chosen }];
+                    self.query.clear();
+                }
+                Pending::OpenFile => {
+                    if let Some((_, failed)) = &mut self.opened {
+                        *failed = !success;
+                    }
+                }
+                Pending::Key(row) if !success => self.key_refusal = Some((row, words("settings-choice-failed"))),
+                Pending::Update if !success => {
+                    if let Some(status) = &mut self.updates {
+                        status.text = words("picker-native-request-failed");
+                    }
+                }
+                _ => {}
             }
             return Ok(None);
         }
@@ -133,13 +173,22 @@ impl Window {
             }
             Effect::Refresh {} => (),
             other => {
-                self.pending = Some(matches!(
-                    other,
+                self.pending = Some(match &other {
                     Effect::Change {
-                        return_to_parent: true,
+                        return_to_parent: true, ..
+                    } => Pending::Back,
+                    Effect::PickFile { picker } if picker.entry.is_none() => Pending::Inspect,
+                    Effect::Command {
+                        row: SettingsRowId::SettingsFile,
                         ..
-                    }
-                ));
+                    } if cfg!(target_os = "linux") => Pending::OpenFile,
+                    Effect::Command { update: Some(_), .. } => Pending::Update,
+                    Effect::Change {
+                        request: Change::SetKey { row, .. },
+                        ..
+                    } => Pending::Key(*row),
+                    _ => Pending::Stay,
+                });
                 return Ok(Some(other));
             }
         }
@@ -266,6 +315,16 @@ impl Window {
                         && *id == row.id
                     {
                         line.description.clone_from(why);
+                    }
+                    if row.id == SettingsRowId::SettingsFile
+                        && let Some((file, failed)) = &self.opened
+                    {
+                        let note = file.note.as_ref().unwrap_or(&line.description);
+                        line.description = format!("{note}\n{}", file.path);
+                        if *failed {
+                            line.description =
+                                format!("{}\n{}", words("settings-file-launch-failed"), line.description);
+                        }
                     }
                     rows.push(line);
                     if row.id == SettingsRowId::SearchLibrary && matches!(d::Platform::HERE, d::Platform::Windows) {
@@ -685,6 +744,7 @@ mod tests {
         };
         change(request);
         let after = turn(SettingsAct::Finished {
+            chosen: None,
             screen: next.number,
             success: true,
         })
@@ -704,6 +764,28 @@ mod tests {
         change(Change::ResetPage { page });
         assert_eq!(native::get_key(&owner, key).unwrap(), original);
         assert!(native::set_key(&owner, key, serde_json::json!("invalid")).is_err());
+    }
+
+    #[test]
+    fn a_file_answer_belongs_to_one_preflight_chooser() {
+        let mut window = Window {
+            pending: Some(Pending::Inspect),
+            path: vec![SettingsDetailTarget::ImportPreflight { file: None }],
+            ..Default::default()
+        };
+        let finish = |success, chosen| SettingsAct::Finished {
+            screen: 0,
+            success,
+            chosen,
+        };
+        let file = Some("Invented.bib".to_owned());
+        assert!(window.step(finish(false, file.clone())).is_err());
+        window.step(finish(false, None)).unwrap();
+        assert_eq!(window.path, [SettingsDetailTarget::ImportPreflight { file: None }]);
+        assert!(window.step(finish(true, file.clone())).is_err());
+        window.pending = Some(Pending::Inspect);
+        window.step(finish(true, file.clone())).unwrap();
+        assert_eq!(window.path, [SettingsDetailTarget::ImportPreflight { file }]);
     }
 
     #[test]
@@ -783,6 +865,7 @@ mod tests {
                 assert_eq!(recorded, row);
                 assert!(turn(record(fresh.number)).is_err());
                 turn(SettingsAct::Finished {
+                    chosen: None,
                     screen: working.number,
                     success: false,
                 })
