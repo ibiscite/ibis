@@ -199,6 +199,7 @@ fn projected(
         DocField {
             id: id.clone(),
             note,
+            new_note: footnote,
             code: code.clone(),
             ..Default::default()
         },
@@ -827,6 +828,7 @@ on heldText(f)
   set wholeLength to 0
   tell application "Microsoft Word"
     set r to result range of f
+    if (count of Word comments of r) > 0 then return "held"
     set lo to start of content of r
     set hi to end of content of r
     set wholeLength to hi - lo
@@ -1138,6 +1140,10 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
       set body to text object of newNote
       if (content of body) is "No Reference" then set content of body to ""
       set p to start of content of body
+      -- Place the field after Word's automatic space. Deleting the field
+      -- then leaves exactly the original prefix before any added words.
+      set prefixText to my shownText(content of body)
+      if prefixText is " " or prefixText is ((string id 2) & " ") then set p to end of content of body
     end if
     set initialText to shown
     -- A list separator, quotes and switches can be field syntax.
@@ -1311,7 +1317,7 @@ end bookmarkCount"#;
     const PLAIN_RANGES: &str = r#"
 on plainRange(r)
   tell application "Microsoft Word"
-    return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of comments of r) is 0
+    return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of Word comments of r) is 0
   end tell
 end plainRange
 
@@ -1504,7 +1510,10 @@ end writeCode"#;
                 "{BOOKMARKS}{BOOKMARK_ACCESS}{STYLE_GUARDS}{STYLE_CHECKS}{PLAIN_FIELDS}{PLAIN_WRITES}"
             ));
         } else {
-            source.push_str(&format!("{PLAIN}{TRACKED_AS}{FIELDS}{}", font_handler()?));
+            source.push_str(&format!(
+                "{PLAIN}{TRACKED_AS}{BOOKMARKS}{BOOKMARK_ACCESS}{PLAIN_RANGES}{NOTE_BODY}{FIELDS}{}",
+                font_handler()?
+            ));
         }
         if opening {
             source.push_str(MOVE_HELPERS);
@@ -1798,6 +1807,17 @@ on resetFont(r)
         Ok(source)
     }
 
+    // The note text object may start after the automatic reference mark.
+    // An extra blank, a paragraph or even an invisible character belongs to the author.
+    const NOTE_BODY: &str = r#"
+on justCitation(bodyText, citationText)
+  set marker to string id 2
+  repeat with prefixText in {"", " ", marker, marker & " "}
+    if (id of bodyText) is (id of ((contents of prefixText) & citationText)) then return true
+  end repeat
+  return false
+end justCitation"#;
+
     const FIELDS: &str = r#"
 on verifyStory(argv, d, fieldTotal, expectedPrefs)
   if fieldTotal > 1 then my editableDocument(argv)
@@ -1833,6 +1853,26 @@ on writeField(argv, f, k, parts)
   set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly} to items 4 thru 11 of parts
   tell application "Microsoft Word"
     if code is "" then
+      if codeOnly is "note" then
+        set d to my editableDocument(argv)
+        set j to item 2 of parts as integer
+        if item 1 of parts is "n" then
+          set holder to footnote j of d
+        else if item 1 of parts is "e" then
+          set holder to endnote j of d
+        else
+          error number -128
+        end if
+        set body to text object of holder
+        if (count of fields of body) is 1 and my freeNote(holder) then
+          my verifyField(argv, d, k, parts)
+          if my justCitation(my shownText(content of body), oldText) then
+            delete holder
+            return
+          end if
+        end if
+        set f to my verifyField(argv, d, k, parts)
+      end if
       delete f
       return
     end if
@@ -1937,7 +1977,12 @@ on run argv
                 .map_or_else(String::new, |indent| indent.left_points.to_string()),
             edit.indent
                 .map_or_else(String::new, |indent| indent.first_line_points.to_string()),
-            flag(edit.code_only).into(),
+            if edit.source.remove_note {
+                "note"
+            } else {
+                flag(edit.code_only)
+            }
+            .into(),
         ]
     }
 
@@ -2376,6 +2421,7 @@ on run argv
                 }),
                 code_only,
                 source: FieldEdit {
+                    remove_note: false,
                     id: id.into(),
                     expect: expect.into(),
                     code: expect.into(),
@@ -2868,6 +2914,30 @@ end run"#
     }
 
     #[test]
+    fn undo_knows_only_the_automatic_note_prefix() {
+        let script = format!(
+            r#"{NOTE_BODY}
+on run argv
+  return my justCitation(item 1 of argv, "Fen.")
+end run"#
+        );
+        for (body, alone) in [
+            ("\u{2} Fen.", true),
+            (" Fen.", true),
+            ("Fen.", true),
+            ("\u{2} Fen. ", false),
+            ("  Fen.", false),
+            ("Fen. Words.", false),
+            ("Fen.\r", false),
+        ] {
+            assert_eq!(
+                osascript(&script, &[body], ScriptKind::Read).unwrap(),
+                alone.to_string()
+            );
+        }
+    }
+
+    #[test]
     fn a_revision_can_hold_a_field_after_the_batch_was_checked() {
         assert!(FIELDS.contains("my rangeState(f)"));
         // A revision appears between the preflight and a write.
@@ -3226,6 +3296,7 @@ mod windows {
                 .map(|field| DocField {
                     id: text(&field["id"]),
                     at: field["at"].as_i64().unwrap_or_default(),
+                    new_note: false,
                     note: field["note"]
                         .as_u64()
                         .and_then(|note| u32::try_from(note).ok())
@@ -3286,6 +3357,7 @@ mod windows {
                         "spans": edit.spans.iter().map(|(start, end, flags)| json!([start, end, flags])).collect::<Vec<_>>(),
                         "indent": edit.indent,
                         "codeOnly": edit.code_only,
+                        "removeNote": edit.source.remove_note,
                     })
                 })
                 .collect();
@@ -3363,14 +3435,28 @@ $new = @(@{ Type = 1; Range = New-Range 99 120 '' @() })
 $fields = [pscustomobject]@{ Count = 4 }
 $fields | Add-Member ScriptMethod Item { param($i) if ($i -eq 1) { New-Field 10 $all } elseif ($i -eq 2) { New-Field 40 $part } elseif ($i -eq 3) { New-Field 70 $cut } else { New-Field 100 $new } }
 $said = @(Read-Fields $fields 'b' 0 | ForEach-Object { $_.id + $_.held })
+$comments = @(@{ start = 107; end = 108 })
+$said += (Read-Fields $fields 'e1.' 1 10 | Select-Object -Last 1).held
 $doc = [pscustomobject]@{ TrackRevisions = $true }
 try { Without-Tracking $doc { $script:during = $doc.TrackRevisions; throw 'stopped' } } catch { $said += [string]$_ }
 [Console]::Out.Write(($said + $during + $doc.TrackRevisions) -join ' ')
 ";
-        assert_eq!(run_functions(TRY), "b2True b3True b4False stopped False True");
+        assert_eq!(run_functions(TRY), "b2True b3True b4False True stopped False True");
     }
 
     /// What the picker opens on: the citation around the cursor, as `cursor` answers it.
+    #[cfg(test)]
+    #[test]
+    fn undo_keeps_a_note_with_more_than_its_automatic_space() {
+        let check = r"
+$mark = [string][char]2
+foreach ($text in @('', ' ', $mark, ($mark + ' '), '  ', ($mark + ' Words'), ($mark + '  '))) {
+  [Console]::Out.Write([int](Test-NotePrefix $text))
+}
+";
+        assert_eq!(run_functions(check), "1111000");
+    }
+
     #[cfg(test)]
     #[test]
     fn the_cursor_step_names_the_citation_it_stands_in() {

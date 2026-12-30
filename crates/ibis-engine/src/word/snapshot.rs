@@ -20,6 +20,9 @@ pub struct DocField {
     pub at: i64,
     #[serde(default)]
     pub note: u32,
+    /// Only the projected field may say it brings its own note.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_note: bool,
     pub code: String,
     pub text: String,
     /// It stands where no note can, such as a caption's frame.

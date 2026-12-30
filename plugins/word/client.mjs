@@ -507,8 +507,8 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
     async read() {
       last = await doc.read();
       const { prefs = null, fields, notes = 0, tracked = false } = last;
-      return { prefs, notes, tracked, tab: last.tab, marks: last.marks, adopted: last.adopted, fields: fields.map(({ id, code, text, note, held, fixed }) => ({
-        id, code, text, note, ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
+      return { prefs, notes, tracked, tab: last.tab, marks: last.marks, adopted: last.adopted, fields: fields.map(({ id, code, text, note, held, fixed, new_note }) => ({
+        id, code, text, note, ...(new_note ? { new_note } : {}), ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
       })) };
     },
     async unlink({ until }) {

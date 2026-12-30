@@ -206,6 +206,7 @@ impl Document for Paper {
             .enumerate()
             .map(|(index, (code, text))| DocField {
                 id: self.id(index),
+                new_note: false,
                 at: index as i64,
                 note: if self.noted[index] {
                     self.id(index)[1..].split('.').next().unwrap().parse().unwrap()
@@ -1409,6 +1410,7 @@ fn spans_count_word_positions_across_paragraphs() {
         underline: false,
     };
     let edit = FieldEdit {
+        remove_note: false,
         id: "b1".to_owned(),
         expect: String::new(),
         code: "code".to_owned(),
