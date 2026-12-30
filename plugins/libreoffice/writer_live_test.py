@@ -52,7 +52,10 @@ def load_tests(loader, tests, pattern):
     if group is None:
         return tests
     cases = [case for suite in tests for case in suite]
-    selected = cases[("1", "2", "3", "4").index(group)::4]
+    # As long as a whole group, so it gets one of its own.
+    long = [case for case in cases if case.id().endswith(".test_damaged_citation_in_a_paper")]
+    rest = [case for case in cases if case not in long]
+    selected = {"1": rest[::4], "2": rest[1::4], "3": rest[2::4], "4": rest[3::4], "5": long}[group]
     if not selected:
         raise RuntimeError("Empty Writer test group")
     return unittest.TestSuite(selected)
