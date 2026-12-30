@@ -1073,7 +1073,7 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
         {
             value["$schema"] = Value::from(EDITOR_SCHEMA);
             let json = json_bytes(&value)?;
-            let target = fs::canonicalize(path)?;
+            let target = ibis_sources::real_path(path)?;
             let replacement = owner::writing(|| AtomicFile::new(&target, &json)?.stored())?;
             if before != snapshot(path) {
                 return Err(SettingsError::Changed);
@@ -1204,7 +1204,7 @@ pub(super) fn writer_lock(path: &Path) -> Result<WriterLock, SettingsError> {
     let local = WRITER.recover_lock();
     let target = match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            let linked = fs::canonicalize(path)?;
+            let linked = ibis_sources::real_path(path)?;
             if is_side_file(path, &linked) {
                 path.to_path_buf()
             } else {
@@ -1333,7 +1333,7 @@ fn write_settings_checked(
     // own side files (an interrupted write, the backup) is replaced instead.
     let target = match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            let linked = fs::canonicalize(path)?;
+            let linked = ibis_sources::real_path(path)?;
             if is_side_file(path, &linked) {
                 path.to_path_buf()
             } else {
@@ -1366,7 +1366,7 @@ fn write_settings_checked(
 /// Whether `linked` is a file Ibis keeps beside `path`, such as
 /// `settings.json.tmp`, `settings.json.bak` or `settings.json.invalid-1`.
 fn is_side_file(path: &Path, linked: &Path) -> bool {
-    let same_folder = match (path.parent().map(fs::canonicalize), linked.parent()) {
+    let same_folder = match (path.parent().map(ibis_sources::real_path), linked.parent()) {
         (Some(Ok(folder)), Some(linked_folder)) => folder == linked_folder,
         _ => false,
     };
@@ -1403,7 +1403,7 @@ pub fn sync_conflicts(path: &Path) -> Vec<String> {
     };
     let mut folders = vec![folder.to_path_buf()];
     if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
-        && let Some(linked) = fs::canonicalize(path)
+        && let Some(linked) = ibis_sources::real_path(path)
             .ok()
             .and_then(|target| target.parent().map(Path::to_path_buf))
         && !folders.contains(&linked)

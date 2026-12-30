@@ -14,7 +14,7 @@ struct Project {
 impl Project {
     fn new() -> Self {
         let dir = crate::test_support::scratch().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = ibis_sources::real_path(dir.path()).unwrap();
         let files = Proposals::beside(&root.join("settings.json"));
         let path = root.join("refs.bib");
         fs::write(&path, "").unwrap();

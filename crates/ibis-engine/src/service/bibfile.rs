@@ -494,6 +494,7 @@ pub(crate) fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
         .parent()
         .ok_or_else(invalid)?
         .canonicalize()
+        .map(|real| ibis_sources::disk_path(&real))
         .map_err(|_| invalid())?;
     Ok(parent.join(name))
 }

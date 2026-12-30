@@ -285,7 +285,7 @@ impl Work {
     pub(crate) fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
         use crate::write::undo;
         let store = self.engine.project_store().ok()?;
-        let real = std::fs::canonicalize(document).ok()?;
+        let real = ibis_sources::real_path(document).ok()?;
         let offer = undo::offers(&store)
             .into_iter()
             .rev()

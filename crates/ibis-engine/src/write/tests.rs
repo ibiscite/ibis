@@ -68,7 +68,7 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
     // `/proc` stands in for a network folder: it is no disk of this computer,
     // so a path there stays as typed, and `self` and `root` in it are links.
     let work = Fixture::new();
-    let real = work.bib.canonicalize().unwrap();
+    let real = ibis_sources::real_path(&work.bib).unwrap();
     let through = Path::new("/proc/self/root").join(real.strip_prefix("/").unwrap());
     let typed = Chosen::file(&through).unwrap();
     assert_eq!(*typed, *through);
@@ -81,7 +81,7 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
 fn a_library_reached_through_a_linked_folder_takes_additions() {
     use std::os::unix::fs::symlink;
     let work = Fixture::new();
-    let root = work.bib.parent().unwrap().canonicalize().unwrap();
+    let root = ibis_sources::real_path(&work.bib.parent().unwrap()).unwrap();
     let (link, real, moved) = (root.join("Dropbox"), root.join("real"), root.join("CloudStorage"));
     fs::create_dir(&real).unwrap();
     fs::write(real.join("papers.bib"), BIB).unwrap();
@@ -124,7 +124,7 @@ fn a_library_reached_through_a_linked_folder_takes_additions() {
 #[cfg(unix)]
 fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let work = Fixture::new();
-    let root = work.settings.parent().unwrap().canonicalize().unwrap();
+    let root = ibis_sources::real_path(&work.settings.parent().unwrap()).unwrap();
     let (folder, away, other) = (root.join("thesis"), root.join("away"), root.join("other"));
     for place in [&folder, &other] {
         fs::create_dir(place).unwrap();
@@ -502,7 +502,7 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     .unwrap()
     .clone();
     let target = Destination::Bibtex {
-        file: bib::target(Chosen::saved(&bib.canonicalize().unwrap())).unwrap(),
+        file: bib::target(Chosen::saved(&ibis_sources::real_path(&bib).unwrap())).unwrap(),
     };
     let add = |review| {
         engine.add(
@@ -827,7 +827,7 @@ fn appending_a_cited_entry_also_retires_the_old_addition() {
     let key = "ValeInlet";
     for via_project in [true, false] {
         let fixture = Fixture::new();
-        let path = fixture.bib.canonicalize().unwrap();
+        let path = ibis_sources::real_path(&fixture.bib).unwrap();
         let source = path.with_file_name("source.bib");
         fs::write(&source, "@book{ValeInlet,title={An Invented Inlet}}\n").unwrap();
         let engine = Engine::new()
@@ -1327,7 +1327,7 @@ fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
             }],
         });
         let first = crate::service::fields_file_name(&works[0].fields, Path::new("new.pdf"));
-        let pdf = root.canonicalize().unwrap().join("PDFs").join(first);
+        let pdf = ibis_sources::real_path(&root).unwrap().join("PDFs").join(first);
         crate::logbook::laws::when(&pdf, "check", |path| {
             fs::write(path.parent().unwrap().parent().unwrap().join("started"), "").unwrap();
             std::thread::sleep(std::time::Duration::from_secs(30));
@@ -1650,7 +1650,7 @@ fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
 #[test]
 fn a_save_that_came_out_in_a_stop_is_kept_and_named() {
     let fixture = Fixture::new();
-    let path = fixture.bib.canonicalize().unwrap();
+    let path = ibis_sources::real_path(&fixture.bib).unwrap();
     let store = Proposals::beside(&fixture.settings);
     let before = fs::read_to_string(&path).unwrap();
     let after = format!("{before}\n@book{{ours,title={{Invented}}}}\n");

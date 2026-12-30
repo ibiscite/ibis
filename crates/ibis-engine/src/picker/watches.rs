@@ -55,12 +55,12 @@ impl Files {
         let paths: BTreeSet<_> = paths
             .into_iter()
             .flat_map(|path| {
-                let resolved = std::fs::canonicalize(&path).ok();
+                let resolved = ibis_sources::real_path(&path).ok();
                 // Keep the original name (atomic replacement) and the resolved
                 // name (a save at the target of a symlink).
                 let original = path
                     .parent()
-                    .and_then(|parent| std::fs::canonicalize(parent).ok())
+                    .and_then(|parent| ibis_sources::real_path(parent).ok())
                     .and_then(|parent| Some(parent.join(path.file_name()?)))
                     .unwrap_or(path);
                 std::iter::once(original).chain(resolved)

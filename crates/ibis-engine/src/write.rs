@@ -112,7 +112,7 @@ impl Target {
             return Err(WriteProblem::LinkMoved.into());
         }
         let path = PathBuf::from(chosen);
-        let resolved = std::fs::canonicalize(&path).map_err(|_| WriteProblem::Unreadable)?;
+        let resolved = ibis_sources::real_path(&path).map_err(|_| WriteProblem::Unreadable)?;
         Ok(Self {
             library: ibis_sources::library_id(&resolved),
             path,

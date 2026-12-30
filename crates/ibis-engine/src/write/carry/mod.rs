@@ -430,7 +430,7 @@ fn needed<'a>(merged: &tools::Merged, cited: impl Iterator<Item = &'a str>) -> B
 }
 
 fn same_file(one: &Path, other: &Path) -> bool {
-    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let real = |path: &Path| ibis_sources::real_path(path).ok();
     one == other || real(one).is_some_and(|one| Some(one) == real(other))
 }
 

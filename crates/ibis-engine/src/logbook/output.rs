@@ -104,7 +104,7 @@ fn contents(path: &Path, names: &str) -> Result<Fingerprint, WriteError> {
             return Err(WriteProblem::Invalid.into());
         }
         let file = path.join(&name);
-        if file.canonicalize().ok().as_deref() != Some(&file) {
+        if ibis_sources::real_path(&file).ok().as_deref() != Some(&file) {
             return Err(WriteProblem::Changed.into());
         }
         all.push((name, file::fingerprint(&file).ok_or(WriteProblem::Unreadable)?));
@@ -206,7 +206,7 @@ impl Carrier for Output<'_> {
 
     fn print(&self, _: &str) -> Result<Option<Fingerprint>, WriteError> {
         let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
-        if parent.exists() && parent.canonicalize().ok().as_deref() != Some(parent) {
+        if parent.exists() && ibis_sources::real_path(parent).ok().as_deref() != Some(parent) {
             return Err(WriteProblem::Changed.into());
         }
         match self.0.symlink_metadata() {
@@ -298,7 +298,7 @@ impl Carrier for Output<'_> {
                     let parent = self.0.parent().ok_or(WriteProblem::Invalid)?;
                     if !parent.exists() {
                         let base = parent.parent().ok_or(WriteProblem::Invalid)?;
-                        if base.canonicalize().ok().as_deref() != Some(base) {
+                        if ibis_sources::real_path(base).ok().as_deref() != Some(base) {
                             return Err(WriteProblem::Changed.into());
                         }
                         std::fs::create_dir(parent).map_err(failed)?;

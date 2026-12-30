@@ -30,8 +30,8 @@ pub fn prepare(path: PathBuf, source: PathBuf) -> Result<(Backup, Plan), BackupE
     let automatic = path.with_extension("json.bak");
     let backup = within(move || {
         let recovery = source == automatic
-            || std::fs::canonicalize(&source)
-                .is_ok_and(|source| std::fs::canonicalize(&automatic).is_ok_and(|automatic| source == automatic));
+            || ibis_sources::real_path(&source)
+                .is_ok_and(|source| ibis_sources::real_path(&automatic).is_ok_and(|automatic| source == automatic));
         backup::read(&source, recovery)
     })
     .ok_or_else(|| BackupError::Unreadable(io::ErrorKind::TimedOut.into()))??;

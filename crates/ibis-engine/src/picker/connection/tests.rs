@@ -128,7 +128,10 @@ fn open_pdf_uses_the_explicit_picker_publication_without_a_reader_file_argument(
             };
             let (source, _, _) = cx.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
             assert_eq!(source.reference, Some(item));
-            assert_eq!(source.path.canonicalize().unwrap(), pdf.canonicalize().unwrap());
+            assert_eq!(
+                ibis_sources::real_path(&source.path).unwrap(),
+                ibis_sources::real_path(&pdf).unwrap()
+            );
             Ok(PreviewReply::Empty {})
         })
         .unwrap();

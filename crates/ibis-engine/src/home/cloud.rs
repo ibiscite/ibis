@@ -133,7 +133,7 @@ fn found(home: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Vec<HomeCloudFo
         if !path.is_absolute() || !path.is_dir() {
             continue;
         }
-        let same = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let same = ibis_sources::real_path(&path).unwrap_or_else(|_| path.clone());
         if seen.contains(&same) {
             continue;
         }

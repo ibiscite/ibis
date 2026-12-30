@@ -984,7 +984,7 @@ fn title(title: Option<&Value>, key: &str) -> String {
 #[test]
 fn project_undo_survives_a_restart_until_the_next_citation() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
-    let root = dir.path().canonicalize()?;
+    let root = ibis_sources::real_path(dir.path())?;
     let path = root.join("project.bib");
     std::fs::write(&path, "% Invented\n")?;
     let settings = root.join("settings.json");

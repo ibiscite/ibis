@@ -650,7 +650,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
 /// Whether Better BibTeX rewrites the library file at `file`.
 #[allow(clippy::disallowed_methods)]
 fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
-    std::fs::canonicalize(file).is_ok_and(|file| better_bibtex.keeps(&file))
+    ibis_sources::real_path(file).is_ok_and(|file| better_bibtex.keeps(&file))
 }
 
 /// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic

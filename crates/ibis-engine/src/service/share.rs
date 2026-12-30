@@ -857,7 +857,8 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled())
         };
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
-        let private = ibis_sources::identity::cache_dir().and_then(|root| root.join("pdf-words").canonicalize().ok());
+        let private =
+            ibis_sources::identity::cache_dir().and_then(|root| ibis_sources::real_path(&root.join("pdf-words")).ok());
         let mut sized = Vec::with_capacity(found.len());
         for Attachments {
             mut expected,
@@ -871,7 +872,7 @@ impl Engine {
                 // Even an explicit outside-files grant excludes Ibis's own search text.
                 if private
                     .as_ref()
-                    .is_some_and(|dir| path.canonicalize().is_ok_and(|p| p.starts_with(dir)))
+                    .is_some_and(|dir| ibis_sources::real_path(&path).is_ok_and(|p| p.starts_with(dir)))
                 {
                     continue;
                 }
@@ -1787,7 +1788,7 @@ fn chosen_path(path: &Path) -> Result<PathBuf, EngineError> {
         return Err(invalid());
     }
     let parent = path.parent().ok_or_else(invalid)?;
-    let parent = parent.canonicalize().map_err(|failure| written(&failure))?;
+    let parent = ibis_sources::real_path(parent).map_err(|failure| written(&failure))?;
     Ok(parent.join(name))
 }
 
@@ -2164,7 +2165,7 @@ mod tests {
                 .clone()
         };
         let cancel = Cancellation::default();
-        let target = url::Url::from_file_path(std::fs::canonicalize(elsewhere.join("outside.pdf")).unwrap())
+        let target = url::Url::from_file_path(ibis_sources::real_path(elsewhere.join("outside.pdf")).unwrap())
             .unwrap()
             .to_string();
         for key in ["far", "linked"] {
@@ -2312,7 +2313,7 @@ mod tests {
             assert_eq!(results.hits.len(), 1, "{query}");
             let item = results.hits[0].item.object.id();
             let opened = engine.reference_pdf(item, &cancel).unwrap().unwrap();
-            let expected = url::Url::from_file_path(std::fs::canonicalize(target).unwrap()).unwrap();
+            let expected = url::Url::from_file_path(ibis_sources::real_path(&target).unwrap()).unwrap();
             assert_eq!(opened, expected.as_str());
         }
     }

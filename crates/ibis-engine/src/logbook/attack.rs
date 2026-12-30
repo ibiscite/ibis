@@ -488,7 +488,7 @@ fn worker() {
         return;
     };
     let root = std::env::current_dir().unwrap();
-    assert!(root.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+    assert!(root.starts_with(ibis_sources::real_path(&std::env::temp_dir()).unwrap()));
     let path = root.join("refs.bib");
     let store = Proposals::beside(&root.join("settings.json"));
     let file = project::fresh(&path, None).unwrap();
@@ -749,7 +749,7 @@ impl Paper {
     fn list(&self, name: &str, text: &str) -> Step {
         let path = self.path.with_file_name(name);
         fs::write(&path, "").unwrap();
-        bib::step(&path.canonicalize().unwrap(), Some(""), text).unwrap()
+        bib::step(&ibis_sources::real_path(&path).unwrap(), Some(""), text).unwrap()
     }
 
     fn draft(&self, name: &str, text: impl AsRef<[u8]>) {
@@ -969,9 +969,9 @@ probe!(an_older_success_does_not_turn_a_cancelled_retry_into_a_write, p, {
 // hasn't synced. Nobody can tell what it cites.
 probe!(a_known_draft_that_is_away_is_not_a_clean_negative, p, {
     let id = p.add(&["cedar"]);
-    let list = p.path.canonicalize().unwrap();
+    let list = ibis_sources::real_path(&p.path).unwrap();
     let elsewhere = crate::test_support::scratch().unwrap();
-    let draft = elsewhere.path().canonicalize().unwrap().join("second.bib");
+    let draft = ibis_sources::real_path(elsewhere.path()).unwrap().join("second.bib");
     fs::write(&draft, "").unwrap();
     let text = p.read();
     let steps = vec![
@@ -987,7 +987,12 @@ probe!(a_known_draft_that_is_away_is_not_a_clean_negative, p, {
     let known = p.book.documents_with(&Document::Bib { path: list });
     assert_eq!(known, [away]);
     drop((files, other));
-    let cited = needed::Cited::around(&p.store, &p.path.canonicalize().unwrap(), ["cedar".into()], &[]);
+    let cited = needed::Cited::around(
+        &p.store,
+        &ibis_sources::real_path(&p.path).unwrap(),
+        ["cedar".into()],
+        &[],
+    );
     assert!(
         cited.need("cedar").is_some(),
         "a draft that is away counts as one that doesn't cite"
@@ -1100,7 +1105,7 @@ probe!(a_duplicate_after_append_spares_the_other_independent_undo, p, {
 probe!(a_second_definition_of_a_string_does_not_block_an_independent_edit, p, {
     let first = "@string{press={Cove}}\n";
     let after = format!("{first}\n{TREE}");
-    let step = bib::step(&p.path.canonicalize().unwrap(), Some(""), &after).unwrap();
+    let step = bib::step(&ibis_sources::real_path(&p.path).unwrap(), Some(""), &after).unwrap();
     let id = p
         .book
         .make(&p.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
@@ -1158,7 +1163,7 @@ probe!(a_child_added_while_undo_reads_the_drafts, p, {
         let text = fs::read_to_string(path).unwrap();
         fs::write(path, text + "@inbook{leaf,crossref={cedar}}\n").unwrap();
     }
-    laws::when(&p.path.canonicalize().unwrap(), "asked", child);
+    laws::when(&ibis_sources::real_path(&p.path).unwrap(), "asked", child);
     p.keep_cedar(&id);
     assert!(p.read().contains("@inbook{leaf"));
 });
@@ -1172,7 +1177,7 @@ probe!(a_draft_named_like_a_mac_file_counts, p, {
 impl Paper {
     fn revise(&self, before: &str, after: &str) -> Fingerprint {
         self.save(before);
-        let step = bib::step(&self.path.canonicalize().unwrap(), Some(before), after).unwrap();
+        let step = bib::step(&ibis_sources::real_path(&self.path).unwrap(), Some(before), after).unwrap();
         self.book
             .make(&self.store.lock().unwrap(), plan(vec![step]), &|| Ok(()))
             .unwrap()
@@ -1259,7 +1264,7 @@ probe!(
 
         // A newly created parent counts until someone replaces that file,
         // even if the replacement has the very same bytes.
-        let parent_path = p.path.canonicalize().unwrap().with_file_name("new.bib");
+        let parent_path = ibis_sources::real_path(&p.path).unwrap().with_file_name("new.bib");
         for replace in [false, true] {
             let parent = bib::step(&parent_path, None, TREE).unwrap();
             let mut child = p.list("child.bib", LEAF);
@@ -1312,7 +1317,12 @@ probe!(an_unknown_dependent_can_still_need_its_parent, p, {
 probe!(undo_waits_for_an_open_change_on_the_same_document, p, {
     let id = p.revise("", TREE);
     let files = p.store.lock().unwrap();
-    let step = bib::step(&p.path.canonicalize().unwrap(), Some(TREE), &format!("{TREE}{OAK}")).unwrap();
+    let step = bib::step(
+        &ibis_sources::real_path(&p.path).unwrap(),
+        Some(TREE),
+        &format!("{TREE}{OAK}"),
+    )
+    .unwrap();
     let open = p.book.begin(plan(vec![step])).unwrap();
     let permit = p.book.start(&open, 0).unwrap();
     let undo = || p.book.undo(&files, &id, &Default::default());
@@ -1328,7 +1338,7 @@ probe!(a_partial_undo_reports_the_file_it_already_changed, p, {
     let last = p.list("other.bib", OAK);
     let files = p.store.lock().unwrap();
     let id = p.book.make(&files, plan(vec![first, last]), &|| Ok(())).unwrap().change;
-    laws::when(&p.path.canonicalize().unwrap(), "carry", |path| {
+    laws::when(&ibis_sources::real_path(&p.path).unwrap(), "carry", |path| {
         fs::rename(path, path.with_file_name("away.bib")).unwrap();
     });
     let claims = p.book.undo(&files, &id, &Default::default()).unwrap();

@@ -1044,7 +1044,7 @@ mod tests {
     #[test]
     fn bytes_are_read_only_from_the_file_that_was_opened() {
         let folder = tempfile::tempdir().unwrap();
-        let path = crate::plain_path(&folder.path().canonicalize().unwrap()).join("notes.txt");
+        let path = crate::plain_path(&crate::real_path(folder.path()).unwrap()).join("notes.txt");
         std::fs::write(&path, "Invented tides.").unwrap();
         let go: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| false);
         let stamp = LocalPdf::open_any(&path, go.clone()).unwrap().stamp();

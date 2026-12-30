@@ -10,7 +10,7 @@ fn open(library: Option<&str>) -> (Engine, tempfile::TempDir) {
     let folder = crate::test_support::scratch().unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
     if let Some(library) = library {
-        let path = folder.path().canonicalize().unwrap().join("refs.bib");
+        let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
         std::fs::write(&path, library).unwrap();
         engine.open_file(&path, &Cancellation::default()).unwrap();
     }
@@ -1351,7 +1351,7 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let first = answer(&source, &request);
     apply(&mut request, &first);
     let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     std::fs::write(&path, LIBRARY.replace("Lanterns of the North", "Revised Lanterns")).unwrap();
     let stop = Cancellation::default();
     let open_linked = || {
@@ -1468,7 +1468,7 @@ fn a_refresh_keeps_a_bibliography_edited_in_the_document() {
 #[test]
 fn a_document_never_takes_another_work_that_got_its_key() {
     let (_, folder) = open(None);
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     let tides = "title={Tides of the North},author={Tern, Kai},year={2021}";
     let reeds = "title={A Field Guide to Reeds},author={Tern, Kai},year={2021}";
     let library = |entries: &[(&str, &str)]| {
@@ -2067,7 +2067,7 @@ fn a_work_cited_from_two_places_is_listed_once() {
     assert_eq!(numbers(&request), ["[1]", "[2]", "[1, p. 9]", list]);
 
     // The key renamed, and an article's details completed since it was cited.
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     let later = library
         .replace("vale2024", "lanterns")
         .replace("abstract = {Exported}", "volume = {3}");
@@ -2312,7 +2312,7 @@ fn a_key_that_names_different_papers_in_two_libraries_is_asked_about() {
     };
     for (other, one_paper) in [("Signals from invented shores", true), ("Rivers release carbon", false)] {
         let (engine, folder) = open(Some(&article("Signals from invented shores")));
-        let second = folder.path().canonicalize().unwrap().join("second.bib");
+        let second = ibis_sources::real_path(folder.path()).unwrap().join("second.bib");
         std::fs::write(&second, article(other)).unwrap();
         engine.open_file(&second, &Cancellation::default()).unwrap();
         let request = FieldsRequest {
@@ -2529,7 +2529,7 @@ fn a_citation_that_can_not_have_a_note_stays_where_it_is() {
 #[test]
 fn citing_the_work_that_got_a_key_leaves_the_earlier_citation_alone() {
     let (_, folder) = open(None);
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     let library = |fields: &str| {
         std::fs::write(&path, format!("@book{{tern2021,{fields}}}\n")).unwrap();
         let engine = Engine::new().unwrap().without_file_watches();

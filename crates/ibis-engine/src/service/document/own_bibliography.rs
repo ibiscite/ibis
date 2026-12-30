@@ -361,7 +361,7 @@ mod tests {
     #[test]
     fn manuscript_check_reads_the_same_front_matter_as_the_document() {
         let folder = tempfile::tempdir().unwrap();
-        let draft = folder.path().canonicalize().unwrap().join("draft.md");
+        let draft = ibis_sources::real_path(folder.path()).unwrap().join("draft.md");
         for value in [
             "refs.bib # sources",
             "[refs.bib] # sources",
@@ -399,7 +399,7 @@ mod tests {
             ),
             ("draft.tex", "\\bibliography{broken.bib", r"\bibliography{broken.bib"),
         ] {
-            let draft = folder.path().canonicalize().unwrap().join(name);
+            let draft = ibis_sources::real_path(folder.path()).unwrap().join(name);
             std::fs::write(&draft, text).unwrap();
             std::fs::write(draft.with_file_name("broken.bib"), "@book{x,title={Wrong}}").unwrap();
             let opened = engine
@@ -448,7 +448,7 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     #[test]
     fn all_named_bibliographies_are_read() {
         let folder = tempfile::tempdir().unwrap();
-        let folder = folder.path().canonicalize().unwrap();
+        let folder = ibis_sources::real_path(folder.path()).unwrap();
         let names = [
             "one.bib",
             "二 本.bib",
@@ -515,7 +515,7 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     #[test]
     fn a_byte_order_mark_or_a_line_break_hides_no_bibliography() {
         let folder = tempfile::tempdir().unwrap();
-        let folder = folder.path().canonicalize().unwrap();
+        let folder = ibis_sources::real_path(folder.path()).unwrap();
         for (kind, text) in [
             ("md", "\u{feff}---\nbibliography: refs.bib\n---\n"),
             ("tex", "\u{feff}\\bibliography{refs}"),
@@ -531,7 +531,7 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     #[test]
     fn a_missing_bib_beside_the_manuscript_is_named_too() {
         let folder = tempfile::tempdir().unwrap();
-        let folder = folder.path().canonicalize().unwrap();
+        let folder = ibis_sources::real_path(folder.path()).unwrap();
         let draft = folder.join("draft.tex");
         std::fs::write(&draft, "\\bibliography{gone,refs}\n").unwrap();
         std::fs::write(folder.join("refs.bib"), "").unwrap();
@@ -593,7 +593,7 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     #[test]
     fn reread_unsupported_declarations_never_select_the_open_library() {
         let folder = tempfile::tempdir().unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = ibis_sources::real_path(folder.path()).unwrap();
         let engine = crate::Engine::new().unwrap();
         for (ext, text) in [
             ("typ", r#"#bibliography(bytes(read("refs.bib")))"#),

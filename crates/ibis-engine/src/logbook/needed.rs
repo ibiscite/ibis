@@ -55,8 +55,7 @@ fn neighbours(folder: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
         .iter()
         .filter(|path| {
             path.is_symlink()
-                && path
-                    .canonicalize()
+                && ibis_sources::real_path(path)
                     .is_ok_and(|real| paths.contains(&real) && path.extension() == real.extension())
         })
         .cloned()

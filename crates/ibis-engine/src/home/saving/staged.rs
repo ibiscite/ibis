@@ -96,7 +96,7 @@ impl Layout {
         let root = stage.parent().ok_or(io::ErrorKind::InvalidInput)?;
         check_directory(root)?;
         let relative = path.strip_prefix(root).map_err(io::Error::other)?;
-        let path = ibis_sources::plain_disk(&root.canonicalize()?).join(relative);
+        let path = ibis_sources::plain_disk(&ibis_sources::real_path(root)?).join(relative);
         let mut digest = Sha256::new();
         let mut buffer = vec![0; 64 * 1024];
         let mut read = |path: &Path, size: u64, mut output: Option<fs::File>| -> io::Result<()> {
