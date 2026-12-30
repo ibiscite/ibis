@@ -168,6 +168,9 @@ public sealed partial class IbisWindow
         var source = libraryGeneration;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
         var dialog = ReferenceDialog(card.Heading, content);
+        // The default title cuts off the destination when a merge names two long paths.
+        var dialogHeading = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        dialog.Title = dialogHeading;
         var message = ReviewText("");
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         content.Children.Add(message);
@@ -287,7 +290,8 @@ public sealed partial class IbisWindow
         };
         void Draw(string? error)
         {
-            dialog.Title = card.Heading;
+            dialogHeading.Text = card.Heading;
+            AutomationProperties.SetName(dialog, card.Heading);
             var other = Button(CardRole.Extra);
             extra.Content = other?.Label;
             extra.IsEnabled = other?.Enabled == true;
