@@ -6,7 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "nod
 import Module, { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { after, test } from "node:test";
+import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -140,9 +140,9 @@ const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
 const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
 
-// Every plugin's link stops when the tests end, as on Obsidian's unload.
+// Every plugin's link stops with its test, as on Obsidian's unload.
 const plugins = [];
-after(() => plugins.forEach((plugin) => plugin.onunload()));
+afterEach(() => plugins.splice(0).forEach((plugin) => plugin.onunload()));
 
 async function modal(data, Plugin = IbisPlugin, view) {
   const plugin = new Plugin();
