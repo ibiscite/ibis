@@ -264,6 +264,8 @@ pub(in crate::picker) struct Links {
     pub doi: Option<String>,
     pub url: Option<String>,
     pub flagged: Option<(String, String)>,
+    /// Open Reference has something to open.
+    pub opens: bool,
 }
 
 /// The papers for a search.
@@ -801,6 +803,9 @@ pub(in crate::picker) fn answer(
                                     .and_then(|u| u.as_str())
                                     .and_then(crate::online::public_link),
                                 flagged,
+                                opens: crate::picker::links::Links::can_open(record, Some(engine))
+                                    || engine.names_pdf(&row.id)
+                                        && engine.reference_pdf(&row.id, cancel).is_ok_and(|pdf| pdf.is_some()),
                             },
                         );
                     }

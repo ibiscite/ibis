@@ -438,7 +438,7 @@ impl Runner {
                             if page.is_some() {
                                 "palette-page-example"
                             } else {
-                                "picker-native-no-citation"
+                                "open-reference-missing"
                             },
                             &[],
                         ));

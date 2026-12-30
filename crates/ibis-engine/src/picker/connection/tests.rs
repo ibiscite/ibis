@@ -3034,14 +3034,21 @@ fn over_zotero_return_opens_the_paper_only_when_chosen() {
         let button = scene.buttons.iter().find(|b| b.id == id).unwrap();
         button.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty())
     };
-    for (on, app, opens) in [
-        (true, app, true),
-        (false, app, false),
-        (true, "org.example.editor", false),
+    for (on, app, more, opens) in [
+        (true, app, "url={https://example.org/atlas}", true),
+        (true, app, "file={atlas.pdf}", true),
+        (false, app, "url={https://example.org/atlas}", false),
+        (true, "org.example.editor", "url={https://example.org/atlas}", false),
+        // Nothing to open, so Return cites.
+        (true, app, "", false),
+        (true, app, "file={gone.pdf}", false),
     ] {
         let rig = Switching::new();
         rig.file("settings.json", &json!({"return_opens_in_zotero": on}).to_string());
-        let mut p = books(&rig);
+        rig.file("atlas.pdf", "%PDF-1.4\n");
+        let mut p = rig.picker();
+        let atlas = format!("@book{{atlas,title={{Island Atlas}},author={{Vale, Ann}},year={{2021}},{more}}}");
+        p.choose(&rig.file("atlas.bib", &atlas));
         let opening = p.open_with(json!({"language":"en-US","app":app}));
         let found = p.search(opening, 1, "atlas");
         let main = if opens { "cmd-OpenReference" } else { "cite" };
