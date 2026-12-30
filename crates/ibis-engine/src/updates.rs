@@ -496,8 +496,10 @@ pub fn download(release: &Release, package: Package, folder: &Path) -> Result<Pa
 }
 
 /// Whether Ibis may ask GitHub without a press: not before the person chose, or was through Welcome.
+/// Choosing a library is a step inside Welcome, not its end.
 fn by_itself(settings: &crate::settings::Settings) -> bool {
-    settings.device.update_checks.unwrap_or(!settings.first_run())
+    let finished = settings.device.picker_notices.welcome_practiced.is_some();
+    settings.device.update_checks.unwrap_or(finished)
 }
 
 fn due(request: &UpdatesRequest, memory: &Memory, checks: bool, time: u64) -> bool {
@@ -576,7 +578,7 @@ impl Scheduler {
                     {
                         continue;
                     }
-                    if owner.read().cites().is_ok_and(crate::settings::Settings::first_run) {
+                    if owner.read().cites().is_ok_and(|saved| !by_itself(saved)) {
                         // Look again soon: Welcome can end at any time.
                         delay = Duration::from_secs(120);
                     }
@@ -806,6 +808,8 @@ mod tests {
     #[test]
     fn no_check_runs_by_itself_before_welcome_is_answered() {
         let mut settings = crate::settings::Settings::default();
+        assert!(!by_itself(&settings));
+        settings.portable.library = Some(crate::settings::LibrarySetting::Bibtex("/invented.bib".into()));
         assert!(!by_itself(&settings));
         settings.device.picker_notices.welcome_practiced = Some(false);
         assert!(by_itself(&settings));
