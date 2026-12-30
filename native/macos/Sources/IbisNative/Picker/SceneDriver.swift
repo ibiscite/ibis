@@ -228,9 +228,9 @@ final class SceneDriver: ObservableObject {
             let manuscript = historyEnabled && canRead && capture == nil && writer == nil && site == nil
                 && typed == 0 ? destinationDocument?.file?.absoluteString : nil
             login?.refresh()
-            let presentation = PickerPresentation(copy: decision.copyReason, crashReport: report?.written, document: offer,
+            let presentation = PickerPresentation(copy: decision.copyReason, copyFile: true, crashReport: report?.written, document: offer,
                 foregroundDocument: manuscript, hasPreviousZotero: nil, offerLogin: login?.status == .off,
-                pasteReady: decision == .pasteSent, targetName: name, updateReady: readyVersion?(),
+                pasteReady: decision == .pasteSent, shareFile: true, targetName: name, updateReady: readyVersion?(),
                 wordPane: nil, zoteroPresence: nil)
             let document = historyEnabled ? destination.flatMap(AccessibilityWindow.reportedDocument).map(AccessibilityWindow.historyDocument) : nil
             let ask = PickerOpenRequest(app: destination?.bundleIdentifier ?? window?.pinned?.app,

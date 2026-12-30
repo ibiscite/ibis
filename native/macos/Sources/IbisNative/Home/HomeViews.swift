@@ -15,7 +15,7 @@ struct HomeSidebar: View {
     private var sidebarLists: [HomeLibraryList] {
         (store.library?.lists ?? []).filter { list in
             switch list.id {
-            case .citedIn, .collection, .kind: false
+            case .citedIn, .collection, .kind, .tag: false
             case .citedSinceOpening: list.count > 0 || store.libraryFilters.list == list.id
             case .addedByAi, .cited: true
             }
@@ -505,6 +505,7 @@ extension HomeLibraryList {
         case .addedByAi: "sparkles"
         case .citedIn, .kind: "doc.text"
         case .collection: "folder"
+        case .tag: "tag"
         }
     }
 }
