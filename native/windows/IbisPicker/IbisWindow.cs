@@ -533,8 +533,12 @@ public sealed partial class IbisWindow : Window
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
         var basis = PageBasis;
-        // The container can be recycled while the provider supplies the files.
-        var row = place == DropPlace.Library ? LibraryHit(args.OriginalSource as DependencyObject)?.Entry.Row : null;
+        // The container can be recycled while the provider supplies the files. The whole window takes
+        // the drop, so the row is the one under the pointer and never the event's own source.
+        var row = place == DropPlace.Library
+            ? Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(args.GetPosition(null), LibraryRows)
+                .Select(LibraryHit).FirstOrDefault(hit => hit is not null)?.Entry.Row
+            : null;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
         if (closing.IsCancellationRequested)
             return;
