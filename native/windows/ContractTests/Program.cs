@@ -572,6 +572,8 @@ static async Task CheckPickerMessages()
             return Task.FromResult(new PickerOutcomeDelivered(new DeliveryEffectPasteSent()));
         },
         Copy: (_, guard) => Task.FromResult(guard.Value == 33 && Called()),
+        CopyFile: (uri, guard) => uri == "file:///invented.pdf" && guard.Value == 33 ? Try() : Task.FromResult(false),
+        ShareFile: uri => uri == "file:///invented.pdf" ? Try() : Task.FromResult(false),
         Drag: drag => Called() && drag is { Provider: "test", Content.Text: "Vale" },
         Capture: (_, _) => { Run(); return Task.FromResult<PickerOutcome>(new PickerOutcomeText("Vale")); },
         QuickLook: preview => preview.Files is [{ Attachment.Length: 64 }] ? Try() : Task.FromResult(false),
@@ -594,7 +596,7 @@ static async Task CheckPickerMessages()
         {
             calls = 0;
             var reply = await consumer.Answer(news, mode != "retired", actions);
-            if (news.Task is PickerTaskRestart or PickerTaskCopyFile or PickerTaskShareFile)
+            if (news.Task is PickerTaskRestart)
             {
                 if (calls != 0 || reply?.Outcome is not PickerOutcomeFailed || reply.Id != news.Id ||
                     await consumer.Answer(news, true, actions) is not null)

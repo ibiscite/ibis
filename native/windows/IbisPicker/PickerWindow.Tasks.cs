@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
+using StorageFile = Windows.Storage.StorageFile;
 
 namespace IbisPicker;
 
@@ -50,6 +51,22 @@ public sealed partial class PickerWindow
     private PickerTasks replies = new();
     private PickerDragSource? dragSource;
     private bool draggingOut;
+    private readonly SharePresenter pdfShare = new();
+
+    private static async Task<StorageFile?> LocalPdf(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var link) || !link.IsFile || link.IsUnc ||
+            !System.IO.Path.IsPathFullyQualified(link.LocalPath) ||
+            !string.Equals(System.IO.Path.GetExtension(link.LocalPath), ".pdf", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return await StorageFile.GetFileFromPathAsync(link.LocalPath);
+    }
+
+    private static void GiveFile(DataPackage data, StorageFile file)
+    {
+        data.RequestedOperation = DataPackageOperation.Copy;
+        data.SetStorageItems([file], readOnly: true);
+    }
 
     internal void CancelDelivery() => Interlocked.Increment(ref deliveryTurn);
 
@@ -93,7 +110,16 @@ public sealed partial class PickerWindow
     private PickerOperations Operations(PickerEngine client, ulong opening)
     {
         bool Current() => client == engine && opening == session && !closing.IsCancellationRequested;
+        bool InFront() => Current() && !suspended && AppWindow.IsVisible && GetForegroundWindow() == Handle;
         return new(
+            CopyFile: async (uri, mark) => InFront() && Matches(mark) && await LocalPdf(uri) is { } file &&
+                Copying.Put(data =>
+                {
+                    GiveFile(data, file);
+                    if (!InFront() || !Matches(mark)) throw new IOException();
+                }),
+            ShareFile: async uri => InFront() && await LocalPdf(uri) is { } file && InFront() &&
+                pdfShare.Show(this, file.Name, data => GiveFile(data, file)),
             Deliver: (delivery, mark) => Deliver(client, delivery, mark),
             Copy: async (copy, mark) => await WriteCopy(copy.Text, copy.Html, copy.Rtf, mark,
                 () => Current() && !suspended && AppWindow.IsVisible && GetForegroundWindow() == Handle)

@@ -59,6 +59,8 @@ internal sealed class PickerTasks
 internal sealed record PickerOperations(
     Func<PickerHandOver, PickerGuard, Task<PickerOutcomeDelivered>> Deliver,
     Func<PickerTaskCopy, PickerGuard, Task<bool>> Copy,
+    Func<string, PickerGuard, Task<bool>> CopyFile,
+    Func<string, Task<bool>> ShareFile,
     Func<PickerTaskDrag, bool> Drag,
     Func<PickerCapture, PickerGuard?, Task<PickerOutcome>> Capture,
     Func<PickerTaskOpen, Task<bool>> Open,
@@ -97,7 +99,10 @@ internal sealed record PickerOperations(
                 return await Capture(capture.Source, guard);
             case PickerTaskQuickLook preview: return Finished(await QuickLook(preview));
             case PickerTaskShare share: return Finished(Share(share.Works));
-            case PickerTaskCopyFile or PickerTaskShareFile or PickerTaskRestart:
+            case PickerTaskCopyFile file:
+                return Finished(guard is { } sequence && await CopyFile(file.Uri, sequence));
+            case PickerTaskShareFile shareFile: return Finished(await ShareFile(shareFile.Uri));
+            case PickerTaskRestart:
                 return new PickerOutcomeFailed();
             case PickerTaskOpen open: return Finished(await Open(open));
             case PickerTaskReveal reveal: return Finished(Reveal(reveal.Uri));
