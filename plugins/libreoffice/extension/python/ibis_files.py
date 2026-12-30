@@ -16,7 +16,7 @@ from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
 from ibis_session import Lent, message_box, once, remember_list, run, update_list, watch_front
-from ibis_writer import Writer, from_word, has_marks, says_marks
+from ibis_writer import WORD_CODE, Writer, from_word, has_marks, parameters, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
 notices = {}  # Tell the person only after Writer has saved the file.
@@ -83,15 +83,34 @@ def sign(code):
 
 def is_live(path, signs):
     """Whether a Word file holds any of these citations as fields."""
+    texts = codes_in(path)
+    return any(sign in text for sign in signs for text in texts)
+
+
+def codes_in(path):
+    """The text of a Word file with its fields' codes, or none if it can't be read, as with a password."""
     try:
         with ZipFile(path) as file:
             parts = [file.read(name).decode(errors="replace") for name in file.namelist()
                      if name.startswith("word/") and name.endswith(".xml")]
     except BadZipFile:
         parts = [re.sub(r"[\r\n]", "", path.read_bytes().decode("latin-1"))]
+        if not parts[0].startswith("{\\rtf"):
+            return []
     # Word cuts a long code into pieces.
-    texts = [unescape(text) for part in parts for text in (part, re.sub(r"<[^>]*>", "", part))]
-    return any(sign in text for sign in signs for text in texts)
+    return [unescape(text) for part in parts for text in (part, re.sub(r"<[^>]*>", "", part))]
+
+
+def lost(document, held):
+    """Whether a citation lent to the file just saved came out as plain text there."""
+    try:
+        signs = {sign(parameters(field).getByName(WORD_CODE)) for field in held.writer.lent}
+        texts = codes_in(Path(uno.fileUrlToSystemPath(document.getURL())))
+    except Exception:  # The file is not on this computer.
+        return False
+    # Only an id or the bibliography's name reads the same in every kind of file.
+    return bool(texts) and any(not any(code in text for text in texts) for code in signs
+                               if code.startswith(('"citationID"', "ZOTERO_BIBL")))
 
 
 def keep(document, losing):
@@ -119,6 +138,8 @@ def saved(context, document, modified=False):
         if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
             message_box(context, document, WORDS["format-plain"])
         return
+    if not modified and not held.failed and lost(document, held):
+        held.failed = "failed"
     # A file whose citations are all plain text is not the document: closing must still ask to save.
     unfinished = held.give_back(modified or bool(held.failed))
     if (held.failed or held.left) and not modified:
