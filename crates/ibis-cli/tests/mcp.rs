@@ -458,7 +458,7 @@ fn check_names_unopened_bibliographies_without_following_them() {
     let (dir, engine) = engine();
     let engine = engine.with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
     let text = "---\nbibliography: [synthetic.bib, other.bib]\n---\nSee [@demo2026; @outside].";
-    let draft = dir.path().canonicalize().unwrap().join("draft.qmd");
+    let draft = ibis_sources::real_path(dir.path()).unwrap().join("draft.qmd");
     std::fs::write(&draft, text).unwrap();
     std::fs::write(dir.path().join("other.bib"), "@book{outside,title={Invented}}").unwrap();
     for args in [json!({"path":draft}), json!({"text":text,"kind":"quarto","set":[]})] {
