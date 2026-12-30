@@ -14,7 +14,7 @@ final class PickerScreenTests: XCTestCase {
                            format: "", formatButton: nil, hint: nil, library: nil, main: marked, marked: nil,
                            number: number, opening: opening, pane: nil,
                            panel: .menu(about: nil, filter: filter, groups: [group], marked: marked,
-                                        preview: nil, title: "Commands"),
+                                        preview: nil, title: "Commands"), peek: nil,
                            rowMenus: [], says: [], searchTools: [], searching: false, sections: [],
                            shortcuts: nil, size: .standard, stays: false, textSize: .default, tourStep: nil)
     }
