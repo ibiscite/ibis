@@ -83,3 +83,31 @@ fn a_saved_lookup_must_have_one_unambiguous_choice() -> Result<(), EngineError> 
     assert!(select(&saved, "canada:invented-coves").is_err());
     Ok(())
 }
+
+#[test]
+fn each_standard_search_has_one_owner_and_requires_its_own_opt_in() {
+    let server = crate::online::tests::Server::new();
+    let http = server
+        .http()
+        .allowing(&crate::Cancellation::default(), OnlineService::ALL.into(), None);
+    for source in SOURCES {
+        assert!(!OnlineService::LOOKUP.contains(&source.service));
+        assert_eq!(serde_json::to_value(source.service).unwrap(), source.id());
+        if source.endpoint.is_empty() {
+            assert_eq!(source.service, OnlineService::Lab);
+            continue;
+        }
+        let query = format!("{}: marsh", source.id());
+        let (chosen, words) = super::super::lookup_input::requested_search(&query).unwrap().unwrap();
+        let mut search = chosen.search(&words, 1).unwrap();
+        assert_eq!(search.service(), source.service);
+        let host = search.url().host_str().unwrap();
+        let owners: Vec<_> = super::super::catalogues().filter(|c| c.hosts.contains(&host)).collect();
+        assert_eq!(owners.len(), 1);
+        assert_eq!(owners[0].switch(), Some(source.service));
+        // Even an enabled destination cannot substitute for the owner.
+        search.url.set_host(Some("api.crossref.org")).unwrap();
+        assert!(http.search(&search).is_err());
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+}

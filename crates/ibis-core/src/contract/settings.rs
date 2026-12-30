@@ -77,64 +77,9 @@ macro_rules! declared_choice {
     };
 }
 
-/// An online service Ibis can reach while Online actions is on. Each has its
-/// own switch, off until the person turns it on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnlineService {
-    /// doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.
-    Crossref,
-    /// NCBI PubMed and PubMed Central: PMID and PMCID lookups.
-    Pubmed,
-    /// arXiv: arXiv ID lookups.
-    Arxiv,
-    /// Open Library: ISBN lookups.
-    OpenLibrary,
-    /// OpenAlex: title and text lookups.
-    Openalex,
-    /// Wikidata: item lookups by QID.
-    Wikidata,
-    ClinicalTrials,
-    FederalRegister,
-    CourtListener,
-    /// Explicit catalogue searches only. Each prefix needs its own grant.
-    Dnb,
-    Bnf,
-    Swisscovery,
-    Canada,
-    Lab,
-    /// The Internet Archive's Wayback Machine: snapshots of links.
-    Wayback,
-    /// The websites references link to: link checks.
-    Websites,
-    /// Unpaywall: open-access status by DOI, with the email you give.
-    Unpaywall,
-    /// ORCID's public registry: names of a work's claimed authors.
-    Orcid,
-}
+include!("catalogues.rs");
 
 impl OnlineService {
-    pub const ALL: [Self; 18] = [
-        Self::Crossref,
-        Self::Pubmed,
-        Self::Arxiv,
-        Self::OpenLibrary,
-        Self::Openalex,
-        Self::Wikidata,
-        Self::ClinicalTrials,
-        Self::FederalRegister,
-        Self::CourtListener,
-        Self::Dnb,
-        Self::Bnf,
-        Self::Swisscovery,
-        Self::Canada,
-        Self::Lab,
-        Self::Wayback,
-        Self::Websites,
-        Self::Unpaywall,
-        Self::Orcid,
-    ];
-
     /// The services that look up a reference to add: what the picker's
     /// "Turn on Online actions to add references?" turns on.
     pub const LOOKUP: [Self; 8] = [
@@ -147,37 +92,14 @@ impl OnlineService {
         Self::ClinicalTrials,
         Self::FederalRegister,
     ];
-
-    /// The id the settings file and the command line use.
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Crossref => "crossref",
-            Self::Pubmed => "pubmed",
-            Self::Arxiv => "arxiv",
-            Self::OpenLibrary => "open-library",
-            Self::Openalex => "openalex",
-            Self::Wikidata => "wikidata",
-            Self::ClinicalTrials => "clinical-trials",
-            Self::FederalRegister => "federal-register",
-            Self::CourtListener => "court-listener",
-            Self::Dnb => "dnb",
-            Self::Bnf => "bnf",
-            Self::Swisscovery => "swisscovery",
-            Self::Canada => "canada",
-            Self::Lab => "lab",
-            Self::Wayback => "wayback",
-            Self::Websites => "websites",
-            Self::Unpaywall => "unpaywall",
-            Self::Orcid => "orcid",
-        }
-    }
 }
 
 /// Rows stay in wire order, which is also their order in settings.json.
 /// Each row gives the wire variant, saved field, type and switch default
 /// or choice style, then the label, help line (optionally a longer tooltip),
 /// search words, capability, optional systems, optional enabling switch and
-/// `quiet` where the label says enough without the help line.
+/// `quiet` where the label says enough without the help line. Use `general`
+/// for automatic placement in the startup group, in declaration order.
 #[macro_export]
 macro_rules! preference_table {
     ($then:ident $($first:tt)*) => {
@@ -255,10 +177,10 @@ macro_rules! preference_table {
                 ["settings-search-icon-words"], Always },
             PickerPlacement picker_placement: OpeningPlacement(Menu) {
                 "general-placement", "general-placement-description",
-                ["general-placement-words"], PickerPlacement },
+                ["general-placement-words"], PickerPlacement; general },
             PreviewPanel preview_panel: bool(false) {
                 "settings-preview-panel", "settings-preview-panel-line",
-                ["settings-preview-panel-words"], PreviewPanel },
+                ["settings-preview-panel-words"], Always },
             SmallSurprises small_surprises: bool(true) {
                 "general-small-surprises-label", "general-small-surprises-description",
                 ["settings-surprises-words"], Always },
@@ -301,6 +223,7 @@ macro_rules! settings_rows {
             ZoteroWeb,
             /// A `.bib` at a web address, read-only.
             SharedBib,
+            LabCatalogue,
             ImportPreflight,
             KeptBib,
             ZoteroProfile,
@@ -360,6 +283,9 @@ macro_rules! settings_rows {
             KeyHomeAdd,
             KeyHomeDetails,
             KeyHomeRefresh,
+            KeyHomeSelectAll,
+            KeyHomeUndo,
+            KeyHomePaste,
             $($($row,)?)*
         });
     };
@@ -512,11 +438,167 @@ declared_choice! {
     BottomRight => ("bottom-right", "general-placement-bottom-right"),
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsReadRequest {
     Read {},
     Discover {},
+    Act { input: SettingsAct },
+}
+
+/// Press, Back and Record require the exact screen. A value edit names its control and desired value.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SettingsAct {
+    Record {
+        screen: u64,
+        row: SettingsRowId,
+        binding: String,
+    },
+    Show {
+        page: SettingsPageId,
+        detail: Option<SettingsDetailTarget>,
+    },
+    Refresh {},
+    Back {
+        screen: u64,
+    },
+    Filter {
+        query: String,
+    },
+    Press {
+        screen: u64,
+        id: String,
+    },
+    Choose {
+        id: String,
+        option: String,
+    },
+    Set {
+        id: String,
+        on: bool,
+    },
+    Enter {
+        id: String,
+        text: String,
+    },
+    Finished {
+        screen: u64,
+        success: bool,
+        /// Only a completed preflight chooser can supply a path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen: Option<String>,
+    },
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsScreen {
+    pub number: u64,
+    pub title: String,
+    pub pages: Vec<SettingsTab>,
+    pub open: SettingsPageId,
+    /// Reopen the visible destination after disconnecting without replaying a press.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<SettingsDetailTarget>,
+    pub back: bool,
+    pub search: Option<String>,
+    pub body: Vec<SettingsSection>,
+    pub reset: Option<SettingsPageReset>,
+    pub working: bool,
+    pub effect: Option<SettingsDetailAction>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsPageReset {
+    pub id: String,
+    pub label: String,
+    pub changed: bool,
+    pub automatic_updates: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsTab {
+    pub id: SettingsPageId,
+    pub title: String,
+    pub symbol: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsSection {
+    pub symbol: Option<String>,
+    pub caption: Option<String>,
+    pub title: Option<String>,
+    pub footer: Option<String>,
+    pub collapsed: bool,
+    pub rows: Vec<SettingsLine>,
+}
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLine {
+    pub id: String,
+    pub reset: Option<SettingsPart>,
+    pub selected: Option<bool>,
+    pub destructive: bool,
+    pub indented: bool,
+    pub facts: Vec<String>,
+    /// A recorded command uses the platform's notation for its current keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<super::picker::PickerKeyChord>,
+    pub origin: Option<SettingsRowId>,
+    pub label: String,
+    pub description: String,
+    pub help: Option<String>,
+    pub timestamp: Option<u64>,
+    pub key: Option<String>,
+    pub parts: Vec<SettingsPart>,
+    pub disabled: bool,
+    pub link: bool,
+    pub trailing: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SettingsPart {
+    Button {
+        id: String,
+        label: String,
+        main: bool,
+    },
+    Switch {
+        id: String,
+        on: bool,
+        enabled: bool,
+    },
+    Choice {
+        id: String,
+        selected: String,
+        options: Vec<SettingsCatalogueOption>,
+        segmented: bool,
+    },
+    Field {
+        id: String,
+        value: String,
+        placeholder: String,
+        typed: SettingsTextKind,
+        submit: Option<String>,
+    },
+    Native {
+        slot: SettingsSlot,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsSlot {
+    Shortcut,
+    Library,
+    Login,
+    Integration,
+    System,
+    Palette,
+    Sample,
+    Brand,
+    Additions,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -819,7 +901,7 @@ pub enum SettingsChangeRequest {
 }
 
 /// An engine-declared destination within the Settings window.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsDetailTarget {
     Library {},
@@ -928,6 +1010,8 @@ pub enum SettingsEntry {
     /// The web address of a shared `.bib`: fetched once, then saved in the
     /// settings file as the chosen library.
     SharedBib {},
+    /// A public SRU or CKAN search address on this computer.
+    LabCatalogue {},
     /// A project's name; without an existing one it makes a project.
     ProjectName {
         existing: Option<String>,
@@ -946,7 +1030,10 @@ pub enum SettingsEntry {
     /// Where a copy of the settings is kept. The folder itself stays on this computer.
     BackupFolder {},
     ImportSettings {},
-    ExportSettings {},
+    ExportSettings {
+        /// Only a Save panel can authorize replacement.
+        replace: bool,
+    },
     /// A citation style to add.
     Style {},
     /// Where the command line tool goes; none is the system's usual place.
@@ -959,7 +1046,7 @@ impl SettingsEntry {
             // The address of a shared `.bib` can hold a token.
             Self::Account { .. } | Self::SharedBib {} => SettingsTextKind::Secret,
             Self::UnpaywallEmail {} => SettingsTextKind::Email,
-            Self::UniversityDomain {} => SettingsTextKind::Address,
+            Self::UniversityDomain {} | Self::LabCatalogue {} => SettingsTextKind::Address,
             _ => SettingsTextKind::Plain,
         }
     }
@@ -1013,6 +1100,11 @@ pub struct SettingsDetailChoice {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SettingsDetailAction {
+    Command {
+        row: SettingsRowId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        update: Option<SettingsUpdate>,
+    },
     Navigate {
         target: SettingsDetailTarget,
     },
@@ -1051,6 +1143,13 @@ pub enum SettingsDetailAction {
 pub enum UpdateChannel {
     Stable,
     Nightly,
+}
+
+/// An update command for a displayed control. A staged build needs only a relaunch.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsUpdate {
+    pub request: Option<UpdatesRequest>,
+    pub waiting: Option<String>,
 }
 
 /// The desktop updater, asked by the app.
@@ -1358,6 +1457,8 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<SettingsScreen>,
     /// Whether an explicit shortcut may name the local manuscript in front.
     pub can_suggest_manuscript: bool,
     /// A private announcement after a native copy without a delivery ticket.
@@ -1500,8 +1601,11 @@ pub struct SettingsUndo {
 }
 
 /// The one file every setting lives in.
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFile {
+    /// Local controls still available when preferences cannot be read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery: Vec<SettingsRowId>,
     pub path: String,
     /// What Ibis cannot use in the file: a mistake it cannot read, or settings it does not know.
     #[serde(skip_serializing_if = "Option::is_none")]

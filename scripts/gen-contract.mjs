@@ -5,9 +5,10 @@
 
 const identifier = /^[a-zA-Z_]\w*$/;
 const SCALARS = new Set(["boolean", "string", "integer"]);
-// How a method's turn runs: a read may be sent again after a reconnect; a
-// change or a held delivery never is.
-const TURNS = new Set(["read", "change", "held"]);
+// Only reads can be sent again after reconnecting.
+function checkTurn(method, turn) {
+  if (turn !== "read" && turn !== "change") throw new Error(method + " needs a turn: read, change");
+}
 
 /** Check the names that will actually be emitted in a single native scope. */
 export function uniqueNames(scope, wires, convert) {
@@ -22,11 +23,11 @@ export function uniqueNames(scope, wires, convert) {
 
 // GTK shares the Rust rows themselves, including types with private module paths.
 export function gtkRequests(rows) {
-  const ordinary = rows.filter(({ turn }) => turn !== "held");
-  const names = uniqueNames("GTK requests", ordinary.map(({ method }) => method),
+  const names = uniqueNames("GTK requests", rows.map(({ method }) => method),
     (wire) => "request_" + wire.replaceAll(/[-/]/g, "_"));
   const stream = [], preview = [];
-  ordinary.forEach(({ rust, method }, i) => {
+  rows.forEach(({ rust, method, turn }, i) => {
+    checkTurn(method, turn);
     if (!rust || !identifier.test(rust) || !identifier.test(names[i])) throw new Error("invalid GTK row " + rust);
     const params = `params: &<${rust} as ShellRow>::Params`;
     const result = `io::Result<<${rust} as ShellRow>::Result>`;
@@ -183,13 +184,13 @@ export function contractShapes(methods) {
   }
 
   const names = new Set();
-  const calls = methods.map(({ method, action, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack, news }) => {
+  const calls = methods.map(({ method, action, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, news }) => {
     if (names.has(method)) throw new Error(`duplicate shell method ${method}`);
     names.add(method);
-    if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
+    checkTurn(method, turn);
     if (!error) throw new Error(`${method} needs a refusal schema`);
     if (!deadline || !Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) throw new Error(method + " needs a deadline");
-    return { method, action, turn, deadline, deadlineMs, ack: ack && root(ack), news: news && root(news), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
+    return { method, action, turn, deadline, deadlineMs, news: news && root(news), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
   });
   const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, schema]) => ({ name, shape: declaration(schema) }));

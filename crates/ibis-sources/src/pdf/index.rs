@@ -92,34 +92,25 @@ impl PdfIndex {
         let lock = FileLock::acquire(lock, Duration::from_millis(100)).map_err(|_| Refusal::Unavailable)?;
         let entry = self.0.entry(path, stamp);
         let queued = match read::<Job>(&entry, MAX_JOB_BYTES) {
-            Some(job)
-                if (refresh && matches!(job.state, State::Ready))
-                    || matches!(job.state, State::Failed(reason) if retryable(reason)) =>
-            {
-                self.0.save(
-                    &entry,
-                    &Job {
-                        file: path.to_owned(),
-                        stamp,
-                        state: State::Waiting,
-                    },
-                )?;
-                true
+            Some(job) => {
+                (refresh && matches!(job.state, State::Ready))
+                    || matches!(job.state, State::Failed(reason) if retryable(reason))
             }
-            Some(_) => false,
             None => {
                 self.0.make_room()?;
-                self.0.save(
-                    &entry,
-                    &Job {
-                        file: path.to_owned(),
-                        stamp,
-                        state: State::Waiting,
-                    },
-                )?;
                 true
             }
         };
+        if queued {
+            self.0.save(
+                &entry,
+                &Job {
+                    file: path.to_owned(),
+                    stamp,
+                    state: State::Waiting,
+                },
+            )?;
+        }
         drop(lock);
         self.wake();
         Ok(queued)
@@ -413,7 +404,7 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn check_enqueue_unlocks(fail_save: bool) {
         let folder = tempfile::tempdir().unwrap();
-        let scratch = folder.path().canonicalize().unwrap();
+        let scratch = crate::real_path(folder.path()).unwrap();
         let queue = scratch.join("index");
         let index = PdfIndex::new(queue.clone(), PdfReader::new(scratch.join("unused-extractor")));
         // Keep the worker idle so only the two enqueues touch the queue.
@@ -439,7 +430,7 @@ mod tests {
     #[test]
     fn queued_pdf_survives_a_disconnected_request_and_a_reopened_queue() {
         let folder = tempfile::tempdir().unwrap();
-        let scratch = folder.path().canonicalize().unwrap();
+        let scratch = crate::real_path(folder.path()).unwrap();
         let queue = scratch.join("index");
         fs::create_dir(&queue).unwrap();
         let lock = open_private(&queue.join("worker.lock")).unwrap();

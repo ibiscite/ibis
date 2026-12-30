@@ -78,33 +78,6 @@ export function editText(edit) {
   return edit.paragraphs.map((runs) => runs.map((run) => run.text).join("")).join("\r");
 }
 
-/** The desktop adapters' field order, with notes placed at their references. */
-export function desktopSnapshot(name, properties, fields) {
-  // Fields in one note have the same position and arrive in Word's order.
-  fields.sort((a, b) => a.at - b.at);
-  return { name, prefs: joinPrefs(properties), fields: fields.map(({ at, ...field }) => field) };
-}
-
-function desktopEdit(edit, oldText) {
-  const spans = [];
-  let offset = 0;
-  edit.paragraphs.forEach((runs, index) => {
-    if (index) offset += 1;
-    for (const run of runs) {
-      const flags = [run.italic && "i", run.bold && "b", run.small_caps && "c", run.underline && "u",
-        run.script === "superscript" && "p", run.script === "subscript" && "s"].filter(Boolean).join("");
-      const end = offset + run.text.length;
-      if (flags && end > offset) spans.push([offset, end, flags]);
-      offset = end;
-    }
-  });
-  return {
-    id: edit.id, expect: edit.expect, oldText, code: edit.code,
-    text: edit.code_only ? "" : editText(edit), spans,
-    indent: edit.indent, codeOnly: edit.code_only,
-  };
-}
-
 /** Ask `ibis call fields` with the given library options. */
 export const fields = (command, options, params) => call(command, options, "fields", params);
 
@@ -178,74 +151,37 @@ export async function desktopArgs(extra = {}) {
   return { command, values, options };
 }
 
-/**
- * Real Word checks use the native CLI for insertion and refresh. The adapter
- * still supports reading fields and replacing one existing citation.
- */
-export async function desktop(adapter) {
-  try {
-    const { command, values, options } = await desktopArgs();
-    if (command === "read") {
-      console.log(JSON.stringify(adapter.read(), null, 1));
-      return;
+/** The desktop checks have no Word writer of their own. */
+export async function desktop() {
+  const { command, values, options } = await desktopArgs();
+  const { execFileSync } = await import("node:child_process");
+  const ibis = process.env.IBIS || "ibis";
+  const front = (input = null) => JSON.parse(execFileSync(ibis, ["word", "steps", "--front", ...options],
+    { input: JSON.stringify(input), encoding: "utf8", maxBuffer: 64 << 20 }));
+  if (["insert", "bibliography", "refresh", "undo"].includes(command)) {
+    const args = ["word", command, "--json", ...options];
+    if (values.style) args.push("--style", values.style);
+    if (command === "insert") {
+      if (!values.key) throw new WordActionError("actionNeedKey");
+      if (values.page) args.push("--page", page(values.page));
+      args.push("--", values.key);
     }
-    const ibis = process.env.IBIS || "ibis";
-    if (["insert", "bibliography", "refresh"].includes(command)) {
-      const { spawnSync } = await import("node:child_process");
-      const args = ["word", command, "--json", ...options];
-      if (values.style) args.push("--style", values.style);
-      if (command === "insert") {
-        if (!values.key) throw new WordActionError("actionNeedKey");
-        const locator = page(values.page);
-        if (locator) args.push("--page", locator.value);
-        args.push("--", values.key);
-      }
-      const launched = spawnSync(ibis, args, { stdio: "inherit", windowsHide: true });
-      if (launched.error) throw new WordActionError("actionEngineUnavailable");
-      process.exitCode = launched.status ?? 1;
-      return;
-    }
-    if (command !== "edit" && command !== "return-docs") throw new WordActionError("actionUnknownCommand", { command });
-    let name = null;
-    const doc = {
-      read() {
-        const snapshot = adapter.read();
-        name ??= snapshot.name;
-        if (snapshot.name !== name) throw new WordActionError("actionDocumentSwitched");
-        return snapshot;
-      },
-      apply(snapshot, answer) {
-        if (adapter.apply) return adapter.apply(snapshot, answer);
-        const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
-        const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
-        const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));
-        const changed = prefs || edits.length ? adapter.write(name, prefs, edits) : [];
-        if (changed.length) throw new WordActionError("actionDocumentChanged");
-      },
-    };
-    const call = params => fields(ibis, options, params);
-    if (command === "return-docs") {
-      const { readFileSync } = await import("node:fs");
-      let data;
-      try { data = JSON.parse(readFileSync(0, "utf8")); }
-      catch { throw new WordActionError("actionEngineInvalidReply"); }
-      console.log(JSON.stringify(await returnToWord(doc, data, call)));
-      return;
-    }
-    const { engine, close } = await stepping(ibis, options);
-    try {
-      console.log(JSON.stringify(await run(command, values, doc, engine)));
-    } finally {
-      await close();
-    }
-  } catch (failure) {
-    console.error(failure.message);
-    process.exitCode = 1;
+    execFileSync(ibis, args, { stdio: "inherit", windowsHide: true });
+    return;
   }
+  const original = front();
+  if (command === "read") return console.log(JSON.stringify(original));
+  if (command === "edit") {
+    const field = original.fields.find(f => f.id === values.field);
+    return console.log(JSON.stringify(front([original, { app: "word", ...asked(command, values, field) }])));
+  }
+  if (command !== "return-docs") throw new WordActionError("actionUnknownCommand", { command });
+  const { readFileSync } = await import("node:fs");
+  const transfer = await returning(original, JSON.parse(readFileSync(0, "utf8")));
+  console.log(JSON.stringify(front([original, { app: "word", command: { transfer } }])));
 }
 
-export async function returnToWord(doc, data, ibis) {
-  const original = await doc.read();
+export async function returning(original, data) {
   const reject = () => { throw new WordActionError("actionDocumentChanged"); };
   if (data?.source !== await wordSource(original) || !data.prefs ||
       !original.fields.length || data.fields?.length !== original.fields.length) reject();
@@ -258,15 +194,7 @@ export async function returnToWord(doc, data, ibis) {
     }
     return { ...next, id: field.id };
   });
-  const answer = await ask(ibis, request("word", { fields, prefs: data.prefs }));
-  if (answer.edits.length !== fields.length) reject();
-  for (const edit of answer.edits) {
-    const field = original.fields.find(f => f.id === edit.id);
-    if (!field || (edit.code_only && edit.text !== field.text)) reject();
-    edit.expect = field.code;
-  }
-  checkUnchanged(await doc.read(), original);
-  return doc.apply(original, answer);
+  return { fields, prefs: data.prefs };
 }
 
 // Bind the file exchange to the original Word document and its exact fields.
@@ -336,16 +264,18 @@ export async function citations(doc) {
 
 /**
  * One cited work's identity, the same however its citations spell it: Ibis's
- * own reference id, then its DOI, then the Zotero URI it came with, and only
- * then its title and year.
+ * own reference id, then its DOI with its title, as chapters can carry their
+ * book's DOI, then the Zotero URI it came with, and only then its title,
+ * authors and year.
  */
 export function workKey({ reference, uri, csl }) {
   if (reference) return reference;
-  const doi = typeof csl?.DOI === "string" && csl.DOI.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
-  if (doi) return `doi:${doi}`;
-  if (uri) return uri;
   const title = typeof csl?.title === "string" ? csl.title.trim().toLowerCase() : "";
-  if (title) return `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}`;
+  const doi = typeof csl?.DOI === "string" && csl.DOI.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
+  if (doi) return `doi:${doi}\u0000${title.replace(/[^\p{L}\p{N}]/gu, "")}`;
+  if (uri) return uri;
+  if (title) return JSON.stringify([title, csl.issued?.["date-parts"]?.[0]?.[0] ?? "",
+    [csl.author ?? []].flat().map((name) => String(name?.family ?? name?.literal ?? "").toLowerCase())]);
   // A letter or a dataset can have no title; its whole record tells it apart.
   return csl ? JSON.stringify(csl) : null;
 }
@@ -411,7 +341,7 @@ export function citedRecords(listed) {
   });
 }
 
-function citationData(field) {
+export function citationData(field) {
   const marker = " CSL_CITATION ";
   try {
     return JSON.parse(field.code.slice(field.code.indexOf(marker) + marker.length));
@@ -466,13 +396,15 @@ export function checkUnchanged(now, snapshot) {
  * only the first. `say` holds a pane's own sentence for each.
  */
 export function leftToSettle({ warning, kept = [], stale, listKept, outdated, unresolved }, say) {
-  const held = kept.filter(({ reason }) => reason === "held").length;
-  const edited = kept.length - held - Number(Boolean(listKept));
+  const held = kept.filter(({ reason }) => reason === "held");
+  const groups = new Map();
+  for (const { cause } of held) groups.set(cause, (groups.get(cause) ?? 0) + 1);
+  const edited = kept.length - held.length - Number(Boolean(listKept));
   return [
     warning,
     edited > 0 && say.edited(edited),
     stale,
-    held && say.held(held),
+    ...Array.from(groups, ([cause, count]) => say.held(count, cause)),
     listKept && say.list(),
     outdated && say.library(),
     unresolved,
@@ -493,8 +425,14 @@ function asked(command, values, original) {
   switch (command) {
     case "insert":
       return { command: values.resolvedReferences ? { "insert-resolved": values.resolvedReferences } : { insert: cite(values) }, look };
+    case "transfer":
+      return { command: { transfer: { prefs: values.prefs, fields: values.fields } }, look };
+    case "link":
+      return { command: { link: values.links }, look };
+    case "unlink":
+    case "undo":
     case "bibliography":
-      return { command: "bibliography", look };
+      return { command, look };
     case "refresh":
       return { command: values.currentLibrary ? "refresh-from-library" : "refresh", look };
     case "language":
@@ -521,10 +459,10 @@ function asked(command, values, original) {
   }
 }
 
-function outcome({ written, left = [], style_back, stale, warning, unresolved, list_kept, outdated, unprinted, damaged, tracked }) {
+function outcome({ written, claims, left = [], style_back, stale, warning, unresolved, list_kept, outdated, unprinted, damaged, tracked }) {
   const kept = left.map(({ original, ...field }) => original
     ? { ...field, original: { ...original, unsorted: field.correction.correct.unsorted } } : field);
-  const said = { styleBack: style_back, stale, warning, unresolved, listKept: list_kept, outdated, unprinted, damaged, tracked };
+  const said = { claims, styleBack: style_back, stale, warning, unresolved, listKept: list_kept, outdated, unprinted, damaged, tracked };
   return { written, kept, ...Object.fromEntries(Object.entries(said).filter(([, value]) => value)) };
 }
 
@@ -532,11 +470,11 @@ function outcome({ written, left = [], style_back, stale, warning, unresolved, l
 function howItFailed(error) {
   if (error?.word === "actionTracking") return "tracking-off";
   if (error?.unconfirmed) return "unconfirmed";
-  return ["actionDocumentChanged", "actionPlaceholderChanged"].includes(error?.word) ? "changed" : "failed";
+  return error?.word === "actionDocumentChanged" ? "changed" : "failed";
 }
 
 // Why the engine stopped. A failure of the document's own app keeps its words.
-function stopped({ why, because, reason, style, field, citation, message }, failures, doc, changed) {
+function stopped({ why, reason, style, field, citation, message }, failures, doc, changed) {
   const last = failures.at(-1);
   switch (why) {
     case "changed":
@@ -546,10 +484,6 @@ function stopped({ why, because, reason, style, field, citation, message }, fail
         ?? (!doc.halfway && last || new WordActionError(doc.halfway ?? "actionHalfway", {}, { cause: failures[0] }));
     case "tracking-off":
       return last ?? new WordActionError("actionTracking");
-    case "empty-left": {
-      const cause = stopped(because, failures.slice(0, -1), doc, changed);
-      return new WordActionError("emptyLeft", { message: cause.message }, { cause });
-    }
     case "refused":
       return message ? new Error(message)
         : new WordActionError("actionFieldsRefused", { reason, ...(style ? { style } : {}), ...(field ? { field, citation } : {}) });
@@ -572,49 +506,41 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
   let original = values.original;
   if (command === "edit" && !original) original = (await doc.read()).fields.find(({ id }) => id === values.field);
   const start = { app: doc.app ?? "word", ...asked(command, values, original) };
-  let last, placed, moved = false, wrote;
+  let last, inFlight = false;
   const carryOut = {
     async read() {
       last = await doc.read();
       const { prefs = null, fields, notes = 0, tracked = false } = last;
-      return { prefs, notes, tracked, fields: fields.map(({ id, code, text, note, held, fixed }) => ({
-        id, code, text, note, ...(held ? { held } : {}), ...(fixed ? { fixed } : {}),
+      return { prefs, notes, tracked, tab: last.tab, marks: last.marks, adopted: last.adopted, fields: fields.map(({ id, code, text, note, held, cause, fixed, new_note }) => ({
+        id, code, text, note, ...(new_note ? { new_note } : {}), ...(held ? { held, cause } : {}), ...(fixed ? { fixed } : {}),
       })) };
     },
-    async placeholder({ insert }) {
-      return placed = await doc.placeholder(insert, last, beginWrite);
+    async unlink({ until }) {
+      if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
+      await doc.unlink(last);
     },
-    remove: ({ id }) => doc.remove?.(id),
-    // What the person decides here, unlike what follows from it, is theirs.
-    async write({ prefs, edits }) {
-      await doc.apply(last, { prefs: prefs ?? last.prefs ?? null, edits, own: original?.id }, beginWrite);
-      wrote = edits.length;
+    project: ({ insert }) => doc.project(insert, last),
+    async write({ prefs, edits, until }) {
+      const check = () => {
+        if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
+      };
+      check();
+      await doc.apply(last, { prefs, edits, own: original?.id }, () => { check(); return beginWrite(); });
     },
     places: ({ notes, ids }) => doc.places(notes, ids, last),
-    async convert({ steps }) {
-      await doc.convert(steps, last);
-      moved = true;
+    async convert({ steps, until }) {
+      if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
+      await doc.convert(steps, last, until);
     },
+    "locate-import": () => doc.locateImport(),
     "confirm-zotero": async () => Boolean(await values.confirmZotero?.()),
   };
   const failures = [];
   for (let message = { start }; ;) {
-    let answer;
-    try {
-      answer = await engine(message);
-    } catch (error) {
-      // Writing is the last step: someone told that it failed would do it again.
-      if (wrote !== undefined) return { written: wrote, kept: [] };
-      if (moved && doc.halfway) throw new WordActionError(doc.halfway, {}, { cause: error });
-      if (placed !== undefined) {
-        try {
-          await doc.remove?.(placed);
-        } catch {
-          throw new WordActionError("emptyLeft", { message: error?.message ?? String(error) }, { cause: error });
-        }
-      }
+    const answer = await engine(message).catch(error => {
+      if (inFlight && doc.halfway) throw new WordActionError(doc.halfway, {}, { cause: error });
       throw error;
-    }
+    });
     const { turn, step, done, entries } = answer;
     if (done) return outcome(done);
     if (entries) return { original: entries.list, entries: entries.entries };
@@ -633,13 +559,14 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
       failures.push(error);
       said = { failed: howItFailed(error) };
     }
+    inFlight ||= ["convert", "write"].includes(step.do);
     message = { said: [turn, said] };
   }
 }
 
 /** Turn every citation and bibliography into plain text; returns how many. */
-export async function unlink(doc) {
-  return doc.unlink(await doc.read());
+export async function unlink(doc, engine) {
+  return (await run("unlink", {}, doc, engine)).written;
 }
 
 /** A document's citation language, or null for the style's own. */
@@ -690,7 +617,7 @@ export const scanStale = ({ citations }) => new WordActionError(citations ? "act
 
 /** Format every selected clue before queuing any edits in Word. */
 export const citeClues = (doc, scan, selected, ibis, newStyle) =>
-  formatClues(doc, scan, selected, ibis, newStyle, (notes, format) => doc.replaceClues(scan, selected, notes, format));
+  formatClues(doc, scan, selected, ibis, newStyle, (notes, format) => doc.links(scan, selected, notes, format, newStyle));
 
 // Without the previous text's digest the engine cannot detect a hand-edited list.
 function hasBibliographyDigest(code) {
@@ -730,17 +657,18 @@ async function formatClues(doc, scan, selected, ibis, newStyle, use) {
 export async function findTyped(doc, lookup, ibis, newStyle) {
   // Keep yearless list entries and quotation boundaries across paragraphs.
   const scan = await doc.typed(async (paragraphs, prefs) => (await lookup({ paragraphs, prefs, style: newStyle })).citations);
+  const rows = await doc.review({ rows: scan.citations });
   const typed = scan.citations.map((citation, index) => ({
     ...citation, index, place: scan.places[index] === "italic" ? "text" : scan.places[index],
-    sure: ["text", "italic"].includes(scan.places[index]) && citation.references.every(({ doubt }) => !doubt),
+    ...rows[index], sure: ["text", "italic"].includes(scan.places[index]) && rows[index].sure,
   })).filter(({ place }) => place !== "live");
   // One that stays text can change what the others say, as `2020a` without its `2020b`.
   let count = 0;
   for (;;) {
     const sure = typed.filter((citation) => citation.sure);
     if (!sure.length) break;
-    const { words: says, count: changed, formatted } = await typedWords(doc, scan, sure.map((citation) => chosen(citation)), ibis, newStyle);
-    const other = sure.filter(({ index, cite }) => formatted.has(index) || !sameWords(says.get(index), cite));
+    const { words: says, count: changed, other: different, formatted } = await typedWords(doc, scan, sure.map((citation) => chosen(citation)), ibis, newStyle);
+    const other = sure.filter(({ index }) => formatted.has(index) || different.has(index));
     for (const row of other) if (formatted.has(row.index)) row.place = "formatted";
     for (const citation of other) Object.assign(citation, { sure: false, says: says.get(citation.index) });
     if (!other.length) {
@@ -751,15 +679,8 @@ export async function findTyped(doc, lookup, ibis, newStyle) {
   return { scan, typed, count };
 }
 
-// Only the engine chooses default works. A null suggestion must stay open.
-export function typedReview({ references, distinct }) {
-  const doubts = [...new Set(references.map(({ doubt }) => doubt).filter(Boolean))];
-  const picks = references.map((_, i) => distinct ? distinct[i] ?? -1 : 0);
-  return { picks, doubts: doubts.includes("several") ? doubts.filter((reason) => reason !== "no-list") : doubts };
-}
-
 /** A typed citation with the work picked for each reference, as `citeClues` takes it. */
-export const chosen = ({ index, references, distinct }, picks = typedReview({ references, distinct }).picks) => ({
+export const chosen = ({ index, references, picks: defaults }, picks = defaults ?? references.map(() => 0)) => ({
   index,
   records: references.map(({ candidates }, at) => candidates[picks[at] ?? 0].record),
   references: references.map(({ candidates, locator, prefix, suppress_author }, at) => ({
@@ -773,41 +694,28 @@ export const chosen = ({ index, references, distinct }, picks = typedReview({ re
 /** What the style writes for each of `selected` when these are live, by index. Writes nothing. */
 export async function typedWords(doc, scan, selected, ibis, newStyle) {
   const answer = await formatClues(doc, scan, selected, ibis, newStyle,
-    (notes, format) => doc.tryClues(scan, selected, notes, format));
-  return typedEdits(selected, answer, scan);
+    (notes, format) => doc.links(scan, selected, notes, format));
+  return typedEdits(doc, selected, answer, scan);
 }
 
-export function typedEdits(selected, answer, scan) {
-  const formatted = new Set();
-  const edits = new Map(answer.edits.map((edit) => [edit.id, edit]));
-  if (edits.size !== answer.edits.length) throw new WordActionError("actionCluesNotFormatted");
-  const words = new Map();
-  for (const { index, records } of selected) {
-    const edit = edits.get(`clue-${index}`);
-    if (!edit || edit.code_only || !editText(edit).trim()) throw new WordActionError("actionCluesNotFormatted");
-    const items = citationData(edit)?.citationItems;
-    if (!Array.isArray(items) || items.length !== records.length || items.some(({ itemData }, at) =>
-      !records[at] || JSON.stringify(itemData) !== JSON.stringify(records[at]))) {
-      throw new WordActionError("actionTypedWorkChanged", { index });
-    }
-    if (scan.places[index] === "italic") {
-      const { cite } = scan.citations[index];
-      const runs = edit.paragraphs.flat();
-      const mask = runs.map(({ text, italic }) => (italic ? "i" : ".").repeat(text.length)).join("");
-      const length = records[0].title.length;
-      if (!sameWords(editText(edit), cite) || mask !== "." + "i".repeat(length) + ".".repeat(cite.length - length - 1)) {
-        formatted.add(index);
-      }
-    }
-    words.set(index, editText(edit));
+export async function typedEdits(doc, selected, { edits }, scan) {
+  const rows = selected.map(({index, records, says}) => ({
+    index, records, says: says ?? scan.citations[index].cite, italic: scan.places[index] === "italic",
+  }));
+  const preview = await doc.review({ check: { selected: rows, edits } });
+  if (!preview) throw new WordActionError("actionCluesNotFormatted");
+  if (preview.changed != null) throw new WordActionError("actionTypedWorkChanged", { index: preview.changed });
+  const words = new Map(), other = new Map(), formatted = new Set();
+  for (const [index, text, same, styled] of preview.rows) {
+    words.set(index, text);
+    if (!same) other.set(index, text);
+    if (styled) formatted.add(index);
   }
-  return { words, formatted, count: answer.edits.length - selected.length };
+  return { words, other, formatted, count: preview.count };
 }
 
-export function changedWords(selected, { words, formatted, count }, expected) {
-  if (formatted?.size) throw new WordActionError("actionTypedChanged");
-  const other = new Map(selected.filter(({ index, says }) => !sameWords(words.get(index), says))
-    .map(({ index }) => [index, words.get(index)]));
+export function changedWords({ other, formatted, count }, expected) {
+  if (formatted.size) throw new WordActionError("actionTypedChanged");
   if (count !== expected) return { other, count };
   if (other.size) return { other };
 }
@@ -823,7 +731,7 @@ export async function repairTyped(doc, scan, selected, ibis, newStyle, count = 0
     let result;
     try {
       const preview = await typedWords(doc, scan, selected, ibis, newStyle);
-      result = changedWords(selected, preview, count) ?? await citeClues(doc, { ...scan, count }, selected, ibis, newStyle);
+      result = changedWords(preview, count) ?? await citeClues(doc, { ...scan, count }, selected, ibis, newStyle);
     } catch (error) {
       if (error.word !== "actionTypedWorkChanged" || !selected.some(({ index }) => index === error.values.index)) throw error;
       result = { skipped: [error.values.index], changed: true };
@@ -839,12 +747,6 @@ export async function repairTyped(doc, scan, selected, ibis, newStyle, count = 0
     selected = selected.filter(({ index }) => !result.skipped.includes(index));
   }
   return { repaired: 0, left };
-}
-
-/** The same words to a reader: a space or dash of another kind is no other word. */
-export function sameWords(one, other) {
-  const [here, there] = [one, other].map((text) => text.replace(/[\u00a0\u2009\u202f]/g, " ").replace(/[\u2010-\u2013]/g, "-").replaceAll("’", "'"));
-  return here === there;
 }
 
 /** One entry at a time, using the engine's style order and the exact document

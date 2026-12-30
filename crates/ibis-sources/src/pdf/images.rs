@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn a_page_image_is_clamped_checked_and_kept() {
         let folder = tempfile::tempdir().unwrap();
-        let scratch = folder.path().canonicalize().unwrap();
+        let scratch = crate::real_path(folder.path()).unwrap();
         let pdf = scratch.join("invented.pdf");
         fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
         let helper = scratch.join("invented-helper");

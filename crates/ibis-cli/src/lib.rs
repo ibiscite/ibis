@@ -179,14 +179,6 @@ fn command_method(name: &str) -> Result<Method, ErrorCode> {
     })
 }
 
-const ONLINE_CHECKS: [(&str, Method); 5] = [
-    ("identifiers", Method::CheckIdentifiers),
-    ("retractions", Method::RetractionCheck),
-    ("links", Method::DeadLinkCheck),
-    ("open-access", Method::OpenAccess),
-    ("names", Method::SuggestNames),
-];
-
 fn reference_args() -> [Arg; 2] {
     [
         Arg::new("key")
@@ -322,7 +314,7 @@ pub fn command() -> Command {
             .action(ArgAction::SetTrue)
             .help_heading(LIBRARIES)
             .display_order(1001)
-            .help("Read the local Zotero 10 personal library, open or closed"),
+            .help("Read the personal library of Zotero 10 or newer on this computer, open or closed"),
     );
     root = root.arg(
         Arg::new("zotero-web")
@@ -529,20 +521,11 @@ pub fn json_before_options_end(arguments: &[std::ffi::OsString]) -> bool {
 pub fn run<R: BufRead, W: Write + Send, E: Write>(
     arguments: Vec<std::ffi::OsString>,
     input: R,
-    mut output: W,
-    mut errors: E,
+    output: W,
+    errors: E,
     mode: OutputMode,
 ) -> u8 {
-    match headless::engine() {
-        Ok(engine) => run_engine(engine, arguments, input, output, errors, mode, Defaults::App),
-        Err(error) => emit_plain(
-            json_before_options_end(&arguments),
-            Err(error.into()),
-            &mut output,
-            &mut errors,
-            mode,
-        ),
-    }
+    run_engine(None, arguments, input, output, errors, mode, Defaults::App)
 }
 /// The same parser and dispatcher can run over a preloaded engine without reading user
 /// files: with no library named, it uses the engine as given, never the app's choice.
@@ -554,7 +537,7 @@ pub fn run_with<R: BufRead, W: Write + Send, E: Write>(
     errors: E,
     mode: OutputMode,
 ) -> u8 {
-    run_engine(engine, arguments, input, output, errors, mode, Defaults::None)
+    run_engine(Some(engine), arguments, input, output, errors, mode, Defaults::None)
 }
 
 /// What a command that reads libraries uses when none is named.
@@ -567,7 +550,7 @@ enum Defaults {
 }
 
 fn run_engine<R: BufRead, W: Write + Send, E: Write>(
-    engine: Engine,
+    supplied: Option<Engine>,
     arguments: Vec<std::ffi::OsString>,
     mut input: R,
     mut output: W,
@@ -653,13 +636,12 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             );
         }
     }
-    let engine = set_up(engine, &matches, defaults);
     if let Some(("help", args)) = matches.subcommand() {
         let help = command_help(&program, args.get_one::<String>("command"));
         return emit_plain(json, Ok(help), &mut output, &mut errors, mode);
     }
     let libraries = library_options(&matches);
-    match execute(&engine, &matches, defaults, &mut input, &mut output, &mut errors, mode) {
+    match execute(supplied, &matches, defaults, &mut input, &mut output, &mut errors, mode) {
         Ok(Execution::Stdio(code)) => code.value(),
         Ok(Execution::Noted(result, notes)) => emit(
             json,
@@ -804,7 +786,7 @@ enum Response {
 }
 type DispatchResult = ibis_engine::DispatchResult<Response>;
 /// The public page for a problem or an idea, filled with the version and
-/// system only; the person reads it in the browser before sending anything.
+/// system only. Opening it gives GitHub those two.
 fn feedback(args: &ArgMatches) -> ibis_engine::DispatchResult {
     use ibis_core::contract::diagnostics::FeedbackKind;
     let kind = if args.get_flag("idea") {
@@ -1177,7 +1159,7 @@ fn suggested_fixes(
     cancel: &Cancellation,
 ) -> Result<Vec<EntryFields>, Failure> {
     let mut suggested = Vec::new();
-    for (flag, method) in [("dois", Method::CheckIdentifiers), ("names", Method::SuggestNames)] {
+    for (flag, method) in ibis_engine::abilities::bib::suggestions() {
         if !args.get_flag(flag) {
             continue;
         }
@@ -1193,7 +1175,7 @@ fn suggested_fixes(
 }
 
 fn execute<R: BufRead, W: Write + Send, E: Write>(
-    engine: &Engine,
+    supplied: Option<Engine>,
     matches: &ArgMatches,
     defaults: Defaults,
     input: &mut R,
@@ -1202,6 +1184,13 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     mode: OutputMode,
 ) -> Result<Execution, Failure> {
     let (name, args) = matches.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    // Most commands, including a connected MCP session, never need a second engine.
+    let local_engine = std::sync::LazyLock::new(|| {
+        supplied
+            .map_or_else(headless::engine, Ok)
+            .map(|engine| set_up(engine, matches, defaults))
+    });
+    let engine = || local_engine.as_ref().map_err(|error| *error);
     // `bib export` from the open libraries is the engine's `export-bib`; from a file it is a `bib` change.
     let (name, args) = match args.subcommand() {
         Some(("export", export)) if name == "bib" && export.get_one::<PathBuf>("from").is_none() => {
@@ -1234,7 +1223,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         && let Some(ability) = ibis_engine::abilities::for_quotation()
         && let Some(doi) = args.get_one::<String>(ability.id)
     {
-        return commands::documents::check_quotation(engine, ability.id, doi, args, input);
+        return commands::documents::check_quotation(engine()?, ability.id, doi, args, input);
     }
     // `check --online WHAT` is one of the engine's online checks.
     let name = if name == Method::Check.as_str() {
@@ -1243,16 +1232,16 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         name
     };
     if name == "gdocs" {
-        return word::gdocs::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
+        return word::gdocs::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     if name == "word" {
-        return word::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
+        return word::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     if name == "obsidian" {
         return obsidian::run(matches, args, output).map(Execution::Stdio);
     }
     if name == "libreoffice" {
-        return libreoffice::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
+        return libreoffice::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
     // The yes to sending something belongs to this process, never to the engine others share.
@@ -1265,10 +1254,19 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
                 .subcommand_matches("import")
                 .is_some_and(|args| !args.get_flag("dry-run"))
         || name == "projects" && matches!(args.subcommand_name(), Some("create" | "rename" | "remove" | "update"));
-    let backend = Backend::new(engine, defaults == Defaults::App && shared);
+    let backend = if defaults == Defaults::App
+        && shared
+        && let Some(backend) = Backend::shared({
+            let saved = matches.clone();
+            move || headless::engine().ok().map(|local| set_up(local, &saved, defaults))
+        }) {
+        backend
+    } else {
+        Backend::Local(engine()?)
+    };
     if name == "doctor" {
         return Ok(Execution::Result(
-            local(doctor::run(engine, matches, mode, defaults)?),
+            local(doctor::run(engine()?, matches, mode, defaults)?),
             None,
         ));
     }
@@ -1291,7 +1289,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         ));
     }
     if name == "projects" {
-        return Ok(Execution::Result(local(writings::run(engine, args, &backend)?), None));
+        return Ok(Execution::Result(
+            local(writings::run(engine()?, args, &backend)?),
+            None,
+        ));
     }
     if name == "zotero-web" {
         return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
@@ -1383,7 +1384,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         let started = mcp::operation_start();
         if let Backend::Remote(remote) = &backend {
             // A lost relay falls back with a fresh selection in Resume.
-            remote.lock().unwrap_or_else(std::sync::PoisonError::into_inner).here = None;
+            remote
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .fallback = None;
         }
         let mut libraries = ServedLibraries::new(matches, "mcp", defaults);
         let startup = libraries.open(&backend);
@@ -1407,6 +1411,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         );
         let result = match resume {
             Ok(Some(resume)) => {
+                let engine = engine()?;
                 let startup = if matches!(backend, Backend::Remote(_)) {
                     libraries.open(&Backend::Local(engine))
                 } else {
@@ -1433,12 +1438,12 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         }));
     }
     if name == "serve" {
-        return serve(engine, matches, args, defaults, input, output);
+        return serve(engine()?, matches, args, defaults, input, output);
     }
     let opened = open_libraries(&backend, matches, name, defaults)?;
     if name == "sources" {
         return Ok(Execution::Result(
-            local(sources::run(engine, matches, args, &opened.names, &opened.tokens)?),
+            local(sources::run(engine()?, matches, args, &opened.names, &opened.tokens)?),
             None,
         ));
     }

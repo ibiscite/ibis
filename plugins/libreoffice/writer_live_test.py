@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -51,7 +52,7 @@ def load_tests(loader, tests, pattern):
     if group is None:
         return tests
     cases = [case for suite in tests for case in suite]
-    selected = cases[("1", "2", "3").index(group)::3]
+    selected = cases[("1", "2", "3", "4").index(group)::4]
     if not selected:
         raise RuntimeError("Empty Writer test group")
     return unittest.TestSuite(selected)
@@ -503,7 +504,9 @@ class WriterLiveTest(unittest.TestCase):
         self.assertIn(other, prefs())
         self.assertEqual(self.restyle(include_url=False, journal_abbreviations=True), [])
         self.assertFalse(self.preferences["journal_abbreviations"])
-        self.assertEqual(prefs(), xml)
+        # Each change has its own mark. Everything else is as it was.
+        step = re.compile('<pref name="ibisStep" value="[^"]*"/>')
+        self.assertEqual(step.sub("", prefs()), step.sub("", xml))
 
     def numbered_list(self):
         self.type("First.")

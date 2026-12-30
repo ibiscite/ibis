@@ -8,6 +8,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+/** What Ibis answers the sidebar that asks whether it is Ibis, and the pass both make. */
+export function greeting({ nonce }, key = "invented") {
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const salt = hash("invented salt"), made = nonce + salt + hash(key);
+  return { salt, proof: hash("ibis app " + made), pass: hash("ibis sidebar " + made) };
+}
+
 /** Docs' positions for a table's start, a row, a cell and a table's end. */
 export const TABLE = "\u0010", ROW = "\u0011", CELL = "\u0012", END = "\u0013";
 export const table = (...rows) => TABLE + rows.map(cells => ROW + cells.map(text => CELL + text + "\n").join("")).join("") + END;
@@ -25,7 +32,7 @@ function node(kind, children = [], text = "") {
 }
 
 export class FakeDoc {
-  id = "invented-doc";
+  id = `invented-doc-${crypto.randomUUID()}`;
   tab = "invented-tab";
   revision = 1;
   history = [];
@@ -35,7 +42,7 @@ export class FakeDoc {
   at = null;
   segment = null;
   constructor(text = "", offset = text.length, source = readFileSync(new URL("Code.js", import.meta.url), "utf8")) {
-    this.data = { text: " " + text + "\n", names: {}, notes: {}, marks: {} };
+    this.data = { text: " " + text + "\n", names: {}, notes: {}, marks: {}, styles: {} };
     this.offset = offset;
     this.context = vm.createContext({
       DocumentApp: { getActiveDocument: () => this, ElementType: type },
@@ -60,6 +67,7 @@ export class FakeDoc {
   getCursor() {
     if (this.offset == null) return null;
     const { documentTab } = this.get().tabs[0];
+    if (this.segment && !documentTab.footnotes?.[this.segment]) return null;
     const content = this.segment ? documentTab.footnotes[this.segment].content : documentTab.body.content;
     const index = this.at ?? this.offset + 1;
     let caret = null;
@@ -88,7 +96,7 @@ export class FakeDoc {
   }
   get() {
     const { text, names, notes, marks } = this.data;
-    const read = (story, from, marks = {}) => {
+    const read = (story, from, marks = {}, segment = "") => {
       let pos = from;
       const position = at => at ? { startIndex: at } : {};
       const paragraph = () => {
@@ -99,7 +107,7 @@ export class FakeDoc {
           const at = pos++;
           elements.push({ ...position(at), endIndex: pos, ...(marks[at] ?
             { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
-              { inlineObjectElement: {} } : { textRun: { content: ch,
+              { inlineObjectElement: {} } : { textRun: { content: ch, textStyle: this.data.styles[segment]?.[at],
               ...(from === 1 && this.raised?.includes(at) && { textStyle: { baselineOffset: "SUPERSCRIPT" } }) } }) });
         }
         return { ...position(startIndex), endIndex: pos, paragraph: { elements } };
@@ -122,7 +130,7 @@ export class FakeDoc {
       };
       return blocks([]);
     };
-    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, said]) => [id, { content: read(said, 0) }]));
+    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, said]) => [id, { content: read(said, 0, {}, id) }]));
     const namedRanges = Object.fromEntries(Object.entries(names).map(([id, range]) => [id, { namedRanges: [range] }]));
     return { documentId: this.id, revisionId: String(this.revision),
       tabs: [{ tabProperties: { tabId: this.tab }, documentTab: {
@@ -142,7 +150,13 @@ export class FakeDoc {
   paste(at, text) { this.edit(at, at, text); }
   batch({ writeControl, requests }, id) {
     assert.equal(id, this.id);
-    assert.equal(writeControl.requiredRevisionId, String(this.revision));
+    if (this.advance) {
+      const change = this.advance;
+      this.advance = null;
+      change(this.data);
+      this.revision++;
+    }
+    if (writeControl.requiredRevisionId !== String(this.revision)) throw Error("The required revision does not match");
     const next = structuredClone(this.data);
     const replies = requests.map(request => {
       const [method, value] = Object.entries(request)[0];
@@ -163,6 +177,10 @@ export class FakeDoc {
           ranges: [{ ...(segmentId && { segmentId }), ...(startIndex && { startIndex }), endIndex }] };
       } else if (method === "updateParagraphStyle" || method === "updateTextStyle") {
         assert.ok(at.endIndex > at.startIndex && at.endIndex <= story.length);
+        if (value.textStyle) {
+          const runs = next.styles[at.segmentId ?? ""] ??= [];
+          for (let i = at.startIndex; i < at.endIndex; i++) runs[i] = value.textStyle;
+        }
       } else {
         assert.ok(["insertText", "deleteContentRange", "createFootnote"].includes(method));
         const start = at.index ?? at.startIndex, end = at.endIndex ?? start;
@@ -191,6 +209,9 @@ export class FakeDoc {
 
 function splice(data, start, end, insert, segment) {
   const story = segment ? data.notes[segment] : data.text;
+  const key = segment ?? "";
+  const runs = data.styles[key];
+  if (runs) data.styles[key] = runs.slice(0, start).concat(Array(insert.length), runs.slice(end));
   const result = story.slice(0, start) + insert + story.slice(end);
   if (segment) data.notes[segment] = result;
   else {
@@ -201,6 +222,7 @@ function splice(data, start, end, insert, segment) {
       else if (+key >= end) marks[+key + start - end + insert.length] = note;
       else {
         delete data.notes[note];
+        delete data.styles[note];
         for (const [id, { ranges }] of Object.entries(data.names)) if (ranges?.[0].segmentId === note) delete data.names[id];
       }
     }
@@ -218,7 +240,7 @@ function splice(data, start, end, insert, segment) {
 }
 
 /** `kept` is what this browser still has from an earlier sidebar. */
-export async function mountSidebar(html, doc, events, fetch, kept = new Map()) {
+export async function mountSidebar(html, doc, events, fetch, kept = new Map(), choose) {
   const script = {
     withSuccessHandler(resolve) {
       return { withFailureHandler(reject) {
@@ -249,15 +271,31 @@ export async function mountSidebar(html, doc, events, fetch, kept = new Map()) {
     scrollIntoView() {}
   }
   const elements = Object.fromEntries([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, new Element()]));
+  // The frame is a different origin. The sidebar can exchange messages
+  // with this window, but cannot see or operate its controls.
+  let heard;
+  function iframe() {
+    const frame = new Element();
+    const origin = "http://127.0.0.1:37478";
+    const send = data => heard?.({origin,source:frame.contentWindow,data:{ibis:"picker",...data}});
+    frame.contentWindow = {async postMessage(request, to) {
+      if (to !== origin) throw Error("wrong recipient");
+      send(await choose(request));
+    }};
+    queueMicrotask(() => send({ready:true}));
+    return frame;
+  }
   const main = { hidden: true };
   const document = {
     documentElement: {}, body: new Element(), getElementById: id => elements[id],
-    createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
+    createElement: tag => tag === "iframe" ? iframe() : new Element(), querySelector: () => main, querySelectorAll: () => [],
   };
   await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
-    document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
+    document, google: { script: { run: script } }, crypto, performance, AbortController, TextEncoder, TextDecoderStream, setTimeout, clearTimeout,
     Option: class { constructor(title, value) { this.title = title; this.value = value; } },
     fetch,
+    addEventListener(name, handler) { if (name === "message") heard = handler; },
+    removeEventListener(name, handler) { if (heard === handler) heard = null; },
     localStorage: {
       getItem: name => kept.get(name) ?? null,
       setItem: (name, value) => kept.set(name, String(value)),

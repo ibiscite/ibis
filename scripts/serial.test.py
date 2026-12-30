@@ -66,7 +66,8 @@ with build_turn.turn():
                     return 0 if words == build else 13
 
                 self.assertEqual(build_turn.run(command, finish), 13)
-                self.assertEqual(calls, [(build, True), (command, whole)])
+                run = [*contracts, "--no-build"] if command == contracts else command
+                self.assertEqual(calls, [(build, True), (run, whole)])
                 calls.clear()
                 with mock.patch.dict(os.environ, CI="true"):
                     self.assertEqual(build_turn.run(command, finish), 13)

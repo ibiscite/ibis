@@ -11,7 +11,7 @@ from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document
 
 DOWN, SPACE = 0x28, 0x20
 AUTHORS = "Show authors"
-LANGUAGE = "Interface language"
+EMAIL = "Email for Unpaywall"
 WORD_FIELDS = "Editable citations in Word"
 KEY_FORMAT = "Default citation key format"
 NO_MATCH = "zzibisqualificationzz"
@@ -158,14 +158,14 @@ def exercise(app, env, module, driver, pictures):
 
             if layout == "wide":
                 phase = "selecting Libraries after submitting search"
-                submit_query(LANGUAGE)
+                submit_query(EMAIL)
                 if not state(page="Libraries").get("selected"):
                     raise AssertionError("WinUI did not select Libraries")
-                stays_on_page("Libraries", LANGUAGE)
+                stays_on_page("Libraries", EMAIL)
 
                 phase = "saving the Unpaywall email"
-                find_hit("Email for Unpaywall")
-                wait(process, lambda: state().get("focus") == "Email for Unpaywall", "email editor focus")
+                find_hit(EMAIL)
+                wait(process, lambda: state().get("focus") == EMAIL, "email editor focus")
                 press(check.CTRL, 0x41)
                 driver.text("reader@example.org")
                 press(check.ENTER)

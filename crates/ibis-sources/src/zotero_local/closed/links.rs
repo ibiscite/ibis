@@ -113,7 +113,7 @@ mod tests {
     /// `real/draft.md`, a linked folder `via` and a linked file `real/link.md`.
     fn folder() -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir().unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = crate::real_path(folder.path()).unwrap();
         std::fs::create_dir(root.join("real")).unwrap();
         std::fs::write(root.join("real/draft.md"), "mine").unwrap();
         symlink("real", root.join("via")).unwrap();

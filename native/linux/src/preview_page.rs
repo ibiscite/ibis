@@ -307,6 +307,7 @@ impl Page {
 
         // GtkTextView exposes GtkAccessibleText. Its native keyboard selection
         // also feeds the same engine geometry as a gesture over the PDF.
+        let view = self.text.downgrade();
         buffer.connect_mark_set(move |buffer, _, mark| {
             if !mark
                 .name()
@@ -318,6 +319,11 @@ impl Page {
             let bounds = buffer
                 .selection_bounds()
                 .map(|(start, end)| start.offset() as usize..end.offset() as usize);
+            // GTK also ends a selection when words are selected elsewhere. That is
+            // not this reader's choice, and a comparison still needs the passage.
+            if bounds.is_none() && view.upgrade().is_some_and(|view| !view.has_focus()) {
+                return;
+            }
             select(SelectionInput::transcript(&text, bounds));
         });
     }
@@ -344,37 +350,35 @@ impl Page {
         self.canvas.add_controller(clicks);
         let gesture = gtk::GestureDrag::builder().button(gdk::BUTTON_PRIMARY).build();
         let turn = Rc::new(Cell::new(None));
+        let page_width = f64::from(self.info.width);
+        let page_height = f64::from(self.info.height);
+        let point = move |canvas: &gtk::Widget, x: f64, y: f64| {
+            (
+                (x * page_width / f64::from(canvas.width().max(1))).clamp(0., page_width) as i32,
+                (y * page_height / f64::from(canvas.height().max(1))).clamp(0., page_height) as i32,
+            )
+        };
         let started = turn.clone();
-        gesture.connect_drag_begin(move |_, _, _| started.set(begin()));
+        gesture.connect_drag_begin(move |gesture, x, y| {
+            if let Some(canvas) = gesture.widget() {
+                started.set(begin().map(|id| (id, point(&canvas, x, y), x, y)));
+            }
+        });
         let cancelled = turn.clone();
         let select = Rc::new(select);
         let cancel = select.clone();
         gesture.connect_cancel(move |_, _| {
-            if let Some(id) = cancelled.take() {
-                cancel(id, SelectionInput::Unmapped, 1, gdk::ModifierType::empty());
+            if let Some((id, origin, ..)) = cancelled.take() {
+                cancel(id, SelectionInput::Drag(origin, origin), 1, gdk::ModifierType::empty());
             }
         });
-        let page_width = f64::from(self.info.width);
-        let page_height = f64::from(self.info.height);
         gesture.connect_drag_end(move |gesture, dx, dy| {
-            let Some(id) = turn.take() else { return };
-            let (Some((x, y)), Some(canvas)) = (gesture.start_point(), gesture.widget()) else {
-                return select(id, SelectionInput::Unmapped, 1, gdk::ModifierType::empty());
-            };
-            let point = |x: f64, y: f64| {
-                (
-                    (x * page_width / f64::from(canvas.width().max(1))).clamp(0.0, page_width) as i32,
-                    (y * page_height / f64::from(canvas.height().max(1))).clamp(0.0, page_height) as i32,
-                )
+            let Some((id, from, x, y)) = turn.take() else { return };
+            let Some(canvas) = gesture.widget() else {
+                return select(id, SelectionInput::Drag(from, from), 1, gdk::ModifierType::empty());
             };
             let times = presses.replace(1);
-            let (from, to) = (point(x, y), point(x + dx, y + dy));
-            // A drag lost to clipping or rounding is not a click to clear the passage.
-            let input = if from == to && (dx != 0.0 || dy != 0.0) {
-                SelectionInput::Unmapped
-            } else {
-                SelectionInput::Drag(from, to)
-            };
+            let input = SelectionInput::Drag(from, point(&canvas, x + dx, y + dy));
             select(id, input, times, gesture.current_event_state());
         });
         self.canvas.add_controller(gesture);

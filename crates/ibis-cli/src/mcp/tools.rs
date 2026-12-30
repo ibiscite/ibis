@@ -66,19 +66,16 @@ enum Answer {
 
 impl Tool {
     fn input(&self) -> Value {
-        match self.answer {
-            Answer::Ability(ability) | Answer::Link(ability) => abilities::input(ability),
-            _ => (self.input)(),
-        }
+        (self.input)()
     }
 }
 
 // An adapter replaces just the parts of the row that differ for MCP.
 // A plain action goes through the engine's JSON dispatcher.
-const fn action<M: Row>(title: &'static str, adapt: Option<SessionTool>) -> Tool {
+const fn action<M: Row>(name: &'static str, title: &'static str, adapt: Option<SessionTool>) -> Tool {
     assert!(matches!(M::METHOD.action(), Some(id) if id.spec().agent.is_some()));
     Tool {
-        name: M::NAME,
+        name,
         title,
         description: M::DOCS,
         input: || M::METHOD.params_schema(),
@@ -86,54 +83,6 @@ const fn action<M: Row>(title: &'static str, adapt: Option<SessionTool>) -> Tool
         answer: Answer::Action(M::METHOD, adapt),
     }
 }
-
-const TOOLS: &[Tool] = &[
-    Tool {
-        description: "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here. Entries in closest_passages are guesses to read, never sources or pages to cite as fact. Never pass near_page as a locator.",
-        input: search_input,
-        output: search_output,
-        ..action::<methods::Search>("Search references", Some(search))
-    },
-    Tool {
-        description: "Read a reference's fields (pages, publisher, identifiers) by ref. Not needed before citing.",
-        input: show_input,
-        output: show_output,
-        ..action::<methods::Show>("Show a reference", Some(show))
-    },
-    Tool {
-        description: "mcp-cite-description",
-        input: cite_input,
-        output: cite_output,
-        ..action::<methods::Cite>("Format a citation", Some(cite))
-    },
-    Tool {
-        description: "List the open libraries: each one's id, whether references can be added to it, and what is wrong in it, entry by entry. Call it when a search misses something the user expects. Also names the projects whose bibliography takes additions.",
-        input: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
-        output: libraries_output,
-        ..action::<methods::Libraries>("List open libraries", Some(libraries))
-    },
-    Tool {
-        description: "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
-        input: checking::check_input,
-        output: checking::check_output,
-        ..action::<methods::Check>("Check a manuscript's citations", Some(checking::check))
-    },
-    Tool {
-        name: "bib_check",
-        description: "Check a saved .bib file without changing it: duplicate keys, DOIs or titles, missing required fields, damaged entries, capitals a style would lowercase, bytes that are not UTF-8 and keys off the file's pattern. The user fixes them with ibis bib fix.",
-        input: checking::bib_input,
-        output: checking::bib_output,
-        ..action::<methods::Bib>("Check a .bib file", Some(checking::check_bib))
-    },
-    Tool {
-        description: "Find CSL style ids by journal or style name. With no query, also lists the locales cite accepts.",
-        ..action::<methods::Styles>("Find citation styles", Some(styles))
-    },
-    Tool {
-        description: "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
-        ..action::<methods::Verify>("Check citations", None)
-    },
-];
 
 mod abilities;
 mod checking;
@@ -401,13 +350,40 @@ pub(crate) fn agent_tools() -> std::collections::BTreeMap<&'static str, &'static
     actions
 }
 
+// Keep the public display order while the rows stay in protocol order.
+macro_rules! tools_from_rows {
+    ($($method:ident [$($command:tt)?] [$({$order:literal, $name:literal, $title:literal, $adapt:expr, $($fields:tt)*})?])*) => {
+        static TOOLS:std::sync::LazyLock<Vec<Tool>>=std::sync::LazyLock::new(|| {
+            let mut tools = vec![
+                $($(( $order, Tool {
+                     $($fields)*
+                    ..action::<methods::$method>($name,$title,$adapt)
+                } ),)?)*
+                (15, reading::FILE),
+            ];
+            tools.sort_by_key(|(at,_)|*at);
+            tools.into_iter().map(|(_,tool)|tool).collect()
+        });
+    };
+}
+ibis_engine::ibis_frontends!(tools_from_rows);
+
 fn tools() -> impl Iterator<Item = &'static Tool> {
+    static SESSION: std::sync::LazyLock<Vec<&Tool>> = std::sync::LazyLock::new(|| {
+        let mut tools: Vec<_> = writing::TOOLS.iter().chain(abilities::TOOLS.iter()).collect();
+        // Preserve discovery order regardless of source-folder order.
+        tools.sort_by_key(|t| match t.answer {
+            Answer::Adds(_) => 0,
+            Answer::Lists(_) => 1,
+            Answer::ProposesEdit(_) => 2,
+            Answer::ProposesOutput(_) => 3,
+            _ => 4,
+        });
+        tools
+    });
     TOOLS
         .iter()
-        .chain(reading::TOOLS)
-        .chain(online::TOOLS)
-        .chain(writing::TOOLS)
-        .chain(abilities::TOOLS.iter())
+        .chain(SESSION.iter().copied())
         .filter(|tool| !matches!(tool.answer, Answer::Action(method, _) if !method.offered()))
 }
 
@@ -542,24 +518,25 @@ fn media(data: &mut Value) -> Option<Value> {
 
 pub(super) fn call(
     engine: &Engine,
-    session: &super::Session,
+    session: &mut super::Session,
     tool: &Tool,
     arguments: &Value,
     cancel: &Cancellation,
 ) -> Value {
+    session.spent.take();
+    session.library.take();
+    session.asked = None;
     let searches = session.search_enabled();
-    let answered = reach(engine, searches, tool, arguments).and_then(|engine| {
+    let app = session.settings_client.clone();
+    let answered = reach(engine, app.as_deref(), searches, tool, arguments).and_then(|engine| {
         let answered = answer(&engine, session, tool, arguments, cancel);
         // An online check can take minutes. Switched off meanwhile, its answer
         // stays here, and so does a refusal, which can tell what a library lacks.
-        if session.search.get().is_none()
-            && let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel)
-        {
-            // What is saved already is said, and only that, so the app does not ask again.
-            return Err(match &answered {
-                Ok((data, _)) if saved(tool, data) => Refusal::bad(ToolProblem::SavedThenOff, &[]),
-                _ => refusal,
-            });
+        if session.search.get().is_none() {
+            if let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel) {
+                return Err(withheld(tool, answered.as_ref().ok().map(|(data, _)| data), refusal));
+            }
+            session.asked = Some((tool.name, searches));
         }
         let (mut data, text) = answered?;
         let media = media(&mut data);
@@ -596,6 +573,24 @@ fn saved(tool: &Tool, data: &Value) -> bool {
     }
 }
 
+/// What is saved already is said, and only that, so the app does not ask again.
+fn withheld(tool: &Tool, data: Option<&Value>, refusal: Refusal) -> Refusal {
+    match data {
+        Some(data) if saved(tool, data) => Refusal::bad(ToolProblem::SavedThenOff, &[]),
+        _ => refusal,
+    }
+}
+
+/// Asks a last time, when the reply can be written: another reply may have
+/// held it up for long. Gives what to say instead.
+pub(super) fn refused_since(engine: &Engine, session: &mut Session, result: &Value) -> Option<Refusal> {
+    let (name, searched) = session.asked.take()?;
+    let tool = tools().find(|tool| tool.name == name)?;
+    let refusal = still_allowed(engine, session, tool, searched, &Cancellation::default()).err()?;
+    let data = (result["isError"] == false).then(|| &result["structuredContent"]);
+    Some(withheld(tool, data, refusal))
+}
+
 /// Asks again, once the answer is there, what [`resolve_tool`] asked before it.
 fn still_allowed(
     engine: &Engine,
@@ -611,10 +606,16 @@ fn still_allowed(
     if searched && !session.search_enabled() {
         return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
     }
+    if let Some(library) = session.library.get()
+        && session.spent.get().is_none()
+        && !reading::allowed(engine, session, library)
+    {
+        return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
+    }
     match permissions(engine, session, cancel, tool) {
-        // Reading a PDF asks about that PDF again itself, and uses up a
-        // permission given once.
-        Err(refusal) if refusal.problem.code != "invalid-attachment-text" => Err(refusal),
+        // Only the call which spent a one-time grant can finish without it.
+        Err(refusal) if session.spent.get().is_some() && refusal.problem.code == "invalid-attachment-text" => Ok(()),
+        Err(refusal) => Err(refusal),
         Ok(false) => Err(Refusal::bad(ToolProblem::OutputsDisabled, &[])),
         _ => Ok(()),
     }
@@ -646,13 +647,19 @@ pub(super) fn tool_error(
 /// off, a tool that needs no search works only on what the app sends itself: it
 /// gets an engine without libraries, and an online check takes one given value.
 /// Whatever the engine passes on, it treats its paths as the app's.
-fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
+fn reach(
+    engine: &Engine,
+    app: Option<&str>,
+    searches: bool,
+    tool: &Tool,
+    arguments: &Value,
+) -> Result<Engine, Refusal> {
     let online = matches!(tool.answer, Answer::Link(_))
         || matches!(tool.answer, Answer::Action(method, _)
         if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
     // `permissions` refuses the other tools without search.
     if !online || searches {
-        return Ok(engine.for_ai_app());
+        return Ok(engine.for_ai_app().named(app));
     }
     if let Answer::Action(method, _) = tool.answer
         && let Some(fields) = arguments.as_object()
@@ -660,7 +667,7 @@ fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Res
     {
         return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
     }
-    Ok(engine.without_libraries()?.for_ai_app())
+    Ok(engine.without_libraries()?.for_ai_app().named(app))
 }
 
 fn answer(
@@ -1772,12 +1779,10 @@ fn refusal(result: &CitationResult) -> Refusal {
     refusal
 }
 
-/// Run by `node scripts/gen.mjs`, which places it in `fixtures/mcp-tools.json`.
-#[test]
-#[ignore = "writes the generated tool list for gen.mjs"]
-fn write_tool_list() {
-    let directory = std::env::var_os("IBIS_GEN_DIR").unwrap_or_else(|| panic!("set IBIS_GEN_DIR"));
-    let list = tools().map(|tool| entry(tool, true, true)).collect::<Vec<_>>();
-    let text = serde_json::to_string_pretty(&list).unwrap_or_else(|e| panic!("{e}")) + "\n";
-    std::fs::write(std::path::Path::new(&directory).join("mcp-tools.json"), text).unwrap_or_else(|e| panic!("{e}"));
+/// Full tool schemas before applying the caller's grants.
+pub fn tool_list() -> Vec<Value> {
+    tools().map(|tool| entry(tool, true, true)).collect()
 }
+
+#[cfg(test)]
+mod permissions;

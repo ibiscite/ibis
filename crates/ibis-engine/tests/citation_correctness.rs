@@ -1,23 +1,11 @@
 //! Invented inputs, checked at the boundary shared by preview and paste (#1519).
 #![cfg(test)]
 
+use crate::support::citation::{self, APA, bib, request, zotero};
 use ibis_core::contract::*;
 use ibis_csl::Formatter;
-use ibis_sources::zotero::{ZoteroItem, map_item};
+use ibis_sources::zotero::map_item;
 use serde_json::{Value, json};
-
-fn bib(text: &str) -> Snapshot {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("invented.bib");
-    std::fs::write(&path, text).unwrap();
-    ibis_sources::load_file(&path).unwrap().snapshot
-}
-
-fn zotero(fields: Value) -> Snapshot {
-    let item: ZoteroItem = serde_json::from_value(fields).unwrap();
-    let mapped = map_item(LibraryId::digest(b"invented"), &item).unwrap();
-    Snapshot::new(vec![LibraryObject::Record(mapped.record)]).unwrap()
-}
 
 fn csl(fields: Value) -> Snapshot {
     Snapshot::new(vec![LibraryObject::Record(Record {
@@ -31,18 +19,8 @@ fn csl(fields: Value) -> Snapshot {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })])
-    .unwrap()
-}
-
-fn request(snapshot: &Snapshot, style: &str, form: CitationForm) -> CitationRequest {
-    serde_json::from_value(json!({
-        "items": snapshot.objects().iter().filter_map(|object| match &object.object {
-            LibraryObject::Record(record) => Some(json!({"item":record.id})),
-            _ => None,
-        }).collect::<Vec<_>>(),
-        "output":{"kind":"csl","style":style}, "form":form,
-    }))
     .unwrap()
 }
 
@@ -50,34 +28,12 @@ fn format(formatter: &Formatter, snapshot: &Snapshot, form: CitationForm) -> Cit
     formatter.format(snapshot, &request(snapshot, "apa", form)).unwrap()
 }
 
-const APA_ENTRY: &str = "<p class=\"csl-entry\" style=\"margin: 0 0 0em 0.5in; text-indent: -0.5in; \">";
-
-/// An APA bibliography is copied with double spacing and a hanging indent on
-/// each entry, a paragraph as Word keeps it, and every entry ends its paragraph; a citation has no layout.
 fn paste(result: &CitationResult, text: &str, html: &str, rtf_body: &str) {
-    let (html, settings, rtf_body) = if html.starts_with("<div class=\"csl-entry\">") {
-        (
-            format!(
-                "<div class=\"csl-bib-body\" style=\"line-height: 2; \">{}</div>",
-                html.replace("<div class=\"csl-entry\">", APA_ENTRY)
-                    .replace("</div>", "</p>")
-            ),
-            r" \li720 \fi-720 \sl480 \slmult1 \sa0 ",
-            format!("{rtf_body}\\par"),
-        )
+    if html.starts_with("<div class=\"csl-entry\">") {
+        citation::paste(result, &APA, text, html, rtf_body);
     } else {
-        (html.to_owned(), "", rtf_body.to_owned())
-    };
-    assert_eq!(result.text, text);
-    assert_eq!(result.html.as_deref(), Some(html.as_str()));
-    assert_eq!(
-        result.rtf.as_deref(),
-        Some(
-            format!("{{\\rtf1\\ansi\\deff0{{\\fonttbl{{\\f0 Times New Roman;}}}}\\f0{settings}\n{rtf_body}\n}}")
-                .as_str()
-        )
-    );
-    assert!(result.copy_content(result.outcomes.len()).is_some());
+        citation::check_paste(result, text, html, "", rtf_body);
+    }
 }
 
 #[test]

@@ -1,11 +1,61 @@
-//! Read only the photograph chosen in the file portal. Neither the photo
-//! nor its words enter the picker query, library or daemon.
+//! The photo and copied screenshot use the same bounded raster decoder and
+//! local OCR. Only screenshot text goes to the engine for a search.
 use super::*;
 use gtk::gdk_pixbuf::PixbufLoader;
 use ibis_core::printed_page;
 use std::io::Read;
 
+const LIMIT: u64 = 64 * 1024 * 1024;
+
 impl Picker {
+    pub(super) async fn copied_screenshot(&self, window: &gtk::Window, guard: Option<u64>) -> PickerOutcome {
+        let opening = self.opening.get();
+        let current = || {
+            guard == Some(self.clipboard_changes.get())
+                && !self.closed.get()
+                && window.is_active()
+                && self.opening.get() == opening
+        };
+        if !current() {
+            return PickerOutcome::Failed {};
+        }
+        let Ok((stream, _)) = self
+            .search
+            .clipboard()
+            .read_future(&["image/png", "image/jpeg"], glib::Priority::DEFAULT)
+            .await
+        else {
+            return PickerOutcome::Failed {};
+        };
+        let mut data = Vec::new();
+        while current() {
+            let Ok(chunk) = stream.read_bytes_future(65536, glib::Priority::DEFAULT).await else {
+                return PickerOutcome::Failed {};
+            };
+            if chunk.is_empty() {
+                break;
+            }
+            if data.len() + chunk.len() > LIMIT as usize {
+                return PickerOutcome::Failed {};
+            }
+            data.extend_from_slice(&chunk);
+        }
+        if !current() {
+            return PickerOutcome::Failed {};
+        }
+        let Ok(Some((_, bytes))) = gio::spawn_blocking(move || raster(&data)).await else {
+            return PickerOutcome::Failed {};
+        };
+        if !current() {
+            return PickerOutcome::Failed {};
+        }
+        match crate::screen_text::read_photo(&bytes, catalogue::language().tag()).await {
+            _ if !current() => PickerOutcome::Failed {},
+            Ok(lines) => PickerOutcome::Text { text: lines.join("\n") },
+            Err(_) => PickerOutcome::NoReader {},
+        }
+    }
+
     pub(super) async fn read_page_photo(self: &Rc<Self>, window: &gtk::Window) -> PickerOutcome {
         let _outside = Outside::new(self);
         let opening = self.opening.get();
@@ -44,7 +94,6 @@ impl Picker {
 
 /// Pin the decoder to a raster format and apply the camera orientation.
 fn decode(path: &str) -> Option<(gdk::Texture, glib::Bytes)> {
-    const LIMIT: u64 = 64 * 1024 * 1024;
     let file = std::fs::File::open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
@@ -53,6 +102,10 @@ fn decode(path: &str) -> Option<(gdk::Texture, glib::Bytes)> {
     if file.take(LIMIT + 1).read_to_end(&mut data).ok()? as u64 > LIMIT {
         return None;
     }
+    raster(&data)
+}
+
+fn raster(data: &[u8]) -> Option<(gdk::Texture, glib::Bytes)> {
     let format = if data.starts_with(b"\xff\xd8") { "jpeg" } else { "png" };
     let loader = PixbufLoader::with_type(format).ok()?;
     loader.connect_size_prepared(|loader, width, height| {
@@ -63,7 +116,7 @@ fn decode(path: &str) -> Option<(gdk::Texture, glib::Bytes)> {
             loader.set_size(scale(width), scale(height));
         }
     });
-    let written = loader.write(&data);
+    let written = loader.write(data);
     loader.close().ok()?;
     written.ok()?;
     let image = loader.pixbuf()?.apply_embedded_orientation()?;

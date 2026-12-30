@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { afterRepair, zoomPage, excelSelection } from "./session.mjs";
-import { read } from "./mac.mjs";
 import { textDocument } from "./office.mjs";
 
 test("repair success survives a failed rescan", async () => {
@@ -66,15 +65,7 @@ test("a title containing ZOTERO_BIBL stays in the citation history", async () =>
   const { office } = spreadsheet();
   const doc = textDocument(office, { rows: true });
   const code = ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"itemData":{"title":"ZOTERO_BIBL"}}]} ';
-  const id = await doc.placeholder({ code });
+  const id = await doc.project({ code });
   await doc.apply(await doc.read(), { edits: [{ id, code, paragraphs: [[{ text: "(Vale)" }]] }] });
   assert.deepEqual((await doc.read()).fields.map(field => field.code), [code]);
-});
-
-test("the Mac reader keeps Word hyphens in field codes and results", () => {
-  const code = " ADDIN ZOTERO_ITEM CSL_CITATION {\"title\":\"A\u001eB\"} ";
-  const text = "Vale\u001fFen\u001eMay";
-  const snapshot = read((script, [column, record]) =>
-    ["F", "b1", "7", "0", code, text].join(column) + record);
-  assert.deepEqual(snapshot.fields, [{ id: "b1", note: 0, code, text }]);
 });

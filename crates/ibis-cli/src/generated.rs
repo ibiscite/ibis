@@ -30,9 +30,18 @@ fn reference(root: &Command) -> String {
             );
         }
     }
+    let mut listed = std::collections::BTreeSet::new();
     for ability in ibis_engine::abilities::ALL {
         let name = ability.mode.unwrap_or(ability.id);
-        let _ = write!(out, "\n#### About `ibis {name}`\n\n{}", ability.help);
+        if listed.insert(name) {
+            let _ = writeln!(out, "\n#### About `ibis {name}`");
+            for job in ibis_engine::abilities::ALL
+                .iter()
+                .filter(|job| job.mode.unwrap_or(job.id) == name)
+            {
+                let _ = write!(out, "\n{}", job.help);
+            }
+        }
     }
     out
 }

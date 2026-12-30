@@ -97,7 +97,7 @@ pub fn write_native_inputs(directory: &Path) -> Written {
         .words
         .into_iter()
         .filter_map(|(id, word)| match word {
-            picker::PluginWord::Text(text) if id.starts_with("action") || id == "emptyLeft" => {
+            picker::PluginWord::Text(text) if id.starts_with("action") => {
                 Some((id, ibis_engine::catalogue::unmarked(&text)))
             }
             _ => None,
@@ -108,6 +108,31 @@ pub fn write_native_inputs(directory: &Path) -> Written {
     let obsidian_words: BTreeMap<_, _> = Language::ALL
         .into_iter()
         .map(|language| (language.tag(), picker::obsidian_words(language)))
+        .collect();
+    let scenes: BTreeMap<_, _> = Language::ALL
+        .into_iter()
+        .map(|language| {
+            let mut pane = picker::word_pane_words(language);
+            pane.words.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    "locator"
+                        | "locatorFor"
+                        | "add"
+                        | "insert"
+                        | "searchLibrary"
+                        | "references"
+                        | "clearSearch"
+                        | "untitled"
+                        | "prefix"
+                        | "suffix"
+                )
+            });
+            (
+                language.tag(),
+                serde_json::json!({"words":pane.words, "picker":pane.picker}),
+            )
+        })
         .collect();
     // Obsidian's own language codes, matched here by the engine's negotiation,
     // so the plugin never negotiates on its own. A code that matches nothing
@@ -120,7 +145,9 @@ pub fn write_native_inputs(directory: &Path) -> Written {
         .collect();
     fs::write(
         directory.join("obsidian-words.json"),
-        serde_json::to_vec(&serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words }))?,
+        serde_json::to_vec(
+            &serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words, "scenes": scenes }),
+        )?,
     )?;
     fs::write(
         directory.join("obsidian-apps.json"),

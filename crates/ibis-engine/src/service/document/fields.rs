@@ -16,6 +16,7 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
+pub(crate) use codec::{instruction, spot, stamp, with_id};
 mod works;
 
 use super::super::formatting::formatter_error;
@@ -99,11 +100,31 @@ pub struct FieldsRequest {
 impl FieldsRequest {
     pub fn needs_library(&self) -> bool {
         self.current_library
-            || self.fields.iter().any(|field| {
-                matches!(field.set, Some(FieldSet::Citation(_)))
-                    || matches!(&field.set, Some(FieldSet::Correct { cites, .. })
-                    if cites.iter().any(|cite| matches!(cite, CorrectedCite::Cite(_))))
-            })
+            || self
+                .fields
+                .iter()
+                .any(|field| field.set.as_ref().is_some_and(FieldSet::needs_library))
+    }
+}
+
+impl FieldSet {
+    pub fn needs_library(&self) -> bool {
+        match self {
+            Self::Citation(_) => true,
+            Self::Correct { cites, .. } => cites.iter().any(CorrectedCite::needs_library),
+            Self::Keep | Self::Restore | Self::EditBibliography(_) | Self::Bibliography | Self::ResolvedCitation(_) => {
+                false
+            }
+        }
+    }
+}
+
+impl CorrectedCite {
+    pub fn needs_library(&self) -> bool {
+        match self {
+            Self::Cite(_) => true,
+            Self::Kept { .. } | Self::New(_) => false,
+        }
     }
 }
 
@@ -315,6 +336,7 @@ fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
 impl Field {
     fn edit_code(&self, code: String) -> FieldEdit {
         FieldEdit {
+            remove_note: false,
             id: self.id.clone(),
             expect: self.code.clone(),
             code,
@@ -525,6 +547,9 @@ impl FieldsAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FieldEdit {
+    /// Undo may remove the note only while the field is its entire content.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove_note: bool,
     pub id: String,
     /// The code the field had when read: write only if it still has it.
     pub expect: String,
@@ -802,7 +827,24 @@ fn refresh(
     };
     let restyled = style.is_some();
     let locale = request.locale.as_deref();
-    let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale, options })) else {
+    // Only sign the style as written when a citation could take it.
+    // Otherwise the old fields would look like a native Undo, even
+    // on the first refresh after the person accepts a revision.
+    let deferred = request.fields.iter().any(|f| f.held)
+        && !request
+            .fields
+            .iter()
+            .any(|f| !f.held && f.code.contains("ZOTERO_ITEM "));
+    let Some(prefs) = Prefs::read(
+        &xml,
+        request.app,
+        Some(Change {
+            style,
+            locale,
+            options,
+            deferred,
+        }),
+    ) else {
         return Ok(Err(FieldsRefusal::UnreadablePrefs));
     };
     let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;
@@ -864,7 +906,13 @@ fn refresh(
         request
     };
     let mut ids = HashSet::new();
-    let mut citation_ids = HashSet::new();
+    // A held mark cannot be renamed, even when its copy comes first.
+    let mut citation_ids = request
+        .fields
+        .iter()
+        .filter(|f| f.held)
+        .filter_map(|f| spot(&f.code)?.strip_prefix("citation ").map(str::to_owned))
+        .collect::<HashSet<_>>();
     let mut reads = Vec::with_capacity(request.fields.len());
     for field in &request.fields {
         if !ids.insert(field.id.as_str()) {
@@ -1033,7 +1081,7 @@ fn refresh(
         // A copied citation keeps its own identity.
         let id = json.get("citationID").and_then(Value::as_str).map(str::to_owned);
         let id = match id {
-            Some(id) if citation_ids.insert(id.clone()) => id,
+            Some(id) if field.held || citation_ids.insert(id.clone()) => id,
             _ => {
                 let id = random_id(10);
                 citation_ids.insert(id.clone());
@@ -1326,7 +1374,7 @@ fn refresh(
                     // and every citation of a work carries its newest record, or
                     // the next refresh would take an older one back.
                     with_fresh_data(&mut json, &fresh);
-                    if convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
+                    if !field.held && (convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json))) {
                         edits.push(field.edit_code(citation_code(request.app, &json, &suffix)?));
                     }
                     continue;
@@ -1355,6 +1403,7 @@ fn refresh(
                     || Read::parse(&field.code).is_none_or(|read| !read.same(&json))
                 {
                     edits.push(FieldEdit {
+                        remove_note: false,
                         id: field.id.clone(),
                         expect: field.code.clone(),
                         code,
@@ -1470,6 +1519,7 @@ fn refresh(
                 let code = bibliography_code(request.app, &json, &suffix)?;
                 if field.set.is_some() || normalized(&field.text) != normalized(&text) || code != field.code {
                     edits.push(FieldEdit {
+                        remove_note: false,
                         id: field.id.clone(),
                         expect: field.code.clone(),
                         code,
@@ -1518,11 +1568,7 @@ fn refresh(
     // A measured place can still contain prose. Count what actually stayed,
     // including fixed and held citations the editor never had to measure.
     if stayed > 0 && move_fields.is_empty() && warning.is_none() {
-        warning = Some(crate::catalogue::say(
-            None,
-            "document-citations-stayed",
-            &[("count", &stayed.to_string())],
-        ));
+        warning = Some(crate::catalogue::stayed(stayed));
     }
     Ok(Ok(FieldsAnswer {
         style_back,

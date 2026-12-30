@@ -22,8 +22,8 @@ import tempfile
 import time
 import urllib.request
 
-VERSION = "10.0.11"
-SHA256 = "5e86706d8e6f326d2d88e3f657f4a60012359b2d16f2aae1cd3e686320b2dc77"
+VERSION = "11.0"
+SHA256 = "b701b3a1c2350098211724a87dc39dcb15e37046ae818b5ff7010d7b545407ba"
 # The bucket behind zotero.org's download page.
 SOURCE = f"https://zotero-download.s3.amazonaws.com/client/release/{VERSION}/Zotero-{VERSION}_linux-x86_64.tar.xz"
 KEY = "a" * 32  # What Zotero keeps after "Always Allow". The tests send the same.

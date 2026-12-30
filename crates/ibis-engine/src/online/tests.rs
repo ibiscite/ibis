@@ -33,14 +33,14 @@ pub(crate) struct Server {
 #[derive(Debug, Clone)]
 struct Fixture {
     requests: Weak<Mutex<Vec<Request>>>,
-    switch_off: Option<std::path::PathBuf>,
+    switch_off: Option<(std::path::PathBuf, &'static str)>,
     answers: Answers,
 }
 
 #[derive(Debug)]
 struct Exchange {
     answers: Answers,
-    switch_off: Option<std::path::PathBuf>,
+    switch_off: Option<(std::path::PathBuf, &'static str)>,
     requests: Arc<Mutex<Vec<Request>>>,
     buffers: LazyBuffers,
     sent: Vec<u8>,
@@ -78,8 +78,8 @@ impl Transport for Exchange {
         let mut reply = Vec::new();
         let request = serve(&self.sent, &mut reply, self.answers);
         self.requests.lock().unwrap().push(request);
-        if let Some(path) = self.switch_off.take() {
-            std::fs::write(path, r#"{"online_actions":false}"#).unwrap();
+        if let Some((path, saved)) = self.switch_off.take() {
+            std::fs::write(path, saved).unwrap();
         }
         self.sent.clear();
         self.buffers.input_append_buf()[..reply.len()].copy_from_slice(&reply);
@@ -335,6 +335,11 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>, answers: Answers) -> Request {
             "200 OK",
             "",
             r#"{"ISBN:9780000000422":{"title":"Invented Lantern Atlas","authors":[{"name":"Rui Fen"}],"publishers":[{"name":"Invented Press"}],"publish_date":"2025"}}"#,
+        ),
+        "/api/books" if target.contains("ISBN%3A9780306406157") => (
+            "200 OK",
+            "",
+            r#"{"ISBN:9780306406157":{"title":"Invented Tide Tables","authors":[{"name":"Rui Fen"}],"by_statement":"Rui Fen, Ada Vale."}}"#,
         ),
         "/works/W42" => (
             "200 OK",
@@ -766,7 +771,8 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
     text.push_str(&also);
     std::fs::write(&path, text).unwrap();
     let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
-    assert_eq!(undone["pdf"], format!("PDFs/{}", first[0]));
+    let kept = std::path::Path::new("PDFs").join(&first[0]);
+    assert_eq!(undone["pdf"], kept.to_str().unwrap());
     assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), also.trim());
     assert_eq!(copies(), first);
     // Once more: the copy that stayed may be that entry's, so this gets its own.
@@ -852,13 +858,117 @@ fn undo_preserves_a_later_append_after_an_unterminated_comment() {
     assert_eq!(std::fs::read_to_string(path).unwrap(), format!("{before}\n{later}"));
 }
 
+/// An app may have a manuscript checked. An address in it that isn't public
+/// belongs to the person. One with a password in it is never looked at.
+#[test]
+fn an_ai_app_never_hears_an_address_that_is_not_public() {
+    crate::resting::wake();
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
+    let own = "http://localhost:8080/wiki?q=secret http://reader:password@example.org/paper";
+    std::fs::write(&document, format!("[Lamp]({}) {own}", server.url("alive"))).unwrap();
+    let request = json!({"target":{"scope":"manuscript","document":document}});
+    let check = |engine: &Engine| {
+        let action = Method::DeadLinkCheck.action().unwrap();
+        let answer = engine
+            .run_action(
+                ibis_core::contract::actions::Surface::Public,
+                action,
+                &request,
+                &Cancellation::default(),
+            )
+            .unwrap();
+        (
+            answer.data["checks"].as_array().unwrap().len(),
+            format!("{} {:?}", answer.data, answer.text),
+        )
+    };
+    let (links, said) = check(&engine);
+    assert!(
+        links == 2 && said.contains("secret") && !said.contains("password"),
+        "{links} {said}"
+    );
+    let (links, said) = check(&engine.for_ai_app());
+    assert!(
+        links == 1 && !said.contains("secret") && !said.contains("localhost") && said.contains("public: 1"),
+        "{said}"
+    );
+}
+
+/// A catalogue can lack an author that it names itself. Whoever cites is told.
+#[test]
+fn a_book_that_may_lack_an_author_says_so() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let warned = |isbn: &str| {
+        let request = json!({"identifier":isbn});
+        let action = Method::Lookup.action().unwrap();
+        let answer = engine
+            .run_action(
+                ibis_core::contract::actions::Surface::Public,
+                action,
+                &request,
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let text = answer.text.unwrap_or_default();
+        let fields = json!({"type":"book","ISBN":isbn}).as_object().unwrap().clone();
+        let (_, unverified) = crate::write::resolve(&engine, fields, None, &Cancellation::default())
+            .ok()
+            .unwrap();
+        assert_eq!(unverified.is_some(), text.contains("Check"), "{text}");
+        text.contains("Check")
+    };
+    assert!(warned("9780306406157"));
+    assert!(!warned("9780000000422"));
+}
+
+/// Pause All AI Access ends a check that is already running.
+#[test]
+fn a_running_check_for_an_ai_app_ends_with_its_permission() {
+    crate::resting::wake();
+    let paused = r#"{"schema_version":2,"online_actions":true,"online_services":["crossref"],"pause_ai":true}"#;
+    let no_search =
+        r#"{"schema_version":2,"online_actions":true,"online_services":["crossref"],"ai_search_denied":["codex"]}"#;
+    let requests = |app: Option<&str>, later: &'static str| {
+        let server = Server::new();
+        let folder = tempfile::tempdir().unwrap();
+        let mut engine = server.engine(folder.path(), true);
+        let mut connector = server.connector();
+        connector.switch_off = Some((folder.path().join("settings.json"), later));
+        engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), connector)));
+        let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
+        std::fs::write(&document, "10.5555/lanterns 10.5555/notice 10.5555/third").unwrap();
+        let engine = match app {
+            Some(_) => engine.for_ai_app().named(app),
+            None => engine,
+        };
+        let action = Method::RetractionCheck.action().unwrap();
+        let request = json!({"target":{"scope":"manuscript","document":document}});
+        let _ = engine.run_action(
+            ibis_core::contract::actions::Surface::Public,
+            action,
+            &request,
+            &Cancellation::default(),
+        );
+        server.requests.lock().unwrap().len()
+    };
+    assert_eq!(requests(None, paused), 3, "the person's own check goes on");
+    assert_eq!(requests(Some("codex"), paused), 1);
+    assert_eq!(requests(Some("codex"), no_search), 1);
+    assert_eq!(requests(Some("cursor"), no_search), 3, "another app's switch");
+}
+
 #[test]
 fn checks_local_batches_and_keeps_the_verified_snapshot() {
     crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let document = folder.path().canonicalize().unwrap().join("invented.md");
+    let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
     std::fs::write(
         &document,
         format!(
@@ -1388,6 +1498,29 @@ fn citing_everything_sends_only_the_documents_own_bibliography() {
     };
     open("private.bib", "private");
     open("paper.bib", "paper");
+    for (name, open, close) in [
+        ("draft.md", "<!--", "-->"),
+        ("draft.tex", "%", "\n"),
+        ("draft.typ", "/*", "*/"),
+    ] {
+        let draft = folder.path().join(name);
+        let hidden = "https://example.org/?q=private 10.5555/private";
+        std::fs::write(
+            &draft,
+            format!("See https://example.org/seen\n{open} {hidden} {close}\nand 10.5555/seen\n"),
+        )
+        .unwrap();
+        let links = engine
+            .online_manuscript(&draft, &Cancellation::default())
+            .unwrap()
+            .links;
+        assert_eq!(
+            links.urls.iter().collect::<Vec<_>>(),
+            ["https://example.org/seen"],
+            "{name}"
+        );
+        assert_eq!(links.dois.iter().collect::<Vec<_>>(), ["10.5555/seen"], "{name}");
+    }
     let cited = |text: &str| {
         let draft = folder.path().join("draft.tex");
         std::fs::write(&draft, text).unwrap();
@@ -1406,7 +1539,7 @@ fn citing_everything_sends_only_the_documents_own_bibliography() {
     );
     // Works that nobody looked at are never an all-clear.
     crate::resting::wake();
-    let draft = folder.path().canonicalize().unwrap().join("draft.tex");
+    let draft = ibis_sources::real_path(folder.path()).unwrap().join("draft.tex");
     std::fs::write(&draft, r"\nocite{*}").unwrap();
     let target = json!({"target":{"scope":"manuscript","document":draft}});
     let reply = engine
@@ -1428,7 +1561,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
         @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n\n\
         @article{own2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  bdsk-file-1 = {aW52ZW50ZWQ=},\n}\n\n\
         @article{part2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  crossref = {kai2021},\n}\n";
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     std::fs::write(&path, bib).unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();
     std::fs::write(folder.path().join("papers/kai.pdf"), "%PDF-1.4 kept").unwrap();
@@ -1495,7 +1628,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert_eq!(
         undo(token),
         Ok(BibResult::Undone {
-            pdfs: vec![saved_as.into()],
+            pdfs: vec![saved_as.replace('/', std::path::MAIN_SEPARATOR_STR)],
             claims: vec![ibis_core::contract::write::Claim {
                 spot: "lee2026".into(),
                 is: ibis_core::contract::write::Became::TakenBack,
@@ -2018,7 +2151,7 @@ fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
     use std::os::unix::fs::PermissionsExt;
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
-    let home = folder.path().canonicalize().unwrap();
+    let home = ibis_sources::real_path(folder.path()).unwrap();
     let program = home.join("invented-ibis");
     let engine = server
         .engine(&home, true)

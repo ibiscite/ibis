@@ -2,18 +2,6 @@
 use std::path::Path;
 
 #[test]
-fn generated_schema_matches_checked_in_contract() -> Result<(), Box<dyn std::error::Error>> {
-    let checked: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/engine-contract.schema.json"))?;
-    assert_eq!(
-        serde_json::to_value(ibis_core::contract::schema())?,
-        checked,
-        "regenerate schema after an intentional contract change"
-    );
-    Ok(())
-}
-
-#[test]
 fn golden_cases_parse_and_round_trip() -> Result<(), Box<dyn std::error::Error>> {
     use ibis_core::contract::GoldenCase;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/cases");

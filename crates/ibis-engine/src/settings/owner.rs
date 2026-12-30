@@ -149,7 +149,7 @@ pub struct Owner {
     writes: Arc<AtomicU64>,
     reset: Mutex<Option<Reset>>,
     pub(crate) updates: crate::updates::Scheduler,
-    pub(crate) additions: crate::additions::Additions,
+    pub(crate) additions: crate::logbook::citations::Additions,
     pub(crate) quotes: Mutex<crate::preview::offers::Offers>,
 }
 
@@ -525,7 +525,7 @@ impl Owner {
             })
             .ok();
         Owner {
-            additions: crate::additions::Additions::new(path.clone()),
+            additions: crate::logbook::citations::Additions::new(path.clone()),
             path,
             jobs: Arc::new(Mutex::new(Queue {
                 sender: worker.as_ref().map(|_| sender),
@@ -576,7 +576,7 @@ impl Owner {
         std::fs::create_dir_all(&folder).ok()?;
         // FSEvents reports canonical paths, including when the file is absent.
         // Resolve the directory without following the settings symlink itself.
-        let folder = std::fs::canonicalize(folder).ok()?;
+        let folder = ibis_sources::real_path(&folder).ok()?;
         let path = folder.join(self.path.file_name()?);
         let files = [settings::backup_path(&path), path];
         let tracked = Arc::new(Mutex::new(files.iter().cloned().collect()));
@@ -1025,10 +1025,10 @@ fn rebind(
     let targets: Vec<_> = files
         .iter()
         .filter_map(|path| {
-            std::fs::canonicalize(path).ok().or_else(|| {
+            ibis_sources::real_path(path).ok().or_else(|| {
                 // Keep observing a symlink's target name while an editor replaces it.
                 let linked = path.parent()?.join(std::fs::read_link(path).ok()?);
-                let found = std::fs::canonicalize(linked.parent()?)
+                let found = ibis_sources::real_path(linked.parent()?)
                     .ok()
                     .and_then(|parent| Some(parent.join(linked.file_name()?)));
                 covered &= found.is_some();

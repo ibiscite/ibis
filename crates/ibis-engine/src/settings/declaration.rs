@@ -216,7 +216,6 @@ pub enum Capability {
     ClipboardRestore,
     LoginItem,
     PickerAppearance,
-    PreviewPanel,
     // The menu bar or tray icon is drawn in colour, so one colour is a choice.
     ColourMenuBar,
     ShortcutPortal,
@@ -420,11 +419,19 @@ macro_rules! rows {
     (help $line:literal => $help:literal) => { $help };
     (quiet) => { false };
     (quiet quiet) => { true };
+    (quiet general) => { false };
+    (extra $id:ident general) => { Some(Preference::$id) };
+    (extra $id:ident $($other:ident)?) => { None };
     (when) => { None };
     (when $on:ident) => { Some(Condition::On { key: Preference::$on }) };
     ($($variant:ident $field:ident: $type:ident ($control:tt) {
         $label:literal, $line:literal $(=> $help:literal)?, $words:expr, $capability:ident $(on [$($system:ident),+])? $(if $on:ident)? $(; $quiet:ident)?
     },)*) => {
+        fn general() -> impl Iterator<Item=Row> {
+            let extra: [Option<Preference>; Preference::ALL.len()] = [$(rows!(extra $variant $($quiet)?)),*];
+            extra.into_iter().flatten().map(row)
+        }
+
         fn available(row: &Row, platform: Platform) -> bool {
             match row.binding {
                 $($(
@@ -596,7 +603,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     ]
                     .into_iter()
                     .chain(language_row(platform))
-                    .chain([row(Preference::PickerPlacement)])
+                    .chain(general())
                     .collect(),
                 ),
                 section(
@@ -768,6 +775,17 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             "settings-shared-bib-row-line",
                             Some("settings-zotero-web-set-up"),
                             Detail::SharedBib {},
+                        ),
+                        command_row(
+                            R::LabCatalogue,
+                            "settings-lab-address",
+                            "settings-lab-address-line",
+                            Control::Text {
+                                placeholder: Some("settings-lab-address-placeholder"),
+                                typed: SettingsEntry::LabCatalogue {}.typed(),
+                                entry: SettingsEntry::LabCatalogue {},
+                            },
+                            Binding::Control,
                         ),
                         row(Preference::SearchLibrary),
                     ],
@@ -1240,6 +1258,7 @@ pub(super) fn key_label(platform: Platform, key: &str) -> Option<&'static str> {
         .flat_map(|group| group.rows)
         .find(|row| settings_key(row, platform).as_deref() == Some(key))
         .map(|row| row.label)
+        .or_else(|| super::device::find(key).map(|setting| setting.label))
 }
 
 /// Keys reflect the settings file as written. Some rows are actions or facts
@@ -1263,16 +1282,13 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
             R::DefaultFormat => "output",
             R::DefaultKeyFormat => "key_output",
             R::CitationLocale => "citation_locale",
-            R::ZoteroProfile => "zotero_profile",
             R::AppFormats => "app_outputs",
-            R::EditorEndpoint => "editor_endpoint",
             R::PinnedStyles => "pinned_styles",
-            R::PauseAi => "pause_ai",
+            R::LabCatalogue => "lab_catalogue",
             R::UnpaywallEmail => "unpaywall_email",
             R::OnlineServices => "online_services",
-            R::BackupFolder => "backup_folder",
             R::Library | R::ReloadLibrary | R::LibraryDetails => "library",
-            _ => return None,
+            _ => super::device::row(row.id)?.key,
         },
     };
     Some(key.into())
@@ -2172,15 +2188,21 @@ impl Platform {
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
-            Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
-            Capability::PickerPlacement => matches!(self, Self::MacOS),
+            Capability::PickerPlacement => {
+                !matches!(self, Self::Linux)
+                    || x11_session(
+                        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+                        std::env::var_os("DISPLAY").is_some_and(|s| !s.is_empty()),
+                        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty()),
+                    )
+            }
         }
     }
 
     /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
-    fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
+    pub(super) fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
         if let Some(choice) = id
             .strip_prefix(catalogue::parity::OWN_NAME)
             .and_then(Language::from_tag)
@@ -2266,10 +2288,11 @@ impl Control {
 }
 
 /// One row a Settings search found, with the pane that holds it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "SettingsHit")]
 pub struct Hit {
+    pub title: String,
     pub page: PageId,
     pub row: RowId,
 }
@@ -2345,6 +2368,7 @@ impl Declaration {
                     hits.push((
                         rank,
                         Hit {
+                            title: text(row.label).to_owned(),
                             page: page.id,
                             row: row.id,
                         },
@@ -2358,6 +2382,15 @@ impl Declaration {
         hits.into_iter()
             .filter_map(|(_, hit)| seen.insert(hit.row).then_some(hit))
             .collect()
+    }
+}
+
+// XWayland also exports DISPLAY. Only use it as evidence without a session type or Wayland socket.
+fn x11_session(session: Option<&str>, display: bool, wayland: bool) -> bool {
+    match session {
+        Some("x11") => true,
+        None | Some("") => display && !wayland,
+        _ => false,
     }
 }
 
@@ -2408,6 +2441,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "picker-word-done",
         "picker-word-restore-style",
         "picker-word-not-done",
+        "claim-word-unknown",
         "settings-detail-refresh",
         "settings-tool-path-installed",
         "settings-custom-style-load",
@@ -2654,11 +2688,8 @@ mod tests {
         }
         let hits = declaration.search("library");
         assert_eq!(
-            hits[0],
-            Hit {
-                page: PageId::Libraries,
-                row: RowId::Library
-            },
+            (hits[0].page, hits[0].row),
+            (PageId::Libraries, RowId::Library),
             "{platform:?}"
         );
         // A setting comes before a picker key with the same words.
@@ -2807,14 +2838,24 @@ mod tests {
     }
 
     #[test]
+    fn placement_requires_an_x11_session_on_linux() {
+        assert!(x11_session(Some("x11"), true, false));
+        assert!(x11_session(None, true, false));
+        assert!(!x11_session(Some("wayland"), true, true));
+        assert!(!x11_session(None, true, true));
+        assert!(!x11_session(None, false, false));
+    }
+
+    #[test]
     fn each_preference_has_exactly_one_row() {
         crate::resting::wake();
         use Preference::*;
         for platform in Platform::ALL {
             let omitted: &[Preference] = match platform {
                 Platform::MacOS => &[InterfaceLanguage, SearchLibrary],
-                Platform::Windows => &[MonochromeMenuBar, PickerPlacement],
-                Platform::Linux => &[MonochromeMenuBar, PickerPlacement, PreviewPanel, WordFields],
+                Platform::Windows => &[MonochromeMenuBar],
+                Platform::Linux if platform.supports(Capability::PickerPlacement) => &[MonochromeMenuBar, WordFields],
+                Platform::Linux => &[MonochromeMenuBar, PickerPlacement, WordFields],
             };
             let mut expected: Vec<_> = Preference::ALL
                 .iter()
@@ -2909,12 +2950,10 @@ mod tests {
                 assert!(matches!(paste.control, Control::Toggle { default: true }));
                 assert_eq!(paste.help_line, "welcome-paste-permission");
             }
+            let hits = declaration.search("Google Docs");
             assert_eq!(
-                declaration.search("Google Docs")[0],
-                Hit {
-                    page: PageId::Editors,
-                    row: RowId::ConnectionGoogleDocs
-                }
+                (hits[0].page, hits[0].row),
+                (PageId::Editors, RowId::ConnectionGoogleDocs)
             );
         }
     }

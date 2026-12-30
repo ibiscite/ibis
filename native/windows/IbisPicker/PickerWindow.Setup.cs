@@ -63,7 +63,7 @@ public sealed partial class PickerWindow
                     }
                     catch (PickerRequestException) { return; }
                 }
-                // One channel answers in order. Queue placement first, but never wait for its
+                // One session answers in order. Queue placement first, but never wait for its
                 // UI continuation if settings have already arrived.
                 var known = savedSettings?.Preferences;
                 var placement = query is null && known is not null && settingsWindow is null &&
@@ -91,10 +91,10 @@ public sealed partial class PickerWindow
                 {
                     CancelScreenSearch();
                     ShowPopup(forceForeground: true);
-                    // The queued library open restores its draft first. Typing wins.
+                    // The queued library open restores its draft first. The link's words replace it.
                     Enqueue(_ =>
                     {
-                        if (AppWindow.IsVisible && Search.Text.Length == 0)
+                        if (AppWindow.IsVisible)
                             Search.Text = query;
                         return Task.CompletedTask;
                     });
@@ -318,6 +318,8 @@ public sealed partial class PickerWindow
         }
     }
 
+    private bool privateEngineAnnounced;
+
     private void Subscribe(PickerEngine client)
     {
         int queued = 0;
@@ -337,7 +339,16 @@ public sealed partial class PickerWindow
                 });
             });
         };
-        Enqueue(current => current.EnsureSubscribedAsync(closing.Token));
+        Enqueue(async current =>
+        {
+            await current.EnsureSubscribedAsync(closing.Token);
+            if (current.IsPrivate && !privateEngineAnnounced)
+            {
+                string notice = SettingsDeclaration.Text("picker-private-engine");
+                if (notificationArea?.Notify(notice) != true) SetStatus(notice);
+                privateEngineAnnounced = true;
+            }
+        });
     }
 
     private static async Task<bool> RetryWatch(CancellationToken cancellation)

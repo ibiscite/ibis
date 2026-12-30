@@ -82,6 +82,9 @@ def main():
                            cwd=executable.parent, env=environment, check=True, capture_output=True,
                            timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
         if args.clipboard_handoff:
+            change = [str(executable.with_name("ibis.exe")), "settings", "set", "output", "apa"]
+            subprocess.run(change, cwd=executable.parent, env=environment, check=True, capture_output=True,
+                           timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
             return clipboard_handoff(executable, environment)
         return run_picker(executable, environment, bibliography=args.bibliography)
 
@@ -117,8 +120,6 @@ def clipboard_handoff(executable, environment):
     from shots import show_window, wait
     module = load_driver()
     driver = module.Windows()
-    if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
-        raise Refused("The handoff check needs its own Notepad")
     gate = Path(environment["HOME"]) / "handoff"
     gate.touch()
     environment["IBIS_CHECK_HANDOFF"] = str(gate)
@@ -130,7 +131,7 @@ def clipboard_handoff(executable, environment):
             raise Refused("Lost picker focus")
         driver.send([(ESCAPE, False), (ESCAPE, True)])
         wait(process, lambda: picker not in driver.windows(), "picker to hide")
-        editor = module.Notepad(driver, environment)
+        editor = module.Editor(driver, environment)
         try:
             for replace in (True, False):
                 editor.press(CTRL, SHIFT, 0x59)
@@ -138,6 +139,7 @@ def clipboard_handoff(executable, environment):
                 wait(process, lambda: read(picker).get("focus") == "Search", "Search focus")
                 if driver.foreground() != picker:
                     raise Refused("Lost picker focus")
+                driver.send([(CTRL, False), (0x41, False), (0x41, True), (CTRL, True)])  # A refused paste keeps its search.
                 driver.text("lantern")
                 citation = "(Vale & Øster, 2024)"
                 wait(process, lambda: read(picker).get("preview") == citation, "the citation")
@@ -163,7 +165,7 @@ def clipboard_handoff(executable, environment):
                     editor.press(CTRL, 0x23)  # Ctrl+End
                 else:
                     wait(process, lambda: editor.matches(citation), "one paste on the next attempt")
-            print("Notepad copied during the handoff. Only the next citation was pasted.")
+            print("The editor copied during the handoff. Only the next citation was pasted.")
         finally:
             editor.stop()
 
@@ -440,7 +442,6 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         before = sequence()
         activate()
         wait(lambda: sequence() != before, f"{label} to write to the clipboard")
-        wait(lambda: focused(snapshot(), ""), f"{label} to return to the empty search")
         copied = subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
                                  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"],
                                 check=True, capture_output=True, encoding="utf-8-sig", timeout=10,
@@ -448,6 +449,11 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         if copied != "Müller, J., & Nuñez, I. (2019). A Gazetteer of Invented Harbours. Invented Press.":
             raise AssertionError(f"{label} did not copy the expected APA bibliography entry")
         print(f"Verified {label} copied the APA bibliography entry", flush=True)
+        wait(lambda: window not in driver.windows(), f"{label} to close the picker")
+        reopen()
+        wait(lambda: window in driver.windows(), "the picker to open again")
+        bring_forward(window)
+        wait(lambda: focused(snapshot(), ""), f"an empty search after {label}")
 
     first, second = "(Müller & Nuñez, 2019)", "(Vale & Øster, 2024)"
     both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
@@ -471,7 +477,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
     def run_button_command(label):
         invoke("cmd-Actions")
-        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands from its button")
+        wait(lambda: snapshot().get("focus") == "MenuFilter" and foreground(), "Commands from its button")
         send_checked(lambda: driver.text(label.lower()), "")
         wait(lambda: focused(snapshot(), label.lower()) and last.get("selected") == [label], f"{label} in Commands")
         send_checked(lambda: press(ENTER), label.lower())

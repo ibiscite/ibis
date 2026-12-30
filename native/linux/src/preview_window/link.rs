@@ -10,15 +10,11 @@ impl Reader {
             title,
             authors,
             year,
-            menu,
-            reference,
             ..
         } = reply
             && self.doc.get() == Some(doc)
         {
-            self.reference.replace(Some(reference));
             self.show_reference(&title, authors, year);
-            self.take_menu(menu);
             self.link.set_visible(false);
             self.refresh_citation();
         }
@@ -267,6 +263,10 @@ impl Sheet {
 
 /// Whether a citation waited for the link that was made.
 pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow, mut value: Proposal) -> bool {
+    let Some(drawn) = reader.drawn() else {
+        return false;
+    };
+    let current = || reader.current(drawn);
     let sheet = Sheet::new(&value);
     let mut events = sheet.events();
     sheet.dialog.present(Some(window));
@@ -287,7 +287,11 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
             turn: confirm_turn.unwrap_or(turn),
             command,
         };
-        let result = reader.client.request_preview_link(&request, || true).await;
+        let result = reader.client.request_preview_link(&request, current).await;
+        if !current() {
+            sheet.dialog.force_close();
+            return false;
+        }
         let message = match result {
             Ok(Reply::Link { value: next }) if next.doc == doc => {
                 // The pipe consumed this turn even if the person has typed ahead.
@@ -306,6 +310,22 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 continue;
             }
             Ok(linked @ Reply::Linked { doc: id, resume, .. }) if id == doc => {
+                let _queue = reader.inputs.lock().await;
+                let shown = reader.client.screen(doc, Input::Show {}, current).await;
+                if revision != sheet.revision.get() || !current() {
+                    sheet.dialog.force_close();
+                    return false;
+                }
+                let Ok(screen) = shown else {
+                    sheet.dialog.force_close();
+                    reader.say(&word("picker-native-request-failed"));
+                    return false;
+                };
+                reader.draw(screen, false);
+                if !current() {
+                    sheet.dialog.force_close();
+                    return false;
+                }
                 reader.apply_link(linked);
                 sheet.dialog.close();
                 return resume;

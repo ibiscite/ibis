@@ -16,6 +16,21 @@ const MODULES: [&str; 5] = [
     include_str!("../../../../../plugins/google-docs/sidebar.mjs"),
 ];
 
+/// The frame lives on the local origin. Its script and library rows never
+/// enter the Apps Script file shared with the document's other editors.
+pub(super) fn scene(language: Language) -> String {
+    let words = ibis_engine::picker::google_docs_words(language);
+    let mut script = format!("const catalogue = {};\n", inline(&json!(words)));
+    for module in [
+        MODULES[0],
+        include_str!("../../../../../plugins/word/scene.mjs"),
+        include_str!("../../../../../plugins/google-docs/frame.mjs"),
+    ] {
+        script.push_str(&browser(module));
+    }
+    script
+}
+
 /// What each file is called in the editor, and what goes in it.
 pub(super) fn files(language: Language) -> [(&'static str, String); 3] {
     let catalogue = ibis_engine::picker::google_docs_words(language);
@@ -47,7 +62,7 @@ fn inline(value: &serde_json::Value) -> String {
 fn browser(module: &str) -> String {
     let module = match (
         module.find("/** Ask `ibis call fields`"),
-        module.find("export async function returnToWord("),
+        module.find("export async function wordSource("),
     ) {
         (Some(from), Some(to)) if from < to => format!("{}{}", &module[..from], &module[to..]),
         _ => module.to_owned(),

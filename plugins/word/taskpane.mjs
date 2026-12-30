@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { afterRepair, zoomPage, excelSelection, sameItem, NothingAdded, citationValues, copyText, reviewCitations, watchQuery, paneRequest, sceneKey, numberedRows, pickerSession as engineSession } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, citationValues, copyText, reviewCitations, paneRequest } from "./session.mjs";
+import { sameItem, NothingAdded, pickerSession as engineSession, sceneControls, sceneView } from "./scene.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -78,7 +79,6 @@ const words = {
     "too-long": served.invalidClueTooLong,
     "too-many-references": served.invalidClueTooManyReferences,
   },
-  emptyLeft: (message) => fill("emptyLeft", { message }),
   refusals: {
     "no-style": served.refusalNoStyle,
     "unknown-style": served.refusalUnknownStyle,
@@ -101,7 +101,9 @@ const words = {
   cluesCited: (count) => fill("cluesCited", { count }),
   writeResult: (count) => count ? fill("updatesMade", { count }) : served.noUpdates,
   kept: (count) => fill("keptEdited", { count }),
-  keptHeld: (count) => fill("keptHeld", { count }),
+  keptHeld: (count, cause) => fill({
+    revision: "keptRevision", comment: "keptComment", note: "keptNote", picture: "keptPicture",
+  }[cause] ?? "keptHeld", { count }),
 };
 
 const savedView = "ibis-word-view";
@@ -284,7 +286,7 @@ export function mountPane(page, office, word, host, platform) {
     : slide;
   const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
-    : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request))));
+    : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request), steps)));
   const fields = (params) => rpc("fields", params);
   const steps = (message) => rpc("edit", message);
   const style = get("style");
@@ -339,31 +341,9 @@ export function mountPane(page, office, word, host, platform) {
     activeTab.focus();
   });
 
-  function element(tag, className, text) {
-    const node = page.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = text;
-    return node;
-  }
-
-  function button(appearance, text, action) {
-    const node = element("fluent-button", null, text);
-    if (appearance) node.setAttribute("appearance", appearance);
-    node.addEventListener("click", action);
-    return node;
-  }
-
-  function icon(name, slot) {
-    const namespace = "http://www.w3.org/2000/svg";
-    const svg = page.createElementNS(namespace, "svg");
-    const use = page.createElementNS(namespace, "use");
-    svg.setAttribute("class", "icon");
-    svg.setAttribute("aria-hidden", "true");
-    if (slot) svg.setAttribute("slot", slot);
-    use.setAttribute("href", `#icon-${name}`);
-    svg.append(use);
-    return svg;
-  }
+  const controlsForScene = sceneControls(page, words, servedTerms, true);
+  const { element, button, icon, locatorControl } = controlsForScene;
+  const pickerView = sceneView({ ...controlsForScene, get, busy: () => busy, perform, showError });
 
   rpc("styles", { limit: 100 }).then(({ styles, locales = [], installed = [], defaultStyle: saved }) => {
     defaultStyle = saved ?? defaultStyle;
@@ -408,7 +388,6 @@ export function mountPane(page, office, word, host, platform) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
     if (error instanceof NothingAdded) return words.nothingAdded;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
-    if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") {
       const message = words.refusals[error.values.reason] ?? words.didNotFinish;
       if (error.values.style && unlistedStyle(error.values.style) === error.values.style) return `${error.values.style} — ${message}`;
@@ -454,72 +433,12 @@ export function mountPane(page, office, word, host, platform) {
     }
   }
 
-  // A locator of any kind CSL knows, as Zotero's dialog offers.
-  function locatorControl(initial) {
-    const box = element("div", "locator");
-    const term = element("fluent-dropdown", "locator-term");
-    term.setAttribute("size", "small");
-    term.setAttribute("aria-label", words.locator);
-    const list = element("fluent-listbox");
-    const choices = entries => list.replaceChildren(...entries.map(([value, label]) => {
-      const option = element("fluent-option", null, label);
-      option.setAttribute("value", value);
-      return option;
-    }));
-    choices(servedTerms);
-    term.append(list);
-    const value = element("fluent-text-input", "locator-value");
-    value.setAttribute("control-size", "small");
-    value.setAttribute("autocomplete", "off");
-    box.append(term, value);
-    const set = (locator, locators) => {
-      if (locators) choices(locators.map(item => [item.term, item.name]));
-      const chosen = locator?.term in words.terms ? locator.term : "page";
-      for (const option of term.querySelectorAll("fluent-option")) option.selected = option.value === chosen;
-      value.value = locator?.value ?? "";
-    };
-    const read = () => {
-      const text = (value.value ?? "").trim();
-      return text ? { term: term.value || "page", value: text } : null;
-    };
-    set(initial);
-    return { box, set, read, value, term, label: (title) => value.setAttribute("aria-label", words.locatorFor(title)) };
-  }
-
   // A work the document cites, or a placeholder's match: its title, then its people and year.
   function recordRow(node, { title, authors = [], year, summary }, { count = 0 } = {}) {
     const byline = element("span", "byline");
     byline.append(element("span", "row-meta", [summary ?? authors.join(", "), count > 1 && words.citedTimes(count)].filter(Boolean).join(" · ")));
     if (year != null) byline.append(element("span", "row-year", year));
     node.replaceChildren(element("span", "row-title", title || words.untitled), byline);
-  }
-
-  // A result as the desktop pickers draw it: the title, the people and venue
-  // with the locator, why it matched, and the date at the end.
-  function pickerRow(node, row, { added = false, note = null, highlighted = false } = {}) {
-    const byline = [added && words.picker["in-citation"], row.bylines[0] ?? row.full_byline, note].filter(Boolean).join(" · ");
-    const reasons = row.match_reasons.join(" · ");
-    const text = element("span", "row-copy");
-    if (row.sentence) {
-      const match = element("span", "row-line", row.sentence.place + " ");
-      for (const part of row.sentence.words) match.append(element(part.found ? "mark" : "span", null, part.text));
-      text.append(match);
-    }
-    text.append(element("span", "row-title", row.title || words.untitled));
-    if (byline || reasons) {
-      const line = element("span", "row-line");
-      if (byline) line.append(element("span", "row-meta", byline));
-      if (reasons) line.append(element("span", "row-meta row-reason", reasons));
-      text.append(line);
-    }
-    node.replaceChildren(icon("checkmark", "checked-indicator"), text);
-    if (row.date_text) node.append(element("span", "row-year", row.date_text));
-    node.title = [row.title, row.full_byline, reasons, row.citation_key].filter(Boolean).join("\n");
-    if (highlighted && row.flag) {
-      const flag = element("span", "row-flag");
-      flag.append(icon("warning"), element("span", null, [row.flag.title, row.flag.line].filter(Boolean).join(" ")));
-      node.append(flag);
-    }
   }
 
   function searchBox(label) {
@@ -531,319 +450,6 @@ export function mountPane(page, office, word, host, platform) {
     return box;
   }
 
-  // The picker's search, rows and keys over one engine session. The Cite
-  // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, {choose, chooseLabel, close, shown, write, written}) {
-    const input = box.control;
-    const clear = box.querySelector("fluent-button");
-    let scene, pendingInput, catalog, pendingSpeech, menuTitle;
-    const context = element("div", "picker-notes");
-    const source = element("div", "picker-library row-meta");
-    const notice = element("div", "picker-notes");
-    const paused = new Set();
-    const speech = element("div", "picker-speech");
-    speech.setAttribute("role", "status");
-    // A no-match card can offer recovery above the closest results.
-    list.before(speech, source, notice, context, empty);
-    function pauseReceipts() {
-      for (const row of notice.children) {
-        const say = Number(row.dataset.say);
-        if (!row.querySelector("[data-action]")) continue;
-        const hold = row.matches(":hover, :focus-within");
-        if (hold === paused.has(say)) continue;
-        if (hold) paused.add(say);
-        else paused.delete(say);
-        void press({touch:"pause-notice",say,paused:hold});
-      }
-    }
-    for (const event of ["pointerover","pointerout","focusin","focusout"])
-      notice.addEventListener(event, () => queueMicrotask(pauseReceipts));
-    function announce(change) {
-      if (!change) return;
-      const speak = lines => speech.replaceChildren(lines.filter(Boolean).join(" "));
-      const {citation, notice, hint, results} = change;
-      if (citation.length || notice || hint) speak([...citation, notice, hint]);
-      if (!results) return;
-      const keep = results.keep_count && pendingSpeech?.query === input.value;
-      const count = keep ? pendingSpeech.count : results.count;
-      const delay = keep ? Math.max(0, pendingSpeech.until - performance.now()) : results.delay_ms;
-      clearTimeout(pendingSpeech?.timer);
-      pendingSpeech = {query:input.value, count, until:performance.now()+delay, timer:setTimeout(() => {
-        if (pendingSpeech.query === input.value && (count || results.selection)) speak([count, results.selection]);
-        pendingSpeech = undefined;
-      }, delay)};
-    }
-    const filter = element("input", "query");
-    filter.type = "search";
-    filter.hidden = true;
-
-    filter.addEventListener("input", event => {
-      if (!event.isComposing) void press({touch: "filter", text: filter.value});
-    });
-    filter.addEventListener("keydown", event => {
-      if (event.isComposing || event.keyCode === 229 || scene?.panel?.panel !== "menu") return;
-      if (!["Enter", "Escape", "ArrowDown", "ArrowUp"].includes(event.key)) return;
-      event.preventDefault();
-      if (event.repeat || (event.key !== "Escape" && scene.panel.filter !== filter.value)) return;
-      if (event.key === "Enter") {
-        if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) void click(scene.panel.marked);
-        return;
-      }
-      if (event.key === "Escape") return void click("escape");
-      const enabled = scene.panel.groups.flatMap(group => group.buttons)
-        .filter(id => scene.buttons.some(b => b.id === id && !b.off));
-      const at = enabled.indexOf(scene.panel.marked) + (event.key === "ArrowUp" ? -1 : 1);
-      if (enabled[at]) void press({touch: "mark", id: enabled[at]});
-    });
-    const rows = () => scene?.sections.flatMap(section => section.rows) ?? [];
-    const press = (what, drawn = scene) => session.press(drawn, what).catch(showError);
-    const click = (id, on, drawn = scene) => {
-      if (id !== "escape" && drawn?.panel?.panel === "menu" && drawn.panel.filter !== filter.value) return;
-      if (!id || busy || !drawn?.buttons.some(b => b.id === id && !b.off)) return;
-      const what = {touch:"button", id, on};
-      if (["cite", "cite-row", "again", "add"].includes(id)) {
-        const trigger = choose ? box : id === "add" ? addButton : insert;
-        return perform(trigger, async () => {
-          const next = await session.act(drawn, what);
-          if (next?.says[0]?.outside) showError(Error(next.says[0].outside));
-        }, () => input);
-      }
-      return press(what, drawn);
-    };
-    function control(drawn, id, on, label) {
-      const spec = drawn.buttons.find(b => b.id === id);
-      if (!spec) return [];
-      const node = button(id === drawn.main ? "primary" : "subtle", label ?? spec.label, event => {
-        event.stopPropagation();
-        void click(id, on, drawn);
-      });
-      node.type = "button";
-      node.dataset.action = id;
-      if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
-      node.disabled = !!spec.off;
-      node.title = [spec.off ?? spec.description ?? spec.label,
-        ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
-      if (spec.checked != null) node.setAttribute("aria-pressed", String(spec.checked));
-      return [node];
-    }
-    function draw(next) {
-      scene = next;
-      const menu = scene.panel?.panel === "menu";
-      box.hidden = menu;
-      if (menu && (filter.hidden || menuTitle !== scene.panel.title)) {
-        menuTitle = scene.panel.title;
-        box.after(filter);
-        filter.value = scene.panel.filter;
-        filter.hidden = false;
-        filter.setAttribute("aria-label", scene.panel.title);
-        filter.placeholder = scene.panel.title;
-        filter.focus();
-      } else if (!menu && !filter.hidden) {
-        filter.hidden = true;
-        filter.remove();
-        input.focus();
-      }
-      if (pendingInput !== undefined) {
-        void session.type(pendingInput).catch(showError);
-        pendingInput = undefined;
-      }
-      box.setAttribute("placeholder", scene.field.prompt);
-      list.setAttribute("aria-busy", String(scene.searching));
-      context.replaceChildren();
-      const line = text => { if (text) context.append(element("div", "row-meta", text)); };
-      const actions = ids => context.append(...ids.flatMap(id => control(next,id)));
-      source.textContent = scene.library ?? "";
-      list.closest("#cite, .swap-picker").dataset.textSize = scene.text_size;
-      const active = notice.contains(page.activeElement) && page.activeElement.dataset.action;
-      for (const id of paused) if (!scene.says.some(s => s.id === id)) paused.delete(id);
-      notice.replaceChildren(...scene.says.map(say => {
-        const row = element("div");
-        row.dataset.say = say.id;
-        row.append(element("div", null, say.text), ...[...say.buttons, say.close].flatMap(id => control(next,id)));
-        return row;
-      }));
-      if (active) [...notice.querySelectorAll("[data-action]")].find(n => n.dataset.action === active)?.focus();
-      pauseReceipts();
-      announce(scene.announcement);
-      if (scene.panel) {
-        const panel = scene.panel;
-        line(panel.title);
-        line(panel.about);
-        if (menu) {
-          for (const group of panel.groups) {
-            line(group.label);
-            actions(group.buttons);
-          }
-          const selected = [...context.children].find(n => n.dataset.action === panel.marked);
-          selected?.scrollIntoView({block:"nearest"});
-          const sample = panel.preview?.sample;
-          const citation = panel.preview?.citation?.text;
-          if (sample && citation) {
-            line(sample.before + (sample.note_mark ?? citation) + sample.after);
-            if (sample.note_mark) line(sample.note_mark + " " + citation);
-            line(sample.heading);
-          } else line(citation);
-          line(panel.preview?.entry?.text);
-        } else if (panel.panel === "ask") {
-          for (const paragraph of panel.text) context.append(element("div", "review-text", paragraph));
-          line(panel.changes?.summary);
-          for (const text of [panel.sends, panel.changes?.diff])
-            if (text) context.append(element("pre", null, text));
-          actions(panel.buttons);
-        } else if (panel.panel === "paper") {
-          const paper = panel.paper;
-          [paper.heading,...paper.publication,paper.citation?.text,paper.entry?.text,paper.note,...paper.history??[]].forEach(line);
-          actions(panel.buttons);
-        }
-        if (panel.close && panel.close !== "escape") actions([panel.close]);
-        if (!panel.buttons?.includes("escape")) actions(["escape"]);
-      } else {
-        if (scene.searching || catalog.libraries.some(l => l.condition === "loading")) context.append(element("progress"));
-        line(scene.hint);
-        actions(scene.search_tools);
-        for (const chip of scene.filters) context.append(...control(next,chip.button,undefined,chip.label));
-        if (scene.clue) {
-          line(scene.clue.title);
-          line(scene.clue.detail);
-          actions(scene.clue.buttons);
-        }
-        line(scene.count);
-        if (choose) actions(scene.footer);
-      }
-      const references = scene.citation?.references ?? [];
-      let index = 0;
-      list.replaceChildren(...scene.sections.map(section => {
-        const group = page.createDocumentFragment();
-        if (section.word) {
-          const word = button("subtle", section.word, () => {
-            box.value = section.word;
-            search();
-            input.focus();
-          });
-          group.append(word, section.more ?? "");
-        } else if (section.heading) {
-          group.append(element("div","section-heading",section.title ?? words.picker[section.kind]));
-        }
-        for (const row of section.rows) {
-          const at = index++;
-          const node = element("fluent-option","choice");
-          node.id = list.id + "-" + at;
-          node.selected = scene.marked === at;
-          const entry = references.find(ref => sameItem(ref.item,row.id));
-          pickerRow(node,row,{added:entry?.added,note:entry?.note,highlighted:node.selected});
-          node.addEventListener("mousedown",event => event.preventDefault());
-          node.addEventListener("click",event => {
-            event.stopPropagation();
-            if (busy || event.detail > 1) return;
-            if ((event.ctrlKey || event.metaKey) && place?.toggle) void click(place.toggle,spot,next);
-            else void press({touch:"row",row:at},next);
-          });
-          if (choose && node.selected && next.main) {
-            node.append(...control(next, next.main, undefined, chooseLabel));
-          }
-          const place = scene.row_menus.find(p => p.rows.includes(at));
-          const spot = {at:"row", row:at};
-          if (!choose && place?.inline.length) {
-            const actions = element("span", "row-actions");
-            actions.append(...place.inline.flatMap(id => control(next,id,spot)));
-            node.append(actions);
-          }
-          if (place?.activate) node.ondblclick = event => {
-            if (!(event.ctrlKey || event.metaKey) && !event.target.closest("fluent-button"))
-              void click(place.activate,spot,next);
-          };
-          group.append(node);
-        }
-        return group;
-      }));
-      list.hidden = !!scene.panel || !index;
-      input.setAttribute("aria-expanded", String(!list.hidden));
-      input.removeAttribute("aria-activedescendant");
-      if (scene.marked != null) input.setAttribute("aria-activedescendant",list.id+"-"+scene.marked);
-      empty.hidden = !!scene.panel || !scene.empty;
-      if (!empty.hidden) {
-        const {title,detail,buttons} = scene.empty;
-        empty.replaceChildren(element("span","empty-title",title));
-        if (detail) empty.append(element("span","empty-detail",detail));
-        empty.append(...buttons.flatMap(id => control(next,id)));
-      }
-      shown?.(scene,rows()[scene.marked], catalog);
-      if (numbering) drawNumbers();
-
-    }
-    const viewport = list.closest(".scroller") ?? list;
-    let numbering = false;
-    function numbers() {
-      const rect = viewport.getBoundingClientRect();
-      return numberedRows(scene, session.typed(), {top:Math.max(0, rect.top), bottom:Math.min(innerHeight, rect.bottom)},
-        [...list.querySelectorAll(".choice")]);
-    }
-    function drawNumbers() {
-      for (const cap of list.querySelectorAll(".number-key")) cap.remove();
-      if (numbering) for (const {node,chord} of numbers())
-        node.append(element("kbd","number-key",chord.key));
-    }
-    function clearNumbers() {
-      if (numbering) { numbering = false; drawNumbers(); }
-    }
-    viewport.addEventListener("scroll", () => { if (numbering) drawNumbers(); });
-    input.addEventListener("keyup", event => { if (["Alt","Meta"].includes(event.key)) clearNumbers(); });
-    input.addEventListener("blur", clearNumbers);
-    session.watch({
-      draw, write, written, query: () => input.value, close, failed:showError,
-      opened: result => {
-        catalog = result;
-        if (scene?.opening === catalog.revision && !scene.searching && !catalog.libraries.some(l => l.condition === "loading"))
-          context.querySelector("progress")?.remove();
-      },
-      assign: set => {
-        if (composing() || pendingInput !== undefined) return;
-        box.value = set.text;
-        clear.hidden = !set.text;
-        if (set.selected) input.select();
-      },
-      choose: works => {
-        if (!list.isConnected) return false;
-        const row=rows().find(r=>sameItem(r.id,works[0]?.item) && r.cite===works[0].cite);
-        if (!row || !choose || works.length !== 1) return false;
-        choose(row);
-        return true;
-      },
-    });
-    const search = () => {
-      clear.hidden = !input.value;
-      if (scene) void session.type(input.value).catch(showError);
-      else pendingInput = input.value;
-    };
-    const composing = watchQuery(input, search);
-    input.addEventListener("compositionstart", () => {if(scene) void press({touch:"composing"});});
-    clear.onclick=()=>{box.value="";search();input.focus();};
-    input.addEventListener("keydown", event => {
-      if (busy || !scene || composing() || event.isComposing || event.keyCode===229) return;
-      const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
-      if (!event.repeat && ["Alt","Meta"].includes(event.key)) {
-        numbering = true;
-        drawNumbers();
-      }
-      const spec = sceneKey(event, scene.buttons);
-      if (event.key === "Enter" || spec) event.preventDefault();
-      if (spec) {
-        if (spec.id === "cite-row") {
-          const target = numbers().find(({chord}) => chord.key === event.key);
-          if (target && !event.repeat) void click(spec.id, {at:"row",row:target.row});
-        } else if (spec.id === "focus-footer") {
-          (choose ? context.querySelector("fluent-button:not([disabled])") : insert)?.focus();
-        } else if (!(choose && spec.id === "add")) void click(spec.id);
-      } else if (plain && !scene.panel) {
-        const steps = {ArrowDown:1, ArrowUp:-1, PageDown:10, PageUp:-10}[event.key];
-        if (steps || (event.key === "Backspace" && !input.value)) {
-          event.preventDefault();
-          if (steps || !event.repeat) void press(steps ? {touch:"move",steps} : {touch:"backspace"});
-        }
-      }
-    });
-    return {state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,control};
-  }
 
   function report({ written, kept, listKept, stale, unresolved, outdated, damaged, warning, styleBack }) {
     // One is swapped, and the next one still stops the document.
@@ -972,8 +578,6 @@ export function mountPane(page, office, word, host, platform) {
   // A citation can hold several references, each with its own page, text
   // around it and author shown or omitted, as in Zotero's citation dialog.
   const addButton = get("add");
-  const options = get("options");
-  const form = get("citation-form");
   addButton.title = words.addTip("Shift");
   get("start-keys").replaceChildren(
     ...parts("startInsert", { key: element("kbd", null, "Enter") }), page.createElement("br"),
@@ -1012,111 +616,9 @@ export function mountPane(page, office, word, host, platform) {
     get("cited").hidden = !works.length;
     referenceList.hidden = !textOnly || !works.length;
   }
-  const citeLocator = locatorControl(null);
-  get("locator").append(citeLocator.box);
-  // Only Details owns a page edit. It names one occurrence, even for repeated papers.
-  function chosenDetails() {
-    const locator = citeLocator.read();
-    return {locator, prefix:get("prefix").value, suffix:get("suffix").value, form:form.value || undefined};
-  }
-  // The engine's citation: what Return cites, and the references added to it.
-  const preview = get("preview");
-  const notes = get("picker-notes");
-  let edited, styleOpening;
-  function styledRuns(runs) {
-    return runs.map(run => {
-      const span = element(run.script === "superscript" ? "sup" : run.script === "subscript" ? "sub" : "span", null, run.text);
-      if (run.italic) span.style.fontStyle = "italic";
-      if (run.bold) span.style.fontWeight = "bold";
-      if (run.underline) span.style.textDecoration = "underline";
-      if (run.small_caps) span.style.fontVariant = "small-caps";
-      return span;
-    });
-  }
-  function showCitation(scene, highlighted, catalog) {
-    const line = scene.citation;
-    const refs = line?.references ?? [];
-    const action = (id, on, label) => library.control(scene,id,on,label);
-    const focus = page.activeElement?.dataset?.reference;
-    const basket = get("basket-items");
-    basket.replaceChildren(...refs.map((ref,reference) => {
-      const item = element("li",ref.added ? "basket-item" : "typed-item");
-      const spot = {at:"reference",reference};
-      const label = [ref.label,ref.note,ref.problem].filter(Boolean).join(" · ");
-      const [title] = action("focus-reference",spot,label);
-      if (title) {
-        title.className = "row-copy";
-        title.title = label;
-        title.dataset.reference = ref.id;
-        if (ref.added) title.addEventListener("keydown", event => {
-          if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
-          event.preventDefault();
-          void library.press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
-        });
-      }
-      item.append(title ?? label, ...ref.menu.flatMap(group => group.buttons.flatMap(id => action(id,spot))));
-      return item;
-    }));
-    if (focus) [...basket.querySelectorAll("[data-reference]")].find(n => n.dataset.reference === focus)?.focus();
-    get("basket").hidden = !refs.length || !!scene.panel;
-    preview.replaceChildren();
-    if (line?.replaces) preview.append(line.replaces," ");
-    const addPage = line?.add_page;
-    const [link] = addPage && !scene.panel ? action(addPage.button,undefined,addPage.label) : [];
-    if (link) {
-      link.setAttribute("aria-label", addPage.description);
-      preview.append(...styledRuns(addPage.before),link,...styledRuns(addPage.after));
-    } else if (line?.display?.nodes.every(n => !n.blocks.length)) {
-      preview.append(...line.display.nodes.flatMap(n => styledRuns(n.content)));
-    } else if (line?.text) preview.append(line.text);
-    preview.setAttribute("aria-busy", String(!!line?.writing));
-    preview.hidden = !preview.textContent;
-    notes.replaceChildren();
-    for (const text of [line?.count,line?.left_out]) if (text) notes.append(element("div",null,text));
-    if (!scene.panel) {
-      if (scene.format_button) notes.append(...action(scene.format_button,undefined,scene.format));
-      for (const id of scene.footer) if (id !== "add") notes.append(...action(id));
-    }
+  let styleOpening;
+  function showCitation(scene, highlighted) {
     const panel = scene.panel;
-    const ref = panel?.panel === "details" ? refs[panel.reference] : null;
-    if (ref) {
-      notes.append(element("strong",null,ref.label));
-      if (edited !== ref.id) {
-        get("prefix").value = ref.details.prefix ?? "";
-        get("suffix").value = ref.details.suffix ?? "";
-        citeLocator.label(ref.label);
-        citeLocator.set(ref.details.locator ?? {term:ref.locator_kind,value:""}, panel.locators);
-      }
-      form.hidden = !panel.forms.length;
-      form.setAttribute("aria-label", ref.label);
-      form.replaceChildren(...panel.forms.map(value => {
-        const example = panel.examples?.forms.find(f => f.form === value);
-        const name = catalog.forms.find(f => f.form === value)?.name;
-        const option = element("option",null,[name,example?.example].filter(Boolean).join(" · "));
-        option.value = value;
-        option.disabled = !!example?.reason;
-        option.selected = value === ref.details.form;
-        return option;
-      }));
-    }
-    options.hidden = get("locator").hidden = !ref;
-    if (ref && edited !== ref.id) citeLocator.value.focus();
-    if (edited && !ref) {
-      citeLocator.value.value = "";
-      query.focus();
-    }
-    edited = ref?.id;
-    notes.hidden = !notes.childElementCount;
-    function footerButton(node, id, hidden) {
-      const spec = scene.buttons.find(b => b.id === id);
-      node.disabled = !spec || !!spec.off || !!panel;
-      node.hidden = !!panel || hidden;
-      node.querySelector("svg")?.remove();
-      if (spec?.symbol) node.prepend(icon(spec.symbol, "start"));
-      if (spec) node.querySelector("span").textContent = spec.short ?? spec.label;
-    }
-    footerButton(insert, scene.main, false);
-    footerButton(addButton, "add", !scene.footer.includes("add"));
     offerPdf(panel ? undefined : highlighted);
     if (styleOpening!==scene.opening) {
       styleOpening=scene.opening;
@@ -1148,27 +650,8 @@ export function mountPane(page, office, word, host, platform) {
   function formatIn(id) {
     if(id && library.state()) void library.press({touch:"document-style",id});
   }
-  get("insert-form").addEventListener("keydown", event => {
-    const scene = library.state();
-    if (scene?.panel?.panel !== "details" || event.target === form) return;
-    const spec = sceneKey(event, scene.buttons);
-    if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void library.click(spec.id); }
-  });
-  for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
-    [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[form,"show-as","change"]]){
-    field.addEventListener(event,()=>{
-      const panel=library.state()?.panel;
-      if(panel?.panel==="details") void library.press({touch:"details",reference:panel.reference,control,
-        locator_kind:citeLocator.term.value||"page",details:chosenDetails()});
-    });
-  }
-  addButton.addEventListener("click",()=>library.click("add"));
   const referenceList = get("reference-list");
   referenceList.addEventListener("click", () => void perform(referenceList, () => write("bibliography")));
-  get("insert-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!insert.disabled) void library.click(library.state()?.main);
-  });
 
   // A reference's PDF, searched for words to cite or quote with their page,
   // without opening the PDF or the library.
@@ -1595,7 +1078,7 @@ export function mountPane(page, office, word, host, platform) {
       const restore = button("subtle", words.restore, () => void perform(restore,
         () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
       restore.setAttribute("size", "small");
-      cautionList.replaceChildren(statusNote(held ? words.held : words.listEdited), ...(held ? [] : [restore]));
+      cautionList.replaceChildren(statusNote(held ? words.keptHeld(1, surveyed.list.cause) : words.listEdited), ...(held ? [] : [restore]));
     }
     // Long documents read best under their own headings.
     const { headings, under } = surveyed.sections ?? { headings: [] };
@@ -1636,7 +1119,7 @@ export function mountPane(page, office, word, host, platform) {
       const { issues, actions } = settings.fields[index];
       if (issues.length) {
         const caution = element("div", "caution");
-        const note = statusNote(issues.map(id => words[id]).join(" · "));
+        const note = statusNote(issues.map(id => id === "held" ? words.keptHeld(1, citation.cause) : words[id]).join(" · "));
         caution.append(note);
         for (const command of actions) {
           const choice = button("subtle", words[command], () => void perform(choice,
@@ -1749,7 +1232,7 @@ export function mountPane(page, office, word, host, platform) {
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();
     void perform(unlinkButton, async () => {
-      await withWord(unlink);
+      await withWord(doc => unlink(doc, steps));
       await relist();
       tell(words.unlinked);
     }, () => get("bibliography"));
@@ -1786,6 +1269,7 @@ export function mountPane(page, office, word, host, platform) {
       editor.replaceChildren();
     }));
   }));
+  get("undo-change").addEventListener("click", () => void perform(moreActions, () => write("undo"), () => moreActions));
   get("refresh-library").addEventListener("click", () => void perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions));
   get("refresh").addEventListener("click", () => void perform(moreActions,
     () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions));
@@ -1860,9 +1344,10 @@ export function mountPane(page, office, word, host, platform) {
   function typedRows() {
     const group = (title, list) => list.length ? [element("li", "section-title", title), ...list.map((citation) => {
       const { index, text, cite, place, sure, says = cite } = citation;
-      const { picks, doubts } = typedReview(citation);
+      const { picks, doubts } = citation;
+      const choices = picks.map(pick => pick ?? -1);
       return clueRow(index, text, citation, {
-        cite, says, picks, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
+        cite, says, picks: choices, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
         notes: place === "text"
           ? doubts.map((doubt) => words.typedDoubts[doubt])
           : [{ formatted: words.typedFormatted, revised: words.typedRevised,

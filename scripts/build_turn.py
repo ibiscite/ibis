@@ -158,7 +158,7 @@ WITH_VALUE = (*RUNNING, "-p", "--package", "--test", "--bin", "--manifest-path",
 
 def build_only(command):
     """The part of a test command that compiles, or None when all of it does."""
-    if command[:3] == ["dotnet", "run", "--project"]:
+    if len(command) == 4 and command[:3] == ["dotnet", "run", "--project"]:
         return ["dotnet", "build", command[3]]
     if command[:2] != ["cargo", "test"] and command[:3] != ["cargo", "nextest", "run"] or "--no-run" in command:
         return None
@@ -185,7 +185,12 @@ def run(command, finish, **options):
         if whole and code == 0:
             code = finish(command, env=env, **options)
     sweep()
-    return finish(command, **options) if build and not whole and code == 0 else code
+    if not build or whole or code:
+        return code
+    # Run the contracts against the build made under the lock.
+    if build[0] == "dotnet":
+        command = [*command, "--no-build"]
+    return finish(command, **options)
 
 
 def execute(command, **options):

@@ -114,3 +114,64 @@ impl<W: Write> Write for Output<W> {
         self.observe(result)
     }
 }
+
+pub fn rpc(app_libraries: bool) -> io::Result<()> {
+    relay(ibis_link::Kind::Rpc {
+        app_libraries,
+        budget: |name| {
+            ibis_engine::Method::parse(name)
+                .map(ibis_engine::Method::deadline)
+                .unwrap_or(ibis_link::Deadline::Read)
+        },
+    })
+}
+
+/// For hosts without a Rust binding. The link alone chooses the peer and
+/// orders replies with changes. Losing either pipe ends this generation.
+pub fn relay(kind: ibis_link::Kind) -> io::Result<()> {
+    use ibis_link::{Frame, protocol};
+    use std::sync::Arc;
+    let link = Arc::new(ibis_link::open(kind)?);
+    let (send, output) = mpsc::sync_channel(64);
+    let mut sending = Some(send);
+    link.on_frame(move |frame| {
+        let Some(tx) = &sending else { return };
+        if let Frame::Reply(bytes) | Frame::Change(bytes) = frame
+            && tx.try_send(bytes.to_owned()).is_ok()
+        {
+            return;
+        }
+        // Never block the link reader on a slow or vanished parent.
+        sending = None;
+    })?;
+    let (requests, input) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader = link.clone();
+    thread::Builder::new().name("ibis-link-input".into()).spawn(move || {
+        let mut stdin = io::stdin().lock();
+        while let Ok(Some(request)) = protocol::read_frame(&mut stdin) {
+            let Ok(bytes) = serde_json::to_vec(&request) else { break };
+            if requests.try_send(bytes).is_err() {
+                break;
+            }
+        }
+        // EOF also interrupts a turn still waiting on its reply.
+        reader.cancel();
+    })?;
+    let sender = link.clone();
+    thread::Builder::new().name("ibis-link-turns".into()).spawn(move || {
+        for request in input {
+            if sender.send(&request).is_err() {
+                sender.cancel();
+                break;
+            }
+        }
+    })?;
+    let mut stdout = io::stdout().lock();
+    for bytes in output {
+        write!(stdout, "Content-Length: {}\r\n\r\n", bytes.len())?;
+        stdout.write_all(&bytes)?;
+        stdout.flush()?;
+    }
+    link.close();
+    Ok(())
+}

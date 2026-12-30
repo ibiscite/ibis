@@ -4,7 +4,7 @@ use super::super::project::LINKS;
 use super::super::resolve::Resolver;
 use super::super::{Budget, edit::EditProblem, lexer::RawEntry};
 use super::merge::{Definition, Parsed, parse};
-use super::{BibFile, Part, order_with_parents, parents, split_blocks};
+use super::{BibFile, Part, order_with_parents, ranks, split_blocks};
 use std::collections::{BTreeSet, HashMap};
 
 /// How often `@string` blocks may be written again before the file counts as damaged.
@@ -114,14 +114,13 @@ pub fn extract(file: &BibFile<'_>, keys: &[String]) -> Result<(String, Vec<Strin
         }
     }
     let mut chosen = BTreeSet::new();
-    let mut parents = parents(file);
+    let mut parents = vec![Vec::new(); entries.len()];
     while let Some(index) = wanted.pop() {
         if !chosen.insert(index) {
             continue;
         }
         wanted.extend(resolver.linked(index, &LINKS));
-        let inherits = resolver.linked(index, &["crossref", "xdata"]);
-        parents.extend(inherits.into_iter().map(|parent| raw[parent].key.to_lowercase()));
+        parents[index] = resolver.linked(index, &["crossref", "xdata"]);
     }
     if budget.exhausted() {
         return Err(EditProblem::Damaged);
@@ -133,7 +132,7 @@ pub fn extract(file: &BibFile<'_>, keys: &[String]) -> Result<(String, Vec<Strin
         .map(|block| block.text)
         .collect();
     let mut strings = Strings::new(&definitions);
-    let order = order_with_parents(&parents, chosen.iter().map(|&index| (index, &entries[index])));
+    let order = order_with_parents(&ranks(&parents), chosen.iter().map(|&index| (index, &entries[index])));
     for &index in &order {
         let names: Vec<_> = raw[index]
             .fields

@@ -4,15 +4,30 @@ use ibis_engine::test_support::TestHome;
 use std::path::Path;
 use std::process::Command;
 
+// Give restyles and revisions their own paper history and time budget.
+// The complementary filters include new tests automatically.
+const REVISIONS: &str = "[Rr]estyle|[Cc]hange|[Rr]evis|[Tt]rack";
+
 #[test]
 fn word() {
-    node_tests("word", "*.test.mjs", &[], false);
+    node_tests("word", "*.test.mjs", &["--test-skip-pattern", REVISIONS], false);
+}
+
+#[test]
+fn word_revisions() {
+    node_tests("word", "*.test.mjs", &["--test-name-pattern", REVISIONS], false);
 }
 
 #[test]
 #[ignore = "needs Chromium, and PLAYWRIGHT set to playwright-core's folder"]
 fn word_pane() {
     node_tests("word", "taskpane.browser.mjs", &[], false);
+}
+
+#[test]
+#[ignore = "needs Chromium, and PLAYWRIGHT set to playwright-core's folder"]
+fn google_docs_sidebar() {
+    node_tests("google-docs", "sidebar.browser.mjs", &[], false);
 }
 
 #[test]
@@ -52,6 +67,11 @@ fn writer_leaves_what_a_person_wrote_alone_second_group() {
 #[test]
 fn writer_leaves_what_a_person_wrote_alone_third_group() {
     writer_group("3");
+}
+
+#[test]
+fn writer_leaves_what_a_person_wrote_alone_fourth_group() {
+    writer_group("4");
 }
 
 fn writer_group(group: &str) {

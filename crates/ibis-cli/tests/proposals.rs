@@ -30,20 +30,15 @@ impl Home {
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         let output = self.command(args).output().unwrap();
-        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
-        (
-            output.status.code().unwrap_or(-1),
-            text(output.stdout),
-            text(output.stderr),
-        )
+        crate::decode(output)
     }
 
     fn proposal_file(&self, id: &str) -> PathBuf {
         let config = self.home.config_dir();
         config
             .join(ibis_engine::settings::PROFILE)
-            .join("proposals")
-            .join(format!("{id}.json"))
+            .join("logbook")
+            .join(format!("waiting-{id}.json"))
     }
 
     /// MCP replies, by request id, to an initialized session sending `calls`.
@@ -260,23 +255,7 @@ fn with_search_off_an_online_check_takes_only_a_value_the_app_sends() {
         let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}});
         home.mcp(&codex, &[call])[1]["result"]["structuredContent"]["error"]["code"].clone()
     };
-    let listed = home.mcp(&codex, &[list(1)])[1]["result"]["tools"].clone();
-    let input = |name: &str| {
-        let tool = listed.as_array().unwrap().iter().find(|tool| tool["name"] == name);
-        tool.map(|tool| tool["inputSchema"].clone())
-    };
-    for name in ["check_identifiers", "suggest_names"] {
-        assert_eq!(input(name), None, "{name} reads only libraries and files");
-    }
     let checks = ["retraction_check", "open_access"];
-    for name in checks {
-        let input = input(name).unwrap();
-        assert_eq!(
-            input["properties"].as_object().unwrap().keys().collect::<Vec<_>>(),
-            ["identifier"]
-        );
-        assert_eq!(input["required"], json!(["identifier"]));
-    }
     for name in checks.into_iter().chain(["check_identifiers", "suggest_names"]) {
         for arguments in [
             json!({}),

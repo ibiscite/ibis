@@ -26,12 +26,12 @@ final class PickerFileSharingTests: XCTestCase {
         func paper(_ query: String, _ number: UInt64) async throws -> PickerPeek {
             let scene = try await engine.find(query, in: opened.revision, number: number)
             try await engine.press("cmd-Peek", in: scene)
-            let result = try await engine.draw(in: opened.revision, after: scene.number) { $0.panel != nil }
-            guard case let .paper(_, close, item, paper) = result.panel else { throw LinkError.changed }
-            XCTAssertEqual(item, scene.citation?.references.first?.item)
-            try await engine.press(close, in: result)
-            _ = try await engine.draw(in: opened.revision, after: result.number) { $0.panel == nil }
-            return paper
+            let result = try await engine.draw(in: opened.revision, after: scene.number) { $0.peek != nil }
+            guard let peek = result.peek else { throw LinkError.changed }
+            XCTAssertEqual(peek.item, scene.citation?.references.first?.item)
+            try await engine.press(peek.close, in: result)
+            _ = try await engine.draw(in: opened.revision, after: result.number) { $0.peek == nil }
+            return peek.paper
         }
         let atlas = try await paper("atlas", 1)
         let lanterns = try await paper("lanterns", 2)

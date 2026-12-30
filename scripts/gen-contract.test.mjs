@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { refuseFixedText } from "./gen.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
 import { swiftBindings } from "./gen-swift.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { checkActions, contractShapes, gtkRequests } from "./gen-contract.mjs";
+
+test("words typed into an app instead of the shared texts are refused on every system", () => {
+  const root = join(import.meta.dirname, "..");
+  for (const [file, line] of [
+    ["AddReference.swift", 'Text("Choose a file")'],
+    ["PickerResults.cs", 'button.Content = "Try again";'],
+    ["PreviewWindow.xaml", '<TextBlock Text="Nothing here"/>'],
+    ["adding.rs", 'row.set_tooltip_text(Some("Try again"));'],
+  ]) {
+    const read = (path) => readFileSync(join(root, path), "utf8") + (path.endsWith(file) ? `\n${line}\n` : "");
+    assert.throws(() => refuseFixedText(read), new RegExp(`en-US\\.ftl:\n.*${file}.*$`));
+  }
+});
 
 test("each action needs exactly one handler on its own route", () => {
   const shell = { method: "sample/run", action: "sample/run" };
@@ -28,19 +44,19 @@ const empty = { title: "Empty", type: "object", additionalProperties: false };
 const method = (name, result = empty) => ({
   method: name, turn: "read", deadline: "read", deadline_ms: 100, params: empty, result, error: empty,
 });
-test("GTK takes both types from the engine row and never sends a held turn as an ordinary call", () => {
+test("GTK takes both types from the engine row and rejects unknown turns", () => {
   const row = { ...method("sample/read-page"), rust: "Page" };
-  const code = gtkRequests([row, { ...method("sample/grant"), rust: "Grant", turn: "held" }]);
+  const code = gtkRequests([row]);
   assert.match(code, /request_sample_read_page.*<Page as ShellRow>::Params.*<Page as ShellRow>::Result/);
-  assert.doesNotMatch(code, /Grant/);
+  assert.throws(() => gtkRequests([{ ...row, turn: "held" }]), /needs a turn/);
   assert.throws(() => gtkRequests([row, { ...row, method: "sample/read_page" }]), /read-page.*read_page/);
 });
 
 test("preview requests wait for the scoped completion on each desktop", () => {
   const row = { ...method("preview/page", { ...empty, title: "PreviewWireReply" }), rust: "PreviewPage" };
   assert.match(gtkRequests([row]), /impl crate::preview_client::Client/);
-  assert.match(swiftBindings([row], {}, [], []), /extension PreviewClient/);
-  assert.match(csharpBindings([row], [], []), /abstract class PreviewRequests/);
+  assert.match(swiftBindings([row], {}, []), /extension PreviewClient/);
+  assert.match(csharpBindings([row], []), /abstract class PreviewRequests/);
 });
 
 const tagged = (kind, field) => ({
@@ -49,22 +65,25 @@ const tagged = (kind, field) => ({
 
 test("an app can read the news it subscribes to", () => {
   const news = { title: "News", oneOf: [tagged("job", "state"), tagged("search", "text")] };
-  const code = swiftBindings([{ ...method("sample/subscribe"), news }], {}, [], []);
-  assert.match(code, /enum News: Codable/);
+  const rows = [{ ...method("sample/subscribe"), news }];
+  assert.match(swiftBindings(rows, {}, []), /enum News: Codable/);
+  assert.match(csharpBindings(rows, []), /JsonSerializable\(typeof\(News\)\)/);
 });
 
 for (const [language, emit] of [
-  ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids)],
-  ["C#", (rows, ids) => csharpBindings(rows, [], ids)],
+  ["Swift", (rows, ids) => swiftBindings(rows, {}, ids)],
+  ["C#", (rows, ids) => csharpBindings(rows, ids)],
 ]) {
-  test(language + " emits a typed call for an ordinary turn and keeps grants out of it", () => {
-    const code = emit([method("sample/read"), { ...method("sample/write"), turn: "held" }], []);
+  test(language + " keeps changes out of the reconnectable reads", () => {
+    assert.throws(() => emit([{ ...method("sample/grant"), turn: "held" }], []), /needs a turn/);
+    const code = emit([method("sample/read"), { ...method("sample/write"), turn: "change" }], []);
     if (language === "Swift") {
       assert.match(code, /func requestSampleRead\(_ request: Empty\) async throws -> Empty/);
-      assert.doesNotMatch(code, /func requestSampleWrite/);
+      assert.match(code, /func requestSampleWrite\([^\n]+\n\s+try await sendChange\(/);
     } else {
       assert.match(code, /Task<Empty> SampleReadAsync\(this PickerEngine client, Empty request,/);
-      assert.doesNotMatch(code, /SampleWriteAsync/);
+      assert.match(code, /new\("sample\/write", false,/);
+      assert.match(code, /Task<Empty> SampleWriteAsync\(/);
     }
   });
 
@@ -93,8 +112,8 @@ test("generated type names cannot shadow contract types", () => {
   const schema = (title) => method("sample/read", {
     title, type: "object", properties: {}, $defs: { Mode: { type: "string", enum: ["one"] } },
   });
-  assert.throws(() => csharpBindings([schema("ModeConverter")], [], []), /ModeConverter/);
-  assert.throws(() => swiftBindings([schema("SampleReadMethod")], {}, [], []), /SampleReadMethod/);
+  assert.throws(() => csharpBindings([schema("ModeConverter")], []), /ModeConverter/);
+  assert.throws(() => swiftBindings([schema("SampleReadMethod")], {}, []), /SampleReadMethod/);
 });
 
 test("settings declarations reject duplicate field, case and page accessor names", () => {

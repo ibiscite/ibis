@@ -96,43 +96,33 @@ fn parse(name: &str, text: &str) -> Fixture {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(crate) fn check_pin(pin: &Value, entries: &BTreeMap<String, String>) {
+    let pairs: Vec<_> = entries.iter().collect();
+    assert_eq!(pin["count"], pairs.len());
+    assert_eq!(pin["sha256"], hex(&serde_json::to_vec(&pairs).unwrap()));
 }
 
 /// Every pinned fixture, byte for byte; a missing or changed file is a failure.
 fn fixtures(manifest: &Value) -> Vec<Fixture> {
     let suite = std::env::var_os("IBIS_CSL_SUITE").map_or_else(|| here().join("suite"), PathBuf::from);
-    let files = manifest["files"].as_object().expect("suite.json lists its files");
-    let mut present = BTreeSet::new();
-    if let Ok(entries) = std::fs::read_dir(&suite) {
-        for entry in entries.flatten() {
-            present.insert(entry.file_name().to_string_lossy().into_owned());
+    let mut hashes = BTreeMap::new();
+    let mut fixtures = Vec::new();
+    for entry in std::fs::read_dir(&suite).expect("run node scripts/csl-suite.mjs") {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        if name.ends_with(".txt") {
+            let bytes = std::fs::read(entry.path()).unwrap();
+            assert!(hashes.insert(name.clone(), hex(&bytes)).is_none(), "duplicate {name}");
+            fixtures.push(parse(&name, std::str::from_utf8(&bytes).unwrap()));
         }
     }
-    assert!(
-        !present.is_empty(),
-        "no CSL test suite at {}: run `node scripts/csl-suite.mjs`",
-        suite.display()
-    );
-    let unlisted: Vec<_> = present
-        .iter()
-        .filter(|name| name.ends_with(".txt") && !files.contains_key(*name))
-        .collect();
-    assert!(unlisted.is_empty(), "fixtures not in suite.json: {unlisted:?}");
-    files
-        .iter()
-        .map(|(name, sha)| {
-            let bytes = std::fs::read(suite.join(name))
-                .unwrap_or_else(|_| panic!("{name} is missing: run `node scripts/csl-suite.mjs`"));
-            assert_eq!(
-                Some(hex(&bytes).as_str()),
-                sha.as_str(),
-                "{name} differs from the pinned suite"
-            );
-            parse(name, &String::from_utf8(bytes).expect("fixtures are UTF-8"))
-        })
-        .collect()
+    check_pin(&manifest["files"], &hashes);
+    fixtures.sort_by(|a, b| a.name.cmp(&b.name));
+    fixtures
 }
 
 /// What the processor printed, or why it printed nothing.

@@ -17,7 +17,7 @@ system and what Ibis does today.
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
 | First run | [An introduction](design/choice-screens.md#welcome-window) on the page the person writes in | Same | Same | All three, from one engine declaration |
 | Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
-| Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > Troubleshooting: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
+| Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > General > More Options: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
 | Accessibility | Every control labelled, keyboard reachable, announcements for results | Same with UI Automation names | Same with AT-SPI | Partly checked |
 | Help and feedback | Help menu; a menu bar app also puts Help in its status menu | A Help submenu in the notification-area menu | A Help submenu in the tray menu; Keyboard Shortcuts on Ctrl+? and About in the app | All three from one engine list (`declaration::help`); Report a Problem and Suggest an Idea open the public issue form with the version and system filled in, also from `ibis feedback` |
@@ -37,12 +37,10 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
 - Up and Down move the selection; Return runs the primary action; Escape
   closes (or steps back out of a submenu first).
 - The picker has at most one accented button, exactly the action Return runs.
-  Every shell reads `PickerScreen.enter_action` from the engine. Only `Deliver`
-  shows and accents Paste or Copy in the footer. `Recovery` accents the empty
-  card's primary button. `ConfirmAddition` accents Save in the addition review.
-  All other card buttons, including Cancel, stay secondary. `RunPalette` runs
-  the highlighted row without an accented button. With no Return action,
-  no button is accented.
+  The engine names it: `main` in the scene for the footer, the first button of
+  an empty list's card, and the first button of a question. All other buttons,
+  including Cancel, stay secondary. In a menu Return runs the marked row and no
+  button is accented.
 - Cmd+K / Ctrl+K opens Commands, every command for the selected row; the
   primary one is first and destructive ones are marked.
 - Give the title, byline and match reason room to wrap. Keep the named row
@@ -81,9 +79,10 @@ questions decide how a message looks, where it goes and how long it stays:
 3. **Is it about now or about a state?** An event fades; a state stays exactly
    as long as it is true and then leaves by itself.
 
-From those, each message is one of nine kinds. The engine names the kind
-(`PickerNoticeKind` in the picker), so all three apps give it the same weight,
-place and lifetime, each with its own system's component.
+From those, each message is one of nine kinds. The engine orders them and
+decides how long each stays. In the picker it tells the apps only how to draw
+one (`PickerSayKind`: a problem, something done, or an offer), so all three give
+it the same weight and place, each with its own system's component.
 
 | Kind | Example | Weight | Place | Leaves | How often |
 | --- | --- | --- | --- | --- | --- |
@@ -361,16 +360,16 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 | Meaning | macOS (SF Symbols) | Windows (Segoe Fluent Icons) | GNOME (symbolic) |
 | --- | --- | --- | --- |
 | Search | `magnifyingglass` | `E721` Search | `system-search` |
-| Read text from the screen | `text.viewfinder` | `EE6F` | `applets-screenshooter` |
+| Read text from the screen | `text.viewfinder` | `EE6F` | `edit-find` |
 | Choose a library | `books.vertical` | `E8F1` Library | `accessories-dictionary` |
 | Add to the citation | `plus` | `E710` Add | `list-add` |
 | Remove from the citation | `minus` | `E738` Remove | `list-remove` |
 | Cited (in the citation) | `checkmark` | `E73E` CheckMark | `object-select` |
-| Peek (details beside) | `eye` (`eye.fill` while open) | `E8A1` Preview | `view-dual` |
+| Peek (details beside) | `eye` | `E7B3` | `view-reveal` |
 | Open the PDF | `doc.richtext` | `EA90` PDF | `x-office-document` |
 | Drag the attached file out | `paperclip` | `E723` Attach | `mail-attachment` |
 | Commands | `ellipsis.circle` | `E712` More | `view-more` |
-| Settings | `gearshape` | `E713` Setting | `preferences-system` |
+| Settings | `gearshape` | `E713` Setting | `emblem-system` |
 | Undo | `arrow.uturn.backward` | `E7A7` Undo | `edit-undo` |
 | Done (receipt) | `checkmark.circle.fill` in green | `E930` Completed, success colour | `object-select` with `.success` |
 
@@ -502,14 +501,14 @@ case fails to build until all three show it.
 | What | Declared in | Kept honest by |
 | --- | --- | --- |
 | Words, in every language | `locales/*.ftl` | Catalogue tests and generation checks for literal native lookups |
-| Picker commands, their keys and where each runs | `contract/picker_commands.rs` evaluated by `picker/commands.rs` | Key tests; Settings > Shortcuts and the keyboard help read the same table |
+| Picker commands, their keys and where each runs | `contract/picker_commands.rs` evaluated by `picker/citing/commands.rs` | Key tests; Settings > Shortcuts and the keyboard help read the same table |
 | Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
 | Welcome's opening, places, moments, sentences and keys | `declaration::onboarding` | Same |
 | Help (and where feedback goes) | `declaration::help` | Order test in the engine, exhaustive `HelpCommand` handling and five-language native menu tests |
-| Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
+| Messages: order, weight, lifetime | `PickerSay` in the scene and [Messages](#messages) | One notice band per app |
 | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
-| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against what the apps can do. Native CI exercises picker command handlers. |
+| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` compares the ledger with the three native picker dispatchers. Native CI exercises picker command handlers. |
 | What only a window can do, and no command | `tests/command_line.rs` in the engine | The test names every window action once, beside its command; the list may only shrink |
 
 When a second app needs something the first app built by hand, move it into
@@ -525,10 +524,17 @@ a declaration before copying it.
 - `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
   deletes its line. While a part is rebuilt, what a system lacks gets a line;
   none is left before a release.
-- An app never offers a command it does nothing with. The commands it cannot
-  run yet sit in one arm under the line `// Not built on this system yet`, and
-  `tests/parity.rs` checks that `keys::available` keeps each of them off that
-  system, so they show as gaps rather than as dead buttons.
+- `fixtures/not-on-this-system.txt` names what a system has no use for, with
+  the reason. The same test reads both lists.
+- Offer a command only where the app can run it. For example, Windows and
+  GNOME declare PDF copy and share separately in `PickerPresentation`.
+  The picker test reads the handlers in `SceneDriver.swift`, `PickerTasks.cs`,
+  `PickerWindow.Tasks.cs` and GNOME's `picker/tasks.rs`. It compares the task,
+  capture and permission cases they handle with the contract. Both a new
+  refusal and a stale line fail the test. The ledger includes refusals of
+  platform-specific requests, even when the engine never sends them there.
+  The test also checks the listed gaps in document capture, correction and
+  sample layout. It cannot prove a handler succeeds on a device.
 - One feature is one piece of work across all three systems. Work for a
   single system is for what only that system has: its integration (Spotlight,
   Windows Search, the portal) and its polish.
@@ -537,7 +543,9 @@ a declaration before copying it.
 ### Adding an ability
 
 Something new a person can ask for goes in one folder, `crates/ibis-engine/src/abilities/<name>`.
-The build finds it; no list names it, and deleting the folder takes it out again.
+The build finds it, and deleting the folder takes it out again. Two test lists name its command,
+`crates/ibis-cli/tests/commands.json` and `fixtures/command-windows.txt`, and `docs/cli.md` is
+generated.
 
 - `mod.rs` declares its name, what it takes (a project, references, a document), what else it asks
   a person, when to offer it, which services it sends to, and whether AI apps may ask for it. It holds one function:

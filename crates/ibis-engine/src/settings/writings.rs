@@ -172,7 +172,14 @@ static FOUND: Mutex<BTreeMap<PathBuf, Option<PathBuf>>> = Mutex::new(BTreeMap::n
 /// person chose it. Without `look`, only what is already known counts.
 pub(super) fn follow(settings: &mut Settings, look: bool) -> bool {
     let mut changed = false;
-    for writing in settings.device.writings.iter_mut().filter(|writing| !writing.followed) {
+    for writing in &mut settings.device.writings {
+        #[cfg(windows)]
+        if let Some(file) = &mut writing.bibliography {
+            *file = ibis_sources::disk_path(file);
+        }
+        if writing.followed {
+            continue;
+        }
         let Some(path) = &writing.bibliography else { continue };
         let known = FOUND.recover_lock().get(path).cloned();
         let real = match known {
@@ -407,7 +414,7 @@ fn style_id(style: &str) -> &str {
 }
 pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     fn normalized(path: &Path) -> PathBuf {
-        if let Ok(path) = std::fs::canonicalize(path) {
+        if let Ok(path) = ibis_sources::real_path(path) {
             return path;
         }
         let mut result = PathBuf::new();

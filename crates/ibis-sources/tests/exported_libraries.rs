@@ -4,28 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use ibis_core::{
-    citable::CitableFields,
-    contract::{ItemRef, LibraryObject, Record},
-    ris,
-};
+use crate::support::bib::records;
+use ibis_core::{citable::CitableFields, contract::ItemRef, ris};
 use ibis_sources::{LoadedLibrary, SourceError, SourceWarning, WarningCause, WarningCode};
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
-}
-
-fn records(library: &LoadedLibrary) -> Vec<&Record> {
-    library
-        .snapshot
-        .objects()
-        .iter()
-        .filter_map(|item| match &item.object {
-            LibraryObject::Record(record) => Some(record),
-            _ => None,
-        })
-        .collect()
 }
 
 /// What a citation reads from each record, without its identity, by title.
@@ -427,6 +412,7 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
     assert_eq!(read(paper).warnings, [skipped(1, WarningCause::UnknownType, None)]);
     for (dates, year) in [
         ("PY  - 2018 Mar\n", json!({"date-parts": [[2018]]})),
+        ("PY  - 2018 Sept\n", json!({"date-parts": [[2018]]})),
         ("DA  - 14 March 2018\n", json!({"date-parts": [[2018]]})),
         ("PY  - 2018-2019\n", Value::Null),
         ("PY  - Spring 2018\n", json!({"date-parts": [[2018]]})),

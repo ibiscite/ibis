@@ -270,34 +270,8 @@ fn summary_reply(
             }
             Some(lines.join("\n"))
         }
-        // `ibis pack` writes its own report, naming the keys it was given.
-        Reply::Read(_)
-        | Reply::Citation(_)
-        | Reply::Quote(_)
-        | Reply::PageImage(_)
-        | Reply::Schema(_)
-        | Reply::Format(_)
-        | Reply::CorrectPages(_)
-        | Reply::ReferenceSet(_)
-        | Reply::Share(_)
-        | Reply::ExportBib(_)
-        | Reply::Fields(_)
-        | Reply::Placement(_)
-        | Reply::Clues(_)
-        | Reply::Typed(_)
-        | Reply::Lookup(_)
-        | Reply::Added(_)
-        | Reply::Undone(_)
-        | Reply::Retractions(_)
-        | Reply::Links(_)
-        | Reply::Verify(_)
-        | Reply::PdfIndex(_)
-        | Reply::ImportPreflight(_)
-        | Reply::IndexStatus(_)
-        | Reply::Choices(_)
-        | Reply::Carry(_)
-        | Reply::OpenAccess(_)
-        | Reply::Changes(_) => None,
+        // Other rows supply their own text or have no terminal report.
+        _ => None,
     }
 }
 
@@ -661,7 +635,7 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
         change
             .not_saved
             .iter()
-            .map(|key| cli("cli-bib-not-saved", &[("key", &field(key))])),
+            .map(|key| cli("claim-pdf-missing", &[("key", &field(key))])),
     );
     notes.extend(change.files.iter().map(|file| {
         cli(
@@ -739,11 +713,7 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             let files: Vec<_> = files.iter().map(|file| field(file)).collect();
             cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
-        BibResult::Undone { pdfs, claims } => {
-            let whole = claims.is_empty().then(|| cli("cli-bib-undone", &[]));
-            let said = [whole, catalogue::left(None, pdfs, claims)];
-            said.into_iter().flatten().collect::<Vec<_>>().join(" ")
-        }
+        BibResult::Undone { pdfs, claims } => catalogue::left(None, pdfs, claims).unwrap_or_default(),
         BibResult::Refused {
             message: Some(message), ..
         } => field(message),
@@ -982,50 +952,8 @@ pub(crate) fn check_coverage<T: AsRef<str>>(read: &[T], unread: &[T], unread_fil
 
 /// The table by kind, each authority with its lines, then what was not traced.
 fn authorities_report(read: &ibis_engine::authorities::Authorities) -> String {
-    use ibis_engine::authorities::{AuthorityKind, MarkRefusal, MarkedCopy};
-    let mut report = Vec::new();
-    let mut kind = None;
-    for authority in &read.authorities {
-        if kind != Some(authority.kind) {
-            kind = Some(authority.kind);
-            report.push(cli(
-                match authority.kind {
-                    AuthorityKind::Cases => "cli-authorities-cases",
-                    AuthorityKind::Statutes => "cli-authorities-statutes",
-                    AuthorityKind::OtherAuthorities => "cli-authorities-other",
-                    AuthorityKind::Rules => "cli-authorities-rules",
-                    AuthorityKind::Treatises => "cli-authorities-treatises",
-                    AuthorityKind::Regulations => "cli-authorities-regulations",
-                    AuthorityKind::ConstitutionalProvisions => "cli-authorities-constitution",
-                },
-                &[],
-            ));
-        }
-        let places = if authority.passim {
-            cli("cli-authorities-passim", &[])
-        } else {
-            authority
-                .places
-                .iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        report.push(format!("\t{}\t{places}", field(&authority.text)));
-    }
-    if read.authorities.is_empty() {
-        report.push(cli("cli-authorities-none", &[]));
-    }
-    for untraced in &read.untraced {
-        report.push(cli(
-            if read.paragraphs {
-                "cli-authorities-untraced-paragraph"
-            } else {
-                "cli-authorities-untraced"
-            },
-            &[("text", &field(&untraced.text)), ("line", &untraced.place.to_string())],
-        ));
-    }
+    use ibis_engine::authorities::{MarkRefusal, MarkedCopy};
+    let mut report = read.table(catalogue::language(), field);
     match &read.copy {
         None => {}
         Some(MarkedCopy::Written { marks, table }) => {
@@ -1822,7 +1750,7 @@ mod terminal_tests {
             added_at: None,
             csl: serde_json::from_value(json!({"title":title, "author":[{"family":"Valé"},{"family":"Fen"},{"family":"Ng"},{"family":"Park"}], "issued":{"date-parts":[[2024]]}})).unwrap(),
             citation_keys: vec![CitationKey { value: key.into(), source: CitationKeySource::Zotero }],
-            aliases: vec![], warnings: vec![], identifiers: vec![],
+            aliases: vec![], warnings: vec![], identifiers: vec![], parent_missing: false,
         };
         ibis_engine::SearchHit {
             attachments: vec![],

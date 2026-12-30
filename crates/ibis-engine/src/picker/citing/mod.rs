@@ -28,6 +28,7 @@ mod wire;
 use super::connection::document::Manuscript;
 use ibis_core::contract::settings::TextSize;
 use menu::Menu;
+pub(in crate::picker) use wire::{button, notice};
 
 use delivery::{Delivery, Front, Order, Outcome, Way};
 use draft::{Draft, Edit, Item};
@@ -71,9 +72,11 @@ pub(in crate::picker) struct Review {
     pub file: Option<std::path::PathBuf>,
 }
 
+#[derive(Default)]
 pub(crate) struct Session {
     pub(super) correction: Option<super::correction::Correction>,
     pub(super) refused: Option<&'static str>,
+    pub(in crate::picker) alongside: bool,
     pub(in crate::picker) paper: Option<(
         ibis_core::contract::picker::PickerRow,
         ibis_core::contract::picker::PickerPeek,
@@ -82,7 +85,6 @@ pub(crate) struct Session {
     pub(in crate::picker) why: Option<String>,
     pub(in crate::picker) manuscript: Option<Manuscript>,
     pub(in crate::picker) can_choose_document: bool,
-    pub(in crate::picker) can_use_library: bool,
     pub(in crate::picker) fact: Option<known::Fact>,
     unsaved_hit: Option<known::Entry>,
     enable: Option<(Press, u64)>,
@@ -104,6 +106,7 @@ pub(crate) struct Session {
     pub(in crate::picker) removed: Option<(u64, String)>,
     feedback: Vec<String>,
     pub(in crate::picker) library_undo: Option<u64>,
+    pub(in crate::picker) word_undo: Option<ibis_core::contract::Fingerprint>,
     pub(in crate::picker) entry_undo: Option<String>,
     pub(in crate::picker) copied: bool,
     pub(in crate::picker) receipt_fix: Option<ibis_core::contract::picker::PickerFix>,
@@ -124,6 +127,8 @@ pub(crate) struct Session {
     last_order: u64,
     menu: Option<Menu>,
     pub(in crate::picker) files: files::Files,
+    pub(in crate::picker) copy_file: bool,
+    pub(in crate::picker) share_file: bool,
     pub(in crate::picker) reading: Option<(String, Vec<String>)>,
     read_file: Option<(Arc<files::Target>, Arc<crate::service::FileChoice>, usize)>,
     pub(super) last: Option<Arc<PickerDraft>>,
@@ -148,8 +153,6 @@ pub(crate) struct Session {
 pub(super) struct Person {
     pub field: Field,
     focus: Option<Token>,
-    /// Explicit edits supersede the details in this very search.
-    edited: Vec<u64>,
     proposal: Option<(Token, PickerDetails)>,
     pub draft: Draft,
     pub sort: PickerSort,
@@ -235,6 +238,7 @@ pub(super) enum Press {
     File(Arc<files::Target>, files::Action),
     One(Arc<copies::Request>),
     Paper(ItemRef, ibis_core::contract::Fingerprint),
+    HidePeek,
     Inspect(Manuscript),
     Fact(known::Fact),
     Selection(String),
@@ -363,72 +367,40 @@ impl Session {
         Self {
             opening,
             language,
-            correction: None,
-            parked: None,
-            single: None,
-            refused: None,
-            person: Person::default(),
             known: Known::new(recent),
-            screens: VecDeque::new(),
             next_screen: 1,
-            held: None,
-            delivery: Delivery::Idle,
-            paper: None,
-            scope: None,
-            why: None,
-            manuscript: None,
-            can_choose_document: false,
-            can_use_library: false,
-            fact: None,
-            unsaved_hit: None,
-            enable: None,
-            publish: None,
-            image: None,
-            selection: None,
-            reader: None,
-            excerpt: None,
-            zotero: false,
-            save_entry: false,
-            source: None,
-            references: None,
-            online: false,
-            output: None,
-            proposals: 0,
-            project_problem: None,
-            removed: None,
-            feedback: vec![],
-            library_undo: None,
-            entry_undo: None,
-            copied: false,
-            receipt_fix: None,
-            lookup: None,
-            review: None,
-            last_order: 0,
-            menu: None,
-            files: Default::default(),
-            reading: None,
-            read_file: None,
-            last: None,
-            repeats: vec![],
-            list: None,
-            controls: Default::default(),
-            practice_words: None,
-            choose: None,
-            stays: false,
-            fixed_style: false,
-            panel: None,
-            kind: None,
-            notice: None,
-            unsaved: false,
-            spoken_notice: None,
-            shown_format: None,
-            confirmation: None,
+            ..Self::default()
         }
+    }
+
+    pub(in crate::picker) fn embedded(&self) -> bool {
+        self.known.front.pane || self.known.front.editor.is_some()
+    }
+
+    pub(in crate::picker) fn can_open_files(&self) -> bool {
+        !self.embedded() && self.practice_words.is_none()
+    }
+
+    /// Only a desktop citation owns a persistent draft and the library.
+    pub(in crate::picker) fn desktop(&self) -> bool {
+        self.can_open_files() && self.choose.is_none()
+    }
+
+    pub(in crate::picker) fn delivers(&self) -> bool {
+        self.practice_words.is_none() && self.choose.is_none()
+    }
+
+    fn unobstructed(&self) -> bool {
+        self.panel.is_none()
+            && self.menu.is_none()
+            && self.paper.is_none()
+            && self.reading.is_none()
+            && self.review.is_none()
     }
 
     /// A typed result, even the marked one, has not been put on the shelf.
     fn staged_for_share(&self, shown: &Shown) -> Option<Vec<ibis_core::contract::picking::PickedWork>> {
-        if !self.can_use_library
+        if !self.desktop()
             || self.correction.is_some()
             || self.refused.is_some()
             || self.person.draft.is_empty()
@@ -554,7 +526,6 @@ impl Session {
                     self.menu = None;
                     self.panel = None;
                     self.person.proposal = None;
-                    self.person.edited.clear();
                     self.person.focus = None;
                     self.person.field.retype(&text, number, self.language);
                 }
@@ -657,13 +628,17 @@ impl Session {
         self.ask_panels(out);
     }
 
-    pub(in crate::picker) fn reviews_output(&self) -> bool {
-        self.can_use_library
-            && self.correction.is_none()
+    fn idle_citation(&self) -> bool {
+        self.correction.is_none()
             && self.refused.is_none()
             && self.sent().is_none()
             && self.person.field.is_empty()
             && self.person.draft.is_empty()
+    }
+
+    pub(in crate::picker) fn reviews_output(&self) -> bool {
+        self.desktop()
+            && self.idle_citation()
             && self.manuscript.is_none()
             && self.menu.is_none()
             && self.paper.is_none()
@@ -671,31 +646,15 @@ impl Session {
     }
 
     pub(in crate::picker) fn stage_output(&mut self, items: Vec<KeptItem>, out: &mut Vec<Out>) {
-        let items = items
-            .into_iter()
-            .map(|kept| {
-                (
-                    0,
-                    Item {
-                        occurrence: self.person.draft.next_occurrence(),
-                        kept,
-                        row: None,
-                    },
-                )
-            })
-            .collect();
-        self.edit(Edit::Insert(items), out);
+        let edit = self.person.draft.insert(items);
+        self.edit(edit, out);
         self.ask(out);
     }
 
     fn repeat_question(&self) -> Option<known::Repeats> {
         if self.repeats.is_empty()
-            || !self.person.field.is_empty()
-            || !self.person.draft.is_empty()
-            || self.correction.is_some()
-            || self.refused.is_some()
+            || !self.idle_citation()
             || self.menu.is_some()
-            || self.sent().is_some()
             || self.unknown().is_some()
             || self.review.is_some()
             || self.paper.is_some()
@@ -713,12 +672,8 @@ impl Session {
 
     fn can_send_list(&self) -> bool {
         self.list.is_some()
-            && self.can_use_library
-            && self.sent().is_none()
-            && self.person.field.is_empty()
-            && self.person.draft.is_empty()
-            && self.correction.is_none()
-            && self.refused.is_none()
+            && self.desktop()
+            && self.idle_citation()
             && self.manuscript.is_none()
             && self.current_style().and_then(format_for_list).is_some()
     }
@@ -738,25 +693,8 @@ impl Session {
             return;
         }
         self.clear_search(out);
-        let items = draft
-            .items
-            .iter()
-            .cloned()
-            .map(|kept| {
-                (
-                    0,
-                    Item {
-                        occurrence: self.person.draft.next_occurrence(),
-                        kept,
-                        row: None,
-                    },
-                )
-            })
-            .collect();
-        self.edit(
-            Edit::Recall(Box::new(Edit::Insert(items)), false, draft.held.clone()),
-            out,
-        );
+        let edit = self.person.draft.insert(draft.items.iter().cloned());
+        self.edit(Edit::Recall(Box::new(edit), false, draft.held.clone()), out);
         self.held = Some(Held {
             press: Press::SendList(Arc::new(draft), Box::new(self.known.front.clone()), style),
             offer: None,
@@ -793,7 +731,15 @@ impl Session {
     /// nothing, so only a press that does asks what would arrive.
     fn stands(&self, press: &Press, offer: &Offer) -> bool {
         self.offer().is_some_and(|now| match press {
-            Press::Cite(_) => now == *offer && now.arrives.is_some(),
+            Press::Cite(_) if offer.arrives.is_some() => now == *offer,
+            Press::Cite(_) => {
+                now.arrives.is_some()
+                    && now
+                        == Offer {
+                            arrives: now.arrives.clone(),
+                            ..offer.clone()
+                        }
+            }
             _ => {
                 now.excerpt == offer.excerpt
                     && now.works == offer.works
@@ -871,7 +817,8 @@ impl Session {
             return;
         }
         let Some(offer) = &screen.offer else { return };
-        if matches!(press, Press::Cite(_)) && offer.arrives.is_none() {
+        // The match stood there, only its citation was still being written.
+        if matches!(press, Press::Cite(_)) && offer.arrives.is_none() && !screen.writing {
             return;
         }
         if self.waits(&press) {
@@ -1046,7 +993,11 @@ impl Session {
                 return;
             }
         }
-        if self.paper.take().is_some() {
+        if let Some((row, _)) = &self.paper
+            && !matches!(&press, Press::One(request) if request.kind == copies::Kind::Key
+                && request.item == row.id && request.cite == row.cite)
+        {
+            self.paper = None;
             return;
         }
         if let Press::ChooseBib(token) = &press {
@@ -1096,8 +1047,9 @@ impl Session {
             Press::Filter(_)
                 | Press::Mark(_)
                 | Press::Command(ibis_core::contract::picker::PickerActionId::KeyboardHelp)
-        ) && self.menu.take().is_some()
-            && press == Press::Escape
+        ) && let Some(open) = self.menu.take()
+            // The key that opened the commands closes them, and the search is as it was.
+            && (press == Press::Escape || press == Press::Commands && matches!(open, Menu::Commands(..)))
         {
             return;
         }
@@ -1230,6 +1182,7 @@ impl Session {
                 }
             }
             Press::Paper(item, cite) => out.push(Out::Paper(item, cite)),
+            Press::HidePeek => self.alongside = false,
             Press::Fact(fact) => {
                 if screen.typing == self.person.field.number() && self.person.field.is_empty() {
                     self.fact = Some(fact);
@@ -1423,6 +1376,11 @@ impl Session {
             Press::Word(command, format, front) => {
                 if self.known.front == *front && self.word_format(command) == Some(format.clone()) {
                     out.push(Out::Task(ibis_core::contract::picking::PickerTask::Word {
+                        change: if command == ibis_core::contract::picker::PickerActionId::Undo {
+                            self.word_undo.take()
+                        } else {
+                            None
+                        },
                         command,
                         format,
                     }));
@@ -1518,22 +1476,7 @@ impl Session {
                             return;
                         }
                     }
-                    let items = draft
-                        .items
-                        .iter()
-                        .cloned()
-                        .map(|kept| {
-                            (
-                                0,
-                                Item {
-                                    occurrence: self.person.draft.next_occurrence(),
-                                    kept,
-                                    row: None,
-                                },
-                            )
-                        })
-                        .collect();
-                    let mut edit = Edit::Insert(items);
+                    let mut edit = self.person.draft.insert(draft.items.iter().cloned());
                     if !self.person.draft.is_empty() {
                         edit = Edit::Replace(self.person.draft.order(), Box::new(edit));
                     }
@@ -1700,9 +1643,7 @@ impl Session {
                 }
                 match token {
                     Token::Added(id) => {
-                        if !self.person.field.is_empty() && !self.person.edited.contains(&id) {
-                            self.person.edited.push(id);
-                        }
+                        self.person.field.edited(id);
                         if self.person.draft.set_details(id, changed) {
                             self.save(out);
                         }
@@ -1757,9 +1698,11 @@ impl Session {
                 }
             }
             Press::Reorder(occurrence, steps) => {
-                if screen.added == self.person.draft.order()
+                if screen.typing == self.person.field.number()
+                    && screen.added == self.person.draft.order()
                     && let Some(order) = screen.moved(occurrence, steps)
                 {
+                    self.person.focus = Some(Token::Added(occurrence));
                     self.edit(Edit::Order { order, keep: true }, out);
                 }
             }
@@ -1770,6 +1713,16 @@ impl Session {
             Press::Style(style) => {
                 if !self.fixed_style {
                     self.edit(Edit::Style(style), out)
+                } else if self.restyles()
+                    && let Some(style) = style
+                    && crate::outputs::find(&style)
+                        .is_some_and(|f| matches!(f.output, ibis_core::contract::OutputSpec::Csl { .. }))
+                {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Word {
+                        change: None,
+                        command: ibis_core::contract::picker::PickerActionId::WordRestyle,
+                        format: Some(style),
+                    }));
                 }
             }
             Press::Undo => {
@@ -1777,7 +1730,7 @@ impl Session {
                     && let Some(back) = self.person.draft.apply(edit)
                 {
                     self.feedback
-                        .push(crate::catalogue::say(self.language, "palette-undone", &[]));
+                        .push(crate::catalogue::say(self.language, "claim-draft-undo", &[]));
                     self.person.redo.push(back);
                     self.save(out);
                 }
@@ -1787,7 +1740,7 @@ impl Session {
                     && let Some(back) = self.person.draft.apply(edit)
                 {
                     self.feedback
-                        .push(crate::catalogue::say(self.language, "palette-redone", &[]));
+                        .push(crate::catalogue::say(self.language, "claim-draft-redo", &[]));
                     self.person.undo.push(back);
                     self.save(out);
                 }
@@ -1809,7 +1762,14 @@ impl Session {
         };
         let text = self
             .shelf_row(item)
-            .map(|row| crate::catalogue::say(self.language, "undo-removed", &[("reference", &row.title)]))
+            .map(|row| {
+                crate::catalogue::left(
+                    Some(self.language),
+                    &[],
+                    &[ibis_core::contract::write::Became::TakenBack.at(&row.title)],
+                )
+                .unwrap_or_default()
+            })
             .unwrap_or_else(|| crate::catalogue::say(self.language, "palette-removed", &[]));
         self.edit(Edit::Take(vec![occurrence]), out);
         self.removed = Some((screen, text));
@@ -1890,7 +1850,6 @@ impl Session {
             return;
         }
         self.person.proposal = None;
-        self.person.edited.clear();
         let replaces = self.person.field.number();
         self.person.field.clear();
         out.push(Out::SetField {
@@ -1903,16 +1862,18 @@ impl Session {
         out.push(Out::Save(self.person.draft.kept()));
     }
 
-    /// The screen as it is now. A press can name it from here on.
-    pub(super) fn view(&mut self) -> Arc<Screen> {
+    fn view(&self) -> Screen {
         let mut screen = self.screen(self.next_screen);
         screen.arrange(self.screens.back());
-        let screen = Arc::new(screen);
+        screen
+    }
+
+    /// A press can name a drawing only after its buttons and their meanings agree.
+    fn remember(&mut self, shown: Shown) {
         self.next_screen += 1;
         if self.screens.len() == SCREENS {
             self.screens.pop_front();
         }
-        self.screens.push_back(screen.shown.clone());
-        screen
+        self.screens.push_back(shown);
     }
 }

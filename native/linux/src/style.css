@@ -54,6 +54,7 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 .ibis-text-larger { font-size: 150%; }
 
 /* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
+.ibis-sample-entry, .ibis-sample-entry text { background-color: transparent; }
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
 

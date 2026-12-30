@@ -10,6 +10,27 @@ typedef struct {
     size_t len;
 } IbisUtf8;
 
+typedef struct IbisLink IbisLink;
+// Reader thread, in order. 1 reply, 2 change, 0 disconnected. Copy any
+// bytes needed after return. Never block, throw, send or close here.
+typedef void (*IbisFrame)(void *context, uint8_t event, const uint8_t *data, size_t len);
+// Any worker, blocking. Paths borrowed through return, null config for default.
+// Own the returned handle until close. NULL if opening failed.
+IbisLink *ibis_link_open(IbisUtf8 program, IbisUtf8 config);
+// Any thread before sending. Borrow handle. Keep context and callback alive through close.
+bool ibis_link_on_frame(const IbisLink *handle, IbisFrame callback, void *context);
+// One ordered worker. Borrow handle and bytes through return. Reply callback
+// precedes success. 0 success, 1 disconnected, 2 timed out, 3 invalid input.
+uint8_t ibis_link_send(const IbisLink *handle, const uint8_t *data, size_t len);
+// Any thread. Borrow live handle, including during send. True for a private engine.
+bool ibis_link_private(const IbisLink *handle);
+// Any thread. Borrow live handle, including during send. Snapshot of session liveness.
+bool ibis_link_alive(const IbisLink *handle);
+// Any thread. Borrow live handle, including during send. Interrupt it, then close separately.
+void ibis_link_cancel(const IbisLink *handle);
+// Exclusively after calls return, off callback thread. Consumes handle and joins callbacks.
+void ibis_link_close(IbisLink *handle);
+
 // The diagnostics report when no engine answers, from ShellFacts as JSON,
 // copied into out as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t capacity);

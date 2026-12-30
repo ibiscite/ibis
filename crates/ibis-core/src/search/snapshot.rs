@@ -110,20 +110,6 @@ fn acronym(text: &str) -> Option<String> {
 }
 
 fn dates(record: &Record, year: Option<i32>) -> String {
-    const MONTHS: [&str; 12] = [
-        "january",
-        "february",
-        "march",
-        "april",
-        "may",
-        "june",
-        "july",
-        "august",
-        "september",
-        "october",
-        "november",
-        "december",
-    ];
     let mut dates = year.map(|year| year.to_string()).unwrap_or_default();
     for field in ["issued", "original-date", "accessed"] {
         let Some(date) = record.csl.get(field) else { continue };
@@ -155,7 +141,7 @@ fn dates(record: &Record, year: Option<i32>) -> String {
                 }
                 continue;
             };
-            let month_name = MONTHS[month as usize - 1];
+            let month_name = crate::citable::MONTHS[month as usize - 1];
             if let Some(day) = parts
                 .get(2)
                 .and_then(serde_json::Value::as_u64)

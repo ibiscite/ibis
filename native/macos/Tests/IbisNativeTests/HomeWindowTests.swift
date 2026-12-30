@@ -73,13 +73,14 @@ final class HomeWindowTests: XCTestCase {
         let library = try XCTUnwrap(store.overview?.name)
         XCTAssertFalse(library.isEmpty)
         XCTAssertEqual(sections.map(\.section), [.library, .thisDocument])
+        let reference = try XCTUnwrap(store.libraryRows.first?.item)
         // What an AI app added is a list of the Library, not a page.
         store.show(.addedByAi)
         try await eventually { store.library?.query.list == .addedByAi && !store.libraryLoading }
         XCTAssertTrue(store.libraryRows.isEmpty)
         // Share opens its sheet with the chosen references, never an empty page.
-        store.share([ItemRef(key: "vale2024lanterns", library: "fixture")])
-        XCTAssertNotNil(store.sharing)
+        store.share([reference])
+        try await eventually { !store.busy && store.card != nil }
         XCTAssertEqual(window.title, library)
     }
 
@@ -246,8 +247,9 @@ final class HomeWindowTests: XCTestCase {
 
         store.libraryNotice = .init(text: "Missing PDF", problem: true)
         store.libraryNotice = nil
-        store.libraryNotice = .init(text: "Copied")
         XCTAssertEqual(store.libraryAnnouncement, "Missing PDF")
+        store.libraryNotice = .init(text: "Copied")
+        XCTAssertEqual(store.libraryAnnouncement, "Copied")
         store.dismissLibraryNotice()
         XCTAssertNil(store.libraryNotice)
     }
@@ -488,17 +490,17 @@ final class HomeWindowTests: XCTestCase {
 
         requests.removeAll()
         store.shareShown()
-        XCTAssertEqual(store.sharing?.source, .checkedDocument(path: manuscript.path))
         try await eventually { !store.busy }
         // One citation has no reference, so the rest waits for a yes.
-        XCTAssertNotNil(store.sharing?.share?.acknowledge, store.sharing?.problem ?? "")
-        XCTAssertNil(store.sharing?.ready)
+        let preview = try XCTUnwrap(store.card?.rows.compactMap(\.preview).first)
+        XCTAssertFalse(preview.selectable)
+        XCTAssertNil(preview.save)
         XCTAssertEqual(requests.count, 1, "Sharing the checked document should not reopen it.")
-        guard case .prepareShare(_, .checkedDocument(path: manuscript.path))? = requests.first else {
+        guard case .shareCard(.checkedDocument(path: manuscript.path), _)? = requests.first else {
             return XCTFail("\(requests)")
         }
         requests.removeAll()
-        store.sharing = nil
+        store.showingSheet = false
         XCTAssertTrue(store.open(missing))
         try await eventually { !store.busy }
         XCTAssertEqual(requests, [.openDocument(path: missing.path)])
@@ -531,7 +533,7 @@ final class HomeWindowTests: XCTestCase {
                               noteRecentDocument: { _ in })
         var rename: (() -> Void)?
         store.didShowAction = { action, perform in
-            if action.labelId == "home-fix-rename", let line = action.line {
+            if action.labelId == "repair-key-fix-rename", let line = action.line {
                 XCTAssertTrue(line.before.contains("clouds2052"))
                 XCTAssertTrue(line.after.contains("clouds2025"))
                 rename = perform
@@ -752,7 +754,7 @@ final class HomeWindowTests: XCTestCase {
         let picker = fixture.client()
         let opened = try await picker.openWhenRead(PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, choose: nil,
             editor: nil, file: library.path, historyDocument: nil, identity: nil, language: .enUS, practice: nil,
-            presentation: nil, reload: nil, resume: false, site: nil, summoned: true, writerToken: nil))
+            presentation: nil, reload: nil, resume: false, site: nil, summoned: true, vault: nil, writerToken: nil))
         let first = try await picker.find("tides", in: opened.revision)
         try await picker.confirmCopy(in: first)
         let updated = Data(original.replacingOccurrences(of: "1.2", with: "2.0").utf8)
@@ -858,6 +860,14 @@ final class HomeWindowTests: XCTestCase {
         let commands = CommandMenu(picker: nil).items(for: window)
         XCTAssertEqual(commands.map(\.keyEquivalent), ["f", "n", "i", "r", "1", "2"])
         XCTAssertEqual(commands.filter { $0.title.isEmpty }, [])
+        // Undo is the Edit menu's until the person gives it another key.
+        let standard = store.shortcuts
+        store.shortcuts = standard.map { shortcut in
+            shortcut.command != .undoChange ? shortcut : HomeShortcut(
+                command: .undoChange, keys: [PickerKeyChord(key: "u", modifiers: [.command])], title: shortcut.title)
+        }
+        XCTAssertEqual(CommandMenu(picker: nil).items(for: window).map(\.keyEquivalent).filter { !commands.map(\.keyEquivalent).contains($0) }, ["u"])
+        store.shortcuts = standard
         XCTAssertTrue(window.performKeyEquivalent(
             with: try keyEvent("&", key: UInt16(kVK_ANSI_1), flags: .command, to: window)))
         // From the field up, as the Edit menu does. NSApp finds no field while another app is in front.
@@ -893,7 +903,7 @@ final class HomeWindowTests: XCTestCase {
         let document = PickerHistoryDocument(identity: String(repeating: "a", count: 64), name: "Invented Draft.md")
         let opening = try await picker.openWhenRead(PickerOpenRequest(
             app: "com.apple.TextEdit", appRun: nil, choose: nil, editor: nil, file: fixture.library.path, historyDocument: document,
-            identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, writerToken: nil
+            identity: nil, language: .enUS, practice: nil, presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil, vault: nil, writerToken: nil
         ))
         let reply = try await picker.find("lanterns", in: opening.revision)
         try await picker.confirmCopy(in: reply)

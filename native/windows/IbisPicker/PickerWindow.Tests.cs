@@ -12,6 +12,18 @@ public sealed partial class PickerWindow
 {
     internal static void CheckCommandHandlers()
     {
+        var folder = Directory.CreateTempSubdirectory("IbisDemo-");
+        try
+        {
+            const string essay = @"{\rtf1 An invented essay}";
+            string first = DemoWindow.EssayCopy(folder.FullName, essay);
+            string second = DemoWindow.EssayCopy(folder.FullName, essay + " ");
+            if (first == second || System.IO.Path.GetDirectoryName(first) != folder.FullName ||
+                File.ReadAllText(first) != essay || File.ReadAllText(second) != essay + " ")
+                throw new InvalidOperationException("Each essay needs its own copy in the demo folder.");
+        }
+        finally { folder.Delete(recursive: true); }
+
         var beforeFilter = new HomeLibraryQuery(0, "");
         var filtered = beforeFilter with { Query = "has:pdf" };
         var attached = new UndoOffer("first", "Undo Attach PDF");
@@ -57,6 +69,13 @@ public sealed partial class PickerWindow
             ChoosePeekSide(needed, needed - 1, PeekWidth) != PeekSide.Left ||
             ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
             throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
+
+        if (WordPane.ReadOffer("""{"citation":"opaque","style":"apa","undo":"change-id"}""") != new PickerDocumentWord("opaque", "apa", "change-id") ||
+            WordPane.ReadOffer("{}") is not PickerDocumentWord { Citation: null } ||
+            WordPane.ReadOffer("""{"unavailable":true}""") is not PickerDocumentUnavailable ||
+            WordPane.ReadOffer("""{"citation":3}""") is not PickerDocumentUnavailable ||
+            WordPane.ReadOffer("") is not PickerDocumentUnavailable)
+            throw new InvalidOperationException("An unreadable Word offer cannot authorize an insertion.");
 
         var winword = new PasteTarget("WINWORD.EXE", new string('a', 64), null, null, null);
         var captured = new NativeCapture(1, winword, 17);
@@ -242,6 +261,16 @@ public sealed partial class PickerWindow
         Search.Text = "";
         if (session != 0 || AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: false })
             throw new InvalidOperationException("A new opening starts from nothing.");
+
+        Search.Text = "tidal pools";
+        ShowFailure();
+        OpenForTarget(summoned: false);
+        if (Search.Text != "tidal pools" || initialTyping is not ["tidal pools"])
+            throw new InvalidOperationException("Reconnect must repeat the search that was still on screen.");
+        OpenForTarget();
+        if (Search.Text.Length != 0 || initialTyping.Count != 0)
+            throw new InvalidOperationException("A new summon must not inherit another document's search.");
+        ResetScene();
     }
 
     // The window's own handlers, without an engine, a clipboard or Word.
@@ -369,7 +398,7 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("A recycled two-line row must keep its height without a blank third line.");
 
         scene = Scene(sections: [new(PickerSectionKind.Best, [hit.Row])]);
-        var peek = PeekPanel(new([], "close", hit.Row.Id, new PickerPeek("Preview", [], false, [],
+        var peek = PeekPanel(new([], "close", hit.Row.Id, new PickerPeek("Preview", false, [],
             Entry: new(new DisplayTree([]), "Entry", "Vale, 2026"), Sentence: match)));
         scene = null;
         if (peek.Child is not ScrollViewer { Content: StackPanel contents } ||

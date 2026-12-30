@@ -86,6 +86,73 @@ fn search_rechecks_all_grants_at_the_writer_even_on_a_miss() {
     assert!(reply["result"]["structuredContent"].get("complete").is_none());
 }
 
+/// The writer can be held up long after an answer was made. Whatever was taken
+/// away meanwhile holds for that answer too.
+#[test]
+fn every_answer_asks_again_at_the_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let bib = dir.path().join("atlas.bib");
+    std::fs::write(&bib, "@book{atlas,title={An invented atlas}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let id = engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    let other = {
+        let bib = dir.path().join("birds.bib");
+        std::fs::write(&bib, "@book{birds,title={Invented birds}}").unwrap();
+        engine.open_file_id(&bib, &Cancellation::default()).unwrap()
+    };
+    let all = json!({"schema_version":2,"attachment_text":[id, other],
+        "ai_grants":{"codex":{"highlights":{"by":"settings","time":1}}}});
+    let without = |change: fn(&mut Value)| {
+        let mut saved = all.clone();
+        change(&mut saved);
+        saved
+    };
+    let paused = without(|s| s["pause_ai"] = json!(true));
+    let no_search = without(|s| s["ai_search_denied"] = json!(["codex"]));
+    let no_highlights = without(|s| s["ai_grants"] = json!({}));
+    let mut no_file = all.clone();
+    no_file["attachment_text"] = json!([other]);
+    let show = json!({"ref":"atlas"});
+    for (tool, arguments, later, withheld) in [
+        ("highlights", &show, &all, false),
+        ("highlights", &show, &no_file, true),
+        ("highlights", &show, &no_highlights, true),
+        ("highlights", &show, &paused, true),
+        ("show", &show, &all, false),
+        ("show", &show, &no_file, false),
+        ("show", &show, &no_search, true),
+    ] {
+        std::fs::write(&path, all.to_string()).unwrap();
+        let mut request =
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":arguments}});
+        request["params"]["_meta"] = json!({VERSION_KEY:PROTOCOL_VERSION, CAPABILITIES_KEY:{}});
+        let (output, replies) = mpsc::channel();
+        serve_with(
+            &engine,
+            Session::default()
+                .with_formats(path.clone())
+                .with_settings_client(Some("codex")),
+            request.to_string().as_bytes(),
+            Output(output),
+            || Ok(None),
+            |engine, session, message, cancel| {
+                let ready = handle_with_cancellation(engine, session, message, cancel)?;
+                assert_ne!(ready["result"]["isError"], true, "{ready}");
+                std::fs::write(&path, later.to_string()).unwrap();
+                Some(ready)
+            },
+        )
+        .unwrap();
+        let reply = replies.recv().unwrap();
+        assert_eq!(
+            !reply.to_string().to_lowercase().contains("atlas"),
+            withheld,
+            "{tool} {later} {reply}"
+        );
+    }
+}
+
 #[test]
 fn search_and_cite_overflow_is_a_retryable_tool_error() {
     for (queued, tool) in [(20, "search"), (65, "search"), (65, "cite")] {

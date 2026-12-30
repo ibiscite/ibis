@@ -21,7 +21,7 @@ struct Tried {
 fn a_bib() -> Tried {
     use ibis_sources::bibtex_edit::BibFile;
     let dir = crate::test_support::scratch().unwrap();
-    let path = std::fs::canonicalize(dir.path()).unwrap().join("project.bib");
+    let path = ibis_sources::real_path(dir.path()).unwrap().join("project.bib");
     let before = "@book{old,title={Invented Harbor}}";
     std::fs::write(&path, before).unwrap();
     let entries = ["lantern", "bridge"].map(|key| (key.to_owned(), format!("@book{{{key},title={{Invented}}}}")));
@@ -57,6 +57,7 @@ impl Tried {
             answers: None,
             yes: Fingerprint::of_bytes(b"shown"),
             renamed: vec![],
+            undo: Undo::Here,
             steps: vec![self.step.clone()],
         }
     }
@@ -399,7 +400,13 @@ fn undo_leaves_what_a_draft_or_a_link_still_needs() {
         let files = tried.files.lock().unwrap();
         let claims = tried.logbook.undo(&files, &id, &Cancellation::default()).unwrap();
         let claim = &claims[0];
-        let by = claim.by.as_ref().map(|by| by.rsplit('/').next().unwrap().to_owned());
+        let by = claim.by.as_ref().map(|by| {
+            std::path::Path::new(by)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        });
         assert_eq!((claim.spot.as_str(), (claim.is, by)), ("lantern", lantern), "{text}");
         assert_eq!((tried.all)().contains("@book{lantern,"), claim.is != Became::TakenBack);
     }

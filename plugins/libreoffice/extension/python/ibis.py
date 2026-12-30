@@ -397,7 +397,7 @@ def edit_document(command, *args, document=None, correcting=False, approved=None
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
         # These two wait for the person's yes before they convert it.
-        pasted = command not in ("restyle", "typed") and from_word(document, survey.word)
+        pasted = command not in ("restyle", "typed", "undo") and from_word(document, survey.word)
         answer = lambda: run(  # noqa: E731
             writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog, typed=typed_dialog,
             confirm_zotero=lambda: (approved is not None and approved == writer.snapshot)
@@ -525,7 +525,7 @@ def unlink(*_):
     if document is None:
         say(WORDS["open-first"])
         return
-    step = failed = None
+    failed = None
     try:
         if document.isReadonly():
             raise WriterError("read-only")
@@ -535,22 +535,22 @@ def unlink(*_):
         if document.RecordChanges:
             text += "\n\n" + WORDS["unlink-tracked"]
         unlink_dialog(text)
-        # The document may have changed while the question was open.
-        step = Step(document, WORDS["step-unlink"])
-        Writer(document, context=XSCRIPTCONTEXT.getComponentContext()).unlink()  # noqa: F821
+        writer = Writer(document, context=XSCRIPTCONTEXT.getComponentContext())  # noqa: F821
+        _, failed = run(writer, "unlink", title=WORDS["step-unlink"])
     except WriterError as error:
         failed = str(error)
     except Exception:
         failed = "failed"
-    finally:
-        if step:
-            failed = step.end(failed)
     if failed and failed != "cancelled":
         say(WORDS[failed])
 
 
 def restyle(*_):
     edit("restyle")
+
+
+def undo_change(*_):
+    edit("undo")
 
 
 def refresh(*_):

@@ -1,17 +1,17 @@
 //! A file's review, shared by the inline finding and the batch dialog.
 //! The engine supplies the comparisons and the complete unified diff.
 use crate::layout_tokens::design;
+use crate::word;
 use adw::prelude::*;
 use gtk::glib;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind};
-use ibis_core::contract::home::HomeWords;
 
-fn badge(kind: EntryChangeKind, words: &HomeWords) -> gtk::Label {
+fn badge(kind: EntryChangeKind) -> gtk::Label {
     let (text, tint) = match kind {
-        EntryChangeKind::Added => (&words.change_added, "success"),
-        EntryChangeKind::Removed => (&words.change_removed, "error"),
-        EntryChangeKind::Changed => (&words.change_changed, "accent"),
-        EntryChangeKind::Moved => (&words.change_moved, "dim-label"),
+        EntryChangeKind::Added => (&word("home-change-added"), "success"),
+        EntryChangeKind::Removed => (&word("home-change-removed"), "error"),
+        EntryChangeKind::Changed => (&word("home-change-changed"), "accent"),
+        EntryChangeKind::Moved => (&word("home-change-moved"), "dim-label"),
     };
     gtk::Label::builder()
         .label(text)
@@ -20,13 +20,13 @@ fn badge(kind: EntryChangeKind, words: &HomeWords) -> gtk::Label {
         .build()
 }
 
-fn entry_row(entry: &EntryChange, words: &HomeWords) -> adw::ExpanderRow {
+fn entry_row(entry: &EntryChange) -> adw::ExpanderRow {
     let row = adw::ExpanderRow::builder()
         .title(glib::markup_escape_text(&entry.display_key).as_str())
         .subtitle(glib::markup_escape_text(entry.title.as_deref().unwrap_or_default()).as_str())
         .expanded(!entry.fields.is_empty())
         .build();
-    row.add_prefix(&badge(entry.change, words));
+    row.add_prefix(&badge(entry.change));
     for field in &entry.fields {
         let line = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&field.field).as_str())
@@ -41,7 +41,7 @@ fn entry_row(entry: &EntryChange, words: &HomeWords) -> adw::ExpanderRow {
 
 /// Let GTK measure the wrapped rows, keeping the file and actions outside
 /// the scrolling area. Only the visible page contributes to the height.
-fn review(changes: &ChangeSet, words: &HomeWords, cancel: &gtk::Button, apply: &gtk::Button) -> gtk::Box {
+fn review(changes: &ChangeSet, cancel: &gtk::Button, apply: &gtk::Button) -> gtk::Box {
     let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
     let file = adw::WindowTitle::new(&changes.file, &changes.summary);
     body.append(&file);
@@ -58,10 +58,10 @@ fn review(changes: &ChangeSet, words: &HomeWords, cancel: &gtk::Button, apply: &
     if changes.presentation != ChangePresentation::Diff {
         let entries = adw::PreferencesGroup::new();
         for entry in &changes.entries {
-            entries.add(&entry_row(entry, words));
+            entries.add(&entry_row(entry));
         }
         stack.add_named(&scroll(entries.upcast_ref(), gtk::PolicyType::Never), Some("entries"));
-        let show_diff = gtk::ToggleButton::with_label(&words.show_diff);
+        let show_diff = gtk::ToggleButton::with_label(&word("home-show-diff"));
         show_diff.connect_toggled(glib::clone!(
             #[weak]
             stack,
@@ -75,7 +75,7 @@ fn review(changes: &ChangeSet, words: &HomeWords, cancel: &gtk::Button, apply: &
         .xalign(0.0)
         .css_classes(["monospace"])
         .build();
-    diff.update_property(&[gtk::accessible::Property::Label(&words.show_diff)]);
+    diff.update_property(&[gtk::accessible::Property::Label(&word("home-show-diff"))]);
     stack.add_named(&scroll(diff.upcast_ref(), gtk::PolicyType::Automatic), Some("diff"));
     body.append(&stack);
     cancel.set_hexpand(true);
@@ -86,11 +86,11 @@ fn review(changes: &ChangeSet, words: &HomeWords, cancel: &gtk::Button, apply: &
     body
 }
 
-pub fn inline(changes: &ChangeSet, words: &HomeWords, decide: impl Fn(bool) + 'static) -> gtk::Box {
-    let cancel = gtk::Button::with_label(&words.cancel);
+pub fn inline(changes: &ChangeSet, decide: impl Fn(bool) + 'static) -> gtk::Box {
+    let cancel = gtk::Button::with_label(&word("home-cancel"));
     let apply = gtk::Button::with_label(&changes.apply);
     apply.add_css_class("suggested-action");
-    let body = review(changes, words, &cancel, &apply);
+    let body = review(changes, &cancel, &apply);
     let decide = std::rc::Rc::new(decide);
     cancel.connect_clicked(glib::clone!(
         #[strong]
@@ -101,11 +101,11 @@ pub fn inline(changes: &ChangeSet, words: &HomeWords, decide: impl Fn(bool) + 's
     body
 }
 
-pub fn present(parent: &impl IsA<gtk::Widget>, changes: &ChangeSet, words: &HomeWords, apply: impl FnOnce() + 'static) {
-    let cancel = gtk::Button::with_label(&words.cancel);
+pub fn present(parent: &impl IsA<gtk::Widget>, changes: &ChangeSet, apply: impl FnOnce() + 'static) {
+    let cancel = gtk::Button::with_label(&word("home-cancel"));
     let apply_button = gtk::Button::with_label(&changes.apply);
     apply_button.add_css_class("suggested-action");
-    let body = review(changes, words, &cancel, &apply_button);
+    let body = review(changes, &cancel, &apply_button);
     body.set_margin_start(design::GAP_SECTION);
     body.set_margin_end(design::GAP_SECTION);
     body.set_margin_bottom(design::GAP_SECTION);
@@ -113,7 +113,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, changes: &ChangeSet, words: &Home
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&body));
     let dialog = adw::Dialog::builder()
-        .title(&words.review_changes)
+        .title(word("home-review-changes"))
         .content_width(560)
         .follows_content_size(true)
         .child(&view)
@@ -147,7 +147,6 @@ mod tests {
     use super::*;
     use ibis_core::contract::Fingerprint;
     use ibis_core::contract::change::FieldChange;
-    use ibis_core::contract::home::HomeReadRequest;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -155,10 +154,6 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn batch_fits_short_lists_bounds_long_ones_and_accepts_apply_once() {
         adw::init().unwrap();
-        let words = ibis_engine::home::model(HomeReadRequest {
-            language: Default::default(),
-        })
-        .words;
         let changes = |count| ChangeSet {
             file: "refs.bib".into(),
             presentation: ChangePresentation::Batch,
@@ -180,7 +175,7 @@ mod tests {
             confirm: Fingerprint::of_bytes(b"review"),
         };
         let height = |count| {
-            let body = review(&changes(count), &words, &gtk::Button::new(), &gtk::Button::new());
+            let body = review(&changes(count), &gtk::Button::new(), &gtk::Button::new());
             body.measure(gtk::Orientation::Vertical, 520).1
         };
         assert!(height(2) < height(12));
@@ -189,10 +184,10 @@ mod tests {
         let window = adw::Window::new();
         let calls = Rc::new(Cell::new(0));
         let count = calls.clone();
-        present(&window, &changes(2), &words, move || count.set(count.get() + 1));
+        present(&window, &changes(2), move || count.set(count.get() + 1));
         let dialog = window.visible_dialog().unwrap();
         let cancel = dialog.default_widget().and_downcast::<gtk::Button>().unwrap();
-        assert_eq!(cancel.label().as_deref(), Some(words.cancel.as_str()));
+        assert_eq!(cancel.label().as_deref(), Some(word("home-cancel").as_str()));
         let apply = cancel.next_sibling().and_downcast::<gtk::Button>().unwrap();
         assert!(apply.has_css_class("suggested-action"));
         apply.emit_clicked();

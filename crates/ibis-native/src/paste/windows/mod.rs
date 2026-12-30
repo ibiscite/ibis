@@ -13,12 +13,13 @@ use super::queries::{PasswordQueries, QueryWorker, display_name};
 #[cfg(debug_assertions)]
 use super::tickets::diagnosis;
 use super::tickets::{Field, Focus, TicketDesk, deliver_ticket};
-use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed};
+use super::{Captured, Delivered, DeliveryTicket, LastTarget};
 use ibis_core::destination::{AppPaste, CopyReason};
 
 mod give_back;
 mod input;
 
+pub use super::windows_clipboard::render::clipboard_message;
 #[cfg(test)]
 use super::windows_clipboard::sequence;
 pub use super::windows_clipboard::{ClipboardMark, ReaderWait};
@@ -35,6 +36,8 @@ static KEYS: Mutex<PasteKeys> = Mutex::new(PasteKeys {
 /// UI Automation waits on the app in front, which may be busy. A field that
 /// does not answer in time has not proved that it is safe to paste.
 const ASK_LIMIT: Duration = Duration::from_millis(250);
+/// Within `ASK_LIMIT`, so the capture still returns the field it has.
+const DESCRIBE_LIMIT: Duration = Duration::from_millis(180);
 
 /// winsafe handles are Send but neither Clone nor Sync. Share an immutable
 /// HWND by borrowing it under a lock; no raw copying or unsafe is needed.
@@ -52,6 +55,17 @@ fn started(window: &w::HWND) -> Option<(u32, u32)> {
     let process = w::HPROCESS::OpenProcess(co::PROCESS::QUERY_LIMITED_INFORMATION, false, pid).ok()?;
     let (began, ..) = process.GetProcessTimes().ok()?;
     Some((began.dwHighDateTime, began.dwLowDateTime))
+}
+
+fn same_process(expected: Option<(u32, u32)>, current: Option<(u32, u32)>) -> bool {
+    expected.is_some() && expected == current
+}
+
+#[test]
+fn a_reused_window_and_pid_still_require_the_original_process_start() {
+    assert!(same_process(Some((1, 2)), Some((1, 2))));
+    assert!(!same_process(Some((1, 2)), Some((1, 3))));
+    assert!(!same_process(None, None));
 }
 
 /// Read the foreground queue in one snapshot, without messaging the app.
@@ -75,17 +89,19 @@ pub fn capture() -> (Option<Front>, Option<Window>) {
     let mut focus = Focus {
         active: window,
         control: focused_control(window),
+        selection: None,
         runtime: None,
     };
+    let began = started(&handle);
     let mut front = front(&handle, true);
     if let Some(front) = front
         .as_mut()
         .filter(|front| u32::try_from(front.pid).ok() != Some(std::process::id()))
     {
-        (focus.runtime, front.search) = selection_and_focus(front.pid);
+        front.search = selection_and_focus(front.pid, &mut focus);
     }
     let target = Window {
-        started: started(&handle),
+        started: began,
         handle: Arc::new(Mutex::new(handle)),
         focus,
     };
@@ -133,13 +149,15 @@ fn runtime_id(field: &uiautomation::UIElement) -> Option<Vec<i32>> {
 
 /// Keep the focused element's ID even for an empty selection or a control
 /// without a text pattern. Use the existing bounded worker for both reads.
-fn selection_and_focus(pid: i32) -> (Option<Vec<i32>>, Option<SelectedText>) {
-    SELECTION_QUERIES.selection(pid, ASK_LIMIT, move |observed| {
+fn selection_and_focus(pid: i32, focus: &mut Focus) -> Option<SelectedText> {
+    let position = Arc::new(std::sync::OnceLock::new());
+    let worker = position.clone();
+    let (runtime, search) = SELECTION_QUERIES.selection(pid, ASK_LIMIT, move |observed| {
         if foreground_pid() != Some(pid) {
             return None;
         }
-        let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
-        if field.get_process_id().ok()? != u32::try_from(pid).ok()? {
+        let field = settled_field(pid, &uiautomation::UIAutomation::new().ok()?)?;
+        if foreground_pid() != Some(pid) || field.get_process_id().ok()? != u32::try_from(pid).ok()? {
             return None;
         }
         if let Some(runtime) = runtime_id(&field) {
@@ -148,17 +166,81 @@ fn selection_and_focus(pid: i32) -> (Option<Vec<i32>>, Option<SelectedText>) {
         if field.is_password().unwrap_or(true) {
             return None;
         }
-        selected_text(&field)
-    })
+        let range = selection(&field)?;
+        let limit = i32::try_from(super::capture::SHORT_SELECTION + 1).ok()?;
+        let search = range.get_text(limit).ok().and_then(|text| Selection::of_text(&text).1);
+        if let Some(offsets) = offsets(range) {
+            let _ = worker.set(offsets);
+        }
+        search
+    });
+    focus.runtime = runtime;
+    focus.selection = position.get().copied();
+    search
 }
 
-/// Only a short, single-line selection seeds the search. Never read the rest of the field.
-fn selected_text(field: &uiautomation::UIElement) -> Option<SelectedText> {
+/// The field with the keyboard. Chrome and the apps built on it (VS Code, Obsidian)
+/// name only their page until the first question makes them describe what is in it.
+/// The paste would then find another field than the one captured and only copy, so
+/// the first capture of each such process waits a moment for the real one.
+fn settled_field(pid: i32, automation: &uiautomation::UIAutomation) -> Option<uiautomation::UIElement> {
+    static ASKED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+    let field = automation.get_focused_element().ok()?;
+    if field.get_framework_id().ok().as_deref() != Some("Chrome") || !first_time(&mut *ASKED.lock().ok()?, pid) {
+        return Some(field);
+    }
+    let began = std::time::Instant::now();
+    Some(settled(
+        field,
+        |field| selection(field).is_some(),
+        || {
+            if began.elapsed() >= DESCRIBE_LIMIT {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            automation.get_focused_element().ok()
+        },
+    ))
+}
+
+/// A process number used again only costs its first citation the paste.
+fn first_time(asked: &mut Vec<i32>, pid: i32) -> bool {
+    let first = !asked.contains(&pid);
+    if first {
+        asked.push(pid);
+    }
+    first
+}
+
+/// The first field that names its selection, or the last one there was when `next` gives up.
+fn settled<T>(mut field: T, names_selection: impl Fn(&T) -> bool, mut next: impl FnMut() -> Option<T>) -> T {
+    while !names_selection(&field) {
+        let Some(later) = next() else { break };
+        field = later;
+    }
+    field
+}
+
+fn selection(field: &uiautomation::UIElement) -> Option<uiautomation::patterns::UITextRange> {
     let pattern = field.get_pattern::<uiautomation::patterns::UITextPattern>().ok()?;
     let [range] = pattern.get_selection().ok()?.try_into().ok()?;
-    let limit = i32::try_from(super::capture::SHORT_SELECTION + 1).ok()?;
-    let text: String = range.get_text(limit).ok()?;
-    Selection::of_text(&text).1
+    Some(range)
+}
+
+/// Move only the detached UIA range, never the user's caret. Count from the
+/// start without asking for the surrounding document text or relying on layout.
+fn offsets(range: uiautomation::patterns::UITextRange) -> Option<(i32, i32)> {
+    use uiautomation::types::{
+        TextPatternRangeEndpoint::{End, Start},
+        TextUnit,
+    };
+    let count = |end| {
+        range
+            .move_endpoint_by_unit(end, TextUnit::Character, -i32::MAX)
+            .ok()?
+            .checked_neg()
+    };
+    Some((count(Start)?, count(End)?))
 }
 
 /// The app's own name from its version resource, such as "Microsoft Word".
@@ -233,6 +315,11 @@ fn focused_field(pid: i32, check_runtime: bool) -> Option<Field> {
             let password = field.is_password().ok()?;
             Some(Field {
                 password,
+                selection: if check_runtime && !password {
+                    selection(&field).and_then(offsets)
+                } else {
+                    None
+                },
                 runtime: if check_runtime && !password {
                     runtime_id(&field)
                 } else {
@@ -313,14 +400,14 @@ pub fn deliver_copy(host: &impl Host, setting: impl Fn() -> Option<bool>, ticket
     };
     // Missing/stale receipts must not strand keys from an earlier copy.
     if !desk.release_keys() {
-        return key_release_failed();
+        return Delivered::KeyReleaseFailed;
     }
     let Some(ticket) = ticket else {
-        return Delivered::copied(CopyReason::PasteUnavailable);
+        return Delivered::Copied(CopyReason::PasteUnavailable);
     };
     let result = deliver_ticket(&desk, &ticket, setting);
     #[cfg(debug_assertions)]
-    if result == Delivered::copied(CopyReason::TargetChanged) {
+    if result == Delivered::Copied(CopyReason::TargetChanged) {
         record_refusal();
     }
     result
@@ -407,7 +494,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         let Ok(window) = window.handle.lock() else {
             return false;
         };
-        if started(&window) != captured
+        if !same_process(captured, started(&window))
             || !window.IsWindow()
             || !window.IsWindowVisible()
             || window.IsIconic()
@@ -424,6 +511,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     fn window_in_front(&self, window: &Window) -> bool {
         w::HWND::GetForegroundWindow().is_some_and(|front| {
             front.ptr() as usize == window.focus.active
+                && same_process(window.started, started(&front))
                 && front.IsWindow()
                 && front.IsWindowVisible()
                 && !front.IsIconic()
@@ -431,7 +519,14 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     }
 
     fn check_clipboard(&self, ticket: i64) -> Result<(), CopyReason> {
-        match ClipboardMark::from_ticket(ticket).current() {
+        let mark = ClipboardMark::from_ticket(ticket);
+        // Another reader can take the citation's data before the paste. It is still the citation.
+        let taken = super::windows_clipboard::render::proof();
+        let mark = taken
+            .as_ref()
+            .and_then(|taken| mark.rendered(taken.get()?))
+            .unwrap_or(mark);
+        match mark.current() {
             Some(true) => Ok(()),
             Some(false) => Err(CopyReason::ClipboardChanged),
             None => Err(CopyReason::PasteUnavailable),
@@ -442,12 +537,17 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
         self.host.last_target().post_if_ready(|| {
             send_paste(|| {
-                foreground_pid() == Some(pid)
-                    && ready()
-                    && self.host.delivery_active()
-                    // A shortcut or clipboard manager can come in while the checks above wait.
-                    && w::HWND::GetForegroundWindow().is_some_and(|window| self.free(&window).is_ok())
-                    && last()
+                if foreground_pid() != Some(pid) || !ready() {
+                    return false;
+                }
+                // A clipboard manager can come in while the checks above wait.
+                if !w::HWND::GetForegroundWindow().is_some_and(|window| self.free(&window).is_ok()) || !last() {
+                    return false;
+                }
+                super::windows_clipboard::render::expect(pid);
+                // Escape and the opening shortcut revoke the shell grant even
+                // during the last clipboard and foreground checks.
+                self.host.delivery_active()
             })
         })
     }
@@ -538,6 +638,17 @@ mod tests {
         Session, Stage, activate, legacy_value, qualify_paste, read_document, select_document, wait_for,
     };
     use std::process::Command;
+
+    /// VS Code gave its page at first and its editor 30 ms later, so the first paste only copied.
+    #[test]
+    fn the_first_capture_waits_for_the_field_and_later_ones_do_not() {
+        let mut asked = Vec::new();
+        assert!(first_time(&mut asked, 7) && !first_time(&mut asked, 7) && first_time(&mut asked, 8));
+        let mut answers = ["page", "editor", "other"].into_iter();
+        assert_eq!(settled("page", |field| *field != "page", || answers.next()), "editor");
+        assert_eq!(answers.next(), Some("other"));
+        assert_eq!(settled("page", |field| *field != "page", || None), "page");
+    }
 
     fn uia<T>(result: uiautomation::errors::Result<T>, stage: Stage) -> Result<T, Failure> {
         result.map_err(|error| Failure {

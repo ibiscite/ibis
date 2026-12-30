@@ -174,6 +174,19 @@ fn word_pid() -> Result<i32> {
     }))
 }
 
+// A fresh helper can see an empty application list even with Word open.
+// Only repeat discovery, before sending any event. Ambiguity and every
+// document, window and selection check still fail on the first mismatch.
+fn wait_for_word(mut lookup: impl FnMut() -> Result<i32>) -> Result<i32> {
+    match lookup() {
+        Err(Problem::NoDocument) => {
+            thread::sleep(std::time::Duration::from_millis(100));
+            lookup()
+        }
+        answer => answer,
+    }
+}
+
 // Even an Apple Event whose receiver keeps resetting its timer must not block exit.
 pub(super) fn run<T: Send + 'static>(
     width: usize,
@@ -186,7 +199,7 @@ pub(super) fn run<T: Send + 'static>(
             let result = autoreleasepool(|_| {
                 work(&Sender {
                     target: Target {
-                        pid: word_pid()?,
+                        pid: wait_for_word(word_pid)?,
                         deadline,
                         width,
                     },
@@ -323,6 +336,16 @@ impl Sender {
             Ok(answers.into_iter().map(|(_, v)| v).collect())
         })
     }
+}
+
+#[test]
+fn a_missing_word_process_gets_one_more_lookup_but_two_live_copies_never_do() {
+    let mut answers = [Err(Problem::NoDocument), Ok(42)].into_iter();
+    assert_eq!(wait_for_word(|| answers.next().unwrap()), Ok(42));
+    let mut absent = [Err(Problem::NoDocument), Err(Problem::NoDocument)].into_iter();
+    assert_eq!(wait_for_word(|| absent.next().unwrap()), Err(Problem::NoDocument));
+    let mut ambiguous = [Err(Problem::Switched), Ok(42)].into_iter();
+    assert_eq!(wait_for_word(|| ambiguous.next().unwrap()), Err(Problem::Switched));
 }
 
 #[test]

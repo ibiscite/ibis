@@ -82,7 +82,7 @@ impl Session {
     }
 
     pub(super) fn sample_asked(&self) -> Option<known::CitationAsked> {
-        if let Some((row, _)) = &self.paper {
+        if let Some(row) = self.paper.as_ref().map(|(row, _)| row).or_else(|| self.alongside_row()) {
             let mut asked = self.citation_asked(vec![view::Cite {
                 token: Token::Typed(Arc::new(view::Work::of(row))),
                 row: row.clone(),
@@ -103,7 +103,7 @@ impl Session {
     pub(super) fn examples_asked(&self) -> Option<(String, String, usize)> {
         let target = self.panel.as_ref()?;
         let question = self.citation_asked(self.citation())?;
-        let at = question.cites.iter().position(|c| c.0.token == *target)?;
+        let at = question.cites.iter().position(|c| c.token == *target)?;
         let shown = &self.known.citation_for(&question)?.as_ref().ok()?.shown;
         Some((shown.ticket.clone(), shown.content_hash.clone(), at))
     }
@@ -172,7 +172,7 @@ impl Session {
 
     pub(super) fn word_format(&self, id: Id) -> Option<Option<String>> {
         if !cfg!(any(windows, target_os = "macos"))
-            || !self.can_use_library
+            || !self.desktop()
             || self.sent().is_some()
             || self.refused.is_some()
             || self.correction.is_some()
@@ -188,9 +188,21 @@ impl Session {
         match id {
             Id::WordBibliography => Some(style),
             Id::WordRefresh => Some(None),
+            Id::Undo if self.word_undo.is_some() && self.person.undo.is_empty() => Some(None),
             Id::WordRestyle => style.map(Some),
             _ => None,
         }
+    }
+
+    /// Whether the picker shows the style of a Word document. Citations keep
+    /// it, so choosing another one restyles the document.
+    pub(super) fn restyles(&self) -> bool {
+        let front = &self.known.front;
+        self.fixed_style
+            && !front.writer
+            && !front.pane
+            && front.editor.is_none()
+            && self.word_format(Id::WordRestyle).is_some()
     }
 
     pub(super) fn links(&self, shown: &Shown) -> Option<&known::Links> {
@@ -223,7 +235,7 @@ impl Session {
         let menu = self.menu.as_ref();
         let shown = &screen.shown;
         let ready = scene.main.is_some();
-        let pane = self.known.front.pane || self.known.front.editor.is_some();
+        let pane = self.embedded();
         let mut ranked = Vec::new();
         let filter = menu.map_or("", Menu::filter).trim();
         let (page_filter, page_number) = page_input(filter);
@@ -291,10 +303,7 @@ impl Session {
                 Some(Press::Command(LargerPicker)) => Some(scene.size == PickerSize::Large),
                 _ => None,
             };
-            let key = spec
-                .existing
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("cmd-{id:?}"));
+            let key = spec.button_id();
             let mut label = say(spec.label);
             if id == OpenSource
                 && let Some(source) = &self.source
@@ -305,6 +314,9 @@ impl Session {
                 && let Some(page) = page_number
             {
                 label.push_str(&format!(" {page}"));
+            }
+            if matches!(&press, Some(Press::Word(Undo, ..))) {
+                label = say("word-pane-undo-change");
             }
             if let Some(Press::Word(WordRestyle, Some(style), _)) = &press
                 && let Some(output) = crate::outputs::find(style)
@@ -427,15 +439,8 @@ impl Session {
         let mut about = None;
         let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
             scene.buttons.push(PickerButton {
-                id: key.clone(),
-                label,
-                short: None,
-                symbol: None,
-                description: None,
-                keys: vec![],
                 checked,
-                off: None,
-                repeats: false,
+                ..super::wire::button(&key, label)
             });
             bindings.push(Binding(key.clone(), None, press));
             key
@@ -670,8 +675,11 @@ impl Session {
                 .find(|id| scene.buttons.iter().any(|b| &b.id == *id && b.off.is_none()))
                 .cloned();
         }
-        // A menu owns Return. No row or citation behind it can be pressed.
-        let visible = |id: &str| id == "escape" || groups.iter().any(|g| g.buttons.iter().any(|b| b == id));
+        // A menu owns Return. No row or citation behind it can be pressed. The key of the commands closes them again.
+        let closes = matches!(menu, Menu::Commands(..)).then(|| command(Actions).button_id());
+        let visible = |id: &str| {
+            id == "escape" || closes.as_deref() == Some(id) || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
+        };
         scene.buttons.retain(|button| visible(&button.id));
         bindings.retain(|binding| binding.1.is_none() && visible(&binding.0));
         scene.row_menus.clear();

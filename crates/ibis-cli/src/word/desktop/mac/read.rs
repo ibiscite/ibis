@@ -1,6 +1,7 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
-use super::{DocField, Document, Problem, Snapshot, Word, revision_state};
+use super::{DocField, Document, Offer, Problem, Snapshot, Word, revision_state};
+use ibis_engine::word::{HeldBy, WordCursor};
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -111,6 +112,7 @@ pub(super) struct Survey {
     notes: [Vec<(i32, i32)>; 2],
     tracked: bool,
     revisions: [Option<i32>; 3],
+    comments: [Vec<(i32, i32)>; 3],
     stories: [String; 3],
     properties: Vec<(String, String)>,
 }
@@ -125,6 +127,34 @@ impl Survey {
                 .iter()
                 .zip(&self.revisions[1..])
                 .all(|(notes, n)| notes.is_empty() || *n == Some(0))
+    }
+
+    // Plain typing shifts subsequent note marks. Compare the citation
+    // structure here. The insertion itself verifies the fixed left edge.
+    fn same_fields(&self, now: &Self, typing: bool) -> bool {
+        self == now
+            || typing
+                && self.fields == now.fields
+                && self.properties == now.properties
+                && self.tracked == now.tracked
+                && self.comments == now.comments
+                && self.revisions == now.revisions
+                && self
+                    .notes
+                    .iter()
+                    .zip(&now.notes)
+                    .all(|(a, b)| a.iter().map(|n| n.1).eq(b.iter().map(|n| n.1)))
+    }
+
+    pub(super) fn notes_before(&self, point: i64) -> u32 {
+        self.notes[0].partition_point(|(at, _)| i64::from(*at) < point) as u32
+    }
+
+    pub(super) fn anchor(&self, story: &str) -> Option<i64> {
+        let index = story[1..].parse::<usize>().ok()?.checked_sub(1)?;
+        self.notes[usize::from(story.starts_with('e'))]
+            .get(index)
+            .map(|(at, _)| i64::from(*at))
     }
 
     pub(super) fn body_only(&self) -> bool {
@@ -170,6 +200,58 @@ fn preference(name: String, value: impl FnOnce() -> Result<String>) -> Result<Op
     Ok(Some((name, value()?)))
 }
 
+// Word exposes the anchors on the document. A range in a note need not
+// implement the collection. Never ask for a comment's author or text.
+pub(super) const COMMENTS: &str = r#"
+on run argv
+  tell application "Microsoft Word"
+    set d to active document
+    if name of d is not item 1 of argv or (id of active window as text) is not item 2 of argv then error number -128
+    set replyText to ""
+    try
+      set total to count of Word comments of d
+    on error
+      return "unknown"
+    end try
+    repeat with i from 1 to total
+      set kindNumber to -1
+      try
+        set span to scope of Word comment i of d
+        set storyKind to story type of span
+        if storyKind is main text story then set kindNumber to 0
+        if storyKind is footnotes story then set kindNumber to 1
+        if storyKind is endnotes story then set kindNumber to 2
+        if kindNumber ≥ 0 then
+          set replyText to replyText & kindNumber & " " & (start of content of span) & " " & (end of content of span) & linefeed
+        else
+          set replyText to replyText & "1 0 2147483647" & linefeed & "2 0 2147483647" & linefeed
+        end if
+      on error
+        if kindNumber is -1 then return "unknown"
+        set replyText to replyText & kindNumber & " 0 2147483647" & linefeed
+      end try
+    end repeat
+    return replyText
+  end tell
+end run"#;
+
+fn anchors(reply: &str) -> Result<[Vec<(i32, i32)>; 3]> {
+    if reply == "unknown" {
+        return Ok(std::array::from_fn(|_| vec![(0, i32::MAX)]));
+    }
+    let mut stories: [Vec<_>; 3] = Default::default();
+    for line in reply.lines() {
+        let mut words = line.split_whitespace();
+        let mut number = || words.next().and_then(|n| n.parse::<i32>().ok()).ok_or(Problem::Changed);
+        let (story, lo, hi) = (number()?, number()?, number()?);
+        if lo < 0 || lo > hi || words.next().is_some() {
+            return Err(Problem::Changed);
+        }
+        stories.get_mut(story as usize).ok_or(Problem::Changed)?.push((lo, hi));
+    }
+    Ok(stories)
+}
+
 fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
     let d = b.doc()?;
     let mut facts = Survey {
@@ -199,6 +281,13 @@ fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
             let n = s.story(&d, i).and_then(|r| s.enumerated_count(REVISION, &r));
             facts.revisions[i] = optional(n.map(Some), None)?;
         }
+    }
+    if facts.fields > 0 || !facts.body_only() {
+        facts.comments = anchors(&super::osascript(
+            COMMENTS,
+            &[&b.name, &b.window],
+            super::ScriptKind::Read,
+        )?)?;
     }
     let n = s.count(PROPERTIES, &d)?;
     facts.properties = s
@@ -300,8 +389,12 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         }
         let r = prop(b"2475", &f)?;
         let mut begin = None;
+        let mut unreadable = false;
         let (deleted, held) = match &plans[job.story] {
-            None => optional(range_state(s, &c, &r), (false, true))?,
+            None => optional(range_state(s, &c, &r).map(Some), None)?.unwrap_or_else(|| {
+                unreadable = true;
+                (false, false)
+            }),
             Some(v) if v.is_empty() => (false, false),
             Some(v) => {
                 let start = s.position(START, &c)?;
@@ -317,6 +410,23 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         if deleted {
             return Ok(None);
         }
+        let comments = &facts.comments[job.story];
+        let text = s.content(&r)?;
+        let cause = if comments.contains(&(0, i32::MAX)) {
+            Some(HeldBy::Unplaced)
+        } else if !comments.is_empty() && {
+            let lo = s.position(START, &r)?;
+            let hi = s.position(END, &r)?;
+            comments.iter().any(|&(from, to)| from < hi && to > lo)
+        } {
+            Some(HeldBy::Comment)
+        } else if text.contains('\u{1}') {
+            Some(HeldBy::Picture)
+        } else if text.contains('\u{2}') {
+            Some(HeldBy::Note)
+        } else {
+            held.then_some(HeldBy::Revision)
+        };
         let at = match (job.story, begin) {
             // In a single story field order already is document order. The
             // placement search also measured the caret in these units.
@@ -328,11 +438,13 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         Ok(Some(DocField {
             id: job.id(),
             at: at.into(),
+            new_note: false,
             note: job.note as u32,
             code,
-            text: s.content(&r)?,
+            text,
             fixed: false,
-            held,
+            held: unreadable || cause.is_some(),
+            cause,
         }))
     })?;
     Ok(rows.into_iter().flatten().collect())
@@ -347,10 +459,10 @@ pub(super) struct Reading {
 impl Survey {
     // A field can move from one worker's part to another while Word is
     // answering. Discard every row, including a now-invalid field index.
-    fn finish(self, after: Self, rows: Result<Vec<DocField>>) -> Result<Option<(Self, Vec<DocField>)>> {
+    fn finish(self, after: Self, rows: Result<Vec<DocField>>, typing: bool) -> Result<Option<(Self, Vec<DocField>)>> {
         match rows {
             Err(error) if !matches!(error, Problem::Word(_)) => Err(error),
-            _ if self != after => Ok(None),
+            _ if !self.same_fields(&after, typing) => Ok(None),
             rows => Ok(Some((self, rows?))),
         }
     }
@@ -376,12 +488,13 @@ impl Word {
     }
 
     fn reading(&self, width: usize) -> Result<Reading> {
+        let typing = self.typing();
         let ordinal = self.preceding_fields.is_some() && self.body_point().is_some();
         let (bound, (facts, fields)) = self.read_bound(width, move |s, b| {
             let attempt = |s: &Sender| {
                 let before = survey(s, b)?;
                 let rows = fields(s, b, &before, ordinal);
-                before.finish(survey(s, b)?, rows)
+                before.finish(survey(s, b)?, rows, typing)
             };
             if let Some(ready) = attempt(s)? {
                 return Ok(ready);
@@ -408,46 +521,108 @@ impl Word {
 
     pub(crate) fn read_ahead(&mut self, with_app: bool) -> Result<()> {
         self.bound = Some(self.read_bound(1, |_, _| Ok(()))?.0);
-        self.capture(false)?;
         self.offered = with_app;
-        if with_app {
-            // Part of a citation, or more than one, must not become an insertion
-            // at its far end when the picker cannot offer a correction.
-            let (selection, _) = self.selection.as_ref().ok_or(Problem::Selection)?;
-            let cited = selection.field.is_some() || selection.enclosing != 0;
-            if selection.start != selection.end && cited && selection.citation().is_none() {
-                return Err(Problem::Selection);
-            }
-            self.ahead = Some(self.reading(16)?);
-        }
-        Ok(())
+        self.baseline()
     }
 
-    pub(crate) fn offer(&self) -> (Option<ibis_engine::Asked>, Option<String>) {
-        let Some(ahead) = &self.ahead else {
-            return (None, None);
-        };
+    pub(in crate::word) fn baseline(&mut self) -> Result<()> {
+        self.capture(false)
+    }
+
+    pub(in crate::word) fn offer(&mut self) -> Result<Offer> {
+        let ahead = self.reading(16)?;
         let snapshot = ahead
             .facts
             .clone()
             .snapshot(ahead.bound.name.clone(), ahead.fields.clone());
-        let here = self.selected_citation(&snapshot).ok().flatten().and_then(|id| {
-            let field = snapshot.fields.iter().find(|field| field.id == id)?;
-            snapshot.asked(ibis_engine::FieldsApp::Word, field)
-        });
-        (here, snapshot.style(ibis_engine::FieldsApp::Word))
+        // Only a body insertion can reuse the ordinal field index.
+        if self.body_point().is_some() {
+            self.ahead = Some(ahead);
+        }
+        Ok(Offer {
+            here: self.here(&snapshot).ok().flatten(),
+            style: snapshot.style(ibis_engine::FieldsApp::Word),
+            undo: self.settings().and_then(|path| snapshot.undo_offer(&path)),
+        })
+    }
+
+    fn here(&self, snapshot: &Snapshot) -> Result<Option<ibis_engine::Asked>> {
+        let Some(id) = self.selected_citation(snapshot)? else {
+            return Ok(None);
+        };
+        let field = snapshot
+            .fields
+            .iter()
+            .find(|field| field.id == id)
+            .ok_or(Problem::Changed)?;
+        snapshot
+            .asked(ibis_engine::FieldsApp::Word, field)
+            .map(Some)
+            .ok_or(Problem::Selection)
+    }
+
+    fn cursor(&self) -> Result<WordCursor> {
+        Ok(WordCursor {
+            point: self.point()?,
+            left: self.left.clone(),
+            start: self.selection.as_ref().ok_or(Problem::Selection)?.0.start,
+            length: self.story_length.ok_or(Problem::Changed)?,
+        })
+    }
+
+    pub(in crate::word) fn at_return(&mut self) -> Result<Option<ibis_engine::Asked>> {
+        self.capture_return(Self::baseline)
+    }
+
+    fn capture_return(&mut self, capture: impl FnOnce(&mut Self) -> Result<()>) -> Result<Option<ibis_engine::Asked>> {
+        let base = self.cursor()?;
+        capture(self)?;
+        let place = base.resolve(self.cursor()?)?;
+        // A body-only preview may have used field ordinals rather than
+        // character offsets. A correction needs a fresh field identity.
+        if place.point.enclosing != 0 {
+            self.ahead = None;
+            let snapshot = self.read()?;
+            return self.here(&snapshot);
+        }
+        let (selection, at) = self.selection.as_mut().ok_or(Problem::Changed)?;
+        selection.start = place.start;
+        selection.end = place.point.position;
+        at.preceding = place.point.before;
+        self.preceding_fields = Some(place.point.prior);
+        self.left = place.left;
+        Ok(None)
+    }
+
+    fn typing(&self) -> bool {
+        self.pinned || self.offered && self.selection.as_ref().is_some_and(|(s, _)| s.enclosing == 0)
     }
 
     pub(super) fn snapshot(&mut self) -> Result<Snapshot> {
         let reading = if let Some(ahead) = self.ahead.take() {
-            if self.read_bound(16, survey)?.1 != ahead.facts {
+            let fresh = self.read_bound(16, survey)?.1;
+            let typing = self.typing();
+            if !ahead.facts.same_fields(&fresh, typing)
+                || (!self.story.is_empty() && ahead.facts.anchor(&self.story) != fresh.anchor(&self.story))
+            {
                 return Err(Problem::Changed);
             }
-            if ahead.facts.can_reuse() {
+            if ahead.facts.can_reuse() && fresh == ahead.facts {
                 ahead
             } else {
                 let current = self.reading(16)?;
-                if current.facts != ahead.facts || current.fields != ahead.fields {
+                if !current.facts.same_fields(&ahead.facts, typing)
+                    || current.fields.len() != ahead.fields.len()
+                    || current.fields.iter().zip(&ahead.fields).any(|(now, old)| {
+                        if typing {
+                            let mut shifted = old.clone();
+                            shifted.at = now.at;
+                            now != &shifted
+                        } else {
+                            now != old
+                        }
+                    })
+                {
                     return Err(Problem::Changed);
                 }
                 current
@@ -456,6 +631,16 @@ impl Word {
             self.reading(16)?
         };
         self.bound = Some(reading.bound.clone());
+        self.unplaced_comment |= reading.fields.iter().any(|f| {
+            let story = if f.id.starts_with('n') {
+                1
+            } else if f.id.starts_with('e') {
+                2
+            } else {
+                0
+            };
+            f.held && reading.facts.comments[story].contains(&(0, i32::MAX))
+        });
         self.last = self.opening.as_ref().map(|_| reading.facts.clone());
         Ok(reading.facts.snapshot(reading.bound.name, reading.fields))
     }
@@ -480,16 +665,70 @@ impl Word {
             })?;
             survey(s, b)
         })?;
-        if &facts != last {
+        if !last.same_fields(&facts, self.typing()) {
             return Err(Problem::Changed);
         }
-        Ok(true)
+        // A changed story can also mean a result was edited. Re-read
+        // the fields so the caller can compare their text before writing.
+        Ok(&facts == last || snapshot.fields.is_empty())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn returned_place(old: &str, current: &str) -> Result<i64> {
+        use super::super::moves::{RECORD as r, UNIT as u};
+        let mut word = Word::front(None, None)?;
+        word.offered = true;
+        let reply = |raw: &str| raw.replace('|', u).replace(';', r);
+        word.remember(reply(old))?;
+        word.capture_return(|w| {
+            if current.is_empty() {
+                return Err(Problem::Switched);
+            }
+            w.remember(reply(current))
+        })?;
+        Ok(word.point()?.position)
+    }
+
+    #[test]
+    fn word_return_after_pearl_review_cites_moor_on_the_second_line() {
+        for preview in [
+            "T|;D|99;O|0;F|0|80|86|Pearl;E|1;S|82|82|;",
+            "T|;D|99;O|1;E|0;S|86|86|Pearl;",
+        ] {
+            assert_eq!(returned_place(preview, "T|;D|99;O|1;E|0;S|92|92|Line2;"), Ok(92));
+        }
+    }
+
+    #[test]
+    fn word_return_after_hiding_a_staged_gale_uses_the_start_even_without_a_new_reader() {
+        let end = "T|;D|5;O|0;E|0;S|4|4|Wind;";
+        assert_eq!(returned_place(end, "T|;D|5;O|0;E|0;S|0|0|;"), Ok(0));
+        assert_eq!(returned_place(end, "T|;D|8;O|0;E|0;S|3|3|abc;"), Err(Problem::Changed));
+        assert_eq!(returned_place(end, ""), Err(Problem::Switched));
+    }
+
+    #[test]
+    fn word_return_typing_and_replacing_a_selection_keep_the_original_edge() {
+        let typed = "T|;D|34;O|0;E|0;S|33|33|A wave rose. abcdefghijklmnopqrst;";
+        assert_eq!(returned_place("T|;D|14;O|0;E|0;S|13|13|A wave rose. ;", typed), Ok(13));
+        assert_eq!(
+            returned_place("T|;D|18;O|0;E|0;L|A wave rose. ;S|13|17|A wave rose. Wind;", typed),
+            Ok(13)
+        );
+    }
+
+    #[test]
+    fn comment_places_belong_to_one_story_even_in_a_paper_with_notes() {
+        assert!(!COMMENTS.contains("«event"));
+        assert_eq!(anchors("").unwrap(), [vec![], vec![], vec![]]);
+        let seen = anchors("0 3 6\n2 8 10\n1 0 2147483647").unwrap();
+        assert_eq!(seen, [vec![(3, 6)], vec![(0, i32::MAX)], vec![(8, 10)]]);
+        assert!(anchors("unknown").unwrap().iter().all(|v| v == &[(0, i32::MAX)]));
+    }
 
     #[test]
     fn file_and_window_spelling_keep_case_and_accents_but_accept_both_unicode_forms() {
@@ -523,16 +762,20 @@ mod tests {
             notes: [vec![(42, 1)], vec![(88, 0)]],
             tracked: true,
             revisions: [Some(0), Some(2), Some(0)],
+            comments: anchors("0 12 15\n1 21 22\n2 4 9\n").unwrap(),
             stories: ["ab".into(), "foot".into(), "end".into()],
             properties: vec![("ZOTERO_PREF_1".into(), "style".into())],
         };
-        let finish = |after| before.clone().finish(after, Ok(vec![])).unwrap();
+        let finish = |after| before.clone().finish(after, Ok(vec![]), false).unwrap();
         assert!(finish(before.clone()).is_some());
         let changes: &[fn(&mut Survey)] = &[
             |s| s.fields += 1,
             |s| s.notes[0][0].0 += 1,
             |s| s.notes[1][0].1 += 1,
             |s| s.tracked = false,
+            |s| s.comments[0][0].0 += 1,
+            |s| s.comments[1].clear(),
+            |s| s.comments[2].clear(),
             |s| s.revisions[1] = Some(3),
             |s| s.revisions[0] = None,
             |s| s.stories[0] = "ba".into(),
@@ -546,11 +789,33 @@ mod tests {
             assert!(finish(after).is_none());
         }
         let missing = Err(Problem::Word(Some(-1728)));
-        assert!(before.clone().finish(Survey::default(), missing).unwrap().is_none());
+        assert!(
+            before
+                .clone()
+                .finish(Survey::default(), missing, false)
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(
-            before.finish(Survey::default(), Err(Problem::Automation)),
+            before.finish(Survey::default(), Err(Problem::Automation), false),
             Err(Problem::Automation)
         ));
+    }
+
+    #[test]
+    fn word_typing_during_the_field_read_does_not_discard_a_stable_index() {
+        let before = Survey {
+            fields: 1,
+            notes: [vec![(7, 1)], vec![]],
+            ..Survey::default()
+        };
+        let mut now = before.clone();
+        now.stories[0] = "typed".into();
+        now.notes[0][0].0 += 5;
+        assert!(!before.same_fields(&now, false));
+        assert!(before.same_fields(&now, true));
+        now.notes[0][0].1 += 1;
+        assert!(!before.same_fields(&now, true));
     }
 
     #[test]
@@ -615,7 +880,14 @@ mod tests {
         facts.notes[1].push((42, 0));
         facts.properties.push(("ZOTERO_PREF_2".into(), "b".into()));
         facts.properties.push(("ZOTERO_PREF_1".into(), "a".into()));
-        let snapshot = facts.snapshot("Paper".into(), Vec::new());
+        let field = DocField {
+            id: "b1".into(),
+            code: " ADDIN ZOTERO_ITEM CSL_CITATION {\"title\":\"A\u{1e}B\"} ".into(),
+            text: "Vale\u{1f}Fen\u{1e}May".into(),
+            ..Default::default()
+        };
+        let snapshot = facts.snapshot("Paper".into(), vec![field.clone()]);
+        assert_eq!(snapshot.fields, [field]);
         assert_eq!(snapshot.notes, 1);
         assert_eq!(snapshot.prefs.as_deref(), Some("ab"));
     }

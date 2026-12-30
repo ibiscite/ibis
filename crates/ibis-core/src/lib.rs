@@ -23,6 +23,7 @@
 //!     aliases: vec![],
 //!     warnings: vec![],
 //!     identifiers: vec![],
+//!     parent_missing: false,
 //!     added_at: None,
 //! };
 //! let snapshot = Snapshot::new(vec![LibraryObject::Record(record)])?;

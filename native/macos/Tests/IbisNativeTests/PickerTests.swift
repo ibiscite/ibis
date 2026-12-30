@@ -7,6 +7,27 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testWordShortcutClosesUntilFocusLossThenRetakesTheBaseline() {
+        var focus = CitationWindow.WordFocus()
+        focus.becameKey { XCTFail("The initial offer already took the baseline") }
+        XCTAssertFalse(focus.summon(key: true))
+        XCTAssertTrue(focus.summon(key: false))
+        focus.interrupted = true
+        XCTAssertTrue(focus.summon(key: true))
+        var requests = 0
+        focus.becameKey { requests += 1 }
+        XCTAssertEqual(requests, 1)
+    }
+
+    @MainActor
+    func testPressingAgainWhileThePickerOpensDoesNotStartOver() {
+        XCTAssertTrue(CitationWindow.stillOpening(true, for: .seconds(1), sameApp: true))
+        XCTAssertFalse(CitationWindow.stillOpening(false, for: .seconds(1), sameApp: true))
+        XCTAssertFalse(CitationWindow.stillOpening(true, for: .seconds(1), sameApp: false))
+        XCTAssertFalse(CitationWindow.stillOpening(true, for: .seconds(15), sameApp: true))
+    }
+
+    @MainActor
     func testPickerSafetyRequiresTheSameDocumentAndCommittedInput() {
         typealias Document = SceneDriver.DocumentIdentity
         let first = Document(file: URL(filePath: "/Invented/one.txt"), title: nil)

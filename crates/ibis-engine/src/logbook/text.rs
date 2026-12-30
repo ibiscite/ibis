@@ -1,5 +1,4 @@
-//! A manuscript has no place for an identity. If someone cuts out the
-//! exact piece and pastes it elsewhere, Ibis follows it there.
+//! Moving a whole paragraph and recreating it verbatim look the same.
 use super::{Carrier, Document, Edit, Move, Now, Order, Seen, Step, Text};
 use crate::write::WriteProblem::Changed;
 use crate::write::{self, Locked, Target, WriteError, WriteProblem};
@@ -167,12 +166,25 @@ fn pieces(
 #[derive(Serialize, Deserialize)]
 struct At {
     context: bool,
+    left: Side,
+    right: Side,
     original: Fingerprint,
     written: Fingerprint,
     before: usize,
     after: usize,
     was: Fingerprint,
     became: Fingerprint,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Side {
+    bytes: usize,
+    print: Fingerprint,
+    edge: bool,
+    words: bool,
+    /// Up to and with the next edit of the same paragraph, as it was before
+    /// and after the change.
+    next: Option<[(usize, Fingerprint); 2]>,
 }
 
 fn once(text: &str, piece: &str) -> Option<usize> {
@@ -325,9 +337,64 @@ pub(crate) fn following(
     let written = print(after);
     let mut edits = Vec::new();
     let mut names = std::collections::BTreeSet::new();
-    for piece in join(pieces) {
+    // Keep only prints of the rest of this paragraph. Stop at the next
+    // edit so that changing one citation need not hold up another.
+    let mut pieces = join(pieces).into_iter().peekable();
+    let bom = before.len() - without_bom(before).len();
+    let mut from = bom;
+    let (mut last_old, mut last_new) = (0..0, 0..0);
+    while let Some(piece) = pieces.next() {
+        let to = pieces.peek().map_or(before.len(), |p| p.old.start);
+        let mut left = &before[from..piece.old.start];
+        let mut right = &before[piece.old.end..to];
+        for blank in ["\n\n", "\n\r\n"] {
+            left = left.rsplit_once(blank).map_or(left, |(_, tail)| tail);
+            right = right.split_once(blank).map_or(right, |(head, _)| head);
+        }
+        let joined = piece.old.end + right.len() == to;
+        right = right.trim_end_matches(['\r', '\n']);
+        let lo = piece.old.start - left.len();
+        let hi = piece.old.end + right.len();
+        let mut keys = new.part(piece.new.clone()).filter_map(|(at, item)| match item {
+            Item::Key(_, len) => Some(at..at + len),
+            _ => None,
+        });
+        let first = keys.next().ok_or(Changed)?;
+        let last = keys.last().unwrap_or_else(|| first.clone());
+        let beside = |old: Range<usize>, new: Range<usize>| [&before[old], &after[new]].map(|s| (s.len(), print(s)));
+        let side = |gap: &str, edge: bool, words: &str, next| Side {
+            bytes: gap.len(),
+            print: print(gap),
+            edge,
+            words: words
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .nth(1)
+                .is_some(),
+            next,
+        };
+        let earlier = (from > bom && lo == from)
+            .then(|| beside(last_old.start..piece.old.start, last_new.start..piece.new.start));
+        let later = pieces
+            .peek()
+            .filter(|_| joined)
+            .map(|next| beside(piece.old.end..next.old.end, piece.new.end..next.new.end));
         let at = At {
             context: piece.context,
+            left: side(
+                left,
+                from == bom || lo > from,
+                &after[piece.new.start - left.len()..piece.new.start + first.start],
+                earlier,
+            ),
+            right: side(
+                right,
+                to == before.len() || hi < to,
+                after
+                    .get(piece.new.start + last.end..piece.new.end + right.len())
+                    .unwrap_or_default(),
+                later,
+            ),
             original: original.clone(),
             written: written.clone(),
             before: piece.old.start,
@@ -335,11 +402,14 @@ pub(crate) fn following(
             was: old.stamp(piece.old.clone())?,
             became: new.stamp(piece.new.clone())?,
         };
+        from = piece.old.end;
+        (last_old, last_new) = (piece.old.clone(), piece.new.clone());
         let kept = |text: &str| {
             Some(Text {
                 bytes: None,
                 print: print(text),
                 text: Some(text.into()),
+                around: None,
             })
         };
         let mut spot = piece.name.clone();
@@ -398,12 +468,48 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
         if !at.context {
             return None;
         }
-        locate(text, before, after)?
+        let (now, start) = locate(text, before, after)?;
+        let end = start + if now == Now::Before { before.len() } else { after.len() };
+        let lo = start.checked_sub(at.left.bytes);
+        let hi = end.checked_add(at.right.bytes)?;
+        let left = lo.is_some_and(|i| {
+            text.get(i..start).is_some_and(|s| print(s) == at.left.print)
+                && (!at.left.edge || without_bom(&text[..i]).is_empty() || text[..i].ends_with('\n'))
+        });
+        let right = text.get(end..hi).is_some_and(|s| print(s) == at.right.print)
+            && (!at.right.edge || hi == text.len() || text[hi..].starts_with(['\r', '\n']));
+        // The next edit, still in its place, proves a side too.
+        let next = |side: &Side| {
+            side.next
+                .as_ref()
+                .map(|both| both[usize::from(now == Now::After)].clone())
+        };
+        let earlier = next(&at.left).is_some_and(|(bytes, seen)| {
+            let part = start.checked_sub(bytes).and_then(|i| text.get(i..start));
+            part.is_some_and(|s| print(s) == seen)
+        });
+        let later = next(&at.right).is_some_and(|(bytes, seen)| {
+            let part = end.checked_add(bytes).and_then(|i| text.get(end..i));
+            part.is_some_and(|s| print(s) == seen)
+        });
+        // One intact side needs words of its own. A short piece can also
+        // stand in the entire original file with new material outside it.
+        let expected = if now == Now::Before { at.original } else { at.written };
+        if !(left && right
+            || earlier
+            || later
+            || left && at.left.words
+            || right && at.right.words
+            || lo.and_then(|i| text.get(i..hi)).is_some_and(|s| print(s) == expected))
+        {
+            return None;
+        }
+        (now, start)
     };
     let (own, put, here, there) = match now {
         Now::Before => (before, after, at.was, at.became),
         Now::After => (after, before, at.became, at.was),
-        Now::Changed => return None,
+        Now::Changed | Now::Split(_) => return None,
     };
     let range = start..start.checked_add(own.len())?;
     (text.get(range.clone())? == own).then_some(Found {
@@ -413,6 +519,19 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
         here,
         there,
     })
+}
+
+/// After a stop the words can be gone. The prints of the whole text remain.
+fn whole(file: &Fingerprint, edit: &Edit) -> Option<Now> {
+    if edit.before.iter().chain(&edit.after).any(|side| side.text.is_some()) {
+        return None;
+    }
+    let at: At = serde_json::from_str(edit.at.as_deref()?).ok()?;
+    if file == &at.original {
+        Some(Now::Before)
+    } else {
+        (file == &at.written).then_some(Now::After)
+    }
 }
 
 pub(super) fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Result<String, WriteError> {
@@ -471,7 +590,7 @@ impl Carrier for Paper<'_> {
             .iter()
             .map(|edit| {
                 let Some(place) = found(&text, &file, edit) else {
-                    return Ok(Now::Changed);
+                    return Ok(whole(&file, edit).unwrap_or(Now::Changed));
                 };
                 Ok(if read.stamp(place.range)? == place.here {
                     place.now
@@ -547,7 +666,7 @@ mod tests {
     impl Trial {
         fn new(name: &str, text: &str) -> Self {
             let dir = crate::test_support::scratch().unwrap();
-            let root = dir.path().canonicalize().unwrap();
+            let root = ibis_sources::real_path(dir.path()).unwrap();
             let path = root.join(name);
             fs::write(&path, text).unwrap();
             Self {
@@ -646,6 +765,45 @@ mod tests {
         t.put("Intro.\n\nBeside [@bay].");
         t.undo(&id).unwrap();
         assert_eq!(t.read(), "Intro.\n\nBeside [@lake].");
+
+        let original = "North. See [@lake]. South.\n\nEast. West.";
+        let refused = [
+            "North. South.\n\nEast. See [@bay]. West.",
+            "North. South. See [@bay].\n\nEast. West.",
+        ]
+        .map(|changed| {
+            let t = Trial::new("paper.md", original);
+            let id = t.rename(1, "lake", "bay");
+            t.put(changed);
+            (t.undo(&id).is_err(), t.read() == changed)
+        });
+        assert_eq!(refused, [(true, true); 2]);
+        let t = Trial::new("paper.md", original);
+        let id = t.rename(1, "lake", "bay");
+        t.put("East. West.\n\nNorth. See [@bay]. South.");
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), "East. West.\n\nNorth. See [@lake]. South.");
+
+        let t = Trial::new("paper.md", "See [@lake].\n\nEast.");
+        let id = t.rename(1, "lake", "bay");
+        t.put("East. See [@bay].");
+        let left = t.undo(&id).is_err() && t.read() == "East. See [@bay].";
+
+        let undone = [
+            (
+                "The north shore [@lake] was cold.",
+                "The north shore [@bay] in April was cold.",
+            ),
+            ("The north shore [@lake] was cold.", "Our north shore [@bay] was cold."),
+            ("The north shore [@lake].", "The north shore [@bay]. More text."),
+        ]
+        .map(|(old, changed)| {
+            let t = Trial::new("paper.md", old);
+            let id = t.rename(1, "lake", "bay");
+            t.put(changed);
+            t.undo(&id).is_ok() && t.read() == changed.replace("@bay", "@lake")
+        });
+        assert_eq!((left, undone), (true, [true; 3]));
     }
 
     #[test]

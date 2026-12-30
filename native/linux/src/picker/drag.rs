@@ -40,7 +40,7 @@ impl Picker {
         }
     }
 
-    pub(super) fn bind_drag(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>) {
+    pub(super) fn bind_drag(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>, file_row: Option<usize>) {
         let gesture = gtk::GestureDrag::new();
         gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
         let start = Rc::new(Cell::new(None));
@@ -82,7 +82,11 @@ impl Picker {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
                 let provider = glib::uuid_string_random().to_string();
                 picker.pending_drag.replace(Some((provider.clone(), gesture.clone())));
-                picker.press(at, PickerTouch::Drag { row, provider });
+                let touch = match file_row {
+                    Some(row) => PickerTouch::DragFile { row, provider },
+                    None => PickerTouch::Drag { row, provider },
+                };
+                picker.press(at, touch);
             }
         });
         let weak = Rc::downgrade(self);
@@ -112,7 +116,11 @@ impl Picker {
         };
         // GtkDragSource::prepare is synchronous. Start through GDK once
         // we know exactly which representations the engine supplied.
-        let data = citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref());
+        let data = if let Some(uri) = &content.file_uri {
+            gdk::ContentProvider::for_value(&gio::File::for_uri(uri).to_value())
+        } else {
+            citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref())
+        };
         let outside = Outside::new(self);
         let Some(drag) = gdk::Drag::begin(&surface, &device, &data, gdk::DragAction::COPY, -dx, -dy) else {
             return false;

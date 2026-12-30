@@ -26,7 +26,7 @@ impl Page {
     }
     fn named(name: &str, text: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().canonicalize().unwrap().join(name);
+        let file = ibis_sources::real_path(dir.path()).unwrap().join(name);
         std::fs::write(&file, text).unwrap();
         let settings = dir.path().join("settings.json");
         std::fs::write(&settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
@@ -67,7 +67,7 @@ impl Page {
         std::fs::write(&self.work.settings, settings.to_string()).unwrap();
     }
     fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().canonicalize().unwrap().join(name)
+        ibis_sources::real_path(self.dir.path()).unwrap().join(name)
     }
     fn text(&self) -> String {
         std::fs::read_to_string(self.path("library.bib")).unwrap()
@@ -666,15 +666,57 @@ fn a_new_reference_goes_into_the_file_and_undo_takes_it_out() {
     assert!(view.total == 1 && view.undo.is_none());
 }
 
+/// Undo finds the entry in the file by its key and fingerprint, so no words are kept.
+#[test]
+fn an_addition_can_be_undone_while_citation_history_is_off() {
+    let before = "@book{moon,\n  title = {Invented moon},\n}\n";
+    let page = Page::new(before);
+    page.settings(json!({"recent_citations": false}));
+    page.save(draft(&[("title", "Invented reeds"), ("citation-key", "reeds")]));
+    let book = page.work.settings.with_file_name("logbook");
+    for entry in std::fs::read_dir(book).unwrap() {
+        let kept = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!kept.contains("Invented reeds"), "{kept}");
+    }
+    let mut page = Page::open(page.dir);
+    let added = page.text();
+    // Someone who cites it, and someone who edited it, keep it.
+    std::fs::write(page.path("paper.md"), "As shown [@reeds].\n").unwrap();
+    let undo = page.all().undo.unwrap();
+    assert!(
+        page.try_change(Undo {
+            change: undo.change.clone()
+        })
+        .is_err()
+    );
+    assert_eq!(page.text(), added);
+    std::fs::remove_file(page.path("paper.md")).unwrap();
+    std::fs::write(page.path("library.bib"), added.replace("reeds}", "sedges}")).unwrap();
+    assert!(page.try_change(Undo { change: undo.change }).is_err());
+    std::fs::write(page.path("library.bib"), &added).unwrap();
+    crate::recents::clear_disabled(&page.work.settings).unwrap();
+    page.take_back();
+    assert_eq!(page.text(), before);
+    assert!(page.all().undo.is_none());
+}
+
 /// What someone wrote since is theirs, and Undo is refused rather than guessed.
 #[test]
 fn undo_leaves_what_was_edited_since() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented reeds"), ("citation-key", "reeds")]));
+    let undo = page.all().undo.unwrap();
     let edited = page.text().replace("Invented reeds", "Invented sedges");
     std::fs::write(page.path("library.bib"), &edited).unwrap();
-    let undo = page.all().undo.unwrap();
-    assert!(page.try_change(Undo { change: undo.change }).is_err());
+    assert_eq!(page.all().undo.as_ref(), Some(&undo));
+    let why = page
+        .try_change(Undo {
+            change: undo.change.clone(),
+        })
+        .err()
+        .expect("an edited entry stays");
+    assert!(why.contains("reeds") && why.contains("changed"), "{why}");
+    assert_eq!(page.all().undo, Some(undo));
     assert_eq!(page.text(), edited);
 }
 
@@ -730,28 +772,30 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
     assert_eq!(page.text(), "");
 }
 
-/// One refusal may pass, as when the text comes back. After the second, the
-/// change before it can be taken back too.
 #[test]
-fn a_refused_undo_stays_until_it_was_refused_twice() {
+fn a_changed_entry_does_not_replace_its_undo_with_an_older_one() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
+    let first = page.all().undo.unwrap();
     page.save(draft(&[("title", "Invented shore")]));
+    let last = page.all().undo.unwrap();
     let saved = page.text();
     let edited = saved.replace("Invented shore", "Invented coast");
-    let write = |page: &Page, text: &str| std::fs::write(page.path("library.bib"), text).unwrap();
-    let refused = |page: &mut Page| {
-        let change = page.all().undo.unwrap().change;
-        assert!(page.try_change(Undo { change: change.clone() }).is_err());
-        assert_eq!(page.text(), edited);
-        change
-    };
-    write(&page, &edited);
-    let newest = refused(&mut page);
-    assert_eq!(page.all().undo.unwrap().change, newest);
-    refused(&mut page);
+    std::fs::write(page.path("library.bib"), &edited).unwrap();
+    assert_eq!(page.all().undo.unwrap().change, last.change);
+    assert!(
+        page.try_change(Undo {
+            change: first.change.clone()
+        })
+        .is_err()
+    );
+    assert!(page.try_change(Undo { change: last.change }).is_err());
+    assert_eq!(page.text(), edited);
+    std::fs::write(page.path("library.bib"), saved).unwrap();
     page.take_back();
-    assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
+    assert_eq!(page.all().undo.unwrap().change, first.change);
+    page.take_back();
+    assert_eq!(page.text(), "");
     assert!(page.all().undo.is_none());
 }
 
@@ -760,9 +804,11 @@ fn a_refused_undo_works_once_the_text_is_back() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     let saved = page.text();
-    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
     let change = page.all().undo.unwrap().change;
-    assert!(page.try_change(Undo { change }).is_err());
+    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
+    assert_eq!(page.all().undo.unwrap().change, change);
+    assert!(page.try_change(Undo { change: change.clone() }).is_err());
+    assert_eq!(page.all().undo.unwrap().change, change);
     std::fs::write(page.path("library.bib"), saved).unwrap();
     page.take_back();
     assert_eq!(page.text(), "");
@@ -925,7 +971,11 @@ fn the_rest_never_includes_an_unlisted_decision() {
     std::fs::write(&path, incoming).unwrap();
     let review = page.files(&[&path]);
     assert_eq!(review.rows.last().unwrap().weight, 1);
-    page.change(ticked(&review));
+    match page.change(ticked(&review)) {
+        HomeResult::LibraryChanged { problem: false, .. } => {}
+        HomeResult::Card { card } => panic!("the review reopened: {:?}", card.message),
+        _ => panic!("the addition did not finish"),
+    }
     assert_eq!(page.all().total, 1002);
     assert_eq!(page.record("only").summary().title.as_deref(), Some("Invented harbour"));
 }
@@ -1163,7 +1213,7 @@ fn intake_mixes_sources_reviews_without_writing_and_undoes_once() {
         panic!()
     };
     assert_eq!(items.len(), 5);
-    assert_eq!(message, page.work.words.counted("intake-saved", &[("count", 5)]));
+    assert_eq!(message, page.work.words.counted("claim-intake", &[("count", 5)]));
     let view = page.all();
     assert_eq!(view.total, 6);
     let key = page.key("Invented plain");
@@ -1443,6 +1493,47 @@ fn a_pasted_link_shows_in_its_row_before_it_is_sent() {
     page.look_up(&first, &[at]);
     let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
     assert!(asked.contains("tides?token=private"), "{asked}");
+}
+
+/// It can belong to another work, so the person sees it before it goes out.
+#[test]
+fn a_doi_printed_in_a_pdf_shows_in_its_row_before_it_is_sent() {
+    use ibis_sources::pdf::{Answer as Reply, Said, Stated};
+    let mut page = Page::new("");
+    let (http, requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    read_papers(page.dir.path(), &mut page.work);
+    let said = Said {
+        pages: 1,
+        info: Stated {
+            title: Some("An invented tide".into()),
+            ..Default::default()
+        },
+        xmp: Stated::default(),
+        text: vec!["We follow https://doi.org/10.5555/reeds in this.".into()],
+    };
+    let path = page.dir.path().join("tide.pdf");
+    let answer = serde_json::to_string(&Reply::Details(Box::new(said))).unwrap();
+    std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+
+    let shown = page.files(&[&path]);
+    assert_eq!(requests.try_iter().count(), 0);
+    assert!(shown.look_up.is_some());
+    assert!(
+        shown.rows[0].reason.contains("10.5555/reeds"),
+        "{}",
+        shown.rows[0].reason
+    );
+
+    let found = page.look_up(&shown, &[0]);
+    assert!(requests.try_iter().all(|line| line.contains("reeds")));
+    assert_eq!(found.rows[0].title, "An invented tide");
+    assert!(
+        !found.rows[0].reason.contains("10.5555/reeds"),
+        "{}",
+        found.rows[0].reason
+    );
 }
 
 #[test]
@@ -1828,7 +1919,7 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         "% kept\n@book{moon,\n  title = {Invented moon},\n}\n\n@book{reed,\n  title = {Invented reed},\n}\n";
     let mut page = Page::new(BIB);
     let elsewhere = tempfile::tempdir().unwrap();
-    let elsewhere = elsewhere.path().canonicalize().unwrap();
+    let elsewhere = ibis_sources::real_path(elsewhere.path()).unwrap();
     for (path, written) in [
         (
             page.path("papers/Moon; one: two.pdf"),
@@ -1898,7 +1989,10 @@ fn a_pdf_dropped_on_a_reference_reopens_on_that_reference_after_relaunch() {
         let work = &reopened.work;
         let uri = work.engine.reference_pdf(&item, &work.cancel).unwrap().unwrap();
         let opened = url::Url::parse(&uri).unwrap().to_file_path().unwrap();
-        assert_eq!(opened.canonicalize().unwrap(), Path::new(&path).canonicalize().unwrap());
+        assert_eq!(
+            ibis_sources::real_path(&opened).unwrap(),
+            ibis_sources::real_path(Path::new(&path)).unwrap()
+        );
     }
 }
 
@@ -1913,6 +2007,26 @@ fn only_a_pdf_that_is_there_is_attached() {
         assert!(page.try_change(attach_pdf(&row, path)).is_err());
     }
     assert_eq!(page.text(), "@book{moon,title={Invented moon}}\n");
+}
+
+#[test]
+fn the_list_filters_on_a_whole_tag_across_references() {
+    let mut page = Page::new(
+        "@book{reeds,title={Reeds},keywords={sea ice,sea ice}}\n@article{shore,title={Shore},keywords={Sea Ice;reef}}\n@book{tide,title={Tide},keywords={ice}}\n",
+    );
+    let all = page.all();
+    let tag = all
+        .lists
+        .iter()
+        .find(|list| matches!(&list.id, HomeLibraryListId::Tag { name } if name == "sea ice"))
+        .unwrap();
+    assert_eq!(tag.count, 2);
+    let view = page.read(HomeLibraryQuery {
+        list: Some(tag.id.clone()),
+        ..Default::default()
+    });
+    assert_eq!(view.rows.len(), 2);
+    assert!(view.rows.iter().all(|row| row.key != "tide"));
 }
 
 #[test]
@@ -2461,6 +2575,8 @@ fn import_and_merge_can_only_apply_the_current_review() {
         panic!("expected a merge");
     };
     assert!(main(&card).enabled);
+    let lost = main(&card).lost.as_deref().unwrap();
+    assert!(lost.contains("can’t tell") && lost.contains(".bib"), "{lost}");
     assert!(page.try_change(ticked(&first)).is_err());
     let latest = page.files(&[&file]);
     assert!(apply(&page, &card).is_err());

@@ -5,6 +5,23 @@ use crate::service::FileChoice;
 use ibis_core::contract::{Availability, Fingerprint, LibraryId, LibraryObject, picker::PickerRow};
 use std::collections::{HashMap, HashSet};
 
+#[test]
+fn pdf_actions_require_both_the_file_and_the_native_handler() {
+    let mut desk = super::random::Desk::new("@book{atlas, title={Quartz Atlas}, year={2021}}");
+    let screen = desk.search("quartz");
+    let paper = &screen.citation[0].row;
+    let session = &mut desk.session;
+    for pdf in [false, true] {
+        session.files.local.insert(paper.id.clone(), (pdf, false));
+        for (copy, share) in [(false, false), (true, false), (false, true), (true, true)] {
+            session.copy_file = copy;
+            session.share_file = share;
+            assert_eq!(session.file_press(paper, Action::CopyFile).is_some(), pdf && copy);
+            assert_eq!(session.file_press(paper, Action::ShareFile).is_some(), pdf && share);
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::picker) struct Files {
     zotero: HashSet<LibraryId>,
@@ -102,9 +119,8 @@ impl Session {
             Action::Zotero | Action::ZoteroPdf | Action::Highlights => zotero,
             Action::BibDesk(_) => self.files.bibdesk.contains(&paper.id.library),
             Action::Attachments => pdf || others || zotero,
-            Action::CopyFile | Action::ShareFile => {
-                crate::SYSTEM == ibis_core::destination::System::Macos && (pdf || zotero)
-            }
+            Action::CopyFile => self.copy_file && (pdf || zotero),
+            Action::ShareFile => self.share_file && (pdf || zotero),
             _ => pdf || zotero,
         };
         supported.then(|| {

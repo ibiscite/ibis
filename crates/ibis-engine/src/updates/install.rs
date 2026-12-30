@@ -226,6 +226,7 @@ fn discard(work: tempfile::TempDir) -> Result<(), Problem> {
 #[cfg(windows)]
 fn powershell() -> Command {
     let mut command = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    command.env_remove("PSModulePath"); // PowerShell 7's modules are not for this one.
     command.args(["-NoProfile", "-NonInteractive", "-Command"]);
     command
 }
@@ -271,10 +272,15 @@ fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
         }
         #[cfg(target_os = "linux")]
         register_search(&data, app, true)?;
+        // Offer the same handlers as the package. Never change mimeapps.list.
+        let types = include_str!("../../../../native/linux/deb/org.ibiscite.Ibis.Development.desktop")
+            .lines()
+            .find(|line| line.starts_with("MimeType="))
+            .ok_or(io::ErrorKind::InvalidData)?;
         fs::write(
-            desktop,
+            &desktop,
             format!(
-                "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\"\nIcon={path}/ibis.png\nCategories=Office;\n"
+                "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\" %u\n{types}\nIcon={path}/ibis.png\nCategories=Office;\n"
             ),
         )?;
     } else {
@@ -289,6 +295,10 @@ fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
         register_search(&data, app, false)?;
         remove_launchers(&desktop, &config, app)?;
     }
+    #[cfg(target_os = "linux")]
+    let _ = std::process::Command::new("update-desktop-database")
+        .arg(data.join("applications"))
+        .status();
     Ok(())
 }
 
@@ -346,7 +356,7 @@ fn remove_launchers(desktop: &Path, config: &Path, app: &Path) -> io::Result<()>
         if text
             .lines()
             .filter_map(|line| line.strip_prefix("Exec="))
-            .any(|exec| exec.trim_matches('"') == picker)
+            .any(|exec| exec.strip_suffix(" %u").unwrap_or(exec).trim_matches('"') == picker)
         {
             fs::remove_file(path)?;
         }
@@ -494,7 +504,7 @@ mod tests {
         let login = root.path().join("autostart/org.ibiscite.Ibis.desktop");
         fs::create_dir(login.parent().unwrap()).unwrap();
         let entry = format!("Exec=\"{}/ibis-gtk\"\n", app.display());
-        fs::write(&desktop, &entry).unwrap();
+        fs::write(&desktop, format!("{} %u\n", entry.trim_end())).unwrap();
         fs::write(&login, entry).unwrap();
         remove_launchers(&desktop, root.path(), &app).unwrap();
         assert!(!login.exists() && !desktop.exists());

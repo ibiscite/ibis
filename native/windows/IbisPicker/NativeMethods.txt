@@ -31,3 +31,4 @@ SHARD
 ApplicationDocumentLists
 IApplicationDocumentLists
 IObjectArray
+SHOpenWithDialog

@@ -4,6 +4,7 @@ use serde_json::json;
 
 #[test]
 fn partial_dates_keep_their_valid_parts_in_citations() {
+    let _guard = super::format_test();
     let formatter = Formatter::new().unwrap();
     let id = ItemRef {
         library: LibraryId::digest(b"synthetic-dates"),
@@ -54,6 +55,7 @@ fn partial_dates_keep_their_valid_parts_in_citations() {
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         })])
         .unwrap();
         let citation = formatter.format(&snapshot, &request).unwrap();

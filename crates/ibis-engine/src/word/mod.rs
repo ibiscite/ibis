@@ -7,14 +7,25 @@
 
 mod exchange;
 mod problem;
-pub mod restore;
+mod record;
+pub use record::{StyleDocument, StyleUndo, restyle};
+pub(crate) use record::{field, spot_name};
 mod snapshot;
 mod steps;
+mod typed;
+pub use typed::{Dialog, repair};
 
 pub use exchange::{Answer, Exchange, Exchanges, Failure, Message, Refusal, Said, Start, Step, Stopped, Turn};
 pub use problem::Problem;
-pub use snapshot::{BIBLIOGRAPHY, DocField, Edit, PLACEHOLDER, PREF, Snapshot, pref_pieces};
-pub use steps::{Command, Document, Entry, Fields, Left, Look, Options, Outcome, answered, carry, entries, run, store};
+pub use snapshot::{
+    BIBLIOGRAPHY, DocField, Edit, HeldBy, InsertionPoint, PLACEHOLDER, PREF, Snapshot, WordCursor, pref_pieces,
+};
+pub use steps::{
+    Command, Document, Entry, Fields, Left, Look, Options, Outcome, UndoTarget, answered, carry, entries, run,
+    run_shown, store,
+};
 
+#[cfg(all(test, any(target_os = "macos", windows)))]
+pub(crate) use tests::Paper;
 #[cfg(test)]
 mod tests;

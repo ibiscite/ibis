@@ -18,7 +18,7 @@ struct Fixture {
 impl Fixture {
     fn new(library: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().canonicalize().unwrap().join("refs.bib");
+        let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
         std::fs::write(&path, library).unwrap();
         let engine = Engine::new()
             .unwrap()
@@ -30,7 +30,7 @@ impl Fixture {
     }
     fn file(&self, name: &str, text: &str) -> PathBuf {
         // macOS reaches its temporary folder through a link; documents are read without following one.
-        let path = self.folder.path().canonicalize().unwrap().join(name);
+        let path = ibis_sources::real_path(self.folder.path()).unwrap().join(name);
         std::fs::write(&path, text).unwrap();
         path
     }
@@ -189,7 +189,7 @@ fn included_files_that_were_not_read_are_named() {
 #[test]
 fn a_document_ibis_cannot_read_refuses_without_checking() {
     let fixture = Fixture::new(LIBRARY);
-    let missing = fixture.folder.path().canonicalize().unwrap().join("gone.md");
+    let missing = ibis_sources::real_path(fixture.folder.path()).unwrap().join("gone.md");
     assert_eq!(
         fixture.check(&missing, None),
         CheckResult::Refused {
@@ -212,7 +212,7 @@ fn a_document_ibis_cannot_read_refuses_without_checking() {
 fn formatting_refuses_linked_parents_before_comparing_file_identity() {
     use super::format::{FormatRefusal, FormatRequest, FormatResult};
     let fixture = Fixture::new(LIBRARY);
-    let root = fixture.folder.path().canonicalize().unwrap();
+    let root = ibis_sources::real_path(fixture.folder.path()).unwrap();
     let draft = fixture.file("draft.docx", "not parsed during preflight");
     let linked = root.join("linked");
     std::os::unix::fs::symlink(&root, &linked).unwrap();
@@ -311,7 +311,9 @@ fn document_copy_keeps_the_file_created_between_staging_and_commit() {
         archive.write_all(xml.as_bytes()).unwrap();
     }
     let original = archive.finish().unwrap().into_inner();
-    let input = fixture.folder.path().canonicalize().unwrap().join("draft.docx");
+    let input = ibis_sources::real_path(fixture.folder.path())
+        .unwrap()
+        .join("draft.docx");
     std::fs::write(&input, &original).unwrap();
 
     let cancel = Cancellation::default();
@@ -795,7 +797,7 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(
-        fixture.folder.path().canonicalize().unwrap().join("vale.pdf"),
+        ibis_sources::real_path(fixture.folder.path()).unwrap().join("vale.pdf"),
         "%PDF-1.7\n",
     )
     .unwrap();
@@ -860,7 +862,7 @@ fn a_page_of_another_attached_edition_never_passes_unsaid() {
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let folder = fixture.folder.path().canonicalize().unwrap();
+    let folder = ibis_sources::real_path(fixture.folder.path()).unwrap();
     std::fs::write(folder.join("vale.pdf"), "%PDF-1.7\n").unwrap();
     std::fs::write(folder.join("first.pdf"), "%PDF-1.7\nfirst\n").unwrap();
     fixture.engine.reload_libraries(None, &Cancellation::default()).unwrap();
@@ -1272,7 +1274,7 @@ fn a_missing_key_with_a_year_letter_is_offered_but_never_decided() {
 #[test]
 fn a_live_citation_never_names_another_work_that_got_its_key() {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let path = ibis_sources::real_path(folder.path()).unwrap().join("refs.bib");
     let library = |fields: &str| {
         std::fs::write(&path, format!("@book{{tern2021,{fields}}}\n")).unwrap();
         let engine = Engine::new().unwrap().without_file_watches();
@@ -1341,7 +1343,7 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
     assert!(
         fixture
             .engine
-            .share_manuscript(&draft, &Cancellation::default())
+            .scan_for_share(&draft, &Cancellation::default(), None, true)
             .is_ok()
     );
     let checked = read(fixture.check(&draft, None));
@@ -1364,7 +1366,7 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
     assert!(
         fixture
             .engine
-            .share_manuscript(&draft, &Cancellation::default())
+            .scan_for_share(&draft, &Cancellation::default(), None, true)
             .is_ok()
     );
     let checked = read(fixture.check(&draft, None));

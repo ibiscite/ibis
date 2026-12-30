@@ -12,16 +12,9 @@ public sealed partial class PreviewWindow
     private int citationTurn;
     private string? citationRevision, announcedCitation;
     private Task formatting = Task.CompletedTask;
-    /// Null until the page has loaded.
-    private string? filledPages;
-    private bool editedPages, fillingPages;
-    private PreviewWirePageField PageInput => new(pages.Text, editedPages && pages.Text.Length > 0 ? "" : filledPages);
-
-    private (int Navigation, int Selection, bool Passage)? pagePrompt;
+    private bool fillingPages;
     private Task? pageSubmission;
     private int actionTurn;
-    private bool AskingForPassage => pagePrompt is { Passage: true } prompt
-        && prompt.Navigation == navigationTurn && prompt.Selection == passage.Turn;
 
     private void AddPages()
     {
@@ -32,7 +25,7 @@ public sealed partial class PreviewWindow
         AutomationProperties.SetAutomationId(pages, "PreviewPages");
         ToolTipService.SetToolTip(since, Word("preview-since-cited"));
         AutomationProperties.SetHelpText(since, Word("preview-since-cited"));
-        since.Click += (_, _) => _ = RunAction("cite-through", asShown: true);
+        since.Click += (_, _) => _ = RunAction("cite-through");
         PageLabel.Text = Word("readerPage");
         Quotation.Content = Word("preview-copy-with-citation");
         Quotation.Click += (_, _) => _ = RunAction("copy-with-citation");
@@ -43,9 +36,12 @@ public sealed partial class PreviewWindow
         Quotation.SizeChanged += (_, _) => FitCitation();
         pages.TextChanging += (_, _) =>
         {
-            if (!fillingPages) editedPages = true;
+            if (fillingPages || screen is null) return;
+            citationRevision = null;
+            actionTurn++;
+            citationTurn++;
+            _ = Step(new PreviewWireInputField(NumberShown, pages.Text), false);
         };
-        pages.TextChanged += (_, _) => RefreshCitation();
     }
 
     private void FitCitation()
@@ -91,7 +87,7 @@ public sealed partial class PreviewWindow
         if (!keepingText) Citation.Text = document?.LinkLabel is null ? " " : Word("preview-unlinked");
         ToolTipService.SetToolTip(Citation, null);
         int turn = ++citationTurn;
-        if (!selectionBlocked && !AskingForPassage && document is { Reference: not null } opened && (filledPages is not null || pages.Text.Length > 0))
+        if (CanCite && screen?.Submit == PreviewWireAction.Cite && document is { Reference: not null } opened)
             formatting = FormatCitation(opened, turn);
     }
 
@@ -102,14 +98,15 @@ public sealed partial class PreviewWindow
         {
             await Task.Delay(80, lifetime.Token);
             if (!Current()) return;
-            var work = engine.ActionReply(opened.Doc, "cite", place.Page, PageInput,
-                selection?.Id, lifetime.Token, preview: true);
+            var work = engine.ActionReply(opened.Doc, "cite", place.Page,
+                selection?.Id, lifetime.Token, preview: true, screen: NumberShown);
             if (await Task.WhenAny(work, Task.Delay(170, lifetime.Token)) != work && Current())
                 Citation.Text = Word("preview-loading");
             var reply = await work;
             if (!Current()) return;
             if (reply is PreviewWireReplyCitation result)
             {
+                Relabel(result.Relabeled);
                 Citation.Text = result.Text;
                 if (announcedCitation != result.Text)
                 {
@@ -119,12 +116,14 @@ public sealed partial class PreviewWindow
                 ToolTipService.SetToolTip(Citation, result.Text);
                 CiteButton.Content = result.Label;
                 citationRevision = result.Revision;
+                _ = Step(new PreviewWireInputShow(), false);
                 CiteButton.IsEnabled = CanCite;
             }
-            else if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectPage problem })
+            else if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectPage problem } unnumbered)
             {
+                Relabel(unnumbered.Relabeled);
                 Citation.Text = problem.Problem;
-                if (pages.Text != filledPages) pages.Focus(FocusState.Programmatic);
+                _ = Step(new PreviewWireInputShow(), false);
             }
         }
         catch (OperationCanceledException) { }
@@ -134,46 +133,26 @@ public sealed partial class PreviewWindow
         }
     }
 
-    /// `again` when the page or the selection changed.
-    private void FillPages(bool again)
+    private void DrawFooter(PreviewWireScreen next, PreviewWireScreen? old)
     {
-        bool onPassage = passage.OnPage(place.Page) || AskingForPassage;
-        string? known = selectionBlocked ? null : onPassage ? selection?.Pages : page?.Page == place.Page ? page.Label ?? "" : null;
-        if (again) editedPages = false;
-        if (!editedPages && pages.Text != (known ?? ""))
+        if (pages.Text != next.Field)
         {
             fillingPages = true;
-            pages.Text = known ?? "";
+            pages.Text = next.Field;
             fillingPages = false;
         }
-        bool refresh = again || filledPages != known;
-        filledPages = known;
-        if (refresh) RefreshCitation();
-        bool quote = selection?.Text.Length > 0;
-        Quotation.Opacity = quote ? 1 : 0;
-        Quotation.IsTabStop = Quotation.IsHitTestVisible = quote;
-        AutomationProperties.SetAccessibilityView(Quotation, quote
-            ? Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Content
-            : Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        // The pages from the last citation through this one.
-        string? through = !selectionBlocked && !quote && !onPassage && page?.Page == place.Page ? page.Through : null;
-        since.Content = through ?? "";
-        since.Visibility = through is null ? Visibility.Collapsed : Visibility.Visible;
+        if (old?.Number != next.Number || old.Field != next.Field || old.Submit != next.Submit
+            || old.CanCite != next.CanCite || old.Selection?.Id != next.Selection?.Id)
+            RefreshCitation();
+        Quotation.Opacity = next.Quote ? 1 : 0;
+        Quotation.IsTabStop = Quotation.IsHitTestVisible = next.Quote;
+        AutomationProperties.SetAccessibilityView(Quotation, next.Quote ? AccessibilityView.Content : AccessibilityView.Raw);
+        since.Content = next.Through ?? "";
+        since.Visibility = next.Through is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void DismissPages()
     {
-        bool restore = AskingForPassage;
-        pagePrompt = null;
-        if (restore) FillPages(true);
-    }
-
-    private void AskPages(string message, bool failed = false, bool forSelection = false)
-    {
-        pagePrompt = failed ? (navigationTurn, passage.Turn, forSelection && !passage.OnPage(place.Page)) : null;
-        if (!failed || AskingForPassage) FillPages(true);
-        if (failed) ShowProblem(message);
-        else SetNotice(message);
-        pages.Focus(FocusState.Programmatic);
+        if (screen?.Submit == PreviewWireAction.Resume) _ = Step(new PreviewWireInputDismiss(NumberShown), false);
     }
 }

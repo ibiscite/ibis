@@ -73,19 +73,19 @@ impl Picker {
     }
 
     pub(super) fn draw_paper(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
-        let Some(PickerPanel::Paper {
+        let Some(PickerPeekPanel {
             item,
             paper: peek,
             close,
-            ..
-        }) = &scene.panel
+            buttons,
+        }) = &scene.peek
         else {
             return;
         };
-        let previous = match old.and_then(|s| s.panel.as_ref()) {
-            Some(PickerPanel::Paper { item: prior, paper, .. }) if prior == item => Some(paper.as_ref()),
-            _ => None,
-        };
+        let previous = old
+            .and_then(|s| s.peek.as_ref())
+            .filter(|prior| prior.item == *item)
+            .map(|prior| prior.paper.as_ref());
         let card = if previous.is_some() {
             panels::contents(&self.paper).unwrap()
         } else {
@@ -169,6 +169,16 @@ impl Picker {
                     section.append(&line(place, &[]));
                 }
             }
+        }
+        if let Some(section) = part(
+            previous.is_some()
+                && old.is_some_and(|s| {
+                    s.peek.as_ref().is_some_and(|prior| prior.buttons == *buttons)
+                        && reply::same_buttons(s, scene, buttons.iter())
+                }),
+        ) {
+            section.set_visible(!buttons.is_empty());
+            self.actions(scene, &section, buttons);
         }
         self.close_button(&card, scene, close, old);
     }

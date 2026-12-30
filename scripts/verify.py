@@ -46,7 +46,7 @@ LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|command_line|catal
 DOCUMENTS = "crates/ibis-engine/src/service/document/"
 LIBREOFFICE = ("plugins/libreoffice/", "crates/ibis-cli/tests/plugins.rs", "crates/ibis-cli/src/libreoffice.rs",
                "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)
-DAEMON = ("crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
+DAEMON = ("crates/ibis-link/", "crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
 AREAS = {
     "plugins::word": ("test(=plugins::word)", (
         "plugins/word/", "crates/ibis-cli/src/word", DOCUMENTS)),
@@ -177,7 +177,7 @@ def app_needs(app, paths):
 
 # What the Swift app is written or generated from (scripts/gen.mjs). Only a Mac build
 # notices Swift that no longer fits it.
-SWIFT = ("native/macos/", "crates/ibis-native-ffi/", "crates/ibis-gen/", "scripts/gen", "crates/ibis-core/src/contract",
+SWIFT = ("native/macos/", "crates/ibis-link/", "crates/ibis-native-ffi/", "crates/ibis-gen/", "scripts/gen", "crates/ibis-core/src/contract",
          "crates/ibis-core/src/destination", *(f"crates/ibis-engine/src/{name}" for name in (
              "actions", "keys.rs", "method.rs", "picker/design.rs", "picker/layout.rs", "picker/words.rs",
              "preview/contract", "request.rs", "service/document/placement.rs", "settings")))
@@ -270,9 +270,12 @@ def plan(paths, system, quick=False):
             devices.append(f"{app} app: run scripts/dev.sh verify there")
             continue
         steps.append((f"{app} app tests", ["bash", "scripts/dev.sh", "check", "native"]))
-        # On Linux the tests end with the same try.
-        if app != "linux":
-            steps.append((f"{app} app", ["bash", "scripts/dev.sh", "try"]))
+        # GTK ends with the same try. Windows just built and checked its bundle.
+        # Mac tests build a test target, so the try still needs the app.
+        if app == "windows":
+            steps.append(("windows app", ["bash", "scripts/dev.sh", "try", "--built"]))
+        elif app == "macos":
+            steps.append(("macos app", ["bash", "scripts/dev.sh", "try"]))
     return fixes, steps, devices
 
 

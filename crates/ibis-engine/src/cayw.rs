@@ -1,7 +1,7 @@
 //! Requests to the editor endpoint, a Better BibTeX Cite as You Write
 //! compatible address on `127.0.0.1`.
 //!
-//! This is the security boundary, and it is pure: bytes that any program on
+//! The parser is the security boundary: bytes that any program on
 //! the computer can send come in, and a typed request or a fixed refusal comes
 //! out. Nothing from a request is ever echoed. A browser cannot be told apart
 //! by `Origin` alone, because a page's `<img src>` sends none, so a page is kept
@@ -9,7 +9,61 @@
 //! browsers add to anything they send; `Host`, which DNS rebinding cannot forge;
 //! and answers with no CORS headers.
 
-use ibis_core::contract::{CitationForm, OutputSpec};
+use crate::logbook::{Change, Document, Edit, Permit, State, Step, Text};
+use crate::write::{Proposals, WriteError};
+use ibis_core::contract::picker::DeliveryId;
+use ibis_core::contract::{CitationForm, Fingerprint, OutputSpec};
+use std::io;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// A one-way service gets a permit just like a file gets an order. Neither
+/// LyXServer nor a CAYW GET gives us a document spot to read or remove.
+/// The picker has reserved this delivery, including any references it owes.
+/// Keep its identity and the exact payload's print, never the text or URL.
+pub(crate) fn hand_over(
+    settings: &Path,
+    delivery: &DeliveryId,
+    service: &str,
+    bytes: &[u8],
+    send: impl FnOnce(&Permit) -> State,
+) -> Result<State, WriteError> {
+    let step = Step {
+        document: Document::Upload {
+            service: service.into(),
+        },
+        mark: Fingerprint::of_bytes(String::from(delivery.clone()).as_bytes()),
+        edits: vec![Edit {
+            spot: service.into(),
+            before: None,
+            after: Some(Text {
+                print: Fingerprint::of_bytes(bytes),
+                text: None,
+                around: None,
+                bytes: None,
+            }),
+            at: None,
+            needs: vec![],
+        }],
+        relies: vec![],
+        created: None,
+        staged: None,
+    };
+    let change = Change::by_person("send-citation", service.into(), vec![step])?;
+    // Keep recovery from settling this step while its one send is in flight.
+    let files = Proposals::beside(settings).lock()?;
+    let book = files.logbook();
+    let id = book.begin(change)?;
+    let permit = book.start(&id, 0)?;
+    let state = send(&permit);
+    // Once the receiver could have the bytes, a recording failure must
+    // consume the attempt too. Recovery will see Started or the last line.
+    Ok(if book.ended(&permit, state.clone()).is_ok() {
+        state
+    } else {
+        State::Unknown
+    })
+}
 
 /// A request head is small; anything larger is not from an editor.
 pub const MAX_HEAD_BYTES: usize = 8 * 1024;
@@ -328,9 +382,171 @@ pub fn response(status: (u16, &str), body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// The final byte proves only that we handed off the answer. The client
+/// inserts it later, without a return channel for the resulting document.
+pub(crate) fn reply(
+    settings: &Path,
+    delivery: &DeliveryId,
+    bytes: &[u8],
+    until: Instant,
+    live: impl Fn() -> bool,
+    write: impl FnMut(&[u8], Duration) -> io::Result<usize>,
+) -> bool {
+    let mut sent = false;
+    let recorded = hand_over(settings, delivery, "Cite as You Write", bytes, |permit| {
+        if !live() || Instant::now() >= until {
+            return State::NotDone;
+        }
+        sent = write_by(bytes, until, || live() && permit.check().is_ok(), write);
+        State::Unknown
+    });
+    sent && recorded.is_ok()
+}
+
+pub(crate) fn write_by(
+    mut bytes: &[u8],
+    until: Instant,
+    live: impl Fn() -> bool,
+    mut write: impl FnMut(&[u8], Duration) -> io::Result<usize>,
+) -> bool {
+    while !bytes.is_empty() && live() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        match write(bytes, left) {
+            Ok(0) | Err(_) => return false,
+            Ok(n) => bytes = &bytes[n..],
+        }
+    }
+    bytes.is_empty()
+}
+
+#[cfg(test)]
+pub(crate) mod invented {
+    use super::*;
+    use crate::logbook::Logbook;
+    use ibis_core::contract::write::{WriteLookup, WriteStatus, WriteTarget};
+    use std::fs;
+
+    pub fn claim(settings: &Path) -> DeliveryId {
+        let id = DeliveryId::try_from("e".repeat(32)).unwrap();
+        let book = Logbook::beside(settings);
+        assert!(book.claim(&id, WriteTarget::Document).unwrap());
+        book.sending(&id, Some(Fingerprint::of_bytes(b"draft"))).unwrap();
+        id
+    }
+
+    pub fn check(settings: &Path, id: &DeliveryId, state: State) {
+        let files = Proposals::beside(settings);
+        for _ in 0..2 {
+            let lock = files.lock().unwrap();
+            let book = lock.logbook();
+            assert!(!book.is_open());
+            assert!(!book.claim(id, WriteTarget::Document).unwrap());
+            let lookup = WriteLookup {
+                operation: id.clone().into(),
+            };
+            let outcome = book.lookup(&lookup).unwrap().unwrap();
+            assert_eq!(outcome.status, WriteStatus::Unknown);
+            assert_eq!(outcome.undo, None);
+            let ids: Vec<Fingerprint> = fs::read_dir(book.dir())
+                .unwrap()
+                .filter_map(|entry| serde_json::from_value(entry.ok()?.file_name().to_str()?.into()).ok())
+                .collect();
+            let [change] = ids.as_slice() else {
+                panic!("expected exactly one change")
+            };
+            let record = book.record(change).unwrap();
+            assert_eq!(record.states, [vec![state.clone()]]);
+            let step = &record.change.steps[0];
+            assert_eq!(step.mark, Fingerprint::of_bytes(lookup.operation.as_bytes()));
+            assert!(step.edits[0].after.as_ref().unwrap().text.is_none());
+            assert!(!record.undoable());
+            assert!(book.undo(&lock, change, &Default::default()).is_err());
+        }
+    }
+
+    /// Stop without unwinding, inside the receiver, after accepting the bytes.
+    pub fn interrupted(send: impl FnOnce(&Path, &DeliveryId)) {
+        const CHILD: &str = "IBIS_TEST_INTERRUPTED_HANDOFF";
+        if let Some(folder) = std::env::var_os(CHILD) {
+            let dir = Path::new(&folder);
+            assert!(dir.join(".ibis-test-profile").is_file());
+            let settings = dir.join("settings.json");
+            send(&settings, &claim(&settings));
+            panic!("the receiver never got the citation");
+        }
+        let home = crate::test_support::TestHome::new().unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, home.config_dir())
+            .env("IBIS_CONFIG_DIR", home.config_dir())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(73), "{result:?}");
+        let settings = home.config_dir().join("settings.json");
+        assert!(Logbook::beside(&settings).is_open());
+        check(
+            &settings,
+            &DeliveryId::try_from("e".repeat(32)).unwrap(),
+            State::Unknown,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cayw_stopped_after_the_client_accepted_the_response() {
+        invented::interrupted(|settings, delivery| {
+            let bytes = response((200, "OK"), "[@reed]");
+            reply(
+                settings,
+                delivery,
+                &bytes,
+                Instant::now() + Duration::from_secs(5),
+                || true,
+                |answer, _| {
+                    assert_eq!(answer, bytes);
+                    std::process::exit(73)
+                },
+            );
+        });
+    }
+
+    #[test]
+    fn cayw_cannot_replay_or_undo_an_edit_in_a_clients_buffer() {
+        for lost in [true, false] {
+            let home = crate::test_support::TestHome::new().unwrap();
+            let settings = home.config_dir().join("settings.json");
+            let delivery = invented::claim(&settings);
+            let bytes = response((200, "OK"), "[@reed]");
+            let mut buffer = Vec::new();
+            let sent = reply(
+                &settings,
+                &delivery,
+                &bytes,
+                Instant::now() + Duration::from_secs(5),
+                || true,
+                |rest, _| {
+                    let n = rest.len().min(17);
+                    buffer.extend_from_slice(&rest[..n]);
+                    if lost && n == rest.len() {
+                        return Err(io::ErrorKind::ConnectionReset.into());
+                    }
+                    Ok(n)
+                },
+            );
+            assert_eq!(sent, !lost);
+            assert_eq!(buffer, bytes);
+            buffer.extend_from_slice(b" edited");
+            invented::check(&settings, &delivery, State::Unknown);
+            assert!(buffer.ends_with(b"[@reed] edited"));
+        }
+    }
 
     const PORT: u16 = 23_124;
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";

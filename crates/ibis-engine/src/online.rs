@@ -65,7 +65,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
+pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
 pub use university::CopyOptions;
 
 /// Today where the person is.
@@ -83,9 +83,11 @@ struct Catalogue {
     access: Access,
 }
 
+type SearchWorks = fn(&Http, &str) -> Result<Vec<Value>, EngineError>;
+
 enum Access {
     Service(OnlineService),
-    Search(OnlineService, fn(&Http, &str) -> Result<Vec<Value>, EngineError>),
+    Search(OnlineService, SearchWorks),
     Software {
         parse: fn(&str) -> Option<String>,
         read: fn(&Http, &str) -> Result<Value, EngineError>,
@@ -109,10 +111,13 @@ impl Catalogue {
     }
 }
 
+fn catalogues() -> impl Iterator<Item = &'static Catalogue> {
+    CATALOGUES.iter().copied().chain(catalogue_search::OWNERS)
+}
+
 /// Present switches in the contract's order, independent of file order.
 pub(crate) fn services() -> impl Iterator<Item = (OnlineService, &'static str)> {
-    let mut services: Vec<_> = CATALOGUES
-        .iter()
+    let mut services: Vec<_> = catalogues()
         .filter_map(|source| Some((source.switch()?, source.id)))
         .filter(|&(service, _)| crate::resting::service_offered(service))
         .collect();
@@ -166,6 +171,10 @@ pub struct LookedUp {
     pub citation: String,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
+    /// The catalogue names other people on the title page than in its list of
+    /// authors, so `record` may lack one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authors_differ: bool,
 }
 
 /// One work a search offers.
@@ -468,7 +477,11 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
         .map(|(direction, digits)| lookup_openalex::related(&engine.online_http(cancel)?, digits, direction))
         .transpose()?;
     cancel.check()?;
-    let text = found.citation.clone();
+    let mut text = found.citation.clone();
+    if found.authors_differ {
+        let warning = crate::write::Unverified::AuthorsDiffer.message(crate::catalogue::language());
+        text.push_str(&format!("\n\n{warning}"));
+    }
     let result = LookupResult {
         related,
         found: Some(found),
@@ -520,11 +533,15 @@ pub fn offered(choices: &[LookupChoice]) -> String {
 
 pub(crate) fn preview_lookup(
     engine: &Engine,
-    record: Value,
+    mut record: Value,
     open_pdf: Option<String>,
     style: Option<String>,
     cancel: &Cancellation,
 ) -> Result<LookedUp, EngineError> {
+    let authors_differ = authors_differ(&record);
+    if let Some(fields) = record.as_object_mut() {
+        fields.remove(AUTHORS_DIFFER);
+    }
     let style = style.unwrap_or_else(|| "apa".into());
     let form = ibis_csl::reference_form(&style).unwrap_or(CitationForm::BibliographyOnly);
     let citation = engine.cite_records(
@@ -551,7 +568,16 @@ pub(crate) fn preview_lookup(
         record,
         citation: text,
         open_pdf,
+        authors_differ,
     })
+}
+
+/// Set on a looked-up record whose catalogue names other people on the title
+/// page than in its list of authors. No library keeps it.
+pub(crate) const AUTHORS_DIFFER: &str = "authors-differ";
+
+pub(crate) fn authors_differ(record: &Value) -> bool {
+    record[AUTHORS_DIFFER] == true
 }
 
 /// Resolve one identifier to its record, the same way a lookup does.
@@ -560,7 +586,7 @@ pub(crate) fn lookup_record(
     identifier: &ibis_core::identifier::Identifier,
     cancel: &Cancellation,
 ) -> Result<Value, EngineError> {
-    let record = lookup_input::identified(engine, identifier.clone(), cancel)?;
+    let record = engine.online_http(cancel)?.identified(identifier.clone(), cancel)?;
     cancel.check()?;
     Ok(record)
 }
@@ -804,8 +830,19 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Websites)?;
     let settings = engine.online_permission(cancel)?;
+    // An address the app sent is its own. One from the person's files or library
+    // stays here unless it is public.
+    let withholds = engine.for_ai_app && !matches!(request.target, CheckScope::One { .. });
     let (inputs, left) = inputs(engine, request.target, Kind::Url, cancel)?;
     let mut checks = link_checks(http, &inputs, cancel)?;
+    if withholds {
+        checks.retain(|check| match check.status {
+            LinkStatus::InvalidUrl => false,
+            LinkStatus::CouldNotCheck => http.link_to_name(&check.url).is_ok(),
+            _ => true,
+        });
+    }
+    let withheld = inputs.len() - checks.len();
     if http.allows(OnlineService::Wayback) {
         for check in checks.iter_mut().filter(|check| check.status == LinkStatus::Dead) {
             cancel.check()?;
@@ -818,7 +855,10 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
         }
     }
     remember_links(settings, &checks);
-    let text = lines(checks.iter().map(link_line), "No links to check.", left);
+    let mut text = lines(checks.iter().map(link_line), "No links to check.", left);
+    if withheld > 0 {
+        text.push_str(&format!("\nLeft out because they may not be public: {withheld}"));
+    }
     let findings = checks
         .iter()
         .any(|check| !matches!(check.status, LinkStatus::Alive | LinkStatus::Redirected));
@@ -828,7 +868,7 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
             unresolved_citations: left.unresolved,
         },
         text,
-        findings || left.any(),
+        findings || withheld > 0 || left.any(),
     )
 }
 

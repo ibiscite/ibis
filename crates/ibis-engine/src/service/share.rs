@@ -17,6 +17,7 @@ use super::*;
 use crate::logbook::output;
 use crate::request::ShareRequest;
 use crate::write::WriteProblem;
+use ibis_core::citable::CitableFields;
 use ibis_sources::pdf::{LocalPdf, PdfStamp};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -461,7 +462,7 @@ impl Engine {
         }
         let destination = request.destination.as_deref().map(destination_path).transpose()?;
         let (state, selectors, document_keys) = if let Some(document) = &request.document {
-            let scanned = self.pack_manuscript(document, cancel, review.as_mut().map(|r| &mut r.unresolved))?;
+            let scanned = self.scan_for_share(document, cancel, review.as_mut().map(|r| &mut r.unresolved), true)?;
             let found = scanned.found();
             if let Some((hash, items)) = review.as_ref().and_then(|review| review.expected.as_ref())
                 && (scanned.fingerprint.as_ref() != Some(hash) || found.iter().map(|r| &r.item).ne(items))
@@ -547,7 +548,9 @@ impl Engine {
             .iter()
             .map(|(index, pick)| {
                 let mut map = serde_json::Map::new();
+                let mut whole = true;
                 if let LibraryObject::Record(record) = &pick.object {
+                    whole = !record.parent_missing;
                     map = record.csl.to_map();
                     if let Some(kept) = &kept {
                         dated |= date_access(&mut map, kept);
@@ -555,8 +558,8 @@ impl Engine {
                 }
                 if request.reference_files {
                     match ibis_core::csv::record(&CitableFields::for_shared_csv(map.clone())) {
-                        Some(row) => csv.push_str(&row),
-                        None => not_in_csv.push(*index),
+                        Some(row) if whole => csv.push_str(&row),
+                        _ => not_in_csv.push(*index),
                     }
                 }
                 let fields = CitableFields::for_shared_file(map);
@@ -626,14 +629,19 @@ impl Engine {
         let mut ris_dates_shortened = Vec::new();
         for (at, fields) in fields.iter().enumerate() {
             cancel.check()?;
+            let whole = picks[at]
+                .1
+                .object
+                .as_record()
+                .is_none_or(|record| !record.parent_missing);
             match ibis_core::ris::record(fields) {
-                Ok(record) => {
+                Ok(record) if whole => {
                     ris.push_str(&record.text);
                     if record.date_shortened {
                         ris_dates_shortened.push(at);
                     }
                 }
-                Err(_) => not_in_ris.push(at),
+                _ => not_in_ris.push(at),
             }
         }
         let mut found = if request.pdfs {
@@ -857,7 +865,8 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled())
         };
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
-        let private = ibis_sources::identity::cache_dir().and_then(|root| root.join("pdf-words").canonicalize().ok());
+        let private =
+            ibis_sources::identity::cache_dir().and_then(|root| ibis_sources::real_path(&root.join("pdf-words")).ok());
         let mut sized = Vec::with_capacity(found.len());
         for Attachments {
             mut expected,
@@ -871,7 +880,7 @@ impl Engine {
                 // Even an explicit outside-files grant excludes Ibis's own search text.
                 if private
                     .as_ref()
-                    .is_some_and(|dir| path.canonicalize().is_ok_and(|p| p.starts_with(dir)))
+                    .is_some_and(|dir| ibis_sources::real_path(&path).is_ok_and(|p| p.starts_with(dir)))
                 {
                     continue;
                 }
@@ -1787,7 +1796,7 @@ fn chosen_path(path: &Path) -> Result<PathBuf, EngineError> {
         return Err(invalid());
     }
     let parent = path.parent().ok_or_else(invalid)?;
-    let parent = parent.canonicalize().map_err(|failure| written(&failure))?;
+    let parent = ibis_sources::real_path(parent).map_err(|failure| written(&failure))?;
     Ok(parent.join(name))
 }
 
@@ -2164,7 +2173,7 @@ mod tests {
                 .clone()
         };
         let cancel = Cancellation::default();
-        let target = url::Url::from_file_path(std::fs::canonicalize(elsewhere.join("outside.pdf")).unwrap())
+        let target = url::Url::from_file_path(ibis_sources::real_path(&elsewhere.join("outside.pdf")).unwrap())
             .unwrap()
             .to_string();
         for key in ["far", "linked"] {
@@ -2312,7 +2321,7 @@ mod tests {
             assert_eq!(results.hits.len(), 1, "{query}");
             let item = results.hits[0].item.object.id();
             let opened = engine.reference_pdf(item, &cancel).unwrap().unwrap();
-            let expected = url::Url::from_file_path(std::fs::canonicalize(target).unwrap()).unwrap();
+            let expected = url::Url::from_file_path(ibis_sources::real_path(&target).unwrap()).unwrap();
             assert_eq!(opened, expected.as_str());
         }
     }

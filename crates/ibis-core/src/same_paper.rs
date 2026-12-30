@@ -149,6 +149,21 @@ impl Description {
         (alike || self.doi.is_some() && self.doi == other.doi) && !self.contradicts(other)
     }
 
+    /// Whether they are surely one work, where nobody is asked and a wrong yes
+    /// would keep a work out: alike in full, and neither says where or in which
+    /// part it appeared unless the other says the same. Many works are called
+    /// Editorial or Book review.
+    pub fn surely(&self, other: &Self) -> bool {
+        self.title.len() > 2
+            && self.year.is_some()
+            && self.likely(other)
+            && self.kind == other.kind
+            && self.parts == other.parts
+            && self.pages == other.pages
+            && self.translators.len() == other.translators.len()
+            && self.container.is_empty() == other.container.is_empty()
+    }
+
     /// Merge shows corrections to the person choosing between two copies.
     pub fn same_for_merge(&self, other: &Self, same_isbn: bool) -> bool {
         if differ(&self.title, &other.title) || self.translators.is_empty() != other.translators.is_empty() {

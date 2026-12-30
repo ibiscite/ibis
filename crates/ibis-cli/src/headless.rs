@@ -1,7 +1,7 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
 use crate::app_libraries::Selection;
-use crate::{Failure, daemon, keys, settings_backup, sources, writings};
+use crate::{Failure, keys, settings_backup, sources, writings};
 use ibis_core::contract::{
     CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
 };
@@ -12,6 +12,7 @@ use ibis_engine::{
     Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, Reply,
     SourceWarning, WritingCitation,
 };
+use ibis_link::transport::{Connection, Endpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +31,7 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
     };
     // The page helper: Vision and PDFKit on the Mac, Windows' PDF and OCR on
     // Windows, Poppler and Tesseract on Linux once both are installed.
-    let helper = daemon::Endpoint::installation(&program).join(if cfg!(windows) {
+    let helper = Endpoint::installation(&program).join(if cfg!(windows) {
         "IbisOCR.exe"
     } else if cfg!(target_os = "macos") {
         "IbisMacOCR"
@@ -409,9 +410,15 @@ fn keep_folder(
     skip: &BTreeSet<String>,
     cancel: &Cancellation,
 ) -> Result<ibis_engine::write::Kept, Problem> {
-    engine
-        .keep_folder(&ibis_engine::write::Proposals::beside(settings), folder, skip, cancel)
-        .map_err(|error| error.problem().clone())
+    let (_, keep) = ibis_engine::abilities::bib::folder().ok_or(EngineError::new(ErrorCode::Usage))?;
+    keep(
+        engine,
+        &ibis_engine::write::Proposals::beside(settings),
+        folder,
+        skip,
+        cancel,
+    )
+    .map_err(|error| error.problem().clone())
 }
 
 fn encode(value: impl Serialize) -> Result<Value, EngineError> {
@@ -441,15 +448,16 @@ pub(super) enum Backend<'a> {
 }
 
 pub(super) struct Remote {
-    pub connection: Option<daemon::Connection>,
+    pub connection: Option<Connection>,
     pub setup: Vec<Intent>,
     /// This process's own engine, which answers a request that can be asked
     /// again once the shared engine cannot.
-    pub here: Option<Box<Engine>>,
+    pub fallback: Option<Box<dyn FnOnce() -> Option<Engine> + Send + 'static>>,
+    better_bibtex: Option<bool>,
     /// The shared engine stopped during a request, so its outcome is unknown.
     pub lost: bool,
     /// This process's engine answers from now on.
-    own: bool,
+    own: Option<Box<Engine>>,
 }
 
 fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -461,9 +469,9 @@ fn offline() -> EngineError {
 }
 
 impl Remote {
-    pub fn connect(&mut self) -> Result<&mut daemon::Connection, EngineError> {
+    pub fn connect(&mut self) -> Result<&mut Connection, EngineError> {
         if self.connection.is_none() {
-            let mut connection = daemon::Endpoint::client().map_err(|_| offline())?;
+            let mut connection = Endpoint::client().map_err(|_| offline())?;
             for intent in &self.setup {
                 request::<Value>(&mut connection, intent).map_err(|_| offline())??;
             }
@@ -473,7 +481,7 @@ impl Remote {
     }
 
     fn call<T: DeserializeOwned>(&mut self, intent: &Intent, repeat: bool) -> Result<T, EngineError> {
-        if self.own {
+        if self.own.is_some() {
             return self.here_instead(intent);
         }
         if let Err(error) = self.connect() {
@@ -515,23 +523,26 @@ impl Remote {
     /// Set this process's engine up as the shared one was, and answer every
     /// later request with it. False when there is no engine of its own.
     fn fall_back(&mut self) -> bool {
-        let Some(engine) = &self.here else {
+        let Some(mut engine) = self.fallback.take().and_then(|start| start()) else {
             return false;
         };
+        if let Some(enabled) = self.better_bibtex {
+            engine = engine.with_zotero_better_bibtex(enabled);
+        }
         let cancel = Cancellation::default();
         let ready = self
             .setup
             .iter()
-            .all(|setup| answer_here(engine, setup, &cancel).is_ok());
+            .all(|setup| answer_here(&engine, setup, &cancel).is_ok());
         if ready {
             self.setup.clear();
-            self.own = true;
+            self.own = Some(Box::new(engine));
         }
         ready
     }
 
     fn here_instead<T: DeserializeOwned>(&mut self, intent: &Intent) -> Result<T, EngineError> {
-        let engine = self.here.as_ref().ok_or_else(offline)?;
+        let engine = self.own.as_ref().ok_or_else(offline)?;
         let value = answer_here(engine, intent, &Cancellation::default())?;
         serde_json::from_value(value).map_err(|_| EngineError::new(ErrorCode::Internal))
     }
@@ -539,9 +550,11 @@ impl Remote {
     fn setup<T: DeserializeOwned>(&mut self, intent: Intent, repeat: bool) -> Result<T, EngineError> {
         if let Intent::Select { selection, .. } = &intent
             && let Some(enabled) = selection.better_bibtex
-            && let Some(engine) = self.here.as_mut()
         {
-            **engine = (**engine).clone().with_zotero_better_bibtex(enabled);
+            self.better_bibtex = Some(enabled);
+            if let Some(engine) = self.own.as_mut() {
+                **engine = (**engine).clone().with_zotero_better_bibtex(enabled);
+            }
         }
         let selected = self.call(&intent, repeat)?;
         self.setup.push(intent);
@@ -550,7 +563,7 @@ impl Remote {
 }
 
 fn request<T: DeserializeOwned>(
-    connection: &mut daemon::Connection,
+    connection: &mut Connection,
     intent: &Intent,
 ) -> std::io::Result<Result<T, EngineError>> {
     let budget = match intent {
@@ -561,21 +574,36 @@ fn request<T: DeserializeOwned>(
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
         Intent::StartMcp(_) => ibis_engine::Deadline::Startup,
     };
+    #[cfg(unix)]
+    let _operation = {
+        let control = connection.framed.writer.try_clone()?;
+        ibis_sources::adapter::ClientOperation::start(move || control.stop_writing())
+    };
     connection.exchange(intent, budget)
 }
 
 impl<'a> Backend<'a> {
     pub fn new(engine: &'a Engine, daemon: bool) -> Self {
-        if daemon && let Ok(connection) = daemon::Endpoint::client() {
-            return Self::Remote(Box::new(Mutex::new(Remote {
-                connection: Some(connection),
-                setup: Vec::new(),
-                here: Some(Box::new(engine.clone())),
-                lost: false,
-                own: false,
-            })));
+        if daemon
+            && let Some(remote) = Self::shared({
+                let local = engine.clone();
+                move || Some(local)
+            })
+        {
+            return remote;
         }
         Self::Local(engine)
+    }
+
+    pub fn shared(fallback: impl FnOnce() -> Option<Engine> + Send + 'static) -> Option<Self> {
+        Some(Self::Remote(Box::new(Mutex::new(Remote {
+            connection: Some(Endpoint::client().ok()?),
+            setup: Vec::new(),
+            fallback: Some(Box::new(fallback)),
+            better_bibtex: None,
+            lost: false,
+            own: None,
+        }))))
     }
 
     /// The shared engine stopped while it answered a request that changes
@@ -825,11 +853,6 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["path", "other", "document", "to"]
         }
         Method::Check => &["document", "set"],
-        Method::ImportPreflight => &["file"],
-        Method::Format | Method::CorrectPages => &["document", "output"],
-        Method::Authorities => &["document", "output"],
-        Method::Trials => &["document"],
-        Method::Carry => &["document", "from"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
                 absolute_fields(edit, &["bibliography"])?;
@@ -841,20 +864,18 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             return absolute_fields(&mut params["send"]["pack"], &["document"]);
         }
         Method::Ability => &["document"],
-        Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
-            if params["target"]["scope"] == "manuscript" =>
-        {
-            return absolute_fields(&mut params["target"], &["document"]);
-        }
-        Method::RetractionCheck
-        | Method::DeadLinkCheck
-        | Method::OpenAccess
-        | Method::CheckIdentifiers
-        | Method::SuggestNames
-            if params["target"]["scope"] == "bib" =>
-        {
-            return absolute_fields(&mut params["target"], &["path"]);
-        }
+        method if method.online_check().is_some() => match params["target"]["scope"].as_str() {
+            Some("manuscript")
+                if !matches!(
+                    method.online_check(),
+                    Some((ibis_engine::actions::CheckInput::Library, _))
+                ) =>
+            {
+                return absolute_fields(&mut params["target"], &["document"]);
+            }
+            Some("bib") => return absolute_fields(&mut params["target"], &["path"]),
+            _ => &[],
+        },
         Method::AddLookup => {
             if params["destination"]["kind"] == "bibtex" {
                 absolute_fields(&mut params["destination"], &["path"])?;
@@ -862,7 +883,12 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             &["pdf"]
         }
         Method::Lookup => &["pdf", "cff"],
-        _ => return Ok(()),
+        _ => {
+            for field in crate::commands::file_fields(method) {
+                absolute_fields(params, &[field])?;
+            }
+            return Ok(());
+        }
     };
     absolute_fields(params, fields)
 }
@@ -917,9 +943,10 @@ mod tests {
         let mut remote = Remote {
             connection: None,
             setup: vec![Intent::OpenFile { path }],
-            here: Some(Box::new(Engine::new().unwrap().without_file_watches())),
+            fallback: Some(Box::new(|| Some(Engine::new().unwrap().without_file_watches()))),
+            better_bibtex: None,
             lost: true,
-            own: false,
+            own: None,
         };
         // As after a request the shared engine never answered.
         assert!(remote.fall_back());

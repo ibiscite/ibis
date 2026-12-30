@@ -113,6 +113,8 @@ enum AccessibilityWindow {
             await binding.reader?.offer() ?? .unavailable
         }
 
+        func baseline() { binding.reader?.baseline() }
+
         func stopReading() { binding.reader?.stop() }
 
         var savedPath: String? { binding.path }

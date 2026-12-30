@@ -3,6 +3,7 @@ import ctypes
 from contextlib import contextmanager
 from ctypes import wintypes
 import os
+import sys
 
 
 class Unavailable(RuntimeError):
@@ -261,7 +262,7 @@ class Windows:
         self.send([(ord(character), up) for character in text for up in (False, True)], unicode=True)
 
 
-class Notepad:
+class Editor:
     original = "The orchard lanterns "
 
     def __init__(self, driver, env):
@@ -271,23 +272,24 @@ class Notepad:
         self.driver = driver
         self.path = Path(env["HOME"]) / "IbisOrchard.txt"
         self.path.write_text(self.original)
-        self.process = subprocess.Popen([Path(env["SYSTEMROOT"]) / "System32/notepad.exe", self.path], env=env)
+        self.process = subprocess.Popen([sys.executable, "-B", Path(__file__).with_name("editor.py"), self.path], env=env,
+                                        creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             self.window = wait(self.process, lambda: next((w for w in driver.windows()
-                if driver.owner(w) == self.process.pid and driver.kind(w) == "Notepad"
-                and self.path.stem in driver.title(w)), None), "owned Notepad document")
+                if driver.owner(w) == self.process.pid and driver.kind(w) == "IbisCheckEditor"
+                and self.path.stem in driver.title(w)), None), "the test editor")
             self.edit = driver.user32.FindWindowExW(self.window, None, "Edit", None)
-            wait(self.process, self.matches, "original Notepad text")
+            wait(self.process, self.matches, "the editor's original text")
             self.press(0x11, 0x23)  # Ctrl+End
         except BaseException:
             self.stop()
             raise
 
     def added(self):
-        """What stands after the original text, or None while Notepad is not in front or the original changed."""
+        """What stands after the original text, or None while the editor is not in front or the original changed."""
         d = self.driver
         if self.process.poll() is not None or d.owner(self.window) != self.process.pid or d.owner(self.edit) != self.process.pid:
-            raise RuntimeError("Lost the owned Notepad document")
+            raise RuntimeError("Lost the test editor")
         if d.foreground() != self.window or self.path.stem not in d.title(self.window):
             return None
         text = ctypes.create_unicode_buffer(512)
@@ -299,18 +301,17 @@ class Notepad:
 
     def press(self, *keys, suffix=""):
         if not self.matches(suffix):
-            raise RuntimeError("Notepad lost focus or the text changed")
+            raise RuntimeError("The editor lost focus or its text changed")
         self.driver.send([(k, False) for k in keys] + [(k, True) for k in reversed(keys)])
 
     def close(self):
-        # Win10 Notepad still marks the document modified after Undo.
         from shots import wait
         self.press(0x11, 0x53)
         wait(self.process, lambda: self.matches() and not self.driver.message(self.edit, 0xB8),
-             "Notepad to clear its modified flag")
+             "the editor to save")
         self.driver.message(self.window, 0x0010)
         if self.process.wait(timeout=5) or self.path.read_text() != self.original:
-            raise AssertionError("Notepad did not save the original document")
+            raise AssertionError("The editor did not save the original text")
 
     def stop(self):
         if self.process.poll() is None:

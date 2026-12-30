@@ -207,7 +207,7 @@ enum ReviewState: String, CaseIterable {
     }
 
     var capturesKeyWindow: Bool {
-        settingsPane != nil || showsWelcome || surface == .home
+        settingsPane != nil || showsWelcome || surface == .home || self == .previewLink
             || (surface == .demo && self != .demoPicker && self != .demoReveal)
     }
     private var capture: Capture { capturesKeyWindow ? .window : .rect }
@@ -407,7 +407,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 await waitFor("the Share sheet and draft summary") {
                     window.attachedSheet?.isVisible == true && !store.busy
-                        && store.sharing?.ready != nil
+                        && store.card?.rows.contains { $0.preview?.selectable == true } == true
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
@@ -560,13 +560,13 @@ enum ReviewState: String, CaseIterable {
                 await waitFor("the Paste search result") { settings.reviewMatches.contains { $0.id == .paste } }
                 settings.revealForReview(.paste)
                 await waitFor("the highlighted Paste row in Citing") {
-                    window.title == SettingsPane.citing.title && settings.reviewSidebar[.measure("settings-search-reveal")] != nil
+                    settings.pane == .citing && window.title == settings.pageTitle && settings.reviewSidebar[.measure("settings-search-reveal")] != nil
                 }
             }
             if self == .settingsAboutLinks {
                 settings.showAboutLinksForReview()
                 await waitFor("the Links detail and Back button") {
-                    window.title != settingsPane.title && window.toolbar?.visibleItems?.isEmpty == false
+                    window.title != settings.pageTitle && window.toolbar?.visibleItems?.isEmpty == false
                 }
             }
             await readyKeyWindow(window)
@@ -606,7 +606,7 @@ enum ReviewState: String, CaseIterable {
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
-        report("\(panel.windowNumber)")
+        report(area(captureFrame(of: [panel])))
     }
 
     private func press(_ button: String, in store: SceneDriver) async {
@@ -1091,7 +1091,7 @@ enum ReviewState: String, CaseIterable {
                                                    width: rect.width, height: rect.height),
                                  in: captureWindow, capture: captureWindow.frame)
         }
-        report(self == .demoReveal ? area(captureFrame(of: [captureWindow])) : "\(captureWindow.windowNumber)")
+        report(capture == .rect ? area(captureFrame(of: [captureWindow])) : "\(captureWindow.windowNumber)")
     }
 
     private func trace(_ step: String) {

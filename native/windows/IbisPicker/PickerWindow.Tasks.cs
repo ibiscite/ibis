@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
+using StorageFile = Windows.Storage.StorageFile;
 
 namespace IbisPicker;
 
@@ -50,6 +51,22 @@ public sealed partial class PickerWindow
     private PickerTasks replies = new();
     private PickerDragSource? dragSource;
     private bool draggingOut;
+    private readonly SharePresenter pdfShare = new();
+
+    private static async Task<StorageFile?> LocalPdf(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var link) || !link.IsFile || link.IsUnc ||
+            !System.IO.Path.IsPathFullyQualified(link.LocalPath) ||
+            !string.Equals(System.IO.Path.GetExtension(link.LocalPath), ".pdf", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return await StorageFile.GetFileFromPathAsync(link.LocalPath);
+    }
+
+    private static void GiveFile(DataPackage data, StorageFile file)
+    {
+        data.RequestedOperation = DataPackageOperation.Copy;
+        data.SetStorageItems([file], readOnly: true);
+    }
 
     internal void CancelDelivery() => Interlocked.Increment(ref deliveryTurn);
 
@@ -93,7 +110,16 @@ public sealed partial class PickerWindow
     private PickerOperations Operations(PickerEngine client, ulong opening)
     {
         bool Current() => client == engine && opening == session && !closing.IsCancellationRequested;
+        bool InFront() => Current() && !suspended && AppWindow.IsVisible && GetForegroundWindow() == Handle;
         return new(
+            CopyFile: async (uri, mark) => InFront() && Matches(mark) && await LocalPdf(uri) is { } file &&
+                Copying.Put(data =>
+                {
+                    GiveFile(data, file);
+                    if (!InFront() || !Matches(mark)) throw new IOException();
+                }),
+            ShareFile: async uri => InFront() && await LocalPdf(uri) is { } file && InFront() &&
+                pdfShare.Show(this, file.Name, data => GiveFile(data, file)),
             Deliver: (delivery, mark) => Deliver(client, delivery, mark),
             Copy: async (copy, mark) => await WriteCopy(copy.Text, copy.Html, copy.Rtf, mark,
                 () => Current() && !suspended && AppWindow.IsVisible && GetForegroundWindow() == Handle)
@@ -149,8 +175,10 @@ public sealed partial class PickerWindow
             },
             Chosen: works =>
             {
-                if (works.Length == 0 || OpenIbisWindow() is not { } home) return false;
-                home.ShowChosen(works.Select(work => work.Item).ToArray());
+                if (works.Length == 0 || shareChoice is not { } pending || ibisWindow is not { } home ||
+                    !pending.TrySetResult(works.Select(work => work.Item).ToArray())) return false;
+                HidePopup();
+                BringForward(home, true);
                 return true;
             },
             ChooseLibrary: () => OfferLibraries(client),
@@ -215,9 +243,9 @@ public sealed partial class PickerWindow
 
     // WinUI asks for the data after the pointer has moved. Bind that
     // request to the drawing at pointer-down, even across a redraw.
-    private void EnableDrag(UIElement source, Func<ulong?>? row = null)
+    private void EnableDrag(UIElement source, Func<(ulong Index, bool File)?>? row = null)
     {
-        (Gesture At, ulong? Row)? down = null;
+        (Gesture At, ulong? Row, bool File)? down = null;
         source.CanDrag = true;
         source.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
         {
@@ -225,7 +253,7 @@ public sealed partial class PickerWindow
             if (Drawn() is not { } at) return;
             var place = row?.Invoke();
             if (row is null || place is not null)
-                down = (at, place);
+                down = (at, place?.Index, place?.File == true);
         }), true);
         source.PointerCanceled += (_, _) => down = null;
         source.DropCompleted += (_, _) => draggingOut = false;
@@ -244,17 +272,32 @@ public sealed partial class PickerWindow
             var deferral = args.GetDeferral();
             try
             {
+                args.AllowedOperations = DataPackageOperation.Copy;
+                string? uri = null;
                 var provider = new PickerDragSource(content =>
                 {
-                    if (!AppWindow.IsVisible || suspended) return false;
+                    if (!AppWindow.IsVisible || suspended || start.File != (content.FileUri is not null)) return false;
+                    if (start.File)
+                    {
+                        uri = content.FileUri;
+                        return true;
+                    }
                     args.Data.RequestedOperation = DataPackageOperation.Copy;
                     Copying.Fill(args.Data, content.Text, content.Html, content.Rtf);
                     return true;
                 });
                 dragSource = provider;
-                Press(start.At, new PickerTouchDrag(provider.Provider, start.Row));
-                draggingOut = await provider.Ready.WaitAsync(TimeSpan.FromSeconds(8), closing.Token);
-                args.Cancel = !draggingOut;
+                Press(start.At, start.File && start.Row is { } index
+                    ? new PickerTouchDragFile(provider.Provider, index)
+                    : new PickerTouchDrag(provider.Provider, start.Row));
+                args.Cancel = !await provider.Ready.WaitAsync(TimeSpan.FromSeconds(8), closing.Token);
+                if (!args.Cancel && uri is not null)
+                {
+                    var pdf = await LocalPdf(uri).WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+                    args.Cancel = pdf is null || !AppWindow.IsVisible || suspended || session != start.At.Opening;
+                    if (!args.Cancel) GiveFile(args.Data, pdf!);
+                }
+                draggingOut = !args.Cancel;
             }
             catch (Exception error) when (error is TimeoutException || IsShellError(error))
             {
@@ -360,9 +403,12 @@ public sealed partial class PickerWindow
     // After Begin, the native library checks it under the clipboard lock.
     private uint BeginWrite(NativeCapture? target, PickerGuard guard)
     {
-        if (!Matches(guard)) return 0;
+        // A paste checks the original sequence under the native clipboard lock,
+        // where it can account for the previous paste restoring the saved copy.
+        bool Valid() => target is null ? Matches(guard) : guard.Current(Interlocked.Read(ref deliveryTurn));
+        if (!Valid()) return 0;
         NativePaste.Pressed(Handle, guard.Value);
-        return Matches(guard) ? NativePaste.Begin(target, guard.Value) : 0;
+        return Valid() ? NativePaste.Begin(target, guard.Value) : 0;
     }
 
     private async Task<DeliveryEffect> WriteCopy(string text, string? html, string? rtf, PickerGuard guard, Func<bool> current)
@@ -383,9 +429,8 @@ public sealed partial class PickerWindow
     private async Task<PickerOutcomeDelivered> Deliver(PickerEngine client, PickerHandOver delivery, PickerGuard guard)
     {
         var outcome = await HandOver(client, delivery, guard);
-        if (outcome.Effect is DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged })
-            return new(new DeliveryEffectStopped());
-        if (outcome.Effect is DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied)
+        if (outcome.Effect is DeliveryEffectPasteSent or DeliveryEffectWordInserted
+            or DeliveryEffectCopied { Reason: not CopyReason.ClipboardChanged })
         {
             if (client == engine && guard.Current(Interlocked.Read(ref deliveryTurn)) &&
                 outcome.Effect is DeliveryEffectCopied { Reason: null } && !delivery.Reopen && AppWindow.IsVisible)
@@ -403,8 +448,10 @@ public sealed partial class PickerWindow
         bool CanWrite() => Current() && AppWindow.IsVisible && GetForegroundWindow() == Handle;
         static PickerOutcomeDelivered Said(DeliveryEffect effect) => new(effect);
 
-        if (!CanWrite() || !Matches(guard) || delivery.Text.Contains('\0') || practice is not null || suspended || delivery.Action == DeliveryAction.SendToEditor || delivery.Over is not null ||
-            delivery.Before is not null || delivery.Word?.Change is not null)
+        bool correction = delivery is { Over: { } } or { Word.Change: { } };
+        if (!CanWrite() || delivery.Action != DeliveryAction.Paste && !Matches(guard) || delivery.Text.Contains('\0') || practice is not null || suspended ||
+            delivery.Action == DeliveryAction.SendToEditor || delivery.Before is not null ||
+            correction && (delivery.Action != DeliveryAction.Paste || demo is not null))
             return Said(new DeliveryEffectStopped());
         if (demo is not null)
         {
@@ -434,15 +481,32 @@ public sealed partial class PickerWindow
             await Task.Delay(40);
             return await WordHistory.ReadAsync(target.Window) == document;
         }
-        if (target?.Target is null || !await SameDocument(checkedByHelper: delivery.Word is not null) || !CanWrite())
+        if (target?.Target is null || delivery.Word is null && !await SameDocument() || !CanWrite())
             return Said(new DeliveryEffectStopped());
 
         PickerOutcomeDelivered outcome;
-        if (delivery.Word is { } citation)
+        if (delivery.Over is { } over)
         {
-            if (!Matches(guard)) return Said(new DeliveryEffectStopped());
+            if (delivery.Word is not null || citationField is not { } field || target != capture ||
+                captureSuperseded || !Matches(guard)) return Said(new DeliveryEffectStopped());
             HidePopup(returnFocus: true, forDelivery: true);
-            var word = await InsertInWord(citation, target, document?.Identity, Current, () => SameDocument(checkedByHelper: true));
+            bool SameTarget() => Current() && capture == target && !captureSuperseded && !AppWindow.IsVisible;
+            for (int step = 0; step < 50 && SameTarget() && GetForegroundWindow() == Handle; step++)
+                await Task.Delay(20, closing.Token);
+            outcome = Said(await field.ReplaceAsync(over, delivery.Text,
+                () => SameTarget() && FocusedField(target.Window) == field.Handle));
+        }
+        else if (delivery.Word is { } citation)
+        {
+            if (citation.Change is not null && (offeredWord?.Citation is null || wordReader is null ||
+                !WordHistory.CanRead(target, targetWindow, savedSettings?.Preferences.WordFields == true, null)))
+                return Said(new DeliveryEffectStopped());
+            if (wordReader is null || !CanWrite() || capture != target || captureSuperseded || !Matches(guard))
+                return Said(new DeliveryEffectStopped());
+            using var reader = wordReader;
+            wordReader = null;
+            HidePopup(returnFocus: true, forDelivery: true);
+            var word = await InsertInWord(citation, target, reader, Current, () => SameDocument(checkedByHelper: true));
             outcome = new(word switch
             {
                 null => new DeliveryEffectStopped(),
@@ -456,20 +520,29 @@ public sealed partial class PickerWindow
             uint request = BeginWrite(target, guard);
             if (request == 0) return Said(new DeliveryEffectStopped());
             uint? receipt = await NativePaste.WriteAsync(request, delivery.Text, delivery.Html, delivery.Rtf,
-                true, delivery.GiveBack, () => CanWrite() && Matches(guard), closing.Token);
+                true, delivery.GiveBack, CanWrite, closing.Token);
             if (receipt is null or 0)
                 return Said(receipt is null ? new DeliveryEffectStopped() : new DeliveryEffectWriteFailed());
             HidePopup(returnFocus: true, forDelivery: true);
             bool same = await SameDocument();
-            outcome = new(await Task.Run(() => NativePaste.Paste(receipt.Value, () => same && Current())));
+            outcome = new(await Task.Run(() => same && Current()
+                ? NativePaste.Paste(receipt.Value, Current) : new DeliveryEffectStopped()));
         }
         if ((delivery.Reopen || outcome.Effect is DeliveryEffectStopped or DeliveryEffectWriteFailed) && Current())
-            ReopenPinnedPicker();
+        {
+            if (delivery.Word is not null && GetForegroundWindow() == target.Window)
+            {
+                var next = await WordPane.ReadAsync(target.Window, document?.Identity, closing.Token);
+                if (Current()) wordReader = next;
+                else next?.Dispose();
+            }
+            if (Current()) ReopenPinnedPicker();
+        }
         return outcome;
     }
 
     /// <summary>The live citation goes into Word itself. Nothing was sent when this answers null.</summary>
-    private async Task<WordInsertion?> InsertInWord(PickerWordCitation citation, NativeCapture target, string? document,
+    private async Task<WordInsertion?> InsertInWord(PickerWordCitation citation, NativeCapture target, WordPane.Reader reader,
         Func<bool> current, Func<Task<bool>> sameDocument)
     {
         // Activation crosses the input queue. Wait only while the picker is giving
@@ -483,7 +556,7 @@ public sealed partial class PickerWindow
             {
                 if (!await sameDocument() || !Waiting() || GetForegroundWindow() != target.Window)
                     break;
-                return await WordPane.InsertAsync(citation, target.Window, document, closing.Token);
+                return await reader.InsertAsync(citation, closing.Token);
             }
             if (foreground != 0 && foreground != Handle || Environment.TickCount64 >= deadline)
                 break;

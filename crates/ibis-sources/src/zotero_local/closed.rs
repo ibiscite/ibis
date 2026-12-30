@@ -24,6 +24,9 @@ mod mounts;
 mod platform;
 #[cfg(windows)]
 pub(crate) use platform::windows::{canonicalize_without_recall, path_attributes};
+pub use platform::{disk_path, real_path};
+mod scratch;
+pub(crate) use scratch::recover;
 mod source;
 pub(crate) use source::Stamp;
 
@@ -42,7 +45,7 @@ pub enum ClosedError {
     Changing,
     #[error("Zotero's database is damaged; open Zotero to repair it")]
     Damaged,
-    #[error("Ibis requires Zotero 10")]
+    #[error("Ibis requires Zotero 10 or newer")]
     TooOld,
     #[error("this Zotero database is newer than Ibis knows; update Ibis or open Zotero")]
     TooNew { table: ZoteroTable },
@@ -320,7 +323,7 @@ impl Chosen {
     /// [`Self::stands`] before it is used. Windows spells a resolved path
     /// `\\?\C:\`, which is the same place, not one behind a link.
     pub fn saved(path: &Path) -> Self {
-        Self(crate::file::plain_disk(path))
+        Self(disk_path(path))
     }
 
     /// Whether the place is still itself, and not now reached through a link.

@@ -1,17 +1,19 @@
 use super::Work;
-use super::document::{absolute, export_output, export_text, report, style};
-use crate::picker::links::Links;
+use super::document::{absolute, style};
 use crate::request::ShareRequest;
-use crate::{outputs, settings};
+use crate::settings;
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, CitationResult, ItemOutcome, ItemRef, LibraryObject, OutputSpec,
     Snapshot,
 };
-use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
+use ibis_os::scratch::{Area, Scratch};
 use std::path::{Path, PathBuf};
-use std::{fs, io, time::Duration};
+use std::{
+    io,
+    time::{Duration, SystemTime},
+};
 
 fn citing(
     items: Vec<ItemRef>,
@@ -30,28 +32,20 @@ fn citing(
     }
 }
 
+const PACKS: Area = Area::tree("ibis-pack-");
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
     let root = crate::identity::cache_dir()
         .ok_or(io::ErrorKind::NotFound)?
         .join("staged-packs");
-    for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().starts_with("ibis-pack-")
-            && entry.file_type().is_ok_and(|kind| kind.is_dir())
-            && entry
-                .metadata()
-                .and_then(|info| info.modified())
-                .and_then(|time| time.elapsed().map_err(io::Error::other))
-                .is_ok_and(|age| age > Duration::from_secs(24 * 60 * 60))
-        {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
+    PACKS.sweep(&root, SystemTime::now(), |age, _| age < DAY);
     Ok(root)
 }
 
 /// A library record's title as people read it, or its key when it has none.
-pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String> {
+pub(crate) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String> {
     let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
         return None;
     };
@@ -75,119 +69,8 @@ pub(super) struct StagedPack {
 }
 
 impl Work {
-    pub(super) fn copy(
-        &self,
-        items: Vec<ItemRef>,
-        app: Option<String>,
-        saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
-        self.phase("home-copying")?;
-        let app = app.map(|id| AppId {
-            system: crate::SYSTEM,
-            id,
-        });
-        let choice = crate::format::choose(saved, app.as_ref());
-        let output = if outputs::named(&choice.output).is_some_and(|entry| entry.exports_records || entry.zotero_items)
-        {
-            OutputSpec::Csl {
-                style: outputs::DEFAULT_STYLE.into(),
-            }
-        } else {
-            choice.output
-        };
-        let count = items.len();
-        let citation = self.cite(
-            items,
-            output,
-            CitationForm::Normal,
-            saved.portable.citation_locale.clone(),
-        )?;
-        let copied = citation
-            .copy_content(count)
-            .ok_or_else(|| self.refused(&citation, "error-bad-input"))?;
-        Ok(HomeResult::Copied {
-            text: copied.text.to_owned(),
-            html: copied.html.map(str::to_owned),
-            rtf: copied.rtf.map(str::to_owned),
-            message: self.words.get("home-copied"),
-        })
-    }
-
-    pub(super) fn bibliography(
-        &self,
-        items: Vec<ItemRef>,
-        selected: Option<String>,
-        saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
-        self.phase("home-copying")?;
-        let count = items.len();
-        let citation = self.cite(
-            items,
-            OutputSpec::Csl {
-                style: selected.unwrap_or_else(|| style(saved)),
-            },
-            CitationForm::BibliographyOnly,
-            saved.portable.citation_locale.clone(),
-        )?;
-        let content = citation
-            .copy_content(count)
-            .ok_or_else(|| self.refused(&citation, "error-bad-input"))?;
-        Ok(HomeResult::Bibliography {
-            text: content.text.to_owned(),
-            html: content.html.map(str::to_owned),
-            rtf: content.rtf.map(str::to_owned),
-        })
-    }
-
-    pub(super) fn open_reference(&self, item: ItemRef) -> Result<HomeResult, String> {
-        self.phase("home-opening")?;
-        let uri = match Links::for_reference(&self.engine, Some(&item), None, &self.cancel).open {
-            Some(uri) => Some(uri),
-            None => self
-                .engine
-                .reference_pdf(&item, &self.cancel)
-                .map_err(|error| self.words.error(error))?,
-        };
-        self.cancel.check().map_err(|error| self.words.error(error))?;
-        match uri {
-            Some(uri) if uri.starts_with("zotero:") => Ok(HomeResult::Open { uri }),
-            // Only a PDF on this computer has a file link. When a PDF the library
-            // names is not there, the Reader says so and offers the web page.
-            uri if uri.as_ref().is_some_and(|uri| uri.starts_with("file:")) || self.engine.names_pdf(&item) => {
-                Ok(HomeResult::Read { item })
-            }
-            Some(uri) => Ok(HomeResult::Open { uri }),
-            None => Err(self.words.get("home-no-reference-link")),
-        }
-    }
-
-    pub(super) fn export_references(
-        &self,
-        items: Vec<ItemRef>,
-        format: HomeExportFormat,
-        destination: String,
-        selected: Option<String>,
-        saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
-        self.phase("home-exporting")?;
-        let count = items.len();
-        let output = export_output(format, selected, saved);
-        let form = if matches!(output, OutputSpec::Csl { .. }) {
-            CitationForm::BibliographyOnly
-        } else {
-            CitationForm::Normal
-        };
-        let references = self.cite(items, output, form, saved.portable.citation_locale.clone())?;
-        if references.copy_content(count).is_none() {
-            return Err(self.refused(&references, "home-export-empty"));
-        }
-        self.write_new(&destination, export_text(format, &references).as_bytes())?;
-        let summary = super::document::export_summary(self.words, self.words.get("home-exported"), &references);
-        Ok(report(summary, Vec::new(), Some(destination)))
-    }
-
     /// Why a citation could not be made: what the first refused reference lacks, or `otherwise`.
-    fn refused(&self, citation: &CitationResult, otherwise: &str) -> String {
+    pub(crate) fn refused(&self, citation: &CitationResult, otherwise: &str) -> String {
         let error = citation.outcomes.iter().find_map(|outcome| match outcome {
             ItemOutcome::Refused { error, .. } => Some(error),
             _ => None,
@@ -198,7 +81,7 @@ impl Work {
         }
     }
 
-    pub(super) fn cite(
+    pub(crate) fn cite(
         &self,
         items: Vec<ItemRef>,
         output: OutputSpec,
@@ -217,7 +100,7 @@ impl Work {
             .map_err(|error| self.words.error(error))
     }
 
-    pub(super) fn stage(&self, document: Option<&Path>) -> Result<tempfile::TempDir, String> {
+    pub(super) fn stage(&self, document: Option<&Path>) -> Result<Scratch, String> {
         let origin = document
             .map(|path| super::saving::Origin::read(&self.engine, path, &self.cancel))
             .transpose()
@@ -227,7 +110,7 @@ impl Work {
         clear_old_packs()
             .and_then(|root| {
                 ibis_os::paths::private_folder(&root)?;
-                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+                PACKS.create(&root)
             })
             .map_err(|_| self.words.get("picker-native-request-failed"))
     }
@@ -335,7 +218,9 @@ impl Work {
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Keep the staging directory for a day.
         let sends = self.send_offers(review.sending)?;
-        let _ = stage.keep();
+        stage
+            .hand_off()
+            .map_err(|_| self.words.get("picker-native-request-failed"))?;
         Ok(StagedPack {
             references: review.titles.len(),
             files: pack.files.len(),
@@ -350,17 +235,63 @@ impl Work {
         })
     }
 
-    pub(super) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {
+    pub(crate) fn write_references(
+        &self,
+        destination: &str,
+        there: Option<crate::service::SeenFile>,
+        bytes: &[u8],
+    ) -> Result<(), String> {
         self.phase("home-saving")?;
-        let path = crate::service::destination_path(absolute(destination, self.words)?)
-            .map_err(|error| self.words.error(error))?;
+        let path = absolute(destination, self.words)?;
+        let path = if there.is_some() {
+            path.to_owned()
+        } else {
+            crate::service::destination_path(path).map_err(|error| self.words.error(error))?
+        };
         let file_error = |error| self.words.error(crate::write::not_created(error));
         let staged = AtomicFile::export(&path, bytes).map_err(file_error)?;
         self.cancel.check().map_err(|error| self.words.error(error))?;
         let stored = staged.stored().map_err(file_error)?;
-        crate::service::place_copy(Some(&self.settings), "export-references", stored, &path, None, || {
+        crate::service::place_copy(Some(&self.settings), "export-references", stored, &path, there, || {
             !self.cancel.is_cancelled()
         })
         .map_err(|error| self.words.error(error))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn startup_leaves_new_packs_and_reclaims_expired_ones_only_with_proof() {
+    let root = clear_old_packs().unwrap();
+    ibis_os::paths::private_folder(&root).unwrap();
+    let live = PACKS.create(&root).unwrap();
+    let pack = PACKS.create(&root).unwrap();
+    let path = pack.path().to_owned();
+    let folder = path.join("pack");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("list.bib"), "invented").unwrap();
+    pack.hand_off().unwrap();
+    let other = tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(&root).unwrap();
+    std::fs::write(other.path().join("notes"), "unrelated").unwrap();
+    crate::Engine::new().unwrap();
+    assert!(folder.join("list.bib").exists());
+    let expire = |dir: &Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(dir.with_extension("owner"))
+            .unwrap()
+            .set_modified(SystemTime::now() - DAY - Duration::from_secs(60))
+            .unwrap();
+    };
+    expire(&path);
+    expire(live.path());
+    crate::Engine::new().unwrap();
+    // Another test's engine may be the one that is clearing it.
+    let started = std::time::Instant::now();
+    while path.with_extension("owner").exists() && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(live.path().exists());
+    assert!(!path.exists() && !path.with_extension("owner").exists());
+    assert!(other.path().join("notes").exists());
 }

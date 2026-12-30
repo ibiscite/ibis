@@ -4,11 +4,97 @@ use ibis_core::contract::{DisplayRun, Script};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+/// A position in Word's own units, never an index into displayed text.
+/// The native reader checks the window and document around every probe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InsertionPoint {
+    pub story: String,
+    pub position: i64,
+    pub before: String,
+    pub enclosing: usize,
+    pub prior: i64,
+}
+
+/// Both reads must come from the same bound document and window.
+/// Positions and story length are in Word units, including hidden codes.
+#[derive(Debug)]
+pub struct WordCursor {
+    pub start: i64,
+    pub point: InsertionPoint,
+    pub left: Option<InsertionPoint>,
+    pub length: i64,
+}
+
+impl WordCursor {
+    /// Separate a move before Return from typing after it. The writer
+    /// still probes the chosen edge again immediately before insertion.
+    pub fn resolve(mut self, live: Self) -> Result<Self, Problem> {
+        let (end, now) = (self.point.position, live.point.position);
+        let valid = |c: &Self| c.start >= 0 && (c.start..=c.length).contains(&c.point.position);
+        if self.point.story != live.point.story || !valid(&self) || !valid(&live) {
+            return Err(Problem::Changed);
+        }
+        if self.start == live.start && end == now {
+            return (self.point == live.point && self.left == live.left)
+                .then_some(self)
+                .ok_or(Problem::Changed);
+        }
+        // A replacement first removes the selection. Compare the suffix
+        // lengths rather than adding the number of characters typed.
+        if live.start == now && now > self.start && self.point != live.point && self.length - end == live.length - now {
+            if self.start != end {
+                self.point = self.left.take().ok_or(Problem::Changed)?;
+            }
+            // The trailing raised-mark flag is metadata, not a character.
+            let prefix = self.point.before.trim_end_matches('\u{2}');
+            if self.point.enclosing != 0 || live.point.enclosing != 0 || !live.point.before.starts_with(prefix) {
+                return Err(Problem::Changed);
+            }
+            return Ok(self);
+        }
+        (self.length == live.length).then_some(live).ok_or(Problem::Changed)
+    }
+}
+
+impl InsertionPoint {
+    /// Probe detached ranges, never the moving selection. A range normally
+    /// cites after the selected word. If typing replaced that word, only
+    /// its original left edge can still be used. Never search for a match.
+    pub fn locate<T>(
+        &self,
+        left: Option<&Self>,
+        mut probe: impl FnMut(&Self) -> Result<(Self, T), Problem>,
+    ) -> Result<T, Problem> {
+        for edge in std::iter::once(self).chain(left) {
+            if edge.story != self.story || edge.position > self.position || edge.enclosing != 0 {
+                return Err(Problem::Changed);
+            }
+            match probe(edge) {
+                Ok((now, value)) if now == *edge => return Ok(value),
+                Ok((now, _)) if now.story != edge.story || now.enclosing != 0 => return Err(Problem::Changed),
+                Ok(_) | Err(Problem::Changed) => {}
+                Err(problem) => return Err(problem),
+            }
+        }
+        Err(Problem::Changed)
+    }
+}
+
 /// The code of a citation field before the engine fills it in.
 pub const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 pub const BIBLIOGRAPHY: &str = " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[],\"custom\":[]} CSL_BIBLIOGRAPHY ";
 pub const PREF: &str = "ZOTERO_PREF_";
 const PREF_PIECE: usize = 255;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeldBy {
+    Comment,
+    Revision,
+    Picture,
+    Note,
+    Unplaced,
+}
 
 /// One Zotero field as the document holds it. `id` is `b<n>` in the text,
 /// `n<note>.<n>` in a footnote and `e<note>.<n>` in an endnote; `at` orders a
@@ -20,6 +106,9 @@ pub struct DocField {
     pub at: i64,
     #[serde(default)]
     pub note: u32,
+    /// Only the projected field may say it brings its own note.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_note: bool,
     pub code: String,
     pub text: String,
     /// It stands where no note can, such as a caption's frame.
@@ -28,6 +117,8 @@ pub struct DocField {
     /// Its text holds more than Ibis can write again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<HeldBy>,
 }
 
 /// The front document's name, its preferences as `(name, value)` pieces, and its fields.
@@ -62,6 +153,66 @@ fn endnote(id: &str) -> bool {
 }
 
 impl Snapshot {
+    /// Place the pending field in reading order. The note anchor is in
+    /// body coordinates, while the field count is local to that note.
+    pub fn project_insertion(
+        &self,
+        insert: &mut crate::WordInsertion,
+        body_point: i64,
+        prior_notes: u32,
+        note: Option<(&str, i64, i64)>,
+    ) -> Result<(Self, String), Problem> {
+        use crate::WordInsertion;
+        let (index, in_note) = if let Some((story, anchor, count)) = note {
+            let number = story
+                .strip_prefix(['n', 'e'])
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|n| *n > 0)
+                .ok_or(Problem::Selection)?;
+            let WordInsertion::Citation { footnote, .. } = insert else {
+                return Err(Problem::Selection);
+            };
+            *footnote = false;
+            let index = self.fields.partition_point(|field| {
+                field.at < anchor
+                    || field.at == anchor
+                        && field
+                            .id
+                            .split_once('.')
+                            .is_some_and(|(name, k)| name == story && k.parse::<i64>().is_ok_and(|k| k <= count))
+            });
+            (index, Some(number))
+        } else {
+            (self.fields.partition_point(|field| field.at <= body_point), None)
+        };
+        let mut next = self.clone();
+        let (code, footnote) = match &*insert {
+            WordInsertion::Citation { code, footnote, .. } => (code, *footnote && in_note.is_none()),
+            WordInsertion::Bibliography { code, .. } => (code, false),
+        };
+        if footnote {
+            next.notes += 1;
+            for field in &mut next.fields[index..] {
+                if field.id.starts_with('n') {
+                    field.note += 1;
+                }
+            }
+        }
+        let id = "pending".to_owned();
+        let note = in_note.unwrap_or(if footnote { prior_notes + 1 } else { 0 });
+        next.fields.insert(
+            index,
+            DocField {
+                id: id.clone(),
+                note,
+                new_note: footnote,
+                code: code.clone(),
+                ..Default::default()
+            },
+        );
+        Ok((next, id))
+    }
+
     pub fn style(&self, app: FieldsApp) -> Option<String> {
         Field::document_style(app, self.prefs.as_deref(), self.fields.iter().map(|f| f.code.as_str()))
     }
@@ -70,6 +221,14 @@ impl Snapshot {
     pub fn citation_at(&self, start: i64) -> Option<crate::Asked> {
         let here = |field: &&DocField| field.note == 0 && field.at == start && !field.code.contains("ZOTERO_BIBL ");
         self.asked(FieldsApp::Word, self.fields.iter().find(here)?)
+    }
+
+    /// What the picker opens on: the citation that starts here, if one does, and
+    /// the document's style. A citation in any other style is refused on Return.
+    pub fn offer(&self, start: Option<i64>) -> (Option<crate::Asked>, Option<String>) {
+        let here = start.and_then(|start| self.citation_at(start));
+        let style = here.as_ref().and_then(|asked| asked.style.clone());
+        (here, style.or_else(|| self.style(FieldsApp::Word)))
     }
 
     /// This citation, as [`Snapshot::find_asked`] finds it again.
@@ -156,7 +315,7 @@ impl Snapshot {
         })
     }
 
-    pub(super) fn check(&self, now: &Self) -> Result<(), Problem> {
+    pub fn check(&self, now: &Self) -> Result<(), Problem> {
         if now.name != self.name {
             return Err(Problem::Switched);
         }
@@ -203,63 +362,14 @@ impl Snapshot {
             }
         }
         for (before, now) in self.fields.iter().zip(&moved.fields) {
-            if before.held != now.held || before.code.trim() != now.code.trim() || before.text != now.text {
+            if before.held != now.held || !before.shows(&now.code, &now.text) {
                 return Err(Problem::Halfway);
             }
         }
-        self.remap(moved, answer, None).ok_or(Problem::Halfway)
+        self.remap(moved, answer).ok_or(Problem::Halfway)
     }
 
-    /// Reuses a projected insertion's `answer` for `next` when the new field
-    /// `id` landed at the end with the projected flags and every other field
-    /// kept its order and flags.
-    pub(super) fn reuse(
-        &self,
-        next: &Self,
-        id: &str,
-        app: FieldsApp,
-        code: &str,
-        answer: FieldsAnswer,
-    ) -> Option<FieldsAnswer> {
-        if next.notes != self.notes
-            || next.tracked != self.tracked
-            || next.name != self.name
-            || next.prefs != self.prefs
-            || next.fields.len() != self.fields.len()
-        {
-            return None;
-        }
-        let (added, rest) = next.fields.split_last()?;
-        let (pending, before) = self.fields.split_last()?;
-        if added.id != id
-            || added.note != pending.note
-            || added.fixed != pending.fixed
-            || added.held != pending.held
-            || endnote(&added.id)
-        {
-            return None;
-        }
-        let suffix = if added.code == code {
-            None
-        } else if app == FieldsApp::Libreoffice {
-            Some(writer_suffix(&added.code, code)?)
-        } else {
-            return None;
-        };
-        if rest.iter().zip(before).any(|(now, before)| {
-            now.code != before.code
-                || now.text != before.text
-                || now.note != before.note
-                || now.fixed != before.fixed
-                || now.held != before.held
-                || endnote(&now.id) != endnote(&before.id)
-        }) {
-            return None;
-        }
-        self.remap(next, answer, suffix.map(|suffix| (id, suffix)))
-    }
-
-    fn remap(&self, next: &Self, mut answer: FieldsAnswer, writer: Option<(&str, &str)>) -> Option<FieldsAnswer> {
+    fn remap(&self, next: &Self, mut answer: FieldsAnswer) -> Option<FieldsAnswer> {
         let mut seen = std::collections::HashSet::with_capacity(next.fields.len());
         if !next.fields.iter().all(|field| seen.insert(field.id.as_str())) {
             return None;
@@ -281,15 +391,6 @@ impl Snapshot {
             let now = ids.get(edit.id.as_str())?;
             edit.id.clone_from(&now.id);
             edit.expect.clone_from(&now.code);
-            if let Some((id, suffix)) = writer
-                && edit.id == id
-            {
-                let (base, tail) = edit.code.rsplit_once(" RND")?;
-                if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    return None;
-                }
-                edit.code = format!("{base} {suffix}");
-            }
         }
         for kept in &mut answer.kept {
             map_id(&mut kept.id)?;

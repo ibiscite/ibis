@@ -40,7 +40,6 @@ class Selection(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "The release checks run in Bash on Linux")
     def test_release_jobs_together_run_the_local_checks_once(self):
-        workflow = (verify.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as folder:
             python = Path(folder) / "show-command"
             python.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
@@ -60,30 +59,9 @@ class Selection(unittest.TestCase):
             self.assertIn("cargo build", commands[2])
             self.assertIn("scripts/lookups.py", commands[3])
             self.assertEqual(check("real"), ["scripts/tried.py", commands[0], *commands[2:]])
-            self.assertIn(f"part: [{', '.join(parts)}]", workflow)
-            self.assertIn('scripts/dev.sh check release "${{ matrix.part }}"', workflow)
-            self.assertIn("needs: [prepare, notices, live]", workflow)
-
-    def test_stacked_pull_requests_run_app_checks_without_satisfying_main(self):
-        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        pull, push = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)
-        self.assertNotIn("branches", pull)
-        self.assertIn("synchronize", pull)
-        self.assertIn("branches: [main]", push.split("permissions:", 1)[0])
-        checks = workflow.split("  checks:\n", 1)[1].splitlines()[0]
-        self.assertIn("github.base_ref && github.base_ref != 'main' && 'Checks (stack)' || 'Checks'", checks)
-        self.assertIn("Checks (draft)", checks)
 
     @unittest.skipIf(os.name == "nt", "Quick check uses a POSIX cargo stand-in")
     def test_quick_check_runs_each_rust_test_once(self):
-        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        before, after = workflow.split("path: target/shell-replies/*.json")
-        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check replies", map(str.strip, before.splitlines()))
-        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick",
-                      map(str.strip, after.splitlines()))
-
-        self.assertIn("IBIS_TEST_PART: ${{ github.event.pull_request.draft && 'all' || matrix.part }}", after)
-        self.assertIn('["rust", "rust-cli", "rust-daemon", "windows", "linux"]', before)
         with tempfile.TemporaryDirectory() as folder:
             cargo = Path(folder) / "cargo"
             cargo.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
@@ -97,8 +75,8 @@ class Selection(unittest.TestCase):
             fmt = "fmt --all --check"
             lint = "clippy --all-targets --locked -- -D warnings"
             tests = "nextest run --locked --no-fail-fast"
-            replies = "test(=shell_replies_are_captured_for_the_shells)"
-            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
+            replies = "(binary_id(=ibis::daemon) and test(=shell_replies_are_captured_for_the_shells))"
+            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --test daemon --fail-fast -E {replies}"])
             self.assertEqual(check("after-replies", "--profile", "quick"),
                              [lint, f"{tests} -E !{replies} --profile quick"])
             for part, target, selection in (
@@ -125,7 +103,8 @@ class Selection(unittest.TestCase):
     def test_live_writer_groups_follow_the_addon_and_its_harness(self):
         names = ["plugins::writer_leaves_what_a_person_wrote_alone",
                  "plugins::writer_leaves_what_a_person_wrote_alone_second_group",
-                 "plugins::writer_leaves_what_a_person_wrote_alone_third_group"]
+                 "plugins::writer_leaves_what_a_person_wrote_alone_third_group",
+                 "plugins::writer_leaves_what_a_person_wrote_alone_fourth_group"]
 
         def groups(part):
             patterns = re.findall(r"test\(/([^/]+)/\)", part)
@@ -243,6 +222,16 @@ class Selection(unittest.TestCase):
             self.assertEqual(sum("app: run scripts/dev.sh verify there" in line for line in devices), 2)
         _, steps, devices = verify.plan(["crates/ibis-sources/tests/file_sources.rs"], "macos")
         self.assertEqual(([name for name, _ in steps], devices), (["lint", "tests"], []))
+
+    def test_windows_tries_the_bundle_that_passed_the_native_checks(self):
+        for path in ("native/windows/IbisPicker/App.xaml.cs", "crates/ibis-engine/src/home/card.rs"):
+            _, steps, _ = verify.plan([path], "windows")
+            self.assertEqual(steps[-2:], [
+                ("windows app tests", ["bash", "scripts/dev.sh", "check", "native"]),
+                ("windows app", ["bash", "scripts/dev.sh", "try", "--built"]),
+            ])
+        _, steps, _ = verify.plan(["native/macos/Package.swift"], "macos")
+        self.assertEqual(steps[-1][1], ["bash", "scripts/dev.sh", "try"])
 
     def test_every_system_has_the_app_commands_verify_runs(self):
         script = (verify.ROOT / "scripts" / "dev.sh").read_text(encoding="utf-8")

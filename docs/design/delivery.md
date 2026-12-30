@@ -13,7 +13,7 @@
 - **Selected text as the search** (Mac): short text on one line, selected in the target app, opens as the search, and Return pastes over it. It lasts one opening. Long selections, password fields, apps Ibis only copies into, and failed reads open an empty search and change nothing.
 - **Reuse Last Citation** (⌘E, Ctrl+E) opens the last citation again as a new draft, with its pages and options. It changes nothing in the document: Return cites it like any other. **Forget Recent Citations** clears it.
 - **Zotero in front.** The same picker opens, and Return copies, because there is nowhere in Zotero to paste. ⌘/Ctrl+Return opens the paper, as everywhere.
-- **One suggestion row** above the results offers a clue from what the person was just doing, and typing hides it. A highlight made in Zotero's PDF reader in the last ten minutes offers **Cite This Page**. The references selected in Zotero offer **Cite Selection**, at most 50, in Zotero's order: read through Better BibTeX when it is installed, else by the selected rows' titles, where a title counts only when exactly one reference has it. The clipboard (read only when asked), a PDF or a browser page can offer one too. A clue expires after a minute.
+- **One suggestion row** above the results offers a clue from what the person was just doing, and typing hides it. The references selected in Zotero offer **Cite Selection**, at most 50, in Zotero's order: read through Better BibTeX when it is installed, else by the selected rows' titles, where a title counts only when exactly one reference has it. The clipboard (read only when asked), a PDF or a browser page can offer one too. A clue expires after a minute.
 - **Cite the open page.** In the Ibis reader, open the picker to add the linked reference with the current printed page label when known. A public HTTPS page in a supported browser on Mac or Windows can offer a unique library match. Elsewhere, copy its link and choose **Find Reference from Clipboard** in an empty picker. For example, `https://example.org/tides.pdf#page=17` shows PDF page 17. Append `, p. ix` to the copied text to cite the printed page ix. Ibis never assumes the two page numbers agree.
 - **Clipboard managers skip a paste** on the Mac and Windows: a pasted citation is marked as temporary. A copy, and a paste that turns into a copy, are ordinary copies that they record.
 - **Your clipboard comes back** (Mac and Windows): **Restore the clipboard after pasting** in Settings › Citing, on by default, puts back what the person had copied a second after the paste. No signal says when the app has read the paste, so a slower app could paste the old contents; turn it off for such an app. A copy made in that second stays. Content the source app marked private is never read or put back. The Mac restores all of it or nothing. Windows brings back text with its formatting, pictures and files; an app's private formats end with its copy. There a destination that is still busy gets longer, and one that stays busy for ten seconds keeps the citation.
@@ -67,12 +67,11 @@ messages in [`locales/en-US.ftl`](../../locales/en-US.ftl).
 ## Notices
 
 The kinds of message, their order, words and rules are in
-[Messages](../patterns.md#messages). The picker's own timings, in
-`picker/session/notice.rs`:
+[Messages](../patterns.md#messages). The picker shows messages as follows.
 
 - One notice shows at a time. Its time runs only while it can be seen, and it pauses on hover, focus or press.
 - A receipt lasts 3 seconds, Undo after a removal 6, and a remark 8. Resetting all settings can be undone for 8 seconds.
-- When Return put nothing in and closed the picker, the engine marks its answer (`say_outside`) and the app says outside what happened and why, also when there was nothing to paste into: a quiet notification from the icon on Windows, a desktop notification on GNOME, the pill on the Mac. It never holds the citation or a title. A paste that went in, Copy, and a Return whose button said Copy because pasting is off or the app is set to Copy Only say nothing there.
+- A stopped write keeps the draft. When Ibis cannot tell whether a citation went in, the picker asks the person to check the document before trying again.
 - An offer, such as opening at login or restarting to update, shows at most once per opening and never in two openings in a row.
 - A mouse action can teach its key, one tip per opening. A daily "Did you know?" tip shows in the empty picker. A tip retires after three showings, once used, or when dismissed.
 - Milestones, such as the 100th citation, use the same line when **Small surprises** is on.

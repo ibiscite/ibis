@@ -228,10 +228,10 @@ fn add_in_installed() -> bool {
 /// Whether Word's copy of the manifest is this Ibis's; `None` when it cannot
 /// be read, which is not taken as old.
 #[cfg(target_os = "macos")]
-fn add_in_current(_directory: &Path) -> Option<bool> {
+fn add_in_current(directory: &Path) -> Option<bool> {
     fs::read(sideloaded()?)
         .ok()
-        .map(|bytes| bytes == certificate::manifest().as_bytes())
+        .map(|bytes| certificate::manifest(directory).is_ok_and(|manifest| bytes == manifest.as_bytes()))
 }
 
 #[cfg(target_os = "macos")]
@@ -317,7 +317,11 @@ fn system(tool: &str) -> Command {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    Command::new(root.join("System32").join(tool))
+    let mut command = Command::new(root.join("System32").join(tool));
+    // PowerShell 7 hands on its own modules, and Windows PowerShell then cannot
+    // read certificates: a trusted one looks untrusted, and remove leaves it.
+    command.env_remove("PSModulePath");
+    command
 }
 
 /// Word for Windows loads each manifest named here as a developer add-in.
@@ -380,7 +384,7 @@ fn add_in_current(directory: &Path) -> Option<bool> {
     }
     fs::read(path)
         .ok()
-        .map(|bytes| bytes == certificate::manifest().as_bytes())
+        .map(|bytes| certificate::manifest(directory).is_ok_and(|manifest| bytes == manifest.as_bytes()))
 }
 
 #[cfg(windows)]
@@ -419,6 +423,17 @@ fn remove_add_in() -> Result<(), Failure> {
 
 #[cfg(test)]
 mod own_word {
+    #[cfg(windows)]
+    #[test]
+    fn windows_powershell_reads_certificates_when_ibis_runs_from_powershell_7() {
+        let modules = std::ffi::OsStr::new("PSModulePath");
+        assert!(
+            super::system("certutil.exe")
+                .get_envs()
+                .any(|set| set == (modules, None))
+        );
+    }
+
     // Asked without setting anything up: a broken guard must not reach this computer's Word.
     #[test]
     fn a_test_build_leaves_word_alone() {

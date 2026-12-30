@@ -543,12 +543,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             let query = input.flatMap(SystemPickerLink.clean)
             guard input == nil || query != nil else { return false }
             toggleCount += 1
-            if query == nil, panel.isKeyWindow { panel.focusSearch() }
-            else {
-                panel.summonFromSystem {
-                    if let query { store.type(query) }
-                }
-            }
+            panel.summonFromSystem(query)
         case let .reviewReference(input):
             let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text.utf8.count <= 64 * 1024, lookUpReference(text) else { return false }
@@ -808,7 +803,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 let refreshed = try await connection.openWhenRead(PickerOpenRequest(
                     app: nil, appRun: nil, choose: nil, editor: nil, file: file?.path, historyDocument: nil, identity: nil,
                     language: PickerWords.language, practice: nil, presentation: nil, reload: true, resume: false, site: nil,
-                    summoned: false, writerToken: nil
+                    summoned: false, vault: nil, writerToken: nil
                 ))
                 guard !panel.pickerIsOpen, !libraries.isReplacing,
                       store.file == file, libraries.saved == source else { return }
@@ -1008,7 +1003,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             Task {
                 do {
                     let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
-                    NoticeHUD.shared.show(result.undone ? SettingsDeclaration.text("picker-online-undone")
+                    NoticeHUD.shared.show(result.undone ? SettingsDeclaration.text("claim-addition-back")
                                                         : SettingsDeclaration.text("picker-project-notice"))
                 } catch { NoticeHUD.shared.show(SettingsDeclaration.text("picker-project-notice")) }
             }

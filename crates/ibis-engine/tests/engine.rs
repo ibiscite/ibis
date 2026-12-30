@@ -34,28 +34,10 @@ mod writings;
 mod writings_settings;
 mod zotero_sources;
 mod support {
+    pub mod citation;
     pub mod properties;
     pub mod settings;
     pub mod zotero;
 }
 
-/// A new test file runs only once it is listed here or in Cargo.toml.
-#[test]
-fn every_test_file_is_built() {
-    let manifest = include_str!("../Cargo.toml");
-    let modules = include_str!("engine.rs");
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if path.extension().is_none_or(|e| e != "rs") || stem == "engine" {
-            continue;
-        }
-        assert!(
-            modules.contains(&format!("\nmod {stem};")) || manifest.contains(&format!("path = \"tests/{stem}.rs\"")),
-            "add `mod {stem};` to tests/engine.rs"
-        );
-    }
-}
+include!("../../test_files.rs");

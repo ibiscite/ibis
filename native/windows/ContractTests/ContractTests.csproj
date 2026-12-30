@@ -4,9 +4,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <TargetFramework Condition="'$(OS)' == 'Windows_NT'">net10.0-windows10.0.19041.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="../IbisPicker/CitationField.cs" Condition="'$(OS)' == 'Windows_NT'" />
     <Compile Include="../IbisPicker/EngineContract.g.cs" />
     <Compile Include="../IbisPicker/PickerEngine.cs" />
     <Compile Include="../IbisPicker/PickerTasks.cs" />

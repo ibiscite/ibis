@@ -21,7 +21,11 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 
-mod typed;
+impl<R: BufRead, W: Write> document::Dialog for Writer<'_, R, W> {
+    fn ask(&mut self, request: Value) -> Result<Value, Problem> {
+        Writer::ask(self, request)
+    }
+}
 
 pub(super) fn command() -> Command {
     Command::new("libreoffice")
@@ -246,9 +250,26 @@ fn change(
             writer.shown = Some(snapshot);
             Edit::Revise(list, ibis_engine::FieldSet::EditBibliography(changes))
         }
-        "typed" => return typed::repair(&libraries, writer, &mut fields),
+        "typed" => {
+            let (result, told) = document::repair(
+                writer,
+                &mut fields,
+                crate::word::document_default(),
+                libraries.none_open(),
+                |params| {
+                    let found = libraries
+                        .call(&json!({"method":"typed-citations", "params":params}))
+                        .map_err(|_| Problem::Engine)?;
+                    serde_json::from_value(found).map_err(|_| Problem::Engine)
+                },
+            )?;
+            writer.told = told;
+            return Ok(result);
+        }
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
+        "undo" => Edit::Undo,
+        "unlink" => Edit::Unlink,
         "refresh-library" => Edit::RefreshFromLibrary,
         "refresh" | "restore" | "save" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
@@ -459,11 +480,15 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(snapshot)
     }
 
-    fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
+    fn host(&self) -> Option<FieldsApp> {
+        Some(FieldsApp::Libreoffice)
+    }
+
+    fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
         let name = |code: &str| code.trim().trim_start_matches("ADDIN ").to_owned();
         let placed = match insert {
             WordInsertion::Bibliography { code, heading } => json!({
-                "action": "placeholder",
+                "action": "project",
                 "name": name(&code),
                 "bibliography": true,
                 "footnote": false,
@@ -474,7 +499,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
                     .map_err(|_| Problem::Word(None))?;
                 let (space, space_after) = citation_spaces(&before, &after, raised);
                 json!({
-                    "action": "placeholder",
+                    "action": "project",
                     "name": name(&code),
                     "bibliography": false,
                     "footnote": footnote,
@@ -483,12 +508,13 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
                 })
             }
         };
-        let placed = self.ask(placed)?;
-        placed.as_str().map(str::to_owned).ok_or(Problem::Word(None))
+        let mut next = before.clone();
+        next.fields = serde_json::from_value(self.ask(placed)?).map_err(|_| Problem::Word(None))?;
+        Ok((next, "pending".into()))
     }
 
-    fn remove(&mut self, id: &str, _code: &str) -> Result<(), Problem> {
-        self.ask(json!({ "action": "remove", "id": id })).map(drop)
+    fn detach(&mut self, until: u64) -> Result<(), Problem> {
+        self.ask(json!({"action":"unlink","until":until})).map(drop)
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<(), Problem> {

@@ -2,7 +2,6 @@
 // Run `node scripts/gen.mjs --check` to compare them with fresh output.
 export const OUTPUTS = Object.freeze({
   engineSchema: "fixtures/engine-contract.schema.json",
-  mcpTools: "fixtures/mcp-tools.json",
   engineSwift: "native/macos/Sources/IbisNative/EngineContract.swift",
   pickerWords: "native/macos/Sources/IbisNative/PickerWords.swift",
   macSystemWords: "native/macos/SystemWords.json",

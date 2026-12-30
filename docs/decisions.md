@@ -26,19 +26,25 @@ the maintainer chose. In this order:
 1. Finish the features in the [open issues](https://github.com/ibiscite/ibis/issues/3373).
    The list is closed: a new idea is written down for later.
 2. Try everything by hand once, on one Nightly, by the
-   [release checklist](https://github.com/ibiscite/ibis/issues/3367). The Mac and Linux come
-   first. Windows waits for a real Windows computer; until then its app must build and
-   follow the engine.
-3. The maintainer tries it.
-4. Go over the design of each screen with what they said.
+   [release checklist](https://github.com/ibiscite/ibis/issues/3367). It is tried on
+   a real Mac, a real Windows computer and a real Ubuntu computer.
+3. Review the whole of Ibis section by section, the engine and the apps. Every section
+   scores at least 8.5 out of 10; one below that is repaired and scored again.
+4. The maintainer tries it.
+5. Go over the design of each screen with what they said.
 
 Nothing is released before their yes, and not before Ibis has passed on a real Windows
 computer.
 
 Features not offered yet are hidden in one place, `crates/ibis-core/src/contract/resting.rs`,
 and no app hides anything by itself. All of them join the first release: each leaves that
-list when it is finished. New words are written in English only, and the languages are
-translated once, at the end.
+list when it is finished. New words are written in English only. The languages are
+translated once, after the design, and hold up nothing before it.
+
+An idea the maintainer wants to try may start on one system, hidden from everyone else.
+If it stays, it comes to the other two before a release. If not, it is taken out.
+
+An idea may start hidden on one system. If it is kept, it comes to all three before a release.
 
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
@@ -65,10 +71,13 @@ The integrations stay. Where sketches disagree, the latest
 
 - Every addition, edit or removal shows before and after and has Undo. Undo is better than
   "Are you sure?".
+- With Citation history off, an edited or removed reference still has Undo until Ibis's
+  background process ends. The removed words stay in its memory and never reach the disk, so
+  Ibis no longer offers that Undo afterwards.
 - Undo never deletes a PDF, and an equal entry that was added later is never taken out.
 - A yes is for what was shown. If the file has changed since, Ibis asks again.
 - Zotero is read only, apart from adding through its own local interface. Ibis works with
-  Zotero 10 and reads a copy of its file, so it never blocks Zotero.
+  Zotero 10 or newer and reads a copy of its file, so it never blocks Zotero.
 - Ibis changes no other app's settings, apart from its own entry when a person connects
   an AI app.
 

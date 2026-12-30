@@ -16,21 +16,16 @@ pub fn row(
         button: button.clone(),
         help: words[declared.help_line].clone(),
         due: RefCell::default(),
-        busy: Cell::new(false),
     });
-    button.connect_clicked(glib::clone!(
-        #[weak]
-        view,
-        move |_| {
-            if let Some(due) = view.due.take() {
-                if let Some(page) = due.open {
-                    let window = view.row.root().and_downcast::<gtk::Window>();
-                    gtk::UriLauncher::new(&page).launch(window.as_ref(), gio::Cancellable::NONE, |_| {});
-                }
-                view.ask(due.action)
+    clicked(&button, &view, |view| {
+        if let Some(due) = view.due.take() {
+            if let Some(page) = due.open {
+                let window = view.row.root().and_downcast::<gtk::Window>();
+                gtk::UriLauncher::new(&page).launch(window.as_ref(), gio::Cancellable::NONE, |_| {});
             }
+            view.ask(due.action)
         }
-    ));
+    });
     row.connect_map(glib::clone!(
         #[weak]
         view,
@@ -51,12 +46,11 @@ struct View {
     button: gtk::Button,
     help: String,
     due: RefCell<Option<IntegrationButton>>,
-    busy: Cell<bool>,
 }
 
 impl View {
     fn ask(self: &Rc<Self>, action: IntegrationAction) {
-        if self.busy.replace(true) {
+        if !self.button.is_sensitive() {
             return;
         }
         self.button.set_sensitive(false);
@@ -67,19 +61,18 @@ impl View {
             if result.docs_server {
                 crate::google_docs::start();
             }
-            view.busy.set(false);
             view.button.set_sensitive(true);
             let mut lines = vec![view.help.clone(), result.status];
             lines.extend(result.problem);
             view.row.set_subtitle(&lines.join("\n"));
             view.button.set_visible(result.button.is_some());
-            if let Some(due) = result.button {
+            if let Some(due) = &result.button {
                 view.button.set_label(&due.label);
                 view.row.set_activatable_widget(Some(&view.button));
-                view.due.replace(Some(due));
             } else {
                 view.row.set_activatable_widget(None::<&gtk::Widget>);
             }
+            view.due.replace(result.button);
         });
     }
 }

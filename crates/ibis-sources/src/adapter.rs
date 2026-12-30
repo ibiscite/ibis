@@ -73,11 +73,11 @@ pub(crate) fn serve(
 
 #[cfg(unix)]
 pub use crate::child::{
-    ClientOperation, GUARD_ARGUMENT, Termination, detach, exit_on_termination, guard_daemon_children, run_guard,
+    ClientOperation, GUARD_ARGUMENT, Termination, exit_on_termination, guard_daemon_children, run_guard,
 };
 
 #[cfg(target_os = "macos")]
-pub use crate::child::{ChildError, Limits as ChildLimits, run as run_bounded_child};
+pub use crate::child::ChildError;
 #[cfg(unix)]
 pub use crate::child::{run_until_marker, with_writer_lock};
 

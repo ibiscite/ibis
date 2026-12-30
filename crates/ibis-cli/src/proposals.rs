@@ -2,7 +2,7 @@
 
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{ErrorCode, Language};
-use ibis_engine::write::{Proposal, Proposals};
+use ibis_engine::write::{Proposals, ReferenceRequest};
 use ibis_engine::{Cancellation, DispatchResult};
 use serde_json::json;
 
@@ -65,7 +65,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<DispatchResult, Failure> {
     Ok(crate::success(data, Some(text)))
 }
 
-fn line(proposal: &Proposal) -> String {
+fn line(proposal: &ReferenceRequest) -> String {
     let status = json!(proposal.status);
     let app = proposal.source.as_ref().map_or("Ibis", |source| source.name.as_str());
     let edit = proposal

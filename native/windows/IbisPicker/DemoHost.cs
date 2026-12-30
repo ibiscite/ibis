@@ -9,7 +9,7 @@ namespace IbisPicker;
 /// does reaches their library. Each side says one line at a time over the other's standard input, and either
 /// one ending ends the Demo. <c>ibis __demo_profile</c> keeps the folder and removes it once its input closes.
 /// </summary>
-internal sealed class DemoHost(Func<string?> shortcut, Action<string> notify)
+internal sealed class DemoHost(Func<string?> shortcut, Func<Appearance> appearance, Action<string> notify)
 {
     internal const string Argument = "--demo";
     internal const string InFront = "in-front";
@@ -95,7 +95,7 @@ internal sealed class DemoHost(Func<string?> shortcut, Action<string> notify)
         {
             var folder = keeper is null ? null : await keeper.StandardOutput.ReadLineAsync();
             using var demo = folder is null ? null
-                : Start(Environment.ProcessPath!, [Argument, shortcut() ?? ""], folder);
+                : Start(Environment.ProcessPath!, [Argument, shortcut() ?? "", appearance().ToString()], folder);
             starting = false;
             if (demo is null)
             {

@@ -55,25 +55,32 @@ async function main() {
   let result;
   try {
     await ask("open", { url: pathToFileURL(values.document).href, soffice: office.soffice, at, readOnly: command === "read" });
+    let pending;
     const doc = {
       app: "libreoffice",
       async read() {
+        if (pending) return pending;
         const { properties, fields } = await ask("read");
         return { prefs: joinPrefs(properties), fields };
       },
       places: (notes, ids) => ask("places", { notes, ids }),
       convert: (steps) => ask("convert", { steps }),
-      async placeholder({ kind, code, footnote = false, raised = false, heading }) {
+      async project({ kind, code, footnote = false, raised = false, heading }, snapshot) {
+        const plan = async where => {
+          pending = { ...snapshot, fields: await ask("project", where) };
+          return "pending";
+        };
         const place = { name: code.trim().replace(/^ADDIN /, ""), bibliography: kind === "bibliography", footnote, heading };
-        if (kind === "bibliography") return ask("placeholder", place);
+        if (kind === "bibliography") return plan(place);
         const preceding = await ask("preceding");
         const { steps } = await call(process.env.IBIS || "ibis", [], "placement", {
           at: { selection: "caret", paragraph: { text: preceding }, preceding, outline: [] },
           insert: { kind, code, footnote: false, raised },
         });
-        return ask("placeholder", { ...place, space: steps.find(({ step }) => step === "insert-text")?.text ?? "" });
+        return plan({ ...place, space: steps.find(({ step }) => step === "insert-text")?.text ?? "" });
       },
       async apply(snapshot, answer) {
+        pending = undefined;
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         if (prefs || answer.edits.length) await ask("save", { prefs, edits: answer.edits });
       },

@@ -142,8 +142,20 @@ impl Picker {
         self.draw_panel(&scene, old);
         // The menu has its own input method and cursor. Filtering must
         // never change the citation search or consume a typing number.
+        let coming = self
+            .menu_coming
+            .get()
+            .is_some_and(|(opening, _)| opening == scene.opening);
         if let Some(PickerPanel::Menu { title, filter, .. }) = &scene.panel {
-            if !self.filter.is_child_visible() || self.filter.placeholder_text().as_deref() != Some(title) {
+            if coming {
+                self.menu_coming.take();
+                self.filter.set_placeholder_text(Some(title));
+                self.filter.update_property(&[gtk::accessible::Property::Label(title)]);
+                let typed = self.filter.text();
+                if !typed.is_empty() && !self.composing.get() {
+                    self.press(Drawn::new(&scene, self), PickerTouch::Filter { text: typed.into() });
+                }
+            } else if !self.filter.is_child_visible() || self.filter.placeholder_text().as_deref() != Some(title) {
                 // Commands can switch directly to Attachments. Do not keep
                 // the previous menu's filter, or send it back as new typing.
                 self.assigning.set(true);
@@ -156,14 +168,24 @@ impl Picker {
                 self.fields.set_visible_child(&self.filter);
                 self.filter.grab_focus();
             }
-        } else if self.filter.is_child_visible() {
+        } else if self.filter.is_child_visible() && !coming {
+            self.menu_coming.take();
+            let caret = self.search.position();
             self.fields.set_visible_child(&self.search);
             if !self.composing.get() && !matches!(scene.panel, Some(PickerPanel::Details { .. })) {
                 self.search.grab_focus_without_selecting();
+                // Hiding the filter may already have moved the focus here and selected
+                // every word, which the next letter would replace.
+                self.search.select_region(caret, caret);
             }
         }
+        self.finish_menu_return(&scene);
         if let Some(change) = scene.announcement.as_ref() {
-            self.announce_change(&self.search.text(), change);
+            let order = old
+                .and_then(|s| s.citation.as_ref())
+                .zip(scene.citation.as_ref())
+                .and_then(|(before, after)| citation::new_order(before, after));
+            self.announce_change(&self.search.text(), change, order);
         }
         // The tray opens a fresh picker. Ask for the same command as the menu,
         // once its first scene is ready, never through an earlier drawing.
@@ -178,12 +200,32 @@ impl Picker {
                 .find(|b| b.id == "cmd-SearchFromScreen" && b.off.is_none())
         {
             self.press(
-                Drawn::new(&scene, self.clipboard_changes.get()),
+                Drawn::new(&scene, self),
                 PickerTouch::Button {
                     id: button.id.clone(),
                     on: None,
                 },
             );
+        }
+        if let Some(source) = self.clue.take()
+            && self.can_take_clue()
+        {
+            let weak = Rc::downgrade(self);
+            let at = Drawn::new(&scene, self);
+            self.reading_clue.replace(Some(glib::spawn_future_local(async move {
+                if let Some(fact) = source.read().await
+                    && let Some(picker) = weak.upgrade()
+                    && picker.can_take_clue()
+                    && picker.opening.get() == Some(at.opening)
+                    && picker
+                        .search
+                        .root()
+                        .and_downcast::<gtk::Window>()
+                        .is_some_and(|window| window.is_active())
+                {
+                    picker.press(at, fact);
+                }
+            })));
         }
         // The capture belongs to this open reply. Only a drawing can
         // receive it, and typing or composition takes precedence.
@@ -193,11 +235,30 @@ impl Picker {
             && !self.composing.get()
             && self.search.is_mapped()
         {
-            self.press(
-                Drawn::new(&scene, self.clipboard_changes.get()),
-                PickerTouch::Page { page: *page },
-            );
+            self.press(Drawn::new(&scene, self), PickerTouch::Page { page: *page });
         }
+    }
+
+    pub(super) fn cancel_clue(&self) {
+        self.clue.take();
+        if let Some(read) = self.reading_clue.take() {
+            read.abort();
+        }
+    }
+
+    fn can_take_clue(&self) -> bool {
+        !self.closed.get()
+            && self.delivery.enabled.get()
+            && self.typed.get() == 0
+            && !self.composing.get()
+            && self.search.is_mapped()
+            && self.search.text().is_empty()
+            && self.welcome.get().is_none_or(|w| !w.is_visible())
+            && self
+                .scene
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.panel.is_none() && s.citation.is_none())
     }
 
     fn draw_above(self: &Rc<Self>, scene: &PickerScene) {
@@ -265,7 +326,7 @@ impl Picker {
     }
 
     pub(super) fn bind_results(self: &Rc<Self>) {
-        self.bind_drag(&self.results);
+        self.bind_drag(&self.results, None);
         // A press belongs to the list. Even the row under it can change
         // before release. Save the hit and its scene together on pointer down.
         let tap = gtk::GestureClick::new();
@@ -371,51 +432,50 @@ impl Picker {
             if let Some(view) = self.results.row_at_index(place as i32) {
                 self.results.remove(&view);
             }
-            let view = if row.command.is_some() {
-                command_row(row)
-            } else {
-                let icon = self
-                    .show_item_type
-                    .get()
-                    .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
-                let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
-                if menu.is_some() {
-                    add_keycap(&view);
+            let icon = self
+                .show_item_type
+                .get()
+                .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
+            let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+            if menu.is_some() {
+                add_keycap(&view);
+            }
+            if mark.is_some() {
+                let check = gtk::Image::from_icon_name("object-select-symbolic");
+                check.add_css_class("accent");
+                check.set_tooltip_text(Some(&word("picker-native-cited")));
+                trailing.append(&check);
+            }
+            if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
+                let actions = bar();
+                actions.add_css_class("ibis-row-actions");
+                if let Some(title) = &menu.drag_file {
+                    let handle = gtk::Button::from_icon_name("mail-attachment-symbolic");
+                    handle.add_css_class("flat");
+                    handle.set_focusable(false);
+                    handle.set_tooltip_text(Some(title));
+                    handle.update_property(&[gtk::accessible::Property::Label(title)]);
+                    self.bind_drag(&handle, Some(place));
+                    actions.append(&handle);
                 }
-                if mark.is_some() {
-                    let check = gtk::Image::from_icon_name("object-select-symbolic");
-                    check.add_css_class("accent");
-                    check.set_tooltip_text(Some(&word("picker-native-cited")));
-                    trailing.append(&check);
-                }
-                if let Some(menu) = menu.filter(|m| !m.inline.is_empty()) {
-                    let actions = bar();
-                    actions.add_css_class("ibis-row-actions");
-                    for id in &menu.inline {
-                        if let Some(button) = self.button(scene, id, Some(on)) {
-                            button.set_focusable(false);
-                            button.add_css_class("flat");
-                            if menu.toggle.as_ref() == Some(id)
-                                && scene
-                                    .buttons
-                                    .iter()
-                                    .find(|b| &b.id == id)
-                                    .is_some_and(|b| b.symbol.is_none())
-                            {
-                                button.set_icon_name(if mark.is_some() {
-                                    "list-remove-symbolic"
-                                } else {
-                                    "list-add-symbolic"
-                                });
-                                button.add_css_class("circular");
-                            }
-                            actions.append(&button);
+                for id in &menu.inline {
+                    if let Some(button) = self.button(scene, id, Some(on)) {
+                        button.set_focusable(false);
+                        button.add_css_class("flat");
+                        let icon = scene
+                            .buttons
+                            .iter()
+                            .find(|b| &b.id == id)
+                            .and_then(|b| b.symbol.as_deref());
+                        if let Some(icon) = icon {
+                            button.set_icon_name(icon);
+                            button.add_css_class("circular");
                         }
+                        actions.append(&button);
                     }
-                    trailing.append(&actions);
                 }
-                view
-            };
+                trailing.append(&actions);
+            }
             view.set_focusable(false);
             view.set_activatable(false);
             if let Some(menu) = menu.filter(|m| !m.groups.is_empty()) {
@@ -465,10 +525,7 @@ impl Picker {
         clear(&self.notice);
         if let Some(say) = scene.says.first() {
             if say.kind == PickerSayKind::Offer {
-                self.press(
-                    Drawn::new(scene, self.clipboard_changes.get()),
-                    PickerTouch::Shown { say: say.id },
-                );
+                self.press(Drawn::new(scene, self), PickerTouch::Shown { say: say.id });
             }
             let line = bar();
             line.add_css_class("ibis-action-row");
@@ -478,14 +535,10 @@ impl Picker {
                 text.add_css_class("error")
             }
             line.append(&text);
-            for id in say.buttons.iter().chain(&say.close) {
-                if let Some(button) = self.button(scene, id, None) {
-                    line.append(&button);
-                }
-            }
+            self.actions(scene, &line, say.buttons.iter().chain(&say.close));
             if say.close.is_some() {
                 let weak = Rc::downgrade(self);
-                let at = Drawn::new(scene, self.clipboard_changes.get());
+                let at = Drawn::new(scene, self);
                 let say = say.id;
                 let state = Cell::new((false, false));
                 let update = Rc::new(move |hover: Option<bool>, focus: Option<bool>| {
@@ -572,7 +625,12 @@ impl Picker {
         }
     }
 
-    pub(super) fn actions(self: &Rc<Self>, scene: &PickerScene, line: &gtk::Box, ids: &[String]) {
+    pub(super) fn actions<'a>(
+        self: &Rc<Self>,
+        scene: &PickerScene,
+        line: &gtk::Box,
+        ids: impl IntoIterator<Item = &'a String>,
+    ) {
         for id in ids {
             if let Some(button) = self.button(scene, id, None) {
                 line.append(&button);
@@ -710,9 +768,10 @@ fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) 
             .or(data.description.as_deref())
             .or(Some(&data.label)),
     );
-    button.remove_css_class("dim-label");
     if data.off.is_some() {
         button.add_css_class("dim-label");
+    } else {
+        button.remove_css_class("dim-label");
     }
 }
 
@@ -807,7 +866,7 @@ fn row_header(scene: &PickerScene, mut index: usize) -> Option<gtk::Box> {
         if index == 0 && section.heading {
             let line = bar();
             line.set_margin_end(design::GAP_GROUP);
-            let title = section_header(section.kind, section.title.as_deref().or(section.word.as_deref()));
+            let title = section_header(section.title.as_deref().or(section.word.as_deref())?);
             title.set_hexpand(true);
             title.set_ellipsize(pango::EllipsizeMode::End);
             line.append(&title);

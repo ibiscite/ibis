@@ -96,7 +96,8 @@ reason-not-taken = Not inserted. The app didn’t answer.
 reason-online-actions-off = Online actions are off. Turn on { settings-online-actions } in Settings › { settings-libraries }.
     .cli = Or run: ibis settings set online_actions true
 reason-online-service-off = The online service this needs is off. Turn it on in Settings › { settings-libraries } › { settings-online-services }.
-reason-lab-catalogue-missing = Set up a lab catalogue first. In a terminal, use ibis settings set lab_catalogue with a JSON object containing name, standard and address.
+reason-lab-catalogue-missing = Enter the Lab catalogue address in Settings under Libraries. Then turn on Lab catalogue in Online services.
+reason-lab-catalogue-address = Enter a public HTTPS search address without a password, query or fragment. For CKAN, end it with /api/3/action/package_search.
 reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in Settings › { settings-libraries } › { settings-online-services }.
     .cli = Set it with: ibis settings set unpaywall_email you@example.org
 reason-online-service = The online service couldn’t answer. Try again later.
@@ -106,14 +107,14 @@ reason-online-doi-registry = Ibis doesn’t support this DOI registry. Try searc
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
 reason-online-unknown-prefix = Ibis can’t look up this kind of identifier. If it is a title, put a space after the colon.
-reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
+reason-online-path = This looks like the path or name of a file, and Ibis never sends one online. If it is a title, write it without slashes, backslashes or an ending such as .pdf.
 reason-online-pdf = Ibis couldn’t read this local PDF. Check that it is downloaded and can be opened.
 reason-online-zotero = Zotero couldn’t save the reference. Open Zotero and try again.
 reason-ai-adding-disabled = Adding references is off for this AI app in Ibis Settings.
 reason-addition-duplicate = A matching reference is already in the library or awaiting confirmation.
 reason-addition-changed = The reference or library changed before Ibis could finish.
 reason-token-refused = The service refused the sign-in token. Make a new token with the scope Ibis names, then add it again.
-reason-zotero-add-authorization = Ibis doesn’t have permission to add references to Zotero. Open Zotero 10, try again, and choose Always Allow.
+reason-zotero-add-authorization = Ibis doesn’t have permission to add references to Zotero. Open Zotero, try again, and choose Always Allow.
 reason-online-bib = Ibis couldn’t change that BibTeX file. Choose a writable .bib file and check that the entry hasn’t changed.
 reason-settings-read-timeout = Reading the Ibis app’s library settings timed out.
 reason-shortcuts-permission = This library or reference isn’t available to Shortcuts. In Ibis, go to Settings › { settings-libraries } and turn on Shortcuts for the library.
@@ -121,7 +122,7 @@ reason-no-library-chosen = No library is chosen in Ibis on this computer.
     .cli = Choose one in Ibis, or name one with --file PATH, --zotero or --zotero-group ID.
     .agent = Ask the person to open Ibis and choose their Zotero library or a reference file.
     .app = Choose a library.
-reason-zotero-update-needed = Update to Zotero 10 to use your library in Ibis.
+reason-zotero-update-needed = Update to Zotero 10 or newer to use your library in Ibis.
 reason-zotero-sharing-off = Zotero is open but isn’t sharing your library with other apps.
     .cli = In Zotero, open Settings, Advanced, and turn on Allow other applications on this computer to communicate with Zotero.
     .agent = Ask the person to turn on Allow other applications in Zotero’s Advanced settings.
@@ -305,7 +306,7 @@ cli-loss-something = part of the citation
 cli-doctor-about = Check your libraries and settings offline, without writing or sending anything
 cli-feedback-about = Report a problem or suggest an idea on the public issue page
 cli-feedback-idea = Suggest an idea instead of reporting a problem
-cli-feedback-link = Open this page to write it. It fills in only the Ibis version and your system, and nothing is sent until you submit it.
+cli-feedback-link = Open this page to write it. Opening it already gives GitHub your Ibis version and, for a problem, your system. Everything else is sent only when you submit it.
     { $url }
 cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods } engine methods, { $outputs } key outputs, { $styles } citation styles
 cli-spelling-match = (spelling match)
@@ -416,9 +417,9 @@ refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the fil
     .app = Check the library for malformed entries.
     .agent = The libraries tool names the malformed entries and their lines; ask the user to repair them.
 refusal-would-change = Some of these references would say something else in a file of their own, so nothing was written.
-    .cli = Give each @string name in the file one meaning and each entry its own key, then try again.
-    .app = Give each @string name in the file one meaning and each entry its own key, then try again.
-    .agent = Ask the user to give each @string name in the file one meaning and each entry its own key, then try again.
+    .cli = Give each @string name one meaning, each entry its own key, and each crossref or xdata its entry in the same file. Then try again.
+    .app = Give each @string name one meaning, each entry its own key, and each crossref or xdata its entry in the same file. Then try again.
+    .agent = Ask the user to give each @string name one meaning, each entry its own key, and each crossref or xdata its entry in the same file, then try again.
 refusal-string-conflict = Both files define the same @string differently, so Ibis doesn’t merge them.
     .cli = Make the two definitions agree, then merge again.
     .app = Make the two definitions agree, then merge again.
@@ -448,23 +449,18 @@ refusal-hard-link = This file has more than one name on disk. Choose a separate 
 refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
 refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
-attachments-written = The entries are in { $file }.
-attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
-attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
-attachments-present = Ibis found matching copies of { $files }.
-attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
-rename-interrupted = Ibis couldn’t confirm the file names in { $file }. Check the attachments for { $files } and reconnect the drive if needed.
-merge-interrupted = A merge into { $file } stopped halfway, and Ibis couldn’t put its files back. Reconnect the drive if needed and start Ibis again. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
-recovered-merge = Ibis stopped after changing { $done }. Check the citations in { $left } against the bibliography before continuing.
-recovered-undo-done = Undo finished in { $file }.
-recovered-undo-ready = Undo stopped before changing { $file }. You can try again.
-recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
-recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
-recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
-recovered-unknown = Ibis stopped while it changed { $keys } in { $file }, and can’t tell whether that change is in the file. Look there. Ibis won’t add or remove anything.
-recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
-recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
-failed-pdfs-stay = { $files ->
+claim-attachments-written = The entries are in { $file }.
+claim-attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
+claim-attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
+claim-attachments-present = Ibis found matching copies of { $files }.
+claim-attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
+claim-rename-interrupted = Ibis couldn’t confirm the file names in { $file }. Check the attachments for { $files } and reconnect the drive if needed.
+claim-merge-interrupted = A merge into { $file } stopped halfway, and Ibis couldn’t put its files back. Reconnect the drive if needed and start Ibis again. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
+claim-names-checked = Ibis checked the attachment names in { $file } after a rename stopped.
+claim-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
+claim-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
+claim-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
+claim-failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
        *[other] New PDFs that stay beside it: { $files }
     }
@@ -669,7 +665,6 @@ settings-library-not-opened = Opens with the picker
 settings-online-actions = Online actions
 settings-projects = Projects
 settings-projects-line = Choose a citation format and an optional bibliography for each project.
-settings-project = Project
 settings-project-add = Create Project
 settings-project-name = Project Name
 settings-project-format = Citation Format
@@ -679,7 +674,6 @@ settings-project-choose-bibliography = Choose BibTeX File…
 settings-project-clear-bibliography = Clear Bibliography
 settings-project-remove = Remove Project
 settings-project-save = Save Project
-settings-project-none = No Project
 settings-online-actions-help = Only selected services receive an identifier, link, or search phrase when you ask.
 settings-online-actions-words = privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online = Online
@@ -722,7 +716,10 @@ settings-online-service-swisscovery-line = Sends only the search terms you enter
 settings-online-service-canada = Open Government Canada
 settings-online-service-canada-line = Sends only the search terms you enter after “canada:”.
 settings-online-service-lab = Lab catalogue
-settings-online-service-lab-line = Sends only the words after lowercase “lab:”. In a terminal, use ibis settings set lab_catalogue with a JSON object containing name, standard (sru or ckan) and address (HTTPS).
+settings-online-service-lab-line = Sends only the words after lowercase “lab:”. Set the Lab catalogue address under Libraries.
+settings-lab-address = Lab catalogue address
+settings-lab-address-line = Use SRU or a CKAN address ending in /api/3/action/package_search, then allow it online.
+settings-lab-address-placeholder = https://catalogue.example.org/sru
 settings-online-service-openalex = OpenAlex
 settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry, and a document’s DOIs when you look for new related works.
 settings-online-service-wikidata = Wikidata
@@ -736,7 +733,7 @@ settings-online-service-court-listener-line = Sends the volume, reporter and pag
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = Sends a link to the Wayback Machine to find a snapshot. It saves a public snapshot only when you ask.
 settings-online-service-websites = Linked websites
-settings-online-service-websites-line = Asks the website a reference links to whether the link still works.
+settings-online-service-websites-line = Asks the websites your references and documents link to whether the links still work.
 settings-online-service-unpaywall = Unpaywall
 settings-online-service-unpaywall-line = Sends a DOI and your email to Unpaywall to find a free copy.
 settings-online-service-orcid = ORCID
@@ -1225,7 +1222,6 @@ choice-library-file = Choose a Library File…
 
 reader-thumbnails = Pages
 reader-selection = Text selected
-reader-region = Pages of { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF page { $index } of { $count }
 reader-printed-page = Printed page
@@ -1273,35 +1269,8 @@ locator-verse = Verse
 locator-version = Version
 locator-volume = Volume
 citation-details-locator-type = Locator type
-locator-short-page = p.
-locator-short-chapter = ch.
-locator-short-section = §
-locator-short-paragraph = ¶
-locator-short-line = l.
-locator-short-verse = v.
 locator-short-volume = vol.
-locator-short-book = bk.
-locator-short-part = pt.
-locator-short-figure = fig.
-locator-short-table = tbl.
-locator-short-note = n.
-locator-short-appendix = app.
-locator-short-article-locator = art.
-locator-short-canon = can.
-locator-short-column = col.
-locator-short-elocation = loc.
-locator-short-equation = eq.
-locator-short-folio = fol.
 locator-short-issue = no.
-locator-short-opus = op.
-locator-short-rule = r.
-locator-short-scene = sc.
-locator-short-sub-verbo = s.v.
-locator-short-supplement = supp.
-locator-short-timestamp = at
-locator-short-title-locator = tit.
-locator-short-version = ver.
-locator-short-act = act
 citation-details-prefix = Text before
 citation-details-suffix = Text after
 citation-details-form = Show as
@@ -1485,8 +1454,8 @@ demo-step-format = Change the format
 demo-step-format-hint = Choose another; Ibis remembers it for this tab.
 demo-step-peek = Peek at a reference
 demo-step-peek-hint = See the whole reference before you cite it.
-demo-step-bibliography = Paste a bibliography entry
-demo-step-bibliography-hint = Press this key, then choose it in the list.
+demo-step-bibliography = Deliver a bibliography entry
+demo-step-bibliography-hint = Press this key, then choose { picker-deliver-entry } in the list.
 demo-step-commands = Open Commands
 demo-step-commands-hint = Every command in one list you can search.
 demo-example = Example
@@ -1525,6 +1494,8 @@ picker-details-add = Add Reference
 picker-search-results = Search results
 picker-results = Results
 picker-native-read-date = read { $date }
+picker-add-named = Add { $name } to citation
+picker-remove-named = Remove { $name } from citation
 picker-cited-heading = Cited in this document
 picker-best-matches = Best matches
 picker-pasted-list = Pasted list
@@ -1657,6 +1628,7 @@ picker-sentence-place =
 # Stands in the previewed citation where its page will go, and is pressed to type the page.
 picker-add-page = add page
 picker-add-page-description = Add a page to this citation
+picker-last-in-file = Last in { $name }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
@@ -1754,7 +1726,6 @@ picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
 picker-delivery-sent-copy-failed = Cited in the app. Ibis couldn’t copy the citation.
-picker-delivery-app-unconfirmed-copy-failed = Citation sent. Check your document. Ibis couldn’t copy the citation.
 picker-delivery-app-unconfirmed-generic = Citation sent. Check your document before trying again.
 picker-delivery-app-confirmed-generic = Cited in the app.
 picker-delivery-check =
@@ -1774,7 +1745,6 @@ picker-delivery-uncertain =
 picker-delivery-ctrl-held = Ibis sent paste. Press and release Ctrl before typing.
 picker-delivery-v-held = Ibis sent paste. Press and release V, then delete the v it types.
 picker-delivery-ctrl-and-v-held = Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.
-picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your document before retrying.
 picker-delivery-no-answer = Ibis can’t say whether the citation went in. Check the document.
 picker-delivery-stopped = The citation stayed in the picker.
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
@@ -1821,6 +1791,7 @@ picker-word-inserted-edited =
     }
 # $stale: a sentence that names the citations and what they would be now.
 picker-word-inserted-stale = { picker-word-inserted } { $stale }
+word-unplaced-comment = Word couldn’t show where a comment belongs. Ibis left the fields it might cover in place.
 word-write-interrupted = An earlier Ibis write stopped in Word—check Track Changes and the last citation, or use Undo in Word.
 word-tracking-resumed = Ibis turned Track Changes back on.
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
@@ -1934,18 +1905,6 @@ home-give-keys = Give It a Key…
 home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.
-home-mark-choose = Choose Reference…
-home-mark-choose-help = See the references that match this mark, or search for another.
-home-mark-fill = Fill In
-home-mark-fill-help = Write the citation on the line shown, in place of the mark.
-home-mark-use = Use This
-home-mark-ask = Which reference is “{ $words }”?
-home-mark-ask-empty = Which reference belongs here?
-home-mark-nothing = No reference matches “{ $words }”.
-home-mark-words = Author, title or year
-home-mark-search = Search
-home-mark-search-help = Search your references again. Separate several with a semicolon.
-home-fix-rename-help = Replace { $from } with { $to } on the line shown.
 home-review-help = Review the changes before writing to the file.
 home-check-document = Check Document
 home-review-next = Review Next
@@ -1966,7 +1925,6 @@ home-export-text = Plain Text…
 home-export-rich-text = Rich Text…
 home-save-bibliography = Save Bibliography
 home-citation-style = Citation Style
-home-change-selection = Change Selection
 home-open-with = Open With…
 home-pack-unresolved = Unresolved citation left out — { $key }
 pack-withheld = Ibis left out { $what } for { $reference } to keep a private path out of the pack.
@@ -1982,8 +1940,9 @@ home-reveal-file = Reveal File
 home-edit-there = Edit this reference in { $library }.
 home-copy-pack = Copy
 home-share-link = Share as Link
+# The folder Ibis makes in the cloud folder for shared packs.
+home-packs-folder = Ibis Packs
 home-share-link-help = Ibis saves the pack in this cloud folder and opens the share menu. The cloud service makes the link, and anyone with the link can open the pack, PDFs included.
-home-list-copied = Reading list copied. Paste it into any chat or email.
 home-open-reference = Open Reference
 home-refresh = Refresh
 home-pack-summary = { $references ->
@@ -1994,7 +1953,6 @@ home-pack-summary = { $references ->
    *[other] { $attachments } attachments
     }
 home-current-draft = Current Draft
-home-chosen-references = Chosen References
 home-choose-references = Choose in Picker
 home-start-references = Start a References File…
 home-paste-to-add = Paste to Add…
@@ -2009,9 +1967,6 @@ home-checking = Checking citations…
 home-checking-online = Checking DOIs online…
 home-checking-free-copies = Looking for free copies…
 home-twice = “{ $title }” is in this library more than once
-home-exporting = Exporting references…
-home-finishing = Making a static copy…
-home-copying = Preparing the citation…
 home-packing = Building the share pack…
 send-status = Uploading the pack…
 send-file = { $name } (your file “{ $original }”)
@@ -2037,8 +1992,8 @@ home-checked =
         [one] {" · "}1 needs attention
        *[other] {" · "}{ $findings } need attention
     }
-home-local-check = Checked offline. Turn on Online actions to check DOIs too.
-home-local-first = Checked offline. Choose { home-check-document } to check DOIs too.
+home-local-check = Checked offline. Turn on Online actions to check DOIs and web links too.
+home-local-first = Checked offline. Choose { home-check-document } to check DOIs and web links too.
 home-incomplete-check = Part of the document couldn’t be checked.
 check-nocite-left = Works that only \nocite{ "{*}" } cites were left out, because this document names no bibliography that Ibis could read.
 home-check-bibliography = Checked against { $files }.
@@ -2054,8 +2009,6 @@ home-check-missing = { $key } isn’t in your library
 home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
-home-fix-add = Add to { $file }
-home-fix-rename = Use { $key }
 home-fix-renamed = { $document } now cites { $key }.
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
@@ -2103,7 +2056,6 @@ home-place-line = Line { $line }
 home-place-aside = In a note or text box
 home-review-changes = Review Changes
 home-merge = Merge Another List…
-home-merge-help = Choose which changes to take from another .bib file.
 home-merge-bib = Choose a .bib file to compare with yours.
 home-merge-same = That’s your list. Choose the other copy.
 home-merge-heading = Changes from { $other } to { $ours }
@@ -2231,7 +2183,7 @@ later-citation-indirect = { $finding } Ibis found no citation of { $cited } in y
 home-back-to-check = Back to Document Check
 home-back-to-check-help = Check the document again on this computer.
 # Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
-carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
+carry-none = No copied line with a citation was found. It has to read the same in both documents and have at least four words beside the citation. Copy the paragraph first, and leave it as it was.
 carry-right = { $count ->
     [one] The copied line cites the right papers in { $file }.
    *[other] All { $count } copied lines cite the right papers in { $file }.
@@ -2306,7 +2258,6 @@ home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
 home-check-link-refused = This link isn’t allowed by the online link rules
 home-exported = Saved the references.
-home-export-partial = Saved the references Ibis could export. Some citations need attention.
 home-export-empty = There are no resolved references to export.
 home-finished =
     Saved a static copy with { $citations ->
@@ -2367,7 +2318,6 @@ home-pages-unwritable = The page is written in a way Ibis can’t change safely.
 home-no-citations = Recent citations will appear here after you cite.
 home-history-off = Recent citation history is off.
 home-cited-group = { $document } · { $app }
-home-no-reference-link = Ibis couldn’t find a file or link to open for this reference.
 home-copied = Citation copied.
 home-no-draft = Start a citation in the picker, then choose Share these references.
 
@@ -2388,6 +2338,7 @@ picker-see-all =
        *[other] See all { $count }
     }
 picker-online-enable-lookup = Turn On and Look Up
+picker-returned-doi = { $services } and may send the DOI found there to { $registries }
 picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
 picker-online-longer = { $start }… and { $count } more characters
 # A search result's flag from the last online check, shown as a card while the row is selected.
@@ -2419,12 +2370,35 @@ picker-online-attachment = PDF
 picker-online-confirm-save = Save Reference
 picker-online-held-unnamed = Already in your library
 picker-online-choose = Found online. Choose the one you mean.
-picker-online-saved-bibtex = Reference saved to BibTeX.
-picker-online-saved-zotero = Reference saved to Zotero.
-picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
-picker-online-undone = Addition undone.
+claim-addition-back = Addition undone.
+picker-private-engine = Ibis’s background helper isn’t available. You can keep working in this window.
 # What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
+word-read-timeout = Word didn’t finish reading the document in time.
+word-open-document = Open a document in Word first.
+word-document-switched = Another document came to the front. Check which document is open.
+claim-word-error = Word reported an error. Check the document.
+claim-word-error-code = Word reported error { $code }. Check the document.
+claim-word-interrupted =
+    { $prefs ->
+        [before] Word stopped with the original settings.
+        [after] Word stopped with the new settings.
+       *[unknown] Word stopped with different settings.
+    }
+    Notes: { $notes }. Original fields: { $old }. Updated fields: { $new }. Other fields: { $other }. Check these before continuing (b for body, n for footnote, e for endnote).
+claim-word-unknown = Word didn’t confirm the change. Check the document before retrying.
+claim-in = { $file } — { $what }
+claim-undo-in = Undo in { $file } — { $what }
+claim-check-citations = Check the citations against { $file } before continuing.
+claim-addition =
+    { $pdf ->
+        [saved] { $spots } and its PDF are in { $library }.
+        [missing] { $spots } is in { $library }. The PDF couldn’t be attached.
+       *[none] { $spots } is in { $library }.
+    }
 claim-whole-file = the whole file
+claim-document-settings = the document’s citation settings
+claim-bibliography = the bibliography
+claim-citation = a citation
 claim-done =
     { $count ->
         [one] { $spots } is in the document.
@@ -2438,8 +2412,8 @@ claim-not-done =
 claim-taken-back = Took back { $spots }.
 claim-folder-asked =
     { $count ->
-        [one] No text in the file’s folder cites it.
-       *[other] No text in the file’s folder cites them.
+        [one] No text in the file’s folder needs it.
+       *[other] No text in the file’s folder needs them.
     }
 claim-changed =
     { $count ->
@@ -2471,7 +2445,7 @@ claim-unknown =
         [one] Ibis can’t tell what became of { $spots }. Look at it yourself.
        *[other] Ibis can’t tell what became of these. Look at them yourself: { $spots }.
     }
-undone-pdfs-stay =
+claim-pdfs-stay =
     { $count ->
         [one] The PDF stays at { $file }.
        *[other]
@@ -2563,11 +2537,11 @@ problem-missing-key = This reference has no citation key.
     .cli = Cite it with --style instead.
     .agent = A key syntax can’t name it; use a style.
     .app = Give it one in your library (in Zotero, its Citation Key field or Better BibTeX), or choose a style.
-problem-missing-details = This reference has no details to cite yet. Add them in its library.
-    .named = { $reference } has no details to cite yet.
-    .cli = Add a title or author to its entry, then cite it again.
+problem-missing-details = This reference lacks details it is cited by. Add them in its library.
+    .named = { $reference } lacks details it is cited by.
+    .cli = Its entry needs a title or author, and any crossref or xdata entry in the same file. Then cite it again.
     .agent = A formatted citation needs bibliographic details from its library.
-    .app = Add a title or author to it in its library.
+    .app = It needs a title or author, and any crossref or xdata entry in the same file.
 problem-incomplete-names = The names of this reference end with “and others”, so Ibis can’t write them all.
     .named = The names of { $reference } end with “and others”, so Ibis can’t write them all.
     .cli = Put every name in its entry, then cite it again.
@@ -2873,7 +2847,7 @@ cli-share-preview =
        *[other] { $count } files, { $size }. Add --to PATH to write the pack.
     }
 cli-share-not-in-list = the reading list leaves out what its style can’t write: { $keys }
-cli-share-not-in-bibtex = References.bib leaves out what has no usable citation key: { $keys }
+cli-share-not-in-bibtex = References.bib leaves out what has no usable citation key or lacks its crossref or xdata parent: { $keys }
 cli-share-not-in-ris = RIS couldn’t safely export these entries: { $keys }
 cli-share-not-in-set = The reference set omits these entries: { $keys }
 cli-share-not-in-csv = The CSV leaves out these entries, which need a type and a title: { $keys }
@@ -2885,7 +2859,7 @@ cli-export-bib-written =
        *[other] Wrote { $count } entries to { $path }.
     }
 cli-export-bib-unchanged = { $path } is already up to date.
-cli-export-bib-left-out = left out, with no usable citation key or a key another reference has: { $keys }
+cli-export-bib-left-out = left out, with no usable citation key, a key another reference has, or a crossref or xdata parent its file lacks: { $keys }
 bib-export-untitled = untitled reference
 cli-outline-none = This reference has no attachments.
 cli-highlights-none = This reference has no highlights or notes.
@@ -3199,6 +3173,32 @@ ai-apps-cause-read-only-disk = the disk is read-only
 ai-apps-cause-in-use = another program is using it
 ai-apps-cause-full = the disk is full
 ai-apps-cause-system = system error { $code }
+# Why Ibis could not read or change an AI app’s settings. Each one follows a sentence.
+ai-apps-why-not-json = its settings file can’t be read as JSON
+ai-apps-why-no-toml = its config.toml can’t be read
+ai-apps-why-no-table = its mcp_servers setting isn’t a table
+ai-apps-why-link = its settings file is a link, so Ibis leaves it alone
+ai-apps-why-not-file = its settings file isn’t a regular file
+ai-apps-why-not-text = its settings file can’t be read as text
+ai-apps-why-unknown-file = Ibis can’t tell which settings file it reads
+ai-apps-why-command-unusable = the app’s own command couldn’t be used
+ai-apps-why-previous-unread = its previous connection couldn’t be read
+ai-apps-why-path-unusable = the command PATH couldn’t be used
+ai-apps-why-unread = its settings file can’t be read
+ai-apps-why-copy-unsaved = a copy of its previous connection couldn’t be saved
+ai-apps-why-no-folder = its settings folder couldn’t be created
+ai-apps-why-unwritten = the file couldn’t be written
+ai-apps-why-no-backup = a backup of the file couldn’t be written
+ai-apps-why-not-locked = its settings file couldn’t be locked
+ai-apps-why-command-missing = the { $program } command couldn’t be found
+ai-apps-why-not-started = { $program } couldn’t be started
+ai-apps-why-not-waited = Ibis couldn’t wait for { $program }
+ai-apps-why-too-slow = { $program } didn’t finish in time
+ai-apps-why-not-object = its “{ $key }” setting isn’t an object
+ai-apps-why-not-plain = its settings file isn’t plain JSON (it may hold comments)
+ai-apps-why-not-jsonc = its settings file isn’t valid JSON with comments
+ai-apps-why-twice = its settings file has “{ $name }” twice, so Ibis leaves it alone
+ai-apps-why-failed = “{ $command }” didn’t succeed
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
@@ -3250,12 +3250,15 @@ picker-key-previous-control = Previous Control
 picker-key-remove-last = Remove Last Reference
 picker-key-deliver-by-number = Deliver by Number
 picker-key-move-token = Move Between Tokens
+picker-key-reorder-token = Move This Part
 picker-copy-instead = Copy instead ({ $key })
 picker-key-close = Clear Search or Close
 picker-reopen-last = Reuse Last Citation
 picker-row-menu = Reference Actions
 picker-row-files = Files
+picker-peek-named = Peek at { $name }
 picker-format-current = Current format
+picker-row-drag-file = Drag File
 picker-row-copy-bibtex = Copy BibTeX
 picker-row-copy-ris = Copy RIS
 picker-row-copy-csl-json = Copy CSL-JSON
@@ -3468,6 +3471,8 @@ picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-engine-launch = Ibis couldn’t start its local engine.
 picker-native-engine-changed = The citation changed. Review it before trying again.
 picker-opening-refused = Ibis can’t open this citation for editing. Nothing changed.
+picker-native-delivery-unknown = Ibis couldn’t confirm the citation. Check the document or clipboard before trying again.
+picker-native-engine-unavailable = Ibis couldn’t reach its background engine. Quit Ibis and reopen it. Check any pending change before trying it again.
 picker-native-request-failed = Ibis couldn’t finish this request. Try again.
 picker-native-before-example = see
 picker-native-after-example = emphasis added
@@ -3504,7 +3509,7 @@ settings-google-docs-line = Insert and update citations from the Ibis sidebar in
 settings-google-docs-add = Add to Google Docs
 settings-google-docs-connected = Connected.
 settings-google-docs-off = Off.
-settings-google-docs-ready = On. Add the Ibis sidebar to a document, then choose Connect to Ibis there.
+settings-google-docs-ready = On. Add the Ibis sidebar to a document, then choose Connect there.
 settings-google-docs-turn-on = Turn On
 google-docs-pair = Let this Google document work with Ibis?
 google-docs-pair-detail = Allow this only if the Ibis sidebar in your document shows the number { $code }. The document gets the papers you pick in Ibis, and can’t search your library.
@@ -3516,19 +3521,31 @@ google-docs-update-detail =
        *[other] The document gets your library’s current details of { $count } works, with their abstracts and keywords:
     }
 google-docs-update-more = and { $count } more
+google-docs-style-comments = Changing the style detaches comments from citations, but you can still read them in All comments.
+google-docs-use-style = Use This Style
+google-docs-style-waits = The document hasn’t changed yet. To change it, choose { google-docs-use-style }.
 google-docs-cite = Cite
 google-docs-again = Insert the Picked Citation
 google-docs-picking = Choose the paper in the Ibis window.
 google-docs-closed = Ibis can’t open its picker. Open Ibis, then try again.
 google-docs-busy = Ibis is already picking a citation for something else. Finish that first.
 google-docs-pending = Ibis is already asking you something. Answer that first.
+google-docs-answer = Ibis may ask you first. If it does, answer there.
 google-docs-refused = Nothing was changed. The update wasn’t allowed in Ibis.
-google-docs-connect = Connect to Ibis
+google-docs-start-title = Cite your papers here
+google-docs-start-line = Connect this document to Ibis on this computer. You do this once.
+google-docs-connect = Connect
+google-docs-where = The citation goes where your cursor is.
+google-docs-more = More
+google-docs-undo-change = Undo Last Change
+google-docs-closed-title = Ibis isn’t open
+google-docs-try-again = Try Again
 google-docs-import-word = Load citation data from Word
 google-docs-return-word = Save citation data for Word
-google-docs-pairing = Your number is { $code }. Allow access in Ibis if it shows the same number.
-google-docs-denied = Ibis didn’t allow this sidebar. Choose Connect to Ibis to ask again.
-google-docs-unreachable = This page can’t reach Ibis. Open Ibis and check that Google Docs is on in its settings. If it is, your browser may be blocking the connection.
+google-docs-pairing-title = Allow this document in Ibis
+google-docs-pairing = Ibis shows a number too. If it’s the same, choose Allow there.
+google-docs-denied = Ibis didn’t allow this sidebar. Choose Connect to ask again.
+google-docs-unreachable = Open Ibis on this computer, then try again. If it’s already open, turn on Google Docs in its settings, or connect in a small window.
 google-docs-bridge = Connect in a Small Window
 google-docs-bridge-open = Keep this window open while you cite in Google Docs. Ibis reaches your document through it.
 google-docs-bridge-alone = Open this window from the Ibis sidebar in Google Docs.
@@ -3566,7 +3583,7 @@ google-docs-install-code = Replace everything in Code.gs with this.
 google-docs-install-sidebar = Choose + beside Files, then HTML, and name the file sidebar. Replace everything in it with this.
 google-docs-install-manifest = In Project Settings, turn on “Show "appsscript.json" manifest file in editor”. Back in the editor, replace everything in appsscript.json with this.
 google-docs-install-allow = Save, then reload your document and choose Ibis › Ibis in its menu bar. Google asks to let it see and edit your Google Docs. Ibis uses only the document it is in. Google may also warn that it hasn’t verified the app, because this script is your own.
-google-docs-install-connect = Choose Connect to Ibis in the sidebar. Allow it in Ibis if both show the same number.
+google-docs-install-connect = Choose Connect in the sidebar. Allow it in Ibis if both show the same number.
 google-docs-install-copy = Copy { $file }
 google-docs-install-copied = Copied.
 google-docs-install-again = Updated Ibis? Paste the files again to update the sidebar in a document.
@@ -3769,6 +3786,7 @@ ai-add-no-identifier = The app gave no DOI, ISBN or other number, so Ibis couldn
 ai-add-online-off = Online actions are off, so Ibis couldn’t check this reference.
 ai-add-no-match = Ibis couldn’t find a matching catalog record.
 ai-add-lookup-unavailable = Ibis couldn’t verify this reference with the catalog.
+ai-add-authors-differ = The catalog’s author list may be incomplete or name someone twice. Check it with the book’s title page.
 ai-add-conflicting-title = The catalog returned a different title from the one supplied.
 ai-add-receipt = { $app } added { $reference }
 ai-add-zotero-authorize = Ask Zotero
@@ -3850,18 +3868,19 @@ cli-bib-finding = { $code ->
 cli-bib-needs = bib { $action } needs { $option }. See: ibis bib --help
 cli-bib-pattern-invalid = --find isn’t a regular expression Ibis can use. Escape characters such as ( [ . with a backslash to match them as written.
 cli-bib-preview = Nothing was written. Run again with --yes to write this change.
+# Beside the question whether to save a reference that has a DOI.
+cli-add-checks = After saving, Ibis asks Crossref whether { $doi } was retracted.
 cli-bib-ask = Write this change to { $name }? [y/N]
 cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
 cli-bib-undo-file = The bibliography or text file the write changed
-cli-bib-undone = The file is as it was before the change.
 cli-bib-halfway-kept = Ibis left these files as they are: { $files }. Check that the citations in your text match your list.
 cli-bib-nothing-halfway = No merge that stopped halfway holds this file.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
 cli-bib-file-renamed = The file { $from } becomes { $to }.
 cli-bib-free-pdf = { $key }: a free PDF ({ $version }) from { $url } is saved as { $to }.
-cli-bib-not-saved = { $key }: the free PDF couldn’t be downloaded; open the reference's link to save it yourself.
+claim-pdf-missing = { $key }: the free PDF couldn’t be downloaded; open the reference's link to save it yourself.
 cli-bib-kept = { $key } keeps its key: a group in a @comment block lists it.
 bib-merge-separate = One entry could describe several works. Ibis kept separate entries for { $keys }.
 cli-bib-key-conflict = More than one entry would use the key “{ $key }”. Nothing was written.
@@ -3944,6 +3963,7 @@ obsidian-no-citation = Ibis: no citation for this reference
 obsidian-untitled = Untitled
 obsidian-paragraph-unreadable = Ibis couldn’t read this paragraph’s citations.
 obsidian-not-in-libraries = Ibis: { $key } isn’t in your libraries.
+obsidian-repeated-work = Ibis can’t edit this citation because it includes the same work twice. Edit it directly in the note.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } isn’t in your libraries, so this citation can’t be edited here.
 obsidian-shared-key = Ibis: several of your references use { $key }, so this citation can’t be edited here.
 obsidian-put-cursor = Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.
@@ -4138,7 +4158,6 @@ obsidian-undo = Undo
 # After a looked-up reference is added: $key such as @lin2025, $library a file's name or Zotero.
 obsidian-added = Added { $key } to { $library }.
 # After Undo of the above.
-obsidian-add-undone = Removed { $key } again.
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub can’t reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
@@ -4210,7 +4229,7 @@ word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
 word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
-word-pane-held = Holds a tracked change to accept or reject
+word-pane-held = Ibis can’t safely replace this text
 word-pane-keep = Keep
 word-pane-restore = Restore
 word-pane-citation-copied = Citation copied.
@@ -4233,6 +4252,7 @@ word-pane-entry-text = Replacement entry
 word-pane-omit-entry = Omit Entry
 word-pane-restore-entry = Restore Entry
 word-pane-refresh = Update Citations
+word-pane-undo-change = Undo Last Ibis Change
 word-pane-language = Citation language
 word-pane-style-language = Style’s language
 word-pane-include-paginated-urls = Include URLs of paginated articles in references
@@ -4308,7 +4328,6 @@ word-pane-no-library = Choose a library in Ibis, then try again.
 word-pane-reconnected = Ibis restarted, so the pane reloaded. Try that again.
 word-pane-word-error = Word couldn’t finish this action.
 word-pane-did-not-finish = Ibis couldn’t update the citations.
-word-pane-empty-left = { $message } An empty citation or bibliography may still be in the document.
 word-pane-action-engine-unavailable = Ibis couldn’t be reached.
 word-pane-action-engine-invalid-reply = Ibis returned an invalid answer.
 word-pane-action-engine-failed = Ibis failed: { $reason }
@@ -4320,7 +4339,6 @@ word-pane-action-tracking = Check Track Changes before typing. Word may have lef
 word-pane-action-halfway = Word stopped partway through the change. Choose Undo until the document is as it was, then try again.
 word-pane-action-copies-left = Citation copies may be left in the document. Check Track Changes and choose Undo until the document is as it was.
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
-word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
 word-pane-action-clues-changed = The document changed. Find Placeholders again.
 word-pane-action-typed-changed = The document changed. Find Citations again.
@@ -4349,7 +4367,7 @@ word-pane-refusal-another-work = This document already cites another work that h
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-kept-edited = You changed this citation’s text by hand, so Ibis can’t put another paper under it. Restore the citation first, then try again.
-word-pane-refusal-kept-held = This citation’s text holds a change to accept or reject, a note or a picture. Deal with that first, then try again.
+word-pane-refusal-kept-held = This citation contains a comment, a tracked change, a note or a picture. Deal with that first, then try again.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
 word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
 word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
@@ -4379,8 +4397,12 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
-document-citations-stayed = { $count } stayed in place to protect edits, links or other content.
-word-pane-kept-held = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
+claim-citations-stayed = { $count } stayed in place to protect edits, links or other content.
+word-pane-kept-held = { $count } left as is because Ibis couldn’t safely replace the text.
+word-pane-kept-comment = { $count } left as is to keep a comment in place.
+word-pane-kept-revision = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
+word-pane-kept-picture = { $count } left as is to keep a picture in place.
+word-pane-kept-note = { $count } left as is to keep a note in place.
 word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
 word-pane-other-citations =
@@ -4485,7 +4507,6 @@ preview-since-cited = From your last citation through this page
 preview-selection-no-text = Page { $page } has no text to read. Select text on one side of that page.
 preview-selection-gap = Ibis can’t read text on page { $page }. Select text on one side of that page.
 pdf-selection-required = Ibis needs the selected passage. Select it again or clear the selection.
-pdf-no-words = There are no words here. Select text or clear the selection.
 pdf-last-action = Ibis will use only the last command for this passage.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy
@@ -4565,12 +4586,9 @@ home-local-year = Year
 home-local-notes = Notes
 home-local-cite = Copy Citation
 home-attach-pdf = Attach PDF…
-home-pdf-attached = Attached { $file }. The PDF stays where it is.
-home-pdf-detached = { $file } is no longer attached.
-home-pdf-attached-already = { $file } is attached already.
+claim-detached = { $file } is no longer attached.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
-home-change-undone = Change to { $file } undone.
 # A merge stopped halfway and can't be put back. This ends it and changes nothing.
 home-let-go = Keep Files as They Are for { $file }
 home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.
@@ -4602,19 +4620,13 @@ home-local-select-all = Select All (up to 1,000)
 home-local-pdf = PDF
 
 home-compared-set = Compared with { $file }. Your files are unchanged.
-collection-preview = Preview collection in { $library }
-collection-preview-help = See which cited items are in { $library } before creating a collection.
-collection-create = Create collection in { $library }
-collection-create-help = Add the listed items to a new collection in { $library }. Existing collections stay unchanged.
 collection-review = Review “{ $name }” in { $library }.
 collection-existing = A collection named “{ $name }” already exists in { $library }. No items were added.
 collection-empty = No cited items could be added to “{ $name }” in { $library }.
-collection-saved = Created “{ $name }” in { $library }.
-collection-partial = “{ $name }” exists in { $library }. Check the items in Zotero. Some additions are unconfirmed.
-collection-unknown = Check Zotero for “{ $name }” in { $library }. Ibis couldn’t confirm creation.
-collection-undo = “{ $name }” is in Zotero. Undo moves it to Zotero’s trash. Its items stay.
-collection-undone = Moved the collection to Zotero’s trash. Its items stayed.
-collection-receipt = Collection { $key } · Confirmed { $added } of { $total }
+claim-collection-saved = Created “{ $name }” in { $library }.
+claim-collection-partial = “{ $name }” exists in { $library }. Check the items in Zotero. Some additions are unconfirmed.
+claim-collection-unknown = Check Zotero for “{ $name }” in { $library }. Ibis couldn’t confirm creation.
+claim-collection-receipt = Collection { $key } · Confirmed { $added } of { $total }
 collection-members = Selected items · { $keys }
 collection-duplicates = Repeated citations, counted once · { $keys }
 collection-unresolved = Unresolved citations, skipped · { $keys }
@@ -4659,6 +4671,8 @@ intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your library changed. Ibis read it again. Review the updated list before saving.
 intake-pending = Not looked up yet
+# The identifier stands in the PDF's text, so it may belong to another work it cites.
+intake-printed = { picker-online-lookup } asks about { $id }, printed in this PDF
 intake-no-title = This reference doesn’t have a title.
 intake-pdf-untitled = Ibis found no title in this PDF. Type its title to save it.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
@@ -4692,7 +4706,7 @@ intake-rest-reason = { $saves ->
     [0] {""}
    *[other] { " " }Leaves out { $left } that are already in your library or need your decision. Import the file again to see those first
  }
-intake-saved = References saved: { $count }
+claim-intake = References saved: { $count }
 intake-save-to = Save to { $library }
 intake-zotero-limit = Ibis saves up to { $count } references to Zotero at a time. Choose fewer.
 intake-skipped = Ibis skipped files or folders it couldn’t read locally.
@@ -4759,6 +4773,8 @@ home-pack-ris-date-shortened = References.ris shortened or omitted the publicati
 cli-share-ris-dates-shortened = RIS shortened or omitted the publication date for { $keys }.
 
 home-check-open-library = Checked against the open library.
+# $file is the only .bib in the document's folder. The document cites from it without naming it.
+home-check-unnamed-bibliography = { $file } in the same folder has keys that are missing here, but the document doesn’t name it. Name it in the document to use it.
 
 check-unread-bibliography = Didn’t check { $files }. Missing keys may be there.
 home-bib-unopened = Your document names { $files }, but Ibis couldn’t open it. Nothing was shared or exported, because another list could have other papers under the same keys. Put the file back or correct its name in the document, then try again.
@@ -4773,7 +4789,9 @@ home-export-short-dates = { $count ->
 }
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
+home-share-choose-references = Choose References…
 home-share-as = As
+home-share-to = Send to
 home-share-format = File Format
 home-share-pdfs = Include PDFs and other attached files
 home-share-files = Include Reference Files
@@ -4845,8 +4863,6 @@ picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 picker-docs-waiting = Citing in your Google document in { $format }. Esc cancels.
 picker-native-linux-paste-destination = the previous app
-picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
-picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-held =
     { $where ->
         [file] The PDF wasn’t added to it. In the Library, choose Attach PDF.
@@ -4930,10 +4946,9 @@ picker-native-format-preview-unavailable = No preview available
 picker-native-forget-format = Forget format for { $app }
 picker-native-use-usual = Use { $format } again
 picker-native-format-value = Format, { $format }
-undo-removed = Removed { $reference }
 palette-removed = Reference removed.
-palette-undone = Citation edit undone.
-palette-redone = Citation edit redone.
+claim-draft-undo = Citation edit undone.
+claim-draft-redo = Citation edit redone.
 palette-cleared = Search cleared.
 palette-dismissed = Notice dismissed.
 palette-started-over = Citation cleared.
@@ -4984,7 +4999,7 @@ picker-reading-unavailable = Ibis couldn’t read the text of this file.
 picker-row-highlights = Highlights
 picker-highlights-empty = This reference has no saved highlights in Zotero.
 picker-highlights-unavailable = Ibis couldn’t read this reference’s highlights from Zotero.
-picker-row-open-pdf = Open PDF
+picker-row-open-pdf = Open PDF in Another App
 picker-row-open-pdf-in-zotero = Open PDF in Zotero
 picker-row-reveal-pdf = Show PDF in Finder
 picker-row-reveal-pdf-windows = Show PDF in File Explorer

@@ -1,12 +1,11 @@
 //! The engine function behind each row of the method table:
 //! written by hand, routed by the table.
 use super::{
-    Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
-    ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
-    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health,
-    plain_title, plan_placement,
+    Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, Engine, EntryResult, ExportBibRequest,
+    ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult, HighlightsResult,
+    LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest, PlacementResult,
+    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
+    Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health, plain_title, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -14,67 +13,129 @@ use crate::request::*;
 use ibis_core::contract::ability::AbilityAnswer;
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, ExitCode};
 use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DispatchResult<T = Value> {
+    pub data: T,
+    pub exit_code: ExitCode,
+    /// Checked terminal content; record exports may report refused records beside it.
+    pub text: Option<String>,
+    pub source_findings: bool,
+}
+impl<T: Serialize> DispatchResult<T> {
+    /// Every frontend shares the same serialized result budget.
+    pub fn bounded(self) -> Result<Self, EngineError> {
+        crate::wire::encode(&value(&self.data)?, crate::protocol::MAX_RESULT_BYTES)
+            .map_err(|_| error(ErrorCode::ResourceLimit))?;
+        Ok(self)
+    }
+
+    pub fn map_data<U>(self, map: impl FnOnce(T) -> U) -> DispatchResult<U> {
+        DispatchResult {
+            data: map(self.data),
+            exit_code: self.exit_code,
+            text: self.text,
+            source_findings: self.source_findings,
+        }
+    }
+    pub fn wire(self) -> Result<DispatchResult, EngineError> {
+        let data = value(&self.data)?;
+        Ok(self.map_data(|_| data))
+    }
+}
+
+pub(crate) fn parameters<T: DeserializeOwned>(params: &Value) -> Result<T, EngineError> {
+    let empty = json!({});
+    T::deserialize(if params.is_null() { &empty } else { params }).map_err(|_| error(ErrorCode::BadInput))
+}
+fn value(value: impl Serialize) -> Result<Value, EngineError> {
+    serde_json::to_value(value).map_err(|_| error(ErrorCode::Internal))
+}
+pub(super) fn ensure_budget(value: &impl Serialize) -> Result<(), EngineError> {
+    crate::wire::serialized_size(value, crate::protocol::MAX_RESULT_BYTES)
+        .map(|_| ())
+        .map_err(|_| error(ErrorCode::ResourceLimit))
+}
+
+impl Engine {
+    pub fn dispatch(
+        &self,
+        method: Method,
+        params: &Value,
+        cancel: &Cancellation,
+    ) -> Result<DispatchResult, EngineError> {
+        self.reply(method, params, cancel)?.wire()
+    }
+
+    pub fn reply(
+        &self,
+        method: Method,
+        params: &Value,
+        cancel: &Cancellation,
+    ) -> Result<DispatchResult<Reply>, EngineError> {
+        cancel.check()?;
+        crate::protocol::validate_shape(params).map_err(|_| error(ErrorCode::BadInput))?;
+        (method.row().route)(self, params, cancel)
+    }
+
+    /// Answers one method with typed values: what dispatch does once it has
+    /// read the name and the parameters.
+    pub fn call<M: crate::method::Row>(
+        &self,
+        params: M::Params,
+        cancel: &Cancellation,
+    ) -> Result<DispatchResult<M::Result>, EngineError> {
+        cancel.check()?;
+        if !M::METHOD.offered() {
+            return Err(error(ErrorCode::Usage));
+        }
+        M::answer(self, params, cancel)
+    }
+}
 
 pub(crate) type Answer<T> = Result<DispatchResult<T>, EngineError>;
 type Checked<T> = Answer<health::Checked<T>>;
 
 pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Cancellation) -> Checked<LibrariesResult> {
-    let mut web = None;
-    let mut key_saved = None;
-    let (profiles, groups) = match request {
-        LibrariesRequest::List {} => (None, None),
-        LibrariesRequest::OpenZotero {
+    use LibrariesRequest::*;
+    let mut result = LibrariesResult::default();
+    match request {
+        List {} => {}
+        OpenZotero {
             libraries,
             profile,
             reload,
         } => {
             engine.read_zotero(reload, libraries.as_deref(), profile.as_deref(), cancel)?;
-            (None, None)
         }
-        LibrariesRequest::ZoteroProfiles {} => (Some(engine.zotero_profiles().unwrap_or_default()), None),
-        LibrariesRequest::ZoteroGroups {} => (None, Some(engine.zotero_groups()?)),
-        LibrariesRequest::OpenFile { path } => {
-            engine.open_file(&path, cancel)?;
-            (None, None)
-        }
-        LibrariesRequest::OpenSource { name, library } => {
+        ZoteroProfiles {} => result.zotero_profiles = Some(engine.zotero_profiles().unwrap_or_default()),
+        ZoteroGroups {} => result.zotero_groups = Some(engine.zotero_groups()?),
+        OpenFile { path } => engine.open_file(&path, cancel)?,
+        OpenSource { name, library } => {
             engine.open_source(&name, library.as_deref(), cancel)?;
-            (None, None)
         }
-        LibrariesRequest::Reload { library } => {
-            engine.reload_requested(library.as_ref(), cancel)?;
-            (None, None)
+        Reload { library } => engine.reload_requested(library.as_ref(), cancel)?,
+        OpenZoteroWeb { libraries, reload } => engine.open_zotero_web(libraries.as_deref(), reload, cancel)?,
+        ZoteroWebKey { key } => {
+            result.zotero_web = Some(engine.save_zotero_web_key(&key, cancel)?);
+            result.zotero_web_key_saved = Some(true);
         }
-        LibrariesRequest::OpenZoteroWeb { libraries, reload } => {
-            engine.open_zotero_web(libraries.as_deref(), reload, cancel)?;
-            (None, None)
-        }
-        LibrariesRequest::ZoteroWebKey { key } => {
-            web = Some(engine.save_zotero_web_key(&key, cancel)?);
-            key_saved = Some(true);
-            (None, None)
-        }
-        LibrariesRequest::ZoteroWebAccount {} => {
-            key_saved = Some(engine.zotero_web_key_saved()?);
-            if key_saved == Some(true) {
-                web = Some(engine.zotero_web_account(cancel)?);
+        ZoteroWebAccount {} => {
+            let saved = engine.zotero_web_key_saved()?;
+            result.zotero_web_key_saved = Some(saved);
+            if saved {
+                result.zotero_web = Some(engine.zotero_web_account(cancel)?);
             }
-            (None, None)
         }
-        LibrariesRequest::ForgetZoteroWeb { libraries, key } => {
+        ForgetZoteroWeb { libraries, key } => {
             engine.forget_zotero_web(&libraries, key)?;
-            key_saved = Some(engine.zotero_web_key_saved()?);
-            (None, None)
+            result.zotero_web_key_saved = Some(engine.zotero_web_key_saved()?);
         }
-    };
-    let mut listed = engine.libraries_checked()?;
-    listed.value.zotero_installed = profiles.is_some().then(ibis_sources::zotero_source::installed);
-    listed.value.zotero_profiles = profiles;
-    listed.value.zotero_groups = groups;
-    listed.value.zotero_web = web;
-    listed.value.zotero_web_key_saved = key_saved;
+    }
+    let listed = engine.listing(result)?;
     cancel.check()?;
     // Listing what is wrong with each library is this answer's own work.
     let exit_code = ExitCode::from_check(listed.source_health.is_ok());
@@ -98,14 +159,10 @@ pub(super) fn search_result(result: SearchResult) -> Answer<SearchResult> {
 }
 
 pub(crate) fn show(engine: &Engine, request: ShowRequest, _: &Cancellation) -> Checked<Shown> {
-    let found = engine.show_checked(&request)?;
-    let shown = health::Checked {
-        source_health: found.source_health,
-        value: Shown {
-            title: plain_title(&found.value),
-            item: found.value,
-        },
-    };
+    let shown = engine.show_checked(&request)?.map(|item| Shown {
+        title: plain_title(&item),
+        item,
+    });
     checked(shown, ExitCode::Ok)
 }
 
@@ -204,59 +261,36 @@ pub(crate) fn reference_set(
     cancel: &Cancellation,
 ) -> Answer<ReferenceSetResult> {
     let data = engine.edit_reference_set(&request, cancel)?;
-    let (id, key, exit_code) = match &data {
-        ReferenceSetResult::ZoteroCollection { report } => {
-            let language = crate::catalogue::language();
-            let mut text = report.summary(language);
+    use ReferenceSetResult::*;
+    let key_text = |id, key: &str| crate::catalogue::text(id, None, &[("key", key)]);
+    let (text, clean) = match &data {
+        ZoteroCollection { report } => {
+            let mut text = report.summary(crate::catalogue::language());
             if let Some(token) = &report.confirm {
                 text.push_str(&format!("\n--confirm {}", token.as_str()));
             }
             if let Some(token) = report.undo() {
                 text.push_str(&format!("\n--undo {}", token.as_str()));
             }
-            return Ok(DispatchResult {
-                text: Some(text),
-                exit_code: ExitCode::from_check(!report.has_findings()),
-                source_findings: false,
-                data,
-            });
+            (Some(text), !report.has_findings())
         }
-        ReferenceSetResult::ZoteroCollectionUndone {} => {
-            return Ok(DispatchResult {
-                text: crate::catalogue::text("collection-undone", None, &[]),
-                exit_code: ExitCode::from_check(true),
-                source_findings: false,
-                data,
-            });
-        }
-        ReferenceSetResult::Reviewed { review } => {
+        ZoteroCollectionUndone { claim } => (crate::catalogue::left(None, &[], std::slice::from_ref(claim)), true),
+        Reviewed { review } => {
             let mut text = review.message(crate::catalogue::language());
             if let Some(token) = &review.confirm {
                 text.push_str(&format!("\n--confirm {}", token.as_str()));
             }
-            return Ok(DispatchResult {
-                text: Some(text),
-                exit_code: ExitCode::from_check(review.confirm.is_none()),
-                source_findings: false,
-                data,
-            });
+            (Some(text), review.confirm.is_none())
         }
-        ReferenceSetResult::Unavailable {} => {
-            return Ok(DispatchResult {
-                text: crate::catalogue::text("revision-unavailable-now", None, &[]),
-                exit_code: ExitCode::Findings,
-                source_findings: false,
-                data,
-            });
-        }
-        ReferenceSetResult::Saved { keys } => ("cli-set-saved", keys.join(", "), ExitCode::Ok),
-        ReferenceSetResult::Forgotten { key } => ("cli-set-forgotten", key.clone(), ExitCode::Ok),
-        ReferenceSetResult::KeyChanged { key } => ("cli-set-key-changed", key.clone(), ExitCode::Findings),
+        Unavailable {} => (crate::catalogue::text("revision-unavailable-now", None, &[]), false),
+        Saved { keys } => (key_text("cli-set-saved", &keys.join(", ")), true),
+        Forgotten { key } => (key_text("cli-set-forgotten", key), true),
+        KeyChanged { key } => (key_text("cli-set-key-changed", key), false),
     };
     Ok(DispatchResult {
-        text: crate::catalogue::text(id, None, &[("key", &key)]),
+        text,
         data,
-        exit_code,
+        exit_code: ExitCode::from_check(clean),
         source_findings: false,
     })
 }

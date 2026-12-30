@@ -30,6 +30,23 @@ fn uri(path: &Path) -> Result<String, EngineError> {
         .map_err(|_| ErrorCode::NotFound.into())
 }
 
+fn staged_pdf(
+    engine: &crate::Engine,
+    item: &ibis_core::contract::ItemRef,
+    cancel: &Cancellation,
+) -> Result<String, EngineError> {
+    let (source, revision, _) = engine
+        .preview_snapshot(
+            PreviewTarget::Item {
+                item: crate::request::ItemSelector::Id(item.clone()),
+                attachment: None,
+            },
+            cancel,
+        )
+        .map_err(|_| ErrorCode::NotFound)?;
+    uri(&crate::service::stage_share(engine, &source, &revision)?)
+}
+
 impl Runner {
     fn current(&self, cx: &Connection<'_>, target: &Target) -> bool {
         self.session.known.library == Some(target.library)
@@ -39,8 +56,28 @@ impl Runner {
                 .is_ok_and(|s| s.get(&target.item).is_some_and(|o| o.fingerprints.cite == target.cite))
     }
 
+    pub(super) fn drag_file(
+        &self,
+        cx: &Connection<'_>,
+        scene: u64,
+        row: usize,
+    ) -> Option<ibis_core::contract::picker::PickerDragResult> {
+        let target = self.session.drag_file(scene, row)?;
+        if !self.current(cx, target) {
+            return None;
+        }
+        let cancel = Cancellation::default().within(Deadline::Read.duration());
+        let uri = staged_pdf(&cx.engine, &target.item, &cancel).ok()?;
+        Some(ibis_core::contract::picker::PickerDragResult {
+            text: target.title.clone(),
+            file_uri: Some(uri),
+            html: None,
+            rtf: None,
+        })
+    }
+
     pub(super) fn file(&mut self, cx: &Connection<'_>, target: Arc<Target>, action: Action) {
-        if cx.before_practice.is_some() || cx.memory_only_draft {
+        if !self.session.can_open_files() {
             return;
         }
         let failure = match &action {
@@ -167,16 +204,7 @@ impl Runner {
             Zotero => open(crate::picker::links::Links::reveal(engine, item, &cancel).ok_or(ErrorCode::NotFound)?),
             ZoteroPdf => open(crate::picker::links::pdf_link(engine, item, true, None, &cancel)?.0),
             CopyFile | ShareFile => {
-                let (source, revision, _) = engine
-                    .preview_snapshot(
-                        PreviewTarget::Item {
-                            item: crate::request::ItemSelector::Id(item.clone()),
-                            attachment: None,
-                        },
-                        &cancel,
-                    )
-                    .map_err(|_| ErrorCode::NotFound)?;
-                let uri = uri(&crate::service::stage_share(engine, &source, &revision)?)?;
+                let uri = staged_pdf(engine, item, &cancel)?;
                 if matches!(action, CopyFile) {
                     PickerTask::CopyFile { uri }
                 } else {

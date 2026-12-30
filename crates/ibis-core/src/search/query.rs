@@ -284,17 +284,6 @@ pub struct QueryIssue {
     pub reason: QueryIssueKind,
 }
 
-impl QueryIssue {
-    pub fn message(&self) -> &'static str {
-        match self.reason {
-            QueryIssueKind::UnknownField => "Unknown prefix, searched as words",
-            QueryIssueKind::MissingValue => "Filter needs a value",
-            QueryIssueKind::InvalidValue => "Ignored invalid filter or sort",
-            QueryIssueKind::UnclosedQuote => "Treated the text after the open quote as a phrase",
-        }
-    }
-}
-
 pub(super) struct TextTerm {
     pub text: String,
     pub field: Option<MatchField>,

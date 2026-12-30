@@ -12,8 +12,8 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-// Verified against Zotero 10.0.9; see crates/ibis-sources/fixtures/zotero/closed/README.md.
-const TESTED_SCHEMA: i64 = 131;
+// Verified against Zotero 10.0.9 (131) and 11.0 (133); see crates/ibis-sources/fixtures/zotero/closed/README.md.
+const TESTED_SCHEMA: i64 = 133;
 
 const MAX_ITEMS: usize = 1_000_000;
 const MAX_VALUE: usize = 256 * 1024;
@@ -1063,7 +1063,8 @@ fn date_field(kind: &str, field: &str) -> bool {
     matches!(field, "date" | "filingDate" | "originalDate")
         || matches!(
             (kind, field),
-            ("case", "dateDecided") | ("patent", "issueDate") | ("statute", "dateEnacted")
+            // Zotero 10 kept a priority date as typed, which `multipart` leaves alone.
+            ("case", "dateDecided") | ("patent", "issueDate" | "priorityDate") | ("statute", "dateEnacted")
         )
 }
 /// Zotero Date.multipartToStr: leave SQL timestamps intact; remove exactly one

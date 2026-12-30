@@ -33,4 +33,4 @@ body:
     id: source
     attributes:
       label: Where do you keep your references?
-      placeholder: "Zotero 10 (running), a .bib file exported by Better BibTeX, JabRef ..."
+      placeholder: "Zotero 11 (running), a .bib file exported by Better BibTeX, JabRef ..."

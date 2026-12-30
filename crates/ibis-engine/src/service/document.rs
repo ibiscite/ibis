@@ -1340,8 +1340,15 @@ impl Engine {
                 Err(refusal) => return Ok(Err(refusal)),
             };
             let mut links = ibis_sources::document::DirectLinks::default();
-            if online_links && let Err(refusal) = links.text(text) {
-                return Ok(Err(refusal));
+            if online_links {
+                // A comment is not in the finished paper, so nobody expects its links to be asked.
+                let Some(text) = ibis_core::syntax::manuscript::uncommented(kind, text, &*stop(cancel)) else {
+                    cancel.check()?;
+                    return Ok(Err(Refusal::TooLarge));
+                };
+                if let Err(refusal) = links.text(&text) {
+                    return Ok(Err(refusal));
+                }
             }
             return Ok(Ok((
                 Fingerprint::of_bytes(&bytes),
@@ -1459,21 +1466,6 @@ impl Engine {
             Some(set) => Some(self.read_set(set, &mut scanned, cancel)?),
         };
         self.checked(scanned, set, request, None, cancel)
-    }
-
-    /// Resolve the named citations for a pack, retaining the library snapshot
-    /// they were checked against.
-    pub(super) fn share_manuscript(&self, document: &Path, cancel: &Cancellation) -> Result<Scanned, EngineError> {
-        self.pack_manuscript(document, cancel, None)
-    }
-
-    pub(super) fn pack_manuscript(
-        &self,
-        document: &Path,
-        cancel: &Cancellation,
-        exclusions: Option<&mut Vec<String>>,
-    ) -> Result<Scanned, EngineError> {
-        self.scan_for_share(document, cancel, exclusions, true)
     }
 
     /// A reference export can include just the explicitly checked citations,
@@ -2252,7 +2244,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::{bibliography_heading, field_record};
+pub(crate) use fields::{bibliography_heading, field_record, instruction, spot, stamp, with_id};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,

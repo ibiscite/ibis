@@ -27,9 +27,8 @@ method. When a citation style uses notes, Ibis creates Word footnotes.
   `ibis word refresh --zotero` or `ibis word refresh --file sources.bib`.
   References missing from that library keep their stored details.
 
-`mac.mjs` and `windows.mjs` run the real Word check below. They call
-`ibis word` for insertion, bibliography, and refresh, and provide field-level
-`edit` and `read` for the check. They need Node and an
+`mac.mjs` and `windows.mjs` run the real Word check below. Both use
+`ibis word` for every action, including reading the fields and editing one citation. They need Node and an
 `ibis` command. Set `IBIS` to its path if it is not on the PATH. Options after
 `--` name the library, as for any `ibis` command. Place the caret in the main
 text to insert a citation or bibliography. `read` lists fields as `b<n>` in the
@@ -121,7 +120,9 @@ on the Home tab. **Remove** undoes all three.
 
 The app serves the pane on `127.0.0.1:37477` while it runs. The pane reads
 the libraries chosen in the app, Zotero included, through the same warm
-engine as the picker. Word loads Microsoft's Office.js runtime. The pane's
+engine as the picker. It answers only the pane that setup added: the add-in's
+address holds a key that other accounts and apps can't read. After an update
+that changes the add-in, Settings asks you to set up Word again. Word loads Microsoft's Office.js runtime. The pane's
 [Fluent UI assets](vendor/README.md) are built into Ibis.
 
 The same steps without the app: `ibis word setup`, `ibis word status`,

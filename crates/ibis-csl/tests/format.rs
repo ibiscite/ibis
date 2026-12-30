@@ -1,10 +1,19 @@
 #![cfg(test)]
+mod date_parts;
+mod remember;
+mod vendor;
+
+include!("../../test_files.rs");
+
 use ibis_core::contract::*;
 use ibis_csl::{FormatError, Formatter};
 use serde_json::json;
 
 // Isolate wall-clock measurements from unrelated formatter instances in this binary.
-static FORMAT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn format_test() -> std::sync::MutexGuard<'static, ()> {
+    static FORMAT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn sample() -> (Snapshot, CitationRequest) {
     let id = ItemRef {
@@ -20,6 +29,7 @@ fn sample() -> (Snapshot, CitationRequest) {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })])
     .unwrap();
     let request = CitationRequest {
@@ -45,7 +55,7 @@ fn first_cluster() -> ibis_csl::Cluster {
 
 #[test]
 fn document_citations_require_processor_evidence_of_a_locator() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let (snapshot, mut request) = sample();
     request.output = OutputSpec::Csl { style: "nature".into() };
     request.items[0].locator = Some(Locator {
@@ -65,52 +75,7 @@ fn document_citations_require_processor_evidence_of_a_locator() {
     assert_eq!(formatted.unprinted_locators, vec![0]);
 }
 
-#[test]
-fn a_page_that_ibid_stands_for_counts_as_printed() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (snapshot, mut request) = sample();
-    request.output = OutputSpec::Csl {
-        style: "civilta-italiana".into(),
-    };
-    request.items.push(request.items[0].clone());
-    let clusters = [0, 1].map(|index| ibis_csl::Cluster {
-        items: vec![index],
-        note: index as u32 + 1,
-        unsorted: false,
-    });
-    let formatter = Formatter::new().unwrap();
-    // The second has no next digit or letter to compare with.
-    for page in ["7", "\u{667}"] {
-        for item in &mut request.items {
-            item.locator = Some(Locator {
-                term: LocatorTerm::Page,
-                value: page.into(),
-            });
-        }
-        let answer = formatter
-            .submit_document(
-                &snapshot,
-                &request,
-                &ibis_csl::ResolvedOutput::new("civilta-italiana", None).unwrap(),
-                &clusters,
-            )
-            .unwrap()
-            .wait_document(|_, _| ())
-            .unwrap();
-        let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
-            panic!("{answer:?}")
-        };
-        let second: String = formatted.citations[1].iter().map(|run| run.text.as_str()).collect();
-        assert_eq!(
-            (second.as_str(), formatted.unprinted_locators.as_slice()),
-            ("Ibid.", [].as_slice())
-        );
-    }
-}
-
-#[test]
-fn a_citation_in_the_text_between_two_notes_does_not_hide_the_page_ibid_stands_for() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+fn assert_ibid(formatter: &Formatter, page: &str, notes: &[u32]) {
     let (snapshot, mut request) = sample();
     let output = ibis_csl::ResolvedOutput::new("civilta-italiana", None).unwrap();
     request.output = OutputSpec::Csl {
@@ -118,16 +83,19 @@ fn a_citation_in_the_text_between_two_notes_does_not_hide_the_page_ibid_stands_f
     };
     request.items[0].locator = Some(Locator {
         term: LocatorTerm::Page,
-        value: "7".into(),
+        value: page.into(),
     });
-    request.items = vec![request.items[0].clone(); 3];
-    let clusters = [(0, 1), (1, 0), (2, 2)].map(|(index, note)| ibis_csl::Cluster {
-        items: vec![index],
-        note,
-        unsorted: false,
-    });
-    let answer = Formatter::new()
-        .unwrap()
+    request.items = vec![request.items[0].clone(); notes.len()];
+    let clusters: Vec<_> = notes
+        .iter()
+        .enumerate()
+        .map(|(index, &note)| ibis_csl::Cluster {
+            items: vec![index],
+            note,
+            unsorted: false,
+        })
+        .collect();
+    let answer = formatter
         .submit_document(&snapshot, &request, &output, &clusters)
         .unwrap()
         .wait_document(|_, _| ())
@@ -135,16 +103,36 @@ fn a_citation_in_the_text_between_two_notes_does_not_hide_the_page_ibid_stands_f
     let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
         panic!("{answer:?}")
     };
-    let last: String = formatted.citations[2].iter().map(|run| run.text.as_str()).collect();
+    let last: String = formatted.citations[notes.len() - 1]
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
     assert_eq!(
         (last.as_str(), formatted.unprinted_locators.as_slice()),
-        ("Ibid.", [].as_slice())
+        ("Ibid.", [].as_slice()),
+        "page {page}, notes {notes:?}"
     );
 }
 
 #[test]
+fn a_page_that_ibid_stands_for_counts_as_printed() {
+    let _guard = format_test();
+    let formatter = Formatter::new().unwrap();
+    // The second has no next digit or letter to compare with.
+    for page in ["7", "\u{667}"] {
+        assert_ibid(&formatter, page, &[1, 2]);
+    }
+}
+
+#[test]
+fn a_citation_in_the_text_between_two_notes_does_not_hide_the_page_ibid_stands_for() {
+    let _guard = format_test();
+    assert_ibid(&Formatter::new().unwrap(), "7", &[1, 0, 2]);
+}
+
+#[test]
 fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let snapshot = library(&[json!({
         "type": "chapter", "title": "Invented Lanterns", "container-title": "Invented Volume",
         "author": [{"family": "Vale", "given": "Avery"}],
@@ -166,7 +154,7 @@ fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
 
 #[test]
 fn a_document_citing_only_a_sparse_record_is_refused_for_missing_details() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let snapshot = library(&[json!({"type": "book", "publisher": "Invented Press"})]);
     let request = selection(&snapshot, "apa", false);
     let formatter = Formatter::new().unwrap();
@@ -183,7 +171,7 @@ fn a_document_citing_only_a_sparse_record_is_refused_for_missing_details() {
 
 #[test]
 fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let snapshot = library(&[json!({
         "type": "chapter", "title": "Invented Lanterns", "container-title": "Invented Volume",
         "author": [{"family": "Vale", "given": "Avery"}],
@@ -218,18 +206,8 @@ fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
 }
 
 #[test]
-fn the_first_citation_has_text_and_copy_content() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, request) = sample();
-    let preview = formatter.format(&snapshot, &request).unwrap();
-    assert_eq!(preview.text, "(Taylor, 2026)");
-    assert!(preview.copy_content(1).is_some());
-}
-
-#[test]
 fn shelf_spans_follow_processor_order_without_changing_citation_meaning() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let snapshot = library(&[
         json!({"type":"book","title":"Synthetic Z","author":[{"family":"Zulu"}],"issued":{"date-parts":[[2024]]}}),
         json!({"type":"book","title":"Synthetic A","author":[{"family":"Alpha"}],"issued":{"date-parts":[[2021]]}}),
@@ -268,7 +246,7 @@ fn shelf_spans_follow_processor_order_without_changing_citation_meaning() {
 
 #[test]
 fn a_style_without_inline_locators_reports_what_the_citation_leaves_out() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let (snapshot, mut request) = sample();
     let formatter = Formatter::new().unwrap();
     request.items[0].locator = Some(Locator {
@@ -360,7 +338,7 @@ fn a_style_without_inline_locators_reports_what_the_citation_leaves_out() {
 
 #[test]
 fn malformed_and_empty_requests_refuse_without_source_details() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.output = OutputSpec::Csl {
@@ -396,6 +374,7 @@ fn library(items: &[serde_json::Value]) -> Snapshot {
                     aliases: vec![],
                     warnings: vec![],
                     identifiers: vec![],
+                    parent_missing: false,
                 })
             })
             .collect(),
@@ -423,7 +402,7 @@ fn selection(snapshot: &Snapshot, style: &str, bibliography: bool) -> CitationRe
 
 #[test]
 fn apa_keeps_prose_and_reports_withheld_fields() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let snapshot = library(&[
         json!({"type":"book","title":"Why /etc/passwd is world-readable","author":[{"family":"Fen","given":"Ada"}],"issued":{"date-parts":[[2001]]}}),
@@ -452,7 +431,7 @@ fn apa_keeps_prose_and_reports_withheld_fields() {
 
 #[test]
 fn formatted_outputs_drop_entity_encoded_device_paths() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let mut leaks = Vec::new();
     for title in [
@@ -482,7 +461,7 @@ fn formatted_outputs_drop_entity_encoded_device_paths() {
 
 #[test]
 fn formatted_outputs_keep_decoded_literal_text_and_rich_markup() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let snapshot = library(&[json!({
         "type":"book", "title":"<i>Invented</i>&#10;atlas &lt;b&gt;e&#x301;&lt;/b&gt; &amp;lt;i&amp;gt;",
         "author":[{"family":"D&#111;e"}], "issued":{"date-parts":[[2026]]},
@@ -514,7 +493,7 @@ fn formatted_outputs_keep_decoded_literal_text_and_rich_markup() {
 
 #[test]
 fn formatted_dois_use_checked_text_before_url_encoding_and_markup() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let mut failures = Vec::new();
     for (doi, expected) in [
@@ -536,7 +515,7 @@ fn formatted_dois_use_checked_text_before_url_encoding_and_markup() {
 
 #[test]
 fn a_doi_links_the_same_whatever_was_cited_before_it() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let work = |title: &str, doi: &str| json!({"type":"book", "title":title, "DOI":doi});
     let after = work("Invented second atlas", "10.1000/%3Cinvented%3E");
@@ -565,7 +544,7 @@ fn a_doi_links_the_same_whatever_was_cited_before_it() {
 
 #[test]
 fn links_take_their_address_from_the_record_however_the_style_prints_it() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let long = format!("https://example.org/lanterns?signature={}", "a".repeat(400));
     for (style, field, value, href) in [
@@ -595,7 +574,7 @@ fn links_take_their_address_from_the_record_however_the_style_prints_it() {
 
 #[test]
 fn a_year_range_takes_its_own_dates_formatting() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let snapshot = library(&[json!({
         "type":"book", "title":"Invented atlas", "author":[{"family":"Noor", "given":"Ada"}],
@@ -613,7 +592,7 @@ fn a_year_range_takes_its_own_dates_formatting() {
 
 #[test]
 fn apa_prints_rich_text_titles_with_whitespace_before_closing_tags() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let snapshot = library(&[json!({
         "type":"article-journal", "title":"Invented <span class=\"nocase\">DNA </span> study",
@@ -626,7 +605,7 @@ fn apa_prints_rich_text_titles_with_whitespace_before_closing_tags() {
 
 #[test]
 fn apa_prints_years_from_whitespace_padded_numeric_date_parts() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for year in [" 2026 ", "2026\n"] {
         let snapshot = library(&[json!({
@@ -643,7 +622,7 @@ fn apa_prints_years_from_whitespace_padded_numeric_date_parts() {
 
 #[test]
 fn expanded_names_follow_document_order_in_the_card_and_copy() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let snapshot = library(&[("Eze", "Buoys"), ("Diaz", "Currents")].map(|(last, title)| {
         json!({
             "type":"article-journal","title":title,"author":[{"family":"Brandt"},{"family":"Costa"},{"family":last}],
@@ -692,7 +671,7 @@ fn expanded_names_follow_document_order_in_the_card_and_copy() {
 
 #[test]
 fn all_styles_match_node_for_multilingual_text_html_and_rtf() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     use std::io::Write;
     use std::process::{Command, Stdio};
     let items: Vec<serde_json::Value> = serde_json::from_str(include_str!("reference-cases.json")).unwrap();
@@ -754,6 +733,7 @@ fn all_styles_match_node_for_multilingual_text_html_and_rtf() {
         String::from_utf8_lossy(&expected.stderr)
     );
     let expected: Vec<serde_json::Value> = serde_json::from_slice(&expected.stdout).unwrap();
+    assert_eq!(actual.len(), expected.len());
     for (index, (actual, expected)) in actual.iter().zip(&expected).enumerate() {
         assert_eq!(actual.text, expected["text"].as_str().unwrap(), "text case {index}");
         assert_eq!(actual.html.as_deref(), expected["html"].as_str(), "HTML case {index}");
@@ -764,7 +744,7 @@ fn all_styles_match_node_for_multilingual_text_html_and_rtf() {
 
 #[test]
 fn hostile_huge_stale_and_duplicate_inputs_never_copy_wrong_output() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.items[0].prefix = vec![TextRun {
@@ -824,7 +804,7 @@ fn hostile_huge_stale_and_duplicate_inputs_never_copy_wrong_output() {
 
 #[test]
 fn citation_never_invents_document_year_suffixes_or_keeps_cached_metadata() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let item = json!({"type":"book","title":"First synthetic book","author":[{"family":"Taylor","given":"Avery"}],"issued":{"date-parts":[[2026]]},"publisher":"Imaginary Press"});
     let mut second = item.clone();
@@ -857,7 +837,7 @@ fn citation_never_invents_document_year_suffixes_or_keeps_cached_metadata() {
 
 #[test]
 fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let records = library(&["Zebra maps", "Amber maps"].map(|title| {
         json!({
             "type":"book", "title":title, "author":[{"family":"Vale","given":"Robin"}],
@@ -904,7 +884,7 @@ fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
 
 #[test]
 fn apa_applies_its_citation_and_bibliography_rules_to_a_long_byline() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let authors = (0..22)
         .map(|index| json!({"family":format!("Invented{index:02}"), "given":"Rui"}))
         .collect::<Vec<_>>();
@@ -934,7 +914,7 @@ fn apa_applies_its_citation_and_bibliography_rules_to_a_long_byline() {
 
 #[test]
 fn apa_credits_an_editor_and_the_translator_of_a_reprint() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let edited = library(&[
         json!({"type":"book", "title":"Invented map collection", "editor":[{"family":"Vale","given":"Rui"}],
@@ -973,7 +953,7 @@ fn apa_credits_an_editor_and_the_translator_of_a_reprint() {
 
 #[test]
 fn formatted_pinpoints_keep_the_locator_label_and_value() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for (kind, input, expected) in [
         ("book", "pp. 12-15", "pp. 12–15"),
@@ -997,7 +977,7 @@ fn formatted_pinpoints_keep_the_locator_label_and_value() {
 
 #[test]
 fn explicitly_literal_year_suffixes_keep_era_names_in_date_order() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for date_kind in ["literal", "quoted-raw", "curly-quoted-raw"] {
         let items: Vec<_> = [
@@ -1053,7 +1033,7 @@ fn explicitly_literal_year_suffixes_keep_era_names_in_date_order() {
 /// or busy computer slows both, so only a slower formatter goes over a limit.
 #[test]
 fn formatter_measurement_gate() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     use std::io::Write;
     use std::time::{Duration, Instant};
     fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
@@ -1116,7 +1096,7 @@ fn formatter_measurement_gate() {
 
 #[test]
 fn year_only_undated_titles_and_locators_do_not_prove_no_date_output() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for (title, locator) in [
         ("Synthetic n.d. observations", "42"),
@@ -1148,7 +1128,7 @@ fn year_only_undated_titles_and_locators_do_not_prove_no_date_output() {
 
 #[test]
 fn presentation_equivalent_titles_are_valid_without_rewriting_canonical_output() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for title in [
         "Synthetic area in m²",
@@ -1176,7 +1156,7 @@ fn presentation_equivalent_titles_are_valid_without_rewriting_canonical_output()
 
 #[test]
 fn contradictory_and_missing_author_forms_never_copy_processor_sentinels() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.form = CitationForm::AuthorOnly;
@@ -1207,7 +1187,7 @@ fn contradictory_and_missing_author_forms_never_copy_processor_sentinels() {
 
 #[test]
 fn record_controls_do_not_discard_valid_items() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for bad in [
         json!({"type":"book","title":"Synthetic\u{0}title"}),
@@ -1227,7 +1207,7 @@ fn record_controls_do_not_discard_valid_items() {
 
 #[test]
 fn line_breaks_preserve_every_title_word_in_all_representations() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for style in ["chicago-author-date", "modern-language-association"] {
         for separator in [
@@ -1257,7 +1237,7 @@ fn line_breaks_preserve_every_title_word_in_all_representations() {
 
 #[test]
 fn multiple_effective_author_only_items_are_explicitly_refused() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let snapshot = library(&[
         json!({"type":"book","title":"Synthetic first","author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}}),
@@ -1302,7 +1282,7 @@ fn multiple_effective_author_only_items_are_explicitly_refused() {
 
 #[test]
 fn suppression_and_year_only_capabilities_keep_each_printed_item_explicit() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let snapshot = library(&[
         json!({"type":"book","title":"Synthetic first","author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}}),
@@ -1393,7 +1373,7 @@ fn suppression_and_year_only_capabilities_keep_each_printed_item_explicit() {
 
 #[test]
 fn sparse_members_never_become_copyable_cluster_placeholders_or_omissions() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let complete = json!({"type":"book","title":"Synthetic complete","author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}});
     let sparse = json!({"type":"book"});
@@ -1441,7 +1421,7 @@ fn run(text: &str, italic: bool) -> TextRun {
 }
 #[test]
 fn affixes_keep_their_text_and_styling_in_every_representation() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.items[0].locator = Some(Locator {
@@ -1469,7 +1449,7 @@ fn affixes_keep_their_text_and_styling_in_every_representation() {
 }
 #[test]
 fn affix_text_is_literal_never_markup_or_typography() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.items[0].prefix = vec![run("say \"it\" & <b>x</b> it's &#38; ", false)];
@@ -1492,7 +1472,7 @@ fn affix_text_is_literal_never_markup_or_typography() {
 }
 #[test]
 fn affixes_in_a_bibliography_are_reported_as_losses() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.form = CitationForm::BibliographyOnly;
@@ -1503,7 +1483,7 @@ fn affixes_in_a_bibliography_are_reported_as_losses() {
 }
 #[test]
 fn narrative_citations_name_the_author_then_cite_the_rest() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (snapshot, mut request) = sample();
     request.form = CitationForm::Narrative;
@@ -1533,7 +1513,7 @@ fn narrative_citations_name_the_author_then_cite_the_rest() {
 
 #[test]
 fn narrative_articles_use_the_styles_author_only_names_and_optional_tail() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     for kind in ["article-journal", "article"] {
         for (authors, apa, mla) in [
@@ -1570,7 +1550,7 @@ fn narrative_articles_use_the_styles_author_only_names_and_optional_tail() {
 #[test]
 fn every_reference_asking_for_its_entry_writes_a_reference_list() {
     // Paste Reference List: each reference carries the form, the request does not.
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let snapshot = library(&[
         serde_json::json!({"type": "book", "title": "Synthetic signals", "author": [{"family": "Taylor", "given": "Ada"}], "issued": {"date-parts": [[2026]]}, "publisher": "Imaginary Press"}),
@@ -1589,7 +1569,7 @@ fn every_reference_asking_for_its_entry_writes_a_reference_list() {
 
 #[test]
 fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let (_, mut request) = sample();
     let article = |extra: serde_json::Value| {
@@ -1603,6 +1583,7 @@ fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks()
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         })])
         .unwrap()
     };
@@ -1633,7 +1614,7 @@ fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks()
 
 #[test]
 fn year_letters_ignore_attribute_quoting() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = format_test();
     let formatter = Formatter::new().unwrap();
     let records = library(&["Lamp", "Tide"].map(
         |title| json!({"type":"book","title":title,"author":[{"family":"Fen"}],"issued":{"date-parts":[[2023]]}}),

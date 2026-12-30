@@ -3,7 +3,6 @@ import SwiftUI
 /// What to add: typed text, files or a folder. The engine answers with a card.
 struct AddReferenceSheet: View {
     @ObservedObject var store: HomeStore
-    let words: HomeWords
     @FocusState private var inputFocused: Bool
     @State private var attempted = false
     @State private var paths: [URL] = []
@@ -11,15 +10,15 @@ struct AddReferenceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             HStack {
-                Text(words.addReference).macTextStyle(.headline)
+                Text(SettingsDeclaration.text("home-add-reference")).macTextStyle(.headline)
                 Spacer()
                 Text(store.overview?.name ?? "").macTextStyle(.headline).lineLimit(2)
             }
             Group {
-                TextField(words.referenceInput, text: $store.referenceInput, axis: .vertical)
+                TextField(SettingsDeclaration.text("home-reference-input"), text: $store.referenceInput, axis: .vertical)
                     .lineLimit(3...8).focused($inputFocused)
-                if let library = store.library {
-                    Button(library.words.importFiles) {
+                if store.library != nil {
+                    Button(SettingsDeclaration.text("home-local-import")) {
                         store.chooseIntakeFiles { paths = $0 }
                     }
                     if !paths.isEmpty {
@@ -32,12 +31,12 @@ struct AddReferenceSheet: View {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 // The same button stops a long read, then closes the sheet.
-                Button(words.cancel) {
+                Button(SettingsDeclaration.text("home-cancel")) {
                     if store.busy { store.cancel() } else { store.showingSheet = false }
                 }
                 .keyboardShortcut(.cancelAction)
                 .disabled(store.busy && store.job?.cancellable == false)
-                Button(words.reviewIntake) {
+                Button(SettingsDeclaration.text("intake-review")) {
                     attempted = true
                     store.changeLibrary(.readIntake(paths: paths.map(\.path), text: store.referenceInput))
                 }

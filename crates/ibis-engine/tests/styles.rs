@@ -25,6 +25,7 @@ fn engine() -> (Engine, ItemRef) {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })])
     .unwrap();
     (Engine::from_snapshot(Arc::new(snapshot)), id)
@@ -173,6 +174,7 @@ fn a_bibliography_never_depends_on_what_the_engine_cited_before() {
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         })])
         .unwrap(),
     );

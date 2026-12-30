@@ -14,11 +14,11 @@
 //!   page was on its way into it.
 //!
 //! The copy lies in a private temporary folder, removed after the read.
+use super::scratch::{COPIES, Scratch, remove_left_behind};
 use super::{ClosedError, ClosedWarning, Control, platform};
-use ibis_os::atomic_file::{FileLock, create_private};
-use ibis_os::checked_file::resident;
+use ibis_os::atomic_file::create_private;
 use rusqlite::{Connection, OpenFlags};
-use std::fs::{self, File, Metadata};
+use std::fs::{File, Metadata};
 use std::hash::{DefaultHasher, Hasher};
 use std::io::{ErrorKind, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -26,21 +26,15 @@ use std::time::{Duration, SystemTime};
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const CHUNK: usize = 1024 * 1024;
-const DATABASE: &str = "zotero.sqlite";
-const LOG: &str = "zotero.sqlite-wal";
-const JOURNAL: &str = "zotero.sqlite-journal";
+pub(super) const DATABASE: &str = "zotero.sqlite";
+pub(super) const LOG: &str = "zotero.sqlite-wal";
+pub(super) const JOURNAL: &str = "zotero.sqlite-journal";
 /// Better BibTeX's keys of read-only group items.
 const KEYS: &str = "better-bibtex/read-only.json";
 
-/// The start of the temporary folder's name.
-const COPY: &str = "ibis-zotero-";
-const OWNER: &str = ".ibis-zotero-copy";
-const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
-
 pub(super) struct Source {
     folder: PathBuf,
-    _owner: FileLock,
-    copy: tempfile::TempDir,
+    copy: Scratch,
 }
 
 /// What tells one state of Zotero's files from the next. The log keeps its
@@ -160,6 +154,7 @@ fn read_in<T>(
     control: &Control,
     query: impl FnOnce(&Source) -> Result<T, ClosedError>,
 ) -> Result<T, ClosedError> {
+    remove_left_behind(root);
     let folder = platform::directory(data, control)?;
     for wait in [0, 100, 400] {
         // Zotero saves often while it starts.
@@ -177,7 +172,7 @@ fn read_in<T>(
 fn copied(folder: &Path, root: &Path, control: &Control) -> Result<Source, ClosedError> {
     let (database, seen) = open(folder, DATABASE)?.ok_or(ClosedError::NotFound)?;
     control.check()?;
-    let log = open(folder, LOG)?;
+    let log = open(folder, LOG)?.filter(|(_, seen)| seen.len() != 0);
     if seen
         .len()
         .saturating_add(log.as_ref().map_or(0, |(_, seen)| seen.len()))
@@ -186,16 +181,15 @@ fn copied(folder: &Path, root: &Path, control: &Control) -> Result<Source, Close
         return Err(ClosedError::TooLarge);
     }
     refuse_hot_journal(folder)?;
-    remove_left_behind(root, SystemTime::now());
-    let (copy, owner) = new_copy(root).map_err(copying)?;
+    let copy = COPIES.create(root).map_err(copying)?;
     let (database_copy, log_copy) = (copy.path().join(DATABASE), copy.path().join(LOG));
-    if let Some((log, _)) = &log {
-        copy_to(log, &log_copy, control)?;
+    let logged = log.is_some();
+    if let Some((log, _)) = log {
+        copy_to(&log, &log_copy, control)?;
     }
     copy_to(&database, &database_copy, control)?;
 
     let log = open(folder, LOG)?.filter(|(_, seen)| seen.len() > 0);
-    let logged = std::fs::metadata(&log_copy).is_ok_and(|copy| copy.len() > 0);
     refuse_hot_journal(folder)?;
     let whole = match log {
         Some((log, _)) => logged && same_bytes(&log, &log_copy, control)?,
@@ -208,93 +202,8 @@ fn copied(folder: &Path, root: &Path, control: &Control) -> Result<Source, Close
     }
     Ok(Source {
         folder: folder.to_owned(),
-        _owner: owner,
         copy,
     })
-}
-
-/// The lock lasts through the query, even if the computer sleeps for hours.
-fn new_copy(root: &Path) -> std::io::Result<(tempfile::TempDir, FileLock)> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix(COPY);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let copy = builder.tempdir_in(root)?;
-    let owner = FileLock::acquire(create_private(&copy.path().join(OWNER))?, Duration::ZERO)?;
-    let name = copy.path().file_name().ok_or(ErrorKind::InvalidInput)?;
-    owner.file().write_all(name.as_encoded_bytes())?;
-    Ok((copy, owner))
-}
-
-/// Removes the copies of reads that never ended, as when Ibis was killed.
-fn remove_left_behind(root: &Path, now: SystemTime) {
-    let Ok(folder) = fs::read_dir(root) else {
-        return;
-    };
-    for entry in folder.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(COPY) {
-            let _ = remove_abandoned(&entry, now);
-        }
-    }
-}
-
-fn copy_file(path: &Path) -> Option<File> {
-    if !fs::symlink_metadata(path).ok()?.is_file() {
-        return None;
-    }
-    let file = platform::open_regular(path).ok()??;
-    let (_, links) = platform::file_identity(&file, &file.metadata().ok()?)?;
-    (links == 1).then_some(file)
-}
-
-fn remove_abandoned(entry: &fs::DirEntry, now: SystemTime) -> std::io::Result<()> {
-    let seen = entry.metadata()?;
-    if !seen.is_dir() || !resident(&seen) || now.duration_since(seen.modified()?).unwrap_or_default() <= LEFT_BEHIND {
-        return Ok(());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if seen.uid() != nix::unistd::geteuid().as_raw() || seen.mode() & 0o077 != 0 {
-            return Ok(());
-        }
-    }
-    let path = entry.path();
-    let Some(marker) = copy_file(&path.join(OWNER)) else {
-        return Ok(());
-    };
-    let owner = FileLock::acquire(marker, Duration::ZERO)?;
-    let name = entry.file_name();
-    let mut bytes = Vec::new();
-    owner.file().take(name.len() as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes != name.as_encoded_bytes() {
-        return Ok(());
-    }
-
-    // Check the whole folder before removing anything. Never recurse.
-    let mut files = Vec::new();
-    for item in fs::read_dir(&path)? {
-        let item = item?;
-        let name = item.file_name();
-        if name == OWNER {
-            continue;
-        }
-        if !matches!(name.to_str(), Some(DATABASE | LOG | JOURNAL | "zotero.sqlite-shm"))
-            || copy_file(&item.path()).is_none()
-        {
-            return Ok(());
-        }
-        files.push(item.path());
-    }
-    for file in files {
-        fs::remove_file(file)?;
-    }
-    fs::remove_file(path.join(OWNER))?;
-    drop(owner); // Windows finishes deleting the marker when its handle closes.
-    fs::remove_dir(path)
 }
 
 fn open(folder: &Path, name: &str) -> Result<Option<(File, Metadata)>, ClosedError> {
@@ -328,8 +237,15 @@ fn copying(error: std::io::Error) -> ClosedError {
 }
 
 fn copy_to(source: &File, path: &Path, control: &Control) -> Result<(), ClosedError> {
-    let mut target = File::create_new(path).map_err(copying)?;
-    chunks(source, control, |bytes| target.write_all(bytes).map_err(copying))
+    let mut target = create_private(path).map_err(copying)?;
+    chunks(source, control, |bytes| {
+        target.write_all(bytes).map_err(copying)?;
+        #[cfg(test)]
+        if path.ends_with(DATABASE) {
+            super::scratch::stop("copying");
+        }
+        Ok(())
+    })
 }
 
 /// Whether `file` holds what was copied from it to `path`.

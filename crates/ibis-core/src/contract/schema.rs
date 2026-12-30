@@ -38,13 +38,17 @@ mod tests {
         let sent = schema["properties"].as_object().unwrap();
         let page = concat!(
             include_str!("../../../../plugins/word/taskpane.mjs"),
-            include_str!("../../../../plugins/word/session.mjs")
+            include_str!("../../../../plugins/word/session.mjs"),
+            include_str!("../../../../plugins/word/scene.mjs")
         );
+        // The file they share is named like the object.
+        let page = page.replace("scene.mjs", "");
         let chains = page.split(|char: char| !(char.is_alphanumeric() || "_.?".contains(char)));
         let read: std::collections::BTreeSet<_> = chains
             .flat_map(|chain| chain.split('.').zip(chain.split('.').skip(1)))
             .filter(|(object, _)| object.trim_end_matches('?') == "scene")
             .map(|(_, field)| field.trim_end_matches('?'))
+            .filter(|field| *field != "mjs") // The file's own name.
             .collect();
         assert!(read.len() >= 4, "scene: {read:?}");
         let gone: Vec<_> = read.into_iter().filter(|field| !sent.contains_key(*field)).collect();

@@ -20,11 +20,13 @@ mod portal;
 mod preview_client;
 mod preview_page;
 mod preview_window;
+mod redraw;
 mod review;
 mod screen_text;
 mod settings;
 mod shortcut;
 mod system_search;
+mod taken;
 mod tray;
 
 use adw::prelude::*;
@@ -145,6 +147,23 @@ fn preview_options(args: &[std::ffi::OsString]) -> Option<PreviewOptions> {
     remainder.is_empty().then_some(options)
 }
 
+enum Open {
+    Document(String),
+    Library(String),
+}
+
+fn open_file(file: &gio::File) -> Option<Open> {
+    let path = file.path()?;
+    let name = engine::absolute_filename(path.as_os_str()).ok()?;
+    if ibis_engine::home::names_a_document(&path) {
+        Some(Open::Document(name))
+    } else if ibis_engine::names_a_library(&path) || path.is_dir() {
+        Some(Open::Library(name))
+    } else {
+        None
+    }
+}
+
 /// The app, ready to open a picker once it runs.
 fn application(flags: gio::ApplicationFlags) -> (application::Application, Rc<PickerApplication>) {
     let app = application::Application::new(application_id(), flags);
@@ -245,12 +264,14 @@ fn main() -> ExitCode {
         picker,
         move |app, files, _| {
             if let [file] = files {
-                if let Some(path) = file.path()
-                    && let Ok(file) = engine::absolute_filename(path.as_os_str())
-                {
-                    picker.launch(app.upcast_ref(), Some(file));
-                } else if let Some(query) = ibis_engine::picker_link(&file.uri()) {
+                if let Some(query) = ibis_engine::picker_link(&file.uri()) {
                     picker.open_query(app.upcast_ref(), &query);
+                    return;
+                }
+                match open_file(file) {
+                    Some(Open::Library(path)) => picker.launch(app.upcast_ref(), Some(path)),
+                    Some(Open::Document(path)) => app.activate_action("open-document", Some(&path.to_variant())),
+                    None => show_refusal(&word("home-unsupported-document")),
                 }
             }
         }
@@ -434,4 +455,18 @@ mod language_tests {
             ["zh_CN.UTF-8"]
         );
     }
+}
+
+#[test]
+fn open_with_routes_local_manuscripts_but_keeps_libraries_in_the_picker() {
+    let manuscript = gio::File::for_uri("file:///invented/Tidal%20Notebook.QMD");
+    assert!(matches!(open_file(&manuscript), Some(Open::Document(path)) if path == "/invented/Tidal Notebook.QMD"));
+    for name in ["draft.DOCX", "paper.odt", "paper.tex", "paper.markdown", "paper.typ"] {
+        assert!(matches!(open_file(&gio::File::for_path(name)), Some(Open::Document(_))));
+    }
+    for name in ["lanterns.BIB", "lanterns.csljson", "lanterns.ris"] {
+        assert!(matches!(open_file(&gio::File::for_path(name)), Some(Open::Library(_))));
+    }
+    assert!(open_file(&gio::File::for_path("/invented/music.wav")).is_none());
+    assert!(open_file(&gio::File::for_uri("https://example.invalid/draft.docx")).is_none());
 }

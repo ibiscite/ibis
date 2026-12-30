@@ -67,6 +67,7 @@ fn record(key: &str, kind: &str, title: &str, date: Value, mut fields: Map<Strin
         csl: fields.into_iter().collect(),
         added_at,
         identifiers: identifiers.into_iter().collect(),
+        parent_missing: false,
         citation_keys: vec![CitationKey {
             value: key.into(),
             source: CitationKeySource::CslJsonCitationKey,

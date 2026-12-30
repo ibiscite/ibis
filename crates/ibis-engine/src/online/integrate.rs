@@ -56,6 +56,9 @@ pub struct AdditionPreview {
     pub contents: String,
     /// The PDF attached with it.
     pub attachment: Option<String>,
+    /// What saving also sends, when Crossref is asked about the new DOI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -103,8 +106,23 @@ pub struct Undone {
     pub claims: Vec<Claim>,
 }
 
+/// What saving a record with this DOI also sends, said beside the question; `None` when nothing is sent.
+fn asks_crossref(engine: &Engine, record: &Value) -> Option<String> {
+    let doi = super::doi_value(record.get("DOI")?)?;
+    let http = engine.online_http(&Cancellation::default()).ok()?;
+    http.allows(super::OnlineService::Crossref)
+        .then(|| crate::catalogue::say(crate::catalogue::language(), "cli-add-checks", &[("doi", &doi)]))
+}
+
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+    let sends = asks_crossref(engine, &request.record);
     let mut result = add_reference(engine, request, cancel)?;
+    if let (Added::Preview { preview }, Some(line)) = (&mut result.data, sends) {
+        let text = result.text.get_or_insert_default();
+        text.push('\n');
+        text.push_str(&line);
+        preview.sends = Some(line);
+    }
     // A new work is checked for retractions while Crossref is switched on.
     let record = match &result.data {
         Added::Bibtex { record, .. }
@@ -195,7 +213,7 @@ pub(crate) fn add_checked(
     let outcome = engine
         .add(
             &settings,
-            write::Proposal::by_person(target, fields.plain().clone()),
+            write::ReferenceRequest::by_person(target, fields.plain().clone()),
             write::Review::Confirm(request.confirm),
             pdf,
             cancel,
@@ -207,6 +225,7 @@ pub(crate) fn add_checked(
                 changes: preview.changes,
                 contents: preview.contents,
                 attachment: title,
+                sends: None,
             });
         }
         write::AddOutcome::Existing(record) => return existing(record, with_pdf),
@@ -217,48 +236,29 @@ pub(crate) fn add_checked(
         } => (proposal, record, attachment_saved),
     };
     let undo = proposal.id.clone();
-    match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
-        write::Receipt::Bibtex { key, .. } => {
-            let with = if attachment_saved.is_some() {
-                " with the PDF"
-            } else {
-                ""
-            };
-            let text = format!("Added {key} to BibTeX{with}.");
-            answer(
-                Added::Bibtex {
-                    key,
-                    record: record.ok_or(write::WriteProblem::NotWritten)?,
-                    undo,
-                    attachment_saved,
-                },
-                text,
-                false,
-            )
-        }
-        write::Receipt::Zotero { key, .. } => {
+    let result = match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
+        write::AddedTo::Bibtex { key, .. } => Added::Bibtex {
+            key,
+            record: record.ok_or(write::WriteProblem::NotWritten)?,
+            undo,
+            attachment_saved,
+        },
+        write::AddedTo::Zotero { key, .. } => {
             let item = ItemRef {
                 library: proposal.target.library().clone(),
                 key,
             };
             let record = saved_record(engine, &item);
-            let text = match attachment_saved {
-                Some(true) => "Added to Zotero with the PDF.",
-                Some(false) => "Added to Zotero. Zotero did not attach the PDF.",
-                None => "Added to Zotero.",
-            };
-            answer(
-                Added::Zotero {
-                    item,
-                    record,
-                    undo,
-                    attachment_saved,
-                },
-                text.into(),
-                attachment_saved == Some(false),
-            )
+            Added::Zotero {
+                item,
+                record,
+                undo,
+                attachment_saved,
+            }
         }
-    }
+    };
+    let text = crate::catalogue::addition(None, &result).ok_or(write::WriteProblem::NotWritten)?;
+    answer(result, text, attachment_saved == Some(false))
 }
 
 fn existing(record: Box<Record>, with_pdf: bool) -> Answer<Added> {
@@ -326,38 +326,15 @@ pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation)
         let undone = Undone { key, pdf: None, claims };
         return answer(undone, text, findings);
     }
-    let removed = engine
+    let (removed, claims) = engine
         .undo_addition(&settings, &request.undo, cancel)
         .map_err(EngineError::from)?;
-    let (undone, text) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
-        write::Receipt::Bibtex { key, pdf, .. } => {
-            let pdf = pdf.filter(|pdf| removed.target.holds(pdf));
-            let mut text = format!("Removed {key} from BibTeX.");
-            if let Some(pdf) = &pdf {
-                text.push_str(&format!(" The PDF stays at {pdf}."));
-            }
-            (
-                Undone {
-                    key,
-                    pdf,
-                    claims: vec![],
-                },
-                text,
-            )
-        }
-        write::Receipt::Zotero { key, .. } => {
-            let text = "Moved the Zotero addition to Trash.".into();
-            (
-                Undone {
-                    key,
-                    pdf: None,
-                    claims: vec![],
-                },
-                text,
-            )
-        }
+    let (key, pdf) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
+        write::AddedTo::Bibtex { key, pdf, .. } => (key, pdf.filter(|pdf| removed.target.holds(pdf))),
+        write::AddedTo::Zotero { key, .. } => (key, None),
     };
-    answer(undone, text, false)
+    let text = crate::catalogue::left(None, pdf.as_slice(), &claims).unwrap_or_default();
+    answer(Undone { key, pdf, claims }, text, false)
 }
 
 fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {
@@ -367,7 +344,7 @@ fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {
     if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(write::WriteProblem::Unreadable.into());
     }
-    let path = path.canonicalize().map_err(|_| write::WriteProblem::Unreadable)?;
+    let path = ibis_sources::real_path(path).map_err(|_| write::WriteProblem::Unreadable)?;
     let before = write::bib::read(&path).map_err(EngineError::from)?;
     Ok((path, before))
 }

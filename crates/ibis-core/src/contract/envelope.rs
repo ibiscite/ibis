@@ -216,6 +216,7 @@ pub enum ErrorReason {
     UnpaywallEmailMissing,
     /// The device has no usable lab catalogue to ask.
     LabCatalogueMissing,
+    LabCatalogueAddress,
     OnlineService,
     /// The online service could not be reached: no connection, or no answer in time.
     OnlineOffline,

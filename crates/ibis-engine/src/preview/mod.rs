@@ -8,7 +8,7 @@ mod evidence;
 mod jobs;
 mod links;
 pub(crate) mod offers;
-pub(crate) mod shell;
+pub(crate) mod reader;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
@@ -32,7 +32,7 @@ pub use ibis_sources::pdf::render::{
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 pub(crate) use links::told;
 pub use offers::QuoteSession;
-pub(crate) use shell::{opening, said};
+pub(crate) use reader::{opening, said};
 
 /// A native text selection, in the same reading order and coordinates as a PDF drag.
 pub struct TranscriptSelection {
@@ -232,7 +232,7 @@ pub enum PreviewWork {
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
     },
-    Link(Box<shell::link::Task>),
+    Link(Box<reader::link::Task>),
     /// What was marked in this PDF where its reference is kept.
     Highlights(Box<PreviewSource>),
     Contents,
@@ -263,12 +263,12 @@ pub enum PreviewResult {
     NoLink,
     Restored {
         doc: Arc<PreviewDocument>,
-        binding: shell::link::Binding,
+        binding: reader::link::Binding,
     },
-    Link(Box<shell::link::Dialog>),
+    Link(Box<reader::link::Dialog>),
     Highlights(Vec<(ItemAnnotation, Vec<contract::PreviewSelectionPage>)>),
     /// The citation, and the page it began on.
-    Cited(Box<contract::PreviewReply>, shell::Made),
+    Cited(Box<contract::PreviewReply>, reader::Made),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
     Contents {
@@ -278,7 +278,7 @@ pub enum PreviewResult {
     Text(PageText),
     Objects(Vec<ObjectBounds>),
     /// Closed, because Windows refuses to print a file that is still open for writing.
-    Print(tempfile::TempPath),
+    Print(ibis_os::scratch::Scratch),
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
@@ -406,7 +406,7 @@ impl Shared {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
                 return None;
             };
-            shell::quote_hit(n, &text, quote, pdf_page.is_some())
+            reader::quote_hit(n, &text, quote, pdf_page.is_some())
         });
         if pdf_page.is_some() && hit.is_none() {
             return Err(PreviewError::Stale);
@@ -420,7 +420,7 @@ impl Shared {
                 .filter(|&n| n > 0 && n <= pages)
                 .or(at);
             let on = preferred.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
-                Reply::Text(text) => shell::passage_hit(n, &text, passage),
+                Reply::Text(text) => reader::passage_hit(n, &text, passage),
                 _ => None,
             });
             if on.is_some() {
@@ -474,7 +474,7 @@ fn seek(
     }
     let (best, pages, whole) = search.end();
     let hit = best.and_then(|n| match renderer.call(Request::Text(n), stopped).ok()?.reply {
-        Reply::Text(text) => shell::passage_hit(n, &text, passage),
+        Reply::Text(text) => reader::passage_hit(n, &text, passage),
         _ => None,
     });
     let pages = if hit.is_some() { pages } else { 0 };
@@ -671,18 +671,25 @@ impl Document {
     }
 }
 
+const PRINTS: ibis_os::scratch::Area = ibis_os::scratch::Area::files("ibis-print-", |name| name == PRINT_FILE);
+const PRINT_FILE: &str = "print.pdf";
+
+pub(crate) fn recover() {
+    cache::TILES.recover(&cache::root());
+    PRINTS.recover(&std::env::temp_dir());
+}
+
 fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
     use std::io::Write as _;
-    let mut file = tempfile::Builder::new()
-        .prefix("ibis-print-")
-        .suffix(".pdf")
-        .tempfile()
-        .map_err(|_| PreviewError::Cache)?;
+    let owner = PRINTS.create(&std::env::temp_dir()).map_err(|_| PreviewError::Cache)?;
+    let mut file =
+        ibis_os::atomic_file::create_private(&owner.path().join(PRINT_FILE)).map_err(|_| PreviewError::Cache)?;
     for chunk in bytes.chunks(64 * 1024) {
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }
-    Ok(PreviewResult::Print(file.into_temp_path()))
+    drop(file);
+    Ok(PreviewResult::Print(owner))
 }
 
 // Only the first line can be a running head. Keep a chapter of the same name.

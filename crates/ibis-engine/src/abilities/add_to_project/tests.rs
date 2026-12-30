@@ -30,7 +30,7 @@ struct Desk {
 impl Desk {
     fn new() -> Self {
         let dir = crate::test_support::scratch().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = ibis_sources::real_path(dir.path()).unwrap();
         let (project, library, settings) = (
             root.join("thesis.bib"),
             root.join("library.bib"),
@@ -146,7 +146,7 @@ fn a_person_sees_the_whole_change_says_yes_and_takes_it_back() {
 
     assert_eq!(
         desk.undo(&made.made.unwrap()),
-        "Took back lantern, bridge. No text in the file’s folder cites them."
+        "Took back lantern, bridge. No text in the file’s folder needs them."
     );
     assert_eq!(desk.text(), PROJECT);
 }
@@ -194,7 +194,7 @@ fn undo_leaves_what_a_co_author_changed_or_uses() {
     desk.write(&desk.text().replace("Imagined Bridge", "Imagined Bridges"));
     assert_eq!(
         desk.undo(&made),
-        "Took back lantern. No text in the file’s folder cites it. bridge stays, because it was changed since."
+        "Took back lantern. No text in the file’s folder needs it. bridge stays, because it was changed since."
     );
     let text = desk.text();
     assert!(

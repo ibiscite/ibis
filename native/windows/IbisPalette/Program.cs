@@ -79,7 +79,7 @@ internal sealed partial class References : DynamicListPage
             if (!await Registered() || turn.IsCancellationRequested)
                 return;
             using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"),
-                useDaemon: true, interfaceLanguage: SettingsDeclaration.Language);
+                interfaceLanguage: SettingsDeclaration.Language);
             var reply = await engine.SystemActionAsync(new SystemActionDesktopSearch(newSearch), turn.Token);
             if (reply is not SystemActionResultDesktopResults hits)
                 return;
