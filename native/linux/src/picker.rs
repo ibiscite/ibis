@@ -187,7 +187,7 @@ struct Picker {
     reading_clue: RefCell<Option<glib::JoinHandle<()>>>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
-    sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
+    sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<connection::Queued>>>,
     closed: Cell<bool>,
     file: RefCell<Option<String>>,
     library_file: RefCell<Option<String>>,

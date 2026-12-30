@@ -3,6 +3,7 @@
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
 use crate::engine::{Process, Saved, Stream};
 use crate::layout_tokens::design;
+use crate::saves::Save;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -1186,11 +1187,15 @@ impl Home {
         }
         let home = self.clone();
         let generation = self.generation.get();
+        let save = Save::of_work(&work);
         glib::spawn_future_local(async move {
             if generation != home.generation.get() {
                 return;
             }
             let answer = home.run_job(work.clone(), generation, basis).await;
+            if let Some(save) = save {
+                save.end(&answer);
+            }
             if generation != home.generation.get() {
                 return;
             }
@@ -1609,7 +1614,10 @@ impl Home {
     }
 
     async fn bib(self: &Rc<Self>, request: HomeChange, destination: HomeSection) -> Option<HomeChangeResult> {
+        // It can wait for its turn on the window's connection.
+        let save = Save::begin();
         let answer = self.call(move |stream| stream.bib(&request)).await;
+        save.end(&answer);
         let failed = match answer {
             Ok(HomeChangeResult::Refused { message }) => message,
             Ok(result) => return Some(result),

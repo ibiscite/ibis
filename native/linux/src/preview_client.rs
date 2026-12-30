@@ -1,6 +1,7 @@
 //! Only the initial RPC owns the picker turn. Wait for its scoped terminal
 //! event off the queue, including events already buffered by the pipe reader.
 use crate::engine::{Completion, Process, Stream};
+use crate::saves::Save;
 use futures_util::future::{Either, select};
 use gtk::{gio, glib};
 use ibis_core::contract::preview::PreviewReply as Reply;
@@ -105,6 +106,22 @@ impl Client {
     }
 
     pub(crate) async fn request_until<M: ShellRow<Result = Reply>>(
+        &self,
+        params: &M::Params,
+        current: impl Fn() -> bool,
+        cancel: impl Future,
+    ) -> io::Result<Reply> {
+        use ibis_engine::ShellMethod::{PreviewAct, PreviewLink};
+        // Only these two change something. Their answer can come long after the request.
+        let save = matches!(M::METHOD, PreviewAct | PreviewLink).then(Save::begin);
+        let answer = self.answer::<M>(params, current, cancel).await;
+        if let Some(save) = save {
+            save.end(&answer);
+        }
+        answer
+    }
+
+    async fn answer<M: ShellRow<Result = Reply>>(
         &self,
         params: &M::Params,
         current: impl Fn() -> bool,

@@ -22,6 +22,7 @@ mod preview_page;
 mod preview_window;
 mod redraw;
 mod review;
+mod saves;
 mod screen_text;
 mod settings;
 mod setup_question;

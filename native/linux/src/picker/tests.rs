@@ -221,17 +221,25 @@ pub(super) fn new_window(id: &str) -> PickerWindow {
     Picker::new_window(&app, None)
 }
 
+/// What the picker sent, without what Quit waits for.
+struct Sent(tokio::sync::mpsc::UnboundedReceiver<super::connection::Queued>);
+impl Sent {
+    fn try_recv(&mut self) -> Result<Message, tokio::sync::mpsc::error::TryRecvError> {
+        self.0.try_recv().map(|(message, _)| message)
+    }
+}
+
 fn recording(
     name: &str,
 ) -> (
     adw::ApplicationWindow,
     Rc<Picker>,
-    tokio::sync::mpsc::UnboundedReceiver<Message>,
+    Sent,
 ) {
     let PickerWindow { window, picker } = window(name);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
-    (window, picker, rx)
+    (window, picker, Sent(rx))
 }
 
 fn window(name: &str) -> PickerWindow {
@@ -832,7 +840,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     show(1, ["a", "b"]);
     let strip = picker.citation_strip().unwrap();
     // A part says when it gets the focus.
-    let settled = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<Message>| while rx.try_recv().is_ok() {};
+    let settled = |rx: &mut Sent| while rx.try_recv().is_ok() {};
     assert!(strip.first_child().unwrap().grab_focus());
     settled(&mut rx);
     let down = || picker.key(gdk::Key::Down, 116, gdk::ModifierType::empty());

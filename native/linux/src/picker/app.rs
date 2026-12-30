@@ -245,6 +245,7 @@ impl PickerApplication {
                     .as_ref()
                     .is_some_and(|window| window.saving())
             };
+            let waiting = move |state: &Self| saving(state) || crate::saves::under_way();
             let quit = |state: &Self, app: &adw::Application| {
                 if !settings::updates::may_quit() {
                     return;
@@ -263,24 +264,27 @@ impl PickerApplication {
                     .is_some_and(|window| window.show_form())
             };
             let replaced = state.making_way.take() || settings::updates::asked();
-            if !saving(state) {
+            if !waiting(state) {
                 if replaced && form(state) {
                     return settings::updates::stay();
                 }
                 return quit(state, app);
             }
-            // A reference that waits to be saved is nowhere else yet. If it
+            // What waits to be saved in any window is nowhere else yet. If it
             // can't be saved, its form stays open and so does Ibis.
             if state.quitting.replace(true) {
                 return;
             }
             let (state, app) = (state.clone(), app.clone());
             glib::spawn_future_local(async move {
-                while saving(&state) {
+                let (mut saved_form, failed) = (false, crate::saves::failed());
+                while waiting(&state) {
+                    saved_form |= saving(&state);
                     glib::timeout_future(Duration::from_millis(100)).await;
                 }
                 state.quitting.set(false);
-                if form(&state) {
+                let kept = (saved_form || replaced) && form(&state);
+                if kept || failed != crate::saves::failed() {
                     settings::updates::stay();
                 } else {
                     quit(&state, &app);

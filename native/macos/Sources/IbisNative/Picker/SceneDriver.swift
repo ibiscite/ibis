@@ -318,9 +318,10 @@ final class SceneDriver: ObservableObject {
     }
 
     func send(_ press: PickerPress) {
+        let save = Save()
         enqueue { [engine] revision in
-            guard press.opening == revision else { return }
-            try await engine.pickerInput(PickerPressMethod.self, press)
+            if press.opening == revision { try await engine.pickerInput(PickerPressMethod.self, press) }
+            save.end()
         }
     }
 
