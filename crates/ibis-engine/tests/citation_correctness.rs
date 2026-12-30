@@ -19,6 +19,7 @@ fn csl(fields: Value) -> Snapshot {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })])
     .unwrap()
 }

@@ -548,7 +548,9 @@ impl Engine {
             .iter()
             .map(|(index, pick)| {
                 let mut map = serde_json::Map::new();
+                let mut whole = true;
                 if let LibraryObject::Record(record) = &pick.object {
+                    whole = !record.parent_missing;
                     map = record.csl.to_map();
                     if let Some(kept) = &kept {
                         dated |= date_access(&mut map, kept);
@@ -556,8 +558,8 @@ impl Engine {
                 }
                 if request.reference_files {
                     match ibis_core::csv::record(&CitableFields::for_shared_csv(map.clone())) {
-                        Some(row) => csv.push_str(&row),
-                        None => not_in_csv.push(*index),
+                        Some(row) if whole => csv.push_str(&row),
+                        _ => not_in_csv.push(*index),
                     }
                 }
                 let fields = CitableFields::for_shared_file(map);
@@ -627,14 +629,19 @@ impl Engine {
         let mut ris_dates_shortened = Vec::new();
         for (at, fields) in fields.iter().enumerate() {
             cancel.check()?;
+            let whole = picks[at]
+                .1
+                .object
+                .as_record()
+                .is_none_or(|record| !record.parent_missing);
             match ibis_core::ris::record(fields) {
-                Ok(record) => {
+                Ok(record) if whole => {
                     ris.push_str(&record.text);
                     if record.date_shortened {
                         ris_dates_shortened.push(at);
                     }
                 }
-                Err(_) => not_in_ris.push(at),
+                _ => not_in_ris.push(at),
             }
         }
         let mut found = if request.pdfs {

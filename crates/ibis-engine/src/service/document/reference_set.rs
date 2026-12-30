@@ -364,7 +364,7 @@ impl Engine {
                 let Some((review, record)) = self
                     .review_records(&state, cancel)?
                     .into_iter()
-                    .find(|(review, _)| review.key == *key)
+                    .find(|(review, record)| review.key == *key && !record.parent_missing)
                 else {
                     return Ok(ReferenceSetResult::Unavailable {});
                 };
@@ -451,6 +451,9 @@ impl Engine {
                     };
                     if !seen.insert(&record.id) {
                         continue;
+                    }
+                    if record.parent_missing {
+                        return Err(EngineError::citation(CitationError::MissingDetails));
                     }
                     let native = record
                         .citation_key()

@@ -25,7 +25,7 @@ use ibis_core::contract::{
 };
 use ibis_core::model::strip_markup;
 use ibis_os::{panic_guard, sync::MutexExt};
-use ibis_sources::project::{another_work, other_doi};
+use ibis_sources::project::another_work;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io;
@@ -88,6 +88,7 @@ impl Row {
             aliases: Vec::new(),
             warnings: Vec::new(),
             identifiers: Vec::new(),
+            parent_missing: false,
         })
     }
 
@@ -304,7 +305,7 @@ impl Additions {
                         // The file itself has that key: nothing waits for it.
                         .filter(|row| !matches!(row.trouble, Some(Trouble::Clash(_))))
                         .filter_map(Row::record)
-                        .any(|open| other_doi(&open, record) == Some(true))
+                        .any(|open| another_work(&open, record))
                 });
                 if taken {
                     refused = Some(EngineError::citation(CitationError::ConflictingKey));

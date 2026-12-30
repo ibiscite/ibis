@@ -904,7 +904,16 @@ mod disk {
         #[cfg(test)]
         laws::disk::touched(path);
         let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
-        file.write_all(bytes)?;
+        let before = file.metadata()?.len();
+        #[cfg(test)]
+        let written = laws::disk::write(&mut file, bytes);
+        #[cfg(not(test))]
+        let written = file.write_all(bytes);
+        if let Err(error) = written {
+            // A full disk took a part. The next line must not come after it.
+            let _ = std::fs::OpenOptions::new().write(true).open(path)?.set_len(before);
+            return Err(error);
+        }
         if flush {
             file.sync_data()?;
             #[cfg(test)]

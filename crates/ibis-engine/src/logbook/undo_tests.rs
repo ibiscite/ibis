@@ -55,6 +55,41 @@ impl Project {
 }
 
 #[test]
+fn the_last_change_stays_the_last_when_the_clock_is_put_back() {
+    let p = Project::new();
+    let first = p.add();
+    let place = p.book.place(&first);
+    let mut record = p.book.record(&first).unwrap();
+    record.at += Duration::from_secs(3600).as_nanos() as u64;
+    write(&place, &record).unwrap();
+    let last = p.edit(&format!("{OAK}@book{{elm,title={{Lamps}}}}\n"));
+    let newest = |book: &Logbook| book.undoable().pop().unwrap().0;
+    assert_eq!(newest(&p.book), last);
+}
+
+#[test]
+fn a_disk_full_in_the_middle_of_a_line_costs_no_record() {
+    for lines in 0..6 {
+        let p = Project::new();
+        let other = p.path.with_file_name("other.bib");
+        fs::write(&other, "").unwrap();
+        let steps = [&p.path, &other].map(|path| bib::step(path, Some(""), OAK).unwrap());
+        let change = Change::by_person("add", "Add".into(), steps.into()).unwrap();
+        laws::disk::fill(lines);
+        let _ = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(()));
+        // There is room again.
+        assert!(p.book.scan().unwrap().blocked.is_empty(), "{lines}");
+        p.book.settle(&p.files.lock().unwrap());
+        for (id, _) in p.book.undoable() {
+            p.undo(&id).unwrap();
+        }
+        for path in [&p.path, &other] {
+            assert_eq!(fs::read_to_string(path).unwrap(), "", "{lines}");
+        }
+    }
+}
+
+#[test]
 fn a_slow_save_offers_undo_as_soon_as_the_written_file_is_confirmed() {
     let p = Project::new();
     let change = p.change();

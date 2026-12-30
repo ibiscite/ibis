@@ -1750,7 +1750,7 @@ mod terminal_tests {
             added_at: None,
             csl: serde_json::from_value(json!({"title":title, "author":[{"family":"Valé"},{"family":"Fen"},{"family":"Ng"},{"family":"Park"}], "issued":{"date-parts":[[2024]]}})).unwrap(),
             citation_keys: vec![CitationKey { value: key.into(), source: CitationKeySource::Zotero }],
-            aliases: vec![], warnings: vec![], identifiers: vec![],
+            aliases: vec![], warnings: vec![], identifiers: vec![], parent_missing: false,
         };
         ibis_engine::SearchHit {
             attachments: vec![],

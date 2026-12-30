@@ -417,9 +417,9 @@ refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the fil
     .app = Check the library for malformed entries.
     .agent = The libraries tool names the malformed entries and their lines; ask the user to repair them.
 refusal-would-change = Some of these references would say something else in a file of their own, so nothing was written.
-    .cli = Give each @string name in the file one meaning and each entry its own key, then try again.
-    .app = Give each @string name in the file one meaning and each entry its own key, then try again.
-    .agent = Ask the user to give each @string name in the file one meaning and each entry its own key, then try again.
+    .cli = Give each @string name one meaning, each entry its own key, and each crossref or xdata its entry in the same file. Then try again.
+    .app = Give each @string name one meaning, each entry its own key, and each crossref or xdata its entry in the same file. Then try again.
+    .agent = Ask the user to give each @string name one meaning, each entry its own key, and each crossref or xdata its entry in the same file, then try again.
 refusal-string-conflict = Both files define the same @string differently, so Ibis doesn’t merge them.
     .cli = Make the two definitions agree, then merge again.
     .app = Make the two definitions agree, then merge again.
@@ -2526,11 +2526,11 @@ problem-missing-key = This reference has no citation key.
     .cli = Cite it with --style instead.
     .agent = A key syntax can’t name it; use a style.
     .app = Give it one in your library (in Zotero, its Citation Key field or Better BibTeX), or choose a style.
-problem-missing-details = This reference has no details to cite yet. Add them in its library.
-    .named = { $reference } has no details to cite yet.
-    .cli = Add a title or author to its entry, then cite it again.
+problem-missing-details = This reference lacks details it is cited by. Add them in its library.
+    .named = { $reference } lacks details it is cited by.
+    .cli = Its entry needs a title or author, and any crossref or xdata entry in the same file. Then cite it again.
     .agent = A formatted citation needs bibliographic details from its library.
-    .app = Add a title or author to it in its library.
+    .app = It needs a title or author, and any crossref or xdata entry in the same file.
 problem-incomplete-names = The names of this reference end with “and others”, so Ibis can’t write them all.
     .named = The names of { $reference } end with “and others”, so Ibis can’t write them all.
     .cli = Put every name in its entry, then cite it again.
@@ -2836,7 +2836,7 @@ cli-share-preview =
        *[other] { $count } files, { $size }. Add --to PATH to write the pack.
     }
 cli-share-not-in-list = the reading list leaves out what its style can’t write: { $keys }
-cli-share-not-in-bibtex = References.bib leaves out what has no usable citation key: { $keys }
+cli-share-not-in-bibtex = References.bib leaves out what has no usable citation key or lacks its crossref or xdata parent: { $keys }
 cli-share-not-in-ris = RIS couldn’t safely export these entries: { $keys }
 cli-share-not-in-set = The reference set omits these entries: { $keys }
 cli-share-not-in-csv = The CSV leaves out these entries, which need a type and a title: { $keys }
@@ -2848,7 +2848,7 @@ cli-export-bib-written =
        *[other] Wrote { $count } entries to { $path }.
     }
 cli-export-bib-unchanged = { $path } is already up to date.
-cli-export-bib-left-out = left out, with no usable citation key or a key another reference has: { $keys }
+cli-export-bib-left-out = left out, with no usable citation key, a key another reference has, or a crossref or xdata parent its file lacks: { $keys }
 bib-export-untitled = untitled reference
 cli-outline-none = This reference has no attachments.
 cli-highlights-none = This reference has no highlights or notes.

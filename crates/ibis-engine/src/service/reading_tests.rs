@@ -68,6 +68,7 @@ fn attachment_snapshot(title: &str, media_type: &str, content: &[u8]) -> Snapsho
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         }),
         LibraryObject::Attachment(Attachment {
             id: ItemRef {

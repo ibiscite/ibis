@@ -389,6 +389,7 @@ pub(crate) fn convert(
             .iter()
             .filter_map(|id| ibis_core::identifier::parse_asked(id))
             .collect(),
+        parent_missing: false,
     }
 }
 

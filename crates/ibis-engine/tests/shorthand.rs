@@ -132,6 +132,7 @@ fn engine(entry: &Entry) -> Engine {
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         })
     };
     let snapshot = Snapshot::new(vec![
@@ -242,6 +243,7 @@ fn each_misreading_found_reads_as_the_person_meant() {
                     aliases: vec![],
                     warnings: vec![],
                     identifiers: vec![],
+                    parent_missing: false,
                 })
             })
             .collect();

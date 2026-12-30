@@ -20,11 +20,12 @@ impl Logbook {
                 return Err(WriteProblem::Invalid.into());
             }
         }
-        self.available(&change)?;
+        let latest = self.available(&change)?;
         let id = Fingerprint::of_bytes(format!("change {}", Proposals::new_id()).as_bytes());
         let record = Record {
             logbook: VERSION,
-            at: now(),
+            // The clock can be put back. The newest change is still the last.
+            at: now().max(latest.saturating_add(1)),
             states: change
                 .steps
                 .iter()

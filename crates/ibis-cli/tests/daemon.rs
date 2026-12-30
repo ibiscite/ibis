@@ -276,6 +276,38 @@ fn a_daemon_at_capacity_refuses_the_connection_and_the_cli_runs_locally() {
     assert_eq!(available.status().library_loads, 0);
 }
 
+/// Every open chat of an AI app keeps a connection for as long as it lasts.
+#[test]
+fn many_ai_chats_leave_room_for_the_picker() {
+    let home = Home::new();
+    let library = home.library();
+    let _process = Process(home.command().arg("daemon").spawn().unwrap());
+    drop(home.connect(Path::new(IBIS)));
+    let mut chats = Vec::new();
+    for _ in 0..33 {
+        let mut chat = Process(
+            home.command()
+                .args(["mcp", "--file"])
+                .arg(&library)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let hello = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+            "capabilities":{},"clientInfo":{"name":"invented","version":"1"}}});
+        writeln!(chat.0.stdin.as_mut().unwrap(), "{hello}").unwrap();
+        let mut reply = String::new();
+        BufReader::new(chat.0.stdout.as_mut().unwrap())
+            .read_line(&mut reply)
+            .unwrap();
+        assert!(reply.contains("serverInfo"), "{reply}");
+        chats.push(chat);
+    }
+    assert!(home.endpoint().picker().is_ok());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline() {

@@ -6,7 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "nod
 import Module, { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { after, test } from "node:test";
+import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -140,9 +140,9 @@ const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
 const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
 
-// Every plugin's link stops when the tests end, as on Obsidian's unload.
+// Every plugin's link stops with its test, as on Obsidian's unload.
 const plugins = [];
-after(() => plugins.forEach((plugin) => plugin.onunload()));
+afterEach(() => plugins.splice(0).forEach((plugin) => plugin.onunload()));
 
 async function modal(data, Plugin = IbisPlugin, view) {
   const plugin = new Plugin();
@@ -1012,6 +1012,9 @@ test("a note's csl and lang properties choose its style, as Pandoc reads them", 
 test("Markdown keeps a reference's own asterisks and brackets as text", () => {
   const runs = [{ text: "Vale, A. (2026). " }, { text: "On *stars* [and] _wind_ ", italic: true }, { text: "Press." }];
   assert.equal(IbisPlugin.markdown(runs), "Vale, A. (2026). *On \\*stars\\* \\[and\\] \\_wind\\_* Press.");
+  // Between two prices Obsidian would set a formula, and it hides what %% encloses.
+  assert.equal(IbisPlugin.markdown([{ text: "US$5–US$10, ~~old~~, ==new== and %%kept%%, 5% = 1/20" }]),
+    "US\\$5–US\\$10, \\~~old\\~~, \\==new\\== and \\%%kept\\%%, 5% = 1/20");
   // Nature raises its citation numbers; H2O lowers its 2.
   assert.equal(IbisPlugin.markdown([{ text: "Waves" }, { text: "3", script: "superscript" }]), "Waves<sup>3</sup>");
   assert.equal(IbisPlugin.markdown([{ text: "H" }, { text: "2", script: "subscript" }, { text: "O" }]), "H<sub>2</sub>O");

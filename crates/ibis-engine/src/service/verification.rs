@@ -2059,6 +2059,45 @@ mod tests {
         typed::definition(rest, number)
     }
 
+    /// Such a record goes into the library as it stands.
+    #[test]
+    fn a_pasted_reference_is_not_split_where_its_parts_are_unclear() {
+        for line in [
+            // Authors are left out.
+            "Fen, R., Moss, T., … Vale, A. (2024). Lanterns. Invented Shore, 7(2), 14–24.",
+            "Fen, R., Moss, T., ... Vale, A. (2024). Lanterns. Invented Shore, 7(2), 14–24.",
+            "Fen, R., Moss, T., . . . Vale, A. (2024). Lanterns. Invented Shore, 7(2), 14–24.",
+            // The journal would join the title.
+            "Fen, R. (2024). Tides in the U.S. Invented Shore, 7, 14.",
+            "Fen, R. (2024). Lanterns at 5 p.m. Invented Shore, 7(2), 14–24.",
+            "Fen, R. (2024). Lanterns, tides, etc. Invented Shore, 7, 14.",
+            "Fen, R. (2024). \u{201c}Lanterns.\u{201d} Invented Shore, 7, 14.",
+            "Fen, R. (2024). \"Lanterns.\" Invented Shore, 7, 14.",
+        ] {
+            assert_eq!(written_record(line), None, "{line}");
+        }
+        for (line, title) in [
+            (
+                "Fen, R. (2024). Life with St. John. Invented Shore, 7, 14.",
+                "Life with St. John",
+            ),
+            (
+                "Fen, R. (2024). Tides in the U.S. and elsewhere.",
+                "Tides in the U.S. and elsewhere",
+            ),
+            (
+                "Fen, R. (2024). \u{201c}Lanterns\u{201d}. Invented Shore, 7, 14.",
+                "Lanterns",
+            ),
+            (
+                "Fen, R. (2024). The \u{201c}lantern\u{201d} problem.",
+                "The \u{201c}lantern\u{201d} problem",
+            ),
+        ] {
+            assert_eq!(written_record(line).unwrap()["title"], title, "{line}");
+        }
+    }
+
     #[test]
     fn a_repeated_list_number_cannot_resolve_a_citation() {
         let text = "See [2] and [3].\n[2] Invented Survey Group (2031). Atlas.\n[2] Invented Survey Group (2032). Island.\n[3] Invented Survey Group (2033). Harbour.";

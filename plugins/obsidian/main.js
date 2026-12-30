@@ -4567,7 +4567,7 @@ function entryRuns(entry) {
 function markdown(runs) {
   return runs
     .map((run) => {
-      let text = run.text.replace(/([\\`*_[\]<>#|])/g, "\\$1");
+      let text = run.text.replace(/([\\`*_[\]<>#|$]|~(?=~)|=(?==)|%(?=%))/g, "\\$1");
       const tag = SCRIPT_TAGS[run.script];
       if (tag && text.trim()) text = `<${tag}>${text}</${tag}>`;
       const mark = (run.bold ? "**" : "") + (run.italic ? "*" : "");

@@ -1893,6 +1893,33 @@ fn a_project_key_taken_after_preview_stops_return_and_drag_even_without_a_doi() 
 }
 
 #[test]
+fn a_key_promised_to_one_work_is_given_again_only_to_that_work() {
+    for (second, sent) in [
+        ("title={Misty Shore},author={Fen, Ada},year={2011}", 0),
+        ("title={Misty Shore}", 0),
+        ("title={Island Atlas},author={Vale, Jo},year={2020}", 1),
+        ("title={Island Atlas: A Survey},author={Vale, Jo}", 1),
+        ("title={Island Atlas},year={2020}", 1),
+        ("title={Island Atlas}", 1),
+    ] {
+        let rig = Switching::new();
+        let first = "@book{atlas,title={Island Atlas},author={Vale, Jo},year={2020}}";
+        let (mut p, project, shown) = project_preview(&rig, first);
+        // Sent, and the app never said whether it arrived.
+        let _ = p.task(&shown, button("cite"), 1);
+        let file = rig.file("second.bib", &format!("@book{{atlas,{second}}}"));
+        let app = project_app(&rig, &project);
+        let mut p = rig.picker();
+        let opening = p.open_with(json!({"language":"en-US","file":file,"app":app}));
+        let scene = p.search(opening, 1, "atlas");
+        assert_eq!(citation_text(&scene), Some("[@atlas]"));
+        p.press(&scene, button("cite"), 2);
+        let (_, tasks) = p.settle();
+        assert_eq!(tasks.len(), sent, "{second}");
+    }
+}
+
+#[test]
 fn a_drag_checks_the_project_and_source_again_for_both_the_row_and_the_citation() {
     let rig = Switching::new();
     let (mut p, project, mut scene) = project_preview(&rig, "@book{atlas,title={Island Atlas},doi={10.5555/atlas}}");

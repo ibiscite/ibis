@@ -29,6 +29,7 @@ fn sample() -> (Snapshot, CitationRequest) {
         aliases: vec![],
         warnings: vec![],
         identifiers: vec![],
+        parent_missing: false,
     })])
     .unwrap();
     let request = CitationRequest {
@@ -373,6 +374,7 @@ fn library(items: &[serde_json::Value]) -> Snapshot {
                     aliases: vec![],
                     warnings: vec![],
                     identifiers: vec![],
+                    parent_missing: false,
                 })
             })
             .collect(),
@@ -1581,6 +1583,7 @@ fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks()
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
         })])
         .unwrap()
     };

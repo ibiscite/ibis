@@ -2318,6 +2318,7 @@ mod tests {
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
+            parent_missing: false,
             csl: serde_json::from_value(json!({
                 "type": "article-journal", "title": title,
                 "author": [{"family": family}], "issued": {"date-parts": [[year]]}

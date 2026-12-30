@@ -226,6 +226,14 @@ fn serve(
         return Ok(());
     }
     let mode: Mode = serde_json::from_value(hello.mode).map_err(|_| io::ErrorKind::InvalidData)?;
+    // A command or an AI app's chat can go on without this process. The picker
+    // and the writing apps cannot, so they always find a place.
+    if matches!(mode, Mode::Cli) && connections.active().streams.len() > MAX_CONNECTIONS / 2 {
+        send_frame_by(&mut framed.writer, &Welcome::Busy, until)?;
+        // On Windows closing the server end can discard unread pipe bytes.
+        let _ = framed.request_by::<Value>(until);
+        return Ok(());
+    }
     let ready = Welcome::Ready(Status {
         pid: std::process::id(),
         library_loads: host.library_loads(),
