@@ -175,10 +175,6 @@ fn writer_file_events_still_work_before_restarting_after_an_update() {
             assert!(code.starts_with(&format!("{citation} RND")));
         }
         write_frame(input, &json!({"result":[]})).unwrap();
-        let verify = read_response_frame(&mut output).unwrap().unwrap();
-        assert_eq!(verify["action"], "read");
-        let field = json!({"id":"one","at":0,"note":0,"code":code,"text":"(Vale, 2024)"});
-        write_frame(input, &json!({"result":{"properties":[], "fields":[field]}})).unwrap();
         let answer = read_response_frame(&mut output).unwrap().unwrap();
         assert!(answer["done"].is_object(), "{answer}");
         assert!(helper.wait().unwrap().success());
