@@ -7,7 +7,9 @@
 //! Each file is wholly there or unchanged. A merge can stop after its list.
 //! Ibis says "saved" only if the whole change is there.
 //!
-//! To cover another way to save, add a test with its own `Save`.
+//! Each kind of document has such a test in the engine's `logbook/laws.rs`,
+//! which doesn't compile while one is missing. The ones here run the whole
+//! program. To cover another way to save, add a test with its own `Save`.
 use super::*;
 use std::fmt::Debug;
 
