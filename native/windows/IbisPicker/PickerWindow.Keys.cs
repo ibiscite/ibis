@@ -100,7 +100,7 @@ public sealed partial class PickerWindow
             // Nothing is on screen to act on yet. A Return must never cite what the person has not seen.
             if (pressed == "Escape" && !repeat)
                 DismissPopup(returnFocus: true);
-            return pressed is "Escape" or "Return" or "Up" or "Down";
+            return pressed is "Escape" or "Return" or "Up" or "Down" || !repeat && HoldEarlyMenu(pressed);
         }
         if (pressed is "Return" or "Space" && focused is ButtonBase or Microsoft.UI.Xaml.Documents.Hyperlink && repeat)
             return true;
@@ -129,6 +129,8 @@ public sealed partial class PickerWindow
             return true;
         }
         if (referencesOpen && pressed == "Return") return true;
+        if (focused is Button part && PanelContent.Children.IndexOf(part) is >= 0 and var place && MovePart(place, pressed, repeat))
+            return true;
         // The menu is on its way. Return must not cite from the list it covers.
         if (heldForMenu is not null && shown.Panel is not PickerPanelMenu && pressed is "Return" or "Up" or "Down")
             return true;
@@ -181,7 +183,7 @@ public sealed partial class PickerWindow
                 target = new PickerSpotRow(rows[index]);
             }
             var at = Drawn();
-            if (match.Id is "cmd-Actions" or "cmd-ChooseFormat" && shown.Panel is null) HoldLetters();
+            if (OpensMenu(match) && shown.Panel is null) HoldLetters();
             Press(at, new PickerTouchButton(match.Id, target));
             if (pressed is not ("Return" or "Escape"))
                 Press(at, new PickerTouchUsed(Mouse: false, Button: match.Id));
@@ -202,6 +204,8 @@ public sealed partial class PickerWindow
                 return true;
             case "PageUp" or "PageDown":
                 Press(new PickerTouchMove(pressed == "PageUp" ? -PageRows : PageRows));
+                return true;
+            case "Left" when Search is { SelectionStart: 0, SelectionLength: 0 } && FocusLastPart():
                 return true;
             case "Backspace" when Search.Text.Length == 0:
                 if (!repeat)

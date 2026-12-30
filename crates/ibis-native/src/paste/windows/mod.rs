@@ -475,7 +475,14 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     }
 
     fn check_clipboard(&self, ticket: i64) -> Result<(), CopyReason> {
-        match ClipboardMark::from_ticket(ticket).current() {
+        let mark = ClipboardMark::from_ticket(ticket);
+        // Another reader can take the citation's data before the paste. It is still the citation.
+        let taken = super::windows_clipboard::render::proof();
+        let mark = taken
+            .as_ref()
+            .and_then(|taken| mark.rendered(taken.get()?))
+            .unwrap_or(mark);
+        match mark.current() {
             Some(true) => Ok(()),
             Some(false) => Err(CopyReason::ClipboardChanged),
             None => Err(CopyReason::PasteUnavailable),

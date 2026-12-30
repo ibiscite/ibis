@@ -454,7 +454,7 @@ def journey(app, env, step):
             with step("search") as look:
                 require(picker)
                 driver.text("lantern")
-                citation = "(Vale & Øster, 2024)"
+                citation = "[@vale2024]"  # The editor is no app Ibis lists, and those get a key.
 
                 def selected():
                     state = read(picker)

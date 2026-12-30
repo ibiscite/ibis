@@ -17,7 +17,16 @@ struct Offer {
     proof: Proof,
 }
 
-pub(crate) type Proof = Arc<OnceLock<ClipboardMark>>;
+/// The one request that took the citation's data. Windows then holds it, and
+/// no later reader is heard: remote desktop or a clipboard manager can be first.
+pub(crate) struct Taken {
+    pub before: ClipboardMark,
+    pub after: ClipboardMark,
+    /// The app the citation was pasted into asked for it.
+    pub by_destination: bool,
+}
+
+pub(crate) type Proof = Arc<OnceLock<Taken>>;
 
 #[link(name = "user32")]
 #[allow(unsafe_code)]
@@ -64,14 +73,17 @@ pub(crate) fn expect(pid: i32) {
 }
 
 impl Offer {
-    fn render(&mut self, requested: u32, reader: i32, mut set: impl FnMut(u32, &[u8]) -> bool) -> bool {
-        if requested != 0 && !self.formats.iter().any(|(kind, _)| *kind == requested) {
-            return false;
+    /// Whether everything is handed over, and if so whether the destination asked for it.
+    fn render(&mut self, requested: u32, reader: i32, mut set: impl FnMut(u32, &[u8]) -> bool) -> Option<bool> {
+        if self.formats.is_empty() || requested != 0 && !self.formats.iter().any(|(kind, _)| *kind == requested) {
+            return None;
         }
         // Finish every representation together so a later rollback never
         // depends on calling the window again under the restore lock.
         self.formats.retain(|(kind, data)| !set(*kind, data));
-        self.formats.is_empty() && requested != 0 && reader > 0 && self.reader == Some(reader)
+        self.formats
+            .is_empty()
+            .then_some(requested != 0 && reader > 0 && self.reader == Some(reader))
     }
 }
 
@@ -106,11 +118,17 @@ pub fn clipboard_message(owner: usize, message: u32, format: u32, reader: i32) {
     }
     if let Ok(mut slot) = OFFER.lock()
         && let Some(offer) = slot.as_mut()
-        && offer.render(if all { 0 } else { format }, reader, |kind, bytes| {
+        && let before = ClipboardMark::pressed()
+        && let Some(by_destination) = offer.render(if all { 0 } else { format }, reader, |kind, bytes| {
             raw::set_without_clear(kind, bytes).is_ok()
         })
     {
-        let _ = offer.proof.set(ClipboardMark::pressed());
+        let after = ClipboardMark::pressed();
+        let _ = offer.proof.set(Taken {
+            before,
+            after,
+            by_destination,
+        });
     }
 }
 
@@ -126,11 +144,11 @@ mod tests {
             ..Default::default()
         };
         let mut first = offer();
-        assert!(!first.render(123, 7, |_, _| true));
-        assert!(!offer().render(13, 8, |_, _| true)); // clipboard manager
-        assert!(!offer().render(0, 7, |_, _| true)); // shutdown
-        assert!(!offer().render(13, 7, |kind, _| kind == 13));
-        assert!(first.render(13, 7, |_, _| true));
-        assert!(!first.render(13, 7, |_, _| true));
+        assert_eq!(first.render(123, 7, |_, _| true), None);
+        assert_eq!(offer().render(13, 8, |_, _| true), Some(false)); // clipboard manager
+        assert_eq!(offer().render(0, 7, |_, _| true), Some(false)); // shutdown
+        assert_eq!(offer().render(13, 7, |kind, _| kind == 13), None);
+        assert_eq!(first.render(13, 7, |_, _| true), Some(true));
+        assert_eq!(first.render(13, 7, |_, _| true), None);
     }
 }

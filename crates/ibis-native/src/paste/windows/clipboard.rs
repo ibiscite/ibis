@@ -348,11 +348,14 @@ impl ClipboardMark {
     }
 
     #[cfg(target_os = "windows")]
-    pub(super) fn rendered(&self, after: &Self) -> Option<Self> {
+    pub(super) fn rendered(&self, taken: &render::Taken) -> Option<Self> {
+        let render::Taken { before, after, .. } = taken;
         // WM_RENDERFORMAT runs on the owner thread. The reader, not the
         // owner, has OpenClipboard, so only count and sequence are available.
-        (after.sequence.is_some() && self.count == after.count).then(|| Self {
+        let same = self.sequence.is_some() && self.sequence == before.sequence && self.count == before.count;
+        (same && after.sequence.is_some()).then(|| Self {
             sequence: after.sequence,
+            count: after.count,
             ..self.clone()
         })
     }
