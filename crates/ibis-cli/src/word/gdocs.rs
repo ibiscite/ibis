@@ -390,7 +390,7 @@ fn handle(
             .is_ok_and(|mut pipe| writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok())
     };
     match (request.method, request.path) {
-        (Some("OPTIONS"), Some("/pair" | "/rpc"))
+        (Some("OPTIONS"), Some("/pair" | "/hello" | "/rpc"))
             if only(&request, "access-control-request-method") == Some(b"POST") =>
         {
             Ok(Reply::Data(Value::Null))
@@ -407,6 +407,15 @@ fn handle(
                         google_docs::ConsentError::Unsaved => unreadable(()),
                     })?;
             Ok(Reply::Data(json!({ "token": token })))
+        }
+        // The sidebar asks first whether this is the Ibis it connected to.
+        (Some("POST"), Some("/hello")) => {
+            let body = json_body(reader, &request, protocol::MAX_REQUEST_BYTES)?;
+            let greeting = pairing
+                .greet(origin, body["nonce"].as_str().unwrap_or_default())
+                .map_err(unreadable)?
+                .ok_or_else(|| refuse("401 Unauthorized", "token"))?;
+            Ok(Reply::Data(json!(greeting)))
         }
         (Some("POST"), Some("/rpc")) => {
             let authorization = only(&request, "authorization");
@@ -598,6 +607,12 @@ mod tests {
         );
     }
 
+    /// The header of a sidebar with this key, once Ibis has greeted it.
+    fn pass(pairing: &Pairing, paired: &Value) -> String {
+        let pass = pairing.pass_for(ORIGIN, paired["token"].as_str().unwrap());
+        format!("Authorization: {pass}\r\n")
+    }
+
     fn answer(pairing: &Pairing, allow: bool) -> Result<Value, &'static str> {
         let output = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
@@ -636,7 +651,7 @@ mod tests {
         assert_eq!(send(""), Err("token"));
         assert_eq!(send("Authorization: Bearer invented\r\n"), Err("token"));
         let token = answer(&pairing, true).unwrap();
-        let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
+        let header = pass(&pairing, &token);
         assert_eq!(send(&header).unwrap()["outcome"], "refreshed");
         let styles = send_request(
             &request("/rpc", &header, r#"{"method":"styles","params":{"limit":100}}"#),
@@ -661,7 +676,7 @@ mod tests {
             )
         };
         assert_eq!(disconnect(&header), Err("token"));
-        let current = format!("Authorization: Bearer {}\r\n", rotated["token"].as_str().unwrap());
+        let current = pass(&pairing, &rotated);
         assert_eq!(disconnect(&current), Ok(Value::Null));
         assert_eq!(send(&current), Err("token"));
     }
@@ -683,7 +698,7 @@ mod tests {
     fn the_script_can_neither_search_nor_read_the_library() {
         let (_folder, pairing) = fresh();
         let token = answer(&pairing, true).unwrap();
-        let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
+        let header = pass(&pairing, &token);
         let send = |call: Value| {
             send_request(
                 &request("/rpc", &header, &call.to_string()),

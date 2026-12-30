@@ -56,6 +56,9 @@ pub struct AdditionPreview {
     pub contents: String,
     /// The PDF attached with it.
     pub attachment: Option<String>,
+    /// What saving also sends, when Crossref is asked about the new DOI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -103,8 +106,23 @@ pub struct Undone {
     pub claims: Vec<Claim>,
 }
 
+/// What saving a record with this DOI also sends, said beside the question; `None` when nothing is sent.
+fn asks_crossref(engine: &Engine, record: &Value) -> Option<String> {
+    let doi = super::doi_value(record.get("DOI")?)?;
+    let http = engine.online_http(&Cancellation::default()).ok()?;
+    http.allows(super::OnlineService::Crossref)
+        .then(|| crate::catalogue::say(crate::catalogue::language(), "cli-add-checks", &[("doi", &doi)]))
+}
+
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+    let sends = asks_crossref(engine, &request.record);
     let mut result = add_reference(engine, request, cancel)?;
+    if let (Added::Preview { preview }, Some(line)) = (&mut result.data, sends) {
+        let text = result.text.get_or_insert_default();
+        text.push('\n');
+        text.push_str(&line);
+        preview.sends = Some(line);
+    }
     // A new work is checked for retractions while Crossref is switched on.
     let record = match &result.data {
         Added::Bibtex { record, .. }
@@ -207,6 +225,7 @@ pub(crate) fn add_checked(
                 changes: preview.changes,
                 contents: preview.contents,
                 attachment: title,
+                sends: None,
             });
         }
         write::AddOutcome::Existing(record) => return existing(record, with_pdf),

@@ -723,7 +723,25 @@ fn all_of<'a>(s: &'a Site, permit: &'a Permit) -> Order<'a> {
     let runs = if permit.back { TakingBack } else { Started };
     s.step.order(permit, &[runs.clone(), runs])
 }
-fn stops<R: Rig>(back: bool, power: bool) {
+fn history_off(t: &Trial) {
+    let settings = t.book.dir().with_file_name("settings.json");
+    fs::write(settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+}
+/// No file of Ibis has the words of a change to references.
+fn no_words(t: &Trial) {
+    if !t.change().of_references() {
+        return;
+    }
+    for entry in fs::read_dir(t.book.dir()).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        let kept = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+        assert!(
+            !["Lake", "Bay", "Hill"].iter().any(|word| kept.contains(word)),
+            "{path:?} {kept}"
+        );
+    }
+}
+fn stops<R: Rig>(back: bool, power: bool, off: bool) {
     let events = [
         "look", "looked", "used", "asked", "carry", "check", "checked", "carried",
     ];
@@ -733,9 +751,16 @@ fn stops<R: Rig>(back: bool, power: bool) {
         }
         for at in 0..R::COUNT {
             let t = trial::<R>();
+            if off {
+                // Nothing else is taken back while history is off.
+                if back && !t.change().of_references() {
+                    return;
+                }
+                history_off(&t);
+            }
             let undo = back.then(|| t.make());
             let place = &t.sites[at].path;
-            let why = format!("Undo={back} power={power} {place:?} {event}");
+            let why = format!("Undo={back} power={power} off={off} {place:?} {event}");
             t.hook(at, event, stop);
             stopped(|| {
                 if let Some(id) = undo {
@@ -746,6 +771,10 @@ fn stops<R: Rig>(back: bool, power: bool) {
             });
             if power {
                 disk::cut_power();
+            }
+            if off {
+                no_words(&t);
+                held::end();
             }
             let writing = !matches!(event, "look" | "looked" | "used" | "asked");
             let mut states = vec![];
@@ -783,7 +812,8 @@ fn stops<R: Rig>(back: bool, power: bool) {
 }
 fn check<R: Rig>() {
     for (back, power) in [(false, false), (false, true), (true, false), (true, true)] {
-        stops::<R>(back, power);
+        stops::<R>(back, power, false);
+        stops::<R>(back, power, true);
     }
     let (t, id) = made::<R>();
     R::partial(&t, &id);
@@ -818,7 +848,7 @@ fn check<R: Rig>() {
 #[test]
 fn documents() {
     for power in [true, false] {
-        stops::<Output>(false, power);
+        stops::<Output>(false, power, false);
     }
     let (t, id) = made::<Output>();
     assert!(!t.book.record(&id).unwrap().undoable());

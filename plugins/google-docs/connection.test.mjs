@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,13 +123,13 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
       throw error;
     } finally { pane.close(); }
   }
-  const mount = () => mountSidebar(html, doc, events, (url, options) => {
+  const mount = (storage = kept) => mountSidebar(html, doc, events, (url, options) => {
     assert.ok(url.startsWith(base + "/"));
     const { method, params } = JSON.parse(options.body);
     authorization = options.headers.Authorization;
     traffic.push(method);
     return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
-  }, kept, choose);
+  }, storage, choose);
   const { elements, main, document } = await mount();
   const { connect, cite, status, citations, bibliography, refresh, style } = elements;
   async function askedTo(what, start, allow) {
@@ -226,8 +227,33 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   for (let i = 0; i < 200 && !away.elements.status.textContent; i++) await pause(25);
   assert.equal(away.main.hidden, true);
   assert.ok(kept.has("ibis-connection"));
+  // While Ibis is closed another program can listen at its port. It answers
+  // the sidebar as it likes and learns nothing that opens Ibis later.
+  const heard = [];
+  const standIn = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    heard.push({ authorization: request.headers.authorization, body });
+    const invented = "ab".repeat(32);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ ok: true, data: { salt: invented, proof: invented, token: invented, styles: [] } }));
+  });
+  await once(standIn.listen(0, "127.0.0.1"), "listening");
+  address = "http://127.0.0.1:" + standIn.address().port;
+  const secret = kept.get("ibis-connection");
+  const fooled = await mount(new Map(kept));
+  for (let i = 0; i < 200 && !heard.length; i++) await pause(25);
+  await pause(500);
+  assert.ok(heard.length);
+  standIn.close();
   serve();
   await listening();
+  assert.ok(!JSON.stringify(heard).includes(secret), "the key stays in the browser");
+  for (const { authorization } of heard) {
+    if (!authorization) continue;
+    const replayed = await http("/rpc", { method: "POST", headers: { ...headers, Authorization: authorization }, body: '{"method":"styles"}' });
+    assert.equal(replayed.status, 401);
+  }
   lines.once("line", () => assert.fail("asked again"));
   await away.elements.connect.onclick();
   assert.equal(away.main.hidden, false, away.elements.status.textContent);

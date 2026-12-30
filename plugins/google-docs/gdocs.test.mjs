@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import { table, FakeDoc, mountSidebar } from "./fake.mjs";
+import { greeting, table, FakeDoc, mountSidebar } from "./fake.mjs";
 import { call, citations, documentStyle, editText, located, run, stepping, survey, returning } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
 import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
@@ -747,14 +747,20 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   for (const value of ["function run(", "function googleDocument(", "Cite your papers here"]) assert.ok(js.includes(value));
   const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.gs"), "utf8"));
   const events = [], requests = [];
-  let expired = false;
+  let expired = false, pass;
   const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
     const { method, params } = JSON.parse(options.body);
-    requests.push(method ?? "pair");
+    requests.push(method ?? url.split("/").at(-1));
+    assert.ok(!JSON.stringify(options).includes("invented"), "the key stays in the browser");
     const ok = data => Response.json({ ok: true, data });
     if (url.endsWith("/pair")) return ok({ token: "invented" });
-    assert.equal(options.headers.Authorization, "Bearer invented");
     if (expired) return Response.json({ ok: false, error: "token" }, { status: 401 });
+    if (url.endsWith("/hello")) {
+      const answer = greeting(JSON.parse(options.body));
+      pass = answer.pass;
+      return ok(answer);
+    }
+    assert.equal(options.headers.Authorization, "Bearer " + pass);
     if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
     if (method === "disconnect") return ok(null);
     throw Error(method);
@@ -808,6 +814,7 @@ async function openedSidebar(doc, answer = () => undefined, kept = new Map()) {
   const pane = await mountSidebar(html, doc, [], async (url, options) => {
     const { method, params } = JSON.parse(options.body);
     const ok = data => Response.json({ ok: true, data });
+    if (url.endsWith("/hello")) return ok(greeting(JSON.parse(options.body), kept.get("ibis-connection")));
     const own = !answer.choose && answer(method, params, ok);
     if (own) return own;
     if (url.endsWith("/pair")) return ok({ token: "invented" });

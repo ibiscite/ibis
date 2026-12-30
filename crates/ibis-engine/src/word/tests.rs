@@ -14,6 +14,8 @@ use std::path::Path;
 /// a footnote at its place.
 #[derive(Default, Clone)]
 pub(crate) struct Paper {
+    /// Word, unless a test says otherwise.
+    app: Option<FieldsApp>,
     book: Option<std::sync::Arc<tempfile::TempDir>>,
     planned: Option<Projected>,
     track_after_insert: bool,
@@ -179,7 +181,7 @@ impl StyleDocument for Paper {
 
 impl Document for Paper {
     fn host(&self) -> Option<FieldsApp> {
-        self.book.as_ref().map(|_| FieldsApp::Word)
+        self.book.as_ref().map(|_| self.app.unwrap_or(FieldsApp::Word))
     }
     fn settings(&self) -> Option<std::path::PathBuf> {
         Some(self.book.as_ref()?.path().join("settings"))
@@ -1042,6 +1044,34 @@ fn taking_back_a_later_edit_leaves_the_earlier_style_and_insertion_undoable() {
     assert_eq!(paper.fields, apa);
     run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
     assert!(paper.fields.is_empty());
+}
+
+#[test]
+fn a_citation_taken_back_leaves_no_words_in_the_record() {
+    let engine = engine();
+    for app in [FieldsApp::Word, FieldsApp::Libreoffice, FieldsApp::GoogleDocs] {
+        let mut paper = Paper::new();
+        let folder = std::sync::Arc::new(tempfile::tempdir().unwrap());
+        paper.book = Some(folder.clone());
+        paper.app = Some(app);
+        let kept = || {
+            let files = std::fs::read_dir(folder.path().join("logbook")).unwrap();
+            let files = files.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+            files
+                .filter(|text| text.contains("Vale") || text.contains("Müller"))
+                .count()
+        };
+        let mut ask = ask(&engine);
+        for key in ["vale2024", "muller2019"] {
+            run(&mut paper, Command::Insert(cite(key)), Some("apa"), false, &mut ask).unwrap();
+        }
+        assert_eq!(kept(), 2, "{app:?}");
+        run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+        assert_eq!((paper.fields.len(), kept()), (1, 1), "{app:?}");
+        // The first one can still be taken back, and then goes too.
+        run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
+        assert_eq!((paper.fields.len(), kept()), (0, 0), "{app:?}");
+    }
 }
 
 #[test]
