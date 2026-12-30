@@ -907,7 +907,7 @@ pub(super) fn deliver(
             .map(|left| now() + left);
         // From here on the app may have it, whatever becomes of this turn.
         // Recorded first, so a lost answer is never taken for a citation not sent.
-        let cayw = route == Write::Editor && !context.for_docs;
+        let cayw = context.editor.is_some() && !context.for_docs && action == DeliveryAction::SendToEditor;
         if send_until.is_some() || cayw {
             claims
                 .sending(&request.delivery, context.draft.clone())
@@ -935,10 +935,16 @@ pub(super) fn deliver(
         };
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
+        let lyx = if let (Some(until), Write::Lyx(id)) = (send_until, &route)
+            && let Some(keys) = citation_keys(engine, &items)
+        {
+            crate::lyx::cite(settings_path, &request.delivery, &keys, id, until, &mut authorize)
+                .map_err(|_| ErrorCode::SourceUnavailable)?
+        } else {
+            None
+        };
         let sent = send_until.and_then(|until| match route {
-            Write::Lyx(id) => citation_keys(engine, &items)
-                .and_then(|keys| crate::lyx::cite(&keys, id, until, &mut authorize))
-                .map(Ok),
+            Write::Lyx(_) => lyx.map(Ok),
             Write::Writer => citation?.word_citation().and_then(|citation| {
                 let whole = crate::Deadline::Delivery.duration();
                 let pressed = context.entered.or_else(|| context.until.checked_sub(whole));
@@ -1068,6 +1074,11 @@ pub(super) fn deliver(
                 None
             }
             (Err(_), None) => {
+                drop(owed);
+                None
+            }
+            (_, Some(DestinationSend::Unconfirmed)) if matches!(route, Write::Lyx(_)) => {
+                // Leave the granted references for a person to confirm.
                 drop(owed);
                 None
             }

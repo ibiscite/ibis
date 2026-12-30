@@ -294,12 +294,14 @@ mod tests {
         assert!(editors.claim(&id, false).is_none());
         assert!(editors.claim(&id, true).is_some());
         let until = Instant::now() + WRITE_DEADLINE;
-        let delivery = DeliveryId::try_from("a".repeat(32)).unwrap();
+        let delivery = cayw::invented::claim(&path);
         thread::scope(|scope| {
             let sending = scope.spawn(|| editors.answer(&id, &delivery, "invented".to_owned(), None, until));
             let answer = answers.recv_timeout(WRITE_DEADLINE).unwrap();
-            std::fs::write(path, r#"{"schema_version":2}"#).unwrap();
-            let sent = cayw::write_by(
+            std::fs::write(&path, r#"{"schema_version":2}"#).unwrap();
+            let sent = cayw::reply(
+                &path,
+                &answer.delivery,
                 answer.text.as_bytes(),
                 answer.until,
                 || editors.waiting(&id),
@@ -307,7 +309,9 @@ mod tests {
             );
             answer.written.send(sent).unwrap();
             assert_eq!(sending.join().unwrap(), Some(false));
+            assert!(editors.answer(&id, &delivery, "again".into(), None, until).is_none());
         });
+        cayw::invented::check(&path, &delivery, crate::logbook::State::NotDone);
     }
 
     #[test]
