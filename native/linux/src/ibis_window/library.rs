@@ -920,37 +920,12 @@ impl Home {
             home.show_row_menu(&list, x, y);
         });
         list.add_controller(click);
-        // GTK's Select All stops at loaded rows.
-        for widget in [list.upcast_ref::<gtk::Widget>(), self.cite.upcast_ref()] {
-            let keys = gtk::ShortcutController::new();
-            let weak = Rc::downgrade(self);
-            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-            keys.add_shortcut(gtk::Shortcut::new(
-                gtk::ShortcutTrigger::parse_string("<Control>a"),
-                Some(gtk::CallbackAction::new(move |_, _| {
-                    if let Some(home) = weak.upgrade()
-                        && home.section.get() == HomeSection::Library
-                    {
-                        home.select_all();
-                        return glib::Propagation::Stop;
-                    }
-                    glib::Propagation::Proceed
-                })),
-            ));
-            widget.add_controller(keys);
-        }
+        // GTK's own shortcut would still select just the loaded rows after a remap.
+        list.action_set_enabled("list.select-all", false);
         let keys = gtk::EventControllerKey::new();
         let weak = Rc::downgrade(self);
         keys.connect_key_pressed(move |keys, key, _, modifiers| {
             let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
-            if key == gdk::Key::z
-                && modifiers == gdk::ModifierType::CONTROL_MASK
-                && let Some(home) = weak.upgrade()
-                && !home.busy.get()
-                && home.menu.activate_action("library.undo", None).is_ok()
-            {
-                return glib::Propagation::Stop;
-            }
             // Escape takes away what stands beside the list, then ends choosing.
             if key == gdk::Key::Escape
                 && modifiers.is_empty()

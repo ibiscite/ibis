@@ -232,7 +232,8 @@ impl Picker {
         }
     }
 
-    pub(super) fn summoned(self: &Rc<Self>, page: Option<PickerReaderPage>) {
+    pub(super) fn summoned(self: &Rc<Self>, page: Option<PickerReaderPage>, choose: Option<PickerChoose>) {
+        self.choose.set(choose);
         if self.process.borrow().is_none() {
             self.start(true, page);
         } else {
@@ -245,14 +246,23 @@ impl Picker {
     }
 
     pub(super) fn open_with_page(&self, summoned: bool, reload: bool, page: Option<PickerReaderPage>) {
+        let paste_ready = self.paste_ready();
         let turn = Turn::Open {
-            foreground_document: self.delivery.focus.take_document(),
+            choose: self.choose.get(),
+            presentation: Box::new(ibis_core::contract::picker::PickerPresentation {
+                foreground_document: self.delivery.focus.take_document(),
+                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
+                paste_ready,
+                crash_report: self.report.as_ref().map(crash::Report::written),
+                update_ready: settings::updates::ready(),
+                offer_login: crate::demo_window::current().is_none() && settings::login::can_enable(),
+                ..Default::default()
+            }),
             editor: self.editor.borrow().clone(),
             writer_token: self.writer_token.borrow().clone(),
             file: self.file.borrow().clone(),
             reload,
             summoned,
-            paste_ready: self.paste_ready(),
             app: self.delivery.focus.app(),
         };
         self.request(turn, Request::Open(page.map(Box::new)));
@@ -410,6 +420,7 @@ impl Picker {
     }
 
     pub(super) fn begin_opening(&self, opening: u64, request: Request) {
+        self.menu_return.take();
         self.opening.set(Some(opening));
         self.reader_page.replace(match request {
             Request::Open(page) => page,

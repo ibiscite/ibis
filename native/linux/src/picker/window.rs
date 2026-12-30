@@ -118,6 +118,7 @@ impl Picker {
         );
         window.add_breakpoint(compact);
         let picker = Rc::new(Picker {
+            report: crash::Report::latest(),
             search,
             fields,
             filter,
@@ -136,6 +137,7 @@ impl Picker {
             assigned: RefCell::default(),
             opening: Cell::default(),
             scene: RefCell::default(),
+            menu_return: RefCell::default(),
             held: RefCell::default(),
             numbering: Cell::default(),
             pending_speech: RefCell::default(),
@@ -164,6 +166,7 @@ impl Picker {
             library_file: RefCell::default(),
             library_extensions: RefCell::default(),
             offering_sources: Cell::default(),
+            choose: Cell::default(),
             editor: RefCell::default(),
             writer_token: RefCell::default(),
             can_suggest_manuscript: Cell::default(),
@@ -251,6 +254,7 @@ impl Picker {
                 && filter.is_child_visible()
                 && let Some(at) = picker.drawn()
             {
+                picker.menu_return.take();
                 picker.press(
                     at,
                     PickerTouch::Filter {
@@ -273,6 +277,7 @@ impl Picker {
                     && let Some(at) = picker.drawn()
                 {
                     picker.cancel_drag();
+                    picker.menu_return.take();
                     picker.press(at, PickerTouch::Composing {});
                 }
                 // GTK commits the preedit after clearing it. Let that change take its

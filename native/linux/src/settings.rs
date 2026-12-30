@@ -1,5 +1,5 @@
 mod app_row;
-mod login;
+pub(crate) mod login;
 mod obsidian;
 mod search;
 pub mod updates;
@@ -125,6 +125,7 @@ pub struct Settings {
     fields: RefCell<HashMap<String, Rc<Field>>>,
     folds: RefCell<Vec<adw::ExpanderRow>>,
     detach: RefCell<Vec<Box<dyn FnOnce()>>>,
+    editors: RefCell<Vec<Editor>>,
     native: HashMap<RowId, adw::ActionRow>,
     additions: adw::ActionRow,
     pub library: LibraryRow,
@@ -138,10 +139,43 @@ pub struct Settings {
     asked: Cell<bool>,
 }
 
+// Retain the active control and its entire path to the window. All
+// other actions on the same row are rebuilt with the new screen number.
+struct Editor {
+    id: String,
+    kind: Option<SettingsTextKind>,
+    group: adw::PreferencesGroup,
+    fold: Option<adw::ExpanderRow>,
+    list: gtk::ListBox,
+    row: adw::ActionRow,
+    actions: gtk::Box,
+}
+
+impl Editor {
+    fn belongs_to(&self, section: &ibis_core::contract::settings::SettingsSection) -> bool {
+        section.collapsed == self.fold.is_some()
+            && section
+                .rows
+                .iter()
+                .any(|line| editor(line) == Some((&self.id, self.kind)))
+    }
+}
+
+fn editor(line: &SettingsLine) -> Option<(&str, Option<SettingsTextKind>)> {
+    line.parts.iter().find_map(|part| match part {
+        Part::Field { id, typed, .. } => Some((id.as_str(), Some(*typed))),
+        Part::Choice {
+            id, segmented: false, ..
+        } => Some((id.as_str(), None)),
+        _ => None,
+    })
+}
+
 struct Field {
     entry: gtk::Entry,
     original: RefCell<String>,
     sending: Cell<bool>,
+    composing: Cell<bool>,
     secret: bool,
 }
 
@@ -376,6 +410,7 @@ impl Settings {
             fields: Default::default(),
             focus: Default::default(),
             detach: Default::default(),
+            editors: Default::default(),
             folds: Default::default(),
         });
         view.connect_search();
@@ -938,39 +973,81 @@ impl Settings {
             self.filter
                 .update_property(&[gtk::accessible::Property::Label(&prompt)]);
         }
+        let mut retained = self.editors.take().into_iter().find(|old| {
+            same && crate::redraw::active(&old.row) && screen.body.iter().any(|section| old.belongs_to(section))
+        });
         for detach in self.detach.take() {
             detach();
         }
+        for field in self.fields.borrow().values() {
+            if let Some(parent) = field.entry.parent().and_downcast::<gtk::Box>()
+                && !retained.as_ref().is_some_and(|old| old.actions == parent)
+            {
+                parent.remove(&field.entry);
+            }
+        }
         self.folds.borrow_mut().clear();
         self.focus.controls.borrow_mut().clear();
-        while let Some(child) = self.body.first_child() {
-            self.body.remove(&child);
+        let mut child = self.body.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            if !retained.as_ref().is_some_and(|old| old.group == widget) {
+                self.body.remove(&widget);
+            }
         }
         let mut target = None;
         for section in screen.body {
-            let group = adw::PreferencesGroup::new();
+            let mut kept = retained.take_if(|old| old.belongs_to(&section));
+            let group = kept.as_ref().map(|old| old.group.clone()).unwrap_or_default();
             let fold = if section.collapsed {
                 let title = section.title.unwrap_or_default();
-                let fold = adw::ExpanderRow::builder()
-                    .title(&title)
-                    .use_markup(false)
-                    .expanded(position.expanded.contains(&title))
-                    .build();
-                if let Some(line) = section.footer {
-                    fold.set_subtitle(&line);
+                let fold = kept.as_ref().and_then(|old| old.fold.clone()).unwrap_or_default();
+                fold.set_use_markup(false);
+                fold.set_title(&title);
+                fold.set_subtitle(section.footer.as_deref().unwrap_or_default());
+                if kept.is_none() {
+                    fold.set_expanded(position.expanded.contains(&title));
+                    group.add(&fold);
                 }
-                group.add(&fold);
                 self.focus.track(&title, 0, &fold);
                 self.folds.borrow_mut().push(fold.clone());
                 Some(fold)
             } else {
-                if let Some(title) = section.title {
-                    group.set_title(&title);
-                }
+                group.set_title(section.title.as_deref().unwrap_or_default());
                 group.set_description(section.footer.as_deref());
                 None
             };
-            self.body.append(&group);
+            if kept.is_none() {
+                self.body.append(&group);
+            } else if let Some(last) = self.body.last_child().filter(|w| *w != group) {
+                self.body.reorder_child_after(&group, Some(&last));
+            }
+            // Own the list so rows can be inserted before a live editor
+            // without removing it from an append-only PreferencesGroup.
+            let list = if let Some(old) = &kept {
+                let mut child = old.list.first_child();
+                while let Some(widget) = child {
+                    child = widget.next_sibling();
+                    if widget != old.row {
+                        old.list.remove(&widget);
+                    }
+                }
+                Some(old.list.clone())
+            } else if section.rows.iter().any(|line| editor(line).is_some()) {
+                let list = gtk::ListBox::builder()
+                    .selection_mode(gtk::SelectionMode::None)
+                    .css_classes(["boxed-list"])
+                    .build();
+                if let Some(fold) = &fold {
+                    fold.add_row(&list);
+                } else {
+                    group.add(&list);
+                }
+                Some(list)
+            } else {
+                None
+            };
+            let mut index = 0;
             let mut library = false;
             for line in section.rows {
                 let origin = line.origin;
@@ -979,7 +1056,20 @@ impl Settings {
                 {
                     continue;
                 }
-                let place = |widget: &gtk::Widget, keep: bool| {
+                let mut place = |widget: &gtk::Widget, keep: bool| {
+                    if let Some(list) = &list
+                        && widget.is::<gtk::ListBoxRow>()
+                    {
+                        if widget.parent().is_none() {
+                            list.insert(widget, index);
+                        }
+                        index += 1;
+                        if keep {
+                            let (list, widget) = (list.clone(), widget.clone());
+                            self.detach.borrow_mut().push(Box::new(move || list.remove(&widget)));
+                        }
+                        return;
+                    }
                     if let Some(fold) = &fold {
                         fold.add_row(widget);
                     } else {
@@ -1000,6 +1090,23 @@ impl Settings {
                     [Part::Native { slot }] => Some(slot),
                     _ => None,
                 };
+                let build = |line: SettingsLine, kept: &mut Option<Editor>| {
+                    let key = editor(&line).map(|(id, kind)| (id.to_owned(), kind));
+                    let old = kept.take_if(|old| editor(&line) == Some((&old.id, old.kind)));
+                    let (row, actions) = self.line(line, old);
+                    if let Some((id, kind)) = key {
+                        self.editors.borrow_mut().push(Editor {
+                            id,
+                            kind,
+                            group: group.clone(),
+                            fold: fold.clone(),
+                            list: list.clone().expect("editable group"),
+                            row: row.clone(),
+                            actions,
+                        });
+                    }
+                    row.upcast()
+                };
                 let desktop = origin.and_then(|id| self.native.get(&id));
                 let (widget, keep): (gtk::Widget, bool) = match slot {
                     Some(SettingsSlot::Brand) => {
@@ -1012,13 +1119,13 @@ impl Settings {
                     }
                     Some(SettingsSlot::Sample) => (self.sample.clone().upcast(), true),
                     Some(SettingsSlot::Additions) => (self.additions.clone().upcast(), true),
-                    Some(SettingsSlot::Shortcut) if desktop.is_none() => (self.line(line).upcast(), false),
+                    Some(SettingsSlot::Shortcut) if desktop.is_none() => (build(line, &mut kept), false),
                     Some(_) => {
                         let Some(row) = desktop else { continue };
                         row.set_sensitive(!line.disabled);
                         (row.clone().upcast(), true)
                     }
-                    None => (self.line(line).upcast(), false),
+                    None => (build(line, &mut kept), false),
                 };
                 place(&widget, keep);
                 if origin == Some(RowId::Library) {
@@ -1074,7 +1181,10 @@ impl Settings {
                         viewport.scroll_to(&target, None);
                     }
                 } else if let Some(widget) = native_focus.filter(|w| w.is_mapped()) {
-                    widget.grab_focus();
+                    // Even another grab on the same editor can reselect its text.
+                    if fallback.as_ref() != Some(&widget) {
+                        widget.grab_focus();
+                    }
                 } else if position.focused.is_some() {
                     s.focus.restore(position.focused);
                 } else if !same && (screen.back || s.sidebar.split.is_collapsed()) {
@@ -1088,12 +1198,14 @@ impl Settings {
         ));
     }
 
-    fn line(self: &Rc<Self>, line: SettingsLine) -> adw::ActionRow {
+    fn line(self: &Rc<Self>, line: SettingsLine, old: Option<Editor>) -> (adw::ActionRow, gtk::Box) {
         let combo = line
             .parts
             .iter()
             .any(|part| matches!(part, Part::Choice { segmented: false, .. }));
-        let row = if combo {
+        let row = if let Some(old) = &old {
+            old.row.clone()
+        } else if combo {
             adw::ComboRow::new().upcast::<adw::ActionRow>()
         } else {
             adw::ActionRow::new()
@@ -1128,9 +1240,21 @@ impl Settings {
         let single = line.parts.len() == 1;
         // An account can have a key field, Save, Manage and Forget. Keep
         // their wire order without forcing them onto a single narrow line.
-        let actions = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        let actions = old
+            .as_ref()
+            .map(|old| old.actions.clone())
+            .unwrap_or_else(|| gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED));
+        let mut child = actions.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            if !widget.is::<gtk::Entry>() {
+                actions.remove(&widget);
+            }
+        }
+        actions.set_margin_top(design::GAP_RELATED);
+        actions.set_margin_bottom(design::GAP_RELATED);
         actions.set_valign(gtk::Align::Center);
-        if (!combo || !single) && !line.link && !line.parts.is_empty() {
+        if actions.parent().is_none() && (!combo || !single) && !line.link && !line.parts.is_empty() {
             row.add_suffix(&actions);
         }
         let mut menu_id = line.label.clone();
@@ -1222,27 +1346,22 @@ impl Settings {
                         actions.append(&buttons);
                     } else {
                         let labels = options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>();
-                        let model = gtk::StringList::new(&labels);
                         let index = options
                             .iter()
                             .position(|o| o.id == selected)
                             .map_or(gtk::INVALID_LIST_POSITION, |i| i as u32);
-                        let expression = gtk::PropertyExpression::new(
-                            gtk::StringObject::static_type(),
-                            None::<&gtk::Expression>,
-                            "string",
-                        );
                         let combo = row.downcast_ref::<adw::ComboRow>().expect("choice row");
-                        combo.set_expression(Some(&expression));
-                        combo.set_model(Some(&model));
-                        combo.set_selected(index);
-                        combo.set_enable_search(options.len() > 8);
-                        combo.connect_selected_notify(move |combo| {
+                        crate::redraw::choices(combo, &labels, index);
+                        let handler = combo.connect_selected_notify(move |combo| {
                             if let Some(option) = options.get(combo.selected() as usize) {
                                 choose(&option.id);
                             }
                         });
                         self.focus.track(&menu_id, 0, combo);
+                        let combo = combo.clone();
+                        self.detach
+                            .borrow_mut()
+                            .push(Box::new(move || combo.disconnect(handler)));
                     }
                 }
                 Part::Field {
@@ -1258,10 +1377,12 @@ impl Settings {
                     entry.set_placeholder_text(Some(&placeholder));
                     entry.update_property(&[gtk::accessible::Property::Label(&line.label)]);
                     self.focus.track(&id, 0, entry);
-                    actions.append(entry);
+                    if entry.parent().is_none() {
+                        actions.append(entry);
+                    } else if let Some(last) = actions.last_child().filter(|w| *w != *entry) {
+                        actions.reorder_child_after(entry, Some(&last));
+                    }
                     row.set_activatable_widget(Some(entry));
-                    let (card, child) = (actions.clone(), entry.clone());
-                    self.detach.borrow_mut().push(Box::new(move || card.remove(&child)));
                     if let Some(label) = submit {
                         let button = action_button(&label);
                         self.focus.track(&id, 1, &button);
@@ -1311,8 +1432,10 @@ impl Settings {
             let menu = key_menu(&line.label, key);
             self.focus.track(&menu_id, 2, &menu);
             row.add_suffix(&menu);
+            let row = row.clone();
+            self.detach.borrow_mut().push(Box::new(move || row.remove(&menu)));
         }
-        row
+        (row, actions)
     }
 
     fn field(self: &Rc<Self>, id: &str, value: &str, typed: SettingsTextKind, auto: bool) -> Rc<Field> {
@@ -1322,7 +1445,10 @@ impl Settings {
         let secret = typed == SettingsTextKind::Secret;
         if let Some(field) = fields.get(id).filter(|f| f.secret == secret) {
             if !secret {
-                if field.entry.text().as_str() == *field.original.borrow() && *field.original.borrow() != value {
+                if !field.composing.get()
+                    && field.entry.text().as_str() == *field.original.borrow()
+                    && *field.original.borrow() != value
+                {
                     field.entry.set_text(value);
                 }
                 field.original.replace(value.into());
@@ -1346,8 +1472,17 @@ impl Settings {
             entry: entry.clone(),
             secret,
             sending: Cell::new(false),
+            composing: Cell::new(false),
             original: RefCell::new(if secret { String::new() } else { value.into() }),
         });
+        if let Some(text) = entry.delegate().and_downcast::<gtk::Text>() {
+            let weak = Rc::downgrade(&field);
+            text.connect_preedit_changed(move |_, preedit| {
+                if let Some(field) = weak.upgrade() {
+                    field.composing.set(!preedit.is_empty());
+                }
+            });
+        }
         fields.insert(id.into(), field.clone());
         let id = id.to_owned();
         entry.connect_activate(glib::clone!(
@@ -1941,5 +2076,96 @@ fn file_choice(file: Result<gio::File, glib::Error>) -> FileChoice {
             FileChoice::Dismissed
         }
         Err(_) => FileChoice::Unavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibis_core::contract::diagnostics::{ShellSystem, Token};
+    use ibis_core::contract::settings::SettingsSection;
+    use ibis_engine::settings::declaration::{self, Platform};
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn refresh_keeps_the_live_text_session_and_rebuilds_its_submit_button() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.SettingsEdit")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let parent = adw::ApplicationWindow::new(&app);
+        let settings = Settings::new(
+            &parent,
+            Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap_or_else(|e| panic!("{e}"))),
+            |_| {},
+            ShellFacts {
+                system: ShellSystem::Linux,
+                app_version: Token::new("1"),
+                app_build: Token::new("1"),
+                os_version: Token::new("1"),
+                last_connection_error: None,
+                paste_permission: None,
+                secure_input: None,
+                shortcut_registered: None,
+                updates: None,
+                deliveries: vec![],
+            },
+            |_| false,
+            |_| {},
+        );
+        let screen = |number| SettingsScreen {
+            number,
+            title: "Projects".into(),
+            pages: vec![],
+            open: PageId::Citing,
+            detail: None,
+            back: false,
+            search: None,
+            effect: None,
+            working: false,
+            body: vec![SettingsSection {
+                title: None,
+                footer: None,
+                collapsed: false,
+                rows: vec![SettingsLine {
+                    label: "Name".into(),
+                    parts: vec![Part::Field {
+                        id: "project".into(),
+                        value: String::new(),
+                        placeholder: String::new(),
+                        typed: SettingsTextKind::Plain,
+                        submit: Some("Create".into()),
+                    }],
+                    ..Default::default()
+                }],
+            }],
+        };
+        settings.draw(screen(1), true, None);
+        settings.window.present();
+        let entry = settings.fields.borrow()["project"].entry.clone();
+        assert!(entry.grab_focus());
+        entry.set_text("Invented tern");
+        entry.select_region(3, 8);
+        let focus = settings.window.root().unwrap().focus().unwrap();
+        let before = (entry.position(), entry.selection_bounds());
+        let button = settings.focus.widget("project", 1).unwrap();
+        // A temporary detach or focus-out also discards unfinished IM input,
+        // even if the exact same GtkText is later focused again.
+        let interrupted = Rc::new(Cell::new(false));
+        let flag = interrupted.clone();
+        focus.connect_unmap(move |_| flag.set(true));
+        let flag = interrupted.clone();
+        let controller = gtk::EventControllerFocus::new();
+        controller.connect_leave(move |_| flag.set(true));
+        focus.add_controller(controller);
+        settings.draw(screen(2), false, None);
+        assert!(!interrupted.get());
+        assert_eq!(settings.window.root().unwrap().focus(), Some(focus));
+        assert_eq!((entry.position(), entry.selection_bounds()), before);
+        assert_eq!(entry.text(), "Invented tern");
+        assert_ne!(button, settings.focus.widget("project", 1).unwrap());
+        parent.destroy();
     }
 }

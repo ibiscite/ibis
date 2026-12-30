@@ -26,6 +26,11 @@ pub(super) fn checks_citations(path: &Path) -> bool {
         .is_some_and(|ext| EXTENSIONS.iter().any(|name| ext.eq_ignore_ascii_case(name)))
 }
 
+/// File names accepted by the document window, including its additional checks.
+pub fn names_a_document(path: &Path) -> bool {
+    checks_citations(path) || crate::abilities::file_checks().any(|ability| ability.accepts_file(path))
+}
+
 /// An extra file type offered in the document window never becomes a picker input.
 pub(super) fn window_extensions() -> Vec<String> {
     let mut names: Vec<_> = EXTENSIONS.iter().map(|ext| (*ext).to_owned()).collect();
@@ -207,10 +212,7 @@ impl Work {
     }
 
     fn supported(&self, document: &Path) -> Result<(), String> {
-        if !document.is_absolute()
-            || (!checks_citations(document)
-                && !crate::abilities::file_checks().any(|ability| ability.accepts_file(document)))
-        {
+        if !document.is_absolute() || !names_a_document(document) {
             return Err(self.words.get("home-unsupported-document"));
         }
         Ok(())

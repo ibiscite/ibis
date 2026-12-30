@@ -602,6 +602,52 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
     window.destroy();
 }
 
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn return_during_menu_filtering_keeps_the_drawn_command_once() {
+    let (window, picker, mut rx) = recording("MenuReturn");
+    window.present();
+    let show = |number, filter: &str, id: &str| {
+        let mut drawn = scene(number, 1);
+        drawn.main = Some(id.into());
+        drawn.panel = Some(PickerPanel::Menu {
+            title: "Lanterns".into(),
+            about: None,
+            filter: filter.into(),
+            preview: None,
+            marked: Some(id.into()),
+            groups: vec![PickerButtonGroup {
+                label: None,
+                buttons: vec![id.into()],
+            }],
+        });
+        picker.draw(Arc::new(drawn));
+    };
+    show(1, "se", "Send");
+    picker.filter.set_text("send");
+    let press = |code| picker.key(gdk::Key::Return, code, gdk::ModifierType::empty());
+    assert!(press(36).is_stop());
+    assert!(press(36).is_stop());
+    show(2, "sen", "Send");
+    show(3, "send", "Send");
+    show(4, "send", "Send");
+    picker.filter.set_text("keep");
+    assert!(press(37).is_stop());
+    show(5, "keep", "Keep");
+    let pressed = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|message| match message {
+            Message::Press(PickerPress {
+                scene,
+                what: PickerTouch::Button { id, .. },
+                ..
+            }) => Some((scene, id)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    window.destroy();
+    assert_eq!(pressed, [(3, "Send".to_owned())]);
+}
+
 #[test]
 fn return_variants_use_the_drawn_buttons_once_even_if_marked_repeatable() {
     use key_presses::{Shortcut, shortcut};
@@ -975,4 +1021,45 @@ fn unicode_return_and_escape_belong_to_the_input_method() {
     window.destroy();
     assert_eq!(buttons, 0);
     assert_eq!(text, "AbaraB");
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn choosing_for_share_returns_only_the_answer_and_only_once() {
+    let (window, picker, mut rx) = recording("ChooseForShare");
+    picker.choose.set(Some(PickerChoose::Many));
+    picker.open(true, false);
+    let Ok(Message::Native(Turn::Open { choose, .. }, request)) = rx.try_recv() else {
+        panic!("expected a picker opening");
+    };
+    assert_eq!(choose, Some(PickerChoose::Many));
+    picker.begin_opening(8, request);
+    picker.draw(Arc::new(scene(1, 1)));
+    let returned = Rc::new(RefCell::new(Vec::new()));
+    let seen = returned.clone();
+    assert!(
+        picker
+            .share
+            .set(Box::new(move |items| seen.borrow_mut().push(items)))
+            .is_ok()
+    );
+    let item = invented_row("2026").id;
+    let task = PickerTaskNews {
+        opening: 8,
+        id: DeliveryId::try_from("a".repeat(32)).unwrap(),
+        clipboard_guard: None,
+        task: PickerTask::Chosen {
+            works: vec![PickedWork {
+                item: item.clone(),
+                cite: ibis_core::contract::Fingerprint::of_bytes(b"shore"),
+            }],
+        },
+    };
+    window.present();
+    for _ in 0..2 {
+        glib::MainContext::default().block_on(picker.task(&task));
+    }
+    assert_eq!(*returned.borrow(), [vec![item]]);
+    assert!(!window.is_visible());
+    window.destroy();
 }

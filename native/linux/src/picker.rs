@@ -2,6 +2,7 @@
 mod app;
 mod citation;
 mod connection;
+mod crash;
 mod drag;
 mod key_presses;
 mod library;
@@ -146,6 +147,7 @@ struct Picker {
     assigned: RefCell<HashSet<u64>>,
     opening: Cell<Option<u64>>,
     scene: RefCell<Option<Arc<PickerScene>>>,
+    menu_return: RefCell<Option<key_presses::MenuReturn>>,
     held: RefCell<HashSet<u32>>,
     numbering: Cell<bool>,
     results: gtk::ListBox,
@@ -170,6 +172,7 @@ struct Picker {
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
     tasks: RefCell<HashSet<DeliveryId>>,
+    report: Option<crash::Report>,
     share: OnceCell<Box<dyn Fn(Vec<ItemRef>)>>,
     pending_drag: RefCell<Option<(String, gtk::GestureDrag)>>,
     active_drag: glib::WeakRef<gdk::Drag>,
@@ -183,6 +186,7 @@ struct Picker {
     library_file: RefCell<Option<String>>,
     library_extensions: RefCell<Vec<String>>,
     offering_sources: Cell<bool>,
+    choose: Cell<Option<PickerChoose>>,
     editor: RefCell<Option<String>>,
     writer_token: RefCell<Option<String>>,
     can_suggest_manuscript: Cell<bool>,
@@ -225,6 +229,7 @@ impl Picker {
         self.reader_page.take();
         self.placement.cancel();
         self.cancel_speech();
+        self.menu_return.take();
         self.held.borrow_mut().clear();
         self.hold_numbers(false);
         self.offering_sources.set(false);

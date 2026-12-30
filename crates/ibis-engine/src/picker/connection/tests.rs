@@ -2838,6 +2838,25 @@ fn one_row_copies_only_the_displayed_work_under_the_original_clipboard_guard() {
 }
 
 #[test]
+fn a_failed_capture_only_reads_the_screenshot_on_a_second_press() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    p.open(false);
+    let shown = p.scene();
+    let (_, capture) = p.task(&shown, button("cmd-SearchFromScreen"), 4);
+    p.done(&capture, json!({"outcome":"failed"}));
+    let offered = p.scene();
+    let (_, copied) = p.task(&offered, button("picker-use-copied-screenshot"), 7);
+    assert_eq!(copied.clipboard_guard, Some(7));
+    assert!(matches!(
+        copied.task,
+        PickerTask::Capture {
+            source: ibis_core::contract::picking::PickerCapture::Screenshot,
+        }
+    ));
+}
+
+#[test]
 fn screen_capture_never_replaces_typing() {
     for (before, during, words, expected) in [
         (
