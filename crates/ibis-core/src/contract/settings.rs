@@ -957,7 +957,10 @@ pub enum SettingsDetailTarget {
     AboutVersion {},
     Diagnostics {},
     PauseAi {},
-    OnlineServices {},
+    OnlineServices {
+        /// The switch a Settings search was for, by its name on that page.
+        at: Option<String>,
+    },
     ClearHistory {},
     ClearSearchHistory {},
     ResetPickerKeys {},

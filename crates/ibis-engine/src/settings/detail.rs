@@ -234,7 +234,7 @@ pub(crate) fn read(
                 ],
             )
         }
-        Target::OnlineServices {} => online_services(saved, engine),
+        Target::OnlineServices { .. } => online_services(saved, engine),
         Target::ClearHistory {} => Page::new(
             "settings-clear-history",
             vec![

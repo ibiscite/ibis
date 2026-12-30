@@ -493,7 +493,7 @@ public sealed partial class SettingsWindow : Window
         if (hit == null || revision != searchRevision || Rows.IsClosed) return;
         sender.IsSuggestionListOpen = false;
         sender.Header = null;
-        Turn(new SettingsActShow(hit.Page), hit.Row);
+        Turn(new SettingsActShow(hit.Page, hit.Detail), hit.Row);
     }
     // Refresh on opening the menu so a changed library never inherits another's checkmark.
     private CommunityToolkit.WinUI.Controls.SettingsCard CommandPaletteCard()

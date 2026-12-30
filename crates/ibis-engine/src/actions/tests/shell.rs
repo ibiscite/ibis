@@ -46,12 +46,20 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
     assert_eq!(
         search["hits"][0],
-        json!({"page":"libraries","row":"reload-library","title":"Reload Library"})
+        json!({"page":"libraries","row":"reload-library","title":"Reload Library","detail":null})
     );
+    let search = s.request::<SettingsSearch>(json!({"query":"crossref"})).unwrap();
+    let service = &search["hits"][0];
+    assert_eq!(service["detail"], json!({"kind":"online-services","at":"crossref"}));
     let mut act = |input| {
         let request = json!({"operation":"act","input":input});
         s.run(ShellMethod::SettingsRead, request)["screen"].clone()
     };
+    let online = act(json!({"act":"show","page":service["page"],"detail":service["detail"]}));
+    let lines = online["body"].as_array().unwrap().iter();
+    let mut lines = lines.flat_map(|section| section["rows"].as_array().unwrap());
+    let landing = lines.find(|line| line["origin"] == service["row"]).unwrap();
+    assert_eq!(landing["label"], "Crossref");
     let links = act(json!({"act":"show","page":"about","detail":{"kind":"about-links"}}));
     let sections = links["body"].as_array().unwrap();
     let rows: Vec<_> = sections

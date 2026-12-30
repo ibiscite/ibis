@@ -31,12 +31,14 @@ struct SettingsMatch: Hashable, Identifiable {
     let id: SettingsRowId
     let pane: SettingsPane
     let title: String
+    let detail: SettingsDetailTarget?
 
     init?(_ hit: SettingsHit, capabilities: SettingsCapabilities) {
         guard SettingsDeclaration.rows[hit.row].map(capabilities.supports) != false else { return nil }
         id = hit.row
         pane = hit.page
         title = hit.title
+        detail = hit.detail
     }
 }
 
@@ -88,6 +90,6 @@ extension SettingsModel {
 
     func reveal(_ match: SettingsMatch) {
         highlighted = match.id
-        choose(match.pane, reveal: match.id)
+        choose(match.pane, detail: match.detail, reveal: match.id)
     }
 }
