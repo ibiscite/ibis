@@ -290,9 +290,6 @@ impl Work {
             .into_iter()
             .rev()
             .find(|offer| matches!(&offer.step, undo::Step::Named { document: Some(path), .. } if path == &real))?;
-        if !undo::still_undoes(&store, &offer.file, &offer.change) {
-            return None;
-        }
         let undo::Step::Named { title: label, .. } = offer.step else {
             return None;
         };

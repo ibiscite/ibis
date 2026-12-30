@@ -2005,7 +2005,6 @@ settings-google-docs-line = Inserta y actualiza citas desde la barra lateral de 
 settings-google-docs-add = Añadir a Google Docs
 settings-google-docs-connected = Conectado.
 google-docs-allow = Permitir
-google-docs-connect = Conectar con Ibis
 google-docs-import-word = Cargar datos de citas de Word
 google-docs-return-word = Guardar datos de citas para Word
 google-docs-caret = Coloca el cursor en un párrafo fuera de una cita.

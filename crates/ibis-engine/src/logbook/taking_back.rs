@@ -91,15 +91,6 @@ impl Logbook {
         self.take_back(files, client, id, cancel, record, |_| true)
     }
 
-    /// Ask the same spots and drafts before showing Undo as before doing it.
-    pub fn can_undo(&self, files: &Proposals, id: &Fingerprint) -> bool {
-        let Some(mut record) = self.record(id).filter(Record::undoable) else {
-            return false;
-        };
-        Self::plan_undo(files, None, &Cancellation::default(), &mut record, |_| true).is_ok()
-            && record.states.iter().flatten().any(|state| *state == State::TakingBack)
-    }
-
     pub(super) fn plan_undo(
         files: &Proposals,
         client: Option<&app::Client<'_>>,

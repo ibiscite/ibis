@@ -1948,7 +1948,6 @@ settings-google-docs-line = Google DocsのIbisサイドバーから引用を挿�
 settings-google-docs-add = Google Docsに追加
 settings-google-docs-connected = 接続済み。
 google-docs-allow = 許可
-google-docs-connect = Ibisに接続
 google-docs-import-word = Word から引用データを読み込む
 google-docs-return-word = Word 用に引用データを保存する
 google-docs-caret = 引用の外の段落にカーソルを置いてください。

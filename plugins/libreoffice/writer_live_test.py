@@ -566,7 +566,7 @@ class WriterLiveTest(unittest.TestCase):
         # Only the list refresh failed. The Word conversion still succeeded.
         plan = self.session.save_plan
         with patch.object(self.session, "save_plan",
-                          side_effect=lambda doc, cmd, *live: None if cmd == "save" else plan(doc, cmd, *live)):
+                          side_effect=lambda doc, cmd: None if cmd == "save" else plan(doc, cmd)):
             self.assertIsNone(self.save())
         self.reopen(path)
         self.assertEqual(self.mark().String, "[2]")

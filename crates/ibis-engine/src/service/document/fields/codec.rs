@@ -173,6 +173,29 @@ pub(crate) fn stamp(app: FieldsApp, xml: &str, put: Option<&str>) -> Option<(Str
     Some((out, old))
 }
 
+/// Compare the instruction, without Word's padding or Writer's mark name.
+/// The order of works in an array matters. JSON object order does not.
+pub(crate) fn instruction(code: &str) -> Option<Value> {
+    let mut value = match Read::parse(code)? {
+        Read::Citation { json, .. } => Value::Object(json),
+        Read::Bibliography { json, .. } => json,
+    };
+    value.sort_all_objects();
+    Some(value)
+}
+
+/// Undo of a pasted field keeps the copy's new identity.
+pub(crate) fn with_id(app: FieldsApp, code: &str, name: &str) -> Option<String> {
+    let Read::Citation { mut json, suffix } = Read::parse(code)? else {
+        return None;
+    };
+    json.insert(
+        "citationID".into(),
+        Value::String(name.strip_prefix("citation ")?.into()),
+    );
+    citation_code(app, &json, &suffix).ok()
+}
+
 pub(crate) fn spot(code: &str) -> Option<String> {
     match Read::parse(code)? {
         Read::Citation { json, .. } => {

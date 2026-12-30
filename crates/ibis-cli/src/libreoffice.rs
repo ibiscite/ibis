@@ -21,7 +21,11 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 
-mod typed;
+impl<R: BufRead, W: Write> document::Dialog for Writer<'_, R, W> {
+    fn ask(&mut self, request: Value) -> Result<Value, Problem> {
+        Writer::ask(self, request)
+    }
+}
 
 pub(super) fn command() -> Command {
     Command::new("libreoffice")
@@ -246,10 +250,26 @@ fn change(
             writer.shown = Some(snapshot);
             Edit::Revise(list, ibis_engine::FieldSet::EditBibliography(changes))
         }
-        "typed" => return typed::repair(&libraries, writer, &mut fields),
+        "typed" => {
+            let (result, told) = document::repair(
+                writer,
+                &mut fields,
+                crate::word::document_default(),
+                libraries.none_open(),
+                |params| {
+                    let found = libraries
+                        .call(&json!({"method":"typed-citations", "params":params}))
+                        .map_err(|_| Problem::Engine)?;
+                    serde_json::from_value(found).map_err(|_| Problem::Engine)
+                },
+            )?;
+            writer.told = told;
+            return Ok(result);
+        }
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "undo" => Edit::Undo,
+        "unlink" => Edit::Unlink,
         "refresh-library" => Edit::RefreshFromLibrary,
         "refresh" | "restore" | "save" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
@@ -491,6 +511,10 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         let mut next = before.clone();
         next.fields = serde_json::from_value(self.ask(placed)?).map_err(|_| Problem::Word(None))?;
         Ok((next, "pending".into()))
+    }
+
+    fn detach(&mut self, until: u64) -> Result<(), Problem> {
+        self.ask(json!({"action":"unlink","until":until})).map(drop)
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<(), Problem> {

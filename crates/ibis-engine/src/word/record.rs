@@ -20,8 +20,34 @@ fn text(value: String) -> Text {
 }
 
 fn field(code: &str, words: &str, note: bool) -> Result<Text, Problem> {
-    let held = (code, words.replace('\r', "\n"), note);
-    serde_json::to_string(&held).map(text).map_err(|_| Problem::Engine)
+    use unicode_normalization::UnicodeNormalization;
+    let words = words.replace("\r\n", "\n").replace('\r', "\n");
+    let raw = serde_json::to_string(&(code, &words, note)).map_err(|_| Problem::Engine)?;
+    let mut held = text(raw);
+    if let Some(body) = crate::service::document::instruction(code) {
+        let same = serde_json::to_vec(&(body, words.nfc().collect::<String>(), note)).map_err(|_| Problem::Engine)?;
+        held.print = Fingerprint::of_bytes(&same);
+    }
+    Ok(held)
+}
+
+pub(super) fn same_field(a: &DocField, b: &DocField) -> Result<bool, Problem> {
+    if a.code == b.code && a.text == b.text {
+        return Ok(true);
+    }
+    Ok(field(&a.code, &a.text, false)?.print == field(&b.code, &b.text, false)?.print)
+}
+
+pub(crate) fn spot_name(edit: &Edit) -> String {
+    if !edit.spot.starts_with("citation ") {
+        return edit.spot.clone();
+    }
+    [&edit.after, &edit.before]
+        .into_iter()
+        .flatten()
+        .filter_map(|side| serde_json::from_str::<(String, String, bool)>(side.text.as_ref()?).ok())
+        .find(|(_, words, _)| !words.trim().is_empty())
+        .map_or_else(|| "citation".into(), |(_, words, _)| super::steps::clipped(&words))
 }
 
 fn parts(value: &str) -> Option<(Fingerprint, Fingerprint)> {
@@ -92,20 +118,36 @@ impl Plan {
     ) -> Result<Self, Problem> {
         let mut original = now.clone();
         original.fields.retain(|f| !inserted.contains(&f.id.as_str()));
-        let mut before = read(app, &original, tab)?;
+        // The renderer gives a pasted citation its own ID. Pair it with
+        // the exact old field for this write only. Undo never merges IDs.
+        let mut copies = std::collections::BTreeMap::new();
         for edit in edits {
-            if let Some(name) = spot(&edit.expect)
-                && before.fields.get(&name) == Some(&None)
-            {
-                let claim = ibis_core::contract::write::Claim {
-                    spot: name,
-                    is: ibis_core::contract::write::Became::Changed,
-                    by: None,
-                    folder_asked: false,
-                };
-                return Err(crate::catalogue::left(None, &[], &[claim]).map_or(Problem::Changed, Problem::Damaged));
+            if inserted.contains(&edit.id.as_str()) {
+                continue;
             }
+            let Some(old) = spot(&edit.expect) else { continue };
+            let name = spot(&edit.code).ok_or(Problem::Changed)?;
+            if old == name {
+                continue;
+            }
+            if !now
+                .fields
+                .iter()
+                .any(|f| f.id != edit.id && spot(&f.code).as_ref() == Some(&old))
+            {
+                return Err(Problem::Changed);
+            }
+            let f = original
+                .fields
+                .iter_mut()
+                .find(|f| f.id == edit.id)
+                .ok_or(Problem::Changed)?;
+            let mut prior = field(&f.code, &f.text, f.note != 0)?;
+            prior.text = None;
+            copies.insert(name.clone(), prior);
+            f.code = crate::service::document::with_id(app, &f.code, &name).ok_or(Problem::Changed)?;
         }
+        let mut before = read(app, &original, tab)?;
         // Only an explicit replacement can supply a new identity for a
         // truncated code. Its complete old words must still stand once.
         for e in edits {
@@ -134,8 +176,9 @@ impl Plan {
         let xml = prefs.or(now.prefs.as_deref()).ok_or(Problem::Changed)?;
         let (prefs, _) = stamp(app, xml, Some(&value)).ok_or(Problem::Changed)?;
         let mut changes = Vec::new();
+        let had_prefs = before.fields.contains_key(PREFS);
         let mut add = |name: String, after: Option<Text>, new: bool| -> Result<(), Problem> {
-            let prior = match before.fields.get(&name) {
+            let mut prior = match before.fields.get(&name) {
                 Some(Some(t)) if !new => Some(t.clone()),
                 None if new => None,
                 _ => return Err(Problem::Changed),
@@ -143,15 +186,22 @@ impl Plan {
             if changes.iter().any(|e: &Edit| e.spot == name) {
                 return Err(Problem::Changed);
             }
-            if prior != after {
-                changes.push(Edit {
-                    spot: name,
-                    before: prior,
-                    after,
-                    at: None,
-                    needs: vec![],
-                });
+            if prior.as_ref().map(|t| &t.print) == after.as_ref().map(|t| &t.print) {
+                // A name alone is permanent. Verify the write but never
+                // offer to put two copies back under one name.
+                let Some(copy) = copies.remove(&name) else {
+                    return Ok(());
+                };
+                before.fields.insert(name.clone(), Some(copy.clone()));
+                prior = Some(copy);
             }
+            changes.push(Edit {
+                spot: name,
+                before: prior,
+                after,
+                at: None,
+                needs: vec![],
+            });
             Ok(())
         };
         let mut moved = std::collections::BTreeMap::new();
@@ -169,7 +219,7 @@ impl Plan {
             let old = unique(&now.fields, &edit.id)?;
             let name = spot(&edit.code).ok_or(Problem::Changed)?;
             let new = inserted.contains(&edit.id.as_str());
-            if old.held || old.code != edit.expect || (!new && spot(&old.code).is_some_and(|id| id != name)) {
+            if old.held || old.code != edit.expect {
                 return Err(Problem::Changed);
             }
             let rendered = super::Edit::new(edit, &old.text);
@@ -203,8 +253,8 @@ impl Plan {
         }
         let (settings, _) = stamp(app, &prefs, None).ok_or(Problem::Changed)?;
         // The identity of a new document has to survive its first Undo.
-        if before.fields.contains_key(PREFS) || edits.is_empty() && moves.is_empty() {
-            add(PREFS.into(), Some(text(settings)), !before.fields.contains_key(PREFS))?;
+        if had_prefs || edits.is_empty() && moves.is_empty() {
+            add(PREFS.into(), Some(text(settings)), !had_prefs)?;
         }
         for id in inserted {
             let original = unique(&now.fields, id)?;
@@ -213,6 +263,19 @@ impl Plan {
                 let name = spot(code).ok_or(Problem::Changed)?;
                 changes.iter_mut().find(|c| c.spot == name).ok_or(Problem::Changed)?.at = Some(original.text.clone());
             }
+        }
+        // A move owns only the space it added or removed. Several fields
+        // cannot go back into a single note with the app's move operation.
+        for movement in moves {
+            let (id, space) = match movement {
+                MoveStep::ToNote { id, remove } => (id, remove),
+                MoveStep::ToText { citations } => {
+                    let [only] = citations.as_slice() else { continue };
+                    (&only.id, &only.before)
+                }
+            };
+            let name = spot(&unique(&original.fields, id)?.code).ok_or(Problem::Changed)?;
+            changes.iter_mut().find(|e| e.spot == name).ok_or(Problem::Changed)?.at = Some(space.clone());
         }
         let step = Step {
             document: before.document.clone(),
@@ -225,12 +288,12 @@ impl Plan {
         Ok(Self { before, step, prefs })
     }
 
-    pub fn apply<T>(
+    pub fn apply(
         self,
         app: FieldsApp,
         doc: &mut dyn super::Document,
-        write: impl FnOnce(&mut dyn super::Document, String) -> Result<T, Problem>,
-    ) -> Result<(T, Fingerprint), Problem> {
+        write: impl FnOnce(&mut dyn super::Document, String) -> Result<super::Outcome, Problem>,
+    ) -> Result<super::Outcome, Problem> {
         let settings = doc.settings().ok_or(Problem::Engine)?;
         if self.step.edits.is_empty() {
             return Err(Problem::Changed);
@@ -248,8 +311,13 @@ impl Plan {
         let current = RefCell::new(Some(self.before));
         let result = RefCell::new(None);
         let send = RefCell::new(Some(move || {
-            let answer = write(doc, self.prefs);
-            let seen = doc.read().and_then(|now| read(app, &now, None));
+            let mut answer = write(doc, self.prefs);
+            let seen = doc.read().and_then(|now| {
+                if let Ok(outcome) = &mut answer {
+                    outcome.locate(&now.fields);
+                }
+                read(app, &now, None)
+            });
             (answer, seen)
         }));
         let client = |request: Option<(&Page, &crate::logbook::Order<'_>)>| {
@@ -261,16 +329,54 @@ impl Plan {
             current.borrow().clone().ok_or_else(|| WriteProblem::NotWritten.into())
         };
         let receipt = book.make_in(&files, Some(&client), change, &|| Ok(()));
-        match result.into_inner() {
-            Some(answer) => Ok((answer?, receipt.map_err(|_| Problem::ChangeUnconfirmed)?.change)),
-            None => Err(Problem::Changed),
+        let mut outcome = result.into_inner().ok_or(Problem::Changed)??;
+        let receipt = receipt.map_err(|_| Problem::ChangeUnconfirmed)?;
+        if !ibis_core::contract::write::Claim::all_done(&receipt.claims) {
+            return Err(Problem::Halfway);
         }
+        outcome.change = Some(receipt.change);
+        outcome.claims = receipt.claims;
+        Ok(outcome)
     }
 
     pub fn send(self, settings: &Path) -> Result<(Pending, String), Problem> {
-        let pending = Pending::start(settings, &self.before, self.step).map_err(|_| Problem::Changed)?;
+        let pending = Pending::start(settings, &self.before, self.step, "fields").map_err(|_| Problem::Changed)?;
         Ok((pending, self.prefs))
     }
+}
+
+// Unlink removes the identity too. Only the open app can take it back.
+// A lost reply can never be proved by the absence of fields.
+pub(super) fn unlink(
+    settings: &Path,
+    app: FieldsApp,
+    now: &Snapshot,
+    tab: Option<&Fingerprint>,
+) -> Result<Pending, Problem> {
+    let mut page = read(app, now, tab)?;
+    let spot = page.document.place();
+    let evidence = Text {
+        bytes: None,
+        text: None,
+        print: Fingerprint::of_bytes(&serde_json::to_vec(&(&now.prefs, &now.fields)).map_err(|_| Problem::Engine)?),
+    };
+    page.fields.clear();
+    page.add(spot.clone(), Some(evidence.clone()));
+    let step = Step {
+        document: page.document.clone(),
+        edits: vec![Edit {
+            spot,
+            before: Some(evidence),
+            after: None,
+            at: None,
+            needs: vec![],
+        }],
+        mark: app::mark(),
+        relies: vec![],
+        created: None,
+        staged: None,
+    };
+    Pending::start(settings, &page, step, "unlink").map_err(|_| Problem::Changed)
 }
 
 fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem> {
@@ -282,9 +388,86 @@ fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem>
     Ok(field)
 }
 
+#[derive(Clone)]
 pub(super) struct Back {
     pub prefs: String,
     pub edits: Vec<super::Edit>,
+    moves: Vec<(String, bool, String)>,
+}
+
+impl Back {
+    pub fn place(
+        &mut self,
+        doc: &mut (impl super::Document + ?Sized),
+        app: FieldsApp,
+        snapshot: &Snapshot,
+    ) -> Result<(), Problem> {
+        let Some((_, notes, _)) = self.moves.first() else {
+            return Ok(());
+        };
+        let ids: Vec<_> = self.moves.iter().map(|(id, _, _)| id.clone()).collect();
+        let places = doc.places(*notes, &ids)?;
+        doc.check_places(snapshot)?;
+        let mut steps = Vec::new();
+        for place in places.iter().rev() {
+            let [id] = place.ids.as_slice() else {
+                return Err(Problem::Changed);
+            };
+            let (_, target, space) = self
+                .moves
+                .iter()
+                .find(|(key, _, _)| key == id)
+                .ok_or(Problem::Changed)?;
+            if target != notes {
+                return Err(Problem::Changed);
+            }
+            steps.push(if *notes {
+                if !place.before.ends_with(space) {
+                    return Err(Problem::Changed);
+                }
+                MoveStep::ToNote {
+                    id: id.clone(),
+                    remove: space.clone(),
+                }
+            } else {
+                if !place
+                    .outside
+                    .as_ref()
+                    .is_some_and(|s| s.chars().all(|c| matches!(c, ' ' | '\u{2}' | '\n' | '\r')))
+                {
+                    return Err(Problem::Changed);
+                }
+                MoveStep::ToText {
+                    citations: vec![crate::service::document::SpacedCitation {
+                        id: id.clone(),
+                        before: space.clone(),
+                    }],
+                }
+            });
+        }
+        if steps.len() != ids.len()
+            || ids
+                .iter()
+                .any(|id| places.iter().filter(|p| p.ids.contains(id)).count() != 1)
+        {
+            return Err(Problem::Changed);
+        }
+        doc.convert(&steps)?;
+        // Docs sends the moves and fields in a single batch.
+        if app != FieldsApp::GoogleDocs {
+            let moved = doc.read()?;
+            let plan = crate::FieldsAnswer {
+                steps,
+                edits: self.edits.iter().map(|e| e.source.clone()).collect(),
+                ..Default::default()
+            };
+            let answer = snapshot.follow(&moved, plan, (app == FieldsApp::Word).then_some(&places))?;
+            for (edit, source) in self.edits.iter_mut().zip(answer.edits) {
+                *edit = super::Edit::new(&source, &edit.old_text);
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn back(
@@ -292,15 +475,17 @@ pub(super) fn back(
     app: FieldsApp,
     now: &Snapshot,
     tab: Option<&Fingerprint>,
+    named: Option<&Fingerprint>,
 ) -> Result<app::Reversal<Back>, Problem> {
     let page = read(app, now, tab)?;
-    Pending::back(settings, &page, |step| {
+    Pending::back(settings, &page, named, |step| {
         let Document::App { id, .. } = &step.document else {
             return None;
         };
         let mark = format!("{}:{}", id.as_str(), step.mark.as_str());
         let mut prefs = now.prefs.as_deref()?;
         let mut edits = Vec::new();
+        let mut moves = Vec::new();
         for change in &step.edits {
             if change.spot == PREFS {
                 prefs = change.before.as_ref()?.text.as_deref()?;
@@ -315,7 +500,7 @@ pub(super) fn back(
                 Some(t) => serde_json::from_str::<(String, String, bool)>(t.text.as_ref()?).ok()?,
             };
             if note != (field.note != 0) {
-                return None;
+                moves.push((field.id.clone(), note, change.at.clone()?));
             }
             let code_only = !code.is_empty() && text == field.text.replace('\r', "\n");
             let paragraphs = if code_only || text.is_empty() {
@@ -348,7 +533,7 @@ pub(super) fn back(
             edits.sort_by_key(|e| std::cmp::Reverse(now.fields.iter().position(|f| f.id == e.id)));
         }
         let (prefs, _) = stamp(app, prefs, Some(&mark))?;
-        Some(Back { prefs, edits })
+        Some(Back { prefs, edits, moves })
     })
     .map_err(|_| Problem::Changed)
 }
@@ -429,11 +614,12 @@ impl StyleUndo {
         let [step] = record.change.steps.as_slice() else {
             return Err(Problem::Changed);
         };
+        // A later Undo leaves its own mark. As for every other Undo,
+        // check the document and the fields, then require this exact offer.
         let page = read(app, &now, None)?;
         if now.tracked
             || now.notes != 0
             || step.edits.len() != now.fields.len() + 1
-            || !page.marks.contains(&step.mark)
             || !page
                 .look(step)
                 .is_ok_and(|seen| seen.now.iter().all(|n| *n == crate::logbook::Now::After))
@@ -469,7 +655,7 @@ impl StyleUndo {
 
     pub fn apply(self, doc: &mut impl StyleDocument, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         let now = self.check(doc, fields, true)?;
-        doc.take_back(&now).map_err(|e| {
+        doc.take_back(&now, Some(&self.0)).map_err(|e| {
             if matches!(e, Problem::Word(_) | Problem::ChangeUnconfirmed) {
                 Problem::Halfway
             } else {

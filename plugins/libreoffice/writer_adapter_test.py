@@ -6,12 +6,12 @@ import faulthandler
 import hashlib
 from io import BytesIO
 import json
+import re
 import os
 from pathlib import Path
 import runpy
 import subprocess
 import sys
-import threading
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import time
@@ -273,6 +273,15 @@ class WriterAdapterTest(unittest.TestCase):
             part.assert_called_once_with(cursor.getText(), cursor.getStart(), 5, 4)
             self.assertEqual(part.return_value.CharWeight, 150)
 
+    def test_a_changed_paragraph_never_gets_the_reviewed_link(self):
+        self.checked_fields()
+        self.writer.links = (["typed-0"], [(0, "(Fen, 2021)", 0)], ["(Fen, 2021)"], [])
+        self.writer.texts = Mock(return_value=["Other words (Fen, 2021)"])
+        self.writer.attach = Mock()
+        with self.assertRaisesRegex(WriterError, "typed-changed"):
+            self.writer.apply(None, [{"id": "typed-0", "code": "ZOTERO_ITEM CSL_CITATION {}"}])
+        self.writer.attach.assert_not_called()
+
     def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
         old, new = Mock(), Mock()
         self.checked_fields(({"id": "b1", "code": "old"}, old), ({"id": "b2", "code": "new"}, new))
@@ -497,22 +506,15 @@ class HelperTest(unittest.TestCase):
         self.session["frames"] = lambda stream: iter([
             {"action": "read"}, {"action": "write", "prefs": None, "edits": []},
         ])
-        self.assertIsNone(self.session["save_plan"]({"fields": []}, "save"))
+        self.session["WORDS"]["step-refresh"] = "Refresh"
+        step = self.session["Step"] = Mock()
+        step.return_value.end.side_effect = lambda failed: failed
+        self.writer.read.return_value = {"fields": []}
+        self.writer.apply.return_value = []
+        self.assertIsNone(self.session["save_plan"](self.writer, "save"))
+        step.return_value.end.assert_called_once_with("failed")
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
-
-    def test_save_writes_before_ibis_reads_again_and_only_on_the_callers_thread(self):
-        self.session["frames"] = lambda stream: iter([
-            {"action": "read"}, {"action": "write", "prefs": None, "edits": [1]}, {"action": "read"},
-            {"done": {"written": 1}},
-        ])
-        seen, sent = [], []
-        self.session["send"] = lambda process, frame: sent.append(frame.get("result"))
-        apply = lambda **edit: seen.append((threading.get_ident(), edit["edits"]))  # noqa: E731
-        plan = self.session["save_plan"]({"fields": []}, "save", apply, lambda: {"fields": len(seen)})
-        self.assertEqual(plan, [{"prefs": None, "edits": [1]}])
-        self.assertEqual(seen, [(threading.get_ident(), [1])])
-        self.assertEqual(sent[-1], {"fields": 1})
 
     def test_save_retries_once_when_the_insert_helper_ends_before_its_first_frame(self):
         fresh = self.start.return_value = Mock()
@@ -685,10 +687,15 @@ class Paper:
     def apply(self, prefs, edits):
         for edit in edits:
             self.change()
-            if edit["id"] == "pending":
+            if not edit["code"]:
+                self.fields.pop(list(self.ids()).index(edit["id"]))
+            elif edit["id"] == "pending":
                 self.fields.append([edit["code"], edit["text"], False])
             else:
-                self.fields[list(self.ids()).index(edit["id"])][:2] = edit["code"], edit["text"]
+                field = self.fields[list(self.ids()).index(edit["id"])]
+                field[0] = edit["code"]
+                if not edit.get("code_only"):
+                    field[1] = edit["text"]
         if prefs is not None:
             self.change()
             self.prefs = prefs
@@ -751,12 +758,14 @@ class StoppedEditTest(unittest.TestCase):
         token = str(self.serial).zfill(32)
         path = self.requests / f"{token}.json"
         path.touch(mode=0o600)
-        if isinstance(book, str):
-            identity = "urn:ibis:" + hashlib.sha256(book.encode()).hexdigest()
-            book = {**CITATION["citationItems"][0]["itemData"], "title": book, "id": identity}
-        reference = {"identity": book["id"], "item_data": json.dumps(book)}
+        def reference(item):
+            if isinstance(item, str):
+                identity = "urn:ibis:" + hashlib.sha256(item.encode()).hexdigest()
+                item = {**CITATION["citationItems"][0]["itemData"], "title": item, "id": identity}
+            return {"identity": item["id"], "item_data": json.dumps(item)}
+        references = list(map(reference, book if isinstance(book, list) else [book]))
         path.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900,
-                                    "citation": {"style": style, "references": [reference]}, "corrected": corrected}))
+                                    "citation": {"style": style, "references": references}, "corrected": corrected}))
         _, failed = self.addon["run"](writer, "insert", token)
         # Ibis answers the picker after the add-on has closed the Undo step.
         until = time.monotonic() + 5
@@ -949,6 +958,45 @@ class StoppedEditTest(unittest.TestCase):
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]
+
+    def test_copies_in_caption_and_note_have_independent_undo(self):
+        paper = Paper()
+        paper.fields.clear()
+        self.insert(paper, "Island")
+        code, text, _ = paper.fields[0]
+        for i in range(2):
+            paper.fields.append([code.split(" RND")[0] + f" RNDcopy{i}", text, bool(i)])
+        writer = Mock(wraps=paper, document=paper)
+        self.assertIsNone(self.addon["run"](writer, "refresh")[1])
+        def identity(code):
+            return json.JSONDecoder().raw_decode(code, code.index("{"))[0]["citationID"]
+        self.assertEqual(len({identity(f[0]) for f in paper.fields}), 3)
+        before = deepcopy(paper.fields)
+        self.assertIsNone(self.restyle(paper, "apa"))
+        del paper.fields[1]
+        self.assertIsNone(self.addon["run"](writer, "undo", title="Undo")[1])
+        self.assertEqual(paper.fields, [before[0], before[2]])
+
+    def test_three_undos_return_the_pair_and_the_original_text(self):
+        paper = Paper()
+        paper.fields.clear()
+        self.insert(paper, "Island")
+        def read():
+            prefs = "".join(piece[1] for piece in paper.prefs)
+            return re.sub(r'<pref name="ibisStep" [^>]*/>', '', prefs), deepcopy(paper.fields)
+        one = read()
+        self.insert(paper, ["Map", "Bay"])
+        self.assertIn("Map", paper.fields[-1][0])
+        self.assertIn("Bay", paper.fields[-1][0])
+        two = read()
+        self.assertIsNone(self.restyle(paper, "apa"))
+        three = read()
+        self.assertIsNone(self.restyle(paper, "chicago notes"))
+        self.assertTrue(all(noted for _, _, noted in paper.fields))
+        writer = Mock(wraps=paper, document=paper)
+        for expected in (three, two, one):
+            self.assertIsNone(self.addon["run"](writer, "undo", title="Undo")[1])
+            self.assertEqual(read(), expected)
 
     def assert_whole_or_as_before(self, stop):
         cited = Paper()

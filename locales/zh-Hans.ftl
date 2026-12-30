@@ -1087,7 +1087,6 @@ settings-google-docs-line = 在 Google 文档的 Ibis 边栏中插入和更新�
 settings-google-docs-add = 添加到 Google 文档
 settings-google-docs-connected = 已连接。
 google-docs-allow = 允许
-google-docs-connect = 连接 Ibis
 google-docs-import-word = 从 Word 加载引文数据
 google-docs-return-word = 保存供 Word 使用的引文数据
 google-docs-caret = 请将光标放在引用之外的段落中。
