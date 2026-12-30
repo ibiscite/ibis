@@ -900,7 +900,6 @@ choice-library-file = Elegir archivo de biblioteca…
 
 reader-thumbnails = Páginas
 reader-selection = Texto seleccionado
-reader-region = Páginas de { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = Página { $index } de { $count } del PDF
 reader-printed-page = Número de página impreso
@@ -1358,9 +1357,7 @@ home-export-html = HTML…
 home-export-markdown = Markdown…
 home-export-text = Texto sin formato…
 home-export-rich-text = Texto enriquecido…
-home-save-bibliography = Guardar bibliografía
 home-citation-style = Estilo de cita
-home-change-selection = Cambiar selección
 home-open-with = Abrir con…
 home-pack-unresolved = Cita sin resolver omitida — { $key }
 pack-withheld = Ibis omitió { $what } de { $reference } para evitar incluir una ruta privada en el paquete.
@@ -1374,7 +1371,6 @@ home-open-document = Abrir documento
 home-reveal-file = Mostrar archivo
 home-edit-there = Edita esta referencia en { $library }.
 home-copy-pack = Copiar
-home-list-copied = Se ha copiado la lista de lectura. Pégala en un chat o correo electrónico.
 home-open-reference = Abrir referencia
 home-refresh = Actualizar
 home-pack-summary = { $references ->
@@ -1386,9 +1382,6 @@ home-pack-summary = { $references ->
     [many] { $attachments } adjuntos
    *[other] { $attachments } adjuntos
     }
-home-current-draft = Borrador actual
-home-chosen-references = Referencias elegidas
-home-choose-references = Elegir en el selector
 home-start-references = Iniciar un archivo de referencias…
 home-paste-to-add = Pegar para añadir…
 home-reference-input = Introduce un identificador, referencia o título.
@@ -1651,7 +1644,6 @@ palette-added = Referencia añadida.
 palette-open-reference = Abrir referencia
 palette-open-at-page = Abrir en la página
 palette-reveal-in-zotero = Mostrar en Zotero
-palette-search-formats = Buscar formatos
 palette-no-formats = No hay formatos coincidentes
 picker-format-remember-app = Usar por omisión para esta app
 reason-strict-citation = El modo estricto requiere una cita completa sin pérdidas ni problemas de fuentes.
@@ -2645,8 +2637,6 @@ libreoffice-addon-format-plain = Este formato de archivo no admite citas activas
 
 home-check-library = Comprobar biblioteca
 home-pack-numbered = Numerado
-home-share-link = Compartir como enlace
-home-share-link-help = Ibis guarda el paquete en esta carpeta de la nube y abre el menú para compartir. El servicio crea un enlace que permite a cualquiera que lo tenga abrir el paquete, incluidos los PDF.
 home-checking-free-copies = Buscando copias gratuitas…
 home-twice = «{ $title }» está más de una vez en esta biblioteca
 send-status = Subiendo el paquete…

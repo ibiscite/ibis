@@ -725,7 +725,6 @@ palette-added = أُضيف المرجع.
 palette-open-reference = افتح المرجع
 palette-open-at-page = افتح عند الصفحة
 palette-reveal-in-zotero = اكشف في Zotero
-palette-search-formats = ابحث في التنسيقات
 palette-no-formats = لا تنسيقات مطابقة
 
 ## Settings
@@ -1732,9 +1731,7 @@ home-export-html = HTML…
 home-export-markdown = Markdown…
 home-export-text = نص عادي…
 home-export-rich-text = نص منسّق…
-home-save-bibliography = احفظ قائمة المراجع
 home-citation-style = نمط الاستشهاد
-home-change-selection = غيّر التحديد
 home-open-with = افتح باستخدام…
 home-pack-unresolved = استُبعد استشهاد لم يُعثر عليه — { $key }
 pack-withheld = استبعد Ibis { $what } من { $reference } لتجنّب إدراج مسار خاص في الحزمة.
@@ -1748,7 +1745,6 @@ home-open-document = افتح المستند
 home-reveal-file = اكشف الملف
 home-edit-there = عدّل هذا المرجع في { $library }.
 home-copy-pack = انسخ
-home-list-copied = نُسخت قائمة القراءة. الصقها في أي محادثة أو رسالة بريد.
 home-open-reference = افتح المرجع
 home-refresh = حدّث
 home-pack-summary = { $references ->
@@ -1766,9 +1762,6 @@ home-pack-summary = { $references ->
     [many] { $attachments } مرفقًا
    *[other] { $attachments } مرفق
     }
-home-current-draft = المسودة الحالية
-home-chosen-references = المراجع المختارة
-home-choose-references = اختر في المنتقي
 home-start-references = ابدأ ملف مراجع…
 home-paste-to-add = الصق للإضافة…
 home-reference-input = أدخل معرّفًا أو مرجعًا أو عنوانًا.
@@ -2018,7 +2011,6 @@ locator-short-version = إصدار
 locator-short-act = فصل
 reader-thumbnails = الصفحات
 reader-selection = تم تحديد النص
-reader-region = صفحات { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = صفحة PDF { $index } من { $count }
 reader-printed-page = الصفحة المطبوعة
@@ -2667,8 +2659,6 @@ libreoffice-addon-format-plain = لا يدعم تنسيق الملف هذا ال
 
 home-check-library = افحص المكتبة
 home-pack-numbered = مرقّم
-home-share-link = شارك كرابط
-home-share-link-help = يحفظ Ibis الحزمة في هذا المجلد السحابي ويفتح قائمة المشاركة. تنشئ الخدمة السحابية رابطًا يتيح لكل من يملكه فتح الحزمة بما فيها ملفات PDF.
 home-checking-free-copies = جارٍ البحث عن نسخ مجانية…
 home-twice = «{ $title }» موجود أكثر من مرة في هذه المكتبة
 send-status = جارٍ رفع الحزمة…

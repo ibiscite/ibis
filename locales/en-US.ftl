@@ -1225,7 +1225,6 @@ choice-library-file = Choose a Library File…
 
 reader-thumbnails = Pages
 reader-selection = Text selected
-reader-region = Pages of { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF page { $index } of { $count }
 reader-printed-page = Printed page
@@ -1952,9 +1951,7 @@ home-export-html = HTML…
 home-export-markdown = Markdown…
 home-export-text = Plain Text…
 home-export-rich-text = Rich Text…
-home-save-bibliography = Save Bibliography
 home-citation-style = Citation Style
-home-change-selection = Change Selection
 home-open-with = Open With…
 home-pack-unresolved = Unresolved citation left out — { $key }
 pack-withheld = Ibis left out { $what } for { $reference } to keep a private path out of the pack.
@@ -1969,9 +1966,6 @@ home-open-document = Open Document
 home-reveal-file = Reveal File
 home-edit-there = Edit this reference in { $library }.
 home-copy-pack = Copy
-home-share-link = Share as Link
-home-share-link-help = Ibis saves the pack in this cloud folder and opens the share menu. The cloud service makes the link, and anyone with the link can open the pack, PDFs included.
-home-list-copied = Reading list copied. Paste it into any chat or email.
 home-open-reference = Open Reference
 home-refresh = Refresh
 home-pack-summary = { $references ->
@@ -1981,9 +1975,6 @@ home-pack-summary = { $references ->
     [one] 1 attachment
    *[other] { $attachments } attachments
     }
-home-current-draft = Current Draft
-home-chosen-references = Chosen References
-home-choose-references = Choose in Picker
 home-start-references = Start a References File…
 home-paste-to-add = Paste to Add…
 home-reference-input = Enter an identifier, reference, or title.
@@ -2480,7 +2471,6 @@ palette-added = Reference added.
 palette-open-reference = Open Reference
 palette-open-at-page = Open at Page
 palette-reveal-in-zotero = Reveal in Zotero
-palette-search-formats = Search formats
 palette-no-formats = No matching formats
 picker-format-remember-app = Make Default for This App
 reason-strict-citation = Strict mode requires a complete citation without losses or source problems.
@@ -4551,7 +4541,6 @@ home-local-year = Year
 home-local-notes = Notes
 home-local-cite = Copy Citation
 home-attach-pdf = Attach PDF…
-home-pdf-attached = Attached { $file }. The PDF stays where it is.
 home-pdf-detached = { $file } is no longer attached.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }

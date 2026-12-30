@@ -891,7 +891,6 @@ choice-library-file = ライブラリファイルを選択…
 
 reader-thumbnails = ページ
 reader-selection = テキストを選択しました
-reader-region = { $title }のページ
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
 reader-printed-page = 印刷ページ番号
@@ -1331,9 +1330,7 @@ home-export-html = HTML…
 home-export-markdown = Markdown…
 home-export-text = プレーンテキスト…
 home-export-rich-text = リッチテキスト…
-home-save-bibliography = 文献リストを保存
 home-citation-style = 引用スタイル
-home-change-selection = 選択を変更
 home-open-with = このアプリで開く…
 home-pack-unresolved = 未解決のため除外した引用 — { $key }
 pack-withheld = パックに個人用のパスが含まれないよう、Ibis は { $reference } の{ $what }を除外しました。
@@ -1347,7 +1344,6 @@ home-open-document = 書類を開く
 home-reveal-file = ファイルの場所を表示
 home-edit-there = この参考文献は{ $library }で編集します。
 home-copy-pack = コピー
-home-list-copied = 文献リストをコピーしました。チャットやメールにペーストできます。
 home-open-reference = 参考文献を開く
 home-refresh = 更新
 home-pack-summary = { $references ->
@@ -1355,9 +1351,6 @@ home-pack-summary = { $references ->
     } · { $attachments ->
    *[other] 添付ファイル{ $attachments }件
     }
-home-current-draft = 現在の原稿
-home-chosen-references = 選択した参考文献
-home-choose-references = ピッカーで選択
 home-start-references = 参考文献ファイルを作成…
 home-paste-to-add = ペーストして追加…
 home-reference-input = 識別子、参考文献のデータ、またはタイトルを入力してください。
@@ -1596,7 +1589,6 @@ palette-added = 参考文献を追加しました。
 palette-open-reference = 参考文献を開く
 palette-open-at-page = ページを指定して開く
 palette-reveal-in-zotero = Zoteroで表示
-palette-search-formats = 形式を検索
 palette-no-formats = 該当する形式はありません。
 picker-format-remember-app = このアプリのデフォルトに設定
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。
@@ -2563,8 +2555,6 @@ libreoffice-addon-format-plain = このファイル形式は更新可能な引�
 
 home-check-library = ライブラリをチェック
 home-pack-numbered = 番号付き
-home-share-link = リンクで共有
-home-share-link-help = Ibisはパックをこのクラウドフォルダに保存し、共有メニューを開きます。クラウドサービスが作成するリンクを知っていれば、誰でもPDFを含むパックを開けます。
 home-checking-free-copies = 無料版を検索中…
 home-twice = 「{ $title }」がこのライブラリに複数あります
 send-status = パックをアップロード中…
