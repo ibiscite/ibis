@@ -264,20 +264,32 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         placement.saveSize(frame.size, on: .init(screen, visible: screen.visibleFrame))
     }
 
-    func shortcutPressed(writerToken: String?, shortcut: Bool) {
-        if isKeyWindow { dismiss() } else { summon(writerToken: writerToken, shortcut: shortcut) }
+    // This nonactivating panel can stay key while Word moves the selection, even
+    // into another document. A new summons must replace the review's reader.
+    static func takeNewPlace(key: Bool, activeTarget: Bool, wordReview: Bool) -> Bool {
+        activeTarget && (!key || wordReview)
     }
 
-    func summonFromSystem<Result>(_ prepare: () -> Result) -> Result {
-        // Someone who went back to their text and summons again cites where they are now, as with the shortcut.
-        let moved = isVisible && !opening && !isKeyWindow && attachedSheet == nil && target?.isActive == true
-        if !pickerIsOpen || moved { summon() }
-        return prepare()
+    private var needsNewPlace: Bool {
+        isVisible && !opening && attachedSheet == nil &&
+            Self.takeNewPlace(key: isKeyWindow, activeTarget: target?.isActive == true,
+                              wordReview: word != nil && store.scene?.citation?.replaces != nil)
+    }
+
+    func shortcutPressed(writerToken: String?, shortcut: Bool) {
+        if isKeyWindow && !needsNewPlace && writerToken == nil { dismiss() }
+        else { summon(writerToken: writerToken, shortcut: shortcut) }
+    }
+
+    func summonFromSystem(_ query: String?) {
+        if !pickerIsOpen || needsNewPlace { summon() }
+        else if query == nil, isKeyWindow { focusSearch() }
+        if let query { store.type(query) }
     }
 
     func lookup(_ text: String) -> Bool {
         guard !store.isDelivering else { return false }
-        summonFromSystem { store.type(text) }
+        summonFromSystem(text)
         return true
     }
 

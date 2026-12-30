@@ -7,6 +7,15 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testSummoningOverWordTakesANewPlaceEvenIfTheReviewStillHasTheKeyboard() {
+        for key in [false, true] {
+            XCTAssertTrue(CitationWindow.takeNewPlace(key: key, activeTarget: true, wordReview: true))
+        }
+        XCTAssertFalse(CitationWindow.takeNewPlace(key: true, activeTarget: true, wordReview: false))
+        XCTAssertFalse(CitationWindow.takeNewPlace(key: true, activeTarget: false, wordReview: true))
+    }
+
+    @MainActor
     func testPickerSafetyRequiresTheSameDocumentAndCommittedInput() {
         typealias Document = SceneDriver.DocumentIdentity
         let first = Document(file: URL(filePath: "/Invented/one.txt"), title: nil)

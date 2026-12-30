@@ -543,12 +543,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             let query = input.flatMap(SystemPickerLink.clean)
             guard input == nil || query != nil else { return false }
             toggleCount += 1
-            if query == nil, panel.isKeyWindow { panel.focusSearch() }
-            else {
-                panel.summonFromSystem {
-                    if let query { store.type(query) }
-                }
-            }
+            panel.summonFromSystem(query)
         case let .reviewReference(input):
             let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text.utf8.count <= 64 * 1024, lookUpReference(text) else { return false }
