@@ -156,7 +156,11 @@ fn zotero_org_hears_of_a_work_only_after_the_yes() {
     let fields = json!({"type":"book","title":"Invented Atlas","DOI":"10.5555/atlas"});
     let ask = |shown: Option<Fingerprint>| {
         let request = ReferenceRequest::by_person(destination.clone(), fields.as_object().unwrap().clone());
-        let review = Review::Confirm { shown, create: false };
+        let review = Review::Confirm {
+            shown,
+            create: false,
+            also: None,
+        };
         engine
             .add(&settings, request, review, None, &Cancellation::default())
             .unwrap()

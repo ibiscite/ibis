@@ -764,6 +764,8 @@ pub(crate) enum Review {
     Confirm {
         shown: Option<Fingerprint>,
         create: bool,
+        /// What else the question says. A yes to other words is none.
+        also: Option<String>,
     },
     Import(String),
 }

@@ -716,6 +716,38 @@ fn a_lookup_never_sends_the_persons_own_places() {
     }
 }
 
+/// A DOI the record names only in its address is asked about like any other.
+#[test]
+fn the_question_names_the_doi_that_saving_sends() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let settings = folder.path().join("settings.json");
+    let on = std::fs::read(&settings).unwrap();
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "").unwrap();
+    let mut add = json!({
+        "destination":{"kind":"bibtex","path":path},
+        "record":{"type":"article-journal","title":"Invented lanterns","URL":"https://doi.org/10.5555/lanterns"},
+    });
+    let sent = || server.requests.lock().unwrap().len();
+    // A yes to a question that named no DOI sends none, whatever is on by then.
+    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
+    let silent = dispatch(&engine, Method::AddLookup, add.clone());
+    assert!(silent["preview"]["sends"].is_null());
+    std::fs::write(&settings, on).unwrap();
+    add["confirm"] = silent["preview"]["changes"]["confirm"].clone();
+    let asked = dispatch(&engine, Method::AddLookup, add.clone());
+    assert_eq!(asked["destination"], "preview");
+    let sends = asked["preview"]["sends"].as_str().unwrap();
+    assert!(sends.contains("Crossref") && sends.contains("10.5555/lanterns"));
+    assert_eq!(sent(), 0);
+    add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
+    assert_eq!(dispatch(&engine, Method::AddLookup, add)["destination"], "bibtex");
+    let requests = server.requests.lock().unwrap();
+    assert!(!requests.is_empty() && requests.iter().all(|request| request.line.contains("lanterns")));
+}
+
 #[test]
 fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_bytes() {
     let server = Server::new();

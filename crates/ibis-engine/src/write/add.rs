@@ -138,8 +138,12 @@ impl Engine {
                 store.asking_zotero(|| plan.refuse_again(other.receipt.as_ref()))?;
             }
         }
-        if let Review::Confirm { shown, .. } = &review {
-            let preview = plan.preview(&proposal.target);
+        if let Review::Confirm { shown, also, .. } = &review {
+            let mut preview = plan.preview(&proposal.target);
+            if let Some(also) = also {
+                let both = format!("{}\n{also}", preview.changes.confirm.as_str());
+                preview.changes.confirm = Fingerprint::of_bytes(both.as_bytes());
+            }
             if shown.as_ref() != Some(&preview.changes.confirm) {
                 return Ok(AddOutcome::Preview(Box::new(preview)));
             }

@@ -112,17 +112,19 @@ pub struct Undone {
     pub claims: Vec<Claim>,
 }
 
-/// What saving a record with this DOI also sends, said beside the question; `None` when nothing is sent.
-fn asks_crossref(engine: &Engine, record: &Value) -> Option<String> {
-    let doi = super::doi_value(record.get("DOI")?)?;
+/// The DOI that saving this record also sends, from its URL too, and how the
+/// question says so; `None` when nothing is sent.
+fn asks_crossref(engine: &Engine, record: &Value) -> Option<(String, String)> {
+    let doi = ibis_core::identifier::csl_doi(&serde_json::from_value(record.clone()).ok()?)?;
     let http = engine.online_http(&Cancellation::default()).ok()?;
-    http.allows(super::OnlineService::Crossref)
-        .then(|| crate::catalogue::say(crate::catalogue::language(), "cli-add-checks", &[("doi", &doi)]))
+    let line = crate::catalogue::say(crate::catalogue::language(), "cli-add-checks", &[("doi", &doi)]);
+    http.allows(super::OnlineService::Crossref).then_some((doi, line))
 }
 
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
     let sends = asks_crossref(engine, &request.record);
-    let mut result = add_reference(engine, request, cancel)?;
+    let line = sends.as_ref().map(|(_, line)| line.clone());
+    let mut result = add_saying(engine, request, None, line.clone(), cancel)?;
     if let Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } = &mut result.data {
         let book = engine
             .write_settings()
@@ -133,21 +135,16 @@ pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -
                 .is_some_and(|(id, book)| book.undo_lasts(&id))
         });
     }
-    if let (Added::Preview { preview }, Some(line)) = (&mut result.data, sends) {
+    if let (Added::Preview { preview }, Some(line)) = (&mut result.data, line) {
         let text = result.text.get_or_insert_default();
         text.push('\n');
         text.push_str(&line);
         preview.sends = Some(line);
     }
-    // A new work is checked for retractions while Crossref is switched on.
-    let record = match &result.data {
-        Added::Bibtex { record, .. }
-        | Added::Zotero {
-            record: Some(record), ..
-        } => Some(record),
-        _ => None,
-    };
-    if let Some(doi) = record.and_then(|record| ibis_core::identifier::record_doi(record))
+    // A new work is checked for retractions while Crossref is switched on. Only
+    // the DOI the question named is sent.
+    if matches!(result.data, Added::Bibtex { .. } | Added::Zotero { .. })
+        && let Some((doi, _)) = sends
         && let Ok(settings) = engine.online_permission(cancel)
         && let Ok(http) = engine.online_http(cancel)
         && let Some(line) = super::check_added(settings, &http, &doi, cancel)
@@ -170,6 +167,17 @@ pub(crate) fn add_checked(
     engine: &Engine,
     request: AddRequest,
     expected: Option<&Fingerprint>,
+    cancel: &Cancellation,
+) -> Answer<Added> {
+    add_saying(engine, request, expected, None, cancel)
+}
+
+/// `also` is what the question says besides the record. The yes covers it too.
+fn add_saying(
+    engine: &Engine,
+    request: AddRequest,
+    expected: Option<&Fingerprint>,
+    also: Option<String>,
     cancel: &Cancellation,
 ) -> Answer<Added> {
     let Value::Object(fields) = request.record else {
@@ -249,6 +257,7 @@ pub(crate) fn add_checked(
             write::Review::Confirm {
                 shown: request.confirm,
                 create: creates.is_some(),
+                also,
             },
             pdf,
             cancel,

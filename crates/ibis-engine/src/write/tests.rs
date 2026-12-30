@@ -545,6 +545,7 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     let Ok(AddOutcome::Preview(preview)) = add(Review::Confirm {
         shown: None,
         create: false,
+        also: None,
     }) else {
         panic!("a person's addition is shown first")
     };
@@ -569,6 +570,7 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     let Ok(AddOutcome::Added { proposal, record, .. }) = add(Review::Confirm {
         shown: Some(preview.changes.confirm.clone()),
         create: false,
+        also: None,
     }) else {
         panic!("the confirmed addition is made")
     };
@@ -595,7 +597,8 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     assert!(matches!(
         add(Review::Confirm {
             shown: None,
-            create: false
+            create: false,
+            also: None
         }),
         Ok(AddOutcome::Existing(_))
     ));
