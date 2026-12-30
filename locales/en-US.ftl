@@ -2404,8 +2404,8 @@ claim-not-done =
 claim-taken-back = Took back { $spots }.
 claim-folder-asked =
     { $count ->
-        [one] No text in the file’s folder cites it.
-       *[other] No text in the file’s folder cites them.
+        [one] No text in the file’s folder needs it.
+       *[other] No text in the file’s folder needs them.
     }
 claim-changed =
     { $count ->
