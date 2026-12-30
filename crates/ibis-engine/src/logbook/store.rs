@@ -8,6 +8,7 @@ use std::io;
 #[derive(Default)]
 pub(super) struct Inventory {
     pub open: Vec<(Fingerprint, Box<Record>)>,
+    pub interrupted: Vec<Fingerprint>,
     pub blocked: Vec<Blocked>,
     /// When the last change was made, by the clock of then.
     pub latest: u64,
@@ -194,6 +195,8 @@ impl Logbook {
                         inventory.latest = inventory.latest.max(record.at);
                         if open {
                             inventory.open.push((id, record));
+                        } else if record.edits().any(|(_, state)| matches!(state, State::Interrupted(_))) {
+                            inventory.interrupted.push(id);
                         }
                         continue;
                     }

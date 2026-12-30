@@ -163,6 +163,7 @@ impl Exchange {
         let app = self.start.app;
         let mut document = Remote {
             app,
+            undo: matches!(self.start.command, Some(Command::Undo)),
             said: self.said.iter(),
             step: &step,
             settings,
@@ -256,6 +257,7 @@ fn stopped(problem: Problem, about: Option<(String, String)>) -> Stopped {
 /// The document at the other end, as far as the app has said.
 struct Remote<'a> {
     app: FieldsApp,
+    undo: bool,
     settings: Option<&'a Path>,
     writing: &'a mut Option<(Pending, String)>,
     back: &'a mut Option<super::record::Back>,
@@ -370,7 +372,10 @@ impl Document for Remote<'_> {
         {
             page.marks.extend_from_slice(&self.marks);
             if !page.marks.is_empty() || self.tab.is_some() {
-                let _ = crate::logbook::Logbook::beside(settings).reconnect(&page, None);
+                let check = crate::logbook::Logbook::beside(settings).reconnect(&page, None);
+                if self.app == FieldsApp::Word && !self.undo && check.map_err(|_| Problem::ChangeUnconfirmed)? {
+                    return Err(Problem::Halfway);
+                }
             }
         }
         self.last = Some(snapshot.clone());

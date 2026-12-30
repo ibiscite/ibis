@@ -177,7 +177,9 @@ impl Logbook {
                 });
                 record.states[at][place] = match (now, needed) {
                     (Now::Before, _) => State::Gone,
-                    (Now::Changed, _) => State::Left(Why::Changed),
+                    (Now::Split(result), None) if was[at][place] == State::Interrupted(result) => State::TakingBack,
+                    _ if matches!(was[at][place], State::Interrupted(_)) => was[at][place].clone(),
+                    (Now::Split(_) | Now::Changed, _) => State::Left(Why::Changed),
                     (Now::After, Some(why)) => State::Left(why),
                     (Now::After, None) => State::TakingBack,
                 };

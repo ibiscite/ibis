@@ -428,6 +428,17 @@ impl Steps<'_, '_> {
 
     fn run(mut self, command: Command, shown: Option<&serde_json::Value>) -> Result<Outcome, Problem> {
         let snapshot = self.document.read()?;
+        if self.document.host() == Some(FieldsApp::Word)
+            && !matches!(command, Command::Undo)
+            && let Some(settings) = self.document.settings()
+            && let Ok(page) = super::record::read(self.app, &snapshot, None)
+            && !page.marks.is_empty()
+            && crate::logbook::Logbook::beside(&settings)
+                .reconnect(&page, None)
+                .map_err(|_| Problem::ChangeUnconfirmed)?
+        {
+            return Err(Problem::Halfway);
+        }
         if shown.is_some_and(|expected| serde_json::to_value(&snapshot).ok().as_ref() != Some(expected)) {
             return Err(Problem::Changed);
         }
