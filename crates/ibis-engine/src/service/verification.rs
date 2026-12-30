@@ -1341,7 +1341,8 @@ fn is_reference_list(text: &str) -> bool {
     let entries = text
         .lines()
         .map(str::trim)
-        .filter(|line| numbered(line).is_some() || multiline && reference(line).is_some())
+        .filter(|line| numbered(line).is_some() || multiline && typed::definition(line, None).is_some())
+        .take(2)
         .count();
     let mut dois = dois_in(text);
     dois.dedup();
@@ -1388,88 +1389,6 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
     put("issued", serde_json::json!({"date-parts": [[item.year?]]}));
     if let Some(doi) = item.doi {
         put("DOI", doi.into());
-    }
-    Some(fields)
-}
-
-fn after_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
-    let text = text.trim();
-    text.get(..label.len())?
-        .eq_ignore_ascii_case(label)
-        .then(|| text[label.len()..].trim_start())
-}
-
-fn publication(rest: &str) -> Option<serde_json::Map<String, Value>> {
-    let rest = rest
-        .split_whitespace()
-        .filter(|word| {
-            if *word == "doi:" {
-                return false;
-            }
-            match ibis_core::identifier::parse_asked(word)
-                .as_ref()
-                .map(|id| id.kind.as_str())
-            {
-                Some("doi") => false,
-                Some("arxiv") => false,
-                Some("pmid") if word.contains(':') => false,
-                _ => true,
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let rest = rest.trim_matches(['.', '"', '”', '*', ' ']);
-    let mut fields = serde_json::Map::new();
-    let mut put = |field: &str, value: Value| fields.insert(field.into(), value);
-    put("type", "document".into());
-    if !rest.is_empty() {
-        // Without a volume the words may be a publisher's.
-        let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
-        let volume = |text: &str| -> Option<(String, Option<String>)> {
-            let text = after_label(text, "vol.").unwrap_or(text.trim()).replace('*', "");
-            let (volume, issue) = match text.strip_suffix(')').and_then(|text| text.split_once('(')) {
-                Some((volume, issue)) => (volume.trim().to_owned(), Some(issue.to_owned())),
-                None => (text, None),
-            };
-            (digits(&volume) && issue.as_deref().is_none_or(digits)).then_some((volume, issue))
-        };
-        let (head, last) = rest.rsplit_once(',')?;
-        let (journal, (volume, issue), pages) = match head.rsplit_once(',') {
-            Some((left, middle))
-                if let Some(issue) = after_label(middle, "no.")
-                    && digits(issue) =>
-            {
-                let (journal, number) = left.rsplit_once(',')?;
-                let (volume, None) = volume(number)? else { return None };
-                (journal, (volume, Some(issue.to_owned())), Some(last.trim()))
-            }
-            Some((journal, middle)) if volume(middle).is_some() => (journal, volume(middle)?, Some(last.trim())),
-            _ => (head, volume(last)?, None),
-        };
-        // More than a journal: the end of a title, or a volume before pages
-        // such as `14, 18`.
-        if journal.contains(['?', '!']) {
-            return None;
-        }
-        put("type", "article-journal".into());
-        put(
-            "container-title",
-            ibis_core::model::strip_markup(journal.trim_matches(['*', ' '])).into(),
-        );
-        put("volume", volume.into());
-        if let Some(issue) = issue {
-            put("issue", issue.into());
-        }
-        if let Some(pages) = pages {
-            let pages = after_label(pages, "pp.")
-                .or_else(|| after_label(pages, "p."))
-                .unwrap_or(pages);
-            let page = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '–');
-            if !pages.chars().all(page) || !pages.contains(|c: char| c.is_ascii_digit()) {
-                return None;
-            }
-            put("page", pages.replace('–', "-").into());
-        }
     }
     Some(fields)
 }
@@ -1664,7 +1583,10 @@ fn parse_text<'a>(
     cancel: &Cancellation,
 ) -> Result<bool, EngineError> {
     let mut complete = true;
-    let mut definitions = BTreeMap::new();
+    // Only a unique definition can supply evidence, even when two entries look alike.
+    let mut numbers_in_list = BTreeMap::new();
+    let mut letters_in_list = BTreeMap::new();
+    let letter_key = |item: &Evidence<'a>| item.letter.map(|letter| (item.author.clone(), item.year, letter));
     for (index, line) in text.lines().enumerate() {
         cancel.check()?;
         if citations.len() > MAX_CITATIONS {
@@ -1672,7 +1594,7 @@ fn parse_text<'a>(
         }
         let line = line.trim();
         let at = index + 1;
-        let (number, rest) = numbered(line).unwrap_or((0, line));
+        let (number, rest) = typed::split_number(line);
         let list = online::legal::reported_case(rest)
             .map(|(reporter, title, year)| Evidence {
                 reporter: Some(reporter),
@@ -1680,9 +1602,9 @@ fn parse_text<'a>(
                 year,
                 ..Evidence::default()
             })
-            .or_else(|| reference(line))
+            .or_else(|| typed::definition(rest, number))
             .or_else(|| {
-                if number == 0 {
+                if matches!(number, None | Some(0)) {
                     return None;
                 }
                 // One work can have several identifiers, but only one DOI.
@@ -1690,22 +1612,21 @@ fn parse_text<'a>(
                 let dois = ids.iter().filter(|id| id.kind == "doi").count();
                 (dois == 1 || ids.len() == 1).then(|| Evidence::identified(ids))
             });
-        if number != 0
-            && let Some(item) = list
-        {
-            let item = Evidence {
-                line: at,
-                shown: line,
-                ..item
-            };
-            definitions
-                .entry(number)
-                .and_modify(|entry| *entry = None)
-                .or_insert_with(|| Some(item.clone()));
-            citations.push(item);
-            continue;
-        }
         if let Some(item) = list {
+            if let Some(number) = number.filter(|&number| number != 0) {
+                numbers_in_list
+                    .entry(number)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(citations.len()));
+            }
+            if item.title.is_some()
+                && let Some(key) = letter_key(&item)
+            {
+                letters_in_list
+                    .entry(key)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(citations.len()));
+            }
             citations.push(Evidence {
                 line: at,
                 shown: line,
@@ -1781,32 +1702,20 @@ fn parse_text<'a>(
             remainder = after;
         }
     }
-    let lettered: Vec<Evidence> = citations
-        .iter()
-        .filter(|item| item.letter.is_some() && item.title.is_some())
-        .cloned()
-        .collect();
-    for item in citations.iter_mut() {
-        let by_letter = || {
-            let same =
-                |entry: &&Evidence| (&entry.author, entry.year, entry.letter) == (&item.author, item.year, item.letter);
-            let mut entries = lettered.iter().filter(same);
-            let one = entries
-                .next()
-                .filter(|_| item.letter.is_some() && item.title.is_none())?;
-            entries.next().is_none().then_some(one)
-        };
+    for index in 0..citations.len() {
+        let item = &citations[index];
         let definition = match item.number {
-            Some(number) => definitions.get(&number).and_then(Option::as_ref),
-            None => by_letter(),
+            Some(number) => numbers_in_list.get(&number),
+            None if item.title.is_none() => letter_key(item).and_then(|key| letters_in_list.get(&key)),
+            None => None,
         };
-        if let Some(definition) = definition {
-            *item = Evidence {
+        if let Some(&Some(source)) = definition {
+            citations[index] = Evidence {
                 line: item.line,
                 shown: item.shown,
                 page: item.page,
                 page_clause: item.page_clause,
-                ..definition.clone()
+                ..citations[source].clone()
             };
         }
     }
@@ -1843,106 +1752,7 @@ fn numbers(inside: &str) -> Option<(Vec<u32>, Option<&str>)> {
     Some((numbers, page))
 }
 
-fn reference(text: &str) -> Option<Evidence<'_>> {
-    let mut item = typed::read(text)?.evidence;
-    // A list definition is not a reference to another numbered entry.
-    item.number = None;
-    Some(item)
-}
-
 type Fields = serde_json::Map<String, Value>;
-
-fn description(text: &str) -> Option<(&str, Evidence<'_>, Part<Fields>, bool)> {
-    let (before, year, written_year, tail) = author_year(text, None)?;
-    let simple_date = tail.starts_with(").");
-    let mut month_day = None;
-    let shown = if let Some(date) = tail.strip_prefix(',') {
-        let (date, title) = date.split_once(").")?;
-        let plain = ibis_core::model::strip_markup(date.trim());
-        let (month, day) = if let Some((m, d)) = plain.strip_suffix('日').and_then(|s| s.split_once('月')) {
-            (m.parse().ok()?, Some(d.parse().ok()?))
-        } else {
-            let mut words = plain.split_whitespace();
-            let month = typed::month_number(words.next()?)?;
-            let day = words.next().map(str::parse).transpose().ok()?;
-            if words.next().is_some() {
-                return None;
-            }
-            (month, day)
-        };
-        if !(1..=12).contains(&month) || day.is_some_and(|d| !(1..=31).contains(&d)) {
-            return None;
-        }
-        month_day = Some((month, day));
-        title
-    } else {
-        tail.strip_prefix(").").or_else(|| tail.strip_prefix(". "))?
-    }
-    .trim();
-    let title = shown;
-    let mut title_variants = Vec::new();
-    let mut boundary = None;
-    for (at, mark) in title.match_indices(['.', '?', '!']) {
-        let end = at + 1;
-        if end < title.len() && !title[end..].starts_with(char::is_whitespace) {
-            continue;
-        }
-        let word = title[..at].split_whitespace().next_back().unwrap_or("");
-        let abbreviation = mark == "."
-            && (word.contains('.')
-                || matches!(word, "Dr" | "Mr" | "Mrs" | "Prof" | "St" | "v" | "vs" | "etc")
-                || title[end..].trim_start().starts_with('§'));
-        if boundary.is_none() && (!abbreviation || end == title.len()) {
-            boundary = Some(end);
-        } else if title_variants.len() < 8 {
-            title_variants.push(title_words(&title[..end]));
-        }
-    }
-    let (title, rest) = title.split_at(boundary.unwrap_or(title.len()));
-    let title = title.trim_matches(['"', '“', '”', '*', '.']);
-    if title.is_empty()
-        || ["http:", "https:", "doi:", "arxiv:"]
-            .iter()
-            .any(|prefix| title.to_lowercase().starts_with(prefix))
-    {
-        return None;
-    }
-    let known = Evidence::identified(identifiers_in(text));
-    let written_doi = known.doi.as_ref().and_then(|doi| {
-        text.split_whitespace()
-            .map(|word| {
-                word.trim_matches(['<', '>', '"', '[', ']'])
-                    .trim_end_matches(['.', ',', ';'])
-            })
-            .find(|word| public_doi(word).as_ref() == Some(doi))
-    });
-    Some((
-        before,
-        Evidence {
-            shown,
-            month_day,
-            written_doi,
-            written_year: Some(written_year),
-            letter: year.letter,
-            journal: rest
-                .split([',', ';'])
-                .next()
-                .map(str::trim)
-                .filter(|name| !name.is_empty() && !name.contains(':') && public_doi(name).is_none())
-                .map(title_words),
-            year: Some(year.year),
-            title: Some(title),
-            title_variants,
-            ..known
-        },
-        match publication(rest) {
-            Some(fields) if fields["type"] == "document" => Part::Absent,
-            Some(fields) => Part::Read(fields),
-            None => Part::Unreadable,
-        },
-        simple_date,
-    ))
-}
 
 /// The first year in a text, and where it stands with its letter.
 #[derive(Clone, Copy)]
@@ -2243,6 +2053,23 @@ fn problem_labels(language: Language, problems: &[VerificationProblem], number: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reference(line: &str) -> Option<Evidence<'_>> {
+        let (number, rest) = typed::split_number(line.trim());
+        typed::definition(rest, number)
+    }
+
+    #[test]
+    fn a_repeated_list_number_cannot_resolve_a_citation() {
+        let text = "See [2] and [3].\n[2] Invented Survey Group (2031). Atlas.\n[2] Invented Survey Group (2032). Island.\n[3] Invented Survey Group (2033). Harbour.";
+        let mut rows = Vec::new();
+        parse_text(text, &mut rows, &Cancellation::default()).unwrap();
+        assert_eq!((rows[0].number, rows[0].title), (Some(2), None));
+        assert_eq!(
+            (rows[1].number, rows[1].title, rows[1].line),
+            (None, Some("Harbour"), 1)
+        );
+    }
 
     #[test]
     fn one_reference_retains_damage_and_only_the_letter_on_its_date() {
