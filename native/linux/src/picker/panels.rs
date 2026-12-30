@@ -69,6 +69,7 @@ impl Picker {
                 preview,
                 ..
             }) => {
+                let mut bibliography = None;
                 let mut lines: Vec<_> = about.iter().cloned().collect();
                 if let Some(preview) = preview
                     && let (Some(sample), Some(citation)) = (&preview.sample, &preview.citation)
@@ -83,7 +84,7 @@ impl Picker {
                     }
                     if let Some(entry) = &preview.entry {
                         lines.push(sample.heading.clone().unwrap_or_else(|| entry.label.clone()));
-                        lines.push(entry.text.clone());
+                        bibliography = Some((entry.text.as_str(), sample.hanging_indent));
                     }
                 }
                 let description = lines.join("\n");
@@ -108,6 +109,8 @@ impl Picker {
                             .unwrap();
                         detail.set_text(&description);
                         detail.set_visible(!description.is_empty());
+                        let entry = detail.next_sibling().and_downcast::<gtk::TextView>().unwrap();
+                        show_entry(&entry, bibliography);
                     }
                     if old_groups != groups || marked != old_marked || !reply::same_menu(old, scene, groups) {
                         let menu = body.last_child().and_downcast::<gtk::Box>().unwrap();
@@ -121,6 +124,15 @@ impl Picker {
                 detail.add_css_class("dim-label");
                 detail.set_visible(!description.is_empty());
                 body.append(&detail);
+                let entry = gtk::TextView::builder()
+                    .wrap_mode(gtk::WrapMode::WordChar)
+                    .editable(false)
+                    .cursor_visible(false)
+                    .focusable(false)
+                    .css_classes(["dim-label", "ibis-sample-entry"])
+                    .build();
+                show_entry(&entry, bibliography);
+                body.append(&entry);
                 let menu = column();
                 self.groups(&menu, scene, groups, None, marked.as_deref(), None);
                 body.append(&menu);
@@ -666,4 +678,31 @@ pub(super) fn panel_box() -> gtk::Box {
 
 pub(super) fn contents(scroll: &gtk::ScrolledWindow) -> Option<gtk::Box> {
     scroll.child().and_downcast::<gtk::Viewport>()?.child().and_downcast()
+}
+
+// A negative paragraph indent in Pango leaves the first line flush and
+// indents wrapped lines at the leading edge, including for RTL text.
+fn show_entry(view: &gtk::TextView, bibliography: Option<(&str, bool)>) {
+    view.set_visible(bibliography.is_some());
+    let (text, hanging) = bibliography.unwrap_or_default();
+    view.set_indent(if hanging {
+        -(design::ICON_LEAD + design::GAP_RELATED)
+    } else {
+        0
+    });
+    view.buffer().set_text(text);
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn changing_the_sample_style_clears_the_hanging_indent() {
+    let entry = gtk::TextView::new();
+    let text = "An invented shoreline and its tides";
+    show_entry(&entry, Some((text, true)));
+    assert!(entry.indent() < 0);
+    show_entry(&entry, Some((text, false)));
+    assert_eq!(entry.indent(), 0);
+    show_entry(&entry, None);
+    assert!(!entry.is_visible());
+    assert_eq!(entry.buffer().char_count(), 0);
 }
