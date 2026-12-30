@@ -459,25 +459,66 @@ fn shell_literals() -> BTreeSet<String> {
 
 /// Messages whose id is put together while Ibis runs, by the start of the id.
 /// A plugin gets every message under its prefix; the others end in a code.
-const BUILT_IDS: [&str; 17] = [
+const BUILT_IDS: [&str; 16] = [
     "ai-add-",
     "app-project-error-",
     "app-settings-error-",
     "cli-outline-",
-    "google-docs-",
+    "google-docs-refusal-",
     "intent-",
     "language-name-",
     "libreoffice-addon-",
     "locator-",
     "maintenance-",
     "mcp-error-",
-    "obsidian-",
     "output-name-",
     "preview-",
     "settings-online-service-",
     "settings-word-",
-    "word-pane-",
+    "word-pane-refusal-",
 ];
+
+/// Words a plugin asks for by the rest of their name, and which plugins ask.
+const PLUGINS: [(&str, &[&str]); 3] = [
+    ("google-docs-", &["google-docs"]),
+    ("obsidian-", &["obsidian"]),
+    ("word-pane-", &["word", "google-docs"]),
+];
+
+/// Every name in a plugin's own code that could ask for a word: `"searching"`,
+/// and in the panes, which hold their words in an object, `words.searching`.
+/// The panes also show words the engine names: what is wrong with a citation,
+/// and why the Google Docs sidebar was refused.
+fn words_in(plugin: &str) -> BTreeSet<String> {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    let folder = folder.join(plugin).join(if plugin == "obsidian" { "src" } else { "" });
+    let name = regex::Regex::new(if plugin == "obsidian" {
+        r#""(\w+)""#
+    } else {
+        r#"(?:"|words\.|served\.)(\w+)"#
+    });
+    let name = name.unwrap();
+    let mut names = BTreeSet::new();
+    let mut files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    if plugin != "obsidian" {
+        let crates = folder.join("../../crates");
+        files.push(crates.join("ibis-engine/src/service/document/fields.rs"));
+        files.push(crates.join("ibis-cli/src/word/gdocs.rs"));
+    }
+    for path in files {
+        let file = path.file_name().unwrap().to_str().unwrap();
+        if !path.is_file() || file.contains(".test.") || file.contains(".generated.") {
+            continue;
+        }
+        if let Ok(source) = std::fs::read_to_string(&path) {
+            names.extend(name.captures_iter(&source).map(|found| found[1].to_owned()));
+        }
+    }
+    names
+}
 
 /// What the engine, the command line and the shells ship, without inline tests.
 fn shipped_sources() -> Vec<(std::path::PathBuf, String)> {
@@ -574,8 +615,15 @@ fn unused_messages() -> Vec<String> {
                 .push_str(line.split_once(" =").map_or(line, |(_, text)| text));
         }
     }
+    let in_plugins: std::collections::BTreeMap<_, _> = ["obsidian", "word", "google-docs"]
+        .map(|plugin| (plugin, words_in(plugin)))
+        .into();
     let built = |id: &str| {
         BUILT_IDS.iter().any(|start| id.starts_with(start))
+            || PLUGINS.iter().any(|(start, plugins)| {
+                id.strip_prefix(start)
+                    .is_some_and(|word| plugins.iter().any(|plugin| in_plugins[plugin].contains(&camel(word))))
+            })
             || ibis_engine::abilities::ALL
                 .iter()
                 .any(|ability| ability.words().iter().any(|word| word == id))
