@@ -1,7 +1,7 @@
 //! Ask what still stands and who still needs it before taking anything back.
 use super::*;
 
-struct UndoPlan {
+pub(super) struct UndoPlan {
     inputs: Vec<Option<bib::Input>>,
     basis: Option<PathBuf>,
 }
@@ -11,6 +11,16 @@ impl Logbook {
     /// still stands and nothing needs it. Says what became of each spot that
     /// still stood, as far as the record knew.
     pub fn undo(&self, files: &Locked, id: &Fingerprint, cancel: &Cancellation) -> Result<Vec<Claim>, WriteError> {
+        self.undo_in(files, None, id, cancel)
+    }
+
+    pub fn undo_in(
+        &self,
+        files: &Locked,
+        client: Option<&app::Client<'_>>,
+        id: &Fingerprint,
+        cancel: &Cancellation,
+    ) -> Result<Vec<Claim>, WriteError> {
         self.known()?;
         let undoable = |record: &Record| !record.under_way() && record.undoable();
         let record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
@@ -19,7 +29,7 @@ impl Logbook {
                 return Err(WriteProblem::Invalid.into());
             };
             let path = step.document.file().ok_or(WriteProblem::Invalid)?;
-            let seen = step.document.carrier()?.look(step)?;
+            let seen = step.document.connected(client)?.look(step)?;
             let names = record
                 .change
                 .renamed
@@ -49,7 +59,9 @@ impl Logbook {
             && record.change.steps.len() > 1
             && matches!(record.change.steps[0].document, Document::Bib { .. })
         {
-            let text = self.take_back(files, id, cancel, record, |doc| matches!(doc, Document::Text { .. }))?;
+            let text = self.take_back(files, client, id, cancel, record, |doc| {
+                matches!(doc, Document::Text { .. })
+            })?;
             let Some(list) = self.record(id).filter(undoable) else {
                 return Ok(text);
             };
@@ -68,7 +80,7 @@ impl Logbook {
                         .map(|(edit, _)| State::Left(Why::CantTell(None)).claim(&step.document, edit))
                 })
                 .collect::<Vec<_>>();
-            let mut claims = match self.take_back(files, id, cancel, list, bib) {
+            let mut claims = match self.take_back(files, client, id, cancel, list, bib) {
                 Ok(claims) => claims,
                 Err(_) if !Claim::none_back(&text) => remaining,
                 Err(error) => return Err(error),
@@ -76,7 +88,7 @@ impl Logbook {
             claims.extend(text);
             return Ok(claims);
         }
-        self.take_back(files, id, cancel, record, |_| true)
+        self.take_back(files, client, id, cancel, record, |_| true)
     }
 
     /// Ask the same spots and drafts before showing Undo as before doing it.
@@ -84,12 +96,13 @@ impl Logbook {
         let Some(mut record) = self.record(id).filter(Record::undoable) else {
             return false;
         };
-        Self::plan_undo(files, &Cancellation::default(), &mut record, |_| true).is_ok()
+        Self::plan_undo(files, None, &Cancellation::default(), &mut record, |_| true).is_ok()
             && record.states.iter().flatten().any(|state| *state == State::TakingBack)
     }
 
-    fn plan_undo(
+    pub(super) fn plan_undo(
         files: &Proposals,
+        client: Option<&app::Client<'_>>,
         cancel: &Cancellation,
         record: &mut Record,
         include: impl Fn(&Document) -> bool,
@@ -133,7 +146,7 @@ impl Logbook {
             if !include(&step.document) || !step.edits.iter().zip(&was[at]).any(|(edit, state)| ours(edit, state)) {
                 continue;
             }
-            let carrier = step.document.carrier()?;
+            let carrier = step.document.connected(client)?;
             let now = match carrier.look(step) {
                 Ok(seen) => seen.now,
                 Err(_) if steps.len() > 1 => {
@@ -215,9 +228,33 @@ impl Logbook {
         })
     }
 
+    pub(super) fn start_back(&self, id: &Fingerprint, record: &Record, was: &[Vec<State>]) -> Result<(), WriteError> {
+        let _turn = self.turn()?;
+        self.available(&record.change)?;
+        // Someone can have added a line meanwhile.
+        if self.record(id).is_none_or(|record| record.states != was) {
+            return Err(WriteProblem::Changed.into());
+        }
+        let open = self.dir.join(format!("{OPEN}{}", id.as_str()));
+        disk::rename(&self.place(id), &open).map_err(|_| WriteProblem::NotSaved)?;
+        let states = record.states.clone();
+
+        self.add(
+            id,
+            &Line::Undo {
+                states,
+                marks: record.back.clone(),
+                originals: record.originals.clone(),
+                at: now(),
+            },
+            true,
+        )
+    }
+
     fn take_back(
         &self,
         files: &Locked,
+        client: Option<&app::Client<'_>>,
         id: &Fingerprint,
         cancel: &Cancellation,
         mut record: Record,
@@ -226,37 +263,16 @@ impl Logbook {
         let ours = |edit: &Edit, state: &State| state.stands() && edit.has_way_back();
         let was = record.states.clone();
         let steps = record.change.steps.clone();
-        let UndoPlan { mut inputs, basis } = Self::plan_undo(files, cancel, &mut record, &include)?;
+        let UndoPlan { mut inputs, basis } = Self::plan_undo(files, client, cancel, &mut record, &include)?;
         let basis = basis.as_deref();
-        {
-            let _turn = self.turn()?;
-            self.available(&record.change)?;
-            // Someone can have added a line meanwhile.
-            if self.record(id).is_none_or(|record| record.states != was) {
-                return Err(WriteProblem::Changed.into());
-            }
-            let open = self.dir.join(format!("{OPEN}{}", id.as_str()));
-            disk::rename(&self.place(id), &open).map_err(|_| WriteProblem::NotSaved)?;
-            let states = record.states.clone();
-
-            self.add(
-                id,
-                &Line::Undo {
-                    states,
-                    marks: record.back.clone(),
-                    originals: record.originals.clone(),
-                    at: now(),
-                },
-                true,
-            )?;
-        }
+        self.start_back(id, &record, &was)?;
         for at in (0..steps.len()).rev() {
             let going = &record.states[at].clone();
             if !going.contains(&State::TakingBack) {
                 continue;
             }
             let step = &record.asked(at);
-            let carrier = step.document.carrier()?;
+            let carrier = step.document.connected(client)?;
             let permit = permit(id, &record, at, true)?;
             let mut order = step.order(&permit, going);
             order.input = inputs[at].take();

@@ -19,9 +19,6 @@ pub enum Problem {
     TrackingOff,
     /// A change stopped with only a part of it in the document.
     Halfway,
-    /// The new citation could not be written, for this reason, and its empty
-    /// field is still there.
-    EmptyLeft(Box<Problem>),
     Damaged(String),
     /// The engine refused, with its reason.
     Refused(String),
@@ -45,7 +42,7 @@ impl Problem {
                     message: message.clone(),
                 };
             }
-            Self::ChangeUnconfirmed | Self::Halfway | Self::EmptyLeft(_) => return WordInsertion::Unconfirmed {},
+            Self::ChangeUnconfirmed | Self::Halfway => return WordInsertion::Unconfirmed {},
             Self::TrackingOff => return WordInsertion::TrackingOff {},
             Self::Automation => WordRefusal::Automation,
             Self::ReadTimedOut => WordRefusal::Failed,
@@ -97,9 +94,7 @@ impl Problem {
             Self::NoDocument => "Open a document in Word first.".to_owned(),
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
-            Self::ChangeUnconfirmed | Self::EmptyLeft(_) => {
-                "Word didn’t confirm the change. Check the document before retrying.".to_owned()
-            }
+            Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
             Self::TrackingOff => crate::catalogue::text("word-pane-action-tracking", None, &[])
                 .unwrap_or_else(|| Self::Halfway.sentence()),
             Self::Halfway => crate::catalogue::text("word-pane-action-halfway", None, &[])

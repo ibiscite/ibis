@@ -235,7 +235,7 @@ test("an empty note left behind is named, and the picked citation can still go i
   assert.equal(elements.again.hidden, false);
 });
 
-test("a restyle that loses Ibis at any question asks Docs for nothing", async () => {
+test("a restyle that loses Ibis makes at most one complete change", async () => {
   for (let answers = 0; ; answers++) {
     assert.ok(answers < 50, "the restyle never finished");
     const doc = await Doc.cited("Lanterns light the way");
@@ -249,7 +249,12 @@ test("a restyle that loses Ibis at any question asks Docs for nothing", async ()
       return;
     }
     assert.match(error.message, /Ibis is gone/);
-    assert.equal(doc.batches.length, 0);
+    // Ibis can disappear on the extra turn that reads the completed write.
+    if (doc.batches.length) {
+      assert.equal(doc.batches.length, 2);
+      const [citation] = await citations(doc.adapter());
+      assert.ok(citation.note);
+    }
   }
 });
 
@@ -498,7 +503,7 @@ test("a lost Docs reply is uncertain only once the host write starts", async () 
   }, async () => ({ steps: [{ step: "insert-field" }] }));
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, adapter, edit,
     () => before.push("begin")), /lost reply/);
-  assert.deepEqual(before, ["readDocument", "begin", "applyEdits"]);
+  assert.deepEqual(before, ["readDocument", "begin", "applyEdits", "readDocument"]);
 });
 
 test("a lost reply after a Docs commit leaves one citation and never offers it again", async () => {

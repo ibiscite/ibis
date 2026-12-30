@@ -335,7 +335,7 @@ pub(crate) fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<b
 
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Read the hard link count from a file handle on stable Rust.")]
-fn one_link(path: &Path) -> io::Result<bool> {
+pub(crate) fn one_link(path: &Path) -> io::Result<bool> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,

@@ -18,6 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub(crate) mod app;
 #[cfg(test)]
 mod attack;
 pub(crate) mod bib;
@@ -153,6 +154,11 @@ pub(crate) struct Relied {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub(crate) enum Document {
+    App {
+        app: crate::FieldsApp,
+        id: Fingerprint,
+        name: String,
+    },
     /// A `.bib` on this computer, by its real place.
     Bib {
         path: PathBuf,
@@ -376,6 +382,13 @@ impl Edit {
 }
 
 impl Step {
+    fn limit(&self) -> Duration {
+        match self.document {
+            Document::App { .. } => LIMIT + Duration::from_secs((self.edits.len() as u64 * 5).min(270)),
+            _ => LIMIT,
+        }
+    }
+
     /// What `permit` allows, of the edits that are at it now.
     fn order<'a>(&'a self, permit: &'a Permit, states: &[State]) -> Order<'a> {
         let edits = self
@@ -478,7 +491,7 @@ impl Document {
     pub fn file(&self) -> Option<&Path> {
         match self {
             Self::Bib { path } | Self::Text { path } | Self::Output { path } => Some(path),
-            Self::Zotero { .. } | Self::Upload { .. } => None,
+            Self::App { .. } | Self::Zotero { .. } | Self::Upload { .. } => None,
             #[cfg(test)]
             Self::Invented { .. } => None,
         }
@@ -488,6 +501,7 @@ impl Document {
     pub fn place(&self) -> String {
         match self {
             Self::Bib { path } | Self::Text { path } | Self::Output { path } => crate::write::place(path),
+            Self::App { name, .. } => name.clone(),
             Self::Zotero { .. } => "Zotero".into(),
             Self::Upload { service } => service.clone(),
             #[cfg(test)]
@@ -499,14 +513,33 @@ impl Document {
     fn asks_folder(&self, edit: &Edit) -> bool {
         match self {
             Self::Bib { .. } => bib::adds_entry(edit),
-            Self::Text { .. } | Self::Output { .. } | Self::Zotero { .. } | Self::Upload { .. } => false,
+            Self::Text { .. } | Self::Output { .. } | Self::App { .. } | Self::Zotero { .. } | Self::Upload { .. } => {
+                false
+            }
             #[cfg(test)]
             Self::Invented { .. } => false,
         }
     }
 
     pub fn carrier(&self) -> Result<Box<dyn Carrier + '_>, WriteError> {
+        self.connected(None)
+    }
+
+    fn connected<'a>(&'a self, client: Option<&'a app::Client<'a>>) -> Result<Box<dyn Carrier + 'a>, WriteError> {
         Ok(match self {
+            Self::App { .. } => {
+                if let Some(client) = client {
+                    return Ok(Box::new(app::Connected {
+                        document: self,
+                        client: Box::new(client),
+                    }));
+                }
+                #[cfg(test)]
+                if let Some(carrier) = laws::open_app(self) {
+                    return Ok(carrier);
+                }
+                return Err(WriteProblem::NotOpen.into());
+            }
             // Only the authorized client can send.
             Self::Zotero { .. } | Self::Upload { .. } => return Err(WriteProblem::Invalid.into()),
             #[cfg(not(test))]
@@ -575,7 +608,15 @@ impl Record {
     fn follow(&mut self, line: Line) -> bool {
         let fits = |old: &Vec<State>, new: &Vec<State>| old.len() == new.len();
         match line {
-            Line::Step { step, is, .. } => {
+            Line::Step { step, is, at } => {
+                if self
+                    .change
+                    .steps
+                    .get(step)
+                    .is_some_and(|s| matches!(s.document, Document::App { .. }))
+                {
+                    self.at = self.at.max(at);
+                }
                 if let Some(states) = self.states.get_mut(step).filter(|states| fits(states, &is)) {
                     if let Some(doc) = self.change.steps.get_mut(step)
                         && matches!(doc.document, Document::Bib { .. })
@@ -780,7 +821,7 @@ fn permit(id: &Fingerprint, record: &Record, step: usize, back: bool) -> Result<
         step,
         document: record.change.steps[step].document.clone(),
         back,
-        until: now() + LIMIT.as_nanos() as u64,
+        until: now().saturating_add(record.change.steps[step].limit().as_nanos() as u64),
         proof: id.clone(),
     };
     let asked = record.asked(step);

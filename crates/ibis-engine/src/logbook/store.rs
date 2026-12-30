@@ -59,7 +59,8 @@ impl Inventory {
 
 pub(super) fn overlaps(document: &Document, steps: &[Step]) -> bool {
     steps.iter().any(|step| {
-        *document == step.document || document.file().is_some_and(|path| step.document.file() == Some(path))
+        matches!((document, &step.document), (Document::App {app, id, ..}, Document::App {app: other, id: theirs, ..}) if app == other && id == theirs)
+            || *document == step.document || document.file().is_some_and(|path| step.document.file() == Some(path))
     })
 }
 
@@ -414,7 +415,21 @@ impl Logbook {
                 }
             }
         }
-        let off = self.history_off();
+        let large = record.change.steps.iter().any(|step| {
+            matches!(step.document, Document::App { .. })
+                && step
+                    .edits
+                    .iter()
+                    .map(|edit| {
+                        let text = |side: &Option<Text>| {
+                            side.as_ref().and_then(|held| held.text.as_ref()).map_or(0, String::len)
+                        };
+                        text(&edit.before) + text(&edit.after) + edit.at.as_ref().map_or(0, String::len)
+                    })
+                    .sum::<usize>()
+                    > 8 * 1024 * 1024
+        });
+        let off = large || self.history_off();
         if off || record.states.iter().flatten().any(|s| *s == State::NotDone) {
             if off || record.states.iter().flatten().all(|s| *s == State::NotDone) {
                 record.forget();

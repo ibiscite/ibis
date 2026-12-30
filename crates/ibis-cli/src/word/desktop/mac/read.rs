@@ -127,6 +127,17 @@ impl Survey {
                 .all(|(notes, n)| notes.is_empty() || *n == Some(0))
     }
 
+    pub(super) fn notes_before(&self, point: i64) -> u32 {
+        self.notes[0].partition_point(|(at, _)| i64::from(*at) < point) as u32
+    }
+
+    pub(super) fn anchor(&self, story: &str) -> Option<i64> {
+        let index = story[1..].parse::<usize>().ok()?.checked_sub(1)?;
+        self.notes[usize::from(story.starts_with('e'))]
+            .get(index)
+            .map(|(at, _)| i64::from(*at))
+    }
+
     pub(super) fn body_only(&self) -> bool {
         self.notes.iter().all(Vec::is_empty)
     }
