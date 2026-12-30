@@ -14,6 +14,8 @@ public sealed partial class PickerWindow
     private readonly MenuFlyout rowMenu = new();
     private PickerDropped? pendingDrop;
     private IbisWindow? ibisWindow;
+    /// <summary>Quit was asked for and waits for a save.</summary>
+    private bool quitting;
     private bool checkingLibrary;
     private TaskCompletionSource<ItemRef[]?>? shareChoice;
 
@@ -177,7 +179,7 @@ public sealed partial class PickerWindow
                 }
             }
             buttons.MaxWidth = Math.Max(100, Layout.ActualWidth / 3);
-            ShowButtons(buttons, Named(inline), on: new PickerSpotRow(index));
+            ShowButtons(buttons, Named(inline), on: new PickerSpotRow(index), icons: true);
             buttons.Visibility = Shown(buttons.Children.Count > 0);
         }
         title.MaxLines = result.IsCommand ? 0 : ReadingScale > 1 ? 2 : 1;

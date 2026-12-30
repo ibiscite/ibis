@@ -84,7 +84,9 @@ impl Picker {
                     }
                     if let Some(entry) = &preview.entry {
                         lines.push(sample.heading.clone().unwrap_or_else(|| entry.label.clone()));
-                        bibliography = Some((entry.text.as_str(), sample.hanging_indent));
+                        let shown = rows::display_markup(&entry.display, &entry.text)
+                            .unwrap_or_else(|| glib::markup_escape_text(&entry.text).into());
+                        bibliography = Some((shown, sample.hanging_indent));
                     }
                 }
                 let description = lines.join("\n");
@@ -682,15 +684,17 @@ pub(super) fn contents(scroll: &gtk::ScrolledWindow) -> Option<gtk::Box> {
 
 // A negative paragraph indent in Pango leaves the first line flush and
 // indents wrapped lines at the leading edge, including for RTL text.
-fn show_entry(view: &gtk::TextView, bibliography: Option<(&str, bool)>) {
+fn show_entry(view: &gtk::TextView, bibliography: Option<(String, bool)>) {
     view.set_visible(bibliography.is_some());
-    let (text, hanging) = bibliography.unwrap_or_default();
+    let (markup, hanging) = bibliography.unwrap_or_default();
     view.set_indent(if hanging {
         -(design::ICON_LEAD + design::GAP_RELATED)
     } else {
         0
     });
-    view.buffer().set_text(text);
+    let buffer = view.buffer();
+    buffer.set_text("");
+    buffer.insert_markup(&mut buffer.start_iter(), &markup);
 }
 
 #[gtk::test]
@@ -698,9 +702,9 @@ fn show_entry(view: &gtk::TextView, bibliography: Option<(&str, bool)>) {
 fn changing_the_sample_style_clears_the_hanging_indent() {
     let entry = gtk::TextView::new();
     let text = "An invented shoreline and its tides";
-    show_entry(&entry, Some((text, true)));
+    show_entry(&entry, Some((text.into(), true)));
     assert!(entry.indent() < 0);
-    show_entry(&entry, Some((text, false)));
+    show_entry(&entry, Some((text.into(), false)));
     assert_eq!(entry.indent(), 0);
     show_entry(&entry, None);
     assert!(!entry.is_visible());

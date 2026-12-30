@@ -177,18 +177,14 @@ pub(crate) fn write_key(
         return Err(WriteProblem::LookupOff.into());
     }
     let secret = ibis_os::secrets::read(accounts::ZOTERO)?;
-    let key = secret
-        .as_deref()
-        .and_then(valid_key)
-        .ok_or(WriteProblem::ZoteroAuthorization)?;
+    let key = secret.as_deref().and_then(valid_key).ok_or(WriteProblem::ZoteroKey)?;
     let response = crate::online::http::Http::shared()
         .zotero_web("keys/current", key, None)
         .map_err(|_| WriteProblem::ZoteroWrite)?;
     if response.status != 200 {
-        return Err(WriteProblem::ZoteroAuthorization.into());
+        return Err(WriteProblem::ZoteroKey.into());
     }
-    let data: serde_json::Value =
-        serde_json::from_slice(&response.body).map_err(|_| WriteProblem::ZoteroAuthorization)?;
+    let data: serde_json::Value = serde_json::from_slice(&response.body).map_err(|_| WriteProblem::ZoteroKey)?;
     let account = write_scope(&data, target)?;
     Ok((account, key.into()))
 }
@@ -198,7 +194,7 @@ fn write_scope(data: &serde_json::Value, target: WebLibrary) -> Result<u64, crat
     let account = data["userID"]
         .as_u64()
         .filter(|id| (1..=i64::MAX as u64).contains(id))
-        .ok_or(WriteProblem::ZoteroAuthorization)?;
+        .ok_or(WriteProblem::ZoteroKey)?;
     let access = &data["access"];
     let grant = match target {
         WebLibrary::User(id) if id == account => &access["user"],
@@ -206,7 +202,7 @@ fn write_scope(data: &serde_json::Value, target: WebLibrary) -> Result<u64, crat
             let groups = &access["groups"];
             groups.get(id.to_string()).unwrap_or(&groups["all"])
         }
-        _ => return Err(WriteProblem::ZoteroAuthorization),
+        _ => return Err(WriteProblem::ZoteroKey),
     };
     if grant["library"] != true || grant["write"] != true {
         return Err(WriteProblem::ZoteroReadOnly);

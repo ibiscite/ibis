@@ -810,7 +810,10 @@ impl Engine {
         for (name, value) in entry.fields() {
             details.push(merge::words(
                 "home-merge-field",
-                &[("name", &merge::field_name(name)), ("value", value)],
+                &[
+                    ("name", &merge::field_name(name)),
+                    ("value", tools::inner(value).unwrap_or(value)),
+                ],
             ));
         }
         let definitions = added.strip_suffix(entry.text())?.trim();
@@ -873,6 +876,15 @@ impl Engine {
             )
         {
             *refreshed = Some(Box::new(change));
+        }
+        // Never name an Undo that the next command can't find.
+        if let BibResult::Applied(change) = &mut result
+            && let Some(id) = &change.undo
+            && self
+                .project_store()
+                .is_ok_and(|store| store.logbook().undo_ends_here(id))
+        {
+            change.undo = None;
         }
         Ok(result)
     }

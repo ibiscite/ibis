@@ -102,7 +102,15 @@ impl Sidebar {
                 ids.push(page.id);
                 let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
                 line.append(&gtk::Image::from_icon_name(&page.symbol));
-                line.append(&gtk::Label::builder().label(&page.title).wrap(true).xalign(0.0).build());
+                // A wrapping label asks for less than its words need, and would break "AI Apps".
+                line.append(
+                    &gtk::Label::builder()
+                        .label(&page.title)
+                        .wrap(true)
+                        .hexpand(true)
+                        .xalign(0.0)
+                        .build(),
+                );
                 let tab = gtk::ListBoxRow::builder().child(&line).build();
                 tab.update_property(&[gtk::accessible::Property::Label(&page.title)]);
                 self.tabs.append(&tab);
@@ -110,6 +118,13 @@ impl Sidebar {
         }
         if let Some(i) = ids.iter().position(|p| *p == open) {
             self.tabs.select_row(self.tabs.row_at_index(i as i32).as_ref());
+        }
+    }
+
+    // `remove_all` would take the "no results" words away for good.
+    fn clear_hits(&self) {
+        while let Some(row) = self.hits.row_at_index(0) {
+            self.hits.remove(&row);
         }
     }
 }
@@ -207,7 +222,7 @@ impl Settings {
             self,
             move |entry| {
                 let searching = !entry.text().trim().is_empty();
-                s.sidebar.hits.remove_all();
+                s.sidebar.clear_hits();
                 s.sidebar.hits.set_visible(searching);
                 s.sidebar.tabs.set_visible(!searching);
                 s.sidebar.empty.set_text("");
@@ -237,7 +252,7 @@ impl Settings {
                 "settings-matching",
                 &[("value", query)],
             ))]);
-        self.sidebar.hits.remove_all();
+        self.sidebar.clear_hits();
         let add = |hit: Hit, label: &str, destination: Option<adw::SwitchRow>| {
             let Some(page) = self.declaration.pages.iter().find(|page| page.id == hit.page) else {
                 return;

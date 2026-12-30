@@ -295,12 +295,7 @@ impl Work {
         });
         let message = self.words.counted(
             "check-library-checked",
-            &[
-                ("changes", fixes.len()),
-                ("findings", findings.len() - unread),
-                // What the notes name was left out, so nobody knows about it.
-                ("part", usize::from(!notes.is_empty())),
-            ],
+            &[("changes", fixes.len()), ("findings", findings.len() - unread)],
         );
         let mut report = plain_report(message, findings);
         report.note = (!notes.is_empty()).then(|| notes.join(" "));

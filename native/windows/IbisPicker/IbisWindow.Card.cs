@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using System.Collections.ObjectModel;
 
 namespace IbisPicker;
@@ -232,6 +233,16 @@ public sealed partial class IbisWindow
             if (row.Line is null && row.Details is { Length: > 0 } details)
             {
                 var text = ReviewText(string.Join("\n\n", details));
+                if (row.Preview?.Styled is { Length: > 0 } styled)
+                {
+                    text.Text = "";
+                    for (int line = 0; line < details.Length; line++)
+                    {
+                        if (line > 0) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "\n\n" });
+                        var runs = styled.FirstOrDefault(runs => string.Concat(runs.Select(run => run.Text)) == details[line]);
+                        PickerWindow.AppendDisplayRuns(text.Inlines, runs ?? [new DisplayRun(details[line])], singleLine: false);
+                    }
+                }
                 text.IsTextSelectionEnabled = true;
                 AutomationProperties.SetAutomationId(text, row.Id);
                 AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
@@ -325,11 +336,12 @@ public sealed partial class IbisWindow
         }
         void DrawRows()
         {
-            if (card.Rows.Length != rows.Count) list.ItemsSource = rows = new(card.Rows);
-            else
-                for (int i = 0; i < rows.Count; i++)
-                    // The row that gets the keyboard is drawn again to take it.
-                    if (!SameRow(rows[i], card.Rows[i]) || rows[i].Id == focus) rows[i] = card.Rows[i];
+            // The list stays: drawn as a whole again, it would leave the keyboard on Cancel.
+            while (rows.Count > card.Rows.Length) rows.RemoveAt(rows.Count - 1);
+            for (int i = 0; i < rows.Count; i++)
+                // The row that gets the keyboard is drawn again to take it.
+                if (!SameRow(rows[i], card.Rows[i]) || rows[i].Id == focus) rows[i] = card.Rows[i];
+            while (rows.Count < card.Rows.Length) rows.Add(card.Rows[rows.Count]);
         }
         void ShowFocus()
         {
@@ -351,6 +363,7 @@ public sealed partial class IbisWindow
             while (await Task.WhenAny(shown, next.Task) != shown)
             {
                 waiting = true;
+                var pressed = FocusManager.GetFocusedElement(dialog.XamlRoot) as Button;
                 choose.IsEnabled = extra.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
                 var act = await next.Task;
                 var following = handoff;
@@ -467,6 +480,13 @@ public sealed partial class IbisWindow
                 if ((act is CardActPress || message.Visibility == Visibility.Visible) && dialog.Content is ScrollViewer scroll)
                     scroll.ChangeView(null, 0, null, true);
                 if (answer is not null) ShowFocus();
+                // Switched off while it waited, the pressed button left the keyboard on Cancel.
+                if (pressed is { IsEnabled: true, Visibility: Visibility.Visible } &&
+                    FocusManager.GetFocusedElement(dialog.XamlRoot) is Button { Name: "CloseButton" })
+                    pressed.Focus(FocusState.Programmatic);
+                // The row that takes the keyboard scrolls into view, and would take what went wrong out of it.
+                if (message.Visibility == Visibility.Visible)
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => message.StartBringIntoView());
             }
         }
         finally

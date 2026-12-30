@@ -160,6 +160,8 @@ pub(super) struct Person {
     /// citation, so it leaves alone what was changed since.
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    /// How many of the steps back were made in an earlier opening.
+    earlier: usize,
 }
 
 /// A press that cites, waiting for the match of what was typed after its screen.
@@ -374,7 +376,7 @@ impl Session {
     }
 
     pub(in crate::picker) fn embedded(&self) -> bool {
-        self.known.front.pane || self.known.front.editor.is_some()
+        self.known.front.pane || self.known.front.editor
     }
 
     pub(in crate::picker) fn can_open_files(&self) -> bool {
@@ -465,6 +467,11 @@ impl Session {
         self.last_order = earlier.last_order;
         self.delivery = std::mem::take(&mut earlier.delivery);
         self.known.spent = earlier.known.spent;
+    }
+
+    /// The steps back so far belong to an earlier opening.
+    pub(in crate::picker) fn begin_steps(&mut self) {
+        self.person.earlier = self.person.undo.len();
     }
 
     pub(super) fn accepts_document(&self, scene: u64) -> bool {
@@ -728,26 +735,32 @@ impl Session {
     }
 
     /// Whether what was offered then is offered now. Putting papers on the shelf sends
-    /// nothing, so only a press that does asks what would arrive.
+    /// nothing, so only a press that does asks what would arrive. A page typed right before
+    /// Return is the person's own, and so is what it changes in the citation.
     fn stands(&self, press: &Press, offer: &Offer) -> bool {
-        self.offer().is_some_and(|now| match press {
-            Press::Cite(_) if offer.arrives.is_some() => now == *offer,
-            Press::Cite(_) => {
-                now.arrives.is_some()
-                    && now
-                        == Offer {
-                            arrives: now.arrives.clone(),
-                            ..offer.clone()
-                        }
+        self.offer().is_some_and(|mut now| {
+            if matches!(press, Press::Cite(_)) && now.arrives.is_none() {
+                return false;
             }
-            _ => {
-                now.excerpt == offer.excerpt
-                    && now.works == offer.works
-                    && now.front == offer.front
-                    && now.style == offer.style
-                    && now.keep_order == offer.keep_order
-                    && (offer.arrives.is_none() || now.arrives == offer.arrives)
+            if matches!(press, Press::Cite(_) | Press::QuickAdd) {
+                let mut paged = false;
+                let typed = now
+                    .works
+                    .iter_mut()
+                    .zip(&offer.works)
+                    .filter(|(w, _)| w.occurrence.is_none());
+                for (work, then) in typed {
+                    paged |= work.details.locator != then.details.locator;
+                    work.details.locator.clone_from(&then.details.locator);
+                }
+                if paged {
+                    now.arrives.clone_from(&offer.arrives);
+                }
             }
+            if offer.arrives.is_none() {
+                now.arrives = None;
+            }
+            now == *offer
         })
     }
 
@@ -769,11 +782,14 @@ impl Session {
             return;
         }
         if let Some(offer) = offer {
-            if self.stands(&press, &offer) {
+            let stands = self.stands(&press, &offer);
+            if stands {
                 self.cite(&press, out);
                 self.ask(out);
             }
-            return;
+            if stands || press != Press::QuickAdd {
+                return;
+            }
         }
         if let Press::SendList(draft, front, style) = press {
             if self.known.front == *front
@@ -788,7 +804,7 @@ impl Session {
             }
             return;
         }
-        // Only Shift+Return can take a match before it was drawn. Nothing
+        // Only Shift+Return can take a match that no screen had. Nothing
         // except answers can intervene, even typing the same words again.
         let clear = !self.person.field.is_empty()
             && self.person.field.parts().len() == 1
@@ -1133,10 +1149,7 @@ impl Session {
                 }
             }
             Press::Read(at) => {
-                if screen.typing != self.person.field.number()
-                    || self.known.front.pane
-                    || self.known.front.editor.is_some()
-                {
+                if screen.typing != self.person.field.number() || self.known.front.pane || self.known.front.editor {
                     return;
                 }
                 let Some(pick) = screen.picks.get(at) else { return };
@@ -1174,7 +1187,7 @@ impl Session {
                 if screen.typing == self.person.field.number()
                     && self.known.library == Some(target.library)
                     && !self.known.front.pane
-                    && self.known.front.editor.is_none()
+                    && !self.known.front.editor
                     && self.sent().is_none()
                     && self.unknown().is_none()
                 {
@@ -1528,7 +1541,10 @@ impl Session {
             Press::QuickAdd if screen.typing == self.person.field.number() && screen.offer.is_some() => {
                 self.take(screen, Press::Add, out)
             }
-            Press::QuickAdd => self.held = Some(Held { press, offer: None }),
+            Press::QuickAdd => {
+                let offer = screen.offer.clone().filter(|_| screen.spent == self.known.spent);
+                self.held = Some(Held { press, offer });
+            }
             Press::Permission(permission) => {
                 out.push(Out::Task(ibis_core::contract::picking::PickerTask::Permission {
                     permission,

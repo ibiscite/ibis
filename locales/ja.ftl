@@ -635,7 +635,10 @@ settings-picker-appearance = 外観
 settings-picker-row-fields = 結果の詳細
 settings-picker-behaviour = 動作
 settings-double-click = ダブルクリックで引用をペーストまたはコピー
-settings-double-click-line = 選択した参考文献をダブルクリックすると、Returnキーと同じ操作ができます。
+settings-double-click-line = 選択した参考文献をダブルクリックすると、{ $platform ->
+        [windows] Enter
+       *[other] Return
+    }キーと同じ操作ができます。
 settings-double-click-words = マウス クリック ペースト コピー 引用
 settings-commands-in-search = 検索中にコマンドを表示
 settings-commands-in-search-line = 「設定」などのコマンド名を入力すると、参考文献の下に表示されます。
@@ -689,7 +692,6 @@ settings-library-switched = ライブラリが切り替えられました。
 settings-import = 設定を読み込む
 settings-import-line = Ibisの設定バックアップから、ほかのコンピュータでも使える設定を読み込みます。
 settings-import-button = 読み込む…
-settings-import-confirm = 設定を読み込みますか？
 settings-import-confirm-line = 選択したバックアップの設定がIbisに適用されます。
 settings-import-done = 設定を読み込みました。
 settings-export = 設定を書き出す
@@ -979,7 +981,6 @@ picker-undo = 取り消す
 picker-dismiss = 閉じる
 picker-references = 参考文献
 # In citation details: back to the search to add another reference to this citation.
-picker-details-add = 参考文献を追加
 picker-search-results = 検索結果
 picker-results = 結果
 picker-native-read-date = 読み込み日時：{ $date }
@@ -1213,7 +1214,7 @@ picker-word-refused =
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
         [protected] 挿入されませんでした。この書類は保護されているか、読み取り専用です。Wordで編集を許可して、もう一度お試しください。
-        [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
+        [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーでWordの「ホーム」タブからIbisを開いて「引用を更新」を選択してください。引用はピッカーに残っています。
         [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
         [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
         [another-work] 挿入されませんでした。{ word-pane-refusal-another-work }
@@ -2608,7 +2609,7 @@ word-pane-document-preferences = 文書の設定
 word-pane-more-actions = その他の操作
 word-pane-adopt-zotero = この文書の Zotero の引用と参考文献一覧を Ibis で管理し、更新しますか？
 word-pane-adopt-confirm = Ibis を使用
-word-pane-refusal-zotero-confirmation = これらの引用は Zotero が管理しています。切り替えるには Ibis で「引用を更新」を選択してください。
+word-pane-refusal-zotero-confirmation = これらの引用は Zotero が管理しています。切り替えるには、WordのIbis作業ウインドウまたはLibreOfficeのIbisメニューで「引用を更新」を選択してください。
 word-pane-include-paginated-urls = ページ番号のある論文のURLを参考文献に含める
 word-pane-use-medline-abbreviations = MEDLINEの雑誌略名を使う
 word-pane-reconnected = Ibisの再起動に伴いウィンドウを再読み込みしました。やり直してください。
@@ -2707,7 +2708,6 @@ settings-manager-mendeley = Mendeley
 settings-use-found = 使用
 settings-found-title = このコンピュータで見つかった項目
 settings-welcome-finish = 完了
-settings-welcome-library-none = まだ選択されていません
 settings-welcome-choices-title = 参考文献はどこにありますか？
 choice-previous-zotero-line = 以前 Ibis で使っていた Zotero ライブラリ
 choice-zotero-line = 文献はZoteroに残ります。Zoteroを閉じていても使えます
@@ -2826,9 +2826,15 @@ demo-tour-done = 基本操作を体験しました。さらに試すか、最初
 demo-reset = 最初からやり直す
 demo-reset-line = 書類の内容とツアーの進行状況を消去します。
 demo-step-cite = 文献を引用
-demo-step-cite-hint = 書類でIbisを開き、turingと入力してReturnを押してください。
+demo-step-cite-hint = 書類でIbisを開き、turingと入力して{ $platform ->
+        [windows] Enter
+       *[other] Return
+    }を押してください。
 demo-step-add = 2件まとめて引用
-demo-step-add-hint = このキーで1件追加し、もう1件を選んでReturnを押してください。
+demo-step-add-hint = このキーで1件追加し、もう1件を選んで{ $platform ->
+        [windows] Enter
+       *[other] Return
+    }を押してください。
 demo-step-locator = ページを引用
 demo-step-locator-hint = turing, 433 のようにコンマの後にページを入力してください。
 demo-step-format = 形式を変更
@@ -3219,6 +3225,7 @@ cli-greeting = Ibis { $version } で文献を探し、どこでも引用でき�
 cli-settings-key-unknown = Ibisに { $key } という設定はありません。row_yearなど、設定のヘルプにあるキーを使ってください。
 cli-settings-value-invalid = { $key } に { $value } を設定できません。true、false、nullなど利用できる値を使ってください。
 cli-engine-stopped = Ibisのバックグラウンドエンジンが応答前に停止し、コマンドが完了したか不明です。結果を確認して再実行してください。
+cli-engine-late = Ibisが時間内に応答せず、コマンドが完了したか不明です。結果を確認して再実行してください。
 cli-bib-clean = 問題は見つかりませんでした。
 cli-bib-needs = bib { $action } には { $option } が必要です。参照：ibis bib --help
 cli-bib-pattern-invalid = --findは使用できない正規表現です。( [ . などを文字どおり検索するには前にバックスラッシュを付けてください。
@@ -3373,6 +3380,7 @@ preview-inferred = 見出しから作成した目次
 preview-choose-file = PDFを選択…
 preview-copied = コピーしました
 preview-no-printed-page = このPDFに印刷ページ番号が{ $page }のページはありません
+preview-counted-page = { $printed }の番号が付いたページがないため、PDFの{ $page }ページ目を表示しています。
 preview-several-printed-pages = 印刷ページ番号が{ $page }のページが複数あります
 preview-go-to-pdf-page = PDFの{ $page }ページ目に移動
 preview-shortcuts = プレビュー内

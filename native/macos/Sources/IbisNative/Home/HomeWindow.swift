@@ -84,6 +84,8 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         Task { await store.load() }
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !store.saving }
+
     func windowWillClose(_ notification: Notification) {
         store.close()
         closed()
@@ -204,7 +206,8 @@ private struct HomeRoot: View {
                     Button(SettingsDeclaration.text("home-add-reference")) { addingRecord = true }.disabled(!library.canAdd)
                     Button(SettingsDeclaration.text("home-start-references")) { store.startReferences?(NSApp.keyWindow) }
                     Button(SettingsDeclaration.text("home-paste-to-add")) { store.openAddReference() }.disabled(!library.canAdd)
-                    Button(SettingsDeclaration.text("home-local-import"), action: store.chooseLibraryFiles).disabled(!library.canAdd)
+                    Button(SettingsDeclaration.text("home-local-import")) { store.chooseLibraryFiles() }.disabled(!library.canAdd)
+                    Button(SettingsDeclaration.text("intake-folder")) { store.chooseLibraryFiles(folder: true) }.disabled(!library.canAdd)
                 }
             } label: {
                 Label(PickerWords.text(.verifyAdd), systemImage: "plus")

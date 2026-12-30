@@ -52,7 +52,10 @@ def load_tests(loader, tests, pattern):
     if group is None:
         return tests
     cases = [case for suite in tests for case in suite]
-    selected = cases[("1", "2", "3", "4").index(group)::4]
+    # As long as a whole group, so it gets one of its own.
+    long = [case for case in cases if case.id().endswith(".test_damaged_citation_in_a_paper")]
+    rest = [case for case in cases if case not in long]
+    selected = {"1": rest[::4], "2": rest[1::4], "3": rest[2::4], "4": rest[3::4], "5": long}[group]
     if not selected:
         raise RuntimeError("Empty Writer test group")
     return unittest.TestSuite(selected)
@@ -88,6 +91,9 @@ class WriterLiveTest(unittest.TestCase):
         import ibis_session
         import ibis_writer
         cls.files, cls.session, cls.writer = ibis_files, ibis_session, ibis_writer
+        # The add-on runs inside Writer. Out here, news of a closing window can block Writer for good: it
+        # hands the window over while it waits for this process to drop an Undo step. The tests bring the news.
+        ibis_session.Window.listen = lambda _: None
         cls.menu = types.ModuleType("ibis_menu")
         cls.menu.XSCRIPTCONTEXT = types.SimpleNamespace(
             getComponentContext=lambda: cls.context, getDocument=lambda: cls.document, getDesktop=lambda: cls.desktop)
@@ -111,6 +117,8 @@ class WriterLiveTest(unittest.TestCase):
     def open(self, url):
         type(self).document = self.desktop.loadComponentFromURL(url, "_blank", 0, ())
         self.body = self.document.getText()
+        # As the add-on does for each window that opens.
+        self.session.watch_front(self.context, self.document)
         if self.session.front:
             # The news that it is in front can come late, and would hold a citation back.
             self.in_front(self.document)
@@ -127,14 +135,15 @@ class WriterLiveTest(unittest.TestCase):
         self.body.insertString(self.body.getEnd(), text, False)
         self.view().gotoRange(self.body.getEnd(), False)
 
-    def cite(self, *references, style="apa", pressed=None, windows=0, corrected=None, opening=None):
+    def cite(self, *references, style="apa", pressed=None, opened=None, windows=0, corrected=None, opening=None):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
         request = self.requests / f"{token}.json"
         request.touch(mode=0o600)
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}, **({"corrected": corrected} if corrected else {})}))
-        args = token, str(pressed or self.session.now()), str(windows)
+        pressed = pressed or self.session.now()
+        args = token, str(pressed), str(opened or pressed), str(windows)
         said = self.command("insert_for", *args, opening) if opening else self.command("insert", *args)
         # Unclaimed, the request is still there and the picker takes it back. Claimed, Writer's answer lies in its place,
         # a moment after the add-on has closed the Undo step.
@@ -270,6 +279,23 @@ class WriterLiveTest(unittest.TestCase):
         finally:
             type(self).document = first
 
+    def test_a_picker_opened_over_a_document_closed_since_cites_in_no_other(self):
+        first = self.document
+        self.open("private:factory/swriter")
+        second = self.document
+        self.command("insert")
+        self.in_front(first)
+        opened = self.session.now()
+        time.sleep(0.02)
+        self.in_front(second)
+        first.close(True)
+        time.sleep(0.02)
+        self.cite(VALE, opened=opened)
+        self.assertTrue(self.waits)
+        self.assertEqual(second.getText().getString(), "")
+        self.cite(VALE)
+        self.assertEqual(second.getText().getString(), "(Vale, 2024)", "a picker opened over this one")
+
     def test_the_same_document_back_in_front_is_no_change(self):
         self.command("insert")
         self.in_front(self.document)
@@ -290,22 +316,116 @@ class WriterLiveTest(unittest.TestCase):
         self.cite(VALE, pressed=pressed)
         self.assertTrue(self.waits, "either one can have been in front")
         self.assertEqual([first.getText().getString(), second.getText().getString()], ["", ""])
+        self.in_front(first)
         time.sleep(0.02)
         self.cite(VALE)
         self.assertEqual(self.answer, "Arrived", "Try Again")
 
-    def test_an_add_on_that_was_not_loaded_yet_takes_the_only_document(self):
+    def test_an_add_on_that_was_not_loaded_yet_takes_the_only_document_at_the_second_return(self):
         for windows in (0, 1):
             self.session.front = None
             self.body.setString("")
+            pressed = self.session.now()
+            time.sleep(0.02)
+            # Nobody saw where the cursor stood, and the person may have typed on.
+            self.assertTrue(self.cite(VALE, windows=windows, pressed=pressed))
+            self.assertEqual(self.body.getString(), "")
+            time.sleep(0.02)
             self.cite(VALE, windows=windows)
             self.assertEqual(self.body.getString(), "(Vale, 2024)", windows)
+
+    # The picker leaves at Return, and what is typed until Writer has the citation goes into the document.
+
+    def opens(self):
+        """The picker takes the keyboard. The time of Return."""
+        window = next(window for window in self.session.front.windows if window.uid == self.document.RuntimeUID)
+        window.windowDeactivated(None)
+        time.sleep(0.02)
+        pressed = self.session.now()
+        time.sleep(0.02)
+        window.windowActivated(None)
+        return pressed
+
+    def test_words_typed_after_return_follow_the_citation_and_the_cursor_stays_after_them(self):
+        for before, after in (("Claim ", "."), ("", ""), ("One\rTwo ", " end"), ("One\r", "Two")):
+            for style in ("apa", "chicago-notes-bibliography"):
+                with self.subTest(before=before, after=after, style=style):
+                    self.body.setString("")
+                    self.body.insertString(self.body.getEnd(), before.replace("\r", "\n") + after, False)
+                    self.view().gotoEnd(False)
+                    if after:
+                        self.view().goLeft(len(after), False)
+                    pressed = self.opens()
+                    self.view().getText().insertString(self.view(), " typed", False)
+                    self.assertEqual(self.cite(VALE, pressed=pressed, style=style), [])
+                    self.assertEqual(self.answer, "Arrived")
+                    text = self.body.getString().replace("\r\n", "\n")
+                    start = before.replace("\r", "\n")
+                    self.assertTrue(text.startswith(start) and text.endswith(" typed" + after), text)
+                    self.assertGreater(len(text), len(start + " typed" + after))
+                    self.view().getText().insertString(self.view(), " on", False)
+                    self.assertTrue(self.body.getString().endswith(" typed on" + after))
+
+    def test_a_new_line_after_return_leaves_the_citation_on_the_old_one(self):
+        self.type("Claim ")
+        pressed = self.opens()
+        self.type("\r")
+        self.type("Next")
+        self.cite(VALE, pressed=pressed)
+        self.assertEqual(self.body.getString().replace("\r\n", "\n"), "Claim (Vale, 2024)\nNext")
+
+    def test_a_click_elsewhere_after_return_does_not_take_the_citation_along(self):
+        self.type("Claim . Other words.")
+        self.view().gotoRange(self.within(self.body, 6), False)
+        pressed = self.opens()
+        self.view().gotoEnd(False)
+        self.cite(VALE, pressed=pressed)
+        self.assertEqual(self.body.getString(), "Claim (Vale, 2024). Other words.")
+
+    def test_a_place_whose_paragraph_was_deleted_is_refused(self):
+        for text, place, start, count, left in (
+            ("One.\n\nThree.", 5, 4, 1, "One.\nThree."),
+            ("One.\nTwo.\nThree.", 5, 5, 5, "One.\nThree."),
+            ("One.\nTwo.", 0, 0, 5, "Two."),
+        ):
+            with self.subTest(text=text, place=place):
+                self.body.setString(text)
+                self.view().gotoRange(self.within(self.body, place), False)
+                pressed = self.opens()
+                self.within(self.body, start, count).String = ""
+                self.assertTrue(self.cite(VALE, pressed=pressed))
+                self.assertEqual(self.body.getString().replace("\r\n", "\n"), left)
+
+    def test_late_news_of_the_lost_keyboard_is_refused(self):
+        self.type("Claim")
+        window = next(window for window in self.session.front.windows if window.uid == self.document.RuntimeUID)
+        window.windowActivated(None)
+        time.sleep(0.02)
+        pressed = self.session.now()
+        time.sleep(0.02)
+        window.windowDeactivated(None)
+        window.windowActivated(None)
+        self.type(" typed")
+        self.assertTrue(self.cite(VALE, pressed=pressed))
+        self.assertEqual(self.body.getString(), "Claim typed")
+
+    def test_the_picker_gets_the_citation_back_when_its_place_has_changed(self):
+        self.type("Claim ")
+        pressed = self.opens()
+        self.body.setString("Other")
+        self.assertTrue(self.cite(VALE, pressed=pressed))
+        self.assertNotEqual(self.answer, "Arrived")
+        self.assertEqual(self.body.getString(), "Other")
 
     def test_a_window_that_is_no_text_document_is_no_reason_to_refuse(self):
         window = self.desktop.findFrame("_blank", 0)
         self.addCleanup(lambda: window.close(True))
         self.session.front = None
-        self.cite(VALE, windows=2)
+        pressed = self.session.now()
+        time.sleep(0.02)
+        # Ibis learns late which document is in front, but knows this window.
+        self.session.watch_front(self.context, self.document).windows[0].started = pressed
+        self.cite(VALE, windows=2, pressed=pressed)
         self.assertEqual(self.body.getString(), "(Vale, 2024)")
 
     def test_the_only_document_left_does_not_stand_for_the_one_that_was_closed(self):

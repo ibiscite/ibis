@@ -117,12 +117,18 @@ public sealed partial class PickerWindow
         appliedText = set.Id;
         fieldText = set.Text;
         if (Search.Text != set.Text)
+        {
+            settingField = true;
             Search.Text = set.Text;
+            settingField = false;
+        }
         if (set.Selected)
             Search.SelectAll();
         else
             Search.Select(set.Text.Length, 0);
         searchSelectionIsSeeded = set.Selected;
+        // Letters still held for a menu count from here now.
+        (heldStart, heldLength) = (Search.SelectionStart, Search.SelectionLength);
     }
 
     private void ShowProgress()
@@ -206,7 +212,7 @@ public sealed partial class PickerWindow
     // Buttons
 
     /// <summary>One button of the scene. One that can't be used now looks so, and pressing it says why.</summary>
-    private Button SceneButton(PickerButton button, bool accent = false, bool keys = false, PickerSpot? on = null)
+    private Button SceneButton(PickerButton button, bool accent = false, bool keys = false, PickerSpot? on = null, bool icons = false)
     {
         string label = button.Short ?? button.Label;
         var words = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -215,7 +221,10 @@ public sealed partial class PickerWindow
         var made = new Button { Tag = button.Id };
         AutomationProperties.SetAutomationId(made, button.Id);
         FrameworkElement caption = words;
-        if (Picture(button) is { } icon)
+        var icon = Picture(button);
+        if (icon is not null && icons)
+            caption = icon;
+        else if (icon is not null)
         {
             var line = new Grid { ColumnSpacing = DesignTokens.GapRelated };
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -257,7 +266,7 @@ public sealed partial class PickerWindow
 
     /// <summary>The same buttons stay in place, so a scene that arrives between press and release loses no click.
     /// New ones keep the keyboard on the button that had it.</summary>
-    private void ShowButtons(Panel host, PickerButton[] buttons, bool accentFirst = false, bool keys = false, PickerSpot? on = null)
+    private void ShowButtons(Panel host, PickerButton[] buttons, bool accentFirst = false, bool keys = false, PickerSpot? on = null, bool icons = false)
     {
         if (host.Tag is ButtonSet { Buttons: var shown, On: var spot } && spot == on && shown.Length == buttons.Length && shown.Zip(buttons).All(pair => Same(pair.First, pair.Second)))
             return;
@@ -265,7 +274,7 @@ public sealed partial class PickerWindow
         string? focused = host.Children.OfType<Button>().FirstOrDefault(button => button.FocusState != FocusState.Unfocused)?.Tag as string;
         host.Children.Clear();
         foreach (var button in buttons)
-            host.Children.Add(SceneButton(button, accentFirst && host.Children.Count == 0, keys, on));
+            host.Children.Add(SceneButton(button, accentFirst && host.Children.Count == 0, keys, on, icons));
         if (focused is not null &&
             host.Children.OfType<Button>().FirstOrDefault(button => button.Tag as string == focused)?.Focus(FocusState.Programmatic) != true)
             Search.Focus(FocusState.Programmatic);
@@ -288,7 +297,8 @@ public sealed partial class PickerWindow
         var main = Named(shown?.Main);
         MainButton.Visibility = Shown(main is not null);
         MainButton.Tag = main?.Id;
-        AutomationProperties.SetAutomationId(MainButton, practice is not null && main?.Id == "cite" ? "PracticeConfirm" : "MainButton");
+        AutomationProperties.SetAutomationId(MainButton, practice is not null && main?.Id == "cite" ? "PracticeConfirm" :
+            shown?.Panel is PickerPanelDetails details && details.Close == main?.Id ? "DetailsClose" : "MainButton");
         if (main is null)
             return;
         MainLabel.Text = main.Short ?? main.Label;

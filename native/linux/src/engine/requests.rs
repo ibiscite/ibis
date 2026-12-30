@@ -31,9 +31,6 @@ impl Stream {
     pub fn request_picker_place(&mut self, params: &<Place as ShellRow>::Params) -> io::Result<<Place as ShellRow>::Result> {
         self.call::<Place>(params)
     }
-    pub fn request_picker_pick(&mut self, params: &<Pick as ShellRow>::Params) -> io::Result<<Pick as ShellRow>::Result> {
-        self.call::<Pick>(params)
-    }
     pub fn request_write_lookup(&mut self, params: &<WriteLookup as ShellRow>::Params) -> io::Result<<WriteLookup as ShellRow>::Result> {
         self.call::<WriteLookup>(params)
     }
@@ -91,14 +88,8 @@ impl Stream {
     pub fn request_settings_catalogue(&mut self, params: &<SettingsCatalogue as ShellRow>::Params) -> io::Result<<SettingsCatalogue as ShellRow>::Result> {
         self.call::<SettingsCatalogue>(params)
     }
-    pub fn request_settings_licences(&mut self, params: &<SettingsLicences as ShellRow>::Params) -> io::Result<<SettingsLicences as ShellRow>::Result> {
-        self.call::<SettingsLicences>(params)
-    }
     pub fn request_welcome_step(&mut self, params: &<WelcomeStep as ShellRow>::Params) -> io::Result<<WelcomeStep as ShellRow>::Result> {
         self.call::<WelcomeStep>(params)
-    }
-    pub fn request_welcome_lookup(&mut self, params: &<WelcomeLookup as ShellRow>::Params) -> io::Result<<WelcomeLookup as ShellRow>::Result> {
-        self.call::<WelcomeLookup>(params)
     }
     pub fn request_diagnostics_report(&mut self, params: &<Diagnostics as ShellRow>::Params) -> io::Result<<Diagnostics as ShellRow>::Result> {
         self.call::<Diagnostics>(params)

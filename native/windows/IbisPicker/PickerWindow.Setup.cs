@@ -247,7 +247,7 @@ public sealed partial class PickerWindow
                     OpenIbisWindow()?.ReviewAiAdditions();
             });
         window.ShowAiAdditions(additionsLabel);
-        window.Rows.Quit = Close;
+        window.Rows.Quit = () => Quit();
         settingsWindow = window;
         ApplyAppearance(window);
         window.Activated += (_, args) =>
@@ -362,6 +362,23 @@ public sealed partial class PickerWindow
         {
             return false;
         }
+    }
+
+    /// <summary>What is being saved is nowhere else yet, so Quit waits for it. If it can't be saved, it stays on screen and so does Ibis.</summary>
+    /// <param name="last">Runs just before Ibis closes. False keeps it open.</param>
+    internal async void Quit(Func<bool>? last = null)
+    {
+        if (quitting) return;
+        quitting = true;
+        bool waited = false;
+        while (ibisWindow is { Saving: true })
+        {
+            waited = true;
+            await Task.Delay(100);
+        }
+        quitting = false;
+        if (closing.IsCancellationRequested || waited && ibisWindow is { Unsaved: true } || last?.Invoke() == false) return;
+        Close();
     }
 
     private void CloseSetupWindows()
@@ -706,9 +723,19 @@ public sealed partial class PickerWindow
             ? new SettingsChangeRequestChooseFile(file) : null, origin);
     }
 
-    private void ChooseLibraryFile(Window owner, SettingsRows origin, SettingsLibrarySourceId source)
+    /// <summary>A folder of PDFs, in which Ibis writes the .bib that lists them.</summary>
+    private void ChooseLibraryFolder(Window owner, SettingsRows? origin = null)
     {
-        if (source == SettingsLibrarySourceId.NewFile)
+        if (CanChooseLibraryFile)
+            QueueLibraryChoice(() => LibraryFilePicker.PickFolder(owner, SettingsDeclaration.Text("intake-folder").TrimEnd('…')) is { } folder
+                ? new SettingsChangeRequestChooseFile(folder) : null, origin);
+    }
+
+    private void ChooseLibraryFile(Window owner, SettingsRows origin, SettingsLibrarySourceId? source)
+    {
+        if (source is null)
+            ChooseLibraryFolder(owner, origin);
+        else if (source == SettingsLibrarySourceId.NewFile)
             StartLibraryFile(owner, origin);
         else
             ChooseLibraryFile(owner, origin);

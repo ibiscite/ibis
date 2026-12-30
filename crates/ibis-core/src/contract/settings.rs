@@ -1688,37 +1688,3 @@ pub struct SettingsAppFormat {
 pub struct SettingsCatalogueResult {
     pub options: Vec<SettingsCatalogueOption>,
 }
-
-/// The project licence, the third-party inventory, or a single component's text.
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum SettingsLicencesRequest {
-    Project {},
-    List {},
-    View { component: String },
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct SettingsLicence {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub expression: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct SettingsLicencesResult {
-    pub components: Vec<SettingsLicence>,
-    pub text: Option<String>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WelcomeLookupRequest {
-    pub doi: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-pub struct WelcomeLookupResult {
-    pub citation: String,
-}

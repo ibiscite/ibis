@@ -41,6 +41,19 @@ impl Picker {
                 }
                 true
             }
+            PickerTask::Away {} => {
+                let shown = window.is_visible();
+                if shown {
+                    // Opened from Writer's menu, it may not know the window before it.
+                    self.delivery.focus.handoff();
+                    self.step_aside(&window);
+                }
+                shown
+            }
+            PickerTask::Back {} => {
+                self.reopen_pinned();
+                true
+            }
             PickerTask::UseOwnLibrary {} | PickerTask::PracticeComplete { .. } => {
                 let Some(view) = self
                     .welcome

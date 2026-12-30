@@ -753,7 +753,7 @@ fn stops<R: Rig>(back: bool, power: bool, off: bool) {
             let t = trial::<R>();
             if off {
                 // Nothing else is taken back while history is off.
-                if back && !t.change().of_references() {
+                if back && !t.change().leaves_words() {
                     return;
                 }
                 history_off(&t);

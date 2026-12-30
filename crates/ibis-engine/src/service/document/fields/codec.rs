@@ -335,6 +335,8 @@ impl Prefs {
             .map(|style| style.writes_notes())
             .unwrap_or(false);
         let field_type = app.field_type();
+        // The oldest Zotero these are written for, not the one installed here. Zotero names it
+        // only when it is too old for a document, and puts its own number in at its next change.
         format!(
             concat!(
                 r#"<data data-version="3" zotero-version="10.0"><session id="{session}"/>"#,

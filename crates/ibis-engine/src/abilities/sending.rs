@@ -44,7 +44,6 @@ pub struct Service {
 }
 
 /// What the person agreed to, except its files.
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub(crate) struct Sending<'a> {
     pub engine: &'a Engine,
     pub permit: &'a Permit,

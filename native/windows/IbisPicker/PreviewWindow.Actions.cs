@@ -441,7 +441,7 @@ public sealed partial class PreviewWindow
     {
         ulong source = NumberShown;
         if (document is { } opened && cancelPageField is null &&
-            await AskPageField(page is null ? Word("preview-go-to-page") : $"{page.Indicator} {page.Description}", Word("preview-go-to-page")) is { } printed &&
+            await AskPageField(page is null ? Word("preview-go-to-page") : string.Join(" · ", new[] { page.Indicator, page.Description }.Where(part => !string.IsNullOrEmpty(part))), Word("preview-go-to-page")) is { } printed &&
             source == NumberShown && opened.SameHandle(document) &&
             await ResolvePrintedPage(opened, printed) is { } destination && opened.SameHandle(document) && source == NumberShown)
             NavigateTo(destination);

@@ -164,7 +164,7 @@ impl Desk {
         self.settle()
     }
 
-    fn shelf(&self) -> Vec<u64> {
+    pub fn shelf(&self) -> Vec<u64> {
         self.session.person.draft.order()
     }
 }

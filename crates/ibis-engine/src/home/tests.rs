@@ -3729,7 +3729,7 @@ mod merge {
         let original = "% \\cite{fen}\n\\cite{fen}\n\\cite{fen}";
         fs::write(&text, original).unwrap();
         let view = f.compare(read(path.clone()));
-        assert_eq!(view.choose_text.as_deref(), Some("Change it in their text"));
+        assert_eq!(view.choose_text.as_deref(), Some("Update Keys in Their Text"));
         assert!(view.clashes[0].details[0].contains("Clouds"));
         assert!(view.clashes[0].details[1].contains("Mist"));
         let preview = |revision| with_text(revision, Some(text.clone()));

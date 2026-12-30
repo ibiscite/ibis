@@ -10,10 +10,7 @@ check-library-checked = { $changes ->
     [many] { $changes } cambios por revisar
    *[other] { $changes } cambios por revisar
 }, { $findings ->
-    [0] { $part ->
-        [0] no se encontró nada más.
-       *[other] nada más en lo que se comprobó.
-    }
+    [0] no se encontró nada más.
     [one] 1 hallazgo más.
     [many] { $findings } hallazgos más.
    *[other] { $findings } hallazgos más.

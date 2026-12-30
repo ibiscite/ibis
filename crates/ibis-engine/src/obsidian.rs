@@ -481,7 +481,11 @@ fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
     } else {
         ids.retain(|id| id != ID);
     }
-    let text = serde_json::to_string_pretty(&ids).map_err(|_| enabled_list_failure(vault))?;
+    let mut text = serde_json::to_string_pretty(&ids).map_err(|_| enabled_list_failure(vault))?;
+    // Obsidian ends the list without a line break, and an editor or Git may have added one.
+    if fs::read_to_string(enabled_list_path(vault)).is_ok_and(|before| before.ends_with('\n')) {
+        text.push('\n');
+    }
     ibis_os::atomic_file::AtomicFile::new(&enabled_list_path(vault), text.as_bytes())
         .and_then(ibis_os::atomic_file::AtomicFile::replace)
         .map_err(|_| enabled_list_failure(vault))
@@ -518,6 +522,15 @@ mod tests {
             fs::write(enabled_list_path(vault), format!(r#"{mark}["other-plugin"]"#))?;
             change_plugin(vault, false).unwrap();
             assert_eq!(enabled_list(vault).unwrap(), ["other-plugin"]);
+        }
+        // Set up and taken out again, the list is as it was.
+        for end in ["", "\n"] {
+            let before = format!("[\n  \"other-plugin\"\n]{end}");
+            fs::write(enabled_list_path(vault), &before)?;
+            change_plugin(vault, true).unwrap();
+            assert_eq!(enabled_list(vault).unwrap(), ["other-plugin", ID]);
+            change_plugin(vault, false).unwrap();
+            assert_eq!(fs::read_to_string(enabled_list_path(vault))?, before);
         }
         Ok(())
     }

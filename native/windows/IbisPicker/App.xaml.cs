@@ -15,7 +15,9 @@ public partial class App : Application
     private AppNotificationManager? notifications;
     private PickerWindow? picker;
 
-    internal void Quit() => picker?.Close();
+    internal void Quit() => Quit(null);
+
+    internal void Quit(Func<bool>? last) => picker?.Quit(last);
 
     internal void Notify()
     {

@@ -24,8 +24,8 @@ public sealed partial class SettingsWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Dictionary<string, string> drafts = [], unsubmitted = [];
     private readonly TextBox filter = new();
-    private readonly StackPanel content = new() { MaxWidth = 648, Spacing = DesignTokens.GapTight,
-        HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
+    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight, HorizontalAlignment = HorizontalAlignment.Left,
+        Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
     private PickerEngine? engine;
     private SettingsScreen? screen;
     private bool drawing, active, closePending;
@@ -38,7 +38,7 @@ public sealed partial class SettingsWindow : Window
     internal event Action? DiscoveryPageChanged;
     internal bool ShowsLibrarySetup => screen?.Open == SettingsPageId.Libraries;
 
-    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
+    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved, Action reviewAiAdditions)
     {
@@ -57,6 +57,8 @@ public sealed partial class SettingsWindow : Window
         Rows.ZoteroWeb = () => ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
         Rows.OnSaved = () => { if (!active && Rows.Saved != null) Turn(new SettingsActRefresh()); };
         Layout.Content = content;
+        // One width on every page. Stretched up to a largest width, it would stand in the middle.
+        Layout.SizeChanged += (_, args) => content.Width = Math.Min(648, args.NewSize.Width);
         filter.TextChanged += async (_, _) =>
         {
             if (drawing || filter.Text == filterQuery || filter.Parent == null) return;
@@ -304,6 +306,8 @@ public sealed partial class SettingsWindow : Window
         {
             switch (part)
             {
+                // The card already says that it is the chosen one.
+                case SettingsPartButton when line.Selected == true: break;
                 case SettingsPartButton press:
                     var button = SettingsRows.Button(press.Label, () => Turn(new SettingsActPress(press.Id, number)));
                     if (press.Main) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];

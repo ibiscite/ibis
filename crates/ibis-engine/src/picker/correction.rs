@@ -126,7 +126,7 @@ impl Session {
         const FIELD: &str = "picker-citation-not-read";
         const TEXT: &str = "picker-text-citation-not-read";
         let front = &self.known.front;
-        if front.editor.is_some() || front.pane {
+        if front.editor || front.pane {
             return Err(UNAVAILABLE);
         }
         match fact {

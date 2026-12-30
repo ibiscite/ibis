@@ -38,7 +38,7 @@ impl Logbook {
             warned: false,
             private: false,
         };
-        record.private = self.history_off() && record.change.of_references();
+        record.private = self.history_off() && record.change.leaves_words();
         write(&self.dir.join(format!("{OPEN}{}", id.as_str())), &record)?;
         Ok(id)
     }
@@ -203,7 +203,13 @@ impl Logbook {
                 let moves: Vec<_> = step.edits.iter().map(|edit| Move { edit, back: false }).collect();
                 let review = step.document.connected(client)?.review(files, &moves, &[])?;
                 if !review.needed.is_empty() {
-                    return Err(WriteProblem::Changed.into());
+                    let users: std::collections::BTreeSet<_> = (review.needed.iter())
+                        .filter_map(|(_, why)| match why {
+                            Why::Used(by) | Why::CantTell(Some(by)) => Some(by.as_str()),
+                            Why::Changed | Why::CantTell(None) => None,
+                        })
+                        .collect();
+                    return Err(WriteError::naming(WriteProblem::StillUsed, users.into_iter()));
                 }
                 step.mark = review.mark;
             }
@@ -353,7 +359,10 @@ impl Logbook {
     }
 
     pub fn settle_in(&self, files: &Locked, client: Option<&app::Client<'_>>) {
-        for (id, path, _) in self.places().into_iter().filter(|(_, _, open)| *open) {
+        let open: Vec<_> = self.places().into_iter().filter(|(_, _, open)| *open).collect();
+        // Taken before the records are read, so none of them goes on meanwhile.
+        let alone = (!open.is_empty()).then(|| files.alone_in_zotero()).flatten();
+        for (id, path, _) in open {
             let Ok(bytes) = std::fs::read(&path) else { continue };
             let record = match read(&bytes, true) {
                 Read::Known(record) => record,
@@ -369,6 +378,10 @@ impl Logbook {
                 .iter()
                 .any(|step| matches!(step.document, Document::App { .. }) && step.document.connected(client).is_err())
             {
+                continue;
+            }
+            let zotero = |step: &Step| matches!(step.document, Document::Zotero { .. });
+            if alone.is_none() && record.change.steps.iter().any(zotero) {
                 continue;
             }
             let Ok(_turn) = self.turn() else { return };

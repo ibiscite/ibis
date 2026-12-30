@@ -1,7 +1,7 @@
 //! The macOS read: the address of the page in the browser's captured window,
 //! through the Accessibility grant alone. Public SDK AX/CF calls with a
-//! closed attribute set; the only text read is the window's `AXDocument` or
-//! the web area's `AXURL`, which goes straight back to the site reduction. Nothing here prompts,
+//! closed attribute set; the only text read is the window's `AXDocument`,
+//! the web area's `AXURL` or an editor's `AXTitle`, which goes straight back to the reduction. Nothing here prompts,
 //! sets an attribute or sends an Apple Event, and the walk never enters a
 //! page, so no page content is read.
 
@@ -39,6 +39,7 @@ const MAX_DEPTH: usize = 16;
 #[derive(Clone, Copy)]
 enum Attribute {
     Document,
+    Title,
     Children,
     Role,
     Url,
@@ -76,6 +77,7 @@ impl Element {
         }
         let name = CFString::from_static_str(match attribute {
             Attribute::Document => "AXDocument",
+            Attribute::Title => "AXTitle",
             Attribute::Children => "AXChildren",
             Attribute::Role => "AXRole",
             Attribute::Url => "AXURL",
@@ -155,6 +157,13 @@ impl super::Source for Native {
     fn allowed(&self) -> bool {
         // SAFETY: No-argument preflight only; never uses WithOptions/prompt.
         unsafe { AXIsProcessTrusted() != 0 }
+    }
+
+    fn title(&self, captured: super::CapturedWindow, pid: i32, deadline: Instant) -> Option<String> {
+        let super::CapturedWindow::Macos(token) = captured else {
+            return None;
+        };
+        Element(crate::paste::macos::captured_window(token, pid)?).address(Attribute::Title, deadline)
     }
 
     fn address(&self, captured: super::CapturedWindow, pid: i32, deadline: Instant) -> Option<String> {

@@ -88,7 +88,7 @@ fn required(kind: &str) -> &'static [&'static [&'static str]] {
 }
 
 /// The text inside a value's outer delimiters, when it is one literal.
-fn inner(written: &str) -> Option<&str> {
+pub fn inner(written: &str) -> Option<&str> {
     let close = match written.as_bytes().first()? {
         b'{' => '}',
         b'"' => '"',

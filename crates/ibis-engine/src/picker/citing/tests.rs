@@ -276,8 +276,66 @@ fn return_on_a_match_whose_citation_is_being_written_waits_and_cites_once() {
 }
 
 #[test]
-fn sending_waits_for_a_fresh_press_after_the_page_or_signal_changes() {
-    for (text, way) in [("atlas, p. 42", Way::Main), ("see atlas, p. 4", Way::Copy)] {
+fn return_right_after_the_last_digit_cites_the_page_that_was_typed() {
+    for (drawn, text) in [("atlas, p. 1", "atlas, p. 17"), ("atlas", "atlas p. 17")] {
+        for settled in [false, true] {
+            let mut desk = Desk::new(LIBRARY);
+            over_an_app(&mut desk, |_| {});
+            desk.type_only(drawn);
+            let screen = if settled { desk.settle() } else { desk.settle_rows() };
+            desk.type_only(text);
+            desk.press_on(screen.shown.number, Press::Cite(Way::Main));
+            assert!(desk.orders.is_empty(), "sent before it was written");
+            desk.settle();
+            assert_eq!(desk.orders.len(), 1, "{drawn} to {text}, {settled}");
+            assert_eq!(
+                desk.session.known.citation_now().unwrap().shown.text,
+                "(Vale, 2021, p. 17)"
+            );
+        }
+    }
+    // Another paper is never cited unseen, whatever page was typed.
+    let mut desk = Desk::new(LIBRARY);
+    over_an_app(&mut desk, |_| {});
+    let screen = desk.search("atlas, p. 1");
+    desk.type_only("lantern, p. 17");
+    desk.press_on(screen.shown.number, Press::Cite(Way::Main));
+    desk.settle();
+    assert!(desk.orders.is_empty());
+}
+
+#[test]
+fn shift_return_right_after_the_last_letter_adds_the_match_that_stood_first() {
+    // Two works match, and the first of them was on screen a letter earlier.
+    for text in ["vale", "vale, p. 17"] {
+        let mut desk = Desk::new(LIBRARY);
+        let drawn = desk.search("val");
+        assert!(drawn.shown.picks.len() > 1);
+        desk.type_only(text);
+        desk.press_on(drawn.shown.number, Press::QuickAdd);
+        let after = desk.settle();
+        assert_eq!(
+            keys(&after.citation),
+            [drawn.citation[0].row.citation_key.as_deref().unwrap()]
+        );
+        assert_eq!(page(&after.citation[0]), text.ends_with("17").then_some("17"));
+        assert!(
+            desk.session.person.field.is_empty(),
+            "{text} stays before the next words"
+        );
+    }
+    // Nothing stood there: two matches are still not chosen between.
+    let mut desk = Desk::new(LIBRARY);
+    let empty = desk.settle();
+    desk.type_only("vale");
+    desk.press_on(empty.shown.number, Press::QuickAdd);
+    desk.settle();
+    assert!(desk.shelf().is_empty());
+}
+
+#[test]
+fn sending_waits_for_a_fresh_press_after_the_format_or_signal_changes() {
+    for (text, way) in [("see atlas, p. 42", Way::Main), ("see atlas, p. 4", Way::Copy)] {
         let mut desk = Desk::new(LIBRARY);
         over_an_app(&mut desk, |_| {});
         let first = desk.search("atlas, p. 4");
@@ -778,7 +836,7 @@ fn choosing_one_key_does_not_excuse_a_missing_key_in_an_earlier_part() {
 #[test]
 fn a_lost_editor_answer_does_not_offer_to_send_to_the_spent_request() {
     let mut desk = Desk::new(LIBRARY);
-    over_an_app(&mut desk, |front| front.editor = Some(false));
+    over_an_app(&mut desk, |front| front.editor = true);
     desk.search("atlas");
     desk.press(Press::Cite(Way::Main));
     receipt(&mut desk, Outcome::Unknown);
@@ -875,4 +933,30 @@ fn undo_keeps_a_cleared_page_cleared_until_its_own_words_change() {
         .find(|cite| cite.occurrence() == Some(atlas))
         .unwrap();
     assert_eq!(page(cite), Some("5"));
+}
+
+#[test]
+fn a_search_without_a_match_keeps_the_button_and_says_how_to_cite_the_chosen() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas; tide");
+    desk.press(Press::Add);
+    desk.search("zzqx");
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    assert_eq!(scene.main.as_deref(), Some("cite"));
+    let button = scene.buttons.iter().find(|b| b.id == "cite").unwrap();
+    assert!(button.off.as_deref().unwrap().contains('2'));
+    let press = desk.session.resolve(
+        scene.number,
+        ibis_core::contract::picking::PickerTouch::Button {
+            id: "cite".into(),
+            on: None,
+        },
+    );
+    desk.press_on(scene.number, press);
+    assert!(desk.orders.is_empty());
+    desk.search("");
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    assert!(scene.buttons.iter().any(|b| b.id == "cite" && b.off.is_none()));
+    desk.press(Press::Cite(Way::Main));
+    assert_eq!(desk.orders.len(), 1);
 }

@@ -126,6 +126,8 @@ pub enum Mode {
     Cli,
     /// A picker: search through Copy, and a paste while holding the delivery fence.
     Picker,
+    /// The words Undo needs while Citation history is off. See the engine's `held`.
+    Words,
 }
 
 /// The daemon reads the mode only once the builds match, so a client that
@@ -301,14 +303,20 @@ impl Endpoint {
         match Self::current().and_then(|endpoint| endpoint.connect_or_start(Mode::Cli)) {
             // A terminal without a runtime directory can still join the
             // app's private listener. Never start another one for a command.
-            Err(error) if crate::absent(&error) => {
-                let program = std::env::current_exe()?;
-                let endpoint = Self::for_program(&program, None, true)?;
-                endpoint.prepare()?;
-                endpoint.open(&Mode::Cli, Build::here())
-            }
+            Err(error) if crate::absent(&error) => Self::running(Mode::Cli),
             other => other,
         }
+    }
+
+    /// The engine that runs now. A command that ends at once never starts one.
+    pub fn running(mode: Mode) -> io::Result<Connection> {
+        let program = std::env::current_exe()?;
+        let open = |private| {
+            let endpoint = Self::for_program(&program, None, private)?;
+            endpoint.prepare()?;
+            endpoint.open(&mode, Build::here())
+        };
+        open(false).or_else(|error| if crate::absent(&error) { open(true) } else { Err(error) })
     }
 
     fn open(&self, mode: &Mode, build: &Build) -> io::Result<Connection> {

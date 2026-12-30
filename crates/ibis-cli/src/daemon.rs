@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod mcp;
 mod picker;
+pub(crate) mod words;
 
 const IDLE: Duration = Duration::from_secs(60);
 /// Tests leave daemons behind, and Linux allows 128 file watchers at once.
@@ -281,6 +282,7 @@ fn serve(
             serve_cli(framed, host, connections)
         }
         Mode::Picker => picker::warm(framed, host, &connections.draining, delivery, endpoint),
+        Mode::Words => words::serve(framed),
     }
 }
 

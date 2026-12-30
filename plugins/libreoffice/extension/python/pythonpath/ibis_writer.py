@@ -669,11 +669,53 @@ class UndoCodes(unohelper.Base, XUndoAction):
         pass
 
 
+class Place:
+    """Where the window's cursor stood. Words typed since then follow it, and a
+    citation still goes before them."""
+
+    def __init__(self, document):
+        self.controller = document.getCurrentController()
+        view = self.controller.getViewCursor()
+        self.text = view.getText()
+        end = view.getEnd()
+        # A cursor that stands here goes along with what is typed. The one a sign back stays.
+        self.left = self.text.createTextCursorByRange(end)
+        self.first = not self.left.goLeft(1, False)
+        self.before = self.reading(end)
+        # The sign after it stays behind what is typed, and goes when the words here are deleted.
+        self.right = self.text.createTextCursorByRange(end)
+        self.last = not self.right.goRight(1, True)
+        self.after = self.right.String
+        self.right.collapseToEnd()
+
+    def reading(self, end):
+        """The words of the paragraph up to `end`, and the sign just before it."""
+        line = self.text.createTextCursorByRange(end)
+        line.gotoStartOfParagraph(True)
+        sign = self.text.createTextCursorByRange(end)
+        sign.goLeft(1, True)
+        return line.String, sign.String
+
+    def find(self):
+        """The place, or None if what is around it is not what it was."""
+        spot = self.text.createTextCursorByRange(self.text.getStart() if self.first else self.left)
+        if not self.first and not spot.goRight(1, False):
+            return None
+        if self.reading(spot) != self.before:
+            return None
+        if not self.last:
+            since = self.text.createTextCursorByRange(spot)
+            since.gotoRange(self.right, True)
+            if self.text.compareRegionStarts(spot, self.right) != 1 or not since.String.endswith(self.after):
+                return None
+        return spot
+
+
 class Writer:
     """`at` names a body paragraph for the headless runner; `live` puts new
-    fields at the cursor in the document's window instead."""
+    fields at the cursor in the document's window instead, or at `place`."""
 
-    def __init__(self, document, at=None, live=False, context=None):
+    def __init__(self, document, at=None, live=False, context=None, place=None):
         self.document = document
         self.context = context or uno.getComponentContext()
         self.body = document.getText()
@@ -697,6 +739,22 @@ class Writer:
             with suppress(Exception):
                 view = self.controller.getViewCursor()
                 self.selection = (view.getText(), view.getStart(), view.getEnd())
+        # Set when the cursor has gone on since Return, as when the person typed on.
+        self.place_left = place is not None and not self.stands(place)
+        if self.place_left:
+            spot = None
+            with suppress(Exception):
+                spot = place.find()
+            self.selection = spot and (spot.getText(), spot, spot)
+
+    def stands(self, place):
+        """Whether the window's cursor is still at `place`, with the same words before it."""
+        try:
+            text, _, end = self.selection
+            return (text == place.text and place.reading(end) == place.before
+                    and text.compareRegionEnds(place.find(), end) == 0)
+        except Exception:  # The place is gone, or the cursor is in another text.
+            return False
 
     @contextmanager
     def still(self):
@@ -891,8 +949,8 @@ class Writer:
         text, start, end = self.selection
         if self.way(end)[0] is None:
             raise WriterError("selection")
-        if (view.getText() != text or text.compareRegionStarts(view.getStart(), start)
-                or text.compareRegionStarts(view.getEnd(), end)):
+        if not self.place_left and (view.getText() != text or text.compareRegionStarts(view.getStart(), start)
+                                    or text.compareRegionStarts(view.getEnd(), end)):
             raise WriterError("selection")
         return text.createTextCursorByRange(end)
 
@@ -1289,7 +1347,8 @@ class Writer:
             self.survey = None
             if prefs is not None:
                 self.write_prefs(prefs)
-        if placed is not None:
+        # The person who has typed on stays where they are.
+        if placed is not None and not self.place_left:
             with suppress(Exception):  # A cursor that cannot move does not undo the edit.
                 self.after(placed)
         return []

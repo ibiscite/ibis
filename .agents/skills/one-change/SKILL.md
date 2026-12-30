@@ -18,7 +18,8 @@ the way becomes its own change.
 4. **Test the hardest real case** before the other two apps are built: a long paper, a messy
    library, a slow computer, a closed Zotero. Use a real app when the risk is in that app.
    Wait for what is visible, not for a number of seconds.
-5. **Build it in the other two apps.** Run `scripts/dev.sh verify` once. After a failure run
+5. **Build it in the other two apps.** An idea may start hidden on one system. It is on all three
+   before it is shown. Run `scripts/dev.sh verify` once. After a failure run
    only the tests it names. List in the pull request what it says still needs a device: that
    waits for [one round of tries](../../../docs/decisions.md#the-first-release).
 6. **Get the review** AGENTS.md asks for, if it asks for one. Fix what loses work, cites wrongly or

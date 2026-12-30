@@ -59,7 +59,7 @@ final class DemoTests: XCTestCase {
             session.document.selected = .check
             let checked = try await session.runScene(check)
             guard case let .report(report) = checked.result else { return XCTFail(checked.status) }
-            XCTAssertTrue(report.findings.contains { $0.text.contains("demo-missing-") })
+            XCTAssertTrue(report.findings.contains { $0.text.contains("harlow2021") })
             session.document.selected = .share
             let packed = try await session.runScene(share)
             guard case let .share(pack) = packed.result else { return XCTFail(packed.status) }

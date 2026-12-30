@@ -201,28 +201,6 @@ impl Engine {
         self.command_answer(request, None, cancel)
     }
 
-    /// Use the same ranker for a connected agent, with its attachment grant.
-    #[cfg(test)]
-    pub(crate) fn search_for_agent(
-        &self,
-        request: &SearchRequest,
-        attachments: &BTreeSet<LibraryId>,
-        cancel: &Cancellation,
-    ) -> Result<SearchResult, EngineError> {
-        cancel.check()?;
-        self.accept_web()?;
-        self.search_with_sort(
-            request,
-            &[],
-            cancel,
-            SearchTurn {
-                access: TextAccess::Agent(attachments),
-                ..SearchTurn::default()
-            },
-        )
-        .map(|(result, _)| result)
-    }
-
     pub(crate) fn sample_words(
         &self,
         filters: &str,

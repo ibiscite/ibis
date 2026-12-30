@@ -251,6 +251,7 @@ impl Picker {
             choose: self.choose.get(),
             presentation: Box::new(ibis_core::contract::picker::PickerPresentation {
                 foreground_document: self.delivery.focus.take_document(),
+                text: self.delivery.focus.text(),
                 copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
                 paste_ready,
                 crash_report: self.report.as_ref().map(crash::Report::written),

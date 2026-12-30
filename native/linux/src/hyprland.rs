@@ -19,6 +19,7 @@ pub struct Window {
     pub address: String,
     pub pid: Option<u32>,
     pub class: Option<String>,
+    pub title: Option<String>,
 }
 
 /// Hyprland's request socket for this session, when Ibis runs inside one.
@@ -85,6 +86,7 @@ fn window(reply: &[u8]) -> Option<Window> {
             .and_then(|pid| u32::try_from(pid).ok())
             .filter(|pid| *pid > 0),
         class: crate::desktop_focus::app_class(value["class"].as_str()),
+        title: value["title"].as_str().map(str::to_owned),
     })
 }
 
@@ -199,6 +201,7 @@ mod tests {
                 address: "0x5581a2b3c4d0".into(),
                 pid: Some(4242),
                 class: Some("obsidian".into()),
+                title: Some("Invented notes".into()),
             })
         );
         assert_eq!(window(b"{}"), None);
@@ -209,6 +212,7 @@ mod tests {
                 address: "0x1".into(),
                 pid: None,
                 class: None,
+                title: None,
             })
         );
     }
@@ -235,6 +239,7 @@ mod tests {
                 address: "0xabc".into(),
                 pid: Some(77),
                 class: None,
+                title: None,
             })
         );
         server.join().unwrap();

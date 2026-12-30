@@ -161,7 +161,8 @@ struct SceneBody: View {
         let offsets = scene.sections.dropLast().reduce([0]) { $0 + [($0.last ?? 0) + $1.rows.count] }
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                // Not lazy: where scroll bars always show, a lazy list under the pointer adds and removes its bar without end.
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                     if scene.searching || driver.catalog?.libraries.first?.condition == .loading {
                         ProgressView().controlSize(.small)
                     }
@@ -343,7 +344,7 @@ struct SceneBody: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: scale.tightSpacing) {
+                    VStack(alignment: .leading, spacing: scale.tightSpacing) {
                         ForEach(groups.indices, id: \.self) { at in
                             if let label = groups[at].label {
                                 Text(verbatim: label).pickerHeading(scale).padding(.vertical, scale.tightSpacing)

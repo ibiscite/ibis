@@ -42,7 +42,7 @@ pub(super) fn declare_bib(_: Method, subcommand: Command) -> Command {
     let nested = |verb: &'static str| {
         let (ability, spec) = jobs::command(verb)?;
         let command = Command::new(spec.verb)
-            .about(spec.about.unwrap_or(ability.docs))
+            .about(spec.about.unwrap_or(ability.docs).trim_end_matches('.'))
             .arg(file(
                 if spec.arguments.iter().any(|a| matches!(a.kind, Kind::Entries(_))) {
                     "The .bib file to add to"

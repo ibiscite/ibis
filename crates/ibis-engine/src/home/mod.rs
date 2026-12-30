@@ -7,10 +7,14 @@ mod card;
 mod carry;
 mod checked_documents;
 mod cloud;
+mod copy_citation;
 pub(crate) mod document;
+mod export_references;
+mod finish_document;
 pub(crate) mod library;
 mod live;
 mod offers;
+mod open_reference;
 mod pack_scope;
 pub(crate) mod references;
 mod review;
@@ -29,7 +33,7 @@ pub(crate) use offers::{Displayed, Target};
 pub(crate) use references::clear_old_packs;
 
 use crate::abilities::Reads;
-use crate::catalogue::{self, Audience};
+use crate::catalogue;
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
 use crate::request::{AbilityRequest, ItemSelector};
@@ -206,8 +210,14 @@ fn writes(work: &HomeWork) -> bool {
     match work {
         LibraryChange { change } => crate::abilities::window::writes(change),
         Card { act, .. } => card::writes(act),
-        UndoRename { .. } | SaveRevision { .. } | Send { .. } | Offered { .. } => true,
-        _ => crate::abilities::window::task(work).is_some_and(|task| task.writes),
+        UndoRename { .. }
+        | SaveRevision { .. }
+        | Send { .. }
+        | Offered { .. }
+        | ExportDocument { .. }
+        | ExportReferences { .. }
+        | FinishDocument { .. } => true,
+        _ => false,
     }
 }
 
@@ -1064,11 +1074,44 @@ impl Work {
                     _ => Err(self.words.get("revision-unavailable-now")),
                 }
             }
-            input => {
-                let task =
-                    crate::abilities::window::task(&input).ok_or_else(|| self.words.get("home-report-changed"))?;
-                (task.run)(self, input, saved, source.as_ref())
-            }
+            CopyCitation { items, app } => self.copy(items, app, saved),
+            ReviewBibliography { items, style, .. } => self.bibliography(items, style, saved),
+            OpenReference { item } => self.open_reference(item),
+            ExportReferences {
+                items,
+                format,
+                destination,
+                style,
+                replace,
+                ..
+            } => self.save(destination, replace, source.as_ref(), None, |to, there| {
+                self.export_references(items, format, to, there, style, saved)
+            }),
+            ExportDocument {
+                path,
+                format,
+                destination,
+                style,
+                replace,
+            } => self.save(
+                destination,
+                replace,
+                source.as_ref(),
+                Some(Path::new(&path)),
+                |to, there| self.export_document(path.clone(), format, to, there, style, saved),
+            ),
+            FinishDocument {
+                path,
+                destination,
+                style,
+                replace,
+            } => self.save(
+                destination,
+                replace,
+                source.as_ref(),
+                Some(Path::new(&path)),
+                |to, there| self.finish(path.clone(), to, there, style, saved),
+            ),
         }
     }
 }
@@ -1090,7 +1133,7 @@ impl Words {
     }
 
     pub(crate) fn problem(self, problem: Problem) -> String {
-        catalogue::message_in(self.0, &problem.info.message, Audience::App)
+        crate::write::said(self.0, &problem)
     }
 
     /// Why a `.bib` was left alone, with the line to mend in a damaged one.

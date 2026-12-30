@@ -302,6 +302,8 @@ struct Read<'a> {
     /// Something was left out, whether or not its row is among those listed.
     cut: bool,
     look_up: bool,
+    /// Why a lookup got no answer. What it asked for can be looked up again.
+    unanswered: Option<String>,
     /// Lines whose best guess the person sees for the first time now.
     fresh_guesses: BTreeSet<String>,
     retry: bool,
@@ -526,6 +528,7 @@ impl Work {
             limited: false,
             cut: false,
             look_up: false,
+            unanswered: None,
             fresh_guesses: BTreeSet::new(),
             retry: false,
             attached: Default::default(),
@@ -577,6 +580,7 @@ impl Work {
         if let Some(why) = again {
             message.push(why);
         }
+        message.extend(read.unanswered.take());
         message.extend(common);
         if rows.len() > 1 {
             let counts = [
@@ -1047,6 +1051,14 @@ impl Read<'_> {
             let mut waiting = vec![];
             for id in printed {
                 let record = self.lookup(&id, send);
+                match &record {
+                    Some(Err(reason)) => note.clone_from(reason),
+                    Some(Ok(other)) => {
+                        let title = summary(other).0;
+                        note = (self.work.words).with("intake-printed-other", &[("id", &id), ("title", &title)]);
+                    }
+                    None => {}
+                }
                 if record.is_none() {
                     waiting.push(id.clone());
                 }
@@ -1075,8 +1087,8 @@ impl Read<'_> {
         }
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }
-    /// `None` when it was not found before and may not be sent, or when only a
-    /// search could find it and nobody agreed to one yet.
+    /// `None` when it was not found before and may not be sent, when only a
+    /// search could find it and nobody agreed to one yet, or when nobody answered.
     fn lookup(&mut self, input: &str, send: bool) -> Option<std::result::Result<Record, String>> {
         if let Some(found) = self.proposal.inputs.found.get(input) {
             return Some(Ok(found.clone()));
@@ -1123,8 +1135,19 @@ impl Read<'_> {
                     .as_record()
                     .cloned()
                     .ok_or(ErrorCode::BadInput.into())
-            })
-            .map_err(|error| self.work.words.error(error));
+            });
+        if let Err(error) = &record
+            && (error.code == ErrorCode::TimedOut
+                || matches!(
+                    error.reason,
+                    Some(ErrorReason::OnlineOffline | ErrorReason::OnlineService | ErrorReason::OnlineLimited)
+                ))
+        {
+            let why = self.work.words.error(*error);
+            self.unanswered.get_or_insert(why);
+            return None;
+        }
+        let record = record.map_err(|error| self.work.words.error(error));
         if let Ok(record) = &record {
             self.proposal.inputs.found.insert(input.to_owned(), record.clone());
             if guess {

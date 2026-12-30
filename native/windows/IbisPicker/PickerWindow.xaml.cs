@@ -289,7 +289,7 @@ public sealed partial class PickerWindow : Window
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
             bool offerLogin = demo is null && editor is null && practice is null &&
                 await WindowsLoginItem.UpdateAsync() is { IsOn: false, CanToggle: true };
-            var presentation = new PickerPresentation(CopyFile: true, ShareFile: true, Copy: reason, TargetName: target?.Name,
+            var presentation = new PickerPresentation(CopyFile: true, ShareFile: true, Copy: reason, TargetName: target?.Name, Text: target?.Text,
                 OfferLogin: offerLogin, UpdateReady: SettingsUpdates.ReadyVersion, CrashReport: crashReport?.Written,
                 PasteReady: reason is null);
             bool HistoryEnabled() => !captureSuperseded && captured == capture && settingsReadProblem is null &&

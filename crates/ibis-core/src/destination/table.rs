@@ -19,6 +19,9 @@ pub struct App {
     /// A web browser: the site in its front tab chooses the format, when
     /// Ibis can read it.
     pub browser: bool,
+    /// An editor for any kind of text: the file its window's title names
+    /// chooses among the key formats.
+    pub any_text: bool,
 }
 
 use OutputClass::{Formatted, Key};
@@ -39,6 +42,7 @@ const fn app(
         output,
         safety,
         browser: false,
+        any_text: false,
         citation_host: None,
     }
 }
@@ -60,6 +64,14 @@ const fn browser(system: System, id: &'static str, name: &'static str) -> App {
     App {
         browser: true,
         ..app(system, id, name, FORMATTED, Normal)
+    }
+}
+
+/// An editor for any kind of text: Markdown keys unless the file in front is of another kind.
+const fn editor(system: System, id: &'static str, name: &'static str) -> App {
+    App {
+        any_text: true,
+        ..app(system, id, name, PANDOC, Normal)
     }
 }
 
@@ -102,34 +114,22 @@ pub const APPS: &[App] = &[
     app(Web, "mail.google.com", "Gmail", FORMATTED, Normal),
     app(Web, "outlook.office.com", "Outlook", FORMATTED, Normal),
     app(Web, "outlook.live.com", "Outlook", FORMATTED, Normal),
-    app(Macos, "com.microsoft.vscode", "Visual Studio Code", PANDOC, Normal),
-    app(
-        Macos,
-        "com.microsoft.vscodeinsiders",
-        "Visual Studio Code Insiders",
-        PANDOC,
-        Normal,
-    ),
-    app(Macos, "com.visualstudio.code.oss", "Code OSS", PANDOC, Normal),
-    app(Macos, "com.vscodium", "VSCodium", PANDOC, Normal),
-    app(Macos, "com.todesktop.230313mzl4w4u92", "Cursor", PANDOC, Normal),
-    app(Macos, "com.sublimetext.4", "Sublime Text", PANDOC, Normal),
-    app(Macos, "dev.zed.zed", "Zed", PANDOC, Normal),
-    app(Macos, "com.google.antigravity", "Antigravity", PANDOC, Normal),
-    app(Macos, "com.barebones.bbedit", "BBEdit", PANDOC, Normal),
-    app(Macos, "com.macromates.textmate", "TextMate", PANDOC, Normal),
-    app(Windows, "code.exe", "Visual Studio Code", PANDOC, Normal),
-    app(
-        Windows,
-        "code - insiders.exe",
-        "Visual Studio Code Insiders",
-        PANDOC,
-        Normal,
-    ),
-    app(Windows, "vscodium.exe", "VSCodium", PANDOC, Normal),
-    app(Windows, "cursor.exe", "Cursor", PANDOC, Normal),
-    app(Windows, "sublime_text.exe", "Sublime Text", PANDOC, Normal),
-    app(Windows, "notepad++.exe", "Notepad++", PANDOC, Normal),
+    editor(Macos, "com.microsoft.vscode", "Visual Studio Code"),
+    editor(Macos, "com.microsoft.vscodeinsiders", "Visual Studio Code Insiders"),
+    editor(Macos, "com.visualstudio.code.oss", "Code OSS"),
+    editor(Macos, "com.vscodium", "VSCodium"),
+    editor(Macos, "com.todesktop.230313mzl4w4u92", "Cursor"),
+    editor(Macos, "com.sublimetext.4", "Sublime Text"),
+    editor(Macos, "dev.zed.zed", "Zed"),
+    editor(Macos, "com.google.antigravity", "Antigravity"),
+    editor(Macos, "com.barebones.bbedit", "BBEdit"),
+    editor(Macos, "com.macromates.textmate", "TextMate"),
+    editor(Windows, "code.exe", "Visual Studio Code"),
+    editor(Windows, "code - insiders.exe", "Visual Studio Code Insiders"),
+    editor(Windows, "vscodium.exe", "VSCodium"),
+    editor(Windows, "cursor.exe", "Cursor"),
+    editor(Windows, "sublime_text.exe", "Sublime Text"),
+    editor(Windows, "notepad++.exe", "Notepad++"),
     // Word processors and mail: formatted citations.
     host(Macos, "com.microsoft.word", CitationHost::Word),
     host(Windows, "winword.exe", CitationHost::Word),
@@ -209,10 +209,10 @@ pub const APPS: &[App] = &[
     app(Macos, "texstudio", "TeXstudio", BIBLATEX, Normal),
     app(Macos, "com.vallettaventures.texpad", "Texifier", BIBLATEX, Normal),
     // R and Quarto writing: Pandoc citations.
-    app(Macos, "com.rstudio.desktop", "RStudio", PANDOC, Normal),
-    app(Windows, "rstudio.exe", "RStudio", PANDOC, Normal),
-    app(Macos, "co.posit.positron", "Positron", PANDOC, Normal),
-    app(Windows, "positron.exe", "Positron", PANDOC, Normal),
+    editor(Macos, "com.rstudio.desktop", "RStudio"),
+    editor(Windows, "rstudio.exe", "RStudio"),
+    editor(Macos, "co.posit.positron", "Positron"),
+    editor(Windows, "positron.exe", "Positron"),
     // Linux: a Flatpak's ID as Flathub publishes it, or the program's file
     // name for a distribution or vendor package (desktop_focus.rs). On Linux
     // these choose only the format; the desktop decides pasting.
@@ -237,14 +237,14 @@ pub const APPS: &[App] = &[
     browser(Linux, "org.kde.falkon", "Falkon"),
     browser(Linux, "falkon", "Falkon"),
     browser(Linux, "konqueror", "Konqueror"),
-    app(Linux, "com.visualstudio.code", "Visual Studio Code", PANDOC, Normal),
-    app(Linux, "code", "Visual Studio Code", PANDOC, Normal),
-    app(Linux, "com.vscodium.codium", "VSCodium", PANDOC, Normal),
-    app(Linux, "codium", "VSCodium", PANDOC, Normal),
-    app(Linux, "com.sublimetext.three", "Sublime Text", PANDOC, Normal),
-    app(Linux, "sublime_text", "Sublime Text", PANDOC, Normal),
-    app(Linux, "dev.zed.zed", "Zed", PANDOC, Normal),
-    app(Linux, "zed-editor", "Zed", PANDOC, Normal),
+    editor(Linux, "com.visualstudio.code", "Visual Studio Code"),
+    editor(Linux, "code", "Visual Studio Code"),
+    editor(Linux, "com.vscodium.codium", "VSCodium"),
+    editor(Linux, "codium", "VSCodium"),
+    editor(Linux, "com.sublimetext.three", "Sublime Text"),
+    editor(Linux, "sublime_text", "Sublime Text"),
+    editor(Linux, "dev.zed.zed", "Zed"),
+    editor(Linux, "zed-editor", "Zed"),
     host(Linux, "org.libreoffice.libreoffice", CitationHost::Writer),
     host(Linux, "soffice.bin", CitationHost::Writer),
     host(Linux, "soffice", CitationHost::Writer),
@@ -288,8 +288,8 @@ pub const APPS: &[App] = &[
     app(Linux, "texworks", "TeXworks", BIBLATEX, Normal),
     // Setzer runs under Python, so only its Flatpak names it.
     app(Linux, "org.cvfosammmm.setzer", "Setzer", BIBLATEX, Normal),
-    app(Linux, "rstudio", "RStudio", PANDOC, Normal),
-    app(Linux, "positron", "Positron", PANDOC, Normal),
+    editor(Linux, "rstudio", "RStudio"),
+    editor(Linux, "positron", "Positron"),
     // Linux terminals: Ctrl+V does not paste there, and a paste runs as input.
     app(Linux, "ptyxis", "Ptyxis", None, Terminal),
     app(Linux, "org.gnome.ptyxis", "Ptyxis", None, Terminal),

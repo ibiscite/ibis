@@ -1,6 +1,7 @@
 //! Which format a citation uses, decided once for every front end:
 //! the writing chosen for this app, then this app's format,
-//! then your format for this kind of app, then a suggestion for the kind.
+//! then what the file in front needs, then your format for this kind of app,
+//! then a suggestion for the kind.
 //!
 //! Your format is two values: a key syntax for LaTeX, Markdown, Obsidian and
 //! Typst apps and code editors, and a style for documents (word processors,
@@ -16,10 +17,14 @@
 //! says it is, so Overleaf gets LaTeX keys while Google Docs keeps your
 //! style. A site Ibis does not list falls back to the browser. Projects stay
 //! with the app: an address never selects one.
+//!
+//! An editor for any kind of text, such as Visual Studio Code, gets the keys
+//! the file in front can use: LaTeX, Typst or Markdown. Your key format holds
+//! there when that kind of file takes it.
 use crate::outputs;
 use crate::settings::Settings;
-use ibis_core::contract::OutputSpec;
-use ibis_core::destination::{AppId, OutputClass, System, is_browser, lookup};
+use ibis_core::contract::{OutputSpec, TextKind, settings::WritingPlace};
+use ibis_core::destination::{AppId, OutputClass, System, edits_any_text, is_browser, lookup};
 pub use ibis_core::destination::{FormatChoice, FormatFrom, FormatKind, WritingName};
 
 /// The kind of `app`, what is suggested for it when nothing is chosen, and
@@ -59,11 +64,16 @@ fn choice(entry: &outputs::OutputInfo, from: FormatFrom, kind: FormatKind) -> Fo
 
 /// The format for a citation into `app` (none when no app was captured).
 pub fn choose(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
+    choose_in(settings, app, None)
+}
+
+/// As [`choose`], with the kind of the file in front in `app`, if it is known.
+fn choose_in(settings: &Settings, app: Option<&AppId>, text: Option<TextKind>) -> FormatChoice {
     let owner = kind_owner(settings, app, None);
     if let Some(chosen) = writing_choice(settings, app, owner) {
         return chosen;
     }
-    let (kind, suggestion, _) = kind(owner);
+    let (kind, _, _) = kind(owner);
     // This app's format was chosen in it, so it holds whatever its kind.
     if let Some(entry) = app
         .and_then(|app| settings.app_output(app))
@@ -71,7 +81,7 @@ pub fn choose(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
     {
         return choice(&entry, FormatFrom::App, kind);
     }
-    usual_of(settings, kind, suggestion)
+    usual_at(settings, app, None, text)
 }
 
 /// The project chosen for `app`, with `kind_of`'s kind.
@@ -106,9 +116,14 @@ fn kind_owner<'a>(settings: &Settings, app: Option<&'a AppId>, site: Option<&'a 
 /// As [`choose`], for `app` with the website in front in it, if any: the
 /// project chosen for the app, then the site's own format, then what the
 /// table says the site is; a site Ibis does not list goes on with the app.
-pub fn choose_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> FormatChoice {
+pub fn choose_at(
+    settings: &Settings,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    text: Option<TextKind>,
+) -> FormatChoice {
     let Some(at) = site_for(app, site) else {
-        return choose(settings, app);
+        return choose_in(settings, app, text);
     };
     let owner = kind_owner(settings, app, site);
     let mut chosen = if let Some(chosen) = writing_choice(settings, app, owner) {
@@ -124,15 +139,61 @@ pub fn choose_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>)
     chosen
 }
 
-/// As [`usual`], for `app` with the website in front in it.
-pub fn usual_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> FormatChoice {
+/// The key format a file of this kind takes when nothing is chosen.
+pub(crate) fn for_text(text: TextKind) -> Option<&'static str> {
+    use crate::settings::declaration::key_format;
+    match text {
+        TextKind::Latex => key_format(WritingPlace::Latex),
+        TextKind::Markdown | TextKind::Quarto => key_format(WritingPlace::Markdown),
+        TextKind::Typst => Some("typst"),
+    }
+}
+
+/// Whether a file of this kind can use `output`. A bare key fits any.
+fn fits(output: &OutputSpec, text: TextKind) -> bool {
+    let OutputSpec::Key { syntax, .. } = output else {
+        return false;
+    };
+    matches!(
+        (syntax.as_str(), text),
+        ("keys", _)
+            | ("latex" | "biblatex", TextKind::Latex)
+            | ("typst", TextKind::Typst)
+            | (
+                "pandoc" | "myst" | "jupyter" | "jekyll-scholar" | "multi-markdown" | "wiki-link",
+                TextKind::Markdown | TextKind::Quarto
+            )
+    )
+}
+
+/// As [`usual`], for `app` with the website or the kind of file in front in it.
+pub fn usual_at(
+    settings: &Settings,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    text: Option<TextKind>,
+) -> FormatChoice {
     let (kind, suggestion, _) = kind(kind_owner(settings, app, site));
+    if let Some(text) = text.filter(|_| app.is_some_and(edits_any_text))
+        && let Some(suited) = for_text(text)
+        && !listed(settings.portable.key_output.as_deref(), FormatKind::Keys)
+            .is_some_and(|yours| fits(&yours.output, text))
+    {
+        return choice(&outputs::or_default(Some(suited)), FormatFrom::File, kind);
+    }
     usual_of(settings, kind, suggestion)
 }
 
 /// The suggestion before any particular format is chosen.
-pub(crate) fn suggestion_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> &'static str {
-    kind(kind_owner(settings, app, site)).1
+pub(crate) fn suggestion_at(
+    settings: &Settings,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    text: Option<TextKind>,
+) -> &'static str {
+    let text = text.filter(|_| app.is_some_and(edits_any_text));
+    text.and_then(for_text)
+        .unwrap_or(kind(kind_owner(settings, app, site)).1)
 }
 
 /// The app or website whose remembered format [`choose_at`] uses, if one does.
@@ -161,7 +222,7 @@ pub fn forget_at(settings: &mut Settings, app: Option<&AppId>, site: Option<&App
 
 /// Your format for this kind, or its suggestion, without an app override.
 pub fn usual(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
-    usual_at(settings, app, None)
+    usual_at(settings, app, None, None)
 }
 
 /// Your style for documents, or its suggestion: what Settings shows for them.

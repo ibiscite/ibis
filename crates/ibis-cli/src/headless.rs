@@ -454,8 +454,8 @@ pub(super) struct Remote {
     /// again once the shared engine cannot.
     pub fallback: Option<Box<dyn FnOnce() -> Option<Engine> + Send + 'static>>,
     better_bibtex: Option<bool>,
-    /// The shared engine stopped during a request, so its outcome is unknown.
-    pub lost: bool,
+    /// The sentence for a request whose outcome is unknown.
+    pub lost: Option<&'static str>,
     /// This process's engine answers from now on.
     own: Option<Box<Engine>>,
 }
@@ -498,23 +498,25 @@ impl Remote {
             Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
                 self.connection = None;
                 // A read that took too long changed nothing.
-                self.lost = !repeat;
+                let read = repeat
+                    || matches!(intent, Intent::Method { method, params } if method.requested(params).changes_nothing());
+                self.lost = (!read).then_some("cli-engine-late");
                 Err(ErrorCode::TimedOut.into())
             }
             Err(_) => {
                 self.connection = None;
-                self.lost = true;
+                self.lost = Some("cli-engine-stopped");
                 if !repeat {
                     return Err(offline());
                 }
                 if let Ok(Ok(result)) = self.connect().map(|connection| request(connection, intent)) {
-                    self.lost = false;
+                    self.lost = None;
                     return result;
                 }
                 if !self.fall_back() {
                     return Err(offline());
                 }
-                self.lost = false;
+                self.lost = None;
                 self.here_instead(intent)
             }
         }
@@ -601,15 +603,16 @@ impl<'a> Backend<'a> {
             setup: Vec::new(),
             fallback: Some(Box::new(fallback)),
             better_bibtex: None,
-            lost: false,
+            lost: None,
             own: None,
         }))))
     }
 
     /// The shared engine stopped while it answered a request that changes
     /// something, so whether the change was made is unknown.
-    pub fn lost(&self) -> bool {
-        matches!(self, Self::Remote(remote) if locked(remote).lost)
+    pub fn lost(&self) -> Option<&'static str> {
+        let Self::Remote(remote) = self else { return None };
+        locked(remote).lost
     }
 
     pub fn select(&self, selection: Selection, lifetime: Lifetime) -> Result<(), EngineError> {
@@ -945,7 +948,7 @@ mod tests {
             setup: vec![Intent::OpenFile { path }],
             fallback: Some(Box::new(|| Some(Engine::new().unwrap().without_file_watches()))),
             better_bibtex: None,
-            lost: true,
+            lost: Some("cli-engine-stopped"),
             own: None,
         };
         // As after a request the shared engine never answered.

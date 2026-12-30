@@ -1,64 +1,84 @@
-# Window destination | exact command paths from clap
-settings library | libraries
-picker library | search
-ability open-reference | show
-picker reveal-in-zotero | zotero-link
-ability copy-citation | cite
-picker lookup-online | lookup
-ability add-reference | add
-picker undo-lookup | undo
-ability check-document | carry, trials, check
-settings projects | project, projects, projects list, projects create, projects rename, projects remove, projects update
-picker check-library | bib, bib check
-ability correct-fields | bib fix
-ability replace-text | bib replace
-ability merge-lists | bib merge
-ability add-to-project | bib add
-ability export-references | bib export
-picker undo | bib undo
-ability table-of-authorities | authorities
-picker verify-citations | verify
-picker add-reference | import-preview
-ability finish-document | format
-ability review-pages | correct-pages
-ability collect-cited | reference-set
-picker copy-entry | entry
-picker attachments | attachments
-picker read-paper | read, find, quote
-picker highlights | highlights
-picker open-pdf | page-image, preview
-picker share-references | pack
-settings custom-styles | styles
-settings default-format | outputs
-ability add-to-project | add-to-project
-ability archive-link | archive-link
-ability grant-report | grant-report
-ability new-works | new-works
-ability reading-week | reading-week
-ability upload | upload
-settings shortcut | toggle
-settings copy-diagnostics | doctor
-settings about-links | feedback
-settings ai-apps | agents, agents setup, agents status, agents remove
-picker settings | settings, settings get, settings set
-settings export-settings | settings export
-settings import-settings | settings import
-picker review-ai-additions | proposals, proposals list, proposals show, proposals reject
-ability keep-folder | sources
-settings zotero-web | zotero-web
-settings shared-bib | shared-bib
-settings online-services | accounts
-settings connection-google-docs | gdocs, gdocs files
-settings word-pane | word, word setup, word status, word remove
-picker deliver | word insert
-picker word-bibliography | word bibliography
-picker word-refresh | word refresh
-picker undo | word undo
-settings obsidian-vaults | obsidian, obsidian status, obsidian setup, obsidian remove, obsidian update
-settings connection-libre-office | libreoffice, libreoffice status, libreoffice setup
-settings remove-ibis | uninstall
-settings repair-ibis | repair
-except Machine interfaces for scripts and editors | schema, call, projects schema, serve, mcp, gdocs serve, word serve
-except Hidden editor transport and conversion hooks | word steps, libreoffice open, libreoffice edit, libreoffice edit to-word, libreoffice edit to-writer
-except Shell help and completion scripts | help, completions
-except PDF indexing runs automatically in the app | index, index-status
+# What a window can do and which command does the same: command paths from clap | window actions.
+# Every command is here with one action or more, and every action once, or below with a reason.
+# An action is a picker action, a call to the engine, or one of `document:`, `library:` and `settings:`.
+# A command that comes from a folder in `abilities` needs no line, unless a window has an action for it.
+search | sort-relevance sort-year sort-date-added home/browse
+show | peek home/record copy-key copy-doi copy-link open-link open-time copy-time copy-question
+preview | quick-look-pdf read-paper open-reference open-at-page document:open-reference preview/open
+find | preview/find
+attachments | attachments
+read | preview/text
+quote | preview/act
+highlights | highlights preview/highlights
+page-image | preview/tile
+zotero-link | open-source reveal-in-zotero zotero-pdf
+cite, entry | choose-manuscript page keep-order copy copy-one copy-entry copy-bibtex copy-ris copy-csl-json copy-selection deliver-bibliography reference-list document:copy-citation document:review-bibliography
+outputs | format settings:default-format
+styles | settings:custom-styles
+lookup | lookup-online copy-online-result
+add | add-reference add-lookup-bibtex add-lookup-zotero library:save
+undo, bib undo, word undo | undo-lookup library:undo
+import-preview | library:drop-files library:read-intake
+bib merge | library:read-merge
+bib fix | document:offered bib/run
+bib, bib check | check-library
+bib add | picker/project-undo picker/project-decide
+project, projects, projects list, projects create, projects rename, projects remove, projects update | settings:projects
+libraries | settings:library
+check, trials | retraction-check find-free-copy dead-link-check document:open-document document:check-document document:check-document-local document:recheck-document document:check-document-for-shortcut home/overview
+verify | verify-citations check-copied-citation
+carry | document:answered
+format | document:finish-document
+reference-set | document:save-revision
+pack | share-references document:export-document document:export-references document:prepare-share home/save-share
+archive-link | archive-link save-archive-link
+word insert | deliver
+word bibliography | word-bibliography
+word refresh | word-refresh word-restyle
+word, word setup, word status, word remove | settings:word-pane
+settings, settings get | settings settings/read settings/catalogue settings/detail settings/search settings/file
+settings set | enable-online-lookup settings/change
+settings export | settings:export-settings
+settings import | settings:import-settings
+agents, agents setup, agents status, agents remove | settings/ai settings/ai-change
+proposals, proposals list, proposals show, proposals reject | settings:ai-apps
+accounts | settings:online-services
+zotero-web | settings:zotero-web
+shared-bib | settings:shared-bib
+gdocs, gdocs files | settings:connection-google-docs
+obsidian, obsidian status, obsidian setup, obsidian remove, obsidian update | system/integration
+libreoffice, libreoffice status, libreoffice setup | settings:connection-libre-office
+toggle | settings:shortcut
+uninstall | settings:remove-ibis
+repair | system/maintenance
+doctor | diagnostics/report
+feedback | app/feedback
+help | keyboard-help
+
+# Commands with no window, and why.
+Machine interfaces for scripts and editors | schema, call, projects schema, serve, mcp, gdocs serve, word serve
+Hidden editor transport and conversion hooks | word steps, libreoffice open, libreoffice edit, libreoffice edit to-word, libreoffice edit to-writer
+Shell completion scripts | completions
+PDF indexing runs automatically in the app | index, index-status
+
+# What no command does yet. These may only become fewer.
+Leave the current unmatched picker search in the writing app for Word to fill later | leave-placeholder
+Cite again what was cited last | reopen-last
+Search for words on the screen | search-from-screen
+Choose the library Ibis opens with; a command names its own with `--file` | locate-library choose-library
+Give a Zotero reference a citation key | save-citation-keys
+Give a PDF to a reference that has none | library:attach-pdf preview/link
+Change a key in a manuscript, and undo it | document:undo-rename
+A person says yes to what an AI app wants to add, not a program | review-ai-additions system/reference-change
+
+# The window's own business: its size, its draft, what is selected in it, and the asking and
+# answering between it and the engine. Each of these names no command on purpose.
+Size and place of the window | larger-text smaller-text reset-text-size larger-picker keep-open reset-position picker/place
+The search, its rows and the draft | focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard deliver-by-number actions reload cited-since-opening picker/typed picker/press picker/done picker/hello changes/subscribe picker/practice-paper welcome/step
+The local file is there, and the command line names it directly | open-pdf reveal-pdf copy-path save-pdf copy-file share-file bib-desk
+A local file chooser and what the photo's text selects | read-page-photo
+Notices and other windows | respond-to-notice dismiss-notice open-ibis-window library library/open home/model home/start home/cancel
+What the system allows | allow-paste allow-file-access picker/capture-policy
+The document page: choosing, one ability by its command, a press on a card, the Share card | document:choose-document document:ability document:card document:share-card document:library-change
+The Reader | preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close preview/cancel preview/keys preview/words
+The app and its system | write/lookup system/action system/spotlight-change system/shortcuts-change app/updates

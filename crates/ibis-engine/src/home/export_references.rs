@@ -1,57 +1,15 @@
-use super::{Ability, Online, Reads, Run, Takes, window};
-use crate::home::Work;
+use super::Work;
 use crate::{
     ExportRequest, ExportResult,
     home::document::{export_output, export_summary, export_text, report},
     settings,
 };
-use ibis_core::contract::home::{HomeWork::*, *};
+use ibis_core::contract::home::*;
 use ibis_core::contract::{CitationForm, ItemOutcome, ItemRef, OutputSpec};
 use std::path::Path;
 
-pub(super) static ABILITY: Ability = Ability {
-    id: "export-references",
-    mode: Some("cite --format"),
-    docs: "Export references",
-    help: include_str!("help.md"),
-    reads: Reads::AnyLibrary,
-    takes: &[Takes::Library],
-    asks: &[],
-    after_help: None,
-    offer_if: None,
-    lookup: None,
-    online: Online::Never,
-    for_apps: None,
-    run: Run::Window(window::Task {
-        accepts: |input| matches!(input, ExportReferences { .. } | ExportDocument { .. }),
-        writes: true,
-        run: |work, input, saved, source| match input {
-            ExportDocument {
-                path,
-                format,
-                destination,
-                style,
-                replace,
-            } => work.save(destination, replace, source, Some(Path::new(&path)), |to, there| {
-                work.export_document(path.clone(), format, to, there, style, saved)
-            }),
-            ExportReferences {
-                items,
-                format,
-                destination,
-                style,
-                replace,
-                ..
-            } => work.save(destination, replace, source, None, |to, there| {
-                work.export_references(items, format, to, there, style, saved)
-            }),
-            _ => Err(work.words.get("home-report-changed")),
-        },
-    }),
-};
-
 impl Work {
-    fn export_references(
+    pub(super) fn export_references(
         &self,
         items: Vec<ItemRef>,
         format: HomeExportFormat,
@@ -77,7 +35,7 @@ impl Work {
         Ok(report(summary, Vec::new(), Some(destination)))
     }
 
-    fn export_document(
+    pub(super) fn export_document(
         &self,
         path: String,
         format: HomeExportFormat,

@@ -31,6 +31,10 @@ public sealed partial class IbisWindow : Window
     private sealed record BibliographyUndo(HomeChange Request, string Recheck) : ChangeUndo;
     private ChangeUndo? receipt;
     private bool busy;
+    /// <summary>Something the person made is being written. Quit and closing the window wait for it.</summary>
+    internal bool Saving { get; private set; }
+    /// <summary>The last save didn't succeed, so what it held is only on screen.</summary>
+    internal bool Unsaved { get; private set; }
     private bool canCancel;
     private CancellationTokenSource? cancelJob;
 
@@ -60,6 +64,7 @@ public sealed partial class IbisWindow : Window
             DrawSelection();
             RefreshControls();
         };
+        AppWindow.Closing += (_, args) => args.Cancel = Saving;
         Closed += (_, _) =>
         {
             closing.Cancel();
@@ -241,7 +246,7 @@ public sealed partial class IbisWindow : Window
             };
             actions.Children.Add(apply);
         }
-        var cancel = new Button { Content = SettingsDeclaration.Text("home-cancel") };
+        var cancel = new Button { Content = SettingsDeclaration.Text(confirmed is null ? "onboarding-card-close" : "home-cancel") };
         cancel.Click += (_, _) =>
         {
             if (!ReferenceEquals(inlinePreview, rows)) return;
@@ -259,7 +264,7 @@ public sealed partial class IbisWindow : Window
     private async Task ApplyAsync(PickerEngine client, HomeChange change, string? recheck = null)
     {
         var source = libraryGeneration;
-        var result = await client.BibRunAsync(change, closing.Token);
+        var result = await HoldOpenAsync(client.BibRunAsync(change, closing.Token), answer => answer is HomeChangeResultApplied);
         if (recheck is null && source != libraryGeneration) return;
         ClearLibraryReport();
         if (result is HomeChangeResultRefused refused)
@@ -321,7 +326,7 @@ public sealed partial class IbisWindow : Window
                     DrawReport(report);
                     break;
                 case BibliographyUndo bib:
-                    var result = await client.BibRunAsync(bib.Request, closing.Token);
+                    var result = await HoldOpenAsync(client.BibRunAsync(bib.Request, closing.Token), answer => answer is HomeChangeResultUndone);
                     if (result is HomeChangeResultRefused refused)
                     {
                         ShowProblem(refused.Message);
@@ -784,7 +789,10 @@ public sealed partial class IbisWindow : Window
             RefreshControls();
         }
         if (work is HomeWorkSaveRevision) libraryFile = overview?.Path;
-        var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
+        var running = client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
+        bool saves = work is HomeWorkLibraryChange { Change: not (HomeLibraryChangeReadIntake or HomeLibraryChangeReadMerge) }
+            or HomeWorkCard { Act: CardActPress } or HomeWorkUndoRename;
+        var job = saves ? await HoldOpenAsync(running, answer => answer.Result is not (null or HomeResultRecordProblems or HomeResultCard)) : await running;
         cancelJob = null;
         if (Switched()) return null;
         Draw(job);
@@ -800,6 +808,18 @@ public sealed partial class IbisWindow : Window
                 await DocumentBibliographyAsync(client);
         }
         return job.Result;
+    }
+
+    private async Task<T> HoldOpenAsync<T>(Task<T> work, Func<T, bool> saved)
+    {
+        Saving = Unsaved = true;
+        try
+        {
+            var answer = await work;
+            Unsaved = !saved(answer);
+            return answer;
+        }
+        finally { Saving = false; }
     }
 
     private void CancelClicked(object sender, RoutedEventArgs args)

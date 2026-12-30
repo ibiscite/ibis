@@ -1955,7 +1955,6 @@ fn beginning(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<
 }
 
 /// The result of looking for a quotation in a single PDF.
-#[allow(dead_code, reason = "an ability may be removed")]
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub(crate) enum PassageVerdict {
@@ -1971,7 +1970,6 @@ pub(crate) enum PassageVerdict {
 
 /// Use the manuscript check's normalization, omissions and page boundaries.
 /// Missing text rules out a negative verdict, even if other pages were readable.
-#[allow(dead_code, reason = "an ability may be removed")]
 pub(crate) fn check_passage(
     text: &DocumentText,
     quote: &str,

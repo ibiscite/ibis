@@ -360,6 +360,10 @@ impl Home {
         self.run_in(HomeWork::LibraryChange { change }, HomeSection::Library);
     }
 
+    pub(super) fn saving(&self) -> bool {
+        !self.library.saves.borrow().is_empty() || self.library.saving.borrow().is_some()
+    }
+
     /// Saves what a form or review holds, right away or after the work under way. The dialog stays until it is saved.
     pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, work: HomeWork) {
         dialog.set_can_close(false);
@@ -1324,6 +1328,8 @@ impl Home {
         let (prompt, extensions) = (word("home-local-import"), model.library_import_extensions.clone());
         let import = move |home: &Rc<Self>| home.choose_import(&prompt, &extensions);
         command(&add, "import", &word("home-local-import"), can, Box::new(import));
+        let folder: Run = Box::new(Self::choose_import_folder);
+        command(&add, "import-folder", &word("intake-folder"), can, folder);
         w.add.set_tooltip_text(Some(&word("verify-add")));
         name_button(&w.add, &word("verify-add"));
         w.strip.insert_action_group("home", Some(&actions));
@@ -1862,6 +1868,30 @@ impl Home {
                 && home.window.is_visible()
             {
                 home.import_paths(paths);
+            }
+        });
+    }
+
+    fn choose_import_folder(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let source = self.library.source_generation.get();
+        self.pick_folder(move |path| {
+            if let Some(home) = weak.upgrade()
+                && source == home.library.source_generation.get()
+                && home.window.is_visible()
+            {
+                home.import_paths(vec![path]);
+            }
+        });
+    }
+
+    pub(super) fn pick_folder(&self, picked: impl FnOnce(String) + 'static) {
+        let dialog = gtk::FileDialog::builder()
+            .title(word("intake-folder").trim_end_matches('…'))
+            .build();
+        dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            if let Some(path) = chosen.ok().and_then(crate::local_path) {
+                picked(path);
             }
         });
     }

@@ -138,6 +138,13 @@ pub struct Release {
     pub notes: String,
 }
 
+/// How the installer has the new GNOME app ask whether to quit an open Ibis,
+/// and the exit code that means no.
+pub const SETUP_QUESTION: &str = "--setup-question";
+pub const SETUP_NOT_NOW: u8 = 3;
+/// How it has the new app say that nothing was installed.
+pub const SETUP_FAILED: &str = "--setup-failed";
+
 #[derive(Debug)]
 pub enum Problem {
     /// No answer from GitHub: offline, a proxy, or a timeout.

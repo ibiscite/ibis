@@ -11,7 +11,7 @@ namespace IbisPicker;
 
 // The controls shared with Welcome need the picker's registered shortcut and library discovery.
 internal sealed class SettingsRows(Window window, InfoBar status, Action<SettingsRows, SettingsChangeRequest> submit,
-    Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile, Action reloadLibrary, OpeningShortcutHost opening,
+    Action<Window, SettingsRows, SettingsLibrarySourceId?> chooseFile, Action reloadLibrary, OpeningShortcutHost opening,
     Action<SettingsRows>? openFile = null)
 {
     private readonly MenuFlyout moreSources = new(), libraryChoices = new();
@@ -179,7 +179,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             }
             if (saved.Libraries.FirstOrDefault()?.Fix is { Id: PickerFix.ReloadLibrary } fix) Offer(fix.Label, reloadLibrary);
             foreach (var source in saved.LibrarySources.Sources)
+            {
                 Offer(source.Label, SourceAction(source.Id, file => chooseFile(window, this, file)), source);
+                if (source.Id == SettingsLibrarySourceId.File) Offer(Text("intake-folder"), ChooseFolder);
+            }
             libraryChoices.ShowAt(choose);
         };
         void Show()
@@ -243,11 +246,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             foreach (var file in found.Take(limit))
                 AddCard(file.Name, file.FoundIn, Symbol.Library, Matches(file) ? null : () => Use(file), file.File);
             foreach (var source in offered.Where(s => !s.First && !words.SecondarySources.Contains(s.Id)))
+            {
                 Offer(source);
+                if (source.Id == SettingsLibrarySourceId.File)
+                    AddCard(Text("intake-folder"), "", Symbol.Folder, ChooseFolder);
+            }
             foreach (var file in found.Skip(limit).Where(file => !Matches(file)))
                 AddMore(file.Name, file.File, () => Use(file));
             foreach (var source in offered.Where(s => !s.First && words.SecondarySources.Contains(s.Id)))
+            {
                 AddMore(source.Label, source.Line, ActionFor(source));
+                if (source.Id == SettingsLibrarySourceId.File)
+                    AddMore(Text("intake-folder"), source.Line, ChooseFolder);
+            }
             if (moreSources.Items.Count > 0)
             {
                 var more = NewCard(Text(words.MoreSources), "");
@@ -302,6 +313,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             panel.Children.Add(card);
         }
     }
+
+    /// <summary>A folder of PDFs, in which Ibis writes the .bib that lists them.</summary>
+    private void ChooseFolder() => chooseFile(window, this, null);
 
     private Action SourceAction(SettingsLibrarySourceId source, Action<SettingsLibrarySourceId> pickFile) => source switch
     {

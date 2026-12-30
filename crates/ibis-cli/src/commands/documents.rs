@@ -200,8 +200,21 @@ pub(super) fn check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         data.value.note_unread_bibliography(unread_bibliography);
         result.exit_code = ExitCode::from_check(data.value.settled());
     }
+    let json = matches.get_flag("json");
+    // Exit code 1 only ever means that the check found something.
+    if let Response::Engine(Reply::Check(data)) = &result.data
+        && let ibis_engine::CheckResult::Refused { file, reason } = data.value
+    {
+        if !json {
+            return Err(Failure::new(
+                ErrorCode::SourceUnavailable,
+                human::check_refusal(file, reason),
+            ));
+        }
+        result.exit_code = ExitCode::SourceUnavailable;
+    }
     Ok(Step::Done(Box::new(Execution::Result(
-        human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
+        human::with_summary(result, json, holdings(engine), names, out),
         None,
     ))))
 }

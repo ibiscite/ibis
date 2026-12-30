@@ -622,6 +622,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     };
     let json = matches.get_flag("json");
     if defaults == Defaults::App {
+        ibis_engine::held::keep_with(Box::new(daemon::words::Kept));
         // Doctor writes nothing: without a saved key its ids last only for its report.
         if ibis_engine::identity::use_saved_key(matches.subcommand_name() != Some("doctor")).is_err() {
             return emit_plain(
@@ -1456,12 +1457,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         write_stream(errors, format!("ibis: {}\n", cli("cli-keys-waiting", &[])).as_bytes())
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
     }
-    run_method(&backend, matches, name, args, opened, input, mode).map_err(|failure| {
-        if backend.lost() {
-            Failure::new(ErrorCode::SourceUnavailable, cli("cli-engine-stopped", &[]))
-        } else {
-            failure
-        }
+    run_method(&backend, matches, name, args, opened, input, mode).map_err(|failure| match backend.lost() {
+        Some(sentence) => Failure::new(ErrorCode::SourceUnavailable, cli(sentence, &[])),
+        None => failure,
     })
 }
 

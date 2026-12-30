@@ -83,6 +83,10 @@ impl Method {
     pub fn repeatable(self) -> bool {
         self.has(Fact::Repeatable)
     }
+    /// Whether an answer that never came leaves everything as it was.
+    pub fn changes_nothing(self) -> bool {
+        self.repeatable() || self.has(Fact::OnlyReads)
+    }
     /// Whether the Word pane may call it: nothing that writes files or settings.
     pub fn word_pane(self) -> bool {
         self.has(Fact::WordPane)
@@ -137,6 +141,8 @@ pub enum Fact {
     ReadsApp,
     /// Safe to send again after a lost reply.
     Repeatable,
+    /// Changes nothing, though asking a service again is not free.
+    OnlyReads,
     /// The Word pane may call it.
     WordPane,
 }
@@ -592,7 +598,7 @@ ibis_link::with_shell_rows! {rows
             needs: Nothing,
             network: OptIn,
             palette: [Query],
-            facts: [WordPane],
+            facts: [OnlyReads, WordPane],
         }
         /// Preview a reference for BibTeX or Zotero, and save it after confirmation.
         AddLookup "add": AddRequest => Added {

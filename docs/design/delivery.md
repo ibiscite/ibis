@@ -27,8 +27,14 @@
 1. the project chosen for this app;
 2. the website's own remembered format, in a browser;
 3. the app's remembered format;
-4. your format for this kind of app: citation keys or a citation style;
-5. Ibis's suggestion.
+4. what the file in front needs, in an editor for any kind of text;
+5. your format for this kind of app: citation keys or a citation style;
+6. Ibis's suggestion.
+
+An editor such as Visual Studio Code holds many kinds of file. When its window's
+title names one, `.tex` and `.Rnw` get `\cite`, `.typ` gets `@key`, and `.md`, `.Rmd`
+and `.qmd` get `[@key]`. Your own citation keys hold wherever that file takes them.
+A title that names no such file, or two kinds, changes nothing.
 
 An app Ibis does not know takes keys on every system unless you chose
 **Anywhere** in Welcome. Then it takes your document style. Word, LibreOffice,

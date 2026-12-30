@@ -74,6 +74,11 @@ fn writer_leaves_what_a_person_wrote_alone_fourth_group() {
     writer_group("4");
 }
 
+#[test]
+fn writer_leaves_what_a_person_wrote_alone_fifth_group() {
+    writer_group("5");
+}
+
 fn writer_group(group: &str) {
     let home = TestHome::new().unwrap();
     let mut node = home.command("node");

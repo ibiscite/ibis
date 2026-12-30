@@ -1529,11 +1529,49 @@ fn a_doi_printed_in_a_pdf_shows_in_its_row_before_it_is_sent() {
     let found = page.look_up(&shown, &[0]);
     assert!(requests.try_iter().all(|line| line.contains("reeds")));
     assert_eq!(found.rows[0].title, "An invented tide");
-    assert!(
-        !found.rows[0].reason.contains("10.5555/reeds"),
-        "{}",
-        found.rows[0].reason
-    );
+    // It was another work's, and the row says so instead of only dropping it.
+    assert!(found.look_up.is_none());
+    let said = &found.rows[0].reason;
+    assert!(said.contains("10.5555/reeds") && said.contains("belongs to"), "{said}");
+}
+
+/// The rows stay as they were, or the papers would look looked up.
+#[test]
+fn a_lookup_that_reaches_nobody_says_so_and_can_be_pressed_again() {
+    let mut page = Page::new("");
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let url = format!("http://{closed}/").parse().unwrap();
+    page.work.engine.online_test_http = Some(Arc::new(crate::online::http::Http::local(url)));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    read_papers(page.dir.path(), &mut page.work);
+    let said = |doi: &str| ibis_sources::pdf::Stated {
+        doi: Some(doi.into()),
+        ..Default::default()
+    };
+    let paths = vec![
+        paper_that_says(page.dir.path(), "tide", "An invented tide", said("10.5555/reeds")),
+        paper_that_says(page.dir.path(), "shore", "An invented shore", said("10.5555/shore")),
+    ];
+    let shown = page.review(ReadIntake {
+        paths,
+        text: String::new(),
+    });
+    let mut review = page.look_up(&shown, &[0, 1]);
+    for _ in 0..2 {
+        let why = page.work.words.get("reason-online-offline");
+        assert_eq!(review.message.as_deref().unwrap_or_default().matches(&why).count(), 1);
+        assert_eq!(review.look_up, shown.look_up);
+        assert_eq!(json!(review.rows), json!(shown.rows));
+        review = page.look_up(&review, &[0, 1]);
+    }
+    let (http, _requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    let answered = page.look_up(&review, &[0, 1]);
+    let why = page.work.words.get("reason-online-offline");
+    assert!(!answered.message.unwrap_or_default().contains(&why));
 }
 
 #[test]

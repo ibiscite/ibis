@@ -171,6 +171,7 @@ final class SceneDriver: ObservableObject {
             var offer: PickerDocument? = reload ? request?.presentation?.document : nil
             var identity = reload ? request?.identity : nil
             var site = reload ? request?.site : nil
+            var written = reload ? request?.presentation?.text : nil
             var canRead = false
             if !reload, let app = destination?.bundleIdentifier {
                 var bytes = [UInt8](repeating: 0, count: 64)
@@ -208,6 +209,8 @@ final class SceneDriver: ObservableObject {
                 } else if link > 0, choice?.enabled == true {
                     capture = .browser(url: String(decoding: text.prefix(link), as: UTF8.self))
                 }
+                let kind = ibis_native_take_text(2, &text, text.count)
+                written = TextKind(rawValue: String(decoding: text.prefix(kind), as: UTF8.self))
                 site = captured.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: captured.len), as: UTF8.self) }
             }
             let decision: DeliveryEffect = window?.changedTarget == true ? .copied(reason: .targetChanged)
@@ -230,7 +233,7 @@ final class SceneDriver: ObservableObject {
             login?.refresh()
             let presentation = PickerPresentation(copy: decision.copyReason, copyFile: true, crashReport: report?.written, document: offer,
                 foregroundDocument: manuscript, hasPreviousZotero: nil, offerLogin: login?.status == .off,
-                pasteReady: decision == .pasteSent, shareFile: true, targetName: name, updateReady: readyVersion?(),
+                pasteReady: decision == .pasteSent, shareFile: true, targetName: name, text: written, updateReady: readyVersion?(),
                 wordPane: nil, zoteroPresence: nil)
             let document = historyEnabled ? destination.flatMap(AccessibilityWindow.reportedDocument).map(AccessibilityWindow.historyDocument) : nil
             let ask = PickerOpenRequest(app: destination?.bundleIdentifier ?? window?.pinned?.app,
@@ -420,6 +423,15 @@ final class SceneDriver: ObservableObject {
             await opening?.value
             if catalog == nil { outcome = .failed }
         case .resetPosition: outcome = run(window.map { panel in { panel.place(reset: true) } })
+        case .away:
+            // Writer's add-on finds its own document, and the place the cursor had.
+            guard let window, window.isVisible, !window.composing else { outcome = .failed; break }
+            window.orderOut(nil)
+            if let target = window.target, !target.isTerminated {
+                target.activate()
+                for _ in 0..<25 where !target.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+            }
+        case .back: outcome = run(window.map { panel in { panel.makeKeyAndOrderFront(nil) } })
         case .close: outcome = run(window.map { panel in { panel.dismiss(forDelivery: true) } })
         case .chooseLibrary: outcome = run(window.map { panel in { panel.chooseLibrary(nil) } })
         case let .saveFile(name, replace, title):
@@ -485,11 +497,7 @@ final class SceneDriver: ObservableObject {
                 outcome = .failed
                 break
             }
-            outcome = await withCheckedContinuation { reply in
-                WordPane.shared.document(command, change: change, format: format, destination: destination) { ok in
-                    reply.resume(returning: ok ? .done : .failed)
-                }
-            }
+            outcome = await WordPane.shared.document(command, change: change, format: format, destination: destination) ? .done : .failed
         case .checkDocument:
             let dialog = NSOpenPanel()
             dialog.allowedContentTypes = (catalog?.documentExtensions ?? []).compactMap { UTType(filenameExtension: $0) }

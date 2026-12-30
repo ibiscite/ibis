@@ -72,7 +72,9 @@ impl Engine {
     /// still the work it was, has no key by now, and nothing else took the key.
     pub(crate) fn save_keys(&self, offered: &[SuggestedKey], cancel: &Cancellation) -> Result<(), WriteError> {
         let settings = self.write_settings()?;
-        let store = Proposals::beside(&settings).lock()?;
+        let store = Proposals::beside(&settings).lock_zotero()?;
+        let book = store.logbook();
+        let _turn = store.only_zotero();
         // Each version first, then the library: what is read is that version or a
         // later one, and Zotero refuses to write over a later one.
         let mut writes = Vec::with_capacity(offered.len());
@@ -120,10 +122,9 @@ impl Engine {
             })
             .collect();
         let change = bib::plan(("give-keys", "home-give-keys"), steps)?;
-        let saved = store.logbook().send_each(change, |permit| {
+        let saved = book.send_each(change, |permit| {
             let (library, zotero, client, version, item, key) = &writes[permit.step];
             cancelled(cancel)?;
-            let _writer = zotero::DirectWriter::open(&settings, client, *zotero)?;
             client
                 .allowed(permit, library, false)?
                 .set_citation_key(*zotero, &item.key, *version, key)

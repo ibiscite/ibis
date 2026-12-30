@@ -20,8 +20,8 @@ mod tests;
 pub(crate) mod zotero;
 pub(crate) use add::{Batch, MAX_ZOTERO, NewWork};
 pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
-pub(crate) use zotero::Pdf;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
+pub(crate) use zotero::{Pdf, ask as ask_zotero, said};
 #[cfg(test)]
 pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
@@ -512,6 +512,7 @@ impl From<WriteError> for EngineError {
         let reason = match error.kind {
             WriteProblem::AddingDisabled => ErrorReason::AiAddingDisabled,
             WriteProblem::ZoteroAuthorization => ErrorReason::ZoteroAddAuthorization,
+            WriteProblem::ZoteroKey => ErrorReason::ZoteroWebKeyRefused,
             WriteProblem::ZoteroWrite => ErrorReason::OnlineZotero,
             WriteProblem::LookupOff => ErrorReason::OnlineActionsOff,
             WriteProblem::LookupNotFound => ErrorReason::OnlineNotFound,
@@ -671,18 +672,6 @@ impl Engine {
                 && std::fs::metadata(&file.resolved).is_ok_and(|file| !file.permissions().readonly())
                 && bib::read(&file.path).is_ok_and(|text| BibFile::for_adding(&text).is_ok())
         })
-    }
-
-    /// Have the Zotero on this computer ask the person whether Ibis may write.
-    pub(crate) fn ask_zotero(&self) -> Result<(), WriteError> {
-        let settings = self.write_settings()?;
-        match self.zotero_destination(&settings, None)? {
-            Destination::Zotero {
-                route: Route::Local { .. },
-                ..
-            } => zotero::ask(&self.zotero_root()),
-            _ => Err(WriteProblem::ZoteroAuthorization.into()),
-        }
     }
 
     /// The desktop write API of the Zotero this engine reads.

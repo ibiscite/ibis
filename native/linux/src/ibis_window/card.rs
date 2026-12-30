@@ -3,6 +3,7 @@
 mod delivery;
 
 use super::*;
+use crate::picker::rows::runs_markup;
 use ibis_core::contract::home::{
     CardAct, CardAsk, CardButton, CardRole, CardRow, CardTick, CardTyped, HomeCard, HomeLibraryChange,
 };
@@ -585,7 +586,12 @@ impl Sheet {
         }
         if row.line.is_none() {
             for text in &row.details {
-                part.append(&dim(text));
+                let line = dim(text);
+                let styled = row.preview.iter().flat_map(|preview| &preview.styled);
+                if let Some(runs) = styled.into_iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
+                    line.set_markup(&runs_markup(runs.iter()));
+                }
+                part.append(&line);
             }
         }
         if let Some(input) = &row.input {

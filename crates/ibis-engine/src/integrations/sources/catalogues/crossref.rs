@@ -212,7 +212,6 @@ pub(super) fn update_kind(kind: &str) -> Option<UpdateKind> {
 pub(crate) struct Granted {
     pub choices: Vec<LookupChoice>,
     /// Works it sent that don't show this number and funder, or can't be used.
-    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     pub unmatched: usize,
     /// Whether these are all the works it found.
     pub complete: bool,

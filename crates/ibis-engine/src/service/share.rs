@@ -350,26 +350,6 @@ impl Engine {
             .collect())
     }
 
-    /// Save a copy of the PDF the person opens from `item` at `destination`,
-    /// a path they chose in a save dialog. `replace` says that a file was there
-    /// and the dialog asked; without it no file is replaced. The copy is written
-    /// beside it first, so a failed copy leaves any file there as it was.
-    #[cfg(test)]
-    pub(crate) fn save_pdf_copy(
-        &self,
-        item: &ItemRef,
-        destination: &Path,
-        replace: bool,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        let choice = self
-            .file_choices(item, cancel)?
-            .into_iter()
-            .find(|choice| choice.pdf)
-            .ok_or(ErrorCode::NotFound)?;
-        self.save_chosen_file(item, &choice, destination, replace, cancel)
-    }
-
     /// A reference's local PDFs, for `reach`.
     pub(crate) fn reference_pdf_paths(
         &self,
@@ -1955,6 +1935,14 @@ pub(crate) fn write_content(content: &Content, out: &mut impl Write, cancel: &Ca
 mod tests {
     use super::*;
 
+    /// The person's own Save a Copy, of the reference's first PDF.
+    fn save_pdf(engine: &Engine, item: &ItemRef, to: &Path, replace: bool) -> Result<(), EngineError> {
+        let cancel = Cancellation::default();
+        let choices = engine.file_choices(item, &cancel)?;
+        let pdf = choices.iter().find(|choice| choice.pdf).unwrap();
+        engine.save_chosen_file(item, pdf, to, replace, &cancel)
+    }
+
     #[test]
     fn an_entry_that_ends_with_its_doi_shows_where_in_any_spelling() {
         for (text, ends) in [
@@ -2077,11 +2065,11 @@ mod tests {
         .clone();
 
         let copy = folder.path().join("saved.pdf");
-        engine.save_pdf_copy(&item, &copy, false, &cancel).unwrap();
+        save_pdf(&engine, &item, &copy, false).unwrap();
         assert_eq!(mode(&copy), mode(&plain_file));
 
         std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o640)).unwrap();
-        engine.save_pdf_copy(&item, &copy, true, &cancel).unwrap();
+        save_pdf(&engine, &item, &copy, true).unwrap();
         assert_eq!(mode(&copy), 0o640);
     }
 
@@ -2236,14 +2224,10 @@ mod tests {
         let copy = copies.join("Lee 2026 - An Invented Atlas.pdf");
         std::fs::write(&copy, "older").unwrap();
         // It came after the save dialog closed, which so never asked about it.
-        let failure = engine
-            .save_pdf_copy(&item, &copy, false, &Cancellation::default())
-            .unwrap_err();
+        let failure = save_pdf(&engine, &item, &copy, false).unwrap_err();
         assert_eq!(failure.reason, Some(ErrorReason::DestinationExists));
         assert_eq!(std::fs::read(&copy).unwrap(), b"older");
-        engine
-            .save_pdf_copy(&item, &copy, true, &Cancellation::default())
-            .unwrap();
+        save_pdf(&engine, &item, &copy, true).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
         // Saving over the PDF itself changes nothing.
         let source = directory.path().join("x1.pdf");
@@ -2254,9 +2238,7 @@ mod tests {
             .set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
         let before = std::fs::metadata(&source).unwrap().modified().unwrap();
-        engine
-            .save_pdf_copy(&item, &source, true, &Cancellation::default())
-            .unwrap();
+        save_pdf(&engine, &item, &source, true).unwrap();
         assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
         assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);

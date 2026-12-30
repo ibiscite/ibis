@@ -1081,6 +1081,8 @@ fn taking_back_a_later_edit_leaves_the_earlier_style_and_insertion_undoable() {
     assert_eq!(paper.fields, apa);
     run(&mut paper, Command::Undo, None, false, &mut ask).unwrap();
     assert!(paper.fields.is_empty());
+    let nothing = run(&mut paper, Command::Undo, None, false, &mut ask).unwrap_err();
+    assert_eq!(nothing.sentence(), "There’s nothing to undo.");
 }
 
 #[test]
@@ -1951,6 +1953,48 @@ fn word_typing_in_a_note_never_creates_a_nested_note() {
         assert_eq!(next.notes, 1);
         assert_eq!(next.fields[2].id, id);
         assert_eq!(next.fields[2].note, 1);
+    }
+}
+
+#[test]
+fn with_history_off_undo_of_a_citation_is_in_memory_alone() {
+    let engine = engine();
+    let mut ask = ask(&engine);
+    for restarted in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let mut paper = Paper::new();
+        std::fs::write(
+            folder.path().join("settings.json"),
+            r#"{"schema_version":2,"recent_citations":false}"#,
+        )
+        .unwrap();
+        crate::recents::clear_disabled(&folder.path().join("settings.json")).unwrap();
+        paper.book = Some(std::sync::Arc::new(folder));
+        let settings = paper.settings().unwrap();
+        run(
+            &mut paper,
+            Command::Insert(cite("vale2024")),
+            Some("apa"),
+            false,
+            &mut ask,
+        )
+        .unwrap();
+        let written = paper.fields[0].1.clone();
+        for file in std::fs::read_dir(settings.with_file_name("logbook")).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_file() {
+                assert!(!std::fs::read_to_string(path).unwrap().contains(&written));
+            }
+        }
+        if restarted {
+            crate::logbook::held::end();
+        }
+        let offered = paper.read().unwrap().undo_offer(&settings);
+        assert_eq!(offered.is_none(), restarted);
+        if let Some(offered) = offered {
+            run(&mut paper, Command::UndoOffered(offered), None, false, &mut ask).unwrap();
+            assert!(paper.fields.is_empty());
+        }
     }
 }
 

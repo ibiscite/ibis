@@ -536,7 +536,7 @@ fn private_words_of_an_edit_or_removal_stay_in_memory() {
             if restarted {
                 held::end();
                 assert!(!p.offered(&id) && !p.book.record(&id).unwrap().undoable());
-                assert!(p.undo(&id).is_err());
+                assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::NothingToUndo);
                 assert_eq!(&p.list(), after);
             } else {
                 assert_eq!(p.undo(&id).unwrap(), Became::TakenBack, "{after}");
@@ -546,6 +546,92 @@ fn private_words_of_an_edit_or_removal_stay_in_memory() {
             assert!(!p.kept() && !p.book.is_open());
         }
     }
+}
+
+/// The background process as a command sees it: it answers, it is too slow, or it isn't there.
+struct Away(std::sync::Mutex<(Option<std::io::ErrorKind>, std::collections::BTreeMap<PathBuf, String>)>);
+static AWAY: Away = Away(std::sync::Mutex::new((None, std::collections::BTreeMap::new())));
+
+impl Away {
+    fn says(&self, error: Option<std::io::ErrorKind>) {
+        self.0.lock().unwrap().0 = error;
+    }
+    fn ask<T>(&self, answer: impl FnOnce(&mut std::collections::BTreeMap<PathBuf, String>) -> T) -> std::io::Result<T> {
+        let mut held = self.0.lock().unwrap();
+        if let Some(error) = held.0 {
+            return Err(error.into());
+        }
+        Ok(answer(&mut held.1))
+    }
+}
+
+impl held::Keeper for &'static Away {
+    fn names(&self, _: &Path) -> std::io::Result<Vec<PathBuf>> {
+        self.ask(|held| held.keys().cloned().collect())
+    }
+    fn words(&self, name: &Path) -> std::io::Result<Option<String>> {
+        self.ask(|held| held.get(name).cloned())
+    }
+    fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<()> {
+        self.ask(|held| match words {
+            Some(words) => held.insert(name.to_owned(), words),
+            None => held.remove(name),
+        })?;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_that_ends_with_it() {
+    use std::io::ErrorKind::{ConnectionRefused, TimedOut};
+    held::keep_with(Box::new(&AWAY));
+    let p = Project::new();
+    p.history(false);
+    fs::write(&p.path, format!("{OAK}{ELM}")).unwrap();
+    let id = p.edit(ELM);
+    assert!(!p.book.undo_ends_here(&id));
+    held::end();
+    AWAY.says(Some(TimedOut));
+    assert!(!p.offered(&id));
+    AWAY.says(None);
+    assert!(p.offered(&id));
+
+    // Words of another change under this name change nothing.
+    held::end();
+    let own = AWAY.ask(|held| held.clone()).unwrap();
+    AWAY.ask(|held| held.values_mut().for_each(|words| *words = words.replace("oak", "elm")))
+        .unwrap();
+    assert!(!p.offered(&id));
+    held::end();
+    AWAY.ask(|held| *held = own).unwrap();
+    assert!(p.offered(&id));
+
+    AWAY.says(Some(ConnectionRefused));
+    let id = p.edit(&ELM.replace("Grove", "Garden"));
+    assert!(p.offered(&id) && p.book.undo_ends_here(&id));
+    let added = p.edit(&format!(
+        "{}@book{{yew,title={{Hedge}}}}\n",
+        ELM.replace("Grove", "Garden")
+    ));
+    assert!(!p.book.undo_ends_here(&added));
+}
+
+#[test]
+fn turning_history_off_writes_what_changes_and_goes_on_after_a_stop() {
+    let p = Project::new();
+    fs::write(&p.path, format!("{OAK}{ELM}")).unwrap();
+    let ids = [p.edit(ELM), p.edit(&ELM.replace("Grove", "Garden"))];
+    let read = || ids.each_ref().map(|id| fs::read(p.book.place(id)).unwrap());
+    let before = read();
+    p.history(false);
+    let after = read();
+    assert!(!p.kept() && ids.iter().zip(&before).zip(&after).all(|((_, a), b)| a != b));
+    // As if it was stopped between the two.
+    fs::write(p.book.place(&ids[1]), &before[1]).unwrap();
+    let first = fs::metadata(p.book.place(&ids[0])).unwrap().modified().unwrap();
+    crate::recents::clear_disabled(&p.path.with_file_name("settings.json")).unwrap();
+    assert!(!p.kept() && read() == after);
+    assert_eq!(fs::metadata(p.book.place(&ids[0])).unwrap().modified().unwrap(), first);
 }
 
 #[test]

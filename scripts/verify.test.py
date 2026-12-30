@@ -104,7 +104,8 @@ class Selection(unittest.TestCase):
         names = ["plugins::writer_leaves_what_a_person_wrote_alone",
                  "plugins::writer_leaves_what_a_person_wrote_alone_second_group",
                  "plugins::writer_leaves_what_a_person_wrote_alone_third_group",
-                 "plugins::writer_leaves_what_a_person_wrote_alone_fourth_group"]
+                 "plugins::writer_leaves_what_a_person_wrote_alone_fourth_group",
+                 "plugins::writer_leaves_what_a_person_wrote_alone_fifth_group"]
 
         def groups(part):
             patterns = re.findall(r"test\(/([^/]+)/\)", part)

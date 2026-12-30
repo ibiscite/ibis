@@ -43,20 +43,18 @@ impl Buttons {
         )
     }
     fn named(&mut self, id: String, title: &str, on: Option<PickerSpot>, press: Press) -> String {
-        let linux = crate::SYSTEM == ibis_core::destination::System::Linux;
+        // The Mac draws its own picture for each of these.
+        use ibis_core::destination::System;
+        let (add, remove) = match crate::SYSTEM {
+            System::Windows => (Some(commands::command(Id::Toggle).symbol), Some("\u{E738}")),
+            System::Linux => (Some(commands::command(Id::Toggle).symbol), Some("list-remove-symbolic")),
+            _ => (None, None),
+        };
         let (name, short, symbol) = match &press {
-            Press::AddRow(_) => (
-                "picker-add-named",
-                "picker-details-add",
-                linux.then_some(commands::command(Id::Toggle).symbol),
-            ),
+            Press::AddRow(_) => ("picker-add-named", "key-add-to-citation", add),
             Press::Remove(_) => {
                 let row = matches!(on, Some(PickerSpot::Row { .. }));
-                (
-                    "picker-remove-named",
-                    "picker-remove-reference",
-                    (linux && row).then_some("list-remove-symbolic"),
-                )
+                ("picker-remove-named", "picker-remove-reference", remove.filter(|_| row))
             }
             _ => {
                 let peek = commands::command(Id::Peek);
@@ -382,7 +380,7 @@ impl Session {
         if self.unknown().is_some() {
             let mut choices = vec![controls.add("arrived", say("picker-already-there"), Press::Again(false))];
             if let Delivery::Unknown(sent) = &self.delivery
-                && sent.offer.front.editor.is_none()
+                && !sent.offer.front.editor
                 && sent.matches(s)
             {
                 choices.push(controls.add("again", say("picker-try-again"), Press::Again(true)));
@@ -604,15 +602,8 @@ impl Session {
             }
             says.push(notice(PickerSayKind::Done, self.known.spent, text.clone(), actions));
         }
-        if says.is_empty()
-            && let Some(docs) = self.known.front.editor
-        {
-            let id = if docs {
-                "picker-docs-waiting"
-            } else {
-                "picker-editor-waiting"
-            };
-            let text = crate::catalogue::say(language, id, &[("format", format)]);
+        if says.is_empty() && self.known.front.editor {
+            let text = crate::catalogue::say(language, "picker-editor-waiting", &[("format", format)]);
             says.push(notice(PickerSayKind::Problem, notice_id(&text), text, vec![]));
         }
         says
@@ -739,7 +730,7 @@ impl Session {
             if self.panel.as_ref() == Some(&cite.token) {
                 let finish = controls.bind(
                     "finish-details",
-                    say("picker-details-add"),
+                    say("key-add-to-citation"),
                     self.controls.chords(Id::Toggle),
                     None,
                     Press::FinishDetails(cite.token.clone()),
@@ -827,18 +818,7 @@ impl Session {
             references.push(PickerReference {
                 id: reference_id(&cite.row.id, screen.reference_ids[reference]),
                 item: cite.row.id.clone(),
-                label: if let [first, last] = cite.row.authors.as_slice()
-                    && cite.row.author_count == 2
-                {
-                    let authors = crate::catalogue::say(
-                        language,
-                        "picker-token-two-authors",
-                        &[("first", first), ("last", last)],
-                    );
-                    format!("{authors} · {}", cite.row.title)
-                } else {
-                    cite.row.title.clone()
-                },
+                label: cite.row.title.clone(),
                 note: cite.details.locator.as_ref().map(|l| l.value.clone()),
                 added: cite.occurrence().is_some(),
                 problem,
@@ -979,7 +959,7 @@ impl Session {
             let label = if matches!(self.fact, Some(known::Fact::Zotero(_))) {
                 say("picker-native-cite-selection")
             } else {
-                say("picker-details-add")
+                say("key-add-to-citation")
             };
             Some(PickerClue {
                 title,
@@ -1059,7 +1039,7 @@ impl Session {
                 | known::Fact::Zotero(_)
                 | known::Fact::Clipboard(_)
                 | known::Fact::Pdf(_)
-                | known::Fact::Browser(_) => (say("picker-details-add"), String::new()),
+                | known::Fact::Browser(_) => (say("key-add-to-citation"), String::new()),
             };
             let add = controls.add(
                 "use-page",
@@ -1396,17 +1376,20 @@ impl Session {
         row: &crate::picker::PickerRow,
         origin: Option<String>,
     ) -> crate::picker::PickerPeek {
+        // The byline usually names the year and the journal already.
+        let new = |text: &String| !row.full_byline.contains(text.as_str());
         crate::picker::PickerPeek {
             heading: row.title.clone(),
             publication: [
                 Some(row.full_byline.clone()),
-                row.year.clone(),
-                row.journal.clone(),
-                row.about.clone(),
-                origin.or(row.citation_key.clone()),
+                row.year.clone().filter(new),
+                row.journal.clone().filter(new),
+                row.about.clone().filter(|about| *about != row.title),
+                origin.or(row.citation_key.clone().filter(new)),
             ]
             .into_iter()
             .flatten()
+            .filter(|line| !line.is_empty())
             .collect(),
             pending: false,
             sentence: row.sentence.clone(),
@@ -1425,7 +1408,7 @@ impl Session {
             (row, initial.clone(), escape.to_owned())
         } else {
             let row = self.alongside_row()?;
-            let close = controls.add("close-peek", say("picker-key-close"), Press::HidePeek);
+            let close = controls.add("close-peek", say("onboarding-card-close"), Press::HidePeek);
             (row, Self::paper_summary(row, None), close)
         };
         let mut notes = vec![];
@@ -1571,7 +1554,10 @@ impl Session {
                 buttons: vec![save, escape.to_owned()],
             });
         }
-        if let Some(Review { preview, file, .. }) = &self.review {
+        if let Some(Review {
+            record, preview, file, ..
+        }) = &self.review
+        {
             let confirm = controls.add(
                 "confirm-save",
                 say(if self.zotero && file.is_none() {
@@ -1606,13 +1592,20 @@ impl Session {
                 ));
             }
             actions.push(escape.to_owned());
+            // A .bib file gets this text. What Zotero gets is no text a person reads.
+            let contents = if self.zotero && file.is_none() {
+                in_words(record)
+            } else {
+                vec![preview.contents.clone()]
+            };
             panel = Some(PickerPanel::Ask {
                 title: say(if self.zotero && file.is_none() {
                     "picker-online-zotero"
                 } else {
                     "picker-online-bibtex"
                 }),
-                text: std::iter::once(preview.contents.clone())
+                text: contents
+                    .into_iter()
                     .chain(file.iter().map(|p| p.display().to_string()))
                     .chain(preview.attachment.clone())
                     .collect(),
@@ -1710,9 +1703,21 @@ impl Session {
             language,
             ..Default::default()
         };
+        // Beside an open part there is no search to clear.
+        let closes = self.enable.is_some()
+            || self.publish.is_some()
+            || self.paper.is_some()
+            || self.reading.is_some()
+            || self.review.is_some()
+            || self.menu.is_some()
+            || self.panel.is_some();
         let escape = controls.bind(
             "escape",
-            say("picker-key-close"),
+            say(if closes {
+                "onboarding-card-close"
+            } else {
+                "picker-key-close"
+            }),
             key("Escape", vec![]),
             None,
             Press::Escape,
@@ -1764,7 +1769,7 @@ impl Session {
             if desktop {
                 bind(Id::Copy, Some(say("picker-native-copy")));
             }
-            footer.extend(bind(Id::Toggle, Some(say("picker-details-add"))));
+            footer.extend(bind(Id::Toggle, Some(say("key-add-to-citation"))));
             bind(Id::Undo, None);
             bind(Id::Redo, None);
             footer.extend(bind(
@@ -1836,6 +1841,15 @@ impl Session {
                 plan.recovery
             };
         }
+        // The papers chosen earlier stay in view. A search without a match
+        // refuses to leave its words out, and the button says how to go on.
+        if let Some(why) = self.search_refusal().filter(|_| self.panel.is_none())
+            && let Some(cite) = buttons.iter_mut().find(|b| b.id == "cite")
+        {
+            cite.off = Some(why);
+            bindings.retain(|b| b.0 != "cite");
+            main = Some(cite.id.clone());
+        }
         let mut scene = PickerScene {
             pane: if !front.pane {
                 None
@@ -1904,6 +1918,11 @@ impl Session {
         if !practice && self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none()
         {
             self.commands(&screen, &mut scene, &mut bindings);
+            if self.menu.is_some() {
+                // They speak of the search behind the menu.
+                scene.count = None;
+                scene.hint = None;
+            }
         }
         if self.enable.is_some()
             || self.publish.is_some()
@@ -1961,4 +1980,41 @@ impl Session {
         self.remember(shown);
         scene
     }
+}
+
+/// A found reference for a person to check: its title, who and when, where, and its DOI.
+fn in_words(record: &serde_json::Value) -> Vec<String> {
+    let text = |field: &str| record[field].as_str().unwrap_or_default().trim().to_owned();
+    let name = |name: &serde_json::Value| {
+        let name = ["literal", "family", "given"].map(|part| name[part].as_str().unwrap_or_default());
+        let parts: Vec<_> = name.into_iter().filter(|part| !part.is_empty()).collect();
+        parts.join(", ")
+    };
+    let names: Vec<_> = record["author"].as_array().into_iter().flatten().map(name).collect();
+    let year = &record["issued"]["date-parts"][0][0];
+    let year = year
+        .as_str()
+        .map_or_else(|| year.as_i64().map(|year| year.to_string()), |year| Some(year.into()));
+    let who = [names.join("; "), year.unwrap_or_default()];
+    let who: Vec<_> = who.into_iter().filter(|part| !part.is_empty()).collect();
+    let lines = [text("title"), who.join(" · "), text("container-title"), text("DOI")];
+    lines.into_iter().filter(|line| !line.is_empty()).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn a_reference_to_save_to_zotero_is_shown_in_words() {
+    let record = serde_json::json!({
+        "title":"An invented tide","type":"article-journal","DOI":"10.5555/tide","container-title":"Invented Letters",
+        "author":[{"family":"Reed","given":"Ana"},{"literal":"Tide Group"}],"issued":{"date-parts":[[2023,4]]},
+    });
+    assert_eq!(
+        in_words(&record),
+        [
+            "An invented tide",
+            "Reed, Ana; Tide Group · 2023",
+            "Invented Letters",
+            "10.5555/tide"
+        ]
+    );
 }

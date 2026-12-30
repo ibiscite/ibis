@@ -22,8 +22,8 @@ pub(in crate::picker) struct Front {
     pub pane: bool,
     /// Writer's add-on puts it in, without a paste.
     pub writer: bool,
-    /// An editor asked for the citation. Whether it is Google Docs.
-    pub editor: Option<bool>,
+    /// An editor asked for the citation.
+    pub editor: bool,
     pub form: ibis_core::contract::CitationForm,
     /// The format remembered for this place.
     pub format: Option<String>,
@@ -109,8 +109,8 @@ impl Sent {
 
 impl Front {
     pub fn plan(&self, language: Language, editable: bool, shares: bool) -> (DeliveryPlan, bool) {
-        if let Some(docs) = self.editor {
-            return (delivery::editor_plan(language, docs), docs);
+        if self.editor {
+            return (delivery::editor_plan(language), false);
         }
         let plan = |reason, copy| delivery::plan(language, crate::SYSTEM, self.label.clone(), reason, copy, shares);
         if self.pane {

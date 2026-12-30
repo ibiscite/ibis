@@ -590,11 +590,11 @@ static async Task CheckPickerMessages()
         ChooseFile: _ => { Run(); return Task.FromResult<string?>(null); },
         SaveFile: _ => Task.FromResult<string?>(Called() ? "test.pdf" : null),
         Settings: _ => Called(), Permission: _ => Try(), Home: _ => Called(), Chosen: _ => Called(),
-        ChooseLibrary: Try, CheckDocument: Try, Word: _ => Try(), PracticeComplete: practice => practice.Items is [{ SuppressAuthor: true }] && Called(),
+        ChooseLibrary: Try, CheckDocument: Try, Word: async _ => await Try() ? new PickerOutcomeDone() : new PickerOutcomeFailed(), PracticeComplete: practice => practice.Items is [{ SuppressAuthor: true }] && Called(),
         EnableLogin: Try, RestartUpdate: version => version == "1.2.3" ? Try() : Task.FromResult(false),
         CopyCrashReport: (written, guard) => written == 7 && guard.Value == 33 ? Try() : Task.FromResult(false),
         LocateLibrary: Called, UseOwnLibrary: Called,
-        Reload: Try, ResetPosition: Run, Help: Try, Close: Run);
+        Reload: Try, ResetPosition: Run, Help: Try, Close: Run, Away: Try, Back: Run);
 
     foreach (var mode in new[] { "success", "failure", "retired" })
     {
@@ -637,7 +637,7 @@ static async Task CheckPickerMessages()
     if (await actions.Perform(new PickerTaskNews("clipboard", 7, new PickerTaskCapture(PickerCapture.ClipboardMatch))) is not PickerOutcomeFailed ||
         await actions.Perform(new PickerTaskNews("image", 7, new PickerTaskCapture(PickerCapture.Screenshot))) is not PickerOutcomeFailed || calls != 0)
         throw new Exception("An unguarded clipboard read reached the app.");
-    var refused = actions with { Word = _ => Task.FromResult(false), Reload = () => Task.FromResult(false) };
+    var refused = actions with { Word = _ => Task.FromResult<PickerOutcome>(new PickerOutcomeFailed()), Reload = () => Task.FromResult(false) };
     foreach (var request in tasks.Where(t => t.Task is PickerTaskWord or PickerTaskReload))
         if (await refused.Perform(request) is not PickerOutcomeFailed)
             throw new Exception("A refused task must not be reported as done.");

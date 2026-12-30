@@ -193,7 +193,6 @@ impl Http {
 }
 
 /// Searches over a batch of cited works.
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub(crate) mod overlap {
     use super::*;
     use jiff::civil::Date;

@@ -785,7 +785,6 @@ impl Engine {
     }
 
     /// What the entries of the open files said when Ibis read them, by their key.
-    #[allow(dead_code, reason = "its ability may be removed")]
     pub(crate) fn entries_said(&self) -> BTreeMap<String, Fingerprint> {
         let registry = self.shared.sources.recover_lock();
         let entries = registry.slots.values().flat_map(|slot| &slot.loaded.entries);

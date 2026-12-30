@@ -80,7 +80,8 @@ public sealed partial class PickerWindow
                 }, () => Press(new PickerTouchComposing()));
             opened.Content.Width = double.NaN;
             opened.Content.Margin = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, 0);
-            if (Named(panel.Close) is { } close)
+            // The button at the bottom of the window closes it too. One is enough.
+            if (panel.Close != scene?.Main && Named(panel.Close) is { } close)
             {
                 var done = SceneButton(close, keys: true);
                 AutomationProperties.SetAutomationId(done, "DetailsClose");
@@ -167,6 +168,8 @@ public sealed partial class PickerWindow
     private int holding;
     // The search's caret then. During a change Windows already reports the caret after it.
     private int heldStart, heldLength;
+    // The engine's own text for the search is nothing the person typed, so no menu gets it.
+    private bool settingField;
     // The buttons of Commands and formats as last shown, and the one whose key came before this opening's first scene.
     private PickerButton[] menuKeys = [];
     private string? earlyMenu;
@@ -211,7 +214,7 @@ public sealed partial class PickerWindow
 
     private void HoldForMenu(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
     {
-        if (composing) return;
+        if (composing || settingField) return;
         string now = Search.Text, next = args.NewText;
         int start = Math.Min(heldStart, now.Length), after = Math.Max(0, now.Length - start - heldLength);
         int typedLetters = next.Length - start - after;
@@ -421,13 +424,35 @@ public sealed partial class PickerWindow
             AutomationProperties.SetAutomationId(heading, "FormatPreviewHeading");
             Sample.Children.Add(heading);
             double indent = sample?.HangingIndent is true ? 20 : 0;
-            var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph { TextIndent = -indent };
-            ShowDisplay(paragraph.Inlines, entry.Display, entry.Text, singleLine: false);
-            var words = new RichTextBlock { Margin = new Thickness(indent, 0, 0, 0), Blocks = { paragraph } };
+            var words = new RichTextBlock { Margin = new Thickness(indent, 0, 0, 0) };
+            // Each entry is a paragraph of its own: only a paragraph's first line hangs out.
+            foreach (var one in Entries(entry))
+            {
+                var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph { TextIndent = -indent };
+                AppendDisplayRuns(paragraph.Inlines, one, singleLine: false);
+                words.Blocks.Add(paragraph);
+            }
             AutomationProperties.SetAutomationId(words, "FormatPreviewBibliography");
             AutomationProperties.SetName(words, entry.Text);
             TrackPickerText(words);
             Sample.Children.Add(words);
         }
+    }
+
+    private static List<List<DisplayRun>> Entries(PickerPeekText entry)
+    {
+        var entries = new List<List<DisplayRun>> { new() };
+        var runs = entry.Display.Nodes.SelectMany(node => node.Content).ToArray();
+        foreach (var run in runs.Length > 0 ? runs : [new DisplayRun(entry.Text)])
+        {
+            string[] lines = run.Text.Split('\n');
+            for (int line = 0; line < lines.Length; line++)
+            {
+                if (line > 0) entries.Add([]);
+                if (lines[line].Length > 0) entries[^1].Add(run with { Text = lines[line] });
+            }
+        }
+        entries.RemoveAll(one => one.Count == 0);
+        return entries;
     }
 }

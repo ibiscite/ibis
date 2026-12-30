@@ -368,15 +368,15 @@ def working(document, title):
         bar.end()
 
 
-def edit(command, *args, document=None, correcting=False, approved=None):
+def edit(command, *args, **where):
     """Whether the command went through."""
     try:
-        return edit_document(command, *args, document=document, correcting=correcting, approved=approved)
+        return edit_document(command, *args, **where)
     except DisposedException:
         return False
 
 
-def edit_document(command, *args, document=None, correcting=False, approved=None):
+def edit_document(command, *args, document=None, correcting=False, approved=None, place=None):
     if document is None:
         document = writer_document()
     ibis = ibis_command()
@@ -392,7 +392,7 @@ def edit_document(command, *args, document=None, correcting=False, approved=None
     step_name = "change" if correcting else "refresh" if command == "restore" else command
     title = WORDS["step-" + step_name]
     with working(document, title) as moved:
-        writer = Writer(document, live=True)
+        writer = Writer(document, live=True, place=place)
         with writer.still():
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
@@ -458,38 +458,42 @@ def edit_document(command, *args, document=None, correcting=False, approved=None
     return True
 
 
-# The Ibis picker sends a citation here, with the time of its Return and how many
-# windows LibreOffice had then (0 for unknown), and `ibis` holds what it chose. It belongs in the document that was in front then: with
-# another one there since, it stays unclaimed and the picker keeps it.
+# The Ibis picker sends a citation here, with the time of its Return, the time it
+# opened and how many windows LibreOffice had then (0 for unknown), and `ibis`
+# holds what it chose. It belongs in the document that was in front at both
+# times: with another one there, it stays unclaimed and the picker keeps it.
 def insert_for(*args):
     """Only Add Citation's own opening may insert into the document it saw."""
-    if len(args) >= 4 and isinstance(args[-1], str) and re.fullmatch("[a-f0-9]{32}", args[-1]):
+    if len(args) >= 5 and isinstance(args[-1], str) and re.fullmatch("[a-f0-9]{32}", args[-1]):
         insert(*args[:-1], opening=args[-1])
 
 
 def insert(*args, opening=None):
     # What the URL names comes last, after anything of LibreOffice's own.
-    token, pressed, windows = args[-3:] if len(args) > 2 else (None, "", "")
+    token, pressed, opened, windows = args[-4:] if len(args) > 3 else (None, "", "", "")
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document())  # noqa: F821
-    if not (isinstance(token, str) and len(token) == 32 and token.isalnum() and str(pressed + windows).isdecimal()):
+    if not (isinstance(token, str) and len(token) == 32 and token.isalnum() and str(pressed + opened + windows).isdecimal()):
         return
     pressed = int(pressed)
-    # Nobody knows which one was in front before the add-on was there to see it:
-    # with several open, or fewer windows than at Return, it may be another one.
-    now_open = XSCRIPTCONTEXT.getDesktop().getFrames().getCount()  # noqa: F821
-    late = front.started >= pressed
-    if front.moved_since(pressed) or late and (len(open_texts()) > 1 or int(windows) > now_open):
-        return
-    if opening is None:
-        edit("insert", token)
-        return
     document = writer_document()
+    seen = front.at(int(opened))
+    # Nobody knows which one was in front before the add-on was there to see it:
+    # with several open, or fewer windows than there were, it may be another one.
+    now_open = XSCRIPTCONTEXT.getDesktop().getFrames().getCount()  # noqa: F821
+    other = document and seen != document.RuntimeUID if seen else len(open_texts()) > 1 or int(windows) > now_open
+    if other or front.moved_since(pressed):
+        return
+    # The picker has left, and the person may have typed on since Return.
+    place = front.place(document, pressed)
+    if opening is None:
+        edit("insert", token, place=place)
+        return
     if not active_model(document) or not front.opening:
         return
     expected, model, saved, correcting, approved = front.opening
     if opening == expected and document.RuntimeUID == model and saved_document(document) == saved:
         consent = {"approved": approved} if approved is not None else {}
-        edit("insert", token, document=document, correcting=correcting, **consent)
+        edit("insert", token, document=document, correcting=correcting, place=place, **consent)
 
 
 def add_bibliography(*_):
@@ -642,7 +646,7 @@ def launch(document, correction=None):
         return
     saved = saved_document(document)
     token = secrets.token_hex(16)
-    front.document = document.RuntimeUID
+    front.show(document.RuntimeUID)  # Writer's own news of it can come later.
     approved = None
     if has_marks(document):
         # The picker has no delivery deadline yet. Ask in Writer, and keep

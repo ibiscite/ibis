@@ -160,7 +160,6 @@ pub(crate) struct Adding {
     pub step: Option<Step>,
     pub keys: Vec<String>,
     /// Keys whose work is there already.
-    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     pub there: Vec<String>,
 }
 

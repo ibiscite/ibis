@@ -13,6 +13,7 @@ mod table;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::contract::TextKind;
 use crate::contract::citation::OutputSpec;
 
 pub use site::site;
@@ -225,6 +226,35 @@ pub fn is_browser(app: &AppId) -> bool {
     lookup(app).is_some_and(|entry| entry.browser)
 }
 
+/// Whether `app` edits any kind of text, so its window's title says which.
+/// A shell asks this before it reads a title, and reads no other app's.
+pub fn edits_any_text(app: &AppId) -> bool {
+    lookup(app).is_some_and(|entry| entry.any_text)
+}
+
+/// The kind of text a window title names by a file's ending, such as
+/// `draft.tex - Thesis - Visual Studio Code`. Nothing when it names no such
+/// file, or files of two kinds. Only this leaves the read, never the title.
+pub fn text_in_title(title: &str) -> Option<TextKind> {
+    let named = title
+        .split(|c: char| c.is_whitespace() || "()[]{}<>\"'“”‘’,;:|".contains(c))
+        .filter_map(|word| {
+            // Notepad++ and others mark unsaved changes beside the name.
+            let (name, ending) = word.trim_end_matches(['*', '•', '●', '…']).rsplit_once('.')?;
+            if name.is_empty() {
+                return None;
+            }
+            // R's Sweave and knitr documents are LaTeX.
+            if ending.eq_ignore_ascii_case("rnw") {
+                return Some(TextKind::Latex);
+            }
+            TextKind::of(std::path::Path::new(word.trim_end_matches(['*', '•', '●', '…'])))
+        });
+    let mut kinds = named;
+    let first = kinds.next()?;
+    kinds.all(|kind| kind == first).then_some(first)
+}
+
 /// The app ID of a Linux process that is not a Flatpak, from its program's
 /// file name and its arguments (`/proc/PID/exe` and `cmdline`), or nothing
 /// when the program names no app.
@@ -345,13 +375,13 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
 pub enum FormatFrom {
     /// The format an editor asked for when opening the picker.
     Editor,
-    /// The style of the Google document that asked for the citation.
-    GoogleDocs,
     /// The project chosen for this app (its id stays `writing`).
     Writing,
     /// The format this app, or this website in a browser, was given when
     /// the person changed it there.
     App,
+    /// The file in front, in an editor for any kind of text.
+    File,
     /// Your format for this kind of app.
     Yours,
     /// Nothing was chosen; the format suits the kind of app. The first

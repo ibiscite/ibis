@@ -509,7 +509,7 @@ case fails to build until all three show it.
 | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
 | What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` compares the ledger with the three native picker dispatchers. Native CI exercises picker command handlers. |
-| What only a window can do, and no command | `tests/command_line.rs` in the engine | The test names every window action once, beside its command; the list may only shrink |
+| Which command does what a window does | `fixtures/command-windows.txt` | One test in `ibis-cli` reads it both ways: no command without a window or a reason, no window action without a command or a reason |
 
 When a second app needs something the first app built by hand, move it into
 a declaration before copying it.
@@ -521,9 +521,11 @@ a declaration before copying it.
   click does. Each app draws it with a few native building blocks (a list of
   rows, a finding with its buttons, a before/after view, a settings row, a
   menu item) and forwards the click.
+- An idea may start hidden on one system, with a line in
+  `fixtures/parity-gaps.txt`. It is on all three before it is shown.
 - `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
   deletes its line. While a part is rebuilt, what a system lacks gets a line;
-  none is left before a release.
+  a numbered release stops while one is left.
 - `fixtures/not-on-this-system.txt` names what a system has no use for, with
   the reason. The same test reads both lists.
 - Offer a command only where the app can run it. For example, Windows and
@@ -543,9 +545,8 @@ a declaration before copying it.
 ### Adding an ability
 
 Something new a person can ask for goes in one folder, `crates/ibis-engine/src/abilities/<name>`.
-The build finds it, and deleting the folder takes it out again. Two test lists name its command,
-`crates/ibis-cli/tests/commands.json` and `fixtures/command-windows.txt`, and `docs/cli.md` is
-generated.
+The build finds it, and deleting the folder takes it out again. `docs/cli.md` and
+`crates/ibis-cli/tests/commands.json`, which holds the shape of its answers, are generated.
 
 - `mod.rs` declares its name, what it takes (a project, references, a document), what else it asks
   a person, when to offer it, which services it sends to, and whether AI apps may ask for it. It holds one function:

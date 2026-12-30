@@ -182,10 +182,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     .unwrap();
     let report = run_check(&mut fixture);
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
-    assert_eq!(
-        report.message,
-        "No changes to suggest, nothing else found in what was checked."
-    );
+    assert_eq!(report.message, "No changes to suggest, nothing else found.");
 }
 
 /// Two keys for one paper print it twice, so the check names them. Another

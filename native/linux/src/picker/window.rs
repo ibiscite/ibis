@@ -212,7 +212,12 @@ impl Picker {
                 && window.is_visible()
                 && let Some(picker) = weak.upgrade()
             {
+                let was_ready = picker.paste_ready();
                 picker.delivery.focus.forget_target();
+                // The button then says Copy, such as after citing from the Reader.
+                if was_ready != picker.paste_ready() {
+                    picker.paste_changed();
+                }
                 picker.hold_numbers(false);
             }
         });

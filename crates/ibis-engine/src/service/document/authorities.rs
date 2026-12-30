@@ -148,7 +148,6 @@ pub(crate) struct PlainText {
     pub lines: Vec<String>,
     pub paragraphs: bool,
     /// What stands in an office document's notes and text boxes.
-    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     pub aside: Vec<String>,
 }
 

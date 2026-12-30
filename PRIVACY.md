@@ -131,7 +131,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   sent. This doesn’t change what you do in Ibis itself.
 - **macOS paste:** reads app/process and opaque Accessibility document/surface
   identities, plus secure-input state and elapsed time since keyboard/button
-  input. It does not read document titles, field values, key contents or click
+  input. Pasting does not read document titles, field values, key contents or click
   coordinates. For permitted apps missing required identities, Ibis can set
   `AXManualAccessibility=true` once per live app instance. This can increase
   that app's resource use and expose its accessibility tree to the OS; it
@@ -153,6 +153,14 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   neither sends nor logs it. Links with queries or private network addresses
   give no suggestion. Linux does not read the tab. On every system, **Find
   Reference from Clipboard** reads a link only when you ask.
+- **File in front of a code editor:** when the picker opens over an editor for
+  any kind of text that Ibis lists, such as Visual Studio Code, it reads that
+  window's title (macOS: through the Accessibility permission, only if already
+  granted; Linux: X11, Hyprland or the desktop's accessibility bus, not KDE on
+  Wayland). It keeps only the kind of file the title names, LaTeX, Typst or
+  Markdown, so the citation has a form that file can use. Ibis discards the
+  title immediately and neither sends, saves nor logs it. It reads no other
+  app's title for this.
 - **Windows paste:** checks foreground window/process, integrity and password
   field status through UI Automation. Uncertain or disallowed targets copy
   instead. Delivery safeguards are in [architecture](docs/architecture.md#desktop-app).
@@ -164,8 +172,8 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   opaque accessibility window identities on Wayland and X11 focus identities
   on X11 to check that the previous window has focus. These identities stay in
   memory. Ibis sends Ctrl+V once for each successful paste attempt. It requests
-  no screen, pointer or remote clipboard access and reads no fields or window
-  titles. If it cannot verify focus or use the desktop integration, the
+  no screen, pointer or remote clipboard access, and pasting reads no fields or
+  window titles. If it cannot verify focus or use the desktop integration, the
   citation stays on the local clipboard.
 - **Command line:** **Install Command Line Tool** in Settings links the
   bundled command into a folder you choose on the Mac and into `~/.local/bin`
@@ -243,14 +251,20 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   kept only for the last 20 changes that Undo can take back. Ibis remembers up
   to 300 changes.
   While Citation history is off, a change to references in a `.bib` never writes
-  their text to this folder, and other finished changes keep none. What Undo of
-  an edited or removed reference needs stays in the memory of Ibis's background
-  process alone. It is gone when that process ends: at most about a minute after
-  the last Ibis window, menu and connected app has closed, when Ibis updates or
-  the computer restarts, or after a crash. For a command that ran without the
-  background process it is gone when the command ends. Ibis then no longer
-  offers that Undo. It can still take out what was added to a `.bib`, because
-  its key and fingerprint find it in the file.
+  their text to this folder, and other finished changes keep none. A change in
+  Word, Writer or Google Docs has its text there only until it has ended, so
+  that a stopped one can be put right. What Undo of an edited or removed
+  reference, or of a change in one of these apps, needs stays in memory alone:
+  in Ibis's background process, and in the Ibis helper that made the change
+  while that runs. Other people's accounts on this computer can't ask that
+  process for it. Any program you run yourself could read these words, and also
+  replace or remove them. They take at most 64 MB; then the oldest go. It is all gone when that
+  process ends: at most about a minute after the last Ibis window, menu and
+  connected app has closed, when Ibis updates or the computer restarts, or
+  after a crash. For a command that ran without the background process it is
+  gone when the command ends. Ibis then no longer offers that Undo. It can
+  still take out what was added to a `.bib`, because its key and fingerprint
+  find it in the file.
   The safety copies of a `.bib`, made before Ibis changes it, still hold the
   earlier text, also while Citation history is off. They lie in the
   `library-backups` folder beside `settings.json`, and you can delete that folder

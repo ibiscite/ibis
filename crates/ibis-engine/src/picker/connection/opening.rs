@@ -79,6 +79,7 @@ impl<'a> Connection<'a> {
                 crate::picker::Destination::App {
                     app: self.target.as_ref(),
                     site: self.site.as_ref(),
+                    text: self.text,
                 },
                 crate::picker::Destination::Editor,
             ),

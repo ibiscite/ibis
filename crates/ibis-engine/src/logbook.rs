@@ -25,7 +25,7 @@ pub(crate) mod bib;
 pub(crate) mod citations;
 pub(crate) mod delivery;
 pub(crate) mod file;
-mod held;
+pub mod held;
 #[cfg(test)]
 pub(crate) mod laws;
 mod making;
@@ -463,6 +463,18 @@ impl Change {
                 .any(|step| matches!(step.document, Document::Bib { .. }))
     }
 
+    /// Fields in a document that Word, Writer or Google Docs has open.
+    fn of_app(&self) -> bool {
+        self.steps
+            .iter()
+            .all(|step| matches!(step.document, Document::App { .. }))
+    }
+
+    /// With Citation history off, the words of these stay for Undo, in memory.
+    fn leaves_words(&self) -> bool {
+        self.of_references() || self.of_app()
+    }
+
     /// The print a person says yes to: the action and every spot, before and
     /// after. The rest of a document may change meanwhile, and the language of
     /// the title too, and the yes still stands.
@@ -741,10 +753,10 @@ impl Record {
         self.edits().any(|(edit, state)| state.stands() && edit.has_way_back())
     }
 
-    /// Citation history is off. What Undo needs of a reference stays in this
-    /// process alone. Nothing else keeps its words.
+    /// Citation history is off. What Undo needs of a reference, or of a
+    /// citation in a writing app, stays in memory. Nothing else keeps its words.
     fn hush(&mut self) {
-        self.private = self.change.of_references();
+        self.private = self.change.leaves_words();
         if !self.private {
             self.quiet();
         }
@@ -978,13 +990,22 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
 
 /// The whole record in one line, on the disk when this returns.
 fn write(path: &Path, record: &Record) -> Result<(), WriteError> {
-    let bare = record.private.then(|| {
+    let (bytes, private) = on_disk(record)?;
+    if private {
         held::keep(path, record);
-        record.bare()
-    });
+    }
+    disk::put(path, &bytes).map_err(|_| WriteProblem::NotSaved.into())
+}
+
+/// What the disk gets of `record`, and whether the rest stays in memory.
+fn on_disk(record: &Record) -> Result<(Vec<u8>, bool), WriteError> {
+    // A stop while a writing app has its order can leave a field half written.
+    // Its words stay on the disk until the change ends, or nobody could tell.
+    let halfway = record.under_way() && record.change.of_app();
+    let bare = (record.private && !halfway).then(|| record.bare());
     let mut bytes = serde_json::to_vec(bare.as_ref().unwrap_or(record)).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
-    disk::put(path, &bytes).map_err(|_| WriteProblem::NotSaved.into())
+    Ok((bytes, bare.is_some()))
 }
 
 /// Every way the record reaches the disk. In a test the disk can forget all it
@@ -998,6 +1019,18 @@ mod disk {
         AtomicFile::new(path, bytes)?.replace()?;
         #[cfg(test)]
         laws::disk::kept(path);
+        Ok(())
+    }
+
+    /// Many at once, each whole and kept.
+    pub fn put_all(files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
+        // Every one stays open until all are on the disk.
+        for some in files.chunks(64) {
+            let staged = some.iter().map(|(path, bytes)| AtomicFile::new(path, bytes));
+            AtomicFile::replace_all(staged.collect::<Result<_>>()?)?;
+            #[cfg(test)]
+            some.iter().for_each(|(path, _)| laws::disk::kept(path));
+        }
         Ok(())
     }
 

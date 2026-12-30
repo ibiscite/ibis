@@ -547,7 +547,7 @@ fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check
         let stale = picker.typed("atlas");
         assert!(stale.says.iter().any(|notice| notice.text.contains("Zotero")));
         assert_eq!(stale.sections[0].rows[0].title, "Invented atlas");
-        shared.server.major.store(10, Ordering::SeqCst);
+        shared.server.major.store(11, Ordering::SeqCst);
         picker.typed("atlas");
         picker.inner.finish_check();
         let fresh = picker.typed("atlas");

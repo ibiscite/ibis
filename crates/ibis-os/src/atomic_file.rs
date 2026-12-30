@@ -118,6 +118,27 @@ impl AtomicFile {
         self.stored()?.replace()
     }
 
+    /// `replace` for many files in one folder, waiting for the disk together.
+    /// A stop leaves each one whole, as it was or as it is to be.
+    pub fn replace_all(files: Vec<Self>) -> io::Result<()> {
+        let Some(last) = files.last() else { return Ok(()) };
+        let path = last.path.clone();
+        std::thread::scope(|scope| {
+            let parts = files.chunks(files.len().div_ceil(8));
+            let waits: Vec<_> = parts
+                .map(|part| scope.spawn(|| part.iter().try_for_each(|file| reach_disk(&file.temporary.file))))
+                .collect();
+            waits
+                .into_iter()
+                .try_for_each(|wait| wait.join().unwrap_or_else(|_| Err(io::ErrorKind::Other.into())))
+        })?;
+        // On a Mac this one empties the drive's own cache, for all of them.
+        last.temporary.file.sync_all()?;
+        files.into_iter().try_for_each(Self::place)?;
+        sync_directory(&path);
+        Ok(())
+    }
+
     /// `replace` without waiting for the disk, which can take seconds when it
     /// is busy. The new file outlives this process, but a power cut soon after
     /// can leave it blank, zeroed or cut short: the reader must expect that.
@@ -1482,6 +1503,14 @@ pub fn store(path: &Path) -> io::Result<()> {
     fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
     sync_directory(path);
     Ok(())
+}
+
+/// On a Mac as far as the drive, which can still have it in its cache.
+fn reach_disk(file: &File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    return Ok(rustix::fs::fsync(file)?);
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
 }
 
 /// Best effort directory flush: the file is already committed. Windows journals

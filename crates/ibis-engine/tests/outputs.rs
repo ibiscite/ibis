@@ -147,7 +147,7 @@ fn template_prefers_doi_and_uses_the_same_output_for_app_and_site_preferences() 
         ibis_engine::format::choose(&settings, Some(&browser)).id.as_deref(),
         Some("developer")
     );
-    let output = ibis_engine::format::choose_at(&settings, Some(&browser), Some(&site)).output;
+    let output = ibis_engine::format::choose_at(&settings, Some(&browser), Some(&site), None).output;
     let cite = engine
         .cite(
             &request(&[(id, None)], CitationForm::Normal, output),

@@ -241,6 +241,13 @@ internal sealed class SettingsUpdates
     /// <summary>Start the new version once this one has quit: it waits for this process, then takes over.</summary>
     internal static bool Relaunch()
     {
+        bool started = true;
+        ((App)Application.Current).Quit(() => started = StartReplacement());
+        return started;
+    }
+
+    private static bool StartReplacement()
+    {
         using var replacement = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ibis.exe"))
         {
             UseShellExecute = false,
@@ -248,9 +255,7 @@ internal sealed class SettingsUpdates
             WorkingDirectory = Path.GetTempPath(),
             ArgumentList = { "__apply_update", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         });
-        if (replacement is null) return false;
-        ((App)Application.Current).Quit();
-        return true;
+        return replacement is not null;
     }
 
     private static void RememberUpdate(UpdatesResult result) =>

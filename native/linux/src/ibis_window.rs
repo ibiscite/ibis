@@ -430,6 +430,15 @@ impl IbisWindow {
         home.show_pending_share();
     }
 
+    /// A reference is being saved, or waits for its turn.
+    pub fn saving(&self) -> bool {
+        self.0.saving()
+    }
+
+    pub fn form_open(&self) -> bool {
+        self.0.window.visible_dialog().is_some()
+    }
+
     /// One of the library's lists, as Cited Since Opening and Review AI Additions ask.
     pub fn show_list(&self, list: HomeLibraryListId) {
         self.0.select(HomeSection::Library);
@@ -602,7 +611,7 @@ impl Home {
         let home = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
             if let Some(home) = home.upgrade() {
-                if !home.library.saves.borrow().is_empty() || home.library.saving.borrow().is_some() {
+                if home.saving() {
                     return glib::Propagation::Stop;
                 }
                 home.dismiss_card();
@@ -1900,8 +1909,8 @@ impl Home {
             self.title.set_title(&word("home-library"));
         } else if self.document.borrow().is_none() {
             self.title.set_title(&word("home-documents"));
-        } else if let Some(row) = model.sections.iter().find(|row| row.section == section) {
-            self.title.set_title(&row.title);
+        } else if let Some(document) = self.document.borrow().as_ref() {
+            self.title.set_title(&document.name);
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
             self.page.append(

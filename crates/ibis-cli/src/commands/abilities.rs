@@ -5,7 +5,7 @@ use ibis_core::contract::ability::AbilityAnswer;
 use ibis_engine::abilities::{Ability, Online, Takes};
 
 pub(crate) fn declare(ability: &'static Ability) -> Command {
-    let mut command = Command::new(ability.id).about(ability.docs);
+    let mut command = Command::new(ability.id).about(ability.docs.trim_end_matches('.'));
     if let Some(help) = ability.after_help {
         command = command.after_help(help);
     }

@@ -18,8 +18,13 @@ struct AddReferenceSheet: View {
                 TextField(SettingsDeclaration.text("home-reference-input"), text: $store.referenceInput, axis: .vertical)
                     .lineLimit(3...8).focused($inputFocused)
                 if store.library != nil {
-                    Button(SettingsDeclaration.text("home-local-import")) {
-                        store.chooseIntakeFiles { paths = $0 }
+                    HStack {
+                        Button(SettingsDeclaration.text("home-local-import")) {
+                            store.chooseIntakeFiles { paths = $0 }
+                        }
+                        Button(SettingsDeclaration.text("intake-folder")) {
+                            store.chooseIntakeFiles(folder: true) { paths = $0 }
+                        }
                     }
                     if !paths.isEmpty {
                         Text(paths.map(\.lastPathComponent).joined(separator: ", ")).lineLimit(3)

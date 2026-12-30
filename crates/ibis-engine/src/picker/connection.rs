@@ -27,7 +27,7 @@ use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::events::{Event, Subscribed};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::system_actions::{RecentAction, SystemAction, SystemActionResult, SystemCitation};
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language, TextKind};
 use ibis_core::destination::{AppId, CopyReason};
 use ibis_os::file_io::{Admission, Error as WorkerError};
 use ibis_os::sync::MutexExt;
@@ -122,12 +122,15 @@ pub struct Connection<'a> {
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
     writer_binding: WriterBinding,
+    opened: crate::libreoffice::Opened,
     /// The style of the Writer document the picker was opened from.
     writer_style: Option<String>,
     /// Stable across writes, shared by copies. Never a delivery authority.
     writer_id: Option<Fingerprint>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
+    /// The kind of file in front, in an editor for any kind of text.
+    text: Option<TextKind>,
     runner: Option<runner::Runner>,
     last_search: String,
     pub delivery_fence: Option<&'a (dyn Fn() -> io::Result<Option<ibis_os::atomic_file::FileLock>> + Sync)>,
@@ -165,8 +168,6 @@ pub struct Connection<'a> {
     editors: Arc<Editors>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
-    /// The citation this connection asked for, for a Google document.
-    asked: Option<editors::Asked>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
 }
@@ -209,10 +210,12 @@ impl<'a> Connection<'a> {
             target_identity: None,
             history_document: None,
             writer_binding: WriterBinding::Ordinary,
+            opened: crate::libreoffice::Opened::now(false),
             writer_style: None,
             writer_id: None,
             _history_files: None,
             site: None,
+            text: None,
             runner: None,
             last_search: String::new(),
             delivery_fence: None,
@@ -234,7 +237,6 @@ impl<'a> Connection<'a> {
             loading: None,
             editor: None,
             editor_listener: None,
-            asked: None,
             ai_files: None,
             ai_dirty: Arc::default(),
         })
@@ -430,7 +432,6 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
-            ShellMethod::Pick => answer::<shell_methods::Pick>(params, |request| Ok(self.pick(&request))),
             ShellMethod::WriteLookup => {
                 answer::<shell_methods::WriteLookup>(params, |request| delivery::resolve_write(&self.settings, request))
             }
@@ -591,9 +592,7 @@ impl<'a> Connection<'a> {
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {
-                    // The Settings window opens no library of its own.
-                    current_library((self.services.engine)()?, &self.settings, &Cancellation::default())?
-                        .ask_zotero()?;
+                    crate::write::ask_zotero()?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::SyncZoteroWeb {} = &request {
@@ -799,32 +798,6 @@ impl<'a> Connection<'a> {
             ShellMethod::SettingsCatalogue => {
                 answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
             }
-            ShellMethod::SettingsLicences => answer::<shell_methods::SettingsLicences>(params, crate::about::licences),
-            ShellMethod::WelcomeLookup => answer::<shell_methods::WelcomeLookup>(params, |request| {
-                if !self
-                    .owner()
-                    .read()
-                    .cites()
-                    .is_ok_and(|saved| saved.portable.online_actions())
-                {
-                    return Err(crate::online::off());
-                }
-                let identifier = ibis_core::identifier::public_doi(&request.doi).ok_or(ErrorCode::BadInput)?;
-                let answer = crate::online::lookup(
-                    &self.engine,
-                    crate::online::LookupRequest {
-                        related: None,
-                        identifier,
-                        pdf: None,
-                        cff: None,
-                        style: None,
-                    },
-                    &Cancellation::default(),
-                )?;
-                Ok(ibis_core::contract::settings::WelcomeLookupResult {
-                    citation: answer.data.found.ok_or_else(crate::online::not_found)?.citation,
-                })
-            }),
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
             }
@@ -974,12 +947,17 @@ impl<'a> Connection<'a> {
             self.engine = samples;
             self.target = None;
             self.site = None;
+            self.text = None;
             self.writer_style = None;
             self.writer_id = None;
             self.runner = None;
             let mut result = super::open_result(
                 &self.settings,
-                super::Destination::App { app: None, site: None },
+                super::Destination::App {
+                    app: None,
+                    site: None,
+                    text: None,
+                },
                 None,
                 Library::Read(None),
                 request.language,
@@ -1126,6 +1104,10 @@ impl<'a> Connection<'a> {
             super::open_destination(&request),
             request.identity,
         );
+        self.text = request.presentation.as_ref().and_then(|shown| shown.text);
+        if !request.reload && request.summoned != Some(false) {
+            self.opened = crate::libreoffice::Opened::now(self.target.as_ref().is_some_and(delivery::is_writer));
+        }
         self.writer_id = writer_id.filter(|_| cfg!(target_os = "linux") && writer_binding.token().is_some());
         if cfg!(target_os = "linux")
             && self.target.as_ref().is_some_and(delivery::is_writer)

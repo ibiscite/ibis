@@ -269,7 +269,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private lazy var updates = AppUpdates(picker: { [weak self] in
-        guard let self else { return nil }
+        // An update waits for a save, as it does for a citation.
+        guard let self, homeWindow?.store.saving != true else { return nil }
         return (panel, store)
     }, isIdle: { [weak self] in
         guard let self else { return false }
@@ -277,6 +278,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     })
 
     private var homeWindow: HomeWindow?
+    /// Quit was asked for and waits for a save.
+    private var quitting = false
     private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection()) { [weak self] in
         self?.runStatusAction(.reviewAiAdditions)
     }
@@ -626,7 +629,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        updates.canTerminate ? .terminateNow : .terminateCancel
+        if quitting { return .terminateLater }
+        guard homeWindow?.store.saving == true else { return updates.canTerminate ? .terminateNow : .terminateCancel }
+        // What is being saved is nowhere else yet. If it can't be saved, it stays on screen and so does Ibis.
+        quitting = true
+        Task {
+            while homeWindow?.store.saving == true { try? await Task.sleep(for: .milliseconds(100)) }
+            quitting = false
+            sender.reply(toApplicationShouldTerminate: homeWindow?.store.unsaved != true && updates.canTerminate)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

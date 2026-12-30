@@ -78,7 +78,7 @@ struct HomeCardView: View {
                     Text(title).textSelection(.enabled)
                 }
                 if let preview = row.preview {
-                    let lines = SharePreview.lines(row.details ?? [], rtf: preview.rtf)
+                    let lines = SharePreview.lines(row.details ?? [], styled: preview.styled ?? [])
                     ForEach(lines.indices, id: \.self) { index in
                         let line = Text(lines[index]).monospaced(preview.monospaced)
                             .fixedSize(horizontal: false, vertical: true)

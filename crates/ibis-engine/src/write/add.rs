@@ -66,8 +66,7 @@ impl Engine {
         pdf: Option<Pdf>,
         cancel: &Cancellation,
     ) -> Result<AddOutcome, WriteError> {
-        let store = Proposals::beside(settings_path);
-        let store = store.lock()?;
+        let store = Proposals::beside(settings_path).lock_for(&proposal.target)?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
         let entries = store.list()?;
         let unsure = entries.iter().filter(|other| other.broke_off());
@@ -113,7 +112,8 @@ impl Engine {
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
         let identity = (!apart).then_some(&identity);
-        let plan = match self.plan_add(settings_path, &proposal, identity, pdf, cancel)? {
+        let planned = store.asking_zotero(|| self.plan_add(settings_path, &proposal, identity, pdf, cancel))?;
+        let plan = match planned {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
         };
@@ -127,7 +127,7 @@ impl Engine {
                 )
             };
             for other in working.iter().filter(decided).filter(same) {
-                plan.refuse_again(other.receipt.as_ref())?;
+                store.asking_zotero(|| plan.refuse_again(other.receipt.as_ref()))?;
             }
         }
         if let Review::Confirm(confirm) = &review {
@@ -136,7 +136,8 @@ impl Engine {
                 return Ok(AddOutcome::Preview(Box::new(preview)));
             }
         }
-        let receipt = match plan.untaken(tried.as_ref().and_then(|tried| tried.receipt.clone())) {
+        let receipt = match store.asking_zotero(|| plan.untaken(tried.as_ref().and_then(|tried| tried.receipt.clone())))
+        {
             Err(error) if apart && error.kind == WriteProblem::AlreadyInLibrary => None,
             receipt => receipt?,
         };
@@ -292,12 +293,12 @@ impl Engine {
                 pdf: pdfs.first(),
                 change: None,
             },
-            Plan::Zotero { client, plan } => plan.receipt(client, proposal.receipt.take())?,
+            Plan::Zotero { client, plan } => store.asking_zotero(|| plan.receipt(client, proposal.receipt.take()))?,
         };
         proposal.status = ReviewState::Writing;
         proposal.receipt = Some(receipt);
         let mut made = None;
-        let published = permit_commit(settings_path, proposal, |proposal| {
+        let publish = |proposal: &ReferenceRequest| {
             cancelled(cancel)?;
             match (&proposal.target, plan) {
                 (
@@ -314,12 +315,12 @@ impl Engine {
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
                     let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
-                    let _writer = zotero::DirectWriter::open(settings_path, &client, *zotero)?;
                     client.add(&store.logbook(), plan, proposal, group, cancel).map(Some)
                 }
                 _ => Err(WriteProblem::Invalid.into()),
             }
-        });
+        };
+        let published = store.asking_zotero(|| permit_commit(settings_path, proposal, publish));
         if let Some(change) = &made {
             proposal.changed(change);
         }

@@ -197,11 +197,39 @@ final class WordPane {
         let errors: Data
     }
 
+    /// A long document can keep Word busy for minutes. The picker's shortcut works again before that; the
+    /// helper goes on alone, says itself when it is done, and no other one writes in Word meanwhile.
+    func document(_ command: PickerActionId, change: String?, format: String?,
+                  destination: AccessibilityWindow.WordDestination?, limit: Duration = .seconds(60)) async -> Bool {
+        await withCheckedContinuation { reply in
+            let answer = Answer(reply)
+            document(command, change: change, format: format, destination: destination) { answer.give($0) }
+            Task {
+                try? await Task.sleep(for: limit)
+                if answer.give(false) { NoticeHUD.shared.show(SettingsDeclaration.text("claim-word-unknown")) }
+            }
+        }
+    }
+
+    /// The first answer counts.
+    @MainActor private final class Answer {
+        private var reply: CheckedContinuation<Bool, Never>?
+        init(_ reply: CheckedContinuation<Bool, Never>) { self.reply = reply }
+
+        @discardableResult
+        func give(_ ok: Bool) -> Bool {
+            guard let reply else { return false }
+            self.reply = nil
+            reply.resume(returning: ok)
+            return true
+        }
+    }
+
     /// A picker command on the front Word document, as on Windows. A bibliography in a
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
-    func document(_ command: PickerActionId, change: String?, format: String?, destination: AccessibilityWindow.WordDestination?,
-                  finished: @escaping @MainActor (Bool) -> Void) {
+    private func document(_ command: PickerActionId, change: String?, format: String?, destination: AccessibilityWindow.WordDestination?,
+                          finished: @escaping @MainActor (Bool) -> Void) {
         guard [.wordBibliography, .wordRefresh, .wordRestyle, .undo].contains(command),
               (command == .undo) == (change != nil),
               command != .wordRestyle || format != nil,
@@ -502,8 +530,21 @@ final class WordReader: @unchecked Sendable {
     }
 
     private static func mayControl(_ word: pid_t) -> Bool {
-        let target = NSAppleEventDescriptor(processIdentifier: word)
-        guard let address = target.aeDesc else { return false }
-        return AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, false) == noErr
+        // macOS can take any time to answer, and the picker opens only after this.
+        let answer = Allowed()
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let target = NSAppleEventDescriptor(processIdentifier: word)
+            answer.value = target.aeDesc.map {
+                AEDeterminePermissionToAutomateTarget($0, typeWildCard, typeWildCard, false) == noErr
+            } ?? false
+            finished.signal()
+        }
+        return finished.wait(timeout: .now() + 3) == .success && answer.value
+    }
+
+    /// Written before the semaphore says so, and read after.
+    private final class Allowed: @unchecked Sendable {
+        var value = false
     }
 }

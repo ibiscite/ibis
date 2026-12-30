@@ -1,4 +1,3 @@
-use ibis_core::contract::settings::{SettingsLicence, SettingsLicencesRequest, SettingsLicencesResult};
 use ibis_core::contract::{EngineError, ErrorCode};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -116,14 +115,14 @@ struct Inventory {
 #[derive(Deserialize)]
 struct Component {
     #[serde(flatten)]
-    info: SettingsLicence,
+    info: Licence,
     texts: Vec<usize>,
 }
 
 #[derive(Deserialize)]
 struct NativeComponent {
     #[serde(flatten)]
-    info: SettingsLicence,
+    info: Licence,
     files: Vec<PathBuf>,
 }
 
@@ -166,10 +165,30 @@ fn notice_text(directory: &Path, file: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub fn licences(request: SettingsLicencesRequest) -> Result<SettingsLicencesResult, EngineError> {
+/// The project licence, the third-party inventory, or a single component's text.
+pub enum LicencesRequest {
+    Project {},
+    List {},
+    View { component: String },
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Licence {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub expression: String,
+}
+
+pub struct LicencesResult {
+    pub components: Vec<Licence>,
+    pub text: Option<String>,
+}
+
+pub fn licences(request: LicencesRequest) -> Result<LicencesResult, EngineError> {
     static INVENTORY: OnceLock<Option<Inventory>> = OnceLock::new();
-    if matches!(request, SettingsLicencesRequest::Project {}) {
-        return Ok(SettingsLicencesResult {
+    if matches!(request, LicencesRequest::Project {}) {
+        return Ok(LicencesResult {
             components: Vec::new(),
             text: Some(include_str!("../../../LICENSE").to_owned()),
         });
@@ -179,7 +198,7 @@ pub fn licences(request: SettingsLicencesRequest) -> Result<SettingsLicencesResu
         .as_ref()
         .ok_or(ErrorCode::Internal)?;
     let native = native_licences();
-    if let SettingsLicencesRequest::View { component } = request {
+    if let LicencesRequest::View { component } = request {
         if let Some((directory, components)) = &native
             && let Some(entry) = components.iter().find(|entry| entry.info.id == component)
         {
@@ -193,7 +212,7 @@ pub fn licences(request: SettingsLicencesRequest) -> Result<SettingsLicencesResu
                 text.push_str("\n\n");
                 text.push_str(&contents);
             }
-            return Ok(SettingsLicencesResult {
+            return Ok(LicencesResult {
                 components: vec![entry.info.clone()],
                 text: Some(text),
             });
@@ -208,7 +227,7 @@ pub fn licences(request: SettingsLicencesRequest) -> Result<SettingsLicencesResu
             .iter()
             .filter_map(|&id| inventory.texts.get(id).map(String::as_str))
             .collect::<Vec<_>>();
-        return Ok(SettingsLicencesResult {
+        return Ok(LicencesResult {
             components: vec![entry.info.clone()],
             text: Some(
                 std::iter::once(entry.info.expression.as_str())
@@ -218,7 +237,7 @@ pub fn licences(request: SettingsLicencesRequest) -> Result<SettingsLicencesResu
             ),
         });
     }
-    Ok(SettingsLicencesResult {
+    Ok(LicencesResult {
         components: inventory
             .components
             .iter()

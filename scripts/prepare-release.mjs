@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const runners = { mac: "xcode-27", windows: "windows-2025", linux: "ubuntu-26.04" };
@@ -34,7 +34,7 @@ function requireChecks(api, repo, sha) {
   }
 }
 
-export function prepareRelease(env, api, now = new Date()) {
+export function prepareRelease(env, api, gaps, now = new Date()) {
   if (env.GITHUB_REF !== "refs/heads/main") throw new Error("Run Release on main.");
   const platforms = env.PLATFORMS.split(",").map(value => value.trim());
   if (new Set(platforms).size !== platforms.length || platforms.some(platform => !Object.hasOwn(runners, platform))) {
@@ -56,6 +56,10 @@ export function prepareRelease(env, api, now = new Date()) {
     const refs = api(`${repo}/git/matching-refs/tags/v${requested}`);
     if (refs.some(({ ref }) => ref === `refs/tags/v${requested}`)) {
       throw new Error(`Tag v${requested} already exists. Choose an unused version.`);
+    }
+    const missing = gaps.split("\n").filter(line => line.trim() && !line.startsWith("#"));
+    if (missing.length) {
+      throw new Error(`One system still lacks what another has (fixtures/parity-gaps.txt):\n${missing.join("\n")}`);
     }
     requireChecks(api, repo, env.GITHUB_SHA);
   }
@@ -83,7 +87,7 @@ function githubApi(endpoint) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const output = prepareRelease(process.env, githubApi);
+    const output = prepareRelease(process.env, githubApi, readFileSync("fixtures/parity-gaps.txt", "utf8"));
     appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(output).map(([key, value]) => `${key}=${value}\n`).join(""));
   } catch (error) {
     console.error(error.message);

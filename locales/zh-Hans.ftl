@@ -257,7 +257,6 @@ picker-format-held = { $format } 仅用于本次粘贴。
 picker-citation-details = 引用详细信息
 picker-details = 详细信息
 picker-dismiss = 关闭
-picker-details-add = 添加参考文献
 picker-search-results = 搜索结果
 picker-results = 结果
 picker-native-read-date = 阅读于 { $date }
@@ -435,7 +434,7 @@ picker-word-refused =
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
         [protected] 未插入。此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
-        [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，并在副本中选择“更新引用”。你的引用仍在选取器中。
+        [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，在副本中从 Word 的“开始”选项卡打开 Ibis，并在那里选择“更新引用”。你的引用仍在选取器中。
         [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
         [another-work] 未插入。{ word-pane-refusal-another-work }
@@ -917,7 +916,10 @@ settings-picker-appearance = 外观
 settings-picker-row-fields = 结果详细信息
 settings-picker-behaviour = 行为
 settings-double-click = 双击执行引用操作
-settings-double-click-line = 双击所选参考文献，执行与按 Return 键相同的操作。
+settings-double-click-line = 双击所选参考文献，执行与按 { $platform ->
+        [windows] Enter
+       *[other] Return
+    } 键相同的操作。
 settings-double-click-words = 鼠标 点按 粘贴 拷贝 引用 mouse click paste copy citation
 settings-commands-in-search = 搜索时显示命令
 settings-commands-in-search-line = 输入命令的名称，例如“设置”，它会显示在参考文献下方。
@@ -971,7 +973,6 @@ settings-library-switched = 已切换文献库。
 settings-import = 导入设置
 settings-import-line = 从 Ibis 设置备份中应用可迁移的选项。
 settings-import-button = 导入…
-settings-import-confirm = 要导入设置吗？
 settings-import-confirm-line = 这会将所选备份中的选项应用到 Ibis。
 settings-import-done = 已导入设置。
 settings-export = 导出设置
@@ -2439,7 +2440,7 @@ word-pane-document-preferences = 文档首选项
 word-pane-more-actions = 更多操作
 word-pane-adopt-zotero = 允许 Ibis 管理并更新此文档中的 Zotero 引文和参考文献列表吗？
 word-pane-adopt-confirm = 使用 Ibis
-word-pane-refusal-zotero-confirmation = 这些引用由 Zotero 管理。要切换，请在 Ibis 中选择“更新引用”。
+word-pane-refusal-zotero-confirmation = 这些引用由 Zotero 管理。要切换，请在 Word 的 Ibis 窗格或 LibreOffice 的 Ibis 菜单中选择“更新引用”。
 word-pane-include-paginated-urls = 在参考文献中包含有页码文章的网址
 word-pane-use-medline-abbreviations = 使用 MEDLINE 期刊缩写
 word-pane-reconnected = Ibis 已重新启动，窗格已重新载入。请重试。
@@ -2538,7 +2539,6 @@ settings-manager-mendeley = Mendeley
 settings-use-found = 使用
 settings-found-title = 在本机上找到
 settings-welcome-finish = 完成
-settings-welcome-library-none = 尚未选择
 settings-welcome-choices-title = 你的参考文献在哪里？
 choice-previous-zotero-line = 你之前在 Ibis 中使用的 Zotero 文献库
 choice-zotero-line = 你的文献保留在 Zotero 中，无论它是否打开
@@ -2657,9 +2657,15 @@ demo-tour-done = 你已试用基本功能。可以继续探索或重新开始。
 demo-reset = 重新开始
 demo-reset-line = 清空文档并重置导览。
 demo-step-cite = 引用一篇文献
-demo-step-cite-hint = 在文档中打开 Ibis，输入 turing，然后按回车键。
+demo-step-cite-hint = 在文档中打开 Ibis，输入 turing，然后按{ $platform ->
+        [windows] Enter
+       *[other] 回车键
+    }。
 demo-step-add = 同时引用两篇文献
-demo-step-add-hint = 用此键添加一篇，再选择另一篇并按回车键。
+demo-step-add-hint = 用此键添加一篇，再选择另一篇并按{ $platform ->
+        [windows] Enter
+       *[other] 回车键
+    }。
 demo-step-locator = 引用指定页
 demo-step-locator-hint = 在英文逗号后输入页码，如 turing, 433。
 demo-step-format = 更改格式
@@ -3050,6 +3056,7 @@ cli-greeting = Ibis { $version } 查找文献并在任意位置引用。
 cli-settings-key-unknown = Ibis 没有名为 { $key } 的设置。请使用设置帮助中列出的键，如 row_year。
 cli-settings-value-invalid = { $key } 不能设为 { $value }。请使用该设置支持的值，如 true、false 或 null。
 cli-engine-stopped = Ibis 后台引擎在响应前停止，无法确定命令是否完成。请检查结果后重新运行。
+cli-engine-late = Ibis 未能及时响应，无法确定命令是否完成。请检查结果后重新运行。
 cli-bib-clean = 未发现问题。
 cli-bib-needs = bib { $action } 需要 { $option }。详见 ibis bib --help
 cli-bib-pattern-invalid = --find 不是可用的正则表达式。要按字面匹配 ( [ . 等字符，请在其前面加反斜杠。
@@ -3204,6 +3211,7 @@ preview-inferred = 根据标题生成的目录
 preview-choose-file = 选择 PDF…
 preview-copied = 已复制
 preview-no-printed-page = 此 PDF 中没有印刷页码为 { $page } 的页面
+preview-counted-page = 没有编号为 { $printed } 的页面，因此这是 PDF 第 { $page } 页。
 preview-several-printed-pages = 有多个页面的印刷页码为 { $page }
 preview-go-to-pdf-page = 前往 PDF 第 { $page } 页
 preview-shortcuts = 在预览中

@@ -148,6 +148,13 @@ impl Logbook {
         }
     }
 
+    /// Whether Undo of this change is gone once this command has ended.
+    pub fn undo_ends_here(&self, id: &Fingerprint) -> bool {
+        let path = self.place(id);
+        let kept = || matches!(std::fs::read(&path).map(|bytes| read(&bytes, false)), Ok(Read::Known(record)) if record.undoable());
+        held::ends_here(&path) && !kept()
+    }
+
     pub(super) fn places(&self) -> Vec<(Fingerprint, PathBuf, bool)> {
         let mut places = self.entries().unwrap_or_default();
         places.retain(|(_, path, _)| path.extension().is_none());

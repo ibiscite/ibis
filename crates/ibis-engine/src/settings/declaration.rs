@@ -1008,7 +1008,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Detail::PauseAi {},
                         )
                     },
-                    ai_row(),
                     Row {
                         search_words: &["settings-permission-words"],
                         ..detail(
@@ -1019,6 +1018,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Detail::AssistantGrants {},
                         )
                     },
+                    ai_row(),
                 ],
             )],
         ),
@@ -2049,8 +2049,7 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
             "welcome-document-word",
             match platform {
                 Platform::MacOS => "settings-welcome-writing-word-line",
-                Platform::Windows => "settings-word-fields-line",
-                Platform::Linux => ANYWHERE,
+                Platform::Windows | Platform::Linux => ANYWHERE,
             },
             &[WritingApp::Word],
         ),
@@ -2931,8 +2930,9 @@ mod tests {
             // editable fields directly, while Linux uses finished text.
             match platform {
                 Platform::MacOS => assert_eq!(word.line, "settings-welcome-writing-word-line"),
-                Platform::Windows => assert_eq!(word.line, "settings-word-fields-line"),
-                Platform::Linux => assert_eq!(word.line, "settings-welcome-writing-anywhere-line"),
+                Platform::Windows | Platform::Linux => {
+                    assert_eq!(word.line, "settings-welcome-writing-anywhere-line");
+                }
             }
             let writer = welcome
                 .places

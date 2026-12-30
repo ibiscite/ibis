@@ -148,7 +148,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("noEngine", "picker-native-engine-launch"),
         ("changed", "picker-native-engine-changed"),
         ("requestFailed", "picker-native-request-failed"),
-        ("done", "home-done"),
+        ("done", "settings-welcome-finish"),
         ("whatsNew", "app-tray-whats-new"),
         ("readerPage", "locator-page"),
         ("readerPrintedPage", "reader-printed-page"),

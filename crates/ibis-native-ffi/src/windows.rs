@@ -10,7 +10,7 @@
 //! new app an answer meant for the old one.
 
 use ibis_core::contract::{
-    ClipboardContent,
+    ClipboardContent, TextKind,
     picker::{DeliveryEffect, PasteUncertainty},
 };
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
@@ -25,7 +25,9 @@ pub use crate::text::IbisUtf8;
 use crate::text::{give, give_effect};
 
 static TARGET: LazyLock<LastTarget> = LazyLock::new(LastTarget::default);
-static SITE: Mutex<Option<&'static str>> = Mutex::new(None);
+/// The website in front, and the kind of file an editor's title names.
+type Shown = (Option<&'static str>, Option<TextKind>);
+static SHOWN: Mutex<Shown> = Mutex::new((None, None));
 /// Picker presentations: one more when it shows, one more when it hides, so a
 /// ticket pastes only after the presentation it was copied in has ended.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -92,9 +94,9 @@ impl Host for Picker {
 }
 
 /// Before the picker shows: remember the app in front and its window. Writes
-/// `{"generation","app","identity","name","site","window"}` as JSON into `out` and returns its
+/// `{"generation","app","identity","name","site","text","window"}` as JSON into `out` and returns its
 /// length, or 0 when it does not fit; `app` is absent when nothing pasteable
-/// was in front and `site` is optional. Ibis itself in front keeps the
+/// was in front; `site` and `text` are optional. Ibis itself in front keeps the
 /// earlier capture under the new generation.
 ///
 /// # Safety
@@ -130,17 +132,15 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     let mut identifier = None;
     let described = TARGET
         .with_captured(|captured| {
-            let site = SITE.lock().ok().and_then(|mut site| {
+            let shown = SHOWN.lock().map_or((None, None), |mut shown| {
                 if replaced && GENERATION.load(Ordering::Acquire) == generation {
-                    (*site, identifier) = captured
-                        .map(|target| browser_context(front, target))
-                        .unwrap_or_default();
+                    (*shown, identifier) = captured.map(|target| window_context(front, target)).unwrap_or_default();
                 }
-                *site
+                *shown
             });
-            describe_capture(generation, captured, site)
+            describe_capture(generation, captured, shown)
         })
-        .unwrap_or_else(|| describe_capture(generation, None, None));
+        .unwrap_or_else(|| describe_capture(generation, None, (None, None)));
     let mut described = described;
     if replaced && described["refusal"].is_null() {
         described["browser"] = identifier.into();
@@ -156,24 +156,26 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     unsafe { give(&described.to_string(), out, capacity) }
 }
 
-fn browser_context(front: Option<Front>, captured: &Captured) -> (Option<&'static str>, Option<String>) {
+fn window_context(front: Option<Front>, captured: &Captured) -> (Shown, Option<String>) {
     if let Some(Front::App {
         app,
         pid,
         site,
         identifier,
+        text,
     }) = front
         && captured.pid == Some(pid)
         && captured.target.app.as_ref() == Some(&app)
         && !captured.target.elevated
         && !captured.target.secure_field
     {
-        return (site.as_ref().and_then(lookup).map(|entry| entry.id), identifier);
+        let site = site.as_ref().and_then(lookup).map(|entry| entry.id);
+        return ((site, text), identifier);
     }
-    (None, None)
+    ((None, None), None)
 }
 
-fn describe_capture(generation: u64, captured: Option<&Captured>, site: Option<&str>) -> serde_json::Value {
+fn describe_capture(generation: u64, captured: Option<&Captured>, (site, text): Shown) -> serde_json::Value {
     let mut described = serde_json::json!({ "generation": generation });
     if let Some(captured) = captured
         && let Some(app) = &captured.target.app
@@ -190,6 +192,9 @@ fn describe_capture(generation: u64, captured: Option<&Captured>, site: Option<&
         };
         if let Some(site) = site {
             described["site"] = site.into();
+        }
+        if let Some(text) = text {
+            described["text"] = serde_json::json!(text);
         }
     }
     described
@@ -449,6 +454,10 @@ mod tests {
             assert_eq!(pid, 42);
             Some("https://www.overleaf.com/project/invented?token=invented".into())
         }
+
+        fn title(&self, _: CapturedWindow, _: i32, _: Instant) -> Option<String> {
+            unreachable!("neither app edits any kind of text")
+        }
     }
 
     #[test]
@@ -462,12 +471,12 @@ mod tests {
                 captured.target.app = Some(app);
                 (captured, Some(CapturedWindow::Windows(1)))
             });
-            let (site, _) = browser_context(front.clone(), &captured);
-            let described = describe_capture(1, Some(&captured), site);
+            let (shown, _) = window_context(front.clone(), &captured);
+            let described = describe_capture(1, Some(&captured), shown);
             assert_eq!(described["app"], id);
             assert_eq!(described.get("site").and_then(serde_json::Value::as_str), expected);
             captured.pid = Some(43);
-            assert_eq!(browser_context(front, &captured), (None, None));
+            assert_eq!(window_context(front, &captured), ((None, None), None));
         }
     }
 

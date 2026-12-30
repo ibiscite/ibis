@@ -61,7 +61,7 @@ reason-settings-read-timeout = انتهت مهلة قراءة إعدادات م�
 reason-shortcuts-permission = هذه المكتبة أو هذا المرجع غير متاح للاختصارات. في Ibis، انتقل إلى الإعدادات › { settings-libraries } وفعّل الاختصارات للمكتبة.
 reason-no-library-chosen = لم تُختر مكتبة في Ibis على هذا الحاسوب.
     .app = اختر مكتبة.
-reason-zotero-update-needed = حدّث Zotero إلى الإصدار 10 لاستخدام مكتبتك في Ibis.
+reason-zotero-update-needed = حدّث Zotero إلى الإصدار 10 أو أحدث لاستخدام مكتبتك في Ibis.
 reason-zotero-sharing-off = Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى.
 reason-zotero-profile-needed = Zotero مغلق، ويحتاج Ibis إلى معرفة أي ملفاته الشخصية يقرأ.
     .app = افتح Zotero، أو اختر ملفًا شخصيًا.
@@ -264,7 +264,6 @@ picker-format-held = يُطبَّق { $format } على هذا اللصق فقط.
 picker-citation-details = تفاصيل الاستشهاد
 picker-details = التفاصيل
 picker-dismiss = تجاهل
-picker-details-add = أضف مرجعًا
 picker-search-results = نتائج البحث
 picker-results = النتائج
 picker-native-read-date = قُرئ في { $date }
@@ -465,7 +464,7 @@ picker-word-refused =
         [changed] لم يُدرج. تغيّر المستند أثناء عمل Ibis. حاول مجددًا.
         [selection] لم يُدرج. لا يستطيع Ibis إضافة استشهاد هنا. انقر داخل النص الأساسي وحاول مجددًا.
         [protected] لم يُدرج. هذا المستند محمي أو للقراءة فقط. اسمح بالتعديل في Word وحاول مجددًا.
-        [zotero] لم يُدرج. يدير Zotero الاستشهادات في هذا المستند. للتبديل إلى Ibis، أنشئ نسخة من المستند واختر فيها «حدّث الاستشهادات». ما زال استشهادك في المنتقي.
+        [zotero] لم يُدرج. يدير Zotero الاستشهادات في هذا المستند. للتبديل إلى Ibis، أنشئ نسخة من المستند. في النسخة، افتح Ibis من علامة التبويب «الصفحة الرئيسية» في Word واختر هناك «حدّث الاستشهادات». ما زال استشهادك في المنتقي.
         [unreadable] لم يُدرج. تعذّر على Ibis قراءة الاستشهادات الموجودة في هذا المستند.
         [reference] لم يُدرج. تعذّر على Ibis العثور على مرجع في مكتبتك.
         [another-work] لم يُدرج. { word-pane-refusal-another-work }
@@ -976,7 +975,10 @@ settings-picker-appearance = المظهر
 settings-picker-row-fields = تفاصيل النتائج
 settings-picker-behaviour = السلوك
 settings-double-click = أرسل بالنقر المزدوج
-settings-double-click-line = انقر نقرًا مزدوجًا على مرجع مختار لتنفيذ الإجراء نفسه الذي ينفّذه Return.
+settings-double-click-line = انقر نقرًا مزدوجًا على مرجع مختار لتنفيذ الإجراء نفسه الذي ينفّذه { $platform ->
+        [windows] Enter
+       *[other] Return
+    }.
 settings-double-click-words = الفأرة نقر لصق نسخ استشهاد mouse click paste copy
 settings-commands-in-search = إظهار الأوامر أثناء البحث
 settings-commands-in-search-line = اكتب اسم أمر، مثل «الإعدادات»، فيظهر أسفل مراجعك.
@@ -1030,7 +1032,6 @@ settings-library-switched = بُدّلت المكتبة.
 settings-import = استورد الإعدادات
 settings-import-line = طبّق الخيارات القابلة للنقل من نسخة احتياطية لإعدادات Ibis.
 settings-import-button = استورد…
-settings-import-confirm = أتستورد الإعدادات؟
 settings-import-confirm-line = يطبّق هذا الخيارات الموجودة في النسخة الاحتياطية المختارة على Ibis.
 settings-import-done = استُوردت الإعدادات.
 settings-export = صدّر الإعدادات
@@ -2722,7 +2723,7 @@ word-pane-document-preferences = تفضيلات المستند
 word-pane-more-actions = المزيد من الإجراءات
 word-pane-adopt-zotero = هل تريد السماح لـ Ibis بإدارة استشهادات Zotero وقائمة المراجع في هذا المستند وتحديثها؟
 word-pane-adopt-confirm = استخدام Ibis
-word-pane-refusal-zotero-confirmation = يدير Zotero هذه الاستشهادات. اختر «حدّث الاستشهادات» في Ibis للتبديل.
+word-pane-refusal-zotero-confirmation = يدير Zotero هذه الاستشهادات. للتبديل، اختر «حدّث الاستشهادات» في لوحة Ibis في Word أو في قائمة Ibis في LibreOffice.
 word-pane-include-paginated-urls = تضمين روابط المقالات ذات الصفحات المرقّمة في المراجع
 word-pane-use-medline-abbreviations = استخدام اختصارات الدوريات في MEDLINE
 word-pane-reconnected = أُعيد تشغيل Ibis فأُعيد تحميل الجزء. حاول مجددًا.
@@ -2826,7 +2827,6 @@ settings-manager-mendeley = Mendeley
 settings-use-found = استخدم
 settings-found-title = الموجود على هذا الحاسوب
 settings-welcome-finish = تم
-settings-welcome-library-none = لم يُختر شيء بعد
 settings-welcome-choices-title = أين مراجعك؟
 choice-previous-zotero-line = مكتبة Zotero التي استخدمتها مع Ibis سابقًا
 choice-zotero-line = تبقى مراجعك في Zotero، مفتوحًا كان أو مغلقًا
@@ -2955,9 +2955,15 @@ demo-tour-done = جرّبت الأساسيات. تابع الاستكشاف أو
 demo-reset = ابدأ من جديد
 demo-reset-line = يمسح المستند ويعيد ضبط الجولة.
 demo-step-cite = استشهد بمرجع
-demo-step-cite-hint = افتح Ibis في المستند واكتب turing ثم اضغط Return.
+demo-step-cite-hint = افتح Ibis في المستند واكتب turing ثم اضغط { $platform ->
+        [windows] Enter
+       *[other] Return
+    }.
 demo-step-add = استشهد بمرجعين معًا
-demo-step-add-hint = أضف مرجعًا بهذا المفتاح، ثم اختر آخر واضغط Return.
+demo-step-add-hint = أضف مرجعًا بهذا المفتاح، ثم اختر آخر واضغط { $platform ->
+        [windows] Enter
+       *[other] Return
+    }.
 demo-step-locator = استشهد بصفحة
 demo-step-locator-hint = اكتب الصفحة بعد فاصلة، مثل turing, 433.
 demo-step-format = غيّر التنسيق
@@ -3348,6 +3354,7 @@ cli-greeting = يعثر Ibis { $version } على المراجع ويستشهد �
 cli-settings-key-unknown = لا يوجد إعداد باسم { $key } في Ibis. استخدم المفتاح الوارد في مساعدة الإعداد مثل row_year.
 cli-settings-value-invalid = لا يمكن ضبط { $key } على { $value }. اختر قيمة متاحة مثل true أو false أو null.
 cli-engine-stopped = توقّف محرك Ibis في الخلفية قبل الرد، لذا لا يُعرف هل اكتمل الأمر. تحقق من النتيجة ثم أعد تشغيله.
+cli-engine-late = لم يرد Ibis في الوقت المحدد، لذا لا يُعرف هل اكتمل الأمر. تحقق من النتيجة ثم أعد تشغيله.
 cli-bib-clean = لم يُعثر على مشكلات.
 cli-bib-needs = يتطلب bib { $action } الخيار { $option }. راجع ibis bib --help
 cli-bib-pattern-invalid = لا يدعم Ibis التعبير النمطي في ‎--find. ضع شرطة مائلة عكسية قبل رموز مثل ‎( [ . لمطابقتها حرفيًا.
@@ -3532,6 +3539,7 @@ preview-inferred = فهرس مستخرج من العناوين
 preview-choose-file = اختر ملف PDF…
 preview-copied = تم النسخ
 preview-no-printed-page = لا توجد صفحة تحمل الرقم المطبوع { $page } في ملف PDF هذا
+preview-counted-page = لا توجد صفحة تحمل الرقم { $printed }، لذا هذه هي الصفحة { $page } من ملف PDF.
 preview-several-printed-pages = تحمل عدة صفحات الرقم المطبوع { $page }
 preview-go-to-pdf-page = انتقل إلى الصفحة { $page } من ملف PDF
 preview-shortcuts = في المعاينة

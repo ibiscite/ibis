@@ -71,9 +71,9 @@ The integrations stay. Where sketches disagree, the latest
 
 - Every addition, edit or removal shows before and after and has Undo. Undo is better than
   "Are you sure?".
-- With Citation history off, an edited or removed reference still has Undo until Ibis's
-  background process ends. The removed words stay in its memory and never reach the disk, so
-  Ibis no longer offers that Undo afterwards.
+- With Citation history off, an edited or removed reference, and a change in Word, Writer or
+  Google Docs, still has Undo until Ibis's background process ends. Once the change has ended,
+  its words stay in memory alone, so Ibis no longer offers that Undo afterwards.
 - Undo never deletes a PDF, and an equal entry that was added later is never taken out.
 - A yes is for what was shown. If the file has changed since, Ibis asks again.
 - Zotero is read only, apart from adding through its own local interface. Ibis works with

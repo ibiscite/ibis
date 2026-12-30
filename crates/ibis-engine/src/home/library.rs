@@ -18,7 +18,7 @@ impl Work {
         problem: Option<EngineError>,
     ) -> HomeLibraryOverview {
         let (name, kind, path) = match source {
-            None => (self.words.get("settings-welcome-library-none"), String::new(), None),
+            None => (self.words.get("library-none-chosen"), String::new(), None),
             Some(LibrarySetting::Bibtex(path)) => (
                 crate::picker::library_display_name(
                     LibraryKind::File,
@@ -438,7 +438,7 @@ impl Browse {
             let opening = words.with("picker-native-library-loading", &[("name", &zotero)]);
             format!("{opening} {}", words.get("picker-native-library-loading-hint"))
         } else if libraries.is_empty() {
-            words.get("settings-welcome-library-none")
+            words.get("home-library-choose")
         } else if let Some(list) = list.filter(|list| list.items.is_empty()) {
             list.empty.clone()
         } else if searching
@@ -558,7 +558,8 @@ fn edit(home: &Connected, record: &Record, zotero: Option<&crate::Engine>, words
             Target::Reveal {
                 path: file.to_string_lossy().into_owned(),
             },
-            "home-reveal-file",
+            // The library, not a file of the reference.
+            "home-reveal-library-file",
         ),
         (None, LibraryKind::Zotero) => (
             Target::OpenLink {

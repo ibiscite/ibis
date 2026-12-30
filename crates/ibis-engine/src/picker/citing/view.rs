@@ -79,7 +79,7 @@ pub(in crate::picker) struct Work {
     kind: u8,
     passage: Option<(String, Vec<String>)>,
     pub proposed: Option<ibis_core::contract::Locator>,
-    occurrence: Option<u64>,
+    pub(super) occurrence: Option<u64>,
     pub details: PickerDetails,
 }
 
@@ -326,18 +326,39 @@ impl Session {
         cites
     }
 
-    /// Why nothing can be cited now although something is typed or on the shelf.
+    /// A paper on the shelf is missing, changed or not looked up yet.
+    fn shelf_unsettled(&self) -> bool {
+        self.person.draft.items.iter().any(|item| {
+            !matches!(
+                self.known.standing_of(item.occurrence),
+                Some(Standing::Same(_) | Standing::DocumentOnly(_))
+            )
+        })
+    }
+
+    /// Why the papers on the shelf can't be cited, when only the typed words stand in the way.
+    pub(super) fn search_refusal(&self) -> Option<String> {
+        let chosen = self.person.draft.items.len();
+        let only_words = chosen > 0
+            && !self.person.field.is_empty()
+            && self.refused.is_none()
+            && self.excerpt.is_none()
+            && self.sent().is_none()
+            && !self.shelf_unsettled()
+            && !self.known.searching(&self.person, self.language)
+            && self.known.rows_now(&self.person).is_some()
+            && self.blocked();
+        only_words
+            .then(|| crate::catalogue::count_in(self.language, "picker-clear-to-cite", chosen))
+            .flatten()
+    }
+
+    /// Whether nothing can be cited now although something is typed or on the shelf.
     pub(super) fn blocked(&self) -> bool {
         if self.refused.is_some() {
             return true;
         }
         let person = &self.person;
-        let shelf = person.draft.items.iter().any(|item| {
-            !matches!(
-                self.known.standing_of(item.occurrence),
-                Some(Standing::Same(_) | Standing::DocumentOnly(_))
-            )
-        });
         let Some(rows) = self.known.rows_now(person) else {
             return true;
         };
@@ -345,7 +366,7 @@ impl Session {
         if self.unsaved_row().is_some() {
             return !person.draft.is_empty();
         }
-        shelf
+        self.shelf_unsettled()
             || rows.entry.is_some()
             || parts.iter().enumerate().any(|(at, part)| {
                 let last = at + 1 == parts.len();

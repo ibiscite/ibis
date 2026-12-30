@@ -560,6 +560,7 @@ fn refusal(problem: &Problem) -> Value {
                     | "no-entries"
                     | "kept-edited"
                     | "kept-held"
+                    | "nothing-to-undo"
                     | "typed-none"
                     | "typed-no-library"
                     | "typed-notes"

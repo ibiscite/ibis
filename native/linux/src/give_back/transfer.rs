@@ -18,6 +18,8 @@ use x11rb::{
 enum Receipt {
     Waiting,
     Reading(Request),
+    /// Acknowledged, and its property is in use for something else since.
+    Read,
     Refused,
 }
 
@@ -43,9 +45,14 @@ impl Watch {
             && request.requestor == first.requestor
             && request.property == first.property
         {
-            return None;
+            // Chromium asks for the formats again with the property the text
+            // came in. The text has arrived if it took that out before. It may
+            // read more, so the earlier clipboard doesn't come back.
+            self.plain = false;
+            self.receipt = self.completed().filter(|done| *done).map(|_| Receipt::Read)?;
+            return Some(());
         }
-        if matches!(self.receipt, Receipt::Refused) {
+        if matches!(self.receipt, Receipt::Refused | Receipt::Read) {
             return Some(());
         }
         let mime = self.x.get_atom_name(request.target).ok()?.reply().ok()?.name;
@@ -78,8 +85,10 @@ impl Watch {
     }
 
     fn completed(&mut self) -> Option<bool> {
-        let Receipt::Reading(request) = self.receipt else {
-            return None;
+        let request = match self.receipt {
+            Receipt::Reading(request) => request,
+            Receipt::Read => return Some(true),
+            Receipt::Waiting | Receipt::Refused => return None,
         };
         // Drain through a round trip and reject a vanished requestor.
         self.x.get_window_attributes(request.requestor).ok()?.reply().ok()?;

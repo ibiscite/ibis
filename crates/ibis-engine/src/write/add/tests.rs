@@ -4,9 +4,13 @@ use ibis_core::contract::Snapshot;
 use serde_json::json;
 use std::sync::Mutex;
 
+type Meanwhile = Box<dyn Fn(&str)>;
+
 thread_local! {
     /// The key of the item that never came.
     static LOST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// What else happens while Zotero answers.
+    static MEANWHILE: std::cell::RefCell<Option<Meanwhile>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Items by key: the title, the version, and whether it is in the bin.
@@ -21,6 +25,7 @@ fn zotero(refused: &'static str) -> (Items, Destination) {
     let mut version = 3;
     let mut broke = HashSet::new();
     let route = zotero::tests::serve(move |line, sent| {
+        MEANWHILE.with_borrow(|other| other.iter().for_each(|other| other(line)));
         let mut items = kept.lock().unwrap();
         let key = line.split("/items/").nth(1).map(|key| key[..8].to_owned());
         let at = key.and_then(|key| items.iter().position(|item| item.0 == key));
@@ -129,6 +134,37 @@ fn zotero_keeps_what_it_took_before_a_refusal_and_undo_takes_back_only_that() {
     engine.undo_named(&settings, batch.undo.as_ref(), &cancel).unwrap_err();
     assert_eq!(there(&items), ["Invented Atlas"]);
     assert!(undo::offer(&Proposals::beside(&settings), &batch.undo.unwrap()).is_none());
+}
+
+#[test]
+fn files_change_and_nothing_is_called_broken_off_while_zotero_answers() {
+    let dir = crate::test_support::scratch().unwrap();
+    let settings = dir.path().join("settings.json");
+    let (items, destination) = zotero("");
+    let engine = Engine::new().unwrap();
+    let cancel = Cancellation::default();
+    let store = Proposals::beside(&settings);
+    let (seen, root) = (Arc::new(Mutex::new(Vec::new())), engine.zotero_root());
+    let (lines, beside, path) = (seen.clone(), store.clone(), settings.clone());
+    MEANWHILE.set(Some(Box::new(move |line| {
+        // Another window changes a file, which settles what a stop left behind.
+        let files = beside
+            .lock()
+            .unwrap_or_else(|_| panic!("files wait for Zotero at {line}"));
+        files.recover(files.list().unwrap(), &path, &root).unwrap();
+        assert!(files.alone_in_zotero().is_none(), "two at once in Zotero");
+        lines.lock().unwrap().push(line.to_owned());
+    })));
+    let batch = engine
+        .add_works(&settings, &destination, |_| Ok(works(&["Invented Atlas"])), &cancel)
+        .unwrap();
+    assert_eq!((batch.added, there(&items).len()), (1, 1));
+    engine.undo_named(&settings, batch.undo.as_ref(), &cancel).unwrap();
+    MEANWHILE.set(None);
+    assert_eq!(there(&items), [""; 0]);
+    let lines = seen.lock().unwrap();
+    assert!(lines.iter().any(|line| line.starts_with("POST")) && lines.iter().any(|line| line.starts_with("PATCH")));
+    assert!(store.lock().unwrap().alone_in_zotero().is_some());
 }
 
 #[test]
@@ -285,6 +321,8 @@ fn an_apps_request_that_broke_off_waits_again_and_keeps_its_key() {
         let add = || engine.review_ai_addition(&settings, Add { id: id.clone() }, &cancel);
         assert_eq!(add().unwrap_err().kind(), WriteProblem::ZoteroWrite);
         store
+            .lock()
+            .unwrap()
             .recover(store.list().unwrap(), &settings, &engine.zotero_root())
             .unwrap();
         let status = if waits {

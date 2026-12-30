@@ -5,7 +5,7 @@ use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{
     PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatOption, PickerFormatScope,
 };
-use ibis_core::contract::{EngineError, ErrorCode, Language};
+use ibis_core::contract::{EngineError, ErrorCode, Language, TextKind};
 use ibis_core::destination::{AppId, FormatKind};
 use std::collections::BTreeSet;
 
@@ -15,22 +15,19 @@ pub fn scope_is_current(
     saved: Option<&Settings>,
     app: Option<&AppId>,
     site: Option<&AppId>,
+    text: Option<TextKind>,
 ) -> bool {
-    if matches!(scope.from, FormatFrom::Editor | FormatFrom::GoogleDocs) {
+    if scope.from == FormatFrom::Editor {
         return false;
     }
     let defaults = Settings::default();
-    *scope == for_destination(saved.unwrap_or(&defaults), app, site)
+    *scope == for_destination(saved.unwrap_or(&defaults), app, site, text)
 }
 
 pub(super) fn for_editor(request: &super::editors::Request) -> PickerFormatScope {
     PickerFormatScope {
         format: Some(request.format.id.clone()),
-        from: if request.docs {
-            FormatFrom::GoogleDocs
-        } else {
-            FormatFrom::Editor
-        },
+        from: FormatFrom::Editor,
         kind: format::kind_of(&request.format.output),
         usual_format: Some(request.format.id.clone()),
         usual_suggested: false,
@@ -41,9 +38,14 @@ pub(super) fn for_editor(request: &super::editors::Request) -> PickerFormatScope
     }
 }
 
-pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {
-    let choice = format::choose_at(saved, app, site);
-    let usual = format::usual_at(saved, app, site);
+pub(super) fn for_destination(
+    saved: &Settings,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    text: Option<TextKind>,
+) -> PickerFormatScope {
+    let choice = format::choose_at(saved, app, site, text);
+    let usual = format::usual_at(saved, app, site, text);
     let project = choice.writing.map(|writing| writing.name);
     let requires_bibliography = project.as_ref().is_some_and(|name| {
         saved
@@ -57,7 +59,7 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
         from: choice.from,
         kind: usual.kind,
         usual_format: usual.id,
-        usual_suggested: usual.from == FormatFrom::Suggestion,
+        usual_suggested: matches!(usual.from, FormatFrom::File | FormatFrom::Suggestion),
         remembers_for: format::remembers_for(app, site).map(|owner| owner.id),
         remembered_for: (choice.from == FormatFrom::App)
             .then(|| format::remembered_for(saved, app, site).map(|owner| owner.id.clone()))
@@ -100,8 +102,14 @@ fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
     let mut saved = Settings::default();
     saved.portable.pinned_styles = vec!["ieee".into(), "apa".into()];
     let lang = Language::English;
-    let choices = menu_choices(lang, None, None, &[], &saved);
-    let menu = menu(lang, "", choices, &for_destination(&saved, None, None), Some("apa"));
+    let choices = menu_choices(lang, None, None, None, &[], &saved);
+    let menu = menu(
+        lang,
+        "",
+        choices,
+        &for_destination(&saved, None, None, None),
+        Some("apa"),
+    );
     let ids: Vec<_> = menu
         .groups
         .iter()
@@ -128,11 +136,12 @@ pub(super) fn menu_choices(
     language: Language,
     app: Option<&AppId>,
     site: Option<&AppId>,
+    text: Option<TextKind>,
     recent: &[String],
     saved: &Settings,
 ) -> PickerFormatChoices {
     let pinned = &saved.portable.pinned_styles;
-    let suggested = format::suggestion_at(saved, app, site);
+    let suggested = format::suggestion_at(saved, app, site, text);
     let recent = recent
         .iter()
         .filter(|id| id.as_str() != suggested && !pinned.contains(id))
@@ -276,12 +285,18 @@ pub(super) fn menu(
 }
 
 /// The format scope the captured destination has now.
-pub fn read_format(owner: &Owner, app: Option<&AppId>, site: Option<&AppId>) -> Result<PickerFormatScope, EngineError> {
+pub fn read_format(
+    owner: &Owner,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    text: Option<TextKind>,
+) -> Result<PickerFormatScope, EngineError> {
     let saved = owner.read();
     Ok(for_destination(
         saved.cites().map_err(crate::settings::SettingsError::code)?,
         app,
         site,
+        text,
     ))
 }
 
@@ -292,8 +307,9 @@ pub fn change_format(
     owner: &Owner,
     app: Option<&AppId>,
     site: Option<&AppId>,
+    text: Option<TextKind>,
 ) -> Result<PickerFormatScope, EngineError> {
-    let scope = |saved: &Settings| for_destination(saved, app, site);
+    let scope = |saved: &Settings| for_destination(saved, app, site, text);
     use PickerChangeFormatRequest::*;
     let target = format::remembers_for(app, site);
     let eligible = |id| outputs::find(id).filter(|entry| can_remember(entry));
@@ -358,7 +374,7 @@ fn anywhere_suggests_a_style_in_the_format_menu() {
         system: ibis_core::destination::System::Linux,
         id: "gnome-text-editor".into(),
     };
-    let choices = menu_choices(Language::English, Some(&editor), None, &[], &saved);
+    let choices = menu_choices(Language::English, Some(&editor), None, None, &[], &saved);
     assert_eq!(choices.suggested, "apa");
 }
 
@@ -367,12 +383,12 @@ fn chooser_names_the_app_default_and_one_time_choice() {
     let saved = Settings::default();
     let lang = Language::English;
     let label = |app: &str| {
-        let mut scope = for_destination(&saved, None, None);
+        let mut scope = for_destination(&saved, None, None, None);
         scope.remembers_for = Some(app.into());
         menu(
             lang,
             "",
-            menu_choices(lang, None, None, &[], &saved),
+            menu_choices(lang, None, None, None, &[], &saved),
             &scope,
             Some("apa"),
         )
@@ -404,8 +420,8 @@ fn chooser_opens_on_the_current_style_before_key_formats() {
     let menu = menu(
         lang,
         "",
-        menu_choices(lang, None, None, &[], &saved),
-        &for_destination(&saved, None, None),
+        menu_choices(lang, None, None, None, &[], &saved),
+        &for_destination(&saved, None, None, None),
         Some("apa"),
     );
     assert_eq!(menu.preferred_selection.as_deref(), Some("apa"));

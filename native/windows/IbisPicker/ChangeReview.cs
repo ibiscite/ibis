@@ -6,7 +6,8 @@ public sealed record ChangeReviewEntry(string Heading, string Details);
 
 public sealed class ChangeReview(ChangeSet changes)
 {
-    public string File => changes.File;
+    // Nothing is written, so the name is enough.
+    public string File => changes.Presentation == ChangePresentation.Unchanged ? Path.GetFileName(changes.File) : changes.File;
     public string Summary => changes.Summary;
     public string Diff => changes.Diff;
     public string ShowDiff => SettingsDeclaration.Text("home-show-diff");

@@ -817,7 +817,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--params JSON` | The method's parameters as one JSON object |
 | `--stdin` | Read method parameters from stdin |
 
-**`ibis add-to-project`**: Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out.
+**`ibis add-to-project`**: Add references from the open libraries to a project's .bib file, each under its own citation key. Shows the entries first; one Undo takes them out
 
 | Option | Does |
 | --- | --- |
@@ -825,21 +825,21 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `KEY…` | Citation keys from the open libraries |
 | `--yes` | Make the change without asking |
 
-**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link.
+**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
 
 | Option | Does |
 | --- | --- |
 | `URL` | The link to find or save a snapshot of |
 | `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
-**`ibis grant-report`**: Papers that name a grant and are missing from a report on it.
+**`ibis grant-report`**: Papers that name a grant and are missing from a report on it
 
 | Option | Does |
 | --- | --- |
 | `DOCUMENT` | A document in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder |
 
-**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first.
+**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
 
 | Option | Does |
 | --- | --- |
@@ -847,9 +847,9 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 | `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
 
-**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
+**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark
 
-**`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist.
+**`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist
 
 | Option | Does |
 | --- | --- |
@@ -1173,7 +1173,7 @@ Use `add --pdf` to include a PDF with a new reference. To attach a PDF to an exi
 
 #### About `ibis bib fix --key-style`
 
-Choose a key pattern. Supply each manuscript with `--document` to see which renamed keys it cites. This command leaves the manuscripts unchanged.
+Choose a key pattern. Supply each manuscript with `--document` to see which renamed keys it cites. This command leaves the manuscripts unchanged. It writes nothing while a manuscript beside the list still cites a key it would rename: change the citation there first.
 
 #### About `ibis check`
 
@@ -1207,25 +1207,13 @@ ibis check draft.md --set references.json
 Compare the cited works with saved references without going online.
 Use `--citation KEY` to see the saved revision of one reference.
 
-#### About `ibis cite`
-
-Copy the selected works in order or review a formatted bibliography in the window. The citation language follows Settings.
-
 #### About `ibis bib fix --dois --names`
 
 Use `--dois` to tidy DOIs and look up missing ones by exact title and year with Crossref. Use `--names` to look up full given names with ORCID. Review the changes before writing.
 
-#### About `ibis cite --format`
-
-Export the selection or the works cited by a checked document. The window asks for a destination before writing.
-
 #### About `ibis bib export --from`
 
 Give a source bibliography with `--from`, the manuscript with `--document` and the destination with `--to`. Review the selected entries before saving.
-
-#### About `ibis format`
-
-Make a static copy with formatted citations. Review any markers left outside the document body.
 
 #### About `ibis check --free-copy`
 
@@ -1291,10 +1279,6 @@ after checking a document. It lists the DOIs and asks for a label and a date
 before anything is sent. If the list changes, Ibis shows it again for you to
 review. The date can’t be later than today, and works dated later than today
 are never listed.
-
-#### About `ibis show`
-
-The window opens the selected reference in its library, the reader or a browser. The command line shows its details.
 
 #### About `ibis reading-week`
 

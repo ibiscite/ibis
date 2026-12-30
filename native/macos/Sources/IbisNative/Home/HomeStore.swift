@@ -42,6 +42,10 @@ final class HomeStore: ObservableObject {
     @Published private(set) var messages: [HomeSection: String] = [:]
     @Published private(set) var job: HomeJobState?
     @Published private(set) var busy = false
+    /// Something the person made is being written. Quit and closing the window wait for it.
+    private(set) var saving = false
+    /// The last save didn't succeed, so what it held is only on screen.
+    private(set) var unsaved = false
     @Published var addingReference = false
     @Published var referenceInput = ""
     @Published private(set) var reportCard: HomeCard?
@@ -391,6 +395,7 @@ final class HomeStore: ObservableObject {
     }
 
     func close() {
+        saving = false
         recordReply = nil
         task?.cancel()
         libraryTask?.cancel()
@@ -494,17 +499,20 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func chooseLibraryFiles() {
-        chooseIntakeFiles { [weak self] in self?.importLibraryFiles($0) }
+    func chooseLibraryFiles(folder: Bool = false) {
+        chooseIntakeFiles(folder: folder) { [weak self] in self?.importLibraryFiles($0) }
     }
 
-    func chooseIntakeFiles(_ picked: @escaping ([URL]) -> Void) {
+    func chooseIntakeFiles(folder: Bool = false, _ picked: @escaping ([URL]) -> Void) {
         guard let window, library != nil, !busy else { return }
         let panel = NSOpenPanel()
-        panel.prompt = SettingsDeclaration.text("home-local-import")
-        panel.canChooseDirectories = true
-        panel.allowedContentTypes = (model?.libraryImportExtensions ?? [])
-            .compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        panel.prompt = SettingsDeclaration.text(folder ? "intake-folder" : "home-local-import")
+        panel.canChooseDirectories = folder
+        panel.canChooseFiles = !folder
+        if !folder {
+            panel.allowedContentTypes = (model?.libraryImportExtensions ?? [])
+                .compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        }
         panel.allowsMultipleSelection = true
         panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
             if result == .OK { picked(panel.urls) }
@@ -943,11 +951,13 @@ final class HomeStore: ObservableObject {
     func applyReview(_ review: ChangeReview) {
         guard !busy, reviewing?.id == review.id, review.section == section else { return }
         busy = true
+        startSaving()
         Task {
             var recheck: String?
             do {
                 switch try await engine.requestBibRun(review.apply) {
                 case let .applied(changes, undo):
+                    unsaved = false
                     reviewing = nil
                     if let path = review.recheck {
                         receipt = undo.map { ChangeReceipt(text: "\(URL(fileURLWithPath: changes.file).lastPathComponent) · \(changes.summary)",
@@ -978,6 +988,7 @@ final class HomeStore: ObservableObject {
         if let recheck, document?.path == recheck, pendingDocument == nil, !retired {
             reports[.thisDocument] = nil
             busy = false
+            saving = false
             run(.recheckDocument(path: recheck), in: .thisDocument)
         } else {
             end(section: destination)
@@ -994,12 +1005,14 @@ final class HomeStore: ObservableObject {
         case let .bibliography(change):
             let destination = HomeSection.thisDocument
             busy = true
+            startSaving()
             Task {
                 var recheck: String?
                 do {
                     switch try await engine.requestBibRun(change) {
                     // Refused or unanswered, Undo stays for another try.
                     case let .undone(message):
+                        unsaved = false
                         self.receipt = nil
                         messages[destination] = message
                         recheck = receipt.document
@@ -1080,6 +1093,11 @@ final class HomeStore: ObservableObject {
         default: editingCard = false
         }
         switch work {
+        case .libraryChange(.readIntake), .libraryChange(.readMerge): break
+        case .libraryChange, .card(.press, _, _), .undoRename: startSaving()
+        default: break
+        }
+        switch work {
         case .checkDocumentLocal: refreshing = true
         case .checkDocument, .recheckDocument, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .card(act: .press, revision: _, typed: _): savedFiles[destination] = nil
@@ -1101,7 +1119,7 @@ final class HomeStore: ObservableObject {
                                   let card, card.revision == revision,
                                   let button = card.buttons.first(where: { $0.role == role }) else { throw LinkError.changed }
                             let close = try await deliver(action, payload, title: title, label: button.label, revision: revision)
-                            if close { self.card = nil; cardReport = nil }
+                            if close { self.card = nil; cardReport = nil; unsaved = false }
                             end(section: destination)
                             return
                         }
@@ -1142,6 +1160,10 @@ final class HomeStore: ObservableObject {
             // Refused when the reference changed: show it as it is now.
             if case .libraryChange = work { readLibrary() }
             return
+        }
+        switch result {
+        case .recordProblems, .card: break
+        default: unsaved = false
         }
         switch result {
         case let .document(next):
@@ -1265,7 +1287,13 @@ final class HomeStore: ObservableObject {
         } } }
     }
 
+    private func startSaving() {
+        saving = true
+        unsaved = true
+    }
+
     private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
+        saving = false
         recordReply = nil
         guard !retired else { return close() }
         busy = false

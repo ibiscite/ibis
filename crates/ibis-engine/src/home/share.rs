@@ -1,7 +1,10 @@
 use super::document::{export_output, export_text, style};
 use super::*;
 use HomeShareAs::*;
-use ibis_core::contract::{CitationForm, ItemRef, OutputSpec};
+use ibis_core::contract::{
+    CitationForm, ItemRef, OutputSpec,
+    citation::{DisplayRun, Script},
+};
 
 /// This is only a suggestion. Publication must still refuse a race with a new file.
 pub(super) fn free_path(
@@ -147,6 +150,7 @@ impl Work {
             formats,
             has_style,
             preview: vec![],
+            styled: vec![],
             more: None,
             detail: None,
             exclusions: vec![],
@@ -169,6 +173,9 @@ impl Work {
             handoff.html = None;
         }
         share.can_copy = handoff.text.is_some();
+        if !share.can_copy && way == Links {
+            return Ok(HomeResult::Share { share });
+        }
         if !share.can_copy || matches!(way, ReferenceFile | Pack) {
             share.main = HomeShareMain::Save;
         }
@@ -262,6 +269,12 @@ impl Work {
             let mut markdown = None;
             if way == Links {
                 self.links(&items, &mut handoff, &mut share.exclusions)?;
+                if handoff.text.is_none() {
+                    // The choices stay, so another way can be picked at once.
+                    share.preview = vec![words.get("home-share-no-links")];
+                    share.exclusions.clear();
+                    return Ok((count, 0, handoff));
+                }
                 shown = handoff.text.as_ref().map_or(0, |text| text.lines().count());
             } else {
                 let output = if way == ReferenceFile {
@@ -295,6 +308,8 @@ impl Work {
                         count
                     };
                 } else {
+                    let runs = rendered.display.nodes.iter().flat_map(|node| &node.content);
+                    share.styled = styled_lines(runs);
                     markdown = Some(if way == Bibliography {
                         export_text(HomeExportFormat::ReadingListMarkdown, &rendered).into_owned()
                     } else {
@@ -558,12 +573,7 @@ impl Screen {
             preview: Some(CardPreview {
                 selectable: share.handoff.is_some(),
                 monospaced: current.way == Some(ReferenceFile),
-                rtf: share
-                    .handoff
-                    .as_ref()
-                    .and_then(|h| h.rtf.as_ref())
-                    .filter(|s| s.len() <= 200_000)
-                    .cloned(),
+                styled: share.styled.clone(),
                 urls: current.way == Some(Links),
                 filename: share
                     .handoff
@@ -580,12 +590,13 @@ impl Screen {
                     }
                 }),
             }),
+            // What is left out comes first: a long preview would push it out of sight.
             details: share
-                .preview
+                .exclusions
                 .iter()
+                .chain(&share.preview)
                 .chain(&share.more)
                 .chain(&share.detail)
-                .chain(&share.exclusions)
                 .cloned()
                 .collect(),
             ..Default::default()
@@ -639,6 +650,8 @@ impl Screen {
                     });
                 }
             }
+        } else if share.acknowledge.is_none() {
+            buttons.push(card::button(CardRole::Main, words.get("home-copy-pack"), false));
         } else {
             buttons.push(CardButton {
                 explicit: true,
@@ -657,6 +670,33 @@ impl Screen {
         self.card = Some(card.clone());
         Ok(HomeResult::Card { card: Box::new(card) })
     }
+}
+
+/// The first lines of a rendering that carry more than plain letters.
+fn styled_lines<'a>(runs: impl Iterator<Item = &'a DisplayRun>) -> Vec<Vec<DisplayRun>> {
+    let mut lines = vec![vec![]];
+    for run in runs {
+        for (at, text) in run.text.split('\n').enumerate() {
+            if at > 0 {
+                lines.push(vec![]);
+            }
+            if !text.is_empty()
+                && let Some(line) = lines.last_mut()
+            {
+                line.push(DisplayRun {
+                    text: text.into(),
+                    ..run.clone()
+                });
+            }
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    lines.truncate(3);
+    lines.retain(|line| {
+        line.iter()
+            .any(|run| run.italic || run.bold || run.small_caps || run.underline || run.script != Script::Normal)
+    });
+    lines
 }
 
 pub(super) fn begin(
@@ -863,6 +903,17 @@ mod card_tests {
             panic!("{}", job.status)
         };
         card
+    }
+
+    #[test]
+    fn no_app_can_ask_to_send_or_release_past_the_card() {
+        for work in [
+            serde_json::json!({"action": "send", "confirmation": "invented"}),
+            serde_json::json!({"action": "acknowledge-share", "revision": 1}),
+        ] {
+            let refused = serde_json::from_value::<HomeWork>(work).err().unwrap().to_string();
+            assert!(refused.contains("unknown variant"), "{refused}");
+        }
     }
 
     #[test]

@@ -105,6 +105,7 @@ impl Fixture {
                 hit: None,
                 sought: None,
                 shown: None,
+                counted: None,
             })),
             place: Some(PreviewPlace { page: 2, y: 317 }),
             labels: Some(vec![None, Some("xiv".into())]),

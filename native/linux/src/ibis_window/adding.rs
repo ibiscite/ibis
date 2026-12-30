@@ -128,11 +128,7 @@ impl Home {
         let folder = button(&word("intake-folder"), false);
         self.on_click(&folder, move |home| {
             let set = set.clone();
-            gtk::FileDialog::new().select_folder(Some(&home.window), gio::Cancellable::NONE, move |picked| {
-                if let Some(path) = picked.ok().and_then(crate::local_path) {
-                    set(vec![path]);
-                }
-            });
+            home.pick_folder(move |path| set(vec![path]));
         });
         line.append(&folder);
         group.add(&line);

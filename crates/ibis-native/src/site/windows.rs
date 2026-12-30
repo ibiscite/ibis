@@ -1,7 +1,8 @@
 //! The Windows read checks the retained window's process and follows UI
 //! Automation control types, classes, IDs and visibility to the active tab's
 //! Document. It reads only that Document's own URL through its Value pattern.
-//! It never reads focus, names, text or any Document's children.
+//! It never reads focus, names, text or any Document's children. Of an editor it reads the
+//! window's title, which Windows keeps itself, so a busy editor can't hold it up.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -69,6 +70,17 @@ impl super::Source for Native {
             return None;
         };
         read_address(handle, u32::try_from(pid).ok()?, deadline)
+    }
+
+    fn title(&self, captured: super::CapturedWindow, pid: i32, _: Instant) -> Option<String> {
+        let super::CapturedWindow::Windows(handle) = captured else {
+            return None;
+        };
+        // The capture was this moment. With another window in front by now there is no title.
+        let window = w::HWND::GetForegroundWindow().filter(|front| front.ptr() as usize == handle)?;
+        (window.GetWindowThreadProcessId().1 == u32::try_from(pid).ok()?)
+            .then(|| window.GetWindowText().ok())
+            .flatten()
     }
 }
 

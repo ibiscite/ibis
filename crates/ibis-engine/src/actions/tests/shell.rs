@@ -1,5 +1,5 @@
 use super::*;
-use ibis_core::contract::{ErrorReason, Fingerprint};
+use ibis_core::contract::Fingerprint;
 use std::time::Instant;
 
 use crate::test_support::snapshot;
@@ -64,8 +64,6 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(stale.unwrap_err().code, ErrorCode::BadInput);
     let updates = s.request::<Updates>(json!({"kind":"read"})).unwrap();
     assert_eq!(updates["state"], "never");
-    let licence = s.request::<SettingsLicences>(json!({"operation":"project"})).unwrap();
-    assert!(!licence["text"].as_str().unwrap().is_empty());
     for (entry, notice) in [
         (json!({"kind":"export-settings","replace":false}), "Settings exported."),
         (json!({"kind":"import-settings"}), "Settings imported."),
@@ -73,8 +71,6 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
         let request = json!({"operation":"enter","entry":entry,"text":root.join("backup.json")});
         assert_eq!(s.run(ShellMethod::SettingsChange, request)["notice"], notice);
     }
-    let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));
-    assert_eq!(lookup.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
 }
 
 fn picker(s: &mut Session<'_>, file: &str) -> Value {

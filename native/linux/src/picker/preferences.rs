@@ -244,7 +244,7 @@ impl Picker {
 
     // Opening already supplied the original target. Only report a change
     // for that same target, never a switch to another window.
-    fn paste_changed(&self) {
+    pub(super) fn paste_changed(&self) {
         if self.editor.borrow().is_none()
             && let Some(at) = self.drawn()
             && self.opening.get() == Some(at.opening)

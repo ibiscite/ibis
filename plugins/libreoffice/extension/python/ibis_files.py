@@ -24,15 +24,14 @@ lent = {}  # What each document has lent to the file being saved, by the documen
 
 
 def shown(context, document):
+    # From now on Ibis knows where the cursor stood when the picker opened.
+    watch_front(context, document)
     # A second window comes later, and what was pasted meanwhile can wait for a command.
     if document.isReadonly() or document.getUndoManager().isUndoPossible():
         return
     if not from_word(document):
-        if remember_list(document):
-            # Even without a menu command, retire the fingerprints on unload.
-            watch_front(context, document)
+        remember_list(document)
         return
-    watch_front(context, document)
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
     _, failed = run(Writer(document), "to-writer")

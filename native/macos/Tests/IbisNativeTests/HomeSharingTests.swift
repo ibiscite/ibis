@@ -40,7 +40,7 @@ final class HomeSharingTests: XCTestCase {
         XCTAssertTrue(card.buttons.contains { $0.role == .extra })
         let file = try await home.reviewedFile(preview(home), revision: card.revision)
         XCTAssertEqual((file.filename as NSString).pathExtension, "rtf")
-        XCTAssertNotNil(try preview(home).rtf)
+        XCTAssertNotNil(try preview(home).styled)
         let drag = home.shareFileDrag(try preview(home), revision: card.revision)
         let other = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in })

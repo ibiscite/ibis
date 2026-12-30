@@ -210,6 +210,8 @@ public sealed class FindingRow(HomeFinding finding, bool primary = false) : INot
 {
     public Style FixStyle => (Style)Application.Current.Resources[primary ? "AccentButtonStyle" : "DefaultButtonStyle"];
     public HomeFinding Finding { get; } = finding;
+    /// What a screen reader says for the row.
+    public override string ToString() => string.Join(". ", new[] { Finding.Text, Finding.Location }.Where(text => !string.IsNullOrEmpty(text)));
     public StackPanel? Preview { get; private set; }
     public event PropertyChangedEventHandler? PropertyChanged;
 

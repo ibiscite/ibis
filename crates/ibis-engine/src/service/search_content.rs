@@ -1656,7 +1656,7 @@ mod tests {
             .unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
-                let reply = engine.search_for_agent(&request, &granted, &cancel).unwrap();
+                let reply = engine.search_for_mcp(&request, &granted, &cancel).unwrap();
                 if !outside {
                     assert!(reply.hits.is_empty(), "a previous index exposed an outside PDF");
                 }
@@ -1710,10 +1710,10 @@ mod tests {
             assert!(Instant::now() < deadline, "attachment inventory did not arrive");
             std::thread::sleep(Duration::from_millis(10));
         }
-        let denied = engine.search_for_agent(&request, &BTreeSet::new(), &cancel).unwrap();
+        let denied = engine.search_for_mcp(&request, &BTreeSet::new(), &cancel).unwrap();
         assert_eq!(json!(denied.unread), json!([{"reason":"switched-off"}]));
         loop {
-            let result = engine.search_for_agent(&request, &granted, &cancel).unwrap();
+            let result = engine.search_for_mcp(&request, &granted, &cancel).unwrap();
             if !result
                 .unread
                 .iter()

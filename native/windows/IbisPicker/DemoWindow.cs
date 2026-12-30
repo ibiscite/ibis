@@ -98,6 +98,7 @@ internal sealed partial class DemoWindow : Window
         notice.Margin = new Thickness(DesignTokens.GapSection);
         // The brushes below keep the theme they were read in, so the window keeps it too.
         root.RequestedTheme = Application.Current.RequestedTheme == ApplicationTheme.Dark ? ElementTheme.Dark : ElementTheme.Light;
+        AppWindow.TitleBar.PreferredTheme = root.RequestedTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
         Content = root;
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, title, Text(Words.Title));
