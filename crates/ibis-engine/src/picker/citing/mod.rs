@@ -584,6 +584,7 @@ impl Session {
     }
 
     pub(super) fn ask(&mut self, out: &mut Vec<Out>) {
+        self.known.opens = self.return_may_open();
         let rows = self.known.rows_asked(&self.person, self.language);
         let works = self.known.works_asked(&self.person, self.language);
         self.known.want(rows, works, out);

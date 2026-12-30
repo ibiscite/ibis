@@ -7,12 +7,15 @@ use ibis_core::contract::{
 use ibis_core::destination::finds_in_app;
 
 impl Session {
+    pub(super) fn return_may_open(&self) -> bool {
+        self.controls.return_opens_in_zotero && self.known.front.app.as_ref().is_some_and(finds_in_app)
+    }
+
     /// Over Zotero a person may want Return to open the marked paper. The two
     /// buttons then trade keys. Papers already gathered are always cited, and so
     /// is one with nothing to open.
     pub(super) fn open_on_return(&self, screen: &Screen, scene: &mut PickerScene, bindings: &[Binding]) {
-        if !self.controls.return_opens_in_zotero
-            || !self.known.front.app.as_ref().is_some_and(finds_in_app)
+        if !self.return_may_open()
             || scene.panel.is_some()
             || screen.searching
             || !self.person.draft.is_empty()

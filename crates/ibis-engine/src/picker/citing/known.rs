@@ -78,6 +78,8 @@ pub(in crate::picker) struct Known {
     lookup: Slot<(String, String), Results>,
     passages: Slot<Passages, ()>,
     rows: Slot<RowsAsked, Result<Rows, EngineError>>,
+    /// Whether Return can open the marked paper here.
+    pub opens: bool,
     works: Slot<WorksAsked, HashMap<u64, Standing>>,
     citation: Slot<CitationAsked, Result<Citation, PickerStatus>>,
     pub keys: Vec<crate::write::SuggestedKey>,
@@ -179,6 +181,8 @@ pub(in crate::picker) struct RowsAsked {
     pub language: Language,
     pub library: Library,
     pub recent: Arc<Vec<ItemRef>>,
+    /// Return can open a paper here, so say which of them have something to open.
+    pub opens: bool,
 }
 
 /// Whether the papers of the citation are still the ones that were cited.
@@ -416,6 +420,7 @@ impl Known {
             } else {
                 Arc::default()
             },
+            opens: self.opens,
         })
     }
 
@@ -775,6 +780,11 @@ pub(in crate::picker) fn answer(
                         .any(|p| p.row.flag.is_some())
                         .then(|| engine.online_status())
                         .flatten();
+                    let with_pdf = if asked.opens {
+                        engine.with_pdf_here(rows.picks.iter().map(|pick| &pick.row.id), cancel)
+                    } else {
+                        Default::default()
+                    };
                     for pick in rows.picks.iter() {
                         let row = &pick.row;
                         let Some(record) = library
@@ -803,9 +813,9 @@ pub(in crate::picker) fn answer(
                                     .and_then(|u| u.as_str())
                                     .and_then(crate::online::public_link),
                                 flagged,
-                                opens: crate::picker::links::Links::can_open(record, Some(engine))
-                                    || engine.names_pdf(&row.id)
-                                        && engine.reference_pdf(&row.id, cancel).is_ok_and(|pdf| pdf.is_some()),
+                                opens: asked.opens
+                                    && (crate::picker::links::Links::can_open(record, Some(engine))
+                                        || with_pdf.contains(&row.id)),
                             },
                         );
                     }

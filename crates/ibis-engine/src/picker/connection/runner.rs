@@ -629,7 +629,7 @@ impl Runner {
                         Ok(Added::Preview { preview }) => {
                             self.session.review = Some(citing::Review {
                                 record,
-                                preview,
+                                preview: *preview,
                                 pdf,
                                 file,
                             })

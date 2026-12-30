@@ -71,7 +71,7 @@ pub struct AdditionPreview {
 #[serde(tag = "destination", rename_all = "kebab-case")]
 pub enum Added {
     Preview {
-        preview: AdditionPreview,
+        preview: Box<AdditionPreview>,
     },
     Existing {
         record: Box<Record>,
@@ -390,7 +390,13 @@ fn review(preview: AdditionPreview) -> Answer<Added> {
         "\nConfirm with --confirm {}",
         preview.changes.confirm.as_str()
     ));
-    answer(Added::Preview { preview }, text, false)
+    answer(
+        Added::Preview {
+            preview: Box::new(preview),
+        },
+        text,
+        false,
+    )
 }
 
 pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation) -> Answer<Undone> {
