@@ -1220,6 +1220,41 @@ fn two_requests_in_one_service_and_no_late_success() {
     assert_eq!(t.states(&id), [Done, Unknown]);
 }
 
+/// Another save puts right an upload that stopped, and none that still runs.
+#[test]
+fn only_a_stopped_upload_is_interrupted() {
+    for stopped in [false, true] {
+        let t = trial::<Bib>();
+        let mut plan = t.change();
+        plan.steps[0].document = Document::Upload {
+            service: "invented".into(),
+        };
+        let id = t.book.begin(plan).unwrap();
+        let permit = t.book.start(&id, 0).unwrap();
+        let uploading = t.book.uploading(&id).unwrap();
+        t.twice();
+        assert_eq!(t.states(&id), [Started]);
+        assert_eq!(t.news(), "");
+        if stopped {
+            uploading.stop();
+            t.twice();
+            assert_eq!(t.states(&id), [Unknown]);
+            assert!(t.news().contains("invented"));
+            assert!(!t.book.is_open() && t.book.ended(&permit, Done).is_err());
+        } else {
+            t.book.ended(&permit, Done).unwrap();
+            t.twice();
+            drop(uploading);
+            t.twice();
+            assert_eq!(t.states(&id), [Done]);
+            assert_eq!(t.news(), "");
+        }
+        let left = fs::read_dir(t.book.dir()).unwrap();
+        let mut left = left.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        assert!(!left.any(|name| name.starts_with("uploading-")));
+    }
+}
+
 #[test]
 fn one_writer_and_no_late_answer() {
     let t = trial::<Bib>();

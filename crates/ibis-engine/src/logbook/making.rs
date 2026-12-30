@@ -372,6 +372,11 @@ impl Logbook {
                 continue;
             }
             let Ok(_turn) = self.turn() else { return };
+            // It may have ended since it was read.
+            let uploads = |step: &Step| matches!(step.document, Document::Upload { .. });
+            if record.change.steps.iter().any(uploads) && (self.is_uploading(&id) || !path.exists()) {
+                continue;
+            }
             if finish_line(&path, &bytes).is_err() {
                 continue;
             }

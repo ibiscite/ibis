@@ -44,6 +44,8 @@ translated once, after the design, and hold up nothing before it.
 An idea the maintainer wants to try may start on one system, hidden from everyone else.
 If it stays, it comes to the other two before a release. If not, it is taken out.
 
+An idea may start hidden on one system. If it is kept, it comes to all three before a release.
+
 The integrations stay. Where sketches disagree, the latest
 [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369) win. The
 [archive](https://github.com/ibiscite/ibis/issues/3378) also holds what was never chosen.

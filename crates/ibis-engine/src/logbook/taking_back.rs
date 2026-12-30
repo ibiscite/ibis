@@ -389,7 +389,14 @@ impl Logbook {
         let edits = record.edits().zip(was.iter().flatten()).zip(documents);
         let edits = edits.filter(|(((edit, _), was), document)| include(document) && ours(edit, was));
         let claims = edits
-            .map(|(((edit, state), _), document)| state.claim(document, edit))
+            .map(|(((edit, state), _), document)| {
+                let claim = state.claim(document, edit);
+                // The paper that got it still cites it, without it, as before.
+                Claim {
+                    folder_asked: claim.folder_asked && basis.is_none(),
+                    ..claim
+                }
+            })
             .collect();
         Ok(claims)
     }

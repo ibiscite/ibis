@@ -34,6 +34,7 @@ pub(crate) mod output;
 pub(crate) mod requests;
 mod store;
 mod taking_back;
+mod uploading;
 pub(crate) use store::Link;
 #[cfg(test)]
 mod tests;
@@ -48,14 +49,23 @@ pub(crate) mod zotero;
 const VERSION: u32 = 1;
 /// How long a step may take.
 const LIMIT: Duration = Duration::from_secs(30);
+/// How long an upload may take: ten minutes a request, for a hundred files and
+/// more. A stop is seen before, by the lock that `Uploading` holds.
+const UPLOAD: Duration = Duration::from_secs(24 * 60 * 60);
 /// Changes remembered, and those of them that keep their text for an Undo.
 const MAX_CHANGES: usize = 300;
 const MAX_UNDO: usize = 20;
 /// How the name of a record starts while its change is under way.
 const OPEN: &str = "open-";
 
+/// Seconds that a test lets pass.
+#[cfg(test)]
+pub(crate) static LATER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub(crate) fn now() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    #[cfg(test)]
+    let now = now.map(|now| now + Duration::from_secs(LATER.load(std::sync::atomic::Ordering::Relaxed)));
     now.map_or(0, |now| u64::try_from(now.as_nanos()).unwrap_or(u64::MAX))
 }
 
@@ -398,6 +408,7 @@ impl Step {
     fn limit(&self) -> Duration {
         match self.document {
             Document::App { .. } => LIMIT + Duration::from_secs((self.edits.len() as u64 * 5).min(270)),
+            Document::Upload { .. } => UPLOAD,
             _ => LIMIT,
         }
     }
