@@ -38,7 +38,7 @@ const pkg = {
   private: true,
   description: manifest.description,
   license: "MIT",
-  // main.js is the source, with no build step: the review's build reproduces it as it is.
+  // The Ibis build joins the modules before mirroring. Check the published file here.
   scripts: { build: "node --check main.js" },
   devDependencies: { "@codemirror/state": "^6.5.0", "@codemirror/view": "^6.38.0", obsidian: "^1.8.7" },
 };

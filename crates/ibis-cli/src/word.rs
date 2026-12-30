@@ -1541,6 +1541,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "image/svg+xml",
             include_bytes!("../../../brand/exports/ibis-mark-on-dark.svg"),
         ),
+        "/scene.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/scene.mjs"),
+        ),
         "/taskpane.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/taskpane.mjs"),

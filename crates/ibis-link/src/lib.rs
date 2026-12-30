@@ -17,11 +17,22 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use transport::{Endpoint, Framed, Stream, frame_error, read_started, remaining, send_value_by};
 
+/// A persistent observer waits between failed attempts. Never queue an
+/// action for the successor while the current connection is down.
+pub const RECONNECT_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub enum Kind {
     /// The installed engine executable and, for isolated shells, a profile root.
     Picker { program: PathBuf, config: Option<PathBuf> },
+    /// GTK installs the command and the window executable together.
+    Adjacent,
     /// A pane hosted in the command itself.
     Pane,
+    /// A local program using the public method table over this same link.
+    Rpc {
+        app_libraries: bool,
+        budget: fn(&str) -> Deadline,
+    },
 }
 
 pub enum Frame<'a> {
@@ -51,21 +62,39 @@ pub struct Link {
     writer: Mutex<Option<Stream>>,
     reader: Mutex<Option<JoinHandle<()>>>,
     private: bool,
+    budget: fn(&str) -> Deadline,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn picker_budget(method: &str) -> Deadline {
+    deadline::for_method(method).unwrap_or(Deadline::Read)
+}
+
 pub fn open(kind: Kind) -> io::Result<Link> {
-    let (program, config) = match kind {
-        Kind::Picker { program, config } => (program, config),
-        Kind::Pane => (std::env::current_exe()?, None),
+    use transport::Mode;
+    let (program, config, mode, budget): (_, _, _, fn(&str) -> Deadline) = match kind {
+        Kind::Picker { program, config } => (program, config, Mode::Picker, picker_budget),
+        Kind::Adjacent => (
+            std::env::current_exe()?.with_file_name("ibis"),
+            None,
+            Mode::Picker,
+            picker_budget,
+        ),
+        Kind::Pane => (std::env::current_exe()?, None, Mode::Picker, picker_budget),
+        Kind::Rpc { app_libraries, budget } => (
+            std::env::current_exe()?,
+            None,
+            if app_libraries { Mode::AppRpc } else { Mode::Rpc },
+            budget,
+        ),
     };
     let config = config.as_deref();
     match Endpoint::for_program(&program, config, false) {
-        Ok(endpoint) => endpoint.picker(),
-        Err(error) if absent(&error) => Endpoint::for_program(&program, config, true)?.picker(),
+        Ok(endpoint) => endpoint.link(mode, budget),
+        Err(error) if absent(&error) => Endpoint::for_program(&program, config, true)?.link(mode, budget),
         Err(error) => Err(error),
     }
 }
@@ -81,7 +110,7 @@ fn absent(error: &io::Error) -> bool {
 }
 
 impl Link {
-    pub(crate) fn new(framed: Framed, private: bool) -> io::Result<Self> {
+    pub(crate) fn new(framed: Framed, private: bool, budget: fn(&str) -> Deadline) -> io::Result<Self> {
         let Framed { mut reader, writer } = framed;
         let control = writer.try_clone()?;
         let state = Arc::new(Mutex::new(State {
@@ -107,6 +136,7 @@ impl Link {
             writer: Mutex::new(Some(writer)),
             reader: Mutex::new(Some(worker)),
             private,
+            budget,
         })
     }
 
@@ -136,7 +166,7 @@ impl Link {
         let start = Instant::now();
         let frame = protocol::parse_json(bytes).map_err(frame_error)?;
         let method = frame["method"].as_str().ok_or(io::ErrorKind::InvalidInput)?;
-        let until = start + deadline::for_method(method).unwrap_or(Deadline::Read).duration();
+        let until = start + (self.budget)(method).duration();
         let id = &frame["id"];
         if frame["jsonrpc"] != "2.0" || !(id.is_number() || id.is_string()) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -159,10 +189,10 @@ impl Link {
             remaining(until)?;
             bytes
         })();
-        drop(writer);
         if result.is_err() {
             self.cancel();
         }
+        drop(writer);
         result
     }
 
@@ -170,6 +200,13 @@ impl Link {
     /// disconnects the reply waiter, including on a completely idle peer.
     pub fn cancel(&self) {
         lock(&self.state).stop(io::ErrorKind::Interrupted.into());
+    }
+
+    /// Release an owned Rust callback without joining its thread on the UI
+    /// thread. Foreign callbacks must use close and keep their context alive.
+    pub fn detach(self) {
+        self.cancel();
+        lock(&self.reader).take();
     }
 
     /// No callback can be in flight on return.

@@ -99,7 +99,7 @@ impl Picker {
                             .is_some_and(|r| r.id == id)
                     {
                         picker.press(
-                            Drawn::new(scene, picker.clipboard_changes.get()),
+                            Drawn::new(scene, &picker),
                             PickerTouch::Button {
                                 id: "focus-reference".into(),
                                 on: Some(PickerSpot::Reference { reference }),

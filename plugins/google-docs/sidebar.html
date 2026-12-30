@@ -22,7 +22,10 @@
   #status { white-space: pre-wrap; margin-block: .5rem }
   #status:not(:empty) { border-inline-start: 3px solid Highlight; padding: .6rem }
   [aria-busy=true] { opacity: .7; pointer-events: none }
-  #cancel { pointer-events: auto }
+  #cancel, #picker { pointer-events: auto }
+  #picker iframe { width:100%; height:80vh; border:0 }
+  body:has(#picker iframe) { opacity:1 }
+  main:has(#picker iframe) > :not(#picker, .actions:first-child) { display:none }
 </style>
 <div id="status" role="status"></div>
 <div class="actions">
@@ -35,6 +38,7 @@
     <button id="again" data-word="again" hidden></button>
     <button id="cancel" data-word="cancel" hidden></button>
   </div>
+  <div id="picker"></div>
   <h2 data-word="document"></h2>
   <label for="style" data-word="style"></label>
   <select id="style"></select>

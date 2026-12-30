@@ -24,6 +24,7 @@ use ibis_engine::{ShellRow, catalogue, shell_methods};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Independent system actions must not block the picker's input and delivery queue.
@@ -72,6 +73,19 @@ impl Process {
         Ok((process, stream))
     }
 
+    pub fn lost(&self) -> bool {
+        self.0.lost()
+    }
+
+    pub fn live(&self) -> Rc<dyn Fn() -> bool> {
+        let weak = Arc::downgrade(&self.0);
+        Rc::new(move || weak.upgrade().is_some_and(|session| !session.lost()))
+    }
+
+    pub fn when_lost(&self) -> tokio::sync::oneshot::Receiver<()> {
+        self.0.when_lost()
+    }
+
     pub fn id(&self) -> u64 {
         self.0.id
     }
@@ -79,7 +93,7 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
-        self.0.close();
+        self.0.close(false);
     }
 }
 
@@ -180,6 +194,7 @@ impl Stream {
                     self.subscribe()?;
                 }
                 let opened = self.request_library_open(&PickerOpenRequest {
+                    vault: None,
                     language: practice.language,
                     practice: Some(practice),
                     choose: None,
@@ -278,6 +293,7 @@ impl Stream {
             self.subscribe()?;
         }
         let opened = self.request_library_open(&PickerOpenRequest {
+            vault: None,
             choose: None,
             practice: None,
             app_run: editor.is_none().then(|| app_run().to_owned()),
@@ -378,14 +394,19 @@ impl Stream {
         self.request_bib_run(request)
     }
 
-    /// Start an Ibis window job on this connection.
-    pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
+    /// Listen before the first job can finish, also after a restart.
+    pub fn follow_home(&mut self) -> io::Result<()> {
         if self.changes.is_none() {
             let changes = self.channel.changes()?;
             self.saved = Some(self.channel.saved_documents()?);
             self.subscribe()?;
             self.changes = Some(changes);
         }
+        Ok(())
+    }
+
+    pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
+        self.follow_home()?;
         self.request_home_start(&HomeStartRequest {
             language: catalogue::language(),
             library_file,
@@ -412,6 +433,9 @@ impl Stream {
     }
 
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {
+        if self.changes.is_none() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         self.request_home_cancel(&HomeJobRequest { id })
     }
 
@@ -458,6 +482,7 @@ impl Stream {
             .channel
             .link()
             .and_then(|link| link.send(&serde_json::to_vec(&frame)?))
+            .inspect(|_| changes::answered())
             .map_err(transport_error)
             .and_then(|reply| {
                 decode(
@@ -465,11 +490,14 @@ impl Stream {
                     frame["id"].as_u64().ok_or(io::ErrorKind::InvalidInput)?,
                 )
             });
+        if result.is_ok() && frame["method"] == shell_methods::Done::METHOD.as_str() {
+            self.channel.received(&frame["params"]["id"]);
+        }
         if result
             .as_ref()
             .is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput)
         {
-            self.channel.close();
+            self.channel.close(true);
         }
         result
     }

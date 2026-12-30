@@ -6,65 +6,22 @@ use gtk::{gio, glib};
 use ibis_core::contract::preview::PreviewReply as Reply;
 use ibis_engine::{ShellRow, preview::contract::*, shell_methods};
 use serde_json::Value;
-use std::{
-    cell::Cell,
-    future::Future,
-    io,
-    pin::Pin,
-    rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
-};
+use std::{cell::RefCell, future::Future, io, pin::Pin, rc::Rc, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
 
 pub type Result = io::Result<(Reply, broadcast::Receiver<Completion>)>;
 type Turn = Pin<Box<dyn Future<Output = Result>>>;
 type Transport = dyn Fn(&'static str, Value) -> Turn;
-#[derive(Default)]
-struct Connection {
-    stream: Arc<tokio::sync::Mutex<Option<(Process, Stream)>>>,
-    generation: AtomicU64,
-}
-
-impl Connection {
-    fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
-    }
-
-    async fn turn(self: Arc<Self>, generation: u64, method: &'static str, params: Value) -> Result {
-        // Keep selection and clear requests in the order GTK sent them.
-        let mut stream = self.stream.clone().lock_owned().await;
-        if self.generation() != generation {
-            return Err(failed());
-        }
-        gio::spawn_blocking(move || {
-            if stream.is_none() {
-                *stream = Some(Process::start_picker()?);
-            }
-            let (_, pipe) = stream.as_mut().ok_or_else(failed)?;
-            let reply = pipe.preview_turn(method, params);
-            if reply.as_ref().is_err_and(|e| e.kind() != io::ErrorKind::InvalidInput) {
-                self.generation.fetch_add(1, Ordering::Release);
-                stream.take();
-            }
-            reply
-        })
-        .await
-        .map_err(|_| failed())?
-    }
-}
-
+// Every handle stays bound to the subscription that issued it. A reader
+// surviving its engine must open the PDF again before it has a new handle.
 thread_local! {
-    static STANDALONE: Arc<Connection> = Arc::default();
+    static STANDALONE: RefCell<Option<(Process, Arc<tokio::sync::Mutex<Stream>>)>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone)]
 pub struct Client {
     pub picker: Option<u64>,
-    retry_open: bool,
+    pub session: Option<u64>,
     send_turn: Rc<Transport>,
     current: Rc<dyn Fn() -> bool>,
 }
@@ -88,29 +45,33 @@ impl Client {
     ) -> Self {
         Self {
             picker,
-            retry_open: false,
+            session: picker,
             send_turn: Rc::new(f),
             current: Rc::new(current),
         }
     }
 
     pub fn standalone() -> Self {
-        let connection = STANDALONE.with(Arc::clone);
-        let generation = Rc::new(Cell::new(connection.generation()));
-        let bound = generation.clone();
-        let live = connection.clone();
-        let mut client = Self::new(
-            None,
-            move || bound.get() == live.generation(),
-            move |method, params| {
-                if method == shell_methods::PreviewOpen::METHOD.as_str() {
-                    generation.set(connection.generation());
-                }
-                Box::pin(connection.clone().turn(generation.get(), method, params))
-            },
-        );
-        client.retry_open = true;
-        client
+        STANDALONE.with_borrow_mut(|slot| {
+            if slot.as_ref().is_none_or(|(process, _)| process.lost()) {
+                let Ok((process, stream)) = Process::start_picker() else {
+                    return Self::new(None, || false, |_, _| Box::pin(async { Err(failed()) }));
+                };
+                let id = process.id();
+                let lost = process.when_lost();
+                glib::spawn_future_local(async move {
+                    if lost.await.is_ok() {
+                        crate::preview_window::resume(id, Client::standalone);
+                    }
+                });
+                *slot = Some((process, Arc::new(tokio::sync::Mutex::new(stream))));
+            }
+            let (process, stream) = slot.as_ref().unwrap();
+            let mut client = Self::desktop(stream);
+            client.session = Some(process.id());
+            client.current = process.live();
+            client
+        })
     }
 
     /// Quote handles and all subsequent Reader turns belong to the subscription
@@ -138,7 +99,7 @@ impl Client {
     }
 
     async fn send<M: ShellRow<Result = Reply>>(&self, params: &M::Params) -> Result {
-        if M::METHOD != shell_methods::PreviewOpen::METHOD && !self.current() {
+        if !self.current() {
             return Err(failed());
         }
         let answer = (self.send_turn)(M::METHOD.as_str(), serde_json::to_value(params)?).await?;
@@ -163,18 +124,7 @@ impl Client {
         if !current() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let first = self.send::<M>(params).await;
-        // A dead standalone pipe was discarded by the transport. Only a fresh open
-        // makes sense on a new connection: document ids belong to the old one.
-        let (reply, mut completions) = if self.retry_open
-            && M::METHOD == shell_methods::PreviewOpen::METHOD
-            && first.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
-            && current()
-        {
-            self.send::<M>(params).await?
-        } else {
-            first?
-        };
+        let (reply, mut completions) = self.send::<M>(params).await?;
         let Reply::Started { job, wait_seconds } = reply else {
             return (added(&reply).is_some() || current())
                 .then_some(reply)
@@ -338,7 +288,7 @@ mod tests {
         let client = Client::standalone();
         let old = client.clone();
         assert!(client.current());
-        STANDALONE.with(|connection| connection.generation.fetch_add(1, Ordering::Release));
+        STANDALONE.with_borrow_mut(Option::take);
         assert!(!old.current());
         assert!(Client::standalone().current());
     }
@@ -476,10 +426,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_standalone_connection_retries_open_after_disconnect() {
+    fn a_request_never_replays_itself_after_disconnect() {
         let calls = Rc::new(Cell::new(0));
         let count = calls.clone();
-        let mut client = Client::new(
+        let client = Client::new(
             None,
             || true,
             move |_, _| {
@@ -498,19 +448,18 @@ mod tests {
             };
             assert!(client.request_preview_open(&open, || true).await.is_err());
             assert_eq!(calls.replace(0), 1);
-            client.retry_open = true;
             open.target = PreviewTargetRequest::File {
                 path: "tides.pdf".into(),
             };
             assert!(client.request_preview_open(&open, || true).await.is_err());
-            assert_eq!(calls.get(), 2);
+            assert_eq!(calls.get(), 1);
             assert!(
                 client
                     .request_preview_page(&PreviewPageRequest { doc: 1, page: 1 }, || true)
                     .await
                     .is_err()
             );
-            assert_eq!(calls.get(), 3);
+            assert_eq!(calls.get(), 2);
         });
     }
 

@@ -54,8 +54,7 @@ final class NativeLink: EngineSession {
                 Self.announced = true
                 let alert = NSAlert()
                 alert.alertStyle = .informational
-                alert.messageText = "Ibis is using a private engine."
-                alert.informativeText = "The background engine couldn’t start. You can keep working in this window."
+                alert.messageText = SettingsDeclaration.text("picker-private-engine")
                 alert.runModal()
             }
         }

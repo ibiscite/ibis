@@ -148,7 +148,7 @@ final class WelcomeTests: XCTestCase {
         let sample = PickerPracticeOpenRequest(language: PickerWords.language, output: output, words: words)
         let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil,
             identity: nil, language: sample.language, practice: sample, presentation: nil, reload: nil, resume: nil,
-            site: nil, summoned: nil, writerToken: nil)
+            site: nil, summoned: nil, vault: nil, writerToken: nil)
         let opened = try await picker.open(request)
         let scene = try await picker.find(words, in: opened.revision)
         try await picker.press(try XCTUnwrap(scene.main), in: scene)

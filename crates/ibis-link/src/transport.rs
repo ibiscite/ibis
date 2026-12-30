@@ -118,10 +118,11 @@ impl Build {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
     Rpc,
+    AppRpc,
     Cli,
     /// A picker: search through Copy, and a paste while holding the delivery fence.
     Picker,
@@ -282,18 +283,32 @@ impl Endpoint {
     }
 
     pub fn picker(&self) -> io::Result<crate::Link> {
-        match self.connect_or_start(Mode::Picker) {
-            Ok(connection) => crate::Link::new(connection.framed, self.private || connection.private),
+        self.link(Mode::Picker, crate::picker_budget)
+    }
+
+    pub(crate) fn link(&self, mode: Mode, budget: fn(&str) -> Deadline) -> io::Result<crate::Link> {
+        match self.connect_or_start(mode) {
+            Ok(connection) => crate::Link::new(connection.framed, self.private || connection.private, budget),
             // Never bypass a stalled, full, untrusted or newer peer.
             Err(error) if !self.private && crate::absent(&error) => {
-                Self::for_program(&self.program, Some(&self.config), true)?.picker()
+                Self::for_program(&self.program, Some(&self.config), true)?.link(mode, budget)
             }
             Err(error) => Err(error),
         }
     }
 
     pub fn client() -> io::Result<Connection> {
-        Self::current()?.connect_or_start(Mode::Cli)
+        match Self::current().and_then(|endpoint| endpoint.connect_or_start(Mode::Cli)) {
+            // A terminal without a runtime directory can still join the
+            // app's private listener. Never start another one for a command.
+            Err(error) if crate::absent(&error) => {
+                let program = std::env::current_exe()?;
+                let endpoint = Self::for_program(&program, None, true)?;
+                endpoint.prepare()?;
+                endpoint.open(&Mode::Cli, Build::here())
+            }
+            other => other,
+        }
     }
 
     fn open(&self, mode: &Mode, build: &Build) -> io::Result<Connection> {

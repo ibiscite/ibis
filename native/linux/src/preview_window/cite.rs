@@ -91,6 +91,18 @@ impl Pages {
 }
 
 impl Reader {
+    pub(super) fn restore_fields(self: &Rc<Self>, old: &Reader) {
+        if old.pages_field.edited.get() {
+            let field = &self.pages_field;
+            field.filled.replace((None, self.place.get().page, None));
+            field.edited.set(true);
+            field.entry.set_text(&old.pages_field.entry.text());
+        }
+        if old.find_bar.is_visible() {
+            self.start_query(&old.find.text());
+        }
+    }
+
     pub(super) fn setup_pages(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_changed(move |_| {

@@ -239,6 +239,35 @@ fn serve(
             let engine = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
             crate::server::serve(engine, framed.reader, framed.writer).map_err(frame_error)
         }
+        Mode::AppRpc => {
+            // Watch the app choice in the owner process, just as serve
+            // --app-libraries does. Never publish a failed partial read.
+            let mut app = crate::app_libraries::Watch::new();
+            let mut retry = true;
+            let empty = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
+            let refresh = || {
+                if !app.refresh() && !retry {
+                    return None;
+                }
+                let mut engine = match host.rpc_engine() {
+                    Ok(engine) => engine,
+                    Err(error) => {
+                        retry = true;
+                        return Some((empty.clone(), Some(error)));
+                    }
+                };
+                let opened = match &app.choice {
+                    Ok(app) => {
+                        engine = engine.with_zotero_better_bibtex(app.better_bibtex);
+                        engine.open_chosen(Some(&app.choice), app.profile.as_deref(), &Cancellation::default())
+                    }
+                    Err(error) => Err(error.engine_error()),
+                };
+                retry = opened.is_err();
+                Some((engine, opened.err()))
+            };
+            crate::server::serve_refreshing(empty.clone(), framed.reader, framed.writer, refresh).map_err(frame_error)
+        }
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)

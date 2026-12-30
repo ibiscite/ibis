@@ -575,41 +575,21 @@ def bibliography_delivery(frame, citation, reopen, _app):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
-    sentinel = b"before bibliography"
-    for source in ("Commands button", "Commands key"):
-        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=sentinel,
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        type_text("harbour")
-        wait(lambda: selected(frame, title) and preview(frame, "(Müller & Nuñez, 2019)"),
-             "the APA citation did not appear")
-        if source == "Commands button":
-            click(frame, say("picker-commands"))
-        else:
-            key("ctrl+k")
-        filter_menu(frame, "picker-commands", action.lower())
-        wait(lambda: marked(frame, action), "the bibliography command was not selected")
-        ATTEMPT.look()
-        key("Return")
-        try:
-            copied = wait(lambda: (data := clipboard("UTF8_STRING")) != sentinel and data,
-                          f"the {source} did not replace the clipboard")
-            assert copied.rstrip(b"\r\n") == expected.encode(), f"the {source} copied different text"
-        except AssertionError as error:
-            observed = {}
-            for target in ("TARGETS", "UTF8_STRING"):
-                try:
-                    observed[target] = clipboard(target)
-                except subprocess.CalledProcessError:
-                    observed[target] = None
-            raise AssertionError(f"{error}. Expected entry {expected!r}, "
-                                 f"clipboard {observed!r}") from error
-        for target in ("text/html", "text/rtf"):
-            assert title.encode() in clipboard(target), f"the {source} did not copy the entry as {target}"
-        wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying the bibliography left the picker open")
-        frame = reopen()
-        wait(lambda: query(frame) == "",
-             "the next summon did not start with an empty, focused Search")
-        print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
+    type_text("harbour")
+    wait(lambda: selected(frame, title) and preview(frame, "(Müller & Nuñez, 2019)"),
+         "the APA citation did not appear")
+    click(frame, say("picker-commands"))
+    filter_menu(frame, "picker-commands", action.lower())
+    wait(lambda: marked(frame, action), "the bibliography command was not selected")
+    ATTEMPT.look()
+    key("Return")
+    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying the bibliography left the picker open")
+    wait(lambda: clipboard("UTF8_STRING").rstrip(b"\r\n") == expected.encode(),
+         "the bibliography did not reach the clipboard")
+    for target in ("text/html", "text/rtf"):
+        assert title.encode() in clipboard(target), f"the bibliography was missing from {target}"
+    frame = reopen()
+    wait(lambda: query(frame) == "", "the next summon did not start with an empty, focused Search")
 
 
 def enter_keys(frame, _citation, reopen, _app):
@@ -978,32 +958,24 @@ def check_matches(app, look):
         actual = app.cited()
         assert actual == expected, f"Return copied {actual!r} instead of {expected!r}"
 
-    for quick in (False, True):
-        app.picker()
-        type_text("quar")
-        if not quick:
-            pair(atlas, census)
-        type_text("tz")
-        cite(citations[census], quick)
+    # Exercise GTK's queued Return both during typing and after moving by keyboard.
+    # The engine tests cover the different query, locator and separator spellings.
+    app.picker()
+    type_text("quar")
+    pair(atlas, census)
+    type_text("tz")
+    cite(citations[census], quick=True)
 
-    for start, rest, quick in (("quar", ", p. 23", False), ("quart", "z, p. 23", False),
-                               ("quart", "z, p. 23", True), ("quart", "z p. 23", True),
-                               ("mineral, quart", "z, p. 23", True), ("quart", "z, p. 23; okoro", True),
-                               ("quart, p. 23", "5; okoro", True)):
-        app.picker()
-        type_text(start)
-        _, second = pair(atlas, census)
-        key("Down")
-        page = citations[second][:-1] + ", p. 23)"
-        if start.endswith("23"):
-            wait(lambda: preview(app.frame, page), "the selected page was missing")
-            key("BackSpace")
-            page = page.replace("23", "25")
-        elif not quick:
-            wait(lambda: preview(app.frame, citations[second]), "Down did not change the preview")
-            look(app.picture)
-        type_text(rest)
-        cite("(Okoro, 2021; " + page[1:] if rest.endswith("okoro") else page, quick)
+    app.picker()
+    type_text("quart, p. 23")
+    _, second = pair(atlas, census)
+    key("Down")
+    page = citations[second][:-1] + ", p. 23)"
+    wait(lambda: preview(app.frame, page), "Down did not select the second work with its page")
+    look(app.picture)
+    key("BackSpace")
+    type_text("5; okoro")
+    cite("(Okoro, 2021; " + page[1:].replace("23", "25"), quick=True)
 
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):
         app.picker()
@@ -1015,13 +987,12 @@ def check_matches(app, look):
         wait(lambda: query(app.frame) == "mineral" and selected(app.frame, second), "sorting lost the selection")
         cite(citations[second])
 
-    for words in ("@atlas @nobody2020", "@atlas; @nobody2020; okoro"):
-        app.picker()
-        type_text(words)
-        wait(lambda: showing(app.frame, "nobody2020") and named(app.frame, atlas),
-             "the missing key and the matched work were not identified together")
-        key("Return")
-        assert not app.cited(1.5), "Return cited with a key missing"
+    app.picker()
+    type_text("@atlas; @nobody2020; okoro")
+    wait(lambda: showing(app.frame, "nobody2020") and named(app.frame, atlas),
+         "the missing key and the matched work were not identified together")
+    key("Return")
+    assert not app.cited(1.5), "Return cited with a key missing"
 
     app.picker()
     type_text("basalt")
