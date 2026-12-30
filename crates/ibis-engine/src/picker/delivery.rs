@@ -905,9 +905,10 @@ pub(super) fn deliver(
         let send_until = send_left(context.until, now())
             .filter(|_| matches!(route, Write::Writer | Write::Lyx(_)))
             .map(|left| now() + left);
-        // From here on Writer or LyX may have it, whatever becomes of this turn.
+        // From here on the app may have it, whatever becomes of this turn.
         // Recorded first, so a lost answer is never taken for a citation not sent.
-        if send_until.is_some() {
+        let cayw = route == Write::Editor && !context.for_docs;
+        if send_until.is_some() || cayw {
             claims
                 .sending(&request.delivery, context.draft.clone())
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
@@ -1040,7 +1041,7 @@ pub(super) fn deliver(
         // Recorded at the last moment, and taken back if that took too long: only
         // what left Ibis may be in a document.
         let mut recorded = Ok(());
-        if destination_send.is_none() && in_time() {
+        if destination_send.is_none() && !cayw && in_time() {
             recorded = claims.hand_over(&request.delivery, leaving);
             if recorded.is_ok() && !in_time() {
                 recorded = claims.hand_over(&request.delivery, None);
