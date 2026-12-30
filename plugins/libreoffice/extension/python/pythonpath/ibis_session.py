@@ -10,6 +10,7 @@ from hashlib import sha256
 from itertools import chain
 import json
 import os
+import queue
 import secrets
 import subprocess
 import sys
@@ -133,32 +134,70 @@ def remember_list(document, step=None):
     return False
 
 
-def save_plan(snapshot, command):
-    """Only data crosses the thread boundary. A late answer can never change Writer."""
-    ready = threading.Event()
-    plan = None
+def save_plan(snapshot, command, apply=None, read=None):
+    """Only data crosses the thread boundary. A late answer can never change Writer.
+    With `apply` and `read`, this thread makes the change when Ibis asks for it,
+    so that Ibis reads the document as it is afterwards."""
+    turns, over = queue.SimpleQueue(), threading.Event()
+    plan, writes = None, []
 
-    def read():
-        ready.set()
+    def here(work):
+        answer = queue.SimpleQueue()
+        turns.put((work, answer))
+        while True:
+            try:
+                result, error = answer.get(timeout=0.1)
+            except queue.Empty:
+                if over.is_set():
+                    raise WriterError("failed") from None
+                continue
+            if error:
+                raise error
+            return result
+
+    def look():
+        if writes and read:
+            return here(read)
+        turns.put("ready")
         return snapshot
+
+    def write(**edit):
+        writes.append(edit)
+        if apply:
+            if len(writes) > 1:
+                raise WriterError("failed")
+            here(lambda: apply(**edit))
 
     def prepare():
         nonlocal plan
-        writes = []
-        done, failed = run(None, command, read=read, write=lambda **edit: writes.append(edit))
+        done, failed = run(None, command, read=look, write=write)
         if command == "save" and failed == "delayed":
             plan = []
         elif done and not failed and len(writes) <= 1:
             plan = writes
+        turns.put(None)
 
-    worker = threading.Thread(target=prepare, daemon=True)
-    worker.start()
     begin, finish = SAVE_WAIT[command]
-    worker.join(begin)
-    if ready.is_set():
-        worker.join(finish - begin)
-    if not worker.is_alive():
+    started = time.monotonic()
+    limit = started + begin
+    threading.Thread(target=prepare, daemon=True).start()
+    try:
+        while turn := turns.get(timeout=max(0, limit - time.monotonic())):
+            if turn == "ready":
+                limit = started + finish
+                continue
+            work, answer = turn
+            try:
+                answer.put((work(), None))
+            except Exception as error:
+                answer.put((None, error))
+            # Writing a long paper takes its time. Only Ibis is on the clock.
+            limit = time.monotonic() + finish
         return plan
+    except queue.Empty:
+        return None
+    finally:
+        over.set()
 
 
 def list_action(writer, before, current):
@@ -198,22 +237,32 @@ def update_list(document):
 
 
 def save_fields(writer, command, title):
-    """A save can ask for one write. Only apply it here, after a complete reply."""
-    plan = save_plan(writer.read(), command)
-    if plan is None:
-        return "failed"
-    if not plan:
-        return None
-    step = Step(writer.document, title)
-    if not step.alone:
-        return step.end("failed")
-    try:
-        writer.apply(**plan[0])
-        if command == "save":
-            remember_list(writer.document, step)
-    except Exception:
-        return step.end("failed")
-    return step.end(None)
+    """A save asks for one write, and takes it back if Ibis doesn't confirm it."""
+    step = None
+
+    def apply(**edit):
+        nonlocal step
+        step = Step(writer.document, title)
+        if not step.alone:
+            raise WriterError("failed")
+        writer.apply(**edit)
+
+    if command == "save":
+        plan = save_plan(writer.read(), command, apply, writer.read)
+    else:
+        # The Word file's fields last until it is written, so nothing confirms them.
+        plan = save_plan(writer.read(), command)
+        if plan:
+            try:
+                apply(**plan[0])
+            except Exception:
+                plan = None
+    failed = "failed" if plan is None else None
+    if step is None:
+        return failed
+    if command == "save" and not failed:
+        remember_list(writer.document, step)
+    return step.end(failed)
 
 
 def once(document, key):
@@ -457,7 +506,9 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
             retried = True
             messages = begin()
         for message in messages:
-            if not planning:
+            # A save's write runs on Writer's thread, however long the paper.
+            pause = not planning or message.get("action") == "write"
+            if pause:
                 watchdog.cancel()  # The person may take their time with a question.
             if "moved" in message:
                 if moved is not None:
@@ -495,7 +546,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 if command == "change":
                     done["correction"] = message.get("correction")
                 break
-            if not planning:
+            if pause:
                 watchdog = wait()
         else:
             failed = "failed"

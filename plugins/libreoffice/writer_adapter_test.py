@@ -11,6 +11,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import time
@@ -221,7 +222,7 @@ class WriterAdapterTest(unittest.TestCase):
         # Looking over a mock document never ends.
         self.enterContext(patch("ibis_writer.every_paragraph", return_value=[]))
         self.writer.place = Mock(return_value="b1")
-        self.writer.way = Mock(return_value=([()], False))
+        self.writer.way = Mock(return_value=([(self.writer.body, 2)], False))
         self.document.isReadonly.return_value = False
         self.writer.read()
 
@@ -499,6 +500,19 @@ class HelperTest(unittest.TestCase):
         self.assertIsNone(self.session["save_plan"]({"fields": []}, "save"))
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
+
+    def test_save_writes_before_ibis_reads_again_and_only_on_the_callers_thread(self):
+        self.session["frames"] = lambda stream: iter([
+            {"action": "read"}, {"action": "write", "prefs": None, "edits": [1]}, {"action": "read"},
+            {"done": {"written": 1}},
+        ])
+        seen, sent = [], []
+        self.session["send"] = lambda process, frame: sent.append(frame.get("result"))
+        apply = lambda **edit: seen.append((threading.get_ident(), edit["edits"]))  # noqa: E731
+        plan = self.session["save_plan"]({"fields": []}, "save", apply, lambda: {"fields": len(seen)})
+        self.assertEqual(plan, [{"prefs": None, "edits": [1]}])
+        self.assertEqual(seen, [(threading.get_ident(), [1])])
+        self.assertEqual(sent[-1], {"fields": 1})
 
     def test_save_retries_once_when_the_insert_helper_ends_before_its_first_frame(self):
         fresh = self.start.return_value = Mock()
