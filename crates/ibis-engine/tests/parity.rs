@@ -105,10 +105,10 @@ fn picker_task_refusals_match_the_gap_ledger() {
     // Other documented omissions have no standalone task of their own.
     let engine = include_str!("../../../native/linux/src/engine.rs");
     let mut sources = Vec::new();
-    walk(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/linux/src/picker"),
-        &mut sources,
-    );
+    for folder in ["picker", "desktop_focus"] {
+        let shell = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/linux/src");
+        walk(&shell.join(folder), &mut sources);
+    }
     let picker = sources
         .into_iter()
         .filter(|path| !path.ends_with("tests.rs"))
@@ -258,6 +258,10 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         // Invented titles in the project notification privacy test.
         "native/linux/src/picker/app.rs" => &["Invented Harbor", "Invented Lantern", "Island Survey"],
         "native/linux/src/picker/window.rs" => &["Ibis Nightly"],
+        // Fixed first words of the background process's own crash report.
+        "native/linux/src/picker/crash.rs" => &["Ibis daemon panic"],
+        "native/linux/src/desktop_focus/clue/editor.py" => &["Invented tide tables"],
+        "native/linux/src/picker/panels.rs" => &["An invented shoreline and its tides"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
         // The fonts of Google's own sidebar.

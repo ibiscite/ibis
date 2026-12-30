@@ -513,7 +513,10 @@ impl Readers {
                 let (a, b) = (select.from, select.to);
                 let text = !matches!(select.mode, Mode::Region);
                 let tiny = a.x.abs_diff(b.x).saturating_add(a.y.abs_diff(b.y)) < 3000;
-                let clear = a.page == b.page && tiny && matches!(select.mode, Mode::Text | Mode::Region);
+                let clear = select.expected.is_none()
+                    && a.page == b.page
+                    && tiny
+                    && matches!(select.mode, Mode::Text | Mode::Region);
                 self.cancel_where(doc, |a| matches!(a, ReplyTo::Select(_)));
                 self.update(doc, Event::Gesture(!clear), &mut cx)?;
                 if clear {

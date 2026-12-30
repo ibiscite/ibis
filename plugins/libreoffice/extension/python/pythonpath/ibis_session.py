@@ -425,8 +425,10 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
             watchdog.cancel()
             watchdog = wait(False)
         for message in messages:
-            if not saving:
-                watchdog.cancel()  # The person may take their time with a question.
+            # Only Ibis is on the clock, not the person with a question or Writer with a long paper.
+            pause = not saving or "action" in message
+            if pause:
+                watchdog.cancel()
             if "moved" in message:
                 if moved is not None:
                     moved(*message["moved"])
@@ -462,8 +464,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 if command == "change":
                     done["correction"] = message.get("correction")
                 break
-            if not saving:
-                watchdog = wait()
+            if pause:
+                watchdog = wait(False)
         else:
             failed = "failed"
     except Exception:

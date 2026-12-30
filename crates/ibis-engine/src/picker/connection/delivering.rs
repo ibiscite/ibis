@@ -17,6 +17,16 @@ pub(super) struct Delivered {
     pub(super) owed: Option<crate::logbook::citations::Owed>,
 }
 
+impl Delivered {
+    pub(super) fn rememberable(&self) -> bool {
+        self.citation.is_some()
+            && !self
+                .items
+                .iter()
+                .any(|item| item.library == crate::online::lookup_library())
+    }
+}
+
 impl<'a> Connection<'a> {
     /// Whole or not at all: never while the library could not be opened. That
     /// it is the one Settings choose is asked when the file is written.
@@ -56,12 +66,7 @@ impl<'a> Connection<'a> {
 
     pub(super) fn record_delivery(&mut self, mut delivered: Delivered) {
         let settings = self.settings.clone();
-        if delivered.citation.is_some()
-            && !delivered
-                .items
-                .iter()
-                .any(|item| item.library == crate::online::lookup_library())
-        {
+        if delivered.rememberable() {
             let context = crate::recents::learning::Context {
                 app: delivered.target.as_ref(),
                 document: delivered.document.as_ref().map(|doc| doc.identity.as_str()),

@@ -111,6 +111,8 @@ pub(super) struct Plan {
     pub before: Page,
     pub step: Step,
     pub prefs: String,
+    /// The citations this change takes out of a note, by the name they keep.
+    to_text: std::collections::BTreeSet<String>,
 }
 
 impl Plan {
@@ -292,7 +294,27 @@ impl Plan {
             created: None,
             staged: None,
         };
-        Ok(Self { before, step, prefs })
+        let to_text = moves
+            .iter()
+            .filter_map(|step| match step {
+                MoveStep::ToText { citations } => Some(citations),
+                MoveStep::ToNote { .. } => None,
+            })
+            .flatten()
+            .filter_map(|one| {
+                let code = match edits.iter().find(|e| e.id == one.id) {
+                    Some(edit) => &edit.code,
+                    None => &unique(&now.fields, &one.id).ok()?.code,
+                };
+                spot(code)
+            })
+            .collect();
+        Ok(Self {
+            before,
+            step,
+            prefs,
+            to_text,
+        })
     }
 
     pub fn apply(
@@ -319,9 +341,14 @@ impl Plan {
         let result = RefCell::new(None);
         let send = RefCell::new(Some(move || {
             let mut answer = write(doc, self.prefs);
-            let seen = doc.read().and_then(|now| {
+            let seen = doc.read().and_then(|mut now| {
                 if let Ok(outcome) = &mut answer {
                     outcome.locate(&now.fields);
+                    // A citation marked as deleted is held again once it leaves its
+                    // note. Compare what stands there all the same.
+                    for field in &mut now.fields {
+                        field.held &= spot(&field.code).is_none_or(|name| !self.to_text.contains(&name));
+                    }
                 }
                 read(app, &now, None)
             });

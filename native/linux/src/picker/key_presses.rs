@@ -124,6 +124,10 @@ impl Picker {
             return if repeat && is_return(key) { Stop } else { Proceed };
         }
         let mods = mods & gtk::accelerator_get_default_mod_mask();
+        if key == gdk::Key::Escape {
+            self.escapes.set(self.escapes.get().wrapping_add(1));
+            self.menu_return.take();
+        }
         // A refused opening has no scene to supply a Close button.
         if self.opening.get().is_none() {
             if key == gdk::Key::Escape
@@ -145,6 +149,15 @@ impl Picker {
             .as_ref()
             .is_none_or(|w| w.is_ancestor(&self.search) || w == &self.search);
         let editing = focus.as_ref().and_then(|f| f.downcast_ref::<gtk::Text>());
+        if mods.is_empty()
+            && matches!(key, gdk::Key::Up | gdk::Key::Down)
+            && scene.panel.is_none()
+            && editing.is_none()
+            && let Some(change) = self.move_chip(scene, key)
+        {
+            self.press(at, change);
+            return Stop;
+        }
         // A selected passage belongs to GTK's own Copy shortcut.
         if mods == gdk::ModifierType::CONTROL_MASK
             && key == gdk::Key::c

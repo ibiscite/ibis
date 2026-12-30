@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -503,7 +504,9 @@ class WriterLiveTest(unittest.TestCase):
         self.assertIn(other, prefs())
         self.assertEqual(self.restyle(include_url=False, journal_abbreviations=True), [])
         self.assertFalse(self.preferences["journal_abbreviations"])
-        self.assertEqual(prefs(), xml)
+        # Each change has its own mark. Everything else is as it was.
+        step = re.compile('<pref name="ibisStep" value="[^"]*"/>')
+        self.assertEqual(step.sub("", prefs()), step.sub("", xml))
 
     def numbered_list(self):
         self.type("First.")

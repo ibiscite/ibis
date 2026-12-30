@@ -26,17 +26,6 @@ pub struct Client {
     current: Rc<dyn Fn() -> bool>,
 }
 
-// An addition is already committed to the picker, even if the reader has moved on.
-fn added(reply: &Reply) -> Option<PreviewNext> {
-    match reply {
-        Reply::Effect {
-            value: PreviewEffect::Added { next, .. },
-            ..
-        } => Some(*next),
-        _ => None,
-    }
-}
-
 impl Client {
     pub fn new(
         picker: Option<u64>,
@@ -126,7 +115,7 @@ impl Client {
         }
         let (reply, mut completions) = self.send::<M>(params).await?;
         let Reply::Started { job, wait_seconds } = reply else {
-            return (added(&reply).is_some() || current())
+            return current()
                 .then_some(reply)
                 .ok_or_else(|| io::ErrorKind::Interrupted.into());
         };
@@ -150,9 +139,6 @@ impl Client {
         if !self.current() {
             return Err(failed());
         }
-        if terminal.as_ref().is_ok_and(|reply| added(reply).is_some()) {
-            return terminal;
-        }
         if terminal.is_err() || !current() {
             let _ = self
                 .send::<shell_methods::PreviewCancel>(&PreviewJobRequest { job })
@@ -166,21 +152,15 @@ impl Client {
         }
     }
 
-    /// Deliver the picker notification before discarding stale reader effects.
-    pub async fn reader_action(
-        &self,
-        params: &PreviewActRequest,
-        current: impl Fn() -> bool,
-        picker_updated: &dyn Fn(PreviewNext),
-    ) -> io::Result<Reply> {
-        let reply = self.request_preview_act(params, &current).await?;
-        if let Some(next) = added(&reply) {
-            picker_updated(next);
-            if !current() {
-                return Err(io::ErrorKind::Interrupted.into());
-            }
+    pub async fn screen(&self, doc: u64, input: PreviewInput, current: impl Fn() -> bool) -> io::Result<PreviewScreen> {
+        match self
+            .request_preview_place(&PreviewPlaceRequest { doc, input }, current)
+            .await?
+        {
+            Reply::Screen { value } if value.doc == doc => Ok(*value),
+            Reply::Cancelled {} => Err(io::ErrorKind::Interrupted.into()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
         }
-        Ok(reply)
     }
 
     pub async fn act(
@@ -294,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn committed_additions_refresh_the_picker_once_even_if_the_reader_moved_on() {
+    fn only_current_actions_reach_the_window_or_picker() {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
@@ -312,7 +292,7 @@ mod tests {
                         };
                         for (action, value, stale, expected) in [
                             (PreviewAction::Cite, added(), false, 1),
-                            (PreviewAction::Resume, added(), true, 1),
+                            (PreviewAction::Resume, added(), true, 0),
                             (PreviewAction::CopyWithCitation, copy, true, 0),
                             (
                                 PreviewAction::Cite,
@@ -348,8 +328,6 @@ mod tests {
                                     let mut reply = Reply::Effect {
                                         value: value.clone(),
                                         relabeled: Vec::new(),
-                                        selected: None,
-                                        menu: None,
                                     };
                                     if buffered {
                                         assert!(tx.send(Some((1, Arc::new(reply)))).is_ok());
@@ -363,9 +341,16 @@ mod tests {
                             );
                             let updates = Cell::new(0);
                             let request = PreviewActRequest::new(1, action);
-                            let result = client
-                                .reader_action(&request, || current.get(), &|_| updates.set(updates.get() + 1))
-                                .await;
+                            let result = client.request_preview_act(&request, || current.get()).await;
+                            if matches!(
+                                result,
+                                Ok(Reply::Effect {
+                                    value: PreviewEffect::Added { .. },
+                                    ..
+                                })
+                            ) {
+                                updates.set(updates.get() + 1);
+                            }
                             assert_eq!(updates.get(), expected);
                             assert_eq!(
                                 result.err().map(|e| e.kind()),

@@ -1,21 +1,3 @@
-# One line per refusal, checked against the native picker handlers in tests/parity.rs.
+# What one system still lacks that another has: one line per refusal, checked against
+# the native picker handlers in crates/ibis-engine/tests/parity.rs. It is empty before a release.
 # What a system has no use for is in not-on-this-system.txt instead.
-gnome picker capture-screenshot
-gnome picker capture-selection
-gnome picker chosen
-gnome picker copy-crash-report
-gnome picker copy-file
-gnome picker enable-login
-gnome picker permission-files
-gnome picker permission-screen-recording
-gnome picker restart-update
-gnome picker share-file
-gnome picker word
-
-# Other differences within a handler or at opening.
-gnome picker browser-clue
-gnome picker correct-at-caret
-# Document bibliography offers and citation history need an identity that survives reloads.
-gnome picker document-history
-gnome picker sample-hanging-indent
-gnome picker selected-text

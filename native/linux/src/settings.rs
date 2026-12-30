@@ -1,5 +1,5 @@
 mod app_row;
-mod login;
+pub(crate) mod login;
 mod obsidian;
 mod search;
 pub mod updates;

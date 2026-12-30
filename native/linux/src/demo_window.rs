@@ -17,7 +17,7 @@ use ibis_core::contract::{
         HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice,
         HomeWork,
     },
-    picking::{PickerPanel, PickerScene},
+    picking::PickerScene,
 };
 use ibis_core::destination::System;
 use ibis_engine::demo::{
@@ -612,8 +612,9 @@ impl DemoWindow {
         let references = scene
             .and_then(|s| s.citation.as_ref())
             .map_or(&[][..], |line| line.references.as_slice());
-        let entry = matches!(scene.and_then(|s| s.panel.as_ref()), Some(PickerPanel::Paper { paper, .. })
-            if paper.entry.as_ref().is_some_and(|entry| entry.text == citation));
+        let entry = scene
+            .and_then(|s| s.peek.as_ref()?.paper.entry.as_ref())
+            .is_some_and(|entry| entry.text == citation);
         buffer.begin_user_action();
         buffer.delete_selection(true, true);
         let mut at = buffer.iter_at_mark(&buffer.get_insert());
