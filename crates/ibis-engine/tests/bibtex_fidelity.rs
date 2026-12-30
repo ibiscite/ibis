@@ -1,29 +1,14 @@
 //! Invented source-to-paste regressions for #1530.
 #![cfg(test)]
+use crate::support::citation::{APA, IEEE, bib, paste, request, zotero};
 use ibis_core::contract::*;
 use ibis_csl::Formatter;
-use ibis_sources::zotero::{ZoteroItem, map_item};
 use serde_json::{Value, json};
-
-fn bib(fields: &str) -> Snapshot {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("invented.bib");
-    std::fs::write(&path, fields).unwrap();
-    ibis_sources::load_file(&path).unwrap().snapshot
-}
 
 fn article(fields: &str) -> Snapshot {
     bib(&format!(
         "@article{{work,author={{Okafor, Ada}},year={{2026}},journal={{Invented Journal}},{fields}}}"
     ))
-}
-
-fn zotero(fields: Value) -> Snapshot {
-    let item: ZoteroItem = serde_json::from_value(fields).unwrap();
-    Snapshot::new(vec![LibraryObject::Record(
-        map_item(LibraryId::digest(b"invented"), &item).unwrap().record,
-    )])
-    .unwrap()
 }
 
 fn zotero_article(title: &str, extra: Value) -> Snapshot {
@@ -35,52 +20,9 @@ fn zotero_article(title: &str, extra: Value) -> Snapshot {
 }
 
 fn format(formatter: &Formatter, source: &Snapshot, style: &str) -> CitationResult {
-    let request: CitationRequest = serde_json::from_value(json!({
-        "items":source.objects().iter().map(|o|json!({"item":o.object.id()})).collect::<Vec<_>>(),
-        "output":{"kind":"csl","style":style},"form":"bibliography-only"
-    }))
-    .unwrap();
-    formatter.format(source, &request).unwrap()
-}
-
-/// A style's bibliography layout in copied HTML and RTF: the spacing on the
-/// body, the hanging indent on each entry as a paragraph, where Word keeps it.
-struct Layout {
-    html: &'static str,
-    entry: &'static str,
-    close: &'static str,
-    rtf: &'static str,
-}
-const APA: Layout = Layout {
-    html: "line-height: 2; ",
-    entry: "<p class=\"csl-entry\" style=\"margin: 0 0 0em 0.5in; text-indent: -0.5in; \">",
-    close: "</p>",
-    rtf: r"\li720 \fi-720 \sl480 \slmult1 \sa0 ",
-};
-const IEEE: Layout = Layout {
-    html: "line-height: 1.35; ",
-    entry: "<div class=\"csl-entry\">",
-    close: "</div>",
-    rtf: r"\li0 \fi0 \sl240 \slmult1 \sa0 ",
-};
-
-fn paste(result: &CitationResult, layout: &Layout, text: &str, html: &str, rtf: &str) {
-    assert_eq!(result.text, text);
-    let html = format!(
-        "<div class=\"csl-bib-body\" style=\"{}\">{}</div>",
-        layout.html,
-        html.replace("<div class=\"csl-entry\">", layout.entry)
-            .replace("</div>", layout.close)
-    );
-    assert_eq!(result.html.as_deref(), Some(html.as_str()));
-    assert_eq!(
-        result.rtf,
-        Some(format!(
-            "{{\\rtf1\\ansi\\deff0{{\\fonttbl{{\\f0 Times New Roman;}}}}\\f0 {}\n{rtf}\\par\n}}",
-            layout.rtf
-        ))
-    );
-    assert!(result.copy_content(result.outcomes.len()).is_some());
+    formatter
+        .format(source, &request(source, style, CitationForm::BibliographyOnly))
+        .unwrap()
 }
 
 /// `tail` is "" or " URL"; HTML links the URL, as Zotero does.
