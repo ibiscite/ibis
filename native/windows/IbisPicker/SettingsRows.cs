@@ -311,8 +311,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             new TextBlock
             {
                 Text = manager.Line, TextWrapping = TextWrapping.Wrap,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
             },
             new HyperlinkButton { Content = manager.Link, NavigateUri = new Uri(manager.Url), Padding = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight) },
         },

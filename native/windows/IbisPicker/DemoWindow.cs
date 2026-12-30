@@ -681,6 +681,7 @@ internal sealed partial class DemoWindow : Window
                     source.TextHighlighters.Add(new TextHighlighter
                     {
                         Background = Brush(brush),
+                        Foreground = Brush("TextFillColorPrimaryBrush"),
                         Ranges = { new TextRange { StartIndex = at, Length = key.Length } },
                     });
         }

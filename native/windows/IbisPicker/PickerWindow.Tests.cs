@@ -242,6 +242,16 @@ public sealed partial class PickerWindow
         Search.Text = "";
         if (session != 0 || AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: false })
             throw new InvalidOperationException("A new opening starts from nothing.");
+
+        Search.Text = "tidal pools";
+        ShowFailure();
+        OpenForTarget(summoned: false);
+        if (Search.Text != "tidal pools" || initialTyping is not ["tidal pools"])
+            throw new InvalidOperationException("Reconnect must repeat the search that was still on screen.");
+        OpenForTarget();
+        if (Search.Text.Length != 0 || initialTyping.Count != 0)
+            throw new InvalidOperationException("A new summon must not inherit another document's search.");
+        ResetScene();
     }
 
     // The window's own handlers, without an engine, a clipboard or Word.

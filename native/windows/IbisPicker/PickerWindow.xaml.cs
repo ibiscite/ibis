@@ -430,7 +430,8 @@ public sealed partial class PickerWindow : Window
     private void OpenForTarget(bool summoned = true, string? writerToken = null, NativeCapture? shortcut = null)
     {
         reopenFor = capture;
-        BeginLibraryOpen();
+        // A reconnect or a settings refresh continues the search in the open window.
+        BeginLibrarySwitch(summoned ? "" : Search.Text);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned, writerToken: writerToken, shortcut: shortcut));
     }
 

@@ -168,6 +168,9 @@ public sealed partial class IbisWindow
         var source = libraryGeneration;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
         var dialog = ReferenceDialog(card.Heading, content);
+        // The default title cuts off the destination when a merge names two long paths.
+        var dialogHeading = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        dialog.Title = dialogHeading;
         var message = ReviewText("");
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         content.Children.Add(message);
@@ -287,7 +290,8 @@ public sealed partial class IbisWindow
         };
         void Draw(string? error)
         {
-            dialog.Title = card.Heading;
+            dialogHeading.Text = card.Heading;
+            AutomationProperties.SetName(dialog, card.Heading);
             var other = Button(CardRole.Extra);
             extra.Content = other?.Label;
             extra.IsEnabled = other?.Enabled == true;
@@ -407,7 +411,17 @@ public sealed partial class IbisWindow
                     done = answer;
                     break;
                 }
-                Draw(answer is null ? Problem.Title : null);
+                if (sharing && answer is null)
+                {
+                    // The last preview and its destinations belong to the previous choice.
+                    // Keep the choices available, with delivery disabled until a new card arrives.
+                    int preview = Array.FindIndex(card.Rows, row => row.Id == "SharePreview");
+                    if (preview >= 0)
+                        while (rows.Count > preview) rows.RemoveAt(rows.Count - 1);
+                    message.Text = Problem.Title;
+                    message.Visibility = Visibility.Visible;
+                }
+                else Draw(answer is null ? Problem.Title : null);
                 if (answer is null) Problem.IsOpen = false;
                 if ((act is CardActPress || message.Visibility == Visibility.Visible) && dialog.Content is ScrollViewer scroll)
                     scroll.ChangeView(null, 0, null, true);

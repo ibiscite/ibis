@@ -175,7 +175,7 @@ public sealed partial class PickerWindow
         // Capture can outlast another foreground change. Keep screen search's explicit source.
         nint displayWindow = frame is null ? foreground : GetForegroundWindow();
         PlacePopup(displayWindow, frame: frame?.Window == foreground && displayWindow == foreground ? frame : null);
-        AppWindow.IsShownInSwitchers = true;
+        ShowInSwitchers(true);
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
@@ -433,9 +433,16 @@ public sealed partial class PickerWindow
 
         else if (capture is not null)
             captureSuperseded = true;
-        AppWindow.IsShownInSwitchers = true;
+        ShowInSwitchers(true);
         AppWindow.Show(false);
         if (captureSuperseded) ReportFront(false);
+    }
+
+    private void ShowInSwitchers(bool show)
+    {
+        // Desktops without a task switcher can still show and dismiss the picker.
+        try { AppWindow.IsShownInSwitchers = show; }
+        catch (NotImplementedException) { }
     }
 
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
@@ -462,7 +469,7 @@ public sealed partial class PickerWindow
             else
                 demo.Activate();
         }
-        AppWindow.IsShownInSwitchers = false;
+        ShowInSwitchers(false);
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
         if (shown)
