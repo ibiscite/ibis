@@ -2136,6 +2136,9 @@ fn keyboard_help_leaves_the_offer_and_field_alone() {
         .map(|item| item.label.as_str())
         .collect();
     assert_eq!(returns, ["Run Command"]);
+    // The key that opened the commands closes them.
+    let back = p.touch(&menu, button("cmd-Actions"), 0);
+    assert!(back.panel.is_none() && back.citation.is_some());
 }
 
 #[test]

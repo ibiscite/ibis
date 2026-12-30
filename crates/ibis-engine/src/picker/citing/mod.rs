@@ -1481,7 +1481,13 @@ impl Session {
                 }
             }
             Press::Formats(query) => out.push(Out::Formats(query)),
-            Press::Commands => self.menu = Some(Menu::Commands(String::new(), None)),
+            // The same key closes them again, and the search is as it was.
+            Press::Commands => {
+                self.menu = match self.menu {
+                    Some(Menu::Commands(..)) => None,
+                    _ => Some(Menu::Commands(String::new(), None)),
+                };
+            }
             Press::Filter(query) => match &mut self.menu {
                 Some(Menu::Commands(filter, marked) | Menu::Files(_, filter, marked)) => {
                     *filter = query;
