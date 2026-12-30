@@ -2483,11 +2483,19 @@ mod tests {
 
     #[test]
     fn every_command_has_an_example_that_ibis_can_read() {
-        for shown in command()
-            .get_subcommands()
-            .filter(|c| !c.is_hide_set() && c.get_name() != "help")
-        {
-            let start = format!("ibis {} ", shown.get_name());
+        fn shown(of: &Command, typed: &str, all: &mut Vec<(String, Command)>) {
+            for inner in of
+                .get_subcommands()
+                .filter(|c| !c.is_hide_set() && c.get_name() != "help")
+            {
+                let typed = format!("{typed}{} ", inner.get_name());
+                shown(inner, &typed, all);
+                all.push((typed, inner.clone()));
+            }
+        }
+        let mut all = Vec::new();
+        shown(&command(), "ibis ", &mut all);
+        for (start, shown) in all {
             let help = shown.get_after_help().map(ToString::to_string).unwrap_or_default();
             let lines = help
                 .lines()

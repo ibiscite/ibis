@@ -11,7 +11,7 @@ fn tail(label: &str, text: &str) -> Tail {
     (cli(label, &[]), text.to_owned())
 }
 
-/// Lines to copy for the commands whose own help holds none. A test reads each one.
+/// Lines to copy for the commands, at any level, whose own help holds none. A test reads each one.
 const EXAMPLES: &[(&str, &[&str])] = &[
     ("libraries", &["ibis libraries --file refs.bib"]),
     ("zotero-link", &["ibis zotero-link vale2024lanterns --zotero"]),
@@ -61,17 +61,79 @@ const EXAMPLES: &[(&str, &[&str])] = &[
     ("uninstall", &["ibis uninstall"]),
     ("repair", &["ibis repair"]),
     ("completions", &["ibis completions zsh"]),
+    ("bib check", &["ibis bib check refs.bib"]),
+    (
+        "bib fix",
+        &[
+            "ibis bib fix refs.bib --sort",
+            "ibis bib fix refs.bib --protect-capitals --journals",
+        ],
+    ),
+    (
+        "bib replace",
+        &["ibis bib replace refs.bib --find \"J\\. Phys\\.\" --replace \"Journal of Physics\" --field journal"],
+    ),
+    (
+        "bib merge",
+        &["ibis bib merge refs.bib theirs.bib --take vale2024lanterns"],
+    ),
+    ("bib undo", &["ibis bib undo refs.bib TOKEN"]),
+    ("agents status", &["ibis agents status"]),
+    ("agents setup", &["ibis agents setup --dry-run"]),
+    ("agents remove", &["ibis agents remove --dry-run"]),
+    ("settings get", &["ibis settings get language"]),
+    ("settings set", &["ibis settings set row_year true"]),
+    ("settings export", &["ibis settings export ibis-settings.json"]),
+    (
+        "settings import",
+        &["ibis settings import ibis-settings.json --dry-run"],
+    ),
+    ("projects list", &["ibis projects list"]),
+    ("projects schema", &["ibis projects schema"]),
+    (
+        "projects create",
+        &["ibis projects create Thesis --style apa --bibliography refs.bib"],
+    ),
+    ("projects rename", &["ibis projects rename Thesis Dissertation"]),
+    ("projects remove", &["ibis projects remove Thesis"]),
+    ("projects update", &["ibis projects update Thesis --style nature"]),
+    ("proposals list", &["ibis proposals list"]),
+    ("proposals show", &["ibis proposals show ID"]),
+    ("proposals reject", &["ibis proposals reject ID"]),
+    ("gdocs files", &["ibis gdocs files sidebar"]),
+    ("gdocs serve", &["ibis gdocs serve"]),
+    ("word status", &["ibis word status"]),
+    ("word setup", &["ibis word setup"]),
+    ("word remove", &["ibis word remove"]),
+    ("word insert", &["ibis word insert vale2024lanterns --page 12"]),
+    ("word bibliography", &["ibis word bibliography"]),
+    ("word refresh", &["ibis word refresh --style nature"]),
+    ("word undo", &["ibis word undo"]),
+    ("word serve", &["ibis word serve"]),
+    ("obsidian status", &["ibis obsidian status"]),
+    ("obsidian setup", &["ibis obsidian setup --vault Notes"]),
+    ("obsidian remove", &["ibis obsidian remove --vault Notes"]),
+    ("obsidian update", &["ibis obsidian update"]),
+    ("libreoffice status", &["ibis libreoffice status"]),
+    ("libreoffice setup", &["ibis libreoffice setup"]),
 ];
 
 pub(super) fn with_examples(mut root: Command) -> Command {
-    for (name, lines) in EXAMPLES {
-        root = root.mut_subcommand(*name, |command| {
+    fn add(parent: Command, path: &str, lines: &[&str]) -> Command {
+        let (name, inner) = path.split_once(' ').unwrap_or((path, ""));
+        parent.mut_subcommand(name.to_owned(), |command| {
+            if !inner.is_empty() {
+                return add(command, inner, lines);
+            }
             let own = command
                 .get_after_help()
                 .map(|help| format!("{help}\n\n"))
                 .unwrap_or_default();
             command.after_help(format!("{own}Examples:\n  {}", lines.join("\n  ")))
-        });
+        })
+    }
+    for (path, lines) in EXAMPLES {
+        root = add(root, path, lines);
     }
     root
 }
