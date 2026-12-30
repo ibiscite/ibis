@@ -93,8 +93,8 @@ and stops it if it hangs, which `cargo test` never does. Don't name a crate
 with `-p`: Cargo then builds every outside package again. Use invented data.
 
 Tests ask stand-ins, not real apps. A stand-in may say only what the real one has said,
-and `scripts/dev.sh check real` asks the real one again: every release runs it, no pull
-request does.
+and `scripts/dev.sh check real` asks the real one again. Every release asks them all with
+`check release`, which adds Quick Copy; no pull request does.
 
 | Real thing | In the tests | Asked again by |
 | --- | --- | --- |
@@ -135,8 +135,9 @@ beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/
 
 Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
 request also builds Windows and GNOME, and the Mac app when it changes that or
-the core. Main runs the Rust tests on a Mac too; a pull request does only when it
-changes `ibis-os`, `ibis-native` or `ibis-native-ffi`. A draft runs the full Rust
+the core. One that changes only pages nothing reads, such as this one, runs neither
+the tests nor the builds. Main runs the Rust tests on a Mac too; a pull request does
+only when it changes `ibis-os`, `ibis-native`, `ibis-native-ffi` or `ci.yml`. A draft runs the full Rust
 suite in Quick check alone. Its `Checks` stays red until it is marked ready and all
 has run.
 

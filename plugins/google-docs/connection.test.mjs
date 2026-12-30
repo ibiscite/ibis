@@ -241,7 +241,7 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   await once(standIn.listen(0, "127.0.0.1"), "listening");
   address = "http://127.0.0.1:" + standIn.address().port;
   const secret = kept.get("ibis-connection");
-  const fooled = await mount(new Map(kept));
+  await mount(new Map(kept));
   for (let i = 0; i < 200 && !heard.length; i++) await pause(25);
   await pause(500);
   assert.ok(heard.length);

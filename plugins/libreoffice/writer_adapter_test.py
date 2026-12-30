@@ -23,10 +23,13 @@ python = Path(__file__).parent / "extension" / "python"
 sys.path.insert(0, str(python / "pythonpath"))
 from ibis_writer import Writer, WriterError, restore_weight  # noqa: E402
 
+# What the add-on Ibis builds allows: MAX_RESPONSE_BYTES in ibis-link.
+MAX_FRAME = 16 << 20
+
 
 class WriterOpeningTest(unittest.TestCase):
     def setUp(self):
-        build = SimpleNamespace(IBIS="ibis", WORDS={}, MAX_FRAME=64 << 20)
+        build = SimpleNamespace(IBIS="ibis", WORDS={}, MAX_FRAME=MAX_FRAME)
         with patch.dict(sys.modules, ibis_build=build):
             from ibis_session import Front
             self.menu = runpy.run_path(str(python / "ibis.py"))
@@ -372,7 +375,7 @@ class WriterAdapterTest(unittest.TestCase):
 
     def test_refresh_and_bibliography_show_the_engine_message(self):
         words = {"step-refresh": "Refresh", "step-bibliography": "Bibliography", "failed": "Failure"}
-        build = SimpleNamespace(IBIS="ibis", WORDS=words, MAX_FRAME=64 << 20)
+        build = SimpleNamespace(IBIS="ibis", WORDS=words, MAX_FRAME=MAX_FRAME)
         with patch.dict(sys.modules, ibis_build=build):
             menu = runpy.run_path(str(python / "ibis.py"))
         for action in ("refresh", "add_bibliography"):
@@ -386,7 +389,7 @@ class WriterAdapterTest(unittest.TestCase):
 
     def test_document_closed_during_insert_has_no_window_for_a_message(self):
         from com.sun.star.lang import DisposedException
-        build = SimpleNamespace(IBIS="ibis", WORDS={"step-insert": "Insert"}, MAX_FRAME=64 << 20)
+        build = SimpleNamespace(IBIS="ibis", WORDS={"step-insert": "Insert"}, MAX_FRAME=MAX_FRAME)
         with patch.dict(sys.modules, ibis_build=build):
             edit = runpy.run_path(str(python / "ibis.py"))["edit"]
         say = Mock()
@@ -454,7 +457,7 @@ def island_style(styles):
 
 class WordFileTest(unittest.TestCase):
     def setUp(self):
-        build = SimpleNamespace(IBIS="ibis", WORDS={"word-plain": "plain", "word-held": "held"}, MAX_FRAME=64 << 20,
+        build = SimpleNamespace(IBIS="ibis", WORDS={"word-plain": "plain", "word-held": "held"}, MAX_FRAME=MAX_FRAME,
                                 FORMATS={"MS Word 2007 XML": "word"})
         with patch.dict(sys.modules, ibis_build=build):
             self.files = runpy.run_path(str(python / "ibis_files.py"))
@@ -502,7 +505,7 @@ class HelperTest(unittest.TestCase):
         folder = Path(self.enterContext(TemporaryDirectory()))
         self.program = folder / "ibis"
         self.program.touch()
-        build = SimpleNamespace(IBIS=str(self.program), WORDS={}, MAX_FRAME=64 << 20)
+        build = SimpleNamespace(IBIS=str(self.program), WORDS={}, MAX_FRAME=MAX_FRAME)
         with patch.dict(sys.modules, ibis_build=build):
             self.session = runpy.run_path(str(python / "pythonpath" / "ibis_session.py"))["run"].__globals__
         self.helper = Mock()
@@ -792,7 +795,7 @@ class StoppedEditTest(unittest.TestCase):
     """The add-on's own side and the real `ibis`, stopped at every point until it finishes."""
 
     def setUp(self):
-        build = SimpleNamespace(IBIS=os.path.abspath(os.environ["IBIS"]), WORDS={}, MAX_FRAME=64 << 20)
+        build = SimpleNamespace(IBIS=os.path.abspath(os.environ["IBIS"]), WORDS={}, MAX_FRAME=MAX_FRAME)
         with patch.dict(sys.modules, ibis_build=build):
             self.addon = runpy.run_path(str(python / "pythonpath" / "ibis_session.py"))["run"].__globals__
 
