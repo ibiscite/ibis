@@ -241,11 +241,19 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   fingerprints of the text before and after.
   The text itself, which can include citations and parts of your document, is
   kept only for the last 20 changes that Undo can take back. Ibis remembers up
-  to 300 changes. While Citation history is off, finished changes keep no text.
-  Undo can then only take out what was added to a `.bib`, because its key and
-  fingerprint find it in the file. A record that Ibis can no longer read stays in
-  the folder as it is, until you delete it. The folder never leaves this computer
-  and is not part of a settings backup.
+  to 300 changes.
+  While Citation history is off, a change to references in a `.bib` never writes
+  their text to this folder, and other finished changes keep none. What Undo of
+  an edited or removed reference needs stays in the memory of Ibis's background
+  process alone. It is gone when that process ends: at most about a minute after
+  the last Ibis window, menu and connected app has closed, when Ibis updates or
+  the computer restarts, or after a crash. For a command that ran without the
+  background process it is gone when the command ends. Ibis then no longer
+  offers that Undo. It can still take out what was added to a `.bib`, because
+  its key and fingerprint find it in the file.
+  A record that Ibis can no longer read stays in the folder as it is, until you
+  delete it. The folder never leaves this computer and is not part of a settings
+  backup.
 - **References you linked to a PDF:** the same folder's `reader-links` file holds
   the reference you chose for a PDF, with fingerprints of the file and its place.
   It never holds the path.
