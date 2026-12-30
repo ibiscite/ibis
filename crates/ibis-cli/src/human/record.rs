@@ -93,7 +93,7 @@ pub(super) fn terminal_search(hits: &[Row], width: usize, out: Out) -> Option<St
     for (key, byline, title) in rows {
         let separate = out::width(&key) > key_limit;
         if separate {
-            lines.push(out.bold(&key));
+            lines.push(out.cyan(&key));
         }
         let prefix = if separate {
             2.min(width)
@@ -111,7 +111,7 @@ pub(super) fn terminal_search(hits: &[Row], width: usize, out: Out) -> Option<St
         } else {
             format!(
                 "{}{}",
-                out.bold(&key),
+                out.cyan(&key),
                 " ".repeat(key_columns.saturating_sub(out::width(&key)) + 2)
             )
         };

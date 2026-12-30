@@ -110,6 +110,10 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
   scarlet quotation marks and the bird stay.
 - `ibis` alone lists about ten everyday commands. `ibis help` lists them all. The terminal is
   for people who aren't technical too: a wrong word gets a plain sentence and a line to copy.
+- A color in the terminal only repeats what the words say: cyan can be typed, red is wrong,
+  green is fine, bold is a heading, dim can wait. Pipes, files and JSON have none.
+- With no library named or chosen, a folder’s only `.bib` is read, and Ibis says so. Of several,
+  the person names one.
 - Everyday settings first, rare ones under More Options at the foot of the page, and no
   global "advanced" switch.
 - One tip at a time, only in the empty picker, and it stops after three without an answer.

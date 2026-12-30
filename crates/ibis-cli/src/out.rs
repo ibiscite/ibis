@@ -5,15 +5,14 @@ use icu_properties::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Out {
     pub width: Option<usize>,
     pub color: bool,
 }
 
 impl Out {
-    pub fn new(mode: super::OutputMode) -> Self {
-        let terminal = mode.stdout_terminal();
+    pub fn new(terminal: bool) -> Self {
         let columns = std::env::var("COLUMNS").ok().and_then(|s| s.parse().ok());
         Self {
             width: terminal.then(|| native_width().or(columns).filter(|w| *w > 0).unwrap_or(80)),
@@ -25,17 +24,23 @@ impl Out {
         }
     }
 
-    pub fn configured(mode: super::OutputMode, matches: &clap::ArgMatches) -> Self {
-        let mut out = Self::new(mode);
-        match matches.get_one::<String>("color").map(String::as_str) {
-            Some("never") => out.color = false,
+    /// What `--color` says.
+    pub fn when(mut self, when: Option<&str>) -> Self {
+        match when {
+            Some("never") => self.color = false,
             Some("always") => {
-                out.color = true;
+                self.color = true;
                 // Explicit colour asks for human presentation even through a pipe.
-                out.width = out.width.or(Some(80));
+                self.width = self.width.or(Some(80));
             }
             _ => {}
         }
+        self
+    }
+
+    pub fn configured(mode: super::OutputMode, matches: &clap::ArgMatches) -> Self {
+        let when = matches.get_one::<String>("color").map(String::as_str);
+        let mut out = Self::new(mode.stdout_terminal()).when(when);
         if out.width.is_some()
             && let Some(width) = matches.get_one::<u16>("width")
         {
@@ -45,26 +50,27 @@ impl Out {
     }
 
     pub fn bold(self, text: &str) -> String {
-        self.paint(text, 1)
+        self.paint(text, "1")
     }
 
     pub fn dim(self, text: &str) -> String {
-        self.paint(text, 2)
+        self.paint(text, "2")
     }
 
     pub fn red(self, text: &str) -> String {
-        self.paint(text, 31)
+        // Bold too: plain red is faint on a dark background.
+        self.paint(text, "1;31")
     }
 
     pub fn green(self, text: &str) -> String {
-        self.paint(text, 32)
+        self.paint(text, "32")
     }
 
     pub fn cyan(self, text: &str) -> String {
-        self.paint(text, 36)
+        self.paint(text, "36")
     }
 
-    fn paint(self, text: &str, code: u8) -> String {
+    fn paint(self, text: &str, code: &str) -> String {
         if self.color && !text.is_empty() {
             format!("\x1b[{code}m{text}\x1b[0m")
         } else {

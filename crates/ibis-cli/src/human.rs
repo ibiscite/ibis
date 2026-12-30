@@ -1080,8 +1080,7 @@ fn check_finding(finding: &Finding, show_revision: bool, person: bool) -> String
         ),
     };
     let place = check_place(finding.place, person);
-    let gap = if person { "  " } else { "\t" };
-    let mut line = format!("{place}{gap}{key}{gap}{problem}");
+    let mut line = format!("{place}\t{key}\t{problem}");
     if show_revision && let Some(revision) = &finding.revision {
         line.push_str(&format!("\n\t\t{}", revision.message(field, cli)));
     }

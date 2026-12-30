@@ -261,6 +261,34 @@ fn named_libraries_replace_the_app_and_servers_read_it_only_when_asked() {
 }
 
 #[test]
+fn the_only_bib_in_the_folder_is_read_when_nothing_is_chosen() {
+    let home = Home::new();
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, title: &str| {
+        let entry = format!("@book{{{title}2024, title={{{title} tables}}, year={{2024}}}}");
+        std::fs::write(folder.path().join(name), entry).unwrap();
+    };
+    let search = |home: &Home| {
+        let mut command = home.command(&["search", "tables"]);
+        crate::decode(command.current_dir(folder.path()).output().unwrap())
+    };
+    let (code, _, stderr) = search(&home);
+    assert!(code == 2 && stderr.contains("--file refs.bib"), "{stderr}");
+    write("refs.bib", "tide");
+    let (code, stdout, stderr) = search(&home);
+    assert!(code == 0 && stdout.contains("tide2024"), "{stderr}");
+    assert!(stderr.contains("Reading refs.bib in this folder"), "{stderr}");
+    write("other.bib", "lake");
+    let (code, stdout, stderr) = search(&home);
+    assert_eq!((code, stdout.as_str()), (2, ""));
+    assert!(stderr.contains("other.bib, refs.bib"), "{stderr}");
+    // The library chosen in the app stays the one that is read.
+    home.choose(PROFILE, &home.library("chosen.bib"));
+    let (code, _, stderr) = search(&home);
+    assert!(code == 0 && !stderr.contains("in this folder"), "{stderr}");
+}
+
+#[test]
 fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
     let home = Home::new();
     let library = home.library("refs.bib");

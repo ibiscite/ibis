@@ -567,6 +567,27 @@ The build finds it, and deleting the folder takes it out again. `docs/cli.md` an
   the files that were shown. Settings, `ibis accounts` and the Share sheet list what is declared.
   Give each service its row in [PRIVACY.md](../PRIVACY.md).
 
+`run` in the declaration says how it is started. Take the first row that fits:
+
+| What a person gets | `run` | Copy |
+|---|---|---|
+| A list, a report, a question or a change they then confirm | `Plan` | `reading_week` |
+| A button beside a checked document or one of its findings | `Document` | `repair_key` |
+| A switch of `ibis bib fix` | `Fix` | `sort_entries` |
+| A command of `ibis bib` with values of its own | `Bib` | `change_keys` |
+| A form or a dropped file in the Library | `Library` | `attach_pdf` |
+| A pack sent to a service | `Send` | `upload` |
+
+The other ways each belong to one or two features that a window treats in its own way, such as
+a button that opens a file dialog (`reply`) or a report on the whole library (`check_library`).
+Don't copy them. They were weighed against one common way and kept: a common one would end an
+open report when the window refreshes, or still need the file dialog beside it.
+
+To try it: write `mod.rs` and its words, run `node scripts/gen.mjs`, then
+`cargo nextest run -p ibis-engine -E 'test(abilities::)'`. Every folder here can be deleted and
+Ibis still builds; keep it so. What the compiler then calls unused was only there for that
+feature and goes with it.
+
 The command, the menu entries, the window's view or card and the AI tool are made from the
 declaration on every system. A picker command that runs one names its folder under
 `needs` in `picker_commands.rs`, and goes when the folder does. Copy the ability there that is nearest to yours.

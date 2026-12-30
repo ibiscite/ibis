@@ -54,6 +54,7 @@ pub fn run_daemon() -> u8 {
 }
 mod accounts;
 mod libreoffice;
+mod look;
 mod obsidian;
 mod proposals;
 /// JSON-RPC messages, for `ibis serve` and the daemon.
@@ -117,7 +118,9 @@ Try it with your own words:
   ibis search lantern          find a reference and its key
   ibis cite vale2024lanterns   write the citation for that key";
 const FIRST_MORE: &str = "\
-One command: ibis help cite. All commands: ibis help";
+More help:
+  ibis help cite   one command
+  ibis help        all commands";
 
 const ROOT_HELP: &str = "\
 Examples:
@@ -256,6 +259,10 @@ fn page_range(text: &str) -> Result<(u32, u32), String> {
 
 #[doc(hidden)]
 pub fn command() -> Command {
+    usage::with_examples(tree())
+}
+
+fn tree() -> Command {
     // Keep list values in their own scope: clap's global propagation replaces
     // root values when the same flag also appears after the subcommand.
     let file = Arg::new("file")
@@ -595,6 +602,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     mode: OutputMode,
     defaults: Defaults,
 ) -> u8 {
+    let look = look::Look::of(mode, &arguments);
     // A person at a terminal gets a start; a script still gets the usage error.
     if arguments.len() < 2 && mode.stdout_terminal() {
         return emit_plain(
@@ -610,6 +618,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             &mut output,
             &mut errors,
             mode,
+            look,
         );
     }
     let program = program_name(arguments.first());
@@ -634,6 +643,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                     &mut output,
                     &mut errors,
                     mode,
+                    look,
                 );
             }
             // A line break typed in an argument must not start a forged line.
@@ -662,6 +672,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 &mut output,
                 &mut errors,
                 mode,
+                look,
             );
         }
     };
@@ -679,12 +690,13 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 &mut output,
                 &mut errors,
                 mode,
+                look,
             );
         }
     }
     if let Some(("help", args)) = matches.subcommand() {
         let help = command_help(&program, args.get_one::<String>("command"));
-        return emit_plain(json, Ok(help), &mut output, &mut errors, mode);
+        return emit_plain(json, Ok(help), &mut output, &mut errors, mode, look);
     }
     let libraries = library_options(&matches);
     let done = execute(supplied, &matches, defaults, &mut input, &mut output, &mut errors, mode);
@@ -695,6 +707,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             Ok(result),
             None,
             Presentation {
+                look,
                 libraries: &libraries,
                 terminal_summary: true,
                 notes: &notes,
@@ -714,6 +727,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 Ok(result),
                 citing.as_ref(),
                 Presentation {
+                    look,
                     libraries: &libraries,
                     terminal_summary: matches.subcommand_name() == Some("libraries"),
                     notes: &[],
@@ -734,7 +748,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 error.code.exit_code().value()
             }
         }
-        Err(failure) => emit_plain(json, Err(failure), &mut output, &mut errors, mode),
+        Err(failure) => emit_plain(json, Err(failure), &mut output, &mut errors, mode, look),
     }
 }
 
@@ -841,7 +855,7 @@ fn first_screen(chosen: bool) -> String {
         .disable_help_subcommand(true)
         .help_template("Every day:\n{subcommands}{after-help}")
         .after_help(format!(
-            "{}\n{FIRST_MORE}",
+            "{}\n\n{FIRST_MORE}",
             if chosen { FIRST_STEPS_CHOSEN } else { FIRST_STEPS }
         ))
         .subcommands(everyday)
@@ -1534,6 +1548,11 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return serve(engine()?, matches, args, defaults, input, output);
     }
     let opened = open_libraries(&backend, matches, name, defaults)?;
+    if let Some(file) = &opened.beside {
+        let note = cli("cli-bib-beside", &[("path", &human::field(file))]);
+        write_stream(errors, format!("ibis: {}\n", terminal_display(&note)).as_bytes())
+            .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
+    }
     if name == "sources" {
         return Ok(Execution::Result(
             local(sources::run(engine()?, matches, args, &opened.names, &opened.tokens)?),
@@ -1654,8 +1673,34 @@ impl<'a> ServedLibraries<'a> {
 #[derive(Default)]
 struct OpenedLibraries {
     unread_bibliography: Vec<ibis_engine::BibliographyName>,
+    /// The only `.bib` in this folder, read because nothing was named or chosen.
+    beside: Option<String>,
     names: std::collections::BTreeMap<String, String>,
     tokens: std::collections::BTreeMap<LibraryId, String>,
+}
+
+/// With no library named or chosen, a folder's only `.bib` is the one meant. Of
+/// several, the person says which.
+fn bib_beside(unchosen: Failure) -> Result<(String, PathBuf), Failure> {
+    let folder = std::env::current_dir().ok().and_then(|folder| folder.read_dir().ok());
+    let mut found: Vec<_> = folder
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) && path.is_file())
+        .filter_map(|path| Some((path.file_name()?.to_str()?.to_owned(), path)))
+        .filter(|(name, _)| !name.starts_with('.'))
+        .collect();
+    found.sort();
+    if found.len() > 1 {
+        let names: Vec<_> = found.iter().map(|(name, _)| human::field(name)).collect();
+        return Err(Failure::explained(
+            unchosen.engine_error(),
+            cli("cli-bibs-beside", &[("names", &names.join(", ")), ("first", &names[0])]),
+        ));
+    }
+    found.pop().ok_or(unchosen)
 }
 
 /// Opens the libraries named here (or chosen in the app), retaining each
@@ -1787,12 +1832,19 @@ fn open_libraries_using(
     let online_only = matches
         .subcommand_matches("verify")
         .is_some_and(|verify| verify.get_flag("online"));
+    let mut beside = None;
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
         match load_app() {
             Ok(app) => Some(app),
             Err(failure)
                 if online_only && !asked && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen) =>
             {
+                None
+            }
+            Err(failure) if !asked && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen) => {
+                let (name, file) = bib_beside(failure)?;
+                beside = Some(name);
+                files.push(file);
                 None
             }
             Err(failure) => return Err(failure),
@@ -1948,6 +2000,7 @@ fn open_libraries_using(
         dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
     Ok(OpenedLibraries {
+        beside,
         names,
         tokens,
         unread_bibliography,
@@ -2072,6 +2125,7 @@ fn stdin_json(input: &mut impl BufRead) -> Result<Value, EngineError> {
 }
 #[derive(Default)]
 struct Presentation<'a> {
+    look: look::Look,
     libraries: &'a str,
     // Only search/libraries: every source field was escaped before styling.
     terminal_summary: bool,
@@ -2085,8 +2139,23 @@ fn emit_plain(
     output: &mut impl Write,
     errors: &mut impl Write,
     mode: OutputMode,
+    look: look::Look,
 ) -> u8 {
-    emit(json, result, None, Presentation::default(), output, errors, mode)
+    let presentation = Presentation {
+        look,
+        ..Presentation::default()
+    };
+    emit(json, result, None, presentation, output, errors, mode)
+}
+
+/// What a terminal shows in its own way.
+fn kind(result: &DispatchResult) -> look::Kind {
+    match &result.data {
+        Response::Engine(Reply::Check(_)) => look::Kind::Check,
+        Response::Engine(Reply::Show(_)) => look::Kind::Reference,
+        Response::Local(data) if data.is_null() || data.get("help").is_some() => look::Kind::Help,
+        _ => look::Kind::Other,
+    }
 }
 
 fn emit(
@@ -2101,10 +2170,19 @@ fn emit(
     // Continuation lines are indented, so no text inside a message can pass
     // for a separate `ibis:` diagnostic.
     let mut diagnostics = String::new();
+    let look = presentation.look;
+    let failed = result.is_err();
+    let kind = result.as_ref().map(kind).unwrap_or_default();
     let mut say = |line: &str| {
-        let text = terminal_display(line);
+        let text = look::dress(look::Kind::Help, &terminal_display(line), look.errors);
         let mut lines = text.split('\n');
-        diagnostics.push_str("ibis: ");
+        let name = if failed {
+            look.errors.red("ibis:")
+        } else {
+            look.errors.bold("ibis:")
+        };
+        diagnostics.push_str(&name);
+        diagnostics.push(' ');
         diagnostics.push_str(lines.next().unwrap_or_default());
         diagnostics.push('\n');
         for line in lines {
@@ -2219,8 +2297,10 @@ fn emit(
                 },
             );
         };
-        if !json && mode.stdout_terminal() && !presentation.terminal_summary {
-            encoded = terminal_display(&String::from_utf8_lossy(&encoded)).into_bytes();
+        let person = mode.stdout_terminal() || look.output.width.is_some();
+        if !json && person && !presentation.terminal_summary {
+            let safe = terminal_display(&String::from_utf8_lossy(&encoded));
+            encoded = look::dress(kind, &safe, look.output).into_bytes();
         }
         // An empty keys-only selection has no lines, including no trailing newline.
         if json || !presentation.keys_only || !encoded.is_empty() {
@@ -2292,7 +2372,7 @@ mod tests {
             Vec::new(),
             OutputMode::Terminal,
         );
-        let shown = String::from_utf8(shown).unwrap();
+        let shown = look::plain(&String::from_utf8(shown).unwrap());
         assert_eq!(ran, 0);
         let listed = shown.lines().skip_while(|line| *line != "Every day:").skip(1);
         let listed: Vec<_> = listed.take_while(|line| !line.is_empty()).collect();
@@ -2306,7 +2386,7 @@ mod tests {
             })
             .collect();
         assert_eq!(names, EVERYDAY, "{shown}");
-        assert!(shown.contains("All commands: ibis help"));
+        assert!(shown.contains("ibis help        all commands"));
         let all = command_help("ibis", None).text.unwrap();
         assert!(
             command()
@@ -2325,13 +2405,14 @@ mod tests {
                 .collect();
             let ran = run(words, &b""[..], Vec::new(), &mut errors, OutputMode::Terminal);
             assert_eq!(ran, ExitCode::Usage.value(), "{typed:?}");
-            String::from_utf8(errors).unwrap()
+            look::plain(&String::from_utf8(errors).unwrap())
         };
         for (typed, told) in [
             (&["serch", "lantern"][..], "ibis search lantern"),
+            (&["10.1234/lanterns"], "ibis add 10.1234/lanterns --bib"),
             (&["northern caves"], "ibis search \"northern caves\""),
             (&["bib", "draft.md"], "check, fix"),
-            (&["cite", "--styel", "apa", "fen2023clouds"], "Did you mean: --style"),
+            (&["cite", "--styel", "apa", "fen2023clouds"], "Did you mean:  --style"),
             (&["add", "10.1234/lanterns"], "--to-zotero"),
         ] {
             let text = said(typed);
@@ -2355,7 +2436,33 @@ mod tests {
                 "{short}"
             );
             assert_eq!(short.contains("Examples:"), example, "{short}");
-            assert_eq!(text.contains("For example: ibis "), example, "{text}");
+            assert_eq!(text.contains("For example:  ibis "), example, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_command_has_an_example_that_ibis_can_read() {
+        for shown in command()
+            .get_subcommands()
+            .filter(|c| !c.is_hide_set() && c.get_name() != "help")
+        {
+            let start = format!("ibis {} ", shown.get_name());
+            let help = shown.get_after_help().map(ToString::to_string).unwrap_or_default();
+            let lines = help
+                .lines()
+                .map(str::trim)
+                .map(|line| line.split("  #").next().unwrap_or(line).trim());
+            let lines: Vec<_> = lines.filter(|line| format!("{line} ").starts_with(&start)).collect();
+            assert!(!lines.is_empty(), "{start}has no example");
+            // What a shell would do with a pipe or a file is not Ibis's to read.
+            for line in lines.iter().filter(|line| !line.contains(['|', '<', '>', '\''])) {
+                let quoted = line.split('"').enumerate().flat_map(|(at, part)| match at % 2 {
+                    1 => vec![part],
+                    _ => part.split_whitespace().collect(),
+                });
+                let read = command().try_get_matches_from(quoted);
+                assert!(read.is_ok(), "{line}: {}", read.unwrap_err());
+            }
         }
     }
 

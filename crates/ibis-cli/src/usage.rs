@@ -4,6 +4,78 @@ use super::cli;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, Command};
 
+/// A label with its colon, and what stands beside it.
+type Tail = (String, String);
+
+fn tail(label: &str, text: &str) -> Tail {
+    (cli(label, &[]), text.to_owned())
+}
+
+/// Lines to copy for the commands whose own help holds none. A test reads each one.
+const EXAMPLES: &[(&str, &[&str])] = &[
+    ("libraries", &["ibis libraries --file refs.bib"]),
+    ("zotero-link", &["ibis zotero-link vale2024lanterns --zotero"]),
+    (
+        "lookup",
+        &["ibis lookup 10.1234/lanterns", "ibis lookup --pdf paper.pdf"],
+    ),
+    ("undo", &["ibis undo ADDITION"]),
+    (
+        "verify",
+        &[
+            "ibis verify \"[@vale2024lanterns]\" --file refs.bib",
+            "ibis verify references.txt --online",
+        ],
+    ),
+    ("import-preview", &["ibis import-preview refs.bib"]),
+    ("format", &["ibis format thesis.docx --to thesis-apa.docx --style apa"]),
+    ("correct-pages", &["ibis correct-pages thesis.md --file refs.bib"]),
+    (
+        "reference-set",
+        &["ibis reference-set references.json --mint vale2024lanterns --file refs.bib"],
+    ),
+    ("index", &["ibis index vale2024lanterns"]),
+    ("index-status", &["ibis index-status"]),
+    ("outputs", &["ibis outputs"]),
+    ("schema", &["ibis schema cite"]),
+    ("serve", &["ibis serve --stdio --file refs.bib"]),
+    ("mcp", &["ibis mcp --app-libraries"]),
+    (
+        "preview",
+        &["ibis preview paper.pdf --page 12", "ibis preview vale2024lanterns"],
+    ),
+    ("toggle", &["ibis toggle"]),
+    ("doctor", &["ibis doctor"]),
+    ("feedback", &["ibis feedback", "ibis feedback --idea"]),
+    ("agents", &["ibis agents status", "ibis agents setup"]),
+    (
+        "settings",
+        &["ibis settings get language", "ibis settings export ibis-settings.json"],
+    ),
+    ("projects", &["ibis projects list"]),
+    ("proposals", &["ibis proposals list"]),
+    ("gdocs", &["ibis gdocs serve"]),
+    ("word", &["ibis word status", "ibis word setup"]),
+    ("obsidian", &["ibis obsidian status"]),
+    ("libreoffice", &["ibis libreoffice status", "ibis libreoffice setup"]),
+    ("uninstall", &["ibis uninstall"]),
+    ("repair", &["ibis repair"]),
+    ("completions", &["ibis completions zsh"]),
+];
+
+pub(super) fn with_examples(mut root: Command) -> Command {
+    for (name, lines) in EXAMPLES {
+        root = root.mut_subcommand(*name, |command| {
+            let own = command
+                .get_after_help()
+                .map(|help| format!("{help}\n\n"))
+                .unwrap_or_default();
+            command.after_help(format!("{own}Examples:\n  {}", lines.join("\n  ")))
+        });
+    }
+    root
+}
+
 /// The command the words name, how it is typed, and the help that holds its examples.
 struct Meant {
     command: Command,
@@ -33,19 +105,19 @@ fn meant(program: &str, words: &[String]) -> Meant {
 }
 
 impl Meant {
-    fn example(&self) -> Option<String> {
+    fn example(&self) -> Option<Tail> {
         let start = format!("{} ", self.typed);
         let line = examples(&self.help, &start).next()?;
-        Some(cli("cli-usage-example", &[("command", line)]))
+        Some(tail("cli-usage-example", line))
     }
     /// `ibis help` names a command of the first level.
-    fn more(&self) -> String {
+    fn more(&self) -> Tail {
         let command = match self.typed.split(' ').collect::<Vec<_>>()[..] {
             [program] => format!("{program} help"),
             [program, name] => format!("{program} help {name}"),
             _ => format!("{} --help", self.typed),
         };
-        cli("cli-usage-more", &[("command", &command)])
+        tail("cli-usage-more", &command)
     }
     /// Each thing a missing place takes, with its line from the help.
     fn needs(&self, missing: &[String]) -> Vec<(String, String)> {
@@ -99,56 +171,61 @@ fn texts(error: &clap::Error, kind: ContextKind) -> Vec<String> {
 pub(super) fn sentence(program: &str, words: &[String], error: &clap::Error) -> Option<String> {
     let meant = meant(program, words);
     let typed = meant.typed.as_str();
+    let mut more = Vec::new();
     let mut lines = match error.kind() {
         ErrorKind::MissingRequiredArgument => {
             let needs = meant.needs(&texts(error, ContextKind::InvalidArg));
             let wide = needs.iter().map(|(name, _)| name.chars().count()).max()?;
-            let mut lines = vec![cli("cli-usage-needs", &[("command", typed)])];
+            let mut lines = vec![cli("cli-usage-needs", &[("command", typed)]), String::new()];
             lines.extend(
                 needs
                     .iter()
-                    .map(|(name, help)| format!("    {name:wide$}  {help}").trim_end().to_owned()),
+                    .map(|(name, help)| format!("  {name:wide$}  {help}").trim_end().to_owned()),
             );
             lines
         }
         // With no word at all, the list of commands is the answer.
         ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand if typed != program => {
-            vec![
-                cli("cli-usage-choose", &[("command", typed)]),
-                cli("cli-usage-choices", &[("choices", &choices(&meant.command))]),
-            ]
+            more.push(tail("cli-usage-choices", &choices(&meant.command)));
+            vec![cli("cli-usage-choose", &[("command", typed)])]
         }
         ErrorKind::InvalidSubcommand => {
             let word = texts(error, ContextKind::InvalidSubcommand).pop()?;
-            let mut lines = vec![cli("cli-usage-unknown-command", &[("command", typed), ("word", &word)])];
+            let lines = vec![cli("cli-usage-unknown-command", &[("command", typed), ("word", &word)])];
             // clap puts the closest last. Several words are what someone looks for.
             let near = texts(error, ContextKind::SuggestedSubcommand).pop();
-            if let Some(near) = near.filter(|_| !word.contains(char::is_whitespace)) {
+            if typed == program && ibis_core::identifier::public_doi(&word).is_some() {
+                let whole = format!("{program} add {word} --bib refs.bib");
+                more.push(tail("cli-usage-add", &whole));
+            } else if let Some(near) = near.filter(|_| !word.contains(char::is_whitespace)) {
                 let words = words.iter().map(|one| quoted(if *one == word { &near } else { one }));
                 let whole = format!("{program} {}", words.collect::<Vec<_>>().join(" "));
-                lines.push(cli("cli-usage-near", &[("near", &whole)]));
+                more.push(tail("cli-usage-near", &whole));
             } else if typed == program {
                 let whole = format!("{program} search {}", quoted(&word));
-                lines.push(cli("cli-usage-search", &[("command", &whole)]));
+                more.push(tail("cli-usage-search", &whole));
             } else {
-                lines.push(cli("cli-usage-choices", &[("choices", &choices(&meant.command))]));
+                more.push(tail("cli-usage-choices", &choices(&meant.command)));
             }
             lines
         }
         ErrorKind::UnknownArgument => {
             let word = texts(error, ContextKind::InvalidArg).pop()?;
-            let mut lines = vec![cli("cli-usage-unknown-option", &[("command", typed), ("word", &word)])];
+            let lines = vec![cli("cli-usage-unknown-option", &[("command", typed), ("word", &word)])];
             if let Some(near) = texts(error, ContextKind::SuggestedArg).pop() {
-                lines.push(cli("cli-usage-near", &[("near", &near)]));
+                more.push(tail("cli-usage-near", &near));
             }
             lines
         }
         _ => return None,
     };
     if error.kind() != ErrorKind::InvalidSubcommand {
-        lines.extend(meant.example());
+        more.extend(meant.example());
     }
-    lines.push(meant.more());
+    more.push(meant.more());
+    let wide = more.iter().map(|(label, _)| label.chars().count()).max().unwrap_or(0);
+    lines.push(String::new());
+    lines.extend(more.iter().map(|(label, text)| format!("{label:wide$}  {text}")));
     Some(lines.join("\n"))
 }
 
