@@ -263,12 +263,15 @@ fn command_record() {
     }
     tools(&home, id, &mut data);
     let file = "tests/commands.json";
-    let mut expected: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    let expected: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    // Without the page helper, what only it can answer stays as it was recorded.
     if !images {
-        expected.as_object_mut().unwrap().remove("answer page-image");
-        for (key, profile) in expected.as_object_mut().unwrap() {
-            if key.starts_with("profile ") {
-                profile.as_object_mut().unwrap().remove("page_image");
+        data["answer page-image"] = expected["answer page-image"].clone();
+        for (key, profile) in data.as_object_mut().unwrap() {
+            if let Some(image) = expected[key].get("page_image")
+                && key.starts_with("profile ")
+            {
+                profile["page_image"] = image.clone();
             }
         }
     }
@@ -281,8 +284,8 @@ fn command_record() {
             }
         }
         assert!(
-            std::env::var("IBIS_BLESS").as_deref() == Ok("1") && images,
-            "{file} changed. See tests/proposals/commands.rs to renew with the page helper"
+            std::env::var("IBIS_BLESS").as_deref() == Ok("1"),
+            "{file} changed. The first line of tests/proposals/commands.rs renews it"
         );
         let rows: Vec<_> = data
             .as_object()

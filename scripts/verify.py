@@ -145,6 +145,8 @@ def tests(paths, quick):
     chosen += [AREAS[name][0] for name, touched in areas.items() if touched]
     if any(path.startswith(("crates/", "native/", "plugins/", "brand/", "locales/", "docs/cli.md", "fixtures/")) for path in paths):
         chosen.append(LISTS)
+    if any(path.startswith("crates/ibis-engine/src/abilities/") for path in paths):
+        chosen.append("test(=proposals::commands::command_record)")
     if everything or any(path.startswith("fixtures/") for path in paths):
         chosen.append("all()" if not quick else LISTS)
     elif not quick:

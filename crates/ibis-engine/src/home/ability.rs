@@ -449,7 +449,7 @@ fn lines(edit: &ShownEdit) -> Vec<String> {
 }
 
 #[test]
-fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
+fn a_list_filters_the_shown_marks_and_keeps_the_links() {
     use ibis_core::contract::ability::ShownRow;
     let dir = tempfile::tempdir().unwrap();
     let work = Work::local(
@@ -466,7 +466,7 @@ fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
         facts: vec![],
     };
     let mut shown = ShownRows {
-        title: "Reading Week".into(),
+        title: "A list".into(),
         empty: "Nothing here".into(),
         only_notes: Some("Only marks with comments".into()),
         notice: Some("This week".into()),
@@ -477,7 +477,7 @@ fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
         _ => panic!("expected a page"),
     };
     let all = page(
-        work.show_page(AbilityRequest::of("reading-week"), shown.clone(), false, None)
+        work.show_page(AbilityRequest::of("a-list"), shown.clone(), false, None)
             .unwrap(),
     );
     assert_eq!(all.rows.len(), 3);
@@ -505,10 +505,7 @@ fn reading_week_filters_the_shown_marks_and_keeps_the_links() {
     );
     assert_eq!(filter(noted.revision, 0).rows.len(), 3);
     shown.rows.pop();
-    let none = page(
-        work.show_page(AbilityRequest::of("reading-week"), shown, true, None)
-            .unwrap(),
-    );
+    let none = page(work.show_page(AbilityRequest::of("a-list"), shown, true, None).unwrap());
     assert_eq!(none.message.as_deref(), Some("This week"));
     assert_eq!(none.rows[1].details, ["Nothing here"]);
 }
