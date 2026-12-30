@@ -35,7 +35,7 @@ export class FakeDoc {
   at = null;
   segment = null;
   constructor(text = "", offset = text.length, source = readFileSync(new URL("Code.js", import.meta.url), "utf8")) {
-    this.data = { text: " " + text + "\n", names: {}, notes: {}, marks: {} };
+    this.data = { text: " " + text + "\n", names: {}, notes: {}, marks: {}, styles: {} };
     this.offset = offset;
     this.context = vm.createContext({
       DocumentApp: { getActiveDocument: () => this, ElementType: type },
@@ -89,7 +89,7 @@ export class FakeDoc {
   }
   get() {
     const { text, names, notes, marks } = this.data;
-    const read = (story, from, marks = {}) => {
+    const read = (story, from, marks = {}, segment = "") => {
       let pos = from;
       const position = at => at ? { startIndex: at } : {};
       const paragraph = () => {
@@ -100,7 +100,7 @@ export class FakeDoc {
           const at = pos++;
           elements.push({ ...position(at), endIndex: pos, ...(marks[at] ?
             { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
-              { inlineObjectElement: {} } : { textRun: { content: ch,
+              { inlineObjectElement: {} } : { textRun: { content: ch, textStyle: this.data.styles[segment]?.[at],
               ...(from === 1 && this.raised?.includes(at) && { textStyle: { baselineOffset: "SUPERSCRIPT" } }) } }) });
         }
         return { ...position(startIndex), endIndex: pos, paragraph: { elements } };
@@ -123,7 +123,7 @@ export class FakeDoc {
       };
       return blocks([]);
     };
-    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, said]) => [id, { content: read(said, 0) }]));
+    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, said]) => [id, { content: read(said, 0, {}, id) }]));
     const namedRanges = Object.fromEntries(Object.entries(names).map(([id, range]) => [id, { namedRanges: [range] }]));
     return { documentId: this.id, revisionId: String(this.revision),
       tabs: [{ tabProperties: { tabId: this.tab }, documentTab: {
@@ -170,6 +170,10 @@ export class FakeDoc {
           ranges: [{ ...(segmentId && { segmentId }), ...(startIndex && { startIndex }), endIndex }] };
       } else if (method === "updateParagraphStyle" || method === "updateTextStyle") {
         assert.ok(at.endIndex > at.startIndex && at.endIndex <= story.length);
+        if (value.textStyle) {
+          const runs = next.styles[at.segmentId ?? ""] ??= [];
+          for (let i = at.startIndex; i < at.endIndex; i++) runs[i] = value.textStyle;
+        }
       } else {
         assert.ok(["insertText", "deleteContentRange", "createFootnote"].includes(method));
         const start = at.index ?? at.startIndex, end = at.endIndex ?? start;
@@ -198,6 +202,9 @@ export class FakeDoc {
 
 function splice(data, start, end, insert, segment) {
   const story = segment ? data.notes[segment] : data.text;
+  const key = segment ?? "";
+  const runs = data.styles[key];
+  if (runs) data.styles[key] = runs.slice(0, start).concat(Array(insert.length), runs.slice(end));
   const result = story.slice(0, start) + insert + story.slice(end);
   if (segment) data.notes[segment] = result;
   else {
@@ -208,6 +215,7 @@ function splice(data, start, end, insert, segment) {
       else if (+key >= end) marks[+key + start - end + insert.length] = note;
       else {
         delete data.notes[note];
+        delete data.styles[note];
         for (const [id, { ranges }] of Object.entries(data.names)) if (ranges?.[0].segmentId === note) delete data.names[id];
       }
     }
