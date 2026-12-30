@@ -251,7 +251,19 @@ impl PickerApplication {
                 state.hold.take();
                 app.quit();
             };
+            // An update downloads first, and a save can be refused meanwhile. The words
+            // in an open form are nowhere else, so the update waits for another press.
+            let form = |state: &Self| {
+                state
+                    .ibis_window
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|window| window.show_form())
+            };
             if !saving(state) {
+                if settings::updates::asked() && form(state) {
+                    return settings::updates::stay();
+                }
                 return quit(state, app);
             }
             // A reference that waits to be saved is nowhere else yet. If it
@@ -265,12 +277,7 @@ impl PickerApplication {
                     glib::timeout_future(Duration::from_millis(100)).await;
                 }
                 state.quitting.set(false);
-                let kept = state
-                    .ibis_window
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|window| window.form_open());
-                if kept {
+                if form(&state) {
                     settings::updates::stay();
                 } else {
                     quit(&state, &app);

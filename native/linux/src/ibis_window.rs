@@ -438,8 +438,13 @@ impl IbisWindow {
         self.0.saving()
     }
 
-    pub fn form_open(&self) -> bool {
-        self.0.window.visible_dialog().is_some()
+    /// Brings an open form to the front, and says whether there is one.
+    pub fn show_form(&self) -> bool {
+        let open = self.0.window.visible_dialog().is_some();
+        if open {
+            self.0.window.present();
+        }
+        open
     }
 
     /// One of the library's lists, as Cited Since Opening and Review AI Additions ask.
