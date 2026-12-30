@@ -182,6 +182,9 @@ struct Side {
     print: Fingerprint,
     edge: bool,
     words: bool,
+    /// Up to and with the next edit of the same paragraph, as it was before
+    /// and after the change.
+    next: Option<[(usize, Fingerprint); 2]>,
 }
 
 fn once(text: &str, piece: &str) -> Option<usize> {
@@ -339,6 +342,7 @@ pub(crate) fn following(
     let mut pieces = join(pieces).into_iter().peekable();
     let bom = before.len() - without_bom(before).len();
     let mut from = bom;
+    let (mut last_old, mut last_new) = (0..0, 0..0);
     while let Some(piece) = pieces.next() {
         let to = pieces.peek().map_or(before.len(), |p| p.old.start);
         let mut left = &before[from..piece.old.start];
@@ -347,6 +351,7 @@ pub(crate) fn following(
             left = left.rsplit_once(blank).map_or(left, |(_, tail)| tail);
             right = right.split_once(blank).map_or(right, |(head, _)| head);
         }
+        let joined = piece.old.end + right.len() == to;
         right = right.trim_end_matches(['\r', '\n']);
         let lo = piece.old.start - left.len();
         let hi = piece.old.end + right.len();
@@ -356,7 +361,8 @@ pub(crate) fn following(
         });
         let first = keys.next().ok_or(Changed)?;
         let last = keys.last().unwrap_or_else(|| first.clone());
-        let side = |gap: &str, edge: bool, words: &str| Side {
+        let beside = |old: Range<usize>, new: Range<usize>| [&before[old], &after[new]].map(|s| (s.len(), print(s)));
+        let side = |gap: &str, edge: bool, words: &str, next| Side {
             bytes: gap.len(),
             print: print(gap),
             edge,
@@ -365,13 +371,21 @@ pub(crate) fn following(
                 .filter(|w| !w.is_empty())
                 .nth(1)
                 .is_some(),
+            next,
         };
+        let earlier = (from > bom && lo == from)
+            .then(|| beside(last_old.start..piece.old.start, last_new.start..piece.new.start));
+        let later = pieces
+            .peek()
+            .filter(|_| joined)
+            .map(|next| beside(piece.old.end..next.old.end, piece.new.end..next.new.end));
         let at = At {
             context: piece.context,
             left: side(
                 left,
                 from == bom || lo > from,
                 &after[piece.new.start - left.len()..piece.new.start + first.start],
+                earlier,
             ),
             right: side(
                 right,
@@ -379,6 +393,7 @@ pub(crate) fn following(
                 after
                     .get(piece.new.start + last.end..piece.new.end + right.len())
                     .unwrap_or_default(),
+                later,
             ),
             original: original.clone(),
             written: written.clone(),
@@ -388,6 +403,7 @@ pub(crate) fn following(
             became: new.stamp(piece.new.clone())?,
         };
         from = piece.old.end;
+        (last_old, last_new) = (piece.old.clone(), piece.new.clone());
         let kept = |text: &str| {
             Some(Text {
                 bytes: None,
@@ -462,10 +478,26 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
         });
         let right = text.get(end..hi).is_some_and(|s| print(s) == at.right.print)
             && (!at.right.edge || hi == text.len() || text[hi..].starts_with(['\r', '\n']));
+        // The next edit, still in its place, proves a side too.
+        let next = |side: &Side| {
+            side.next
+                .as_ref()
+                .map(|both| both[usize::from(now == Now::After)].clone())
+        };
+        let earlier = next(&at.left).is_some_and(|(bytes, seen)| {
+            let part = start.checked_sub(bytes).and_then(|i| text.get(i..start));
+            part.is_some_and(|s| print(s) == seen)
+        });
+        let later = next(&at.right).is_some_and(|(bytes, seen)| {
+            let part = end.checked_add(bytes).and_then(|i| text.get(end..i));
+            part.is_some_and(|s| print(s) == seen)
+        });
         // One intact side needs words of its own. A short piece can also
         // stand in the entire original file with new material outside it.
         let expected = if now == Now::Before { at.original } else { at.written };
         if !(left && right
+            || earlier
+            || later
             || left && at.left.words
             || right && at.right.words
             || lo.and_then(|i| text.get(i..hi)).is_some_and(|s| print(s) == expected))

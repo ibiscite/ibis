@@ -845,8 +845,10 @@ fn check<R: Rig>() {
     }
 }
 
+// A Mac really waits for its disk at each save, so all of them together take
+// longer than one test may.
 #[test]
-fn documents() {
+fn documents_in_text() {
     for power in [true, false] {
         stops::<Output>(false, power, false);
     }
@@ -855,16 +857,28 @@ fn documents() {
     check::<Bib>();
     check::<Latex>();
     check::<Markdown>();
-    check::<Merge>();
     check::<Typst>();
+}
+
+#[test]
+fn documents_changed_together() {
+    check::<Merge>();
     check::<Removing>();
     check::<Renaming>();
+}
+
+#[test]
+fn documents_made_and_open_in_apps() {
     check::<Creating>();
     check::<Invented>();
     check::<Pane>();
     check::<Writer>();
     check::<Word>();
     check::<GoogleDocs>();
+}
+
+#[test]
+fn documents_of_other_kinds() {
     check::<Invented<3>>();
     check::<Invented<1, false>>();
 }

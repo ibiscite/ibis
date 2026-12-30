@@ -3776,7 +3776,28 @@ mod merge {
         f.undo_list(undo);
         assert_eq!(fs::read_to_string(&text).unwrap(), format!("{edited}!"));
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
-        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+        assert_eq!(fs::read_to_string(path.clone()).unwrap(), theirs);
+
+        // One whose place was rewritten stays with its reference, and Undo says so.
+        let first = "The first \\cite{fen} here.\n\n";
+        fs::write(&text, format!("{first}The other \\cite{{fen}} stays there.")).unwrap();
+        let view = f.compare(read(path));
+        let proposal = f.compare(preview(view.revision));
+        let undo = f.apply_list(proposal.revision);
+        let left = "Quite new \\cite[p.~3]{fena} words.";
+        fs::write(&text, format!("{}{left}", first.replace("fen", "fena"))).unwrap();
+        let job = f.run(HomeWork::LibraryChange {
+            change: Undo { change: undo.change },
+        });
+        let Some(HomeResult::LibraryChanged {
+            problem: true, message, ..
+        }) = &job.result
+        else {
+            panic!("{}", job.status)
+        };
+        assert!(message.contains("stays, because it was changed since"), "{message}");
+        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{first}{left}"));
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
     }
 
     #[test]
