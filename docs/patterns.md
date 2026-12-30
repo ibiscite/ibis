@@ -592,6 +592,14 @@ The command, the menu entries, the window's view or card and the AI tool are mad
 declaration on every system. A picker command that runs one names its folder under
 `needs` in `picker_commands.rs`, and goes when the folder does. Copy the ability there that is nearest to yours.
 
+### A press in the picker
+
+`picker/citing/press.rs` lists every press once. An open question takes a press first
+(`settle`). A press that needs more than a few lines gets a function: beside the list, or in
+`composing.rs` when it changes or hands over the citation. Before it acts, it checks its screen:
+`unchanged` for the search, `add_stands` for what Add offered. The random test presses every
+button, also on old screens.
+
 ### Help and feedback
 
 - Help has the same items, order and words everywhere: Welcome to Ibis,
