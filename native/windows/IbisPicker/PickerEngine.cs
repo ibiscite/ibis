@@ -106,6 +106,28 @@ internal sealed class PickerEngine : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void Frame(nint context, byte kind, nint data, nuint length);
     private static readonly Frame OnFrame = Receive;
+    private static int saves, failedSaves;
+    /// <summary>A request of any window that may change something has no answer yet. Quit waits for it.</summary>
+    internal static bool Saving => Volatile.Read(ref saves) > 0;
+    internal static int FailedSaves => Volatile.Read(ref failedSaves);
+
+    /// <summary>Hold Quit from before the first wait of a save until its answer.</summary>
+    internal static async Task<T> HoldAsync<T>(Func<Task<T>> save)
+    {
+        Interlocked.Increment(ref saves);
+        try { return await save(); }
+        catch
+        {
+            Interlocked.Increment(ref failedSaves);
+            throw;
+        }
+        finally { Interlocked.Decrement(ref saves); }
+    }
+
+    /// <summary>Library jobs that write what is nowhere else yet. Checks and exports can be asked for again.</summary>
+    internal static bool Saves(HomeWork work) =>
+        work is HomeWorkLibraryChange { Change: not (HomeLibraryChangeReadIntake or HomeLibraryChangeReadMerge) }
+            or HomeWorkCard { Act: CardActPress } or HomeWorkUndoRename;
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     private static extern nint ibis_link_open(Utf8 program, Utf8 config);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -275,8 +297,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<ProjectUndoResult> UndoProjectAppendAsync(UndoOffer append, CancellationToken cancellation) =>
         this.PickerProjectUndoAsync(new ProjectUndoRequest(InterfaceLanguage, append.Change), cancellation);
 
-    public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
+    public Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)
+    {
+        Task<HomeJobState> Run() => RunHomeJobAsync(work, closing, libraryFile, draw, cancel);
+        return Saves(work) ? HoldAsync(Run) : Run();
+    }
+
+    private async Task<HomeJobState> RunHomeJobAsync(HomeWork work, CancellationToken closing, string? libraryFile,
+        Action<HomeJobState>? draw, CancellationToken cancel)
     {
         await EnsureSubscribedAsync(closing);
         // Register before sending the request. A fast job can finish before
@@ -324,7 +353,13 @@ internal sealed class PickerEngine : IDisposable
     internal Task TellAsync<TParams>(EngineMethod<TParams, PickerHeard> method, TParams parameters, CancellationToken cancellation) =>
         CallAsync(method, parameters, cancellation);
 
-    internal async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
+    internal Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
+        CancellationToken cancellation) =>
+        // What may not be sent twice may change something.
+        method.Resend ? ExchangeAsync(method, parameters, cancellation)
+            : HoldAsync(() => ExchangeAsync(method, parameters, cancellation));
+
+    private async Task<TReply> ExchangeAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
         CancellationToken cancellation)
     {
         var result = new TaskCompletionSource<TReply>(TaskCreationOptions.RunContinuationsAsynchronously);

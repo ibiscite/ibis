@@ -768,12 +768,7 @@ public sealed partial class IbisWindow : Window
         bool Switched() => source != libraryGeneration && (fromLibrary || work is HomeWorkLibraryChange or HomeWorkCard or HomeWorkExportReferences
             or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference
             or HomeWorkSaveRevision or HomeWorkAbility);
-        await client.EnsureSubscribedAsync(token);
-        if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
-        cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkRecheckDocument or HomeWorkUndoRename)
-            ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
         {
@@ -788,13 +783,21 @@ public sealed partial class IbisWindow : Window
             canCancel = state.Cancellable;
             RefreshControls();
         }
-        if (work is HomeWorkSaveRevision) libraryFile = overview?.Path;
-        var running = client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
-        bool saves = work is HomeWorkLibraryChange { Change: not (HomeLibraryChangeReadIntake or HomeLibraryChangeReadMerge) }
-            or HomeWorkCard { Act: CardActPress } or HomeWorkUndoRename;
-        var job = saves ? await HoldOpenAsync(running, answer => answer.Result is not (null or HomeResultRecordProblems or HomeResultCard)) : await running;
+        async Task<HomeJobState?> Run()
+        {
+            await client.EnsureSubscribedAsync(token);
+            if (Switched()) return null;
+            cancelJob = cancel;
+            if (work is HomeWorkCheckDocument or HomeWorkRecheckDocument or HomeWorkUndoRename)
+                ClearFindings();
+            if (work is HomeWorkSaveRevision) libraryFile = overview?.Path;
+            return await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
+        }
+        // The window's first request is part of the save: Quit and Close wait for both.
+        var job = PickerEngine.Saves(work)
+            ? await HoldOpenAsync(Run(), answer => answer?.Result is not (null or HomeResultRecordProblems or HomeResultCard)) : await Run();
         cancelJob = null;
-        if (Switched()) return null;
+        if (job is null || Switched()) return null;
         Draw(job);
         if (job.Result is null)
             ShowProblem(job.Status);

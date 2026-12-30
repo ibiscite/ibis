@@ -151,6 +151,7 @@ try
         throw new Exception("The linked reference was not selected in the Library.");
     var selected = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, page.Query with { Selected = row.Item }), token);
     if (selected.Selected?.Item != row.Item) throw new Exception("The opened reference changed.");
+    await CheckQuitWaits(binary, daemon, file, token);
 
     var account = await engine.SettingsReadAsync(new SettingsReadRequestAct(
         new SettingsActShow(SettingsPageId.Sync, new SettingsDetailTargetZoteroWeb())), token);
@@ -894,6 +895,43 @@ static void CheckPreviewReplies()
         throw new Exception("A preview RPC refusal was accepted as an empty success.");
     }
     catch (PickerRequestException refusal) when (refusal.Code == -32602) { }
+}
+
+// Ibis quits only when no save is on its way: also the first request of a
+// window, while the background process has not answered anything yet.
+static async Task CheckQuitWaits(string binary, Process daemon, string file, CancellationToken token)
+{
+    [DllImport("ntdll.dll")] static extern int NtSuspendProcess(nint process);
+    [DllImport("ntdll.dll")] static extern int NtResumeProcess(nint process);
+
+    using var window = new PickerEngine(binary);
+    var read = window.SettingsReadAsync(new SettingsReadRequestRead(), token);
+    if (PickerEngine.Saving) throw new Exception("Quit waits for a read.");
+    await read;
+    var draft = new RecordDraft((await window.HomeRecordAsync(new(window.InterfaceLanguage), token)).ItemType, [], [new RecordValue("title", "Invented Quay")]);
+    var library = await window.HomeOverviewAsync(new(window.InterfaceLanguage), token);
+    bool held = OperatingSystem.IsWindows();
+    if (held) _ = NtSuspendProcess(daemon.Handle);
+    Task<HomeJobState> save;
+    try
+    {
+        save = window.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeSave(draft, library.Destination)), token);
+        await Task.Delay(500, token);
+        if (held && (save.IsCompleted || !PickerEngine.Saving)) throw new Exception("Ibis would quit during a save.");
+    }
+    finally { if (held) _ = NtResumeProcess(daemon.Handle); }
+    var done = await save;
+    if (done.Result is not HomeResultLibraryChanged || !File.ReadAllText(file).Contains("Invented Quay"))
+        throw new Exception($"The held reference was not saved: {done.Result}");
+    if (PickerEngine.Saving) throw new Exception("Quit still waits after the save.");
+
+    // A request that fails counts as not saved, so Ibis stays open.
+    int failed = PickerEngine.FailedSaves;
+    using var gone = new PickerEngine(binary);
+    gone.Dispose();
+    try { await gone.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token); }
+    catch (Exception error) when (error is IOException or ObjectDisposedException) { }
+    if (PickerEngine.FailedSaves != failed + 1 || PickerEngine.Saving) throw new Exception("A failed save was forgotten.");
 }
 
 static async Task CheckEarlyPreviewChange(PickerEngine engine, CancellationToken token)
