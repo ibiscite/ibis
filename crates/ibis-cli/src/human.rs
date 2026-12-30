@@ -635,7 +635,7 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
         change
             .not_saved
             .iter()
-            .map(|key| cli("cli-bib-not-saved", &[("key", &field(key))])),
+            .map(|key| cli("claim-pdf-missing", &[("key", &field(key))])),
     );
     notes.extend(change.files.iter().map(|file| {
         cli(
@@ -713,11 +713,7 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             let files: Vec<_> = files.iter().map(|file| field(file)).collect();
             cli("cli-bib-halfway-kept", &[("files", &files.join(", "))])
         }
-        BibResult::Undone { pdfs, claims } => {
-            let whole = claims.is_empty().then(|| cli("cli-bib-undone", &[]));
-            let said = [whole, catalogue::left(None, pdfs, claims)];
-            said.into_iter().flatten().collect::<Vec<_>>().join(" ")
-        }
+        BibResult::Undone { pdfs, claims } => catalogue::left(None, pdfs, claims).unwrap_or_default(),
         BibResult::Refused {
             message: Some(message), ..
         } => field(message),

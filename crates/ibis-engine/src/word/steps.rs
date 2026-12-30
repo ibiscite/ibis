@@ -711,21 +711,6 @@ pub fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outcome, Pro
     })
 }
 
-/// Apply an already rendered set of field edits to the open document.
-pub fn apply(doc: &mut dyn Document, snapshot: &Snapshot, prefs: Option<&str>, edits: &[Edit]) -> Result<(), Problem> {
-    if edits.is_empty() && prefs.is_none() {
-        return Ok(());
-    }
-    let host = doc.host().ok_or(Problem::Engine)?;
-    let sources: Vec<_> = edits.iter().map(|edit| edit.source.clone()).collect();
-    let plan = super::record::Plan::new(host, snapshot, None, &[], prefs, &sources, &[])?;
-    plan.apply(host, doc, |doc, prefs| {
-        doc.write(Some(&pref_pieces(&prefs)), edits)?;
-        Ok(Outcome::default())
-    })
-    .map(drop)
-}
-
 /// Writes the answer into the document read as `snapshot`, and only if it
 /// still holds exactly that.
 pub fn store(

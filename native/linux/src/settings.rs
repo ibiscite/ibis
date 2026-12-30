@@ -115,6 +115,8 @@ pub struct Settings {
     session: Cell<u64>,
     location: RefCell<Option<Location>>,
     positions: RefCell<HashMap<Location, Position>>,
+    /// Where the page belongs until its new list is laid out.
+    placing: Cell<Option<f64>>,
     drawing: Cell<bool>,
     turns: tokio::sync::Mutex<()>,
     connection: RefCell<Option<Connection>>,
@@ -401,6 +403,7 @@ impl Settings {
             library: library.expect("Linux declares a library"),
             location: Default::default(),
             positions: Default::default(),
+            placing: Default::default(),
             number: Cell::new(0),
             session: Cell::new(0),
             drawing: Cell::new(false),
@@ -946,12 +949,15 @@ impl Settings {
                 previous,
                 Position {
                     focused,
-                    offset: adjustment.value(),
+                    // Emptying the list for a drawing that is not placed yet
+                    // can leave the adjustment at the top.
+                    offset: self.placing.get().unwrap_or_else(|| adjustment.value()),
                     expanded,
                 },
             );
         }
         let position = self.positions.borrow_mut().remove(&current).unwrap_or_default();
+        self.placing.set(Some(position.offset));
         let native_focus = self
             .window
             .root()
@@ -1162,14 +1168,23 @@ impl Settings {
             #[weak(rename_to = s)]
             self,
             move || {
-                if s.number.get() != number
-                    || s.session.get() != session
-                    || !s.window.is_visible()
-                    || s.window.root().and_then(|root| root.focus()) != fallback
-                {
+                if s.number.get() != number {
                     return;
                 }
-                adjustment.set_value(position.offset);
+                s.placing.set(None);
+                if s.session.get() != session || !s.window.is_visible() {
+                    return;
+                }
+                // A closing dialog, such as the one that records a key, also moves
+                // the focus. Only a control chosen in this list keeps its own place.
+                let focus = s.window.root().and_then(|root| root.focus());
+                let moved = focus != fallback;
+                if !moved || !focus.is_some_and(|w| w.is_ancestor(&s.body)) {
+                    adjustment.set_value(position.offset);
+                }
+                if moved {
+                    return;
+                }
                 if let Some(target) = target {
                     target.set_focusable(true);
                     if !target.grab_focus() {
@@ -1402,8 +1417,8 @@ impl Settings {
                         .shortcut
                         .as_ref()
                         .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown);
-                    let button = gtk::Button::new();
-                    let labels = gtk::Stack::builder().hhomogeneous(false).build();
+                    let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+                    let labels = gtk::Stack::builder().hhomogeneous(false).vhomogeneous(false).build();
                     for (name, text) in [("binding", shown), ("record", word("shortcuts-record"))] {
                         let label = gtk::Label::new(Some(&text));
                         wrap_action(&label);
@@ -2086,9 +2101,7 @@ mod tests {
     use ibis_core::contract::settings::SettingsSection;
     use ibis_engine::settings::declaration::{self, Platform};
 
-    #[gtk::test]
-    #[ignore = "requires a disposable GTK display"]
-    fn refresh_keeps_the_live_text_session_and_rebuilds_its_submit_button() {
+    fn window() -> (adw::ApplicationWindow, Rc<Settings>) {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .application_id("org.ibiscite.Test.SettingsEdit")
@@ -2115,6 +2128,69 @@ mod tests {
             |_| false,
             |_| {},
         );
+        (parent, settings)
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_list_drawn_twice_while_a_dialog_closes_keeps_its_place() {
+        let (parent, settings) = window();
+        let screen = |number| SettingsScreen {
+            number,
+            title: "Shortcuts".into(),
+            pages: vec![],
+            open: PageId::Citing,
+            detail: None,
+            back: false,
+            search: None,
+            effect: None,
+            working: false,
+            reset: None,
+            body: vec![SettingsSection {
+                symbol: None,
+                caption: None,
+                title: None,
+                footer: None,
+                collapsed: false,
+                rows: (0..60)
+                    .map(|n| SettingsLine {
+                        label: format!("Invented key {n}"),
+                        ..Default::default()
+                    })
+                    .collect(),
+            }],
+        };
+        settings.draw(screen(1), true, None);
+        settings.window.present();
+        let context = glib::MainContext::default();
+        let place = settings.scroll.vadjustment();
+        let settle = |done: &dyn Fn() -> bool| {
+            let late = Rc::new(Cell::new(false));
+            let flag = late.clone();
+            let timer = glib::timeout_add_local_once(std::time::Duration::from_secs(5), move || flag.set(true));
+            while !done() && !late.get() {
+                context.iteration(true);
+            }
+            assert!(!late.get());
+            timer.remove();
+        };
+        settle(&|| place.upper() > place.page_size() + 400.0 && settings.placing.get().is_none());
+        place.set_value(300.0);
+        // The refused key and the refresh after it, before either is laid out.
+        settings.draw(screen(2), false, None);
+        place.set_value(0.0);
+        settings.draw(screen(3), false, None);
+        // The recording dialog gives the focus back meanwhile.
+        settings.sidebar.focus_search();
+        settle(&|| settings.placing.get().is_none());
+        assert_eq!(place.value(), 300.0);
+        parent.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn refresh_keeps_the_live_text_session_and_rebuilds_its_submit_button() {
+        let (parent, settings) = window();
         let screen = |number| SettingsScreen {
             number,
             title: "Projects".into(),

@@ -637,7 +637,8 @@ final class PreviewReader: ObservableObject {
                 }?.value
                 guard !Task.isCancelled, self.document?.doc == document.doc,
                       self.screen?.number == screen.number else { return }
-                if case .effect(_, .page(let problem)) = reply {
+                if case .effect(let relabeled, .page(let problem)) = reply {
+                    self.relabel(relabeled)
                     self.citation = nil
                     self.correction = problem
                 } else {
@@ -652,8 +653,14 @@ final class PreviewReader: ObservableObject {
         }
     }
 
+    private func relabel(_ pages: [PreviewWirePageReply]) {
+        if let page = pages.first { citeLabel = page.citeLabel }
+        for page in pages.map(PreviewPageInfo.init) { pageInfo[page.page] = page }
+    }
+
     private func showCitation(_ reply: PreviewWireReply) {
-        guard case .citation(let label, let revision, let text) = reply else { return }
+        guard case .citation(let label, let relabeled, let revision, let text) = reply else { return }
+        relabel(relabeled)
         citeLabel = label
         self.revision = revision
         citation = text
@@ -737,8 +744,7 @@ final class PreviewReader: ObservableObject {
                 if handleLink(reply, in: doc) { return }
                 if case .citation = reply { showCitation(reply); return }
                 guard case .effect(let relabeled, let effect) = reply else { return }
-                if let page = relabeled.first { citeLabel = page.citeLabel }
-                for page in relabeled.map(PreviewPageInfo.init) { pageInfo[page.page] = page }
+                relabel(relabeled)
                 if case .none = effect, action == .zotero {
                     status = word("error-unavailable")
                 } else if case .page(let problem) = effect {

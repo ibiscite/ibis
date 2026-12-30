@@ -797,6 +797,42 @@ fn only_the_visible_page_and_a_proven_number_can_leave_the_reader() {
 }
 
 #[test]
+fn a_named_citation_brings_the_page_number_it_read_to_the_page_field() {
+    let f = Fixture::new("\n");
+    let (mut view, _) = f.create();
+    view.labels = None;
+    let mut shell = selection_shell(&f, view);
+    let view = &mut shell.views.get_mut(&1).unwrap().1;
+    view.selection = None;
+    view.keep(PageInfo {
+        page: 2,
+        width: 612_000,
+        height: 792_000,
+        rotation: 0,
+        label: Some("xiv".into()),
+    });
+    let shown = view.serve(2, 17, &f.context()).unwrap();
+    assert_eq!(shown.label, None);
+    assert_eq!(shell.draw(&f, json!({"kind":"show"})).field, "");
+    let act = json!({"doc":1, "screen":0, "page":2, "action":"cite", "preview":true});
+    let job = shell.job(&f, PreviewAct, act);
+    shell.answer(job, PreviewResult::Labels(vec![None, Some("xiv".into())]));
+    let Ok(Reply::Started { .. }) = shell.finish(job, &mut f.context()) else {
+        panic!()
+    };
+    shell.session.as_ref().unwrap().run_links();
+    let reply = shell.finish(job, &mut f.context()).unwrap();
+    let Reply::Citation { text, relabeled, .. } = reply else {
+        panic!()
+    };
+    assert!(text.contains("xiv"), "{text}");
+    let [page] = &relabeled[..] else { panic!() };
+    assert_eq!((page.page, page.label.as_deref()), (2, Some("xiv")));
+    assert_ne!(page.indicator, shown.indicator);
+    assert_eq!(shell.draw(&f, json!({"kind":"show"})).field, "xiv");
+}
+
+#[test]
 fn late_page_labels_cannot_replace_a_newer_quotation_prompt() {
     let f = Fixture::new("\n");
     let (mut view, _) = f.create();

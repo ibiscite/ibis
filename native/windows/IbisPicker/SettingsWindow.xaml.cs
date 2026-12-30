@@ -145,11 +145,15 @@ public sealed partial class SettingsWindow : Window
         if (!Rows.IsClosed) Rows.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
     }
 
+    private SettingsRowId? revealing;
+
     private void Draw(SettingsScreen next, SettingsRowId? reveal, bool keep)
     {
         drawing = true;
         var before = screen;
         screen = next;
+        // A page drawn again before the setting searched for was reached still goes to it.
+        reveal = revealing = reveal ?? (keep ? revealing : null);
         var focus = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as FrameworkElement : null;
         var restore = keep ? focus?.Tag as string : null;
         if (keep && focus is SegmentedItem segment) restore = ItemsControl.ItemsControlFromItemContainer(segment)?.Tag as string;
@@ -204,11 +208,22 @@ public sealed partial class SettingsWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (Rows.IsClosed || next != screen) return;
-            Layout.ChangeView(null, offset, null, true);
+            if (target == null || reveal == null) Layout.ChangeView(null, offset, null, true);
             if (focus == filter && keep) filter.Focus(FocusState.Keyboard);
-            else if (target != null) { target.StartBringIntoView(); target.Focus(FocusState.Keyboard); }
+            // A control just made takes neither the focus nor a place until it is loaded.
+            else if (target is { IsLoaded: false }) target.Loaded += Reach;
+            else if (target != null) Reach(target, null);
             else if (next.Back && !keep) (FocusManager.FindFirstFocusableElement(content) as Control)?.Focus(FocusState.Keyboard);
         });
+
+        void Reach(object sender, RoutedEventArgs? args)
+        {
+            target!.Loaded -= Reach;
+            if (Rows.IsClosed || next != screen) return;
+            revealing = null;
+            target.StartBringIntoView();
+            target.Focus(FocusState.Keyboard);
+        }
     }
 
     private Control? Native(Panel parent, SettingsLine line, SettingsSlot slot, SettingsUpdates updates)

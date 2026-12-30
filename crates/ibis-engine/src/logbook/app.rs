@@ -16,6 +16,10 @@ impl Page {
         self.fields.entry(name).and_modify(|held| *held = None).or_insert(text);
     }
 
+    fn in_writer(&self) -> bool {
+        matches!(self.document, Document::App { app, .. } if app == crate::FieldsApp::Libreoffice)
+    }
+
     fn print(&self, name: &str) -> Result<Option<Fingerprint>, WriteError> {
         match self.fields.get(name) {
             Some(None) => Err(WriteProblem::Changed.into()),
@@ -127,6 +131,13 @@ impl Carrier for Connected<'_> {
 pub(crate) struct Pending {
     book: Logbook,
     permit: Permit,
+    _alone: Option<Locked>,
+}
+
+/// Writer's changes hold the writers' lock from the record to the last look.
+fn alone(settings: &Path, page: &Page) -> Result<Option<Locked>, WriteError> {
+    let writer = page.in_writer();
+    writer.then(|| Proposals::beside(settings).lock()).transpose()
 }
 
 pub(crate) enum Reversal<T> {
@@ -140,12 +151,17 @@ impl Pending {
         if step.edits.is_empty() || page.look(&step)?.now.iter().any(|n| *n != Now::Before) {
             return Err(WriteProblem::Changed.into());
         }
-        book.reconnect(page)?;
+        let alone = alone(settings, page)?;
+        book.reconnect(page, alone.as_ref())?;
         let change = Change::by_person(action, step.document.place(), vec![step])?;
         let id = book.begin(change)?;
         let permit = book.start(&id, 0)?;
         permit.check()?;
-        Ok(Self { book, permit })
+        Ok(Self {
+            book,
+            permit,
+            _alone: alone,
+        })
     }
 
     pub fn back<T>(
@@ -155,7 +171,8 @@ impl Pending {
         prepare: impl FnOnce(&Step) -> Option<T>,
     ) -> Result<Reversal<T>, WriteError> {
         let book = Logbook::beside(settings);
-        book.reconnect(page)?;
+        let alone = alone(settings, page)?;
+        book.reconnect(page, alone.as_ref())?;
         let (id, mut record) = book
             .undoable()
             .into_iter()
@@ -196,7 +213,12 @@ impl Pending {
         let permit = permit(&id, &record, 0, true)?;
         book.start_back(&id, &record, &was)?;
         permit.check()?;
-        Ok(Reversal::Ready(Self { book, permit }, inverse))
+        let pending = Self {
+            book,
+            permit,
+            _alone: alone,
+        };
+        Ok(Reversal::Ready(pending, inverse))
     }
 
     pub fn until(&self) -> u64 {
@@ -261,7 +283,10 @@ impl Pending {
 impl Logbook {
     /// An answer can still arrive while a permit runs. A competing pane
     /// must wait. Once it expires only a new reading can settle the step.
-    pub fn reconnect(&self, page: &Page) -> Result<(), WriteError> {
+    /// In Writer whoever has the lock knows that the Ibis before it is gone,
+    /// and Writer reads only after it took back what that Ibis had begun.
+    pub fn reconnect(&self, page: &Page, alone: Option<&Locked>) -> Result<(), WriteError> {
+        let ended = alone.is_some() && page.in_writer();
         let _turn = self.turn()?;
         for (id, record) in self.scan()?.open {
             let [step] = record.change.steps.as_slice() else {
@@ -270,7 +295,7 @@ impl Logbook {
             if step.document != page.document {
                 continue;
             }
-            if now() <= record.at.saturating_add(step.limit().as_nanos() as u64) {
+            if !ended && now() <= record.at.saturating_add(step.limit().as_nanos() as u64) {
                 return Err(WriteProblem::Changed.into());
             }
             let path = self.dir.join(format!("{OPEN}{}", id.as_str()));

@@ -215,7 +215,7 @@ impl Logbook {
         id: &Fingerprint,
         expected: &Step,
         remove: impl FnOnce(&Permit) -> Result<(), WriteError>,
-    ) -> Result<(), WriteError> {
+    ) -> Result<Became, WriteError> {
         let permit = {
             let _turn = self.turn()?;
             self.known()?;
@@ -241,8 +241,8 @@ impl Logbook {
             permit(id, &record, at, true)?
         };
         match self.sent(&permit, remove) {
-            Err(error) if error.kind() == WriteProblem::UnknownReference => Ok(()),
-            other => other,
+            Err(error) if error.kind() == WriteProblem::UnknownReference => Ok(Became::Gone),
+            other => other.map(|()| Became::TakenBack),
         }
     }
 

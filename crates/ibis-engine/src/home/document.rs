@@ -154,6 +154,23 @@ fn beside(document: &Path, files: &[crate::BibliographyName]) -> String {
         .join(", ")
 }
 
+/// The only `.bib` beside a text that names none, when it has a key the check missed.
+/// Ibis says so and never uses it by itself: LaTeX and Pandoc wouldn't find it either.
+pub(crate) fn unnamed_bibliography(document: &Path, missing: &[&str]) -> Option<String> {
+    ibis_core::contract::TextKind::of(document).filter(|_| !missing.is_empty())?;
+    let folder = document.parent()?.to_owned();
+    let list = ibis_sources::inspect_io(move || {
+        let files = std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path());
+        let is_list = |file: &PathBuf| file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"));
+        let mut lists = files.filter(is_list).take(2);
+        lists.next().filter(|_| lists.next().is_none())
+    })??;
+    let text = crate::write::bib::read(&list).ok()?;
+    let file = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
+    let name = list.file_name()?.to_string_lossy().into_owned();
+    missing.iter().any(|key| file.defines(key)).then_some(name)
+}
+
 impl Work {
     /// The document the person chose, resolved here once for the whole job.
     pub(super) fn document(&self, path: String) -> Result<HomeDocument, String> {
@@ -302,8 +319,12 @@ impl Work {
     pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
         use crate::write::{WriteProblem, undo};
         let collection = self.engine.undo_collection(change);
-        if collection.map_err(|error| self.words.error(error.into()))?.is_some() {
-            return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
+        if let Some(claim) = collection.map_err(|error| self.words.error(error.into()))? {
+            return Ok(report(
+                self.words.left(&[], &[claim]).unwrap_or_default(),
+                Vec::new(),
+                None,
+            ));
         }
         let undo = |store: crate::write::Proposals| {
             let offer = undo::offer(&store, change).ok_or(WriteProblem::Changed)?;

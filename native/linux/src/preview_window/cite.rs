@@ -246,12 +246,28 @@ impl Reader {
                 return;
             }
             field.formatting.set(false);
+            // The first citation of a PDF can establish its printed numbers.
+            // The page field then has to say the same as the citation.
+            let mut renumbered = false;
+            let mut relabel = |pages: Vec<_>| {
+                renumbered = !pages.is_empty();
+                reader.relabel(pages);
+            };
             match result {
-                Ok(Reply::Citation { text, label, revision }) => reader.proposal(text, label, revision),
+                Ok(Reply::Citation {
+                    text,
+                    label,
+                    revision,
+                    relabeled,
+                }) => {
+                    relabel(relabeled);
+                    reader.proposal(text, label, revision);
+                }
                 Ok(Reply::Effect {
                     value: Effect::Page { problem },
-                    ..
+                    relabeled,
                 }) => {
+                    relabel(relabeled);
                     field.asking.set(true);
                     field.citation.set_text(&problem);
                     reader.cite.set_sensitive(true);
@@ -263,6 +279,9 @@ impl Reader {
                         _ => word("picker-native-request-failed"),
                     });
                 }
+            }
+            if renumbered {
+                return reader.input(Input::Show {});
             }
             reader.run_deferred();
         });
@@ -433,6 +452,7 @@ mod tests {
                         label: "Cite".into(),
                         revision: format!("shown-{}", field.borrow()),
                         text: field.borrow().clone(),
+                        relabeled: vec![],
                     },
                     "preview/act" => {
                         calls.borrow_mut().push(params);

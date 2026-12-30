@@ -18,8 +18,10 @@ const LANGUAGES = {};
 const WORDS = {
   "ar": {
     "addAnother": "أضف آخر",
+    "addGone": "\u2068{key}\u2069 was already gone.",
     "addTo": "أضف إلى \u2068{library}\u2069",
-    "addUndone": "أُزيل \u2068{key}\u2069 مجددًا.",
+    "addUndone": "Took back \u2068{key}\u2069.",
+    "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
     "addWhere": "\u200fIbis: لإضافة مرجع، سمِّ ملف \u200e.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.",
     "added": "أُضيف \u2068{key}\u2069 إلى \u2068{library}\u2069.",
     "addsTo": "New references go to \u2068{library}\u2069.",
@@ -365,8 +367,10 @@ const WORDS = {
   },
   "en-US": {
     "addAnother": "Add Another",
+    "addGone": "\u2068{key}\u2069 was already gone.",
     "addTo": "Add to \u2068{library}\u2069",
-    "addUndone": "Removed \u2068{key}\u2069 again.",
+    "addUndone": "Took back \u2068{key}\u2069.",
+    "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
     "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "addsTo": "New references go to \u2068{library}\u2069.",
@@ -696,8 +700,10 @@ const WORDS = {
   },
   "es": {
     "addAnother": "Añadir otra",
+    "addGone": "\u2068{key}\u2069 was already gone.",
     "addTo": "Añadir a \u2068{library}\u2069",
-    "addUndone": "Se quitó \u2068{key}\u2069 de nuevo.",
+    "addUndone": "Took back \u2068{key}\u2069.",
+    "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
     "addWhere": "Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.",
     "added": "Se añadió \u2068{key}\u2069 a \u2068{library}\u2069.",
     "addsTo": "New references go to \u2068{library}\u2069.",
@@ -1027,8 +1033,10 @@ const WORDS = {
   },
   "ja": {
     "addAnother": "もう1件追加",
+    "addGone": "\u2068{key}\u2069 was already gone.",
     "addTo": "\u2068{library}\u2069 に追加",
-    "addUndone": "追加した \u2068{key}\u2069 を削除しました。",
+    "addUndone": "Took back \u2068{key}\u2069.",
+    "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
     "addWhere": "Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。",
     "added": "\u2068{key}\u2069 を \u2068{library}\u2069 に追加しました。",
     "addsTo": "New references go to \u2068{library}\u2069.",
@@ -1354,8 +1362,10 @@ const WORDS = {
   },
   "zh-Hans": {
     "addAnother": "再添加一条",
+    "addGone": "\u2068{key}\u2069 was already gone.",
     "addTo": "添加到 \u2068{library}\u2069",
-    "addUndone": "已移除刚添加的 \u2068{key}\u2069。",
+    "addUndone": "Took back \u2068{key}\u2069.",
+    "addUnknown": "Ibis can’t tell what became of \u2068{key}\u2069. Look at it yourself.",
     "addWhere": "Ibis：若要添加参考文献，请在此插件的设置中，在“文献库文件”下指定一个 .bib 文件，或打开 Zotero。",
     "added": "已将 \u2068{key}\u2069 添加到 \u2068{library}\u2069。",
     "addsTo": "New references go to \u2068{library}\u2069.",
@@ -3686,8 +3696,10 @@ function undoNotice(message, action) {
 function addedNotice(plugin, key, library, undo) {
   undoNotice(word("added", { key: `@${key}`, library }), async () => {
     try {
-      await plugin.engine.call("undo", { undo });
-      new Notice(word("addUndone", { key: `@${key}` }));
+      const { claims } = await plugin.engine.call("undo", { undo });
+      const state = claims?.length === 1 && claims[0].is;
+      const message = state === "taken-back" ? "addUndone" : state === "gone" ? "addGone" : "addUnknown";
+      new Notice(word(message, { key: `@${key}` }));
     } catch (error) {
       new Notice(error.message);
     }

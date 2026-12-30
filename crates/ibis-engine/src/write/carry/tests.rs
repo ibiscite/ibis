@@ -53,7 +53,7 @@ impl Two {
 }
 
 #[test]
-fn undo_of_a_copied_paragraph_keeps_the_papers_still_cited() {
+fn undo_of_a_copied_paragraph_takes_everything_back() {
     for (kind, copied, now) in [
         (
             "md",
@@ -106,33 +106,40 @@ fn undo_of_a_copied_paragraph_keeps_the_papers_still_cited() {
         let id = done.undo.unwrap();
         let offer = super::super::undo::offer(&store, &id).unwrap();
         assert!(matches!(offer.step, undo::Step::Named { document: Some(path), .. } if path == document));
+        // The first draft cites the papers from its own list, and this one
+        // cited them before it had them. So everything goes back.
         let left = undo::undo(&store, &document, &id, &Cancellation::default()).unwrap();
-        use ibis_core::contract::write::Became;
-        let (text, list) = two.files();
-        assert_eq!(text, before.0, "{kind}");
-        assert!(!list.contains("{vale2024a,"), "{list}");
-        for key in ["fen2023", "moss2020", "songs"] {
-            // In two drafts “songs” also stands as ordinary prose.
-            let reason = if key == "songs" && kind != "tex" {
-                Became::CantTell
-            } else {
-                Became::Used
-            };
-            assert!(
-                left.claims
-                    .iter()
-                    .any(|claim| claim.spot == key && claim.is == reason && claim.by.is_some()),
-                "{left:?}"
-            );
-            assert!(list.contains(&format!("{{{key},")));
-        }
-        // When neither draft needs the papers any more the same Undo
-        // can finish, without losing a word written since.
-        for name in ["first", "second"] {
-            std::fs::write(two.path(&format!("{name}.{kind}")), "New words.").unwrap();
-        }
-        undo::undo(&store, &document, &id, &Cancellation::default()).unwrap();
-        assert_eq!(two.files(), ("New words.".into(), before.1), "{kind}");
+        assert!(!left.refused(), "{kind}: {left:?}");
+        assert_eq!(two.files(), before, "{kind}: {left:?}");
+    }
+}
+
+#[test]
+fn undo_of_a_copied_paragraph_keeps_a_paper_cited_since() {
+    use ibis_core::contract::write::Became;
+    let copied = "Lanterns stood by the invented ladders [@fen2023].\n";
+    // A new citation here, or another text with the same list.
+    for (name, text) in [
+        ("second.md", "---\nbibliography: ours.bib\n---\nNew words [@fen2023].\n"),
+        (
+            "third.md",
+            "---\nbibliography: ours.bib\n---\nOther words [@fen2023].\n",
+        ),
+        ("part.md", "Words of a part [@fen2023].\n"),
+    ] {
+        let two = Two::new("md", copied, FEN, copied, OTHER_VALE);
+        let done = two.ask(two.ask(None).unwrap().confirm).unwrap();
+        std::fs::write(two.path(name), text).unwrap();
+        let store = two.engine.project_store().unwrap();
+        let id = done.undo.unwrap();
+        let left = undo::undo(&store, &two.path("second.md"), &id, &Cancellation::default()).unwrap();
+        let used = |claim: &ibis_core::contract::write::Claim| {
+            claim.spot == "fen2023"
+                && claim.is == Became::Used
+                && claim.by.as_deref().is_some_and(|by| by.ends_with(name))
+        };
+        assert!(left.claims.iter().any(used), "{name}: {left:?}");
+        assert!(two.files().1.contains("{fen2023,"), "{name}");
     }
 }
 

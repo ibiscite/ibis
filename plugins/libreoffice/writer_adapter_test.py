@@ -985,14 +985,24 @@ class StoppedEditTest(unittest.TestCase):
                         self.assertIn("Island Notes", failed)
                         self.assertIn(".csl", failed)
 
-    def restyle(self, paper, style, answers=None, language=None):
-        """Restyles; `ibis` dies after `answers` messages. Returns what stopped it."""
+    def dying(self, answers):
+        """`ibis` dies after `answers` messages. How far it is comes too often or not at all to count."""
         def frames(stream, frames=self.addon["frames"]):
-            for at, message in enumerate(frames(stream)):
+            at = 0
+            for message in frames(stream):
                 if at == answers:
                     raise Stopped
+                at += "moved" not in message
                 yield message
+        return patch.dict(self.addon, frames=frames)
 
+    def take_back(self, paper, answers=None):
+        writer = Mock(wraps=paper, document=paper, selected=None, beside=None, project=None)
+        with self.dying(answers):
+            return self.addon["run"](writer, "undo", title="Undo")[1]
+
+    def restyle(self, paper, style, answers=None, language=None):
+        """Restyles; `ibis` dies after `answers` messages. Returns what stopped it."""
         def dialog(styles, selected, languages):
             chosen = next(at for at, name in enumerate(styles) if all(word in name.lower() for word in style.split()))
             if language:
@@ -1002,7 +1012,7 @@ class StoppedEditTest(unittest.TestCase):
         # What a restyle never asks for.
         unused = dict.fromkeys(["selected", "beside", "project"])
         writer = Mock(wraps=paper, document=paper, **unused)
-        with patch.dict(self.addon, frames=frames):
+        with self.dying(answers):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]
 
     def test_copies_in_caption_and_note_have_independent_undo(self):
@@ -1065,6 +1075,30 @@ class StoppedEditTest(unittest.TestCase):
     def test_a_restyle_that_loses_ibis_at_any_message_is_whole_or_as_before(self):
         messages = self.assert_whole_or_as_before(lambda paper, at: self.restyle(paper, "chicago notes", at))
         self.assertGreater(messages, 6)
+
+    def test_every_command_works_at_once_after_a_restyle_that_lost_ibis(self):
+        cited = Paper()
+        self.assertIsNone(self.restyle(cited, "mla"))
+        before = cited.state()
+        for at in range(6, 11):  # From the first change in the document on.
+            self.assertEqual((self.restyle(cited, "chicago notes", at), cited.state()), ("failed", before))
+            paper = deepcopy(cited)
+            self.insert(paper, "Island")
+            self.assertIsNone(self.take_back(paper))
+            self.assertEqual(len(paper.fields), len(cited.fields))
+            self.assertIsNone(self.restyle(paper, "chicago notes"))
+            self.assertIsNone(self.take_back(paper))
+
+    def test_an_undo_that_loses_ibis_is_as_before_and_works_at_once(self):
+        cited = Paper()
+        self.assertIsNone(self.restyle(cited, "mla"))
+        old = deepcopy(cited.fields)
+        self.assertIsNone(self.restyle(cited, "chicago notes"))
+        before = cited.state()
+        for at in range(6):  # All but the last word, when Ibis has written it down as done.
+            self.assertEqual((self.take_back(cited, at), cited.state()), ("failed", before), f"stopped at {at}")
+        self.assertIsNone(self.take_back(cited))
+        self.assertEqual(cited.fields, old)
 
     def test_a_restyle_that_writer_stops_at_any_change_is_whole_or_as_before(self):
         def stop(paper, at):

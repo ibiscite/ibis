@@ -449,23 +449,18 @@ refusal-hard-link = This file has more than one name on disk. Choose a separate 
 refusal-other-save = This file was saved twice while Ibis was writing. Ibis changed nothing. The second version is in the same folder, with “other save” in its name.
 refusal-busy = Another change to this file hasn’t ended yet. Nothing was changed. Try again in a moment.
 refusal-newer-ibis = Another version of Ibis on this computer keeps the record of changes. Update Ibis, then try again. Nothing was changed.
-attachments-written = The entries are in { $file }.
-attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
-attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
-attachments-present = Ibis found matching copies of { $files }.
-attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
-rename-interrupted = Ibis couldn’t confirm the file names in { $file }. Check the attachments for { $files } and reconnect the drive if needed.
-merge-interrupted = A merge into { $file } stopped halfway, and Ibis couldn’t put its files back. Reconnect the drive if needed and start Ibis again. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
-recovered-merge = Ibis stopped after changing { $done }. Check the citations in { $left } against the bibliography before continuing.
-recovered-undo-done = Undo finished in { $file }.
-recovered-undo-ready = Undo stopped before changing { $file }. You can try again.
-recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
-recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
-recovered-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
-recovered-unknown = Ibis stopped while it changed { $keys } in { $file }, and can’t tell whether that change is in the file. Look there. Ibis won’t add or remove anything.
-recovered-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
-recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
-failed-pdfs-stay = { $files ->
+claim-attachments-written = The entries are in { $file }.
+claim-attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
+claim-attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
+claim-attachments-present = Ibis found matching copies of { $files }.
+claim-attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
+claim-rename-interrupted = Ibis couldn’t confirm the file names in { $file }. Check the attachments for { $files } and reconnect the drive if needed.
+claim-merge-interrupted = A merge into { $file } stopped halfway, and Ibis couldn’t put its files back. Reconnect the drive if needed and start Ibis again. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
+claim-names-checked = Ibis checked the attachment names in { $file } after a rename stopped.
+claim-other-save = Someone saved { $file } while Ibis was writing. Their version is in { $kept }. Check whether { $file } needs something from it.
+claim-no-logbook = Ibis’s record of its changes is gone. It can’t say or undo what it changed before.
+claim-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
+claim-failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
        *[other] New PDFs that stay beside it: { $files }
     }
@@ -2187,7 +2182,7 @@ later-citation-indirect = { $finding } Ibis found no citation of { $cited } in y
 home-back-to-check = Back to Document Check
 home-back-to-check-help = Check the document again on this computer.
 # Citations that came along with a copied paragraph. $file is a .bib file, $title and $here are titles, $key and $now citation keys.
-carry-none = No line with a citation stands in both documents. Copy the paragraph first, and leave it as it was.
+carry-none = No copied line with a citation was found. It has to read the same in both documents and have at least four words beside the citation. Copy the paragraph first, and leave it as it was.
 carry-right = { $count ->
     [one] The copied line cites the right papers in { $file }.
    *[other] All { $count } copied lines cite the right papers in { $file }.
@@ -2374,13 +2369,28 @@ picker-online-attachment = PDF
 picker-online-confirm-save = Save Reference
 picker-online-held-unnamed = Already in your library
 picker-online-choose = Found online. Choose the one you mean.
-picker-online-saved-bibtex = Reference saved to BibTeX.
-picker-online-saved-zotero = Reference saved to Zotero.
-picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
-picker-online-undone = Addition undone.
+claim-addition-back = Addition undone.
 picker-private-engine = Ibis’s background helper isn’t available. You can keep working in this window.
 # What became of parts of a change. $spots are citation keys, $by the file or key that uses them.
+word-read-timeout = Word didn’t finish reading the document in time.
+word-open-document = Open a document in Word first.
+word-document-switched = Another document came to the front. Check which document is open.
+claim-word-error = Word reported an error. Check the document.
+claim-word-error-code = Word reported error { $code }. Check the document.
+claim-word-unknown = Word didn’t confirm the change. Check the document before retrying.
+claim-in = { $file } — { $what }
+claim-undo-in = Undo in { $file } — { $what }
+claim-check-citations = Check the citations against { $file } before continuing.
+claim-addition =
+    { $pdf ->
+        [saved] { $spots } and its PDF are in { $library }.
+        [missing] { $spots } is in { $library }. The PDF couldn’t be attached.
+       *[none] { $spots } is in { $library }.
+    }
 claim-whole-file = the whole file
+claim-document-settings = the document’s citation settings
+claim-bibliography = the bibliography
+claim-citation = a citation
 claim-done =
     { $count ->
         [one] { $spots } is in the document.
@@ -2427,7 +2437,7 @@ claim-unknown =
         [one] Ibis can’t tell what became of { $spots }. Look at it yourself.
        *[other] Ibis can’t tell what became of these. Look at them yourself: { $spots }.
     }
-undone-pdfs-stay =
+claim-pdfs-stay =
     { $count ->
         [one] The PDF stays at { $file }.
        *[other]
@@ -3503,6 +3513,7 @@ google-docs-update-detail =
        *[other] The document gets your library’s current details of { $count } works, with their abstracts and keywords:
     }
 google-docs-update-more = and { $count } more
+google-docs-style-comments = Changing the style detaches comments from citations, but you can still read them in All comments.
 google-docs-cite = Cite
 google-docs-again = Insert the Picked Citation
 google-docs-picking = Choose the paper in the Ibis window.
@@ -3850,14 +3861,13 @@ cli-bib-ask = Write this change to { $name }? [y/N]
 cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
 cli-bib-undo-file = The bibliography or text file the write changed
-cli-bib-undone = The file is as it was before the change.
 cli-bib-halfway-kept = Ibis left these files as they are: { $files }. Check that the citations in your text match your list.
 cli-bib-nothing-halfway = No merge that stopped halfway holds this file.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
 cli-bib-file-renamed = The file { $from } becomes { $to }.
 cli-bib-free-pdf = { $key }: a free PDF ({ $version }) from { $url } is saved as { $to }.
-cli-bib-not-saved = { $key }: the free PDF couldn’t be downloaded; open the reference's link to save it yourself.
+claim-pdf-missing = { $key }: the free PDF couldn’t be downloaded; open the reference's link to save it yourself.
 cli-bib-kept = { $key } keeps its key: a group in a @comment block lists it.
 bib-merge-separate = One entry could describe several works. Ibis kept separate entries for { $keys }.
 cli-bib-key-conflict = More than one entry would use the key “{ $key }”. Nothing was written.
@@ -4135,7 +4145,6 @@ obsidian-undo = Undo
 # After a looked-up reference is added: $key such as @lin2025, $library a file's name or Zotero.
 obsidian-added = Added { $key } to { $library }.
 # After Undo of the above.
-obsidian-add-undone = Removed { $key } again.
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub can’t reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
@@ -4375,7 +4384,7 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
-document-citations-stayed = { $count } stayed in place to protect edits, links or other content.
+claim-citations-stayed = { $count } stayed in place to protect edits, links or other content.
 word-pane-kept-held = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
 word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
@@ -4560,10 +4569,9 @@ home-local-year = Year
 home-local-notes = Notes
 home-local-cite = Copy Citation
 home-attach-pdf = Attach PDF…
-home-pdf-detached = { $file } is no longer attached.
+claim-detached = { $file } is no longer attached.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
-home-change-undone = Change to { $file } undone.
 # A merge stopped halfway and can't be put back. This ends it and changes nothing.
 home-let-go = Keep Files as They Are for { $file }
 home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.
@@ -4598,11 +4606,10 @@ home-compared-set = Compared with { $file }. Your files are unchanged.
 collection-review = Review “{ $name }” in { $library }.
 collection-existing = A collection named “{ $name }” already exists in { $library }. No items were added.
 collection-empty = No cited items could be added to “{ $name }” in { $library }.
-collection-saved = Created “{ $name }” in { $library }.
-collection-partial = “{ $name }” exists in { $library }. Check the items in Zotero. Some additions are unconfirmed.
-collection-unknown = Check Zotero for “{ $name }” in { $library }. Ibis couldn’t confirm creation.
-collection-undone = Moved the collection to Zotero’s trash. Its items stayed.
-collection-receipt = Collection { $key } · Confirmed { $added } of { $total }
+claim-collection-saved = Created “{ $name }” in { $library }.
+claim-collection-partial = “{ $name }” exists in { $library }. Check the items in Zotero. Some additions are unconfirmed.
+claim-collection-unknown = Check Zotero for “{ $name }” in { $library }. Ibis couldn’t confirm creation.
+claim-collection-receipt = Collection { $key } · Confirmed { $added } of { $total }
 collection-members = Selected items · { $keys }
 collection-duplicates = Repeated citations, counted once · { $keys }
 collection-unresolved = Unresolved citations, skipped · { $keys }
@@ -4680,7 +4687,7 @@ intake-rest-reason = { $saves ->
     [0] {""}
    *[other] { " " }Leaves out { $left } that are already in your library or need your decision. Import the file again to see those first
  }
-intake-saved = References saved: { $count }
+claim-intake = References saved: { $count }
 intake-save-to = Save to { $library }
 intake-zotero-limit = Ibis saves up to { $count } references to Zotero at a time. Choose fewer.
 intake-skipped = Ibis skipped files or folders it couldn’t read locally.
@@ -4747,6 +4754,8 @@ home-pack-ris-date-shortened = References.ris shortened or omitted the publicati
 cli-share-ris-dates-shortened = RIS shortened or omitted the publication date for { $keys }.
 
 home-check-open-library = Checked against the open library.
+# $file is the only .bib in the document's folder. The document cites from it without naming it.
+home-check-unnamed-bibliography = { $file } in the same folder has keys that are missing here, but the document doesn’t name it. Name it in the document to use it.
 
 check-unread-bibliography = Didn’t check { $files }. Missing keys may be there.
 home-bib-unopened = Your document names { $files }, but Ibis couldn’t open it. Nothing was shared or exported, because another list could have other papers under the same keys. Put the file back or correct its name in the document, then try again.
@@ -4835,8 +4844,6 @@ picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 picker-docs-waiting = Citing in your Google document in { $format }. Esc cancels.
 picker-native-linux-paste-destination = the previous app
-picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
-picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-held =
     { $where ->
         [file] The PDF wasn’t added to it. In the Library, choose Attach PDF.
@@ -4920,10 +4927,9 @@ picker-native-format-preview-unavailable = No preview available
 picker-native-forget-format = Forget format for { $app }
 picker-native-use-usual = Use { $format } again
 picker-native-format-value = Format, { $format }
-undo-removed = Removed { $reference }
 palette-removed = Reference removed.
-palette-undone = Citation edit undone.
-palette-redone = Citation edit redone.
+claim-draft-undo = Citation edit undone.
+claim-draft-redo = Citation edit redone.
 palette-cleared = Search cleared.
 palette-dismissed = Notice dismissed.
 palette-started-over = Citation cleared.
@@ -4974,7 +4980,7 @@ picker-reading-unavailable = Ibis couldn’t read the text of this file.
 picker-row-highlights = Highlights
 picker-highlights-empty = This reference has no saved highlights in Zotero.
 picker-highlights-unavailable = Ibis couldn’t read this reference’s highlights from Zotero.
-picker-row-open-pdf = Open PDF
+picker-row-open-pdf = Open PDF in Another App
 picker-row-open-pdf-in-zotero = Open PDF in Zotero
 picker-row-reveal-pdf = Show PDF in Finder
 picker-row-reveal-pdf-windows = Show PDF in File Explorer

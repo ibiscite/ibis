@@ -336,6 +336,7 @@ fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
 impl Field {
     fn edit_code(&self, code: String) -> FieldEdit {
         FieldEdit {
+            remove_note: false,
             id: self.id.clone(),
             expect: self.code.clone(),
             code,
@@ -546,6 +547,9 @@ impl FieldsAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FieldEdit {
+    /// Undo may remove the note only while the field is its entire content.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove_note: bool,
     pub id: String,
     /// The code the field had when read: write only if it still has it.
     pub expect: String,
@@ -1399,6 +1403,7 @@ fn refresh(
                     || Read::parse(&field.code).is_none_or(|read| !read.same(&json))
                 {
                     edits.push(FieldEdit {
+                        remove_note: false,
                         id: field.id.clone(),
                         expect: field.code.clone(),
                         code,
@@ -1514,6 +1519,7 @@ fn refresh(
                 let code = bibliography_code(request.app, &json, &suffix)?;
                 if field.set.is_some() || normalized(&field.text) != normalized(&text) || code != field.code {
                     edits.push(FieldEdit {
+                        remove_note: false,
                         id: field.id.clone(),
                         expect: field.code.clone(),
                         code,
@@ -1562,11 +1568,7 @@ fn refresh(
     // A measured place can still contain prose. Count what actually stayed,
     // including fixed and held citations the editor never had to measure.
     if stayed > 0 && move_fields.is_empty() && warning.is_none() {
-        warning = Some(crate::catalogue::say(
-            None,
-            "document-citations-stayed",
-            &[("count", &stayed.to_string())],
-        ));
+        warning = Some(crate::catalogue::stayed(stayed));
     }
     Ok(Ok(FieldsAnswer {
         style_back,

@@ -2672,7 +2672,13 @@ impl Reader {
                 reader.say("");
             }
             let effect = match result {
-                Ok(Reply::Citation { text, label, revision }) => {
+                Ok(Reply::Citation {
+                    text,
+                    label,
+                    revision,
+                    relabeled,
+                }) => {
+                    reader.relabel(relabeled);
                     reader.invalidate_citation();
                     return reader.proposal(text, label, revision);
                 }
@@ -2808,7 +2814,7 @@ impl Reader {
     }
 
     /// Shows the page numbers an answer changed, in the page, footer and sidebar.
-    fn relabel(&self, pages: Vec<PageMeta>) {
+    pub(super) fn relabel(&self, pages: Vec<PageMeta>) {
         for value in pages {
             if let Some(slot) = self.flow.borrow().loaded.get(&value.page) {
                 slot.meta.replace(value.clone());

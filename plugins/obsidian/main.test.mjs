@@ -525,6 +525,9 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
   assert.equal(calls[1][1].destination.path, references);
   assert.equal(opened.inputEl.value, "nowhere2026");
   assert.equal(notices.at(-1).text, "Added \u2068@nowhere2026\u2069 to \u2068~/Invented/references.bib\u2069. Undo");
+  plugin.engine.call = async () => ({ claims: [{ spot: "nowhere2026", is: "gone" }] });
+  await notices.at(-1).buttons[0].click();
+  assert.equal(notices.at(-1), "\u2068@nowhere2026\u2069 was already gone.");
   notices.length = 0;
 });
 
@@ -1505,7 +1508,7 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   assert.equal(added.text, `Added \u2068@lin2025\u2069 to \u2068${place}\u2069. Undo`);
   await added.buttons[0].click();
   assert.deepEqual(await readFile(library), before);
-  assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
+  assert.equal(notices.at(-1), "Took back \u2068@lin2025\u2069.");
 });
 
 /** What each citation of `text` shows as in APA; null for one shown as written. */

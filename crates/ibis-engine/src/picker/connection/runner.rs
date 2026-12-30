@@ -613,38 +613,10 @@ impl Runner {
                                 Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } => Some(undo.clone()),
                                 _ => None,
                             };
-                            let id = if matches!(
-                                result,
-                                Added::Zotero {
-                                    attachment_saved: Some(false),
-                                    ..
-                                }
-                            ) {
-                                "picker-online-pdf-failed"
-                            } else if matches!(
-                                result,
-                                Added::Bibtex {
-                                    attachment_saved: Some(true),
-                                    ..
-                                }
-                            ) {
-                                "picker-online-saved-bibtex-pdf"
-                            } else if matches!(
-                                result,
-                                Added::Zotero {
-                                    attachment_saved: Some(true),
-                                    ..
-                                }
-                            ) {
-                                "picker-online-saved-pdf"
-                            } else if matches!(result, Added::Existing { .. }) {
-                                "picker-online-held-unnamed"
-                            } else if zotero {
-                                "picker-online-saved-zotero"
-                            } else {
-                                "picker-online-saved-bibtex"
-                            };
-                            let mut receipt = crate::catalogue::say(cx.language, id, &[]);
+                            let mut receipt =
+                                crate::catalogue::addition(Some(cx.language), &result).unwrap_or_else(|| {
+                                    crate::catalogue::say(cx.language, "picker-online-held-unnamed", &[])
+                                });
                             if pdf.is_some() && matches!(result, Added::Existing { .. }) {
                                 let place = if zotero { "zotero" } else { "file" };
                                 receipt.push(' ');
@@ -860,10 +832,8 @@ impl Runner {
                 ) {
                     Ok(answer) => {
                         let pdfs: Vec<_> = answer.data.pdf.into_iter().collect();
-                        self.session.confirmation = Some(
-                            crate::catalogue::left(Some(cx.language), &pdfs, &answer.data.claims)
-                                .unwrap_or_else(|| crate::catalogue::say(cx.language, "picker-online-undone", &[])),
-                        );
+                        self.session.confirmation =
+                            crate::catalogue::left(Some(cx.language), &pdfs, &answer.data.claims);
                         self.step(
                             cx,
                             Input::Library(Some(known::Library {

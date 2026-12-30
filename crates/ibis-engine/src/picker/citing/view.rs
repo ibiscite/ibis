@@ -36,6 +36,8 @@ pub(in crate::picker) struct Screen {
 #[derive(Clone)]
 pub(in crate::picker) struct Shown {
     pub number: u64,
+    /// Whether its citation was still being written.
+    pub writing: bool,
     /// The typing it was drawn for.
     pub typing: u64,
     /// The words that found its papers.
@@ -489,6 +491,7 @@ impl Session {
         let status = self.failure().into_iter().chain(answer.and_then(|a| a.as_ref().err()));
         let searching = self.known.searching(person, self.language);
         let settled = !searching && !self.blocked();
+        let writing = settled && asked.is_some() && answer.is_none();
         let offer = self.offer();
         // Search cannot see a choice already made for a finished part.
         // Once every part is accounted for, don't ask for it again.
@@ -517,7 +520,7 @@ impl Session {
             #[cfg(test)]
             marked: marked.map(|at| picks[at].row.id.clone()),
             written: written.map(|written| written.shown.clone()),
-            writing: settled && asked.is_some() && answer.is_none(),
+            writing,
             status: status.chain(messages).cloned().collect(),
             count_label: shown.and_then(|rows| rows.count_label.clone()),
             empty: shown.and_then(|rows| rows.empty.clone()),
@@ -528,6 +531,7 @@ impl Session {
             keep_order: person.draft.keep_order,
             shown: Shown {
                 number,
+                writing,
                 typing: person.field.number(),
                 words: shown.map(|rows| rows.words.clone()).unwrap_or_default(),
                 marked,

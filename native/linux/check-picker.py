@@ -848,7 +848,7 @@ class LibraryPage:
     def undo(self, button):
         self.tool(button)
         # Both PDF notices stay until dismissed and otherwise hide later save confirmations.
-        notices = (say("picker-online-undone"), say("home-pdf-detached", file="tide.pdf"))
+        notices = (say("claim-addition-back"), say("claim-detached", file="tide.pdf"))
         alert = wait(lambda: next((node for node in walk(self.window) if node.getRole() == pyatspi.ROLE_ALERT
                                    and any(plain(child.name).startswith(notices) for child in walk(node))), None),
                      "the Library did not report what happened to the PDF after Undo")

@@ -24,8 +24,11 @@ impl Engine {
                 .map(|_| Undone::default())
         } else if matches!(offer.step, Step::Collection { .. }) {
             cancelled(cancel)?;
-            self.undo_collection(&offer.change)?.ok_or(WriteProblem::Changed)?;
-            Ok(Undone::default())
+            let claim = self.undo_collection(&offer.change)?.ok_or(WriteProblem::Changed)?;
+            Ok(Undone {
+                claims: vec![claim],
+                ..Undone::default()
+            })
         } else if let Step::Zotero { ids, .. } = &offer.step {
             self.undo_zotero(settings, &store, ids, cancel)
         } else {
@@ -57,16 +60,20 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Undone, WriteError> {
         let mut why = None;
+        let mut result = Undone::default();
         for id in ids.iter().rev() {
             let gone = cancelled(cancel).map_err(WriteError::from).and_then(|()| {
                 let store = store.lock()?;
                 self.take_from_zotero(settings, &store, id, cancel)
             });
-            if let Err(error) = gone {
-                why.get_or_insert(error);
+            match gone {
+                Ok(claim) => result.claims.push(claim),
+                Err(error) => {
+                    why.get_or_insert(error);
+                }
             }
         }
-        why.map_or(Ok(Undone::default()), Err)
+        why.map_or(Ok(result), Err)
     }
     /// Undo one addition the person made, by its journal id.
     pub(crate) fn undo_addition(
@@ -74,7 +81,7 @@ impl Engine {
         settings: &Path,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<ReferenceRequest, WriteError> {
+    ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
         let store = Proposals::beside(settings);
         cancelled(cancel)?;
         let store = store.lock()?;
@@ -89,9 +96,9 @@ impl Engine {
         store: &Locked,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<ReferenceRequest, WriteError> {
+    ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
         let undone = self.take_out(settings, store, id, cancel)?;
-        let _ = self.reload_libraries(Some(undone.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(undone.0.target.library()), &Cancellation::default());
         Ok(undone)
     }
 
@@ -102,7 +109,7 @@ impl Engine {
         store: &Locked,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<ReferenceRequest, WriteError> {
+    ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
         let proposal = store.get(id)?;
         if proposal.edit.is_some()
             || !matches!(proposal.status, ReviewState::Applied | ReviewState::Kept)
@@ -123,17 +130,20 @@ impl Engine {
                     return Err(WriteProblem::Changed.into());
                 }
                 // It is out, also where that can't be noted now: its record is gone.
-                return Ok(store.decide(id, ReviewState::Undone).unwrap_or(ReferenceRequest {
-                    status: ReviewState::Undone,
-                    ..proposal
-                }));
+                Ok((
+                    store.decide(id, ReviewState::Undone).unwrap_or(ReferenceRequest {
+                        status: ReviewState::Undone,
+                        ..proposal
+                    }),
+                    result.claims,
+                ))
             }
             (Destination::Zotero { .. }, Some(AddedTo::Zotero { .. })) => {
-                self.take_from_zotero(settings, store, id, cancel)?;
+                let claim = self.take_from_zotero(settings, store, id, cancel)?;
+                Ok((store.get(id)?, vec![claim]))
             }
-            _ => return Err(WriteProblem::Invalid.into()),
+            _ => Err(WriteProblem::Invalid.into()),
         }
-        store.get(id)
     }
 
     fn take_from_zotero(
@@ -142,7 +152,7 @@ impl Engine {
         store: &Locked,
         id: &str,
         cancel: &Cancellation,
-    ) -> Result<(), WriteError> {
+    ) -> Result<Claim, WriteError> {
         let book = store.logbook();
         let named = of_zotero(store, id).ok_or(WriteProblem::Changed)?;
         let record = book.record(&named).ok_or(WriteProblem::Changed)?;
@@ -164,7 +174,7 @@ impl Engine {
         };
         let client = zotero::connect(settings, &self.zotero_root(), &route, zotero)?;
         let _writer = zotero::DirectWriter::open(settings, &client, zotero)?;
-        book.withdraw(&named, record.item().ok_or(WriteProblem::Changed)?.1, |permit| {
+        let is = book.withdraw(&named, record.item().ok_or(WriteProblem::Changed)?.1, |permit| {
             cancelled(cancel)?;
             client.allowed(permit, &library, true)?.remove(
                 zotero,
@@ -174,7 +184,7 @@ impl Engine {
             )
         })?;
         let _ = store.decide(id, ReviewState::Undone);
-        Ok(())
+        Ok(is.at(key))
     }
 }
 

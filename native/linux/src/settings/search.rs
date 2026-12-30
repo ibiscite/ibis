@@ -114,6 +114,13 @@ impl Sidebar {
     }
 }
 
+#[cfg(test)]
+impl Sidebar {
+    pub(super) fn focus_search(&self) {
+        assert!(self.entry.grab_focus());
+    }
+}
+
 impl Settings {
     pub(super) fn connect_search(self: &Rc<Self>) {
         let Sidebar { tabs, entry, hits, .. } = &self.sidebar;

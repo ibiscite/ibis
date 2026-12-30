@@ -108,7 +108,13 @@ impl Logbook {
             .collect();
         let mut inputs = vec![None; steps.len()];
         // Only an unchanged draft naming the original list alone is independent of the copy.
+        // A text that got papers with copied lines, and reads as it did before, needs none of them:
+        // it already cited them without having them.
         let basis = match steps.as_slice() {
+            _ if matches!(record.change.undo, Undo::List { .. }) => match &record.change.undo {
+                Undo::List { paper: Some(paper), .. } if as_before(steps, paper) => Some(paper.as_path()),
+                _ => None,
+            },
             [step] if record.change.undo == Undo::Copy && relied(steps, 0, &[]).is_ok() => {
                 match step.relies.as_slice() {
                     [
@@ -285,8 +291,14 @@ impl Logbook {
                     used.replace(Some(review.needed));
                     return Err(WriteProblem::Changed.into());
                 }
-                if basis.is_some() {
-                    relied(&steps, at, &[])?;
+                match basis {
+                    Some(paper) if matches!(record.change.undo, Undo::List { .. }) => {
+                        if !as_before(&steps, paper) {
+                            return Err(WriteProblem::Changed.into());
+                        }
+                    }
+                    Some(_) => relied(&steps, at, &[])?,
+                    None => {}
                 }
                 if let Some(staged) = staged {
                     let _turn = self.turn()?;
@@ -375,4 +387,15 @@ impl Logbook {
         }
         Ok(claims)
     }
+}
+
+/// Whether the text at `paper` reads as it did when the change was planned.
+fn as_before(steps: &[Step], paper: &Path) -> bool {
+    let mut inputs = steps.iter().flat_map(|step| &step.relies);
+    inputs
+        .find(|input| matches!(&input.document, Document::Text { path } if path == paper))
+        .is_some_and(|input| {
+            let now = input.document.carrier().and_then(|text| text.print(&input.spot));
+            input.print.is_some() && now.is_ok_and(|now| now == input.print)
+        })
 }

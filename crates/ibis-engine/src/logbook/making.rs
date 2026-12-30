@@ -1,5 +1,6 @@
 //! Record the plan, allow each write and settle interrupted changes.
 use super::*;
+use crate::catalogue::Notice;
 
 impl Logbook {
     /// Write `change` down. When this returns, the disk has all of it, and its
@@ -416,20 +417,22 @@ impl Logbook {
                             *now = State::Unknown;
                         }
                     }
-                    let moved = states.iter().zip(&is).filter(|(was, _)| **was == State::TakingBack);
-                    let message = if moved.clone().all(|(_, state)| *state == State::TakenBack) {
-                        "recovered-undo-done"
-                    } else if moved.clone().all(|(_, state)| *state == State::Done) {
-                        "recovered-undo-ready"
-                    } else {
-                        "recovered-undo-changed"
-                    };
-                    files.report(&[(message.into(), vec![("file".into(), step.document.place())])])?;
                 }
-                let unknown = step.edits.iter().zip(&is).filter(|(_, is)| **is == State::Unknown);
-                let unknown: Vec<_> = unknown.map(|(edit, _)| edit.spot.as_str()).collect();
-                if !unknown.is_empty() {
-                    files.unknown(step.document.place(), &unknown)?;
+                let undo = states.contains(&State::TakingBack);
+                let claims: Vec<_> = step
+                    .edits
+                    .iter()
+                    .zip(states)
+                    .zip(&is)
+                    .filter(|((_, was), now)| **was == State::TakingBack || **now == State::Unknown)
+                    .map(|((edit, _), now)| now.claim(&step.document, edit))
+                    .collect();
+                if !claims.is_empty() {
+                    files.report(Notice::File {
+                        file: step.document.place(),
+                        undo,
+                        claims,
+                    })?;
                 }
                 self.add(&id, &said(at, is), false)
             });
@@ -449,7 +452,10 @@ impl Logbook {
                     .iter()
                     .find(|s| matches!(s.document, Document::Bib { .. }))
                 && files
-                    .report(&[("merge-interrupted".into(), vec![("file".into(), list.document.place())])])
+                    .report(Notice::List {
+                        file: list.document.place(),
+                        parts: vec![],
+                    })
                     .is_ok()
             {
                 let _ = self.add(&id, &Line::Warned, true);
@@ -458,40 +464,37 @@ impl Logbook {
             // pointing to the other work with the same key.
             if ended.is_ok() {
                 if let Some(current) = self.record(&id)
-                    && matches!(current.change.undo, Undo::List { .. })
+                    && let Undo::List { file, .. } = &current.change.undo
                 {
-                    let (done, left): (Vec<_>, Vec<_>) =
-                        current
+                    let undo = !current.back.is_empty();
+                    let goal = if undo { State::TakenBack } else { State::Done };
+                    let mut states = current.states.iter().flatten();
+                    if states.clone().any(|s| *s == goal) && states.any(|s| *s != goal) {
+                        let parts = current
                             .change
                             .steps
                             .iter()
                             .zip(&current.states)
-                            .partition(|(_, states)| {
-                                states.iter().all(|s| {
-                                    if current.back.is_empty() {
-                                        *s == State::Done
-                                    } else {
-                                        *s == State::TakenBack
-                                    }
-                                })
-                            });
-                    let names = |steps: Vec<(&Step, &Vec<State>)>| {
-                        steps
-                            .iter()
-                            .map(|(s, _)| s.document.place())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    };
-                    if !done.is_empty()
-                        && !left.is_empty()
-                        && files
-                            .report(&[(
-                                "recovered-merge".into(),
-                                vec![("done".into(), names(done)), ("left".into(), names(left))],
-                            )])
+                            .map(|(step, states)| Notice::File {
+                                file: step.document.place(),
+                                undo,
+                                claims: step
+                                    .edits
+                                    .iter()
+                                    .zip(states)
+                                    .map(|(edit, s)| s.claim(&step.document, edit))
+                                    .collect(),
+                            })
+                            .collect();
+                        if files
+                            .report(Notice::List {
+                                file: crate::write::place(file),
+                                parts,
+                            })
                             .is_err()
-                    {
-                        continue;
+                        {
+                            continue;
+                        }
                     }
                 }
                 self.close(&id);

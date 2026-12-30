@@ -50,8 +50,10 @@ function undoNotice(message, action) {
 function addedNotice(plugin, key, library, undo) {
   undoNotice(word("added", { key: `@${key}`, library }), async () => {
     try {
-      await plugin.engine.call("undo", { undo });
-      new Notice(word("addUndone", { key: `@${key}` }));
+      const { claims } = await plugin.engine.call("undo", { undo });
+      const state = claims?.length === 1 && claims[0].is;
+      const message = state === "taken-back" ? "addUndone" : state === "gone" ? "addGone" : "addUnknown";
+      new Notice(word(message, { key: `@${key}` }));
     } catch (error) {
       new Notice(error.message);
     }

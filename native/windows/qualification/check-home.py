@@ -90,7 +90,7 @@ class LibraryPage:
     def undo(self, _button):
         self.bar("LibraryUndo")
         # A PDF warning stays open and hides the next save confirmation.
-        notices = [say("picker-online-undone"), say("home-pdf-detached", file="tide.pdf")]
+        notices = [say("claim-addition-back"), say("claim-detached", file="tide.pdf")]
         self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus", dismiss=notices).get("dismissed"),
                   "the Library to report what happened to the PDF after Undo")
 
@@ -431,6 +431,9 @@ def journey(app, env, step):
         if library.read_bytes():
             raise AssertionError("Expected an empty new library")
         library.write_bytes((check.ROOT / "fixtures/matrix/bibtex.bib").read_bytes())
+        # The editor is no app Ibis lists, and those get a key. The steps read a citation in a style.
+        subprocess.run([str(app.with_name("ibis.exe")), "settings", "set", "output", "apa"], cwd=app.parent, env=env,
+                       check=True, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
     paste_result = None
     if env.get("IBIS_TEST_PROFILE") == "1":
@@ -454,7 +457,7 @@ def journey(app, env, step):
             with step("search") as look:
                 require(picker)
                 driver.text("lantern")
-                citation = "[@vale2024]"  # The editor is no app Ibis lists, and those get a key.
+                citation = "(Vale & Øster, 2024)"
 
                 def selected():
                     state = read(picker)
@@ -634,7 +637,9 @@ def journey(app, env, step):
                     return [title for title in dict.fromkeys(read(self.open).get("titles", [])) if title in titles]
 
                 def chosen(self, citation):
-                    wait(process, lambda: read(self.open).get("preview") == citation, f"the preview {citation}")
+                    # Several works are counted after the citation, which then stands between marks.
+                    wait(process, lambda: (read(self.open).get("preview") or "").split("\u2069")[0].strip("\u2068") == citation,
+                         f"the preview {citation}")
 
                 def told(self, message):
                     wait(process, lambda: self.look(self.open, name=message).get("name"), f"the picker to say {message}")

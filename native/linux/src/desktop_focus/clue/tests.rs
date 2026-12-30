@@ -45,7 +45,14 @@ impl Editor {
         self.command(action).await;
         glib::future_with_timeout(Duration::from_secs(4), async {
             loop {
-                if let Some(source) = focus.source(pid, "invented-editor") {
+                // A new GTK process announces its focus before anyone can ask about it.
+                if let Some(source) = focus.source(pid, "invented-editor")
+                    && let Ok(bus) = accessibility_bus().await
+                    && source
+                        .get::<u32>(&bus, &source.field, ACCESSIBLE, "GetRole", &())
+                        .await
+                        .is_some()
+                {
                     assert!(focus.source(pid, "org.gnome.console").is_none());
                     return source;
                 }

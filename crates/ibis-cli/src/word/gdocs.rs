@@ -196,6 +196,9 @@ fn edit(
 ) -> Result<Value, Refusal> {
     let message: document::Message =
         serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+    if matches!(&message, document::Message::Review(_)) {
+        return Err(refuse(FORBIDDEN, "rpc-method"));
+    }
     if let document::Message::Start(start) = &message {
         use document::Command::*;
         if start.app != ibis_engine::FieldsApp::GoogleDocs {

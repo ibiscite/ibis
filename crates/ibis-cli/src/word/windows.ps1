@@ -177,6 +177,29 @@ function Skip-Deleted($doc, $end) {
   $end
 }
 
+# The comment text never leaves Word. Its scope is local to this story.
+function Read-Comments($doc, $story) {
+  foreach ($comment in $doc.StoryRanges.Item($story).Comments) {
+    $anchor = $comment.Scope
+    $start = $anchor.Start
+    $end = $anchor.End
+    if ($start -isnot [int] -or $end -isnot [int] -or $start -lt 0 -or $end -lt $start) {
+      throw 'Missing comment position.'
+    }
+    @{ start = $start; end = $end }
+  }
+}
+
+function Test-Commented($range) {
+  if (!$comments.Count) { return $false }
+  $lo = $range.Start
+  $hi = $range.End
+  foreach ($span in $comments) {
+    if ($span.end -gt $lo -and $span.start -lt $hi) { return $true }
+  }
+  $false
+}
+
 function Read-Fields($fields, $prefix, $note, $at, $entries, $owner) {
   $revised = $null -eq $changes -or $changes.Count
   $count = $fields.Count
@@ -193,7 +216,7 @@ function Read-Fields($fields, $prefix, $note, $at, $entries, $owner) {
       if ($revised -and (Test-Tracked (Field-Range $range $result) $deletion)) { continue }
       $position = if ($note) { $at } else { $range.Start }
       $id = "$prefix$i"
-      $item = @{ id = $id; at = $position; note = $note; code = $code; text = [string]$result.Text; held = Test-Held $result }
+      $item = @{ id = $id; at = $position; note = $note; code = $code; text = [string]$result.Text; held = (Test-Held $result) -or (Test-Commented $result) }
       if ($null -ne $entries) {
         $entries[$id] = @{ field = $field; owner = $owner; count = $count; item = $item; code = $range; result = $result }
       }
@@ -206,6 +229,7 @@ function Read-Document($doc, $pref, $entries, $survey = $null) {
   if ($timer) { $beforeScan = $timer.ElapsedMilliseconds }
   $fields = @(
     $changes = Read-Revisions $doc 1 -survey $survey
+    $comments = @(Read-Comments $doc 1)
     Read-Fields $doc.Fields 'b' 0 $null $entries
     foreach ($kind in 'n', 'e') {
       if ($kind -eq 'n') { $notes = $doc.Footnotes } else { $notes = $doc.Endnotes }
@@ -216,6 +240,7 @@ function Read-Document($doc, $pref, $entries, $survey = $null) {
         if ($null -ne $survey -and $story -eq 2) { $survey[2] = @{ count = 0; items = @() } }
         continue
       }
+      $comments = @(Read-Comments $doc $story)
       $changes = Read-Revisions $doc $story -survey $survey
       for ($j = 1; $j -le $count; $j++) {
         $note = $notes.Item($j)
@@ -413,6 +438,11 @@ function Assert-EditableResult($code, $result, $expected) {
   }
 }
 
+function Test-NotePrefix([string]$text) {
+  $mark = [string][char]2
+  !$text.Length -or $text.Equals(' ') -or $text.Equals($mark) -or $text.Equals($mark + ' ')
+}
+
 function Write-Edits($index, $edits) {
   foreach ($edit in $edits) {
     $field = $index[$edit.id].field
@@ -424,6 +454,23 @@ function Write-Edits($index, $edits) {
       Assert-EditableResult $code $result $edit.oldText
     }
     if ($edit.code -ceq '') {
+      $owner = $index[$edit.id].owner
+      if ($edit.removeNote -and $owner) {
+        $links = @(foreach ($name in $index.links) {
+          if ($doc.Bookmarks.Exists($name)) { $doc.Bookmarks.Item($name).Range }
+        })
+        $body = $owner.note.Range
+        if ($body.Fields.Count -eq 1 -and (Test-Plain $body) -and (Test-FreeMark $owner.reference $links)) {
+          $outside = Read-Outside $body.Duplicate @($edit.id) $index
+          if ($null -ne $outside -and $body.End -eq $result.End + 1 -and (Test-NotePrefix $outside) -and
+              $edit.expect.Equals([string]$field.Code.Text) -and $edit.oldText.Equals([string]$field.Result.Text)) {
+            $owner.note.Delete()
+            continue
+          }
+        }
+        Assert-EditableResult $field.Code $field.Result $edit.oldText
+        if (!$edit.expect.Equals([string]$field.Code.Text)) { throw 'A citation changed during the write.' }
+      }
       $field.Delete()
       continue
     }

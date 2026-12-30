@@ -152,6 +152,8 @@ const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
  * part, so such a citation is held as it is. One only inserted whole is not.
  */
 async function trackedParts(context, ranges, reload) {
+  // Queue the anchors with the revision reads. Never load comment text.
+  const comments = ranges.map(range => range.getComments().load("items/id"));
   const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
   reloadFields(reload);
   await context.sync();
@@ -159,8 +161,8 @@ async function trackedParts(context, ranges, reload) {
   return {
     deleted: parts.map(([current, , text]) => !current && Boolean(text)),
     inserted: parts.map(([, original, text]) => !original && Boolean(text)),
-    held: parts.map(([current, original, text]) => Boolean(current)
-      && (original ? current !== original : letters(current) !== letters(text))),
+    held: parts.map(([current, original, text], i) => comments[i].items.length > 0 ||
+      Boolean(current) && (original ? current !== original : letters(current) !== letters(text))),
   };
 }
 
@@ -536,6 +538,20 @@ async function writeAll(context, found, snapshot, answer, replacements, beginWri
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
+  const removing = [];
+  for (const { id, remove_note } of answer.edits) {
+    if (!remove_note) continue;
+    const entry = byId.get(id);
+    const owner = entry && found.notes.find(note => note.body === entry.story);
+    if (!owner) throw new WordActionError("actionDocumentChanged");
+    const alone = aloneInNote(owner.note, entry.result);
+    removing.push(() => { if (alone()) entry.wholeNote = owner.note; });
+  }
+  if (removing.length) {
+    reloadFields(found.fields);
+    await context.sync();
+    removing.forEach(check => check());
+  }
   for (const edit of answer.edits) {
     if (newById.has(edit.id)) continue;
     const entry = byId.get(edit.id);
@@ -583,7 +599,7 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
         entry.field.unlink();
         continue;
       }
-      entry.field.delete();
+      (entry.wholeNote ?? entry.field).delete();
       continue;
     }
     entry.field.code = edit.code;
@@ -805,7 +821,8 @@ async function project(context, target, original, insert) {
   const [font] = await ownFonts(context, [range], true, found.fields);
   const caret = position();
   const ordered = plan(found, [caret], [{ index: 0 }], insert.footnote);
-  ordered.fields.find(field => field.id === ordered.replacements[0].id).code = insert.code;
+  const added = ordered.replacements[0];
+  Object.assign(ordered.fields.find(field => field.id === added.id), { code: insert.code, new_note: added.newNote });
   return { ...ordered, insert, target, caret, font, notes: found.notes.length, tracked: original.tracked, before: original };
 }
 
@@ -968,6 +985,17 @@ function intactCopy({ field, result, code }, text) {
   return () => field.code.trim() === code.trim() && result.text === text && clean();
 }
 
+// Word supplies the mark and a space. Never trim the person's own spaces.
+function aloneInNote({ body, reference }, result) {
+  reference.load("text");
+  body.load("text");
+  const lists = [body.fields, body.inlinePictures, body.tables];
+  for (const list of lists) list.load("items");
+  const mark = protection(reference), plain = protection(body.getRange());
+  return () => mark() && reference.text === NOTE_MARK && plain() && lists[0].items.length === 1
+    && !lists[1].items.length && !lists[2].items.length && [result.text, NOTE_MARK + result.text, NOTE_MARK + " " + result.text].includes(body.text);
+}
+
 // Only the handles returned by this insertion can identify its copies.
 // A failed insertion batch cannot vouch for a result other than the one requested.
 async function removeCopies(context, copies) {
@@ -982,14 +1010,7 @@ async function removeCopies(context, copies) {
       copy.removeSpace = () => plain() && copy.space.text === copy.before && next.value === "AdjacentBefore";
     }
     if (!copy.note) continue;
-    const { body, reference } = copy.note;
-    reference.load("text");
-    body.load("text");
-    const lists = [body.fields, body.inlinePictures, body.tables];
-    for (const list of lists) list.load("items");
-    const mark = protection(reference), plain = protection(body.getRange());
-    copy.alone = () => mark() && reference.text === NOTE_MARK && plain() && lists[0].items.length === 1
-      && !lists[1].items.length && !lists[2].items.length && body.text.replace(/^\u0002 ?/, "") === copy.result.text;
+    copy.alone = aloneInNote(copy.note, copy.result);
   }
   await context.sync();
   const ours = copies.filter((copy) => copy.clean());
@@ -1106,6 +1127,7 @@ export function document(context, placement, engine) {
   let measured, target, pending, projected;
   return {
     app: "word",
+    review: async review => (await engine({ review })).review,
     halfway: "actionHalfway",
     read: async ({ selection } = {}) => {
       if (!selection) {
@@ -1158,7 +1180,7 @@ export function document(context, placement, engine) {
       // The library may have changed since the preview. Check the very
       // edits we will write before queuing any changes in Word.
       if (scan.citations) {
-        const changes = changedWords(selected, typedEdits(selected, answer, scan), scan.count ?? 0);
+        const changes = changedWords(await typedEdits(this, selected, answer, scan), scan.count ?? 0);
         if (changes) return changes;
       }
       const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));

@@ -250,6 +250,15 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
 /// plugin to fill in.
 pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
     let mut words = plugin_words("obsidian-", language);
+    use ibis_core::contract::write::Became;
+    for (word, state) in [
+        ("addUndone", Became::TakenBack),
+        ("addGone", Became::Gone),
+        ("addUnknown", Became::Unknown),
+    ] {
+        let text = crate::catalogue::left(Some(language), &[], &[state.at("{key}")]).unwrap_or_default();
+        words.insert(word.into(), PluginWord::Text(text));
+    }
     words.insert(
         "defaultStyle".into(),
         PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),

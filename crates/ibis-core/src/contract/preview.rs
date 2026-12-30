@@ -514,6 +514,8 @@ pub enum PreviewReply {
         label: String,
         revision: String,
         text: String,
+        /// As in `effect`: naming the citation can be what first reads the printed numbers.
+        relabeled: Vec<PreviewPageReply>,
     },
     Effect {
         value: PreviewEffect,

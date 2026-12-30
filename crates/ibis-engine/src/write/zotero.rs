@@ -6,6 +6,7 @@ use crate::Cancellation;
 use crate::logbook::{self, Logbook, Permit};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
 use ibis_os::atomic_file::{FileLock, open_private};
@@ -1064,25 +1065,7 @@ impl CollectionReport {
 
     pub(crate) fn summary(&self, language: ibis_core::contract::Language) -> String {
         let say = |id, args: &[(&str, &str)]| crate::catalogue::say(language, id, args);
-        let title = match &self.receipt {
-            Some(r) if r.version.is_none() => "collection-unknown",
-            Some(r) if r.added != r.expected => "collection-partial",
-            Some(_) => "collection-saved",
-            None if self.existing.is_some() => "collection-existing",
-            None if self.confirm.is_none() => "collection-empty",
-            None => "collection-review",
-        };
-        let mut lines = vec![say(title, &[("name", &self.name), ("library", &self.library)])];
-        if let Some(r) = &self.receipt {
-            lines.push(say(
-                "collection-receipt",
-                &[
-                    ("key", &r.key),
-                    ("added", &r.added.len().to_string()),
-                    ("total", &r.expected.len().to_string()),
-                ],
-            ));
-        }
+        let mut lines = crate::catalogue::collection(language, self);
         for (id, keys) in [
             ("collection-members", &self.members),
             ("collection-duplicates", &self.duplicates),
@@ -1190,7 +1173,7 @@ impl crate::Engine {
 
     /// Move the collection `operation` made to Zotero's trash. Its items stay.
     /// `None` when no collection here was made by it.
-    pub(crate) fn undo_collection(&self, operation: &Fingerprint) -> Result<Option<()>, WriteError> {
+    pub(crate) fn undo_collection(&self, operation: &Fingerprint) -> Result<Option<Claim>, WriteError> {
         let settings = self.write_settings()?;
         let _journal = self.project_store()?.lock()?;
         let book = Logbook::beside(&settings);
@@ -1267,9 +1250,8 @@ impl Client {
         Ok(items)
     }
 
-    /// The collection as it stands, or `None` once it is gone, trashed or no
-    /// longer called `name`: then it is the person's own.
-    fn standing(&self, library: Library, name: &Fingerprint, key: &str) -> Result<Option<Value>, WriteError> {
+    /// None only once the collection is gone or in the trash.
+    fn standing(&self, library: Library, key: &str) -> Result<Option<(Fingerprint, Value)>, WriteError> {
         if !valid_key(key) {
             return Err(WriteProblem::ProposalUnreadable.into());
         }
@@ -1284,7 +1266,7 @@ impl Client {
             return Err(WriteProblem::ZoteroWrite.into());
         }
         let trashed = data["deleted"] == true || data["deleted"] == 1;
-        Ok((!trashed && &Fingerprint::of_bytes(called.as_bytes()) == name).then_some(found))
+        Ok((!trashed).then_some((Fingerprint::of_bytes(called.as_bytes()), found)))
     }
 
     /// A receipt may outlive its reply. Reconcile by proposed key only,
@@ -1321,10 +1303,13 @@ impl Client {
         library: Library,
         id: &Fingerprint,
         made: &Collected,
-    ) -> Result<(), WriteError> {
+    ) -> Result<Claim, WriteError> {
         let receipt = &made.receipt;
         let created = receipt.version.ok_or(WriteProblem::Changed)?;
-        if let Some(found) = self.standing(library, &made.name, &receipt.key)? {
+        let is = if let Some((name, found)) = self.standing(library, &receipt.key)? {
+            if name != made.name {
+                return Err(WriteProblem::Changed.into());
+            }
             let path = format!("{}/collections/{}", self.prefix(library), receipt.key);
             let held: HashMap<String, u64> = read_json(self.get(&format!("{path}/items/top?format=versions"))?)?;
             let version = found["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
@@ -1338,11 +1323,14 @@ impl Client {
             let record = writer.book.record(id).ok_or(WriteProblem::Changed)?;
             writer.book.withdraw(id, &record.change.steps[0], |permit| {
                 self.allowed(permit, &made.library, true)?.trash(&path, version)
-            })?;
+            })?
         } else if made.pending {
             return Err(WriteProblem::ZoteroWrite.into());
-        }
-        writer.book.keep_collection(id, None)
+        } else {
+            Became::Gone
+        };
+        writer.book.keep_collection(id, None)?;
+        Ok(is.at(&receipt.key))
     }
 
     fn collection_members(
@@ -1448,8 +1436,8 @@ impl Client {
             },
         )) = writer.book.collection(|one| one.target == scope && one.name == hash)?
         {
-            let standing = self.standing(*zotero, &hash, &receipt.key)?;
-            if standing.is_some() {
+            let standing = self.standing(*zotero, &receipt.key)?;
+            if standing.is_some_and(|(name, _)| name == hash) {
                 if confirm.is_some_and(|token| token != &receipt.operation) {
                     return Err(WriteProblem::Changed.into());
                 }

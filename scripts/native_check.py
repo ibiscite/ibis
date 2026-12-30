@@ -330,7 +330,7 @@ def library_edits(app, step, shelf):
         app.pick(file)
         app.reviewed(parcels[0])
         app.save(save_count(len(parcels)))
-        app.said(say("intake-saved", count=str(len(parcels))))
+        app.said(say("claim-intake", count=str(len(parcels))))
         app.sort(titles)
         app.search("parcel")
         app.gone(title)
@@ -360,7 +360,7 @@ def library_edits(app, step, shelf):
         app.reviewed(ledgers[0])
         look(app.picture)
         app.save(save_count(len(ledgers)))
-        app.said(say("intake-saved", count=str(len(ledgers))))
+        app.said(say("claim-intake", count=str(len(ledgers))))
         app.search(ledgers[-1])
         app.row(ledgers[-1])
         app.search("")
@@ -504,7 +504,7 @@ def matches(app, look):
         _, second = both(atlas, census)
         app.press_down()
         app.take(say("picker-commands"))
-        app.told(say("picker-native-copy-citation"))  # The list of commands is open.
+        app.told(say("picker-why-format"))  # The list of commands is open.
         app.typed(say(order))
         app.told(say(order))
         app.press_return()

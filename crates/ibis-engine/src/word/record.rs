@@ -43,8 +43,12 @@ impl DocField {
 }
 
 pub(crate) fn spot_name(edit: &Edit) -> String {
-    if !edit.spot.starts_with("citation ") {
-        return edit.spot.clone();
+    let say = |key| crate::catalogue::say(crate::catalogue::language(), key, &[]);
+    match edit.spot.as_str() {
+        PREFS => return say("claim-document-settings"),
+        "bibliography" => return say("claim-bibliography"),
+        spot if !spot.starts_with("citation ") => return spot.into(),
+        _ => {}
     }
     [&edit.after, &edit.before]
         .into_iter()
@@ -52,7 +56,7 @@ pub(crate) fn spot_name(edit: &Edit) -> String {
         .filter_map(|side| serde_json::from_str::<(String, String, bool)>(side.text.as_ref()?).ok())
         .find(|(_, words, _)| !words.trim().is_empty())
         .map_or_else(
-            || "citation".into(),
+            || say("claim-citation"),
             |(_, words, _)| super::steps::clipped(words.trim_end().trim_end_matches('.')),
         )
 }
@@ -267,7 +271,9 @@ impl Plan {
         }
         for id in inserted {
             let original = unique(&now.fields, id)?;
-            if !original.text.is_empty() {
+            // Some("") is the empty note we made. None leaves the note
+            // alone even when the person cited in an empty one.
+            if !original.text.is_empty() || original.new_note && original.note != 0 {
                 let code = edits.iter().find(|e| e.id == *id).map_or(&original.code, |e| &e.code);
                 let name = spot(code).ok_or(Problem::Changed)?;
                 changes.iter_mut().find(|c| c.spot == name).ok_or(Problem::Changed)?.at = Some(original.text.clone());
@@ -332,7 +338,8 @@ impl Plan {
 
         let book = Logbook::beside(&settings);
         let files = Proposals::beside(&settings).lock().map_err(|_| Problem::Engine)?;
-        book.reconnect(&self.before).map_err(|_| Problem::Changed)?;
+        book.reconnect(&self.before, Some(&files))
+            .map_err(|_| Problem::Changed)?;
         let change =
             Change::by_person("fields", self.step.document.place(), vec![self.step]).map_err(|_| Problem::Engine)?;
         // The connection checks the captured selection and the complete
@@ -420,7 +427,14 @@ pub(super) fn one_way(
         step,
         if converted.is_some() { "convert" } else { "unlink" },
     )
-    .map_err(|_| Problem::Changed)
+    .map_err(refused)
+}
+
+fn refused(error: crate::write::WriteError) -> Problem {
+    match error.kind() {
+        crate::write::WriteProblem::NotSaved => Problem::Engine,
+        _ => Problem::Changed,
+    }
 }
 
 fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem> {
@@ -617,6 +631,7 @@ pub(super) fn back(
             edits.push(super::Edit::new(
                 &FieldEdit {
                     id: field.id.clone(),
+                    remove_note: change.before.is_none() && change.at.as_deref() == Some("") && field.note != 0,
                     expect: field.code.clone(),
                     code,
                     paragraphs,
@@ -639,7 +654,7 @@ pub(super) fn back(
         }
         Some(back)
     })
-    .map_err(|_| Problem::Changed)
+    .map_err(refused)
 }
 
 use super::{Command, Fields, Look, Outcome, run, steps::answered};

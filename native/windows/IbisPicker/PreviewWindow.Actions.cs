@@ -864,6 +864,12 @@ public sealed partial class PreviewWindow
     private void StopReading()
     {
         reading?.Cancel();
+        FinishReading();
+    }
+
+    /// The page has been read. What fails after that is told, not taken for a cancelled reading.
+    private void FinishReading()
+    {
         reading = null;
         if (Notice.Message == Word("preview-reading")) Notice.IsOpen = false;
     }
@@ -873,9 +879,10 @@ public sealed partial class PreviewWindow
         if (!Ready || document is not { } opened || screen is not { } shown || cancelPageField is not null) return;
         int attempt = ++actionTurn, turn = gesture;
         uint physical = place.Page;
-        bool Current() => attempt == actionTurn && turn == gesture && opened.SameHandle(document)
-            && Ready && shown.Number == NumberShown && physical == place.Page;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
+        // The notice that a page is being read moves the page, which is no reason to drop its words.
+        bool Current() => attempt == actionTurn && opened.SameHandle(document) && physical == place.Page
+            && (read is not null || turn == gesture && Ready && shown.Number == NumberShown);
         if (read is not null)
         {
             StopReading();
@@ -961,7 +968,7 @@ public sealed partial class PreviewWindow
                     finally { await engine.Release(opened.Doc, print.Lease); }
                     break;
                 case PreviewWireEffectPageText words:
-                    StopReading();
+                    FinishReading();
                     await ShowPageText(words);
                     break;
                 case PreviewWireEffectFile file:
