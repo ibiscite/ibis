@@ -1127,6 +1127,7 @@ export function document(context, placement, engine) {
   let measured, target, pending, projected;
   return {
     app: "word",
+    review: async review => (await engine({ review })).review,
     halfway: "actionHalfway",
     read: async ({ selection } = {}) => {
       if (!selection) {
@@ -1179,7 +1180,7 @@ export function document(context, placement, engine) {
       // The library may have changed since the preview. Check the very
       // edits we will write before queuing any changes in Word.
       if (scan.citations) {
-        const changes = changedWords(selected, typedEdits(selected, answer, scan), scan.count ?? 0);
+        const changes = changedWords(await typedEdits(this, selected, answer, scan), scan.count ?? 0);
         if (changes) return changes;
       }
       const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));

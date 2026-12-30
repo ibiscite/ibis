@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkWriters } from "./check-writers.mjs";
 import { parseArgs } from "node:util";
 import { gtkRequests, checkActions, contractShapes } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
@@ -265,7 +266,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const previewWords = (language) => Object.fromEntries(Object.entries(gtkWords[language])
     .filter(([id]) => id.startsWith("preview-") || id.startsWith("reader-")));
   const macWords = settingsWords("macos");
-  const pickerNotices = ["picker-project-notice", "picker-online-undone", "picker-private-engine"];
+  const pickerNotices = ["picker-project-notice", "claim-addition-back", "picker-private-engine"];
   for (const [language, words] of Object.entries(macWords)) {
     Object.assign(words, Object.fromEntries(Object.entries(previewWords(language))
       .filter(([id, value]) => id.startsWith("preview-") && !/\{\s*\$/.test(value))));
@@ -430,6 +431,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       native: { type: "boolean" },
     },
   });
+  if (!values.native) checkWriters(root);
   if (positionals.length > (values.native ? 1 : 0)) throw new Error("Only --native takes the ibis-gen program");
   run(values.check, values.native ? "native" : "all", positionals[0]);
 }

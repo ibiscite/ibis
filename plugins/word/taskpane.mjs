@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { afterRepair, zoomPage, excelSelection, citationValues, copyText, reviewCitations, paneRequest } from "./session.mjs";
 import { sameItem, NothingAdded, pickerSession as engineSession, sceneControls, sceneView } from "./scene.mjs";
@@ -1342,9 +1342,10 @@ export function mountPane(page, office, word, host, platform) {
   function typedRows() {
     const group = (title, list) => list.length ? [element("li", "section-title", title), ...list.map((citation) => {
       const { index, text, cite, place, sure, says = cite } = citation;
-      const { picks, doubts } = typedReview(citation);
+      const { picks, doubts } = citation;
+      const choices = picks.map(pick => pick ?? -1);
       return clueRow(index, text, citation, {
-        cite, says, picks, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
+        cite, says, picks: choices, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
         notes: place === "text"
           ? doubts.map((doubt) => words.typedDoubts[doubt])
           : [{ formatted: words.typedFormatted, revised: words.typedRevised,

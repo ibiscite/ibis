@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { PLACEHOLDER, editText, typedReview, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, stepping, survey, unlink, workKey } from "./client.mjs";
+import { PLACEHOLDER, editText, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, stepping, survey, unlink, workKey } from "./client.mjs";
 import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 import { reviewCitations } from "./session.mjs";
@@ -858,22 +858,25 @@ test("Find Citations reads each cited paragraph once and protects only local for
   assert.deepEqual(word.main.map(({ reads }) => reads ?? 0), [0, 1, 1]);
   await assert.rejects(doc.links(scan, [{ index: 2, says: cite, records: [{ title: "Title" }] }], false, ({ fields }) => {
     word.main[2].look = run("See ") + run(cite, "<w:b/>") + run(".");
-    return { edits: [{ id: "clue-2", expect: fields[0].code,
+    return { edits: [{ id: "clue-2", text: cite, expect: fields[0].code,
       code: ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"itemData":{"title":"Title"}}]} ', paragraphs: [[{ text: cite }]] }] };
   }, "apa"), { word: "actionTypedChanged" });
 });
 
-test("the two Okafor years get distinct suggestions and the stronger reason", () => {
-  const weather = { item: "weather" }, tides = { item: "tides" }, lamps = { item: "lamps" };
+test("the two Okafor years get distinct suggestions and the stronger reason", async () => {
+  const candidate = key => ({item: {library: "paper", key}, authors: [], record: {}});
+  const [weather, tides, lamps] = ["weather", "tides", "lamps"].map(candidate);
   const references = [
-    { doubt: "no-list", candidates: [weather] },
-    { doubt: "several", candidates: [tides, lamps] },
-    { doubt: "several", candidates: [tides, lamps] },
+    { text: "Fen", doubt: "no-list", candidates: [weather] },
+    { text: "Okafor", doubt: "several", candidates: [tides, lamps] },
+    { text: "Okafor", doubt: "several", candidates: [tides, lamps] },
   ];
-  const citation = { references, distinct: [0, 1, 0] };
-  assert.deepEqual(typedReview(citation), { picks: [0, 1, 0], doubts: ["several"] });
-  assert.deepEqual(chosen(citation).references.map(({ item }) => item.value), ["weather", "lamps", "tides"]);
-  assert.deepEqual(typedReview({ references, distinct: [0, 1, null] }).picks, [0, 1, -1]);
+  const citation = { paragraph: 0, nth: 0, text: "Okafor", cite: "Okafor", references, distinct: [0, 1, 0] };
+  const [first, second] = await document(new Word().context).review({rows:[citation, {...citation, distinct: [0, 1, null]}]});
+  assert.deepEqual(first.picks, [0, 1, 0]);
+  assert.deepEqual(first.doubts, ["several"]);
+  assert.deepEqual(chosen(citation, first.picks).references.map(({ item }) => item.value.key), ["weather", "lamps", "tides"]);
+  assert.deepEqual(second.picks, [0, 1, null]);
 });
 
 // The field response for a repair, with the whole reviewed record.
@@ -883,7 +886,7 @@ async function repairRows(t, count) {
     "@book{fen2021, author = {Fen, Tavi}, title = {Invented harbours}, publisher = {Harbour Press}, year = {2021}}", []);
   const { scan } = await find();
   const rows = scan.citations.map(({ references, ...row }) => ({
-    ...row, references: references.map(({ candidates }) => ({ candidates })),
+    ...row, references: references.map(({ candidates, text }) => ({ candidates, text })),
   }));
   const selected = rows.map((row, index) => ({ ...chosen({ ...row, index }), says: row.cite }));
   return { word, doc, scan, selected, ask, rows };

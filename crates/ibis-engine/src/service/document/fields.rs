@@ -1568,11 +1568,7 @@ fn refresh(
     // A measured place can still contain prose. Count what actually stayed,
     // including fixed and held citations the editor never had to measure.
     if stayed > 0 && move_fields.is_empty() && warning.is_none() {
-        warning = Some(crate::catalogue::say(
-            None,
-            "document-citations-stayed",
-            &[("count", &stayed.to_string())],
-        ));
+        warning = Some(crate::catalogue::stayed(stayed));
     }
     Ok(Ok(FieldsAnswer {
         style_back,

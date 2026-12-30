@@ -458,8 +458,8 @@ impl<'a> Connection<'a> {
                         .undo_change(&self.settings, &offer, &Cancellation::default()),
                     None => Err(crate::write::WriteProblem::Changed.into()),
                 };
-                let undone = result.as_ref().is_ok_and(|undone| !undone.refused());
-                if undone || gone || !self.owner().additions.still_undoes(&request.undo) {
+                let changed = result.as_ref().is_ok_and(|undone| !undone.refused());
+                if changed || gone || !self.owner().additions.still_undoes(&request.undo) {
                     self.owner().additions.undone(&request.undo);
                 }
                 let mutation = match &result {
@@ -486,6 +486,10 @@ impl<'a> Connection<'a> {
                         )
                     }
                 };
+                // A notification can appear on a lock screen. Only a complete Undo
+                // can be reported there without naming the references left behind.
+                let undone = matches!(&mutation, crate::ProjectMutation::Undone { claims }
+                    if ibis_core::contract::write::Claim::all_back(claims));
                 Ok(ProjectUndoResult { undone, message })
             }),
             ShellMethod::ProjectDecide => answer::<shell_methods::ProjectDecide>(params, |request| {

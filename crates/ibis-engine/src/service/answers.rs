@@ -274,7 +274,7 @@ pub(crate) fn reference_set(
             }
             (Some(text), !report.has_findings())
         }
-        ZoteroCollectionUndone {} => (crate::catalogue::text("collection-undone", None, &[]), true),
+        ZoteroCollectionUndone { claim } => (crate::catalogue::left(None, &[], std::slice::from_ref(claim)), true),
         Reviewed { review } => {
             let mut text = review.message(crate::catalogue::language());
             if let Some(token) = &review.confirm {

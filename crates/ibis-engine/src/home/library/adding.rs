@@ -94,10 +94,7 @@ impl Work {
 
     /// What was added, and its Undo.
     pub(crate) fn added(&self, batch: write::Batch) -> HomeResult {
-        let mut message = vec![self.words.counted("intake-saved", &[("count", batch.added)])];
-        if batch.without_pdf > 0 {
-            message.push(self.words.counted("intake-no-pdf", &[("count", batch.without_pdf)]));
-        }
+        let mut message = crate::catalogue::batch(self.words.0, &batch);
         // What was added stays, and the rest can be tried again.
         let problem = batch.stopped.is_some() || batch.without_pdf > 0;
         message.extend(batch.stopped.map(|error| self.words.problem(error.into())));
@@ -142,34 +139,16 @@ impl Work {
         let message = if offer.stuck {
             self.words.get("home-let-go-done")
         } else {
-            let done = complete.then(|| match &offer.step {
-                undo::Step::Named { action, title, .. } if action == "attach-pdf" => {
-                    if let Some(claim) = left.claims.first()
-                        && let Ok(snapshot) = self.engine.snapshot()
-                        && let Some(item) = snapshot.unique_key_owner(&claim.spot)
-                        && item.library == ibis_sources::library_id(&offer.file)
-                    {
-                        items.push(item.clone());
-                    }
-                    self.words.with("home-pdf-detached", &[("file", title)])
-                }
-                undo::Step::Named { action, .. } if !matches!(action.as_str(), "add-reference" | "import") => {
-                    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
-                    self.words.with("home-change-undone", &[("file", &file)])
-                }
-                undo::Step::Collection { .. } => self.words.get("collection-undone"),
-                undo::Step::Waiting => {
-                    let file = offer.file.file_name().unwrap_or_default().to_string_lossy();
-                    self.words.with("home-change-undone", &[("file", &file)])
-                }
-                _ => self.words.get("picker-online-undone"),
-            });
-            let claims = if complete { &[][..] } else { &left.claims };
-            [done, self.words.left(&left.pdfs, claims)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" ")
+            if let undo::Step::Named { action, .. } = &offer.step
+                && action == "attach-pdf"
+                && let Some(claim) = left.claims.iter().find(|one| one.is == Became::TakenBack)
+                && let Ok(snapshot) = self.engine.snapshot()
+                && let Some(item) = snapshot.unique_key_owner(&claim.spot)
+                && item.library == ibis_sources::library_id(&offer.file)
+            {
+                items.push(item.clone());
+            }
+            crate::catalogue::library_undo(self.words.0, &offer.step, &left.pdfs, &left.claims)
         };
         Ok(HomeResult::LibraryChanged {
             problem: !left.pdfs.is_empty() || !complete,

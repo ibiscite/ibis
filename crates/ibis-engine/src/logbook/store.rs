@@ -298,8 +298,7 @@ impl Logbook {
 
     /// Tell the person of what the logbook can't say any more. Once.
     pub fn tell_losses(&self, files: &Locked) {
-        if self.is_lost() && files.report(&[("recovered-no-logbook".into(), Vec::new())]).is_ok() && self.turn().is_ok()
-        {
+        if self.is_lost() && files.report(crate::catalogue::Notice::Lost).is_ok() && self.turn().is_ok() {
             let _ = std::fs::remove_file(self.lost());
         }
         if let Ok(inventory) = self.scan() {

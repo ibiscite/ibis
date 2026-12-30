@@ -41,8 +41,7 @@ struct Reference {
 }
 
 const RECOVERED: &str = "recovered-";
-/// A message of the catalogue with what it names, said once a desktop listens.
-type Line = (String, Vec<(String, String)>);
+use crate::catalogue::Notice;
 
 /// The folder proposals are kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,22 +363,15 @@ impl Proposals {
     /// Keep a record that nobody can read, and tell the person where it is.
     pub(crate) fn damaged(&self, path: &Path) {
         let damaged = path.with_extension("invalid");
-        let file = ("file".to_owned(), write::place(&damaged));
-        if self.report(&[("recovered-damaged".into(), vec![file])]).is_ok() {
+        if self.report(Notice::Damaged(write::place(&damaged))).is_ok() {
             let _ = fs::rename(path, damaged);
         }
     }
 
-    /// A stop left it open whether Ibis or someone else wrote the entries `keys`.
-    pub(crate) fn unknown(&self, place: String, keys: &[&str]) -> Result<(), WriteError> {
-        let args = vec![("file".into(), place), ("keys".into(), keys.join(", "))];
-        self.report(&[("recovered-unknown".into(), args)])
-    }
-
     /// Tell the person at the next start: a review or a new write may settle a
     /// change before a desktop listens.
-    pub(crate) fn report(&self, lines: &[Line]) -> Result<(), WriteError> {
-        self.put_note(RECOVERED, &Self::new_id(), &lines)
+    pub(crate) fn report(&self, notice: Notice) -> Result<(), WriteError> {
+        self.put_note(RECOVERED, &Self::new_id(), &notice)
     }
 
     pub(crate) fn interrupted(&self, language: Language) -> Option<String> {
@@ -390,15 +382,8 @@ impl Proposals {
         let _lock = self.lock().ok()?;
         let mut messages = Vec::new();
         for id in self.notes(RECOVERED) {
-            if let Some(lines) = self.read_note::<Vec<Line>>(RECOVERED, &id) {
-                let say = |(message, args): &Line| {
-                    let args: Vec<_> = args
-                        .iter()
-                        .map(|(name, value)| (name.as_str(), value.as_str()))
-                        .collect();
-                    crate::catalogue::say(language, message, &args)
-                };
-                messages.push(lines.iter().map(say).collect::<Vec<_>>().join(" "));
+            if let Some(notice) = self.read_note::<Notice>(RECOVERED, &id) {
+                messages.push(notice.words(language));
                 self.drop_note(RECOVERED, &id);
             }
         }

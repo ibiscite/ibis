@@ -91,6 +91,7 @@ pub enum Step {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Turn {
+    Review(Value),
     Step(Step),
     Done(Outcome),
     /// The bibliography field and its entries.
@@ -548,6 +549,7 @@ impl Document for Remote<'_> {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Message {
+    Review(super::typed::Review),
     Start(Start),
     Said(u64, Said),
 }
@@ -580,6 +582,12 @@ impl Exchanges {
     pub fn turn(&self, message: Message, fields: &mut Fields<'_>) -> Option<Answer> {
         let lock = || self.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (mut exchange, said) = match message {
+            Message::Review(request) => {
+                return Some(Answer {
+                    turn: 0,
+                    what: Turn::Review(request.answer()),
+                });
+            }
             Message::Start(start) => (Exchange::new(start), None),
             Message::Said(turn, said) => {
                 let mut held = lock();
