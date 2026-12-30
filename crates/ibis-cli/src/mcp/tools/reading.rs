@@ -64,6 +64,7 @@ fn permitted(
                 let _ = session.spent.set(());
             }
         };
+        let _ = session.library.set(library.clone());
         let mut location = None;
         let reply = read(engine, &mut location);
         if let Some(location) = location.filter(|_| reply.is_ok() && session.quotes.has_owner()) {

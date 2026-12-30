@@ -269,6 +269,8 @@ pub struct Engine {
     zotero_better_bibtex: Option<bool>,
     /// Every path in a request is one an AI app named; see [`Engine::asked`].
     pub(crate) for_ai_app: bool,
+    /// That app's name in the settings, where it has one.
+    ai_app: Option<String>,
     /// The only libraries this engine may have; see [`Engine::open_granted`].
     granted: Option<Arc<BTreeSet<LibraryId>>>,
     #[cfg(test)]
@@ -369,6 +371,12 @@ impl Engine {
             for_ai_app: true,
             ..self.clone()
         }
+    }
+
+    /// The name the settings know that app by.
+    pub fn named(mut self, app: Option<&str>) -> Self {
+        self.ai_app = app.map(str::to_owned);
+        self
     }
 
     /// The same engine with nothing of any library in it, for an AI app the
@@ -514,11 +522,15 @@ impl Engine {
                     .collect()
             })
             .unwrap_or_default();
+        let http = crate::online::http::Http::shared();
         #[cfg(test)]
-        if let Some(http) = &self.online_test_http {
-            return Ok(http.allowing(cancel, services, Some(path)));
-        }
-        Ok(crate::online::http::Http::shared().allowing(cancel, services, Some(path)))
+        let http = self.online_test_http.as_deref().unwrap_or(http);
+        let http = http.allowing(cancel, services, Some(path));
+        Ok(if self.for_ai_app {
+            http.for_ai_app(self.ai_app.as_deref())
+        } else {
+            http
+        })
     }
 
     /// One-shot callers read files without installing background watches.
@@ -620,6 +632,7 @@ impl Engine {
             search_client: None,
             zotero_better_bibtex: None,
             for_ai_app: false,
+            ai_app: None,
             granted: None,
             #[cfg(test)]
             online_test_http: None,

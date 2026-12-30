@@ -524,19 +524,19 @@ pub(super) fn call(
     cancel: &Cancellation,
 ) -> Value {
     session.spent.take();
+    session.library.take();
+    session.asked = None;
     let searches = session.search_enabled();
-    let answered = reach(engine, searches, tool, arguments).and_then(|engine| {
+    let app = session.settings_client.clone();
+    let answered = reach(engine, app.as_deref(), searches, tool, arguments).and_then(|engine| {
         let answered = answer(&engine, session, tool, arguments, cancel);
         // An online check can take minutes. Switched off meanwhile, its answer
         // stays here, and so does a refusal, which can tell what a library lacks.
-        if session.search.get().is_none()
-            && let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel)
-        {
-            // What is saved already is said, and only that, so the app does not ask again.
-            return Err(match &answered {
-                Ok((data, _)) if saved(tool, data) => Refusal::bad(ToolProblem::SavedThenOff, &[]),
-                _ => refusal,
-            });
+        if session.search.get().is_none() {
+            if let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel) {
+                return Err(withheld(tool, answered.as_ref().ok().map(|(data, _)| data), refusal));
+            }
+            session.asked = Some((tool.name, searches));
         }
         let (mut data, text) = answered?;
         let media = media(&mut data);
@@ -573,6 +573,24 @@ fn saved(tool: &Tool, data: &Value) -> bool {
     }
 }
 
+/// What is saved already is said, and only that, so the app does not ask again.
+fn withheld(tool: &Tool, data: Option<&Value>, refusal: Refusal) -> Refusal {
+    match data {
+        Some(data) if saved(tool, data) => Refusal::bad(ToolProblem::SavedThenOff, &[]),
+        _ => refusal,
+    }
+}
+
+/// Asks a last time, when the reply can be written: another reply may have
+/// held it up for long. Gives what to say instead.
+pub(super) fn refused_since(engine: &Engine, session: &mut Session, result: &Value) -> Option<Refusal> {
+    let (name, searched) = session.asked.take()?;
+    let tool = tools().find(|tool| tool.name == name)?;
+    let refusal = still_allowed(engine, session, tool, searched, &Cancellation::default()).err()?;
+    let data = (result["isError"] == false).then(|| &result["structuredContent"]);
+    Some(withheld(tool, data, refusal))
+}
+
 /// Asks again, once the answer is there, what [`resolve_tool`] asked before it.
 fn still_allowed(
     engine: &Engine,
@@ -587,6 +605,12 @@ fn still_allowed(
     // An online tool needs no search, but looks in the library while it may.
     if searched && !session.search_enabled() {
         return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+    }
+    if let Some(library) = session.library.get()
+        && session.spent.get().is_none()
+        && !reading::allowed(engine, session, library)
+    {
+        return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
     }
     match permissions(engine, session, cancel, tool) {
         // Only the call which spent a one-time grant can finish without it.
@@ -623,13 +647,19 @@ pub(super) fn tool_error(
 /// off, a tool that needs no search works only on what the app sends itself: it
 /// gets an engine without libraries, and an online check takes one given value.
 /// Whatever the engine passes on, it treats its paths as the app's.
-fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
+fn reach(
+    engine: &Engine,
+    app: Option<&str>,
+    searches: bool,
+    tool: &Tool,
+    arguments: &Value,
+) -> Result<Engine, Refusal> {
     let online = matches!(tool.answer, Answer::Link(_))
         || matches!(tool.answer, Answer::Action(method, _)
         if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
     // `permissions` refuses the other tools without search.
     if !online || searches {
-        return Ok(engine.for_ai_app());
+        return Ok(engine.for_ai_app().named(app));
     }
     if let Answer::Action(method, _) = tool.answer
         && let Some(fields) = arguments.as_object()
@@ -637,7 +667,7 @@ fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Res
     {
         return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
     }
-    Ok(engine.without_libraries()?.for_ai_app())
+    Ok(engine.without_libraries()?.for_ai_app().named(app))
 }
 
 fn answer(

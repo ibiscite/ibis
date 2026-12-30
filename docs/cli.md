@@ -2822,7 +2822,8 @@ over 50,000 characters to a file. The first answer, to `server/discover` or
 client fetches them from the network.
 
 MCP excludes notes, source paths, local links and credentialed addresses, and
-gives highlights and comments only through the `highlights` tool. Bibliographic field overrides in Extra still count as fields.
+gives highlights and comments only through the `highlights` tool. A dead link check
+of a manuscript or library leaves out addresses that aren't public and says how many. Bibliographic field overrides in Extra still count as fields.
 Search/show remove markup and unsafe invisible characters; cite returns the
 printed citation. Values and answers are bounded (256 KiB per answer). Raw
 CLI search/show JSON uses a different projection. With Online actions enabled, identifier lookup can contact the catalogue. An AI client can send received data to its own service.
