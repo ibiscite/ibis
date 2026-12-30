@@ -102,7 +102,7 @@ pub(crate) fn settle(
             }
             Err(problem) => problem.kind(),
         };
-        if problem != WriteProblem::Changed || tries >= TRIES {
+        if !problem.is_theirs() || tries >= TRIES {
             let missing = missing.into_iter().map(|place| match problem {
                 WriteProblem::Cancelled => (place, Unsettled::Withdrawn),
                 _ => (place, Unsettled::Problem(problem)),

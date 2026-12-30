@@ -289,7 +289,7 @@ impl Logbook {
                         // Recovery still has names to put right.
                         return Err(error);
                     }
-                    let nothing = !sent.get() || error.kind() == WriteProblem::Changed;
+                    let nothing = !sent.get() || error.kind().is_theirs();
                     problem.get_or_insert(error);
                     if nothing {
                         // The same words there now are someone else's.

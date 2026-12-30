@@ -354,7 +354,7 @@ impl Logbook {
                 let mut step = step.clone();
                 step.staged = output.take();
                 let mut came = came(&step, going, &seen);
-                if !sent.get() || error.kind() == WriteProblem::Changed {
+                if !sent.get() || error.kind().is_theirs() {
                     for (place, state) in going.iter().enumerate() {
                         if state.runs(true) && seen.now[place] == Now::Before {
                             came[place] = State::Gone;

@@ -32,13 +32,14 @@ impl Project {
     }
 
     fn edit(&self, after: &str) -> Fingerprint {
+        self.try_edit(after).unwrap()
+    }
+
+    fn try_edit(&self, after: &str) -> Result<Fingerprint, WriteError> {
         let before = fs::read_to_string(&self.path).unwrap();
         let step = bib::step(&self.path, Some(&before), after).unwrap();
         let change = Change::by_person("edit", "Edit".into(), vec![step]).unwrap();
-        self.book
-            .make(&self.files.lock().unwrap(), change, &|| Ok(()))
-            .unwrap()
-            .change
+        Ok(self.book.make(&self.files.lock().unwrap(), change, &|| Ok(()))?.change)
     }
 
     fn add(&self) -> Fingerprint {
@@ -312,6 +313,31 @@ fn undo_waits_for_a_slow_read_of_the_list() {
     });
     assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
     assert_eq!(fs::read_to_string(&p.path).unwrap(), "");
+}
+
+/// A replaced file that a program still writes to is a save nobody finds again.
+#[test]
+fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
+    use std::io::Write;
+    let p = Project::new();
+    let id = p.add();
+    let list = p.list();
+    let mut program = fs::File::options().append(true).open(&p.path).unwrap();
+    let edit = format!("{list}{ELM}");
+    assert_eq!(p.try_edit(&edit).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    assert!(!p.book.is_open() && p.list() == list);
+    program.write_all(OAK.replace("oak", "yew").as_bytes()).unwrap();
+    drop(program);
+    assert!(p.list().contains("yew"));
+    p.edit(&format!("{}{ELM}", p.list()));
+    assert!(p.list().contains("yew") && p.list().contains("elm"));
+    let beside = fs::read_dir(p.path.parent().unwrap()).unwrap();
+    assert!(
+        beside
+            .flatten()
+            .all(|file| !file.file_name().to_string_lossy().starts_with(".ibis-"))
+    );
 }
 
 #[test]
