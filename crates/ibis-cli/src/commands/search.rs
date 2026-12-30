@@ -73,7 +73,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Response::Engine(Reply::Search(search)) = &result.data else {
         return Err(EngineError::new(ErrorCode::Internal).into());
     };
-    let complete = search.complete;
+    let more = search.more_matches;
     let unread = &search.unread;
     // A failed refresh has its own note below. A library that left entries out gets the
     // general note, which explains the exit status; a field warning stays in `libraries`.
@@ -181,7 +181,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     } else {
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out)
     };
-    if mode.stderr_terminal() && !complete {
+    if mode.stderr_terminal() && more {
         notes.push(if limit < 1000 {
             cli(
                 "cli-search-more",

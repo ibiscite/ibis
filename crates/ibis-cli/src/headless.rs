@@ -144,6 +144,8 @@ struct MethodReply<T = Value> {
     citation_text: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     left_out_labels: Vec<String>,
+    #[serde(default)]
+    more_matches: bool,
 }
 
 impl MethodReply<Reply> {
@@ -164,10 +166,12 @@ impl MethodReply<Reply> {
             Reply::ExportBib(export) => std::mem::take(&mut export.value.left_out_labels),
             _ => Vec::new(),
         };
+        let more_matches = matches!(&result.data, Reply::Search(search) if search.more_matches);
         Self {
             result,
             citation_text,
             left_out_labels,
+            more_matches,
         }
     }
 }
@@ -183,6 +187,9 @@ impl MethodReply {
         }
         if let Reply::ExportBib(export) = &mut result.data {
             export.value.left_out_labels = self.left_out_labels;
+        }
+        if let Reply::Search(search) = &mut result.data {
+            search.more_matches = self.more_matches;
         }
         Ok(result)
     }
@@ -932,6 +939,32 @@ mod tests {
         };
         assert!(!export.value.left_out.is_empty());
         assert_eq!(export.value.left_out_labels, ["Lamps (same)", "Tides (same)"]);
+    }
+
+    #[test]
+    fn shared_engine_keeps_whether_more_works_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("invented.bib");
+        std::fs::write(
+            &path,
+            "@book{one, title={Harbour Lamps}}\n@book{two, title={Harbour Tides}}\n",
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        answer_here(&engine, &Intent::OpenFile { path }, &cancel).unwrap();
+        for (limit, more) in [(1, true), (2, false)] {
+            let params = serde_json::json!({"query": "harbour", "limit": limit});
+            let search = Intent::Method {
+                method: Method::Search,
+                params,
+            };
+            let reply: MethodReply = serde_json::from_value(answer_here(&engine, &search, &cancel).unwrap()).unwrap();
+            let Reply::Search(found) = reply.into_result(Method::Search).unwrap().data else {
+                panic!("not a search");
+            };
+            assert_eq!((found.hits.len(), found.more_matches), (limit, more));
+        }
     }
 
     #[test]
