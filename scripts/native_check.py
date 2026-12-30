@@ -504,7 +504,7 @@ def matches(app, look):
         _, second = both(atlas, census)
         app.press_down()
         app.take(say("picker-commands"))
-        app.told(say("picker-native-copy-citation"))  # The list of commands is open.
+        app.told(say("picker-why-format"))  # The list of commands is open.
         app.typed(say(order))
         app.told(say(order))
         app.press_return()
