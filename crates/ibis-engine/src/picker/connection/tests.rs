@@ -894,6 +894,9 @@ fn a_late_selection_cannot_replace_the_persons_search() {
 #[test]
 fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
     let rig = Switching::new();
+    let turn = Mutex::new(());
+    let draining = AtomicBool::new(false);
+    let editors = OnceLock::new();
     let mut p = books(&rig);
     let open = p.open(false);
     let tide = p.search(open, 1, "tide, p. 27");
@@ -933,6 +936,34 @@ fn changing_libraries_searches_the_visible_words_alongside_the_new_shelf() {
     let after = p.scene();
     assert_eq!(after.field.typed, 1);
     assert!(!cited(&after).iter().any(|r| r.label == "Island Atlas"));
+
+    // A vault can add a second file for this opening on the owner-only link.
+    let vault = |file: &str| {
+        json!({
+            "language":"en-US","presentation":{"word_pane":true},
+            "vault":{"files":[rig.home.path().join("atlas.bib"),file],"zotero":false}
+        })
+    };
+    assert!(p.reply(ShellMethod::Open, vault(&other)).is_err());
+    p.picker.access = Access::Warm {
+        turn: &turn,
+        draining: &draining,
+        paste: false,
+        editors: &editors,
+    };
+    for invalid in [
+        "relative.bib",
+        rig.home.path().join("missing.bib").to_str().unwrap(),
+        &rig.file("note.md", "Note"),
+    ] {
+        assert!(p.reply(ShellMethod::Open, vault(invalid)).is_err());
+    }
+    p.open_with(vault(&other));
+    let read = p.picker.engine.snapshot().unwrap();
+    assert!(read.unique_key_owner("atlas").is_some());
+    assert!(read.unique_key_owner("other").is_some());
+    p.open(false);
+    assert!(p.picker.engine.snapshot().unwrap().unique_key_owner("other").is_none());
 }
 
 fn editing(rig: &Switching) -> Switcher<'_> {

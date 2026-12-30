@@ -1507,10 +1507,19 @@ for (const property of ["code", "text"]) {
     };
     await assert.rejects(run("insert", { key: "reed2025" }, doc, edit, () => assert.fail("write started")),
       { word: "actionDocumentChanged" });
+    const original = before.fields[1].code;
     before.fields[1][property] = property === "code" ? fen.code : "[2] edited";
     assert.deepEqual(await doc.read(), before);
+    if (property === "code") {
+      // The copied ID cannot tell Ibis which field to renumber.
+      const id = fen.code.match(/"citationID":"([^"]+)"/)[1];
+      await assert.rejects(run("insert", { key: "reed2025" }, doc, edit, () => assert.fail("write started")),
+        error => error.message.includes(id));
+      assert.deepEqual(await doc.read(), before);
+      vale.code = original;
+    }
     await run("insert", { key: "reed2025" }, doc, edit);
-    assert.deepEqual(numbers(), ["[1]", "[2]", property === "code" ? "[2]" : "[2] edited"]);
+    assert.deepEqual(numbers(), ["[1]", "[2]", property === "code" ? "[3]" : "[2] edited"]);
   });
 }
 
@@ -1970,8 +1979,9 @@ test("restyling a paper takes the same number of Word round trips as one citatio
     assert.equal(word.texts().join(""), before);
     return [into, syncs];
   }
-  assert.deepEqual(await roundTrip(5), [19, 19]);
-  assert.deepEqual(await roundTrip(1), [19, 19]);
+  // Read back fields and preferences once, including the new note story.
+  assert.deepEqual(await roundTrip(5), [22, 21]);
+  assert.deepEqual(await roundTrip(1), [22, 21]);
 });
 
 test("a restyle that loses Ibis leaves the document as it was or says how to go back", async () => {
@@ -1984,7 +1994,7 @@ test("a restyle that loses Ibis leaves the document as it was or says how to go 
     const error = await run("refresh", NOTES, document(word.context, planOnce), dying).then(() => null, (error) => error);
     if (!error) {
       assert.equal(word.main.filter((item) => item.notes).length, 2);
-      assert.equal(answers, 5, "written, though the last answer never came");
+      assert.equal(answers, 7, "the logbook confirmed the final reading");
       return;
     }
     // Read, places and the whole change. After that Word has begun to move.
@@ -2044,20 +2054,18 @@ test("a blank note that Word leaves behind is not called unchanged", async () =>
   await assert.rejects(run("refresh", NOTES, { ...doc, convert }, edit), { word: "actionHalfway" });
 });
 
-test("a stopped bibliography keeps its reason if an empty field cannot be removed", async () => {
+test("a refused bibliography never leaves a field or a heading", async () => {
   const word = new Word();
-  const doc = {
-    ...document(word.context),
-    remove() { throw new Error("Test cleanup failure"); },
-  };
   await apa(word, "insert", { key: "vale2024" });
-  let reads = 0;
-  const typing = during("read", () => { if (++reads === 2) word.main[0].result.insertText("Mine", "Replace"); });
-  await assert.rejects(run("bibliography", {}, doc, typing), (error) => {
-    assert.equal(error.word, "emptyLeft");
-    assert.equal(error.cause.word, "actionDocumentChanged");
-    return true;
-  });
+  const before = word.texts();
+  const interrupted = async message => {
+    const answer = await edit(message);
+    if (answer.step?.do === "write") throw Error("disconnected");
+    return answer;
+  };
+  await assert.rejects(run("bibliography", {}, document(word.context), interrupted), /disconnected/);
+  assert.deepEqual(word.texts(), before);
+  assert.deepEqual(word.titles ?? [], []);
 });
 
 test("a reference Ibis cannot find leaves no empty field or footnote", async () => {
@@ -2071,7 +2079,7 @@ test("a reference Ibis cannot find leaves no empty field or footnote", async () 
 test("a document changed while Ibis works is left as it is", async () => {
   const word = new Word();
   await apa(word, "insert", { key: "vale2024" });
-  const busy = during("placeholder", () => { word.main[0].result.runs = [{ text: "(Vale, as I put it)", font: {} }]; });
+  const busy = during("project", () => { word.main[0].result.runs = [{ text: "(Vale, as I put it)", font: {} }]; });
   await assert.rejects(run("insert", { style: "apa", key: "fen2023" }, document(word.context), busy), /changed/);
   assert.deepEqual(word.texts(), ["(Vale, as I put it)"]);
 });
@@ -2096,15 +2104,15 @@ test("a field changed during the final Word read prevents every style edit", asy
   assert.deepEqual(now.fields, [original.fields[0], { ...original.fields[1], text: manual }]);
 });
 
-test("a shifted bibliography placeholder cannot overwrite a citation", async () => {
+test("a shifted bibliography insertion cannot overwrite a citation", async () => {
   const word = new Word();
   const doc = document(word.context);
   await apa(word, "insert", { key: "vale2024" });
   const [citation] = (await doc.read()).fields;
   const shifted = {
     ...doc,
-    async placeholder(...args) {
-      const id = await doc.placeholder(...args);
+    async project(...args) {
+      const id = await doc.project(...args);
       word.caret = 0;
       const added = word.context.document.getSelection().insertOoxml(FIELD_XML, "End").fields.getFirst();
       added.code = " PRINTDATE ";
@@ -2115,7 +2123,7 @@ test("a shifted bibliography placeholder cannot overwrite a citation", async () 
   assert.deepEqual((await doc.read()).fields, [{ ...citation, id: "b2" }]);
 });
 
-test("a stopped bibliography preserves text added to its placeholder", async () => {
+test("a stopped bibliography preserves text added while planning", async () => {
   const word = new Word();
   const text = "An invented edit";
   await apa(word, "insert", { key: "vale2024" });
@@ -2129,7 +2137,7 @@ test("moving the selection during the style check leaves Word untouched", async 
   const word = new Word();
   word.type("First paragraph.");
   const doc = document(word.context);
-  const moved = during("placeholder", () => { word.caret = 0; });
+  const moved = during("project", () => { word.caret = 0; });
   const beginWrite = () => assert.fail("the selection moved before insertion");
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, doc, moved, beginWrite), /changed/);
   assert.deepEqual(word.texts(), ["First paragraph."]);
@@ -2179,6 +2187,26 @@ test("a plain-text grant is written once even without a field or ledger", async 
   assert.deepEqual(sheet.put, ["See (Vale, 2024)"]);
   assert.equal(starts, 1);
   assert.deepEqual(sheet.values, {});
+});
+
+test("Undo names a hand edit without writing anything over it", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "fen2023" });
+  word.main[0].result.insertText("Fen, with a note", "Replace");
+  const result = await apa(word, "undo");
+  assert.equal(result.claims[0].is, "changed");
+  assert.ok(result.warning.includes(result.claims[0].spot));
+  assert.equal(word.main[0].result.text, "Fen, with a note");
+});
+
+test("Undo reads back the citation it removes and keeps words added since", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "fen2023" });
+  word.main.push("Later");
+  const result = await apa(word, "undo");
+  assert.equal(result.claims[0].is, "taken-back");
+  assert.equal((await document(word.context).read()).fields.length, 0);
+  assert.equal(word.main.at(-1), "Later");
 });
 
 test("PowerPoint takes citations as text, numbered on across the file, and their reference list", async () => {

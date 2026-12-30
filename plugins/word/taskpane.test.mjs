@@ -66,7 +66,7 @@ test("a title containing ZOTERO_BIBL stays in the citation history", async () =>
   const { office } = spreadsheet();
   const doc = textDocument(office, { rows: true });
   const code = ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"itemData":{"title":"ZOTERO_BIBL"}}]} ';
-  const id = await doc.placeholder({ code });
+  const id = await doc.project({ code });
   await doc.apply(await doc.read(), { edits: [{ id, code, paragraphs: [[{ text: "(Vale)" }]] }] });
   assert.deepEqual((await doc.read()).fields.map(field => field.code), [code]);
 });

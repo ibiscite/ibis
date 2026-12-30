@@ -51,7 +51,7 @@ const seen = {
 const ibis = "http://127.0.0.1:37478";
 let bridge;
 function openBridge() {
-  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=200");
+  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=640");
   return new Promise((resolve, reject) => {
     const end = settle => { removeEventListener("message", ready); clearTimeout(timer); settle(); };
     const ready = ({ source, origin, data }) => {
@@ -195,11 +195,10 @@ async function repairPlain(chosen, shown) {
   // Only what the person saw, and only where it still stands.
   adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
   if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
-  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps));
+  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps), doc);
 }
 
-async function listDocument(result) {
-  const doc = googleDocument();
+async function listDocument(result, doc = googleDocument()) {
   const snapshot = await doc.read(), shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
   const change = (name, options) => command(name, options, shown);
@@ -269,29 +268,63 @@ const inTab = shown => googleDocument(undefined, rpc, [], shown);
 function write(name, options = {}, doc = inTab(), beginWrite) {
   return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, steps, beginWrite);
 }
-const command = (name, options, shown) => write(name, options, inTab(shown)).then(listDocument);
+async function command(name, options, shown) {
+  const doc = inTab(shown);
+  await listDocument(await write(name, options, doc), doc);
+}
 
-// The person picks in Ibis's own window. This page never sees the library,
-// only what was picked: someone else may have changed the script it is in.
-async function pick() {
-  const session = crypto.randomUUID();
-  // Each turn is short. The first may have to start Ibis's engine.
-  const ask = ask => rpc("pick", { session, ask }, 30_000);
-  let stopped = false;
-  stopPicking = () => { stopped = true; };
+// Only Ibis can see the library. This document's script receives a single
+// choice from its own frame, never search terms, rows, presses or settings.
+function pick() {
+  const host = get("picker");
+  const popup = bridge;
+  const frame = popup ? null : document.createElement("iframe");
+  const id = crypto.randomUUID();
   get("cancel").hidden = false;
-  tell(words.picking);
-  try {
-    let answer = await ask({ ask: "begin", style: currentStyle || styles.value });
-    while (answer.state === "waiting" && !stopped) answer = await ask({ ask: "wait" });
-    // Cancel holds whatever came back meanwhile.
-    if (stopped) {
-      if (answer.state === "waiting") await ask({ ask: "cancel" });
-      return null;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish({error:"unreachable"}), 15000);
+    const watch = popup && setInterval(() => {
+      if (popup.closed) { bridge = null; finish({error:"unreachable"}); }
+    }, 500);
+    let started = false, ended = false;
+    function finish({citation, error}) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (watch) clearInterval(watch);
+      if (popup && !popup.closed) popup.postMessage({cancelPicker:id}, ibis);
+      removeEventListener("message", heard);
+      host.replaceChildren();
+      get("cancel").hidden = true;
+      stopPicking = null;
+      if (error === "connect") {
+        remembered.key = null;
+        disconnect();
+      }
+      if (error) reject(Error(error));
+      else resolve(citation);
     }
-    if (answer.state === "busy" || answer.state === "closed") throw Error(answer.state);
-    return answer.citation;
-  } finally { get("cancel").hidden = true; }
+    function heard({source, origin, data}) {
+      if (origin !== ibis || source !== (popup || frame.contentWindow) || data?.ibis !== "picker") return;
+      if (popup && data.id !== id) return;
+      if (data.ready && !started) {
+        started = true;
+        clearTimeout(timer);
+        source.postMessage({id, token, style:currentStyle || styles.value}, ibis);
+      } else if (started && !data.ready) finish(data);
+    }
+    stopPicking = () => finish({});
+    addEventListener("message", heard);
+    if (popup) {
+      popup.focus();
+      popup.postMessage({openPicker:id}, ibis);
+    } else {
+      frame.title = words.cite;
+      frame.src = ibis + "/scene";
+      host.replaceChildren(frame);
+      frame.scrollIntoView({block:"nearest"});
+    }
+  });
 }
 // A citation that didn't go in, for a cursor in the wrong place, needs no second search.
 function keepPicked(citation) {
@@ -321,7 +354,7 @@ async function chooseAgain(original, index, shown) {
   await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>
     at === index ? chosen : [{ kept: { index: at, was: {}, now: {} } }]) }, shown);
 }
-async function insert(citation, doc) {
+async function insert(citation, doc = inTab()) {
   keepPicked(null);
   let begun = false, result;
   try {
@@ -337,11 +370,11 @@ async function insert(citation, doc) {
     throw error;
   }
   // The citation is in, whatever happens here: saying it failed would have it cited twice.
-  await listDocument(result).catch(() => {});
+  await listDocument(result, doc).catch(() => {});
 }
 get("cite").onclick = () => perform(cite);
 get("again").onclick = () => perform(() => insert(picked));
-get("cancel").onclick = () => stopPicking();
+get("cancel").onclick = () => stopPicking?.();
 get("edit-bibliography").onclick = () => perform(async () => {
   const doc = inTab(), shown = await doc.held();
   const review = await write("review-bibliography", {}, doc);
@@ -358,6 +391,7 @@ get("delay-updates").onchange = event => perform(async () => {
   try { await command("document-options", { delayUpdates: event.target.checked }); }
   catch (error) { event.target.checked = !event.target.checked; throw error; }
 });
+get("undo-change").onclick = () => perform(() => command("undo"));
 get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
 styles.onchange = () => perform(async () => {

@@ -249,6 +249,7 @@ fn change(
         "typed" => return typed::repair(&libraries, writer, &mut fields),
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
+        "undo" => Edit::Undo,
         "refresh-library" => Edit::RefreshFromLibrary,
         "refresh" | "restore" | "save" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
@@ -459,11 +460,15 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(snapshot)
     }
 
-    fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
+    fn host(&self) -> Option<FieldsApp> {
+        Some(FieldsApp::Libreoffice)
+    }
+
+    fn project(&mut self, before: &Snapshot, insert: WordInsertion) -> Result<(Snapshot, String), Problem> {
         let name = |code: &str| code.trim().trim_start_matches("ADDIN ").to_owned();
         let placed = match insert {
             WordInsertion::Bibliography { code, heading } => json!({
-                "action": "placeholder",
+                "action": "project",
                 "name": name(&code),
                 "bibliography": true,
                 "footnote": false,
@@ -474,7 +479,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
                     .map_err(|_| Problem::Word(None))?;
                 let (space, space_after) = citation_spaces(&before, &after, raised);
                 json!({
-                    "action": "placeholder",
+                    "action": "project",
                     "name": name(&code),
                     "bibliography": false,
                     "footnote": footnote,
@@ -483,12 +488,9 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
                 })
             }
         };
-        let placed = self.ask(placed)?;
-        placed.as_str().map(str::to_owned).ok_or(Problem::Word(None))
-    }
-
-    fn remove(&mut self, id: &str, _code: &str) -> Result<(), Problem> {
-        self.ask(json!({ "action": "remove", "id": id })).map(drop)
+        let mut next = before.clone();
+        next.fields = serde_json::from_value(self.ask(placed)?).map_err(|_| Problem::Word(None))?;
+        Ok((next, "pending".into()))
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<(), Problem> {

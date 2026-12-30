@@ -14,7 +14,7 @@ final class LibrarySourcesTests: XCTestCase {
         _ = try await libraries.replace(with: .file(fixture.library), using: engine)
 
         let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        practice: nil, presentation: nil, reload: true, resume: nil, site: nil, summoned: false, writerToken: nil)
+                                        practice: nil, presentation: nil, reload: true, resume: nil, site: nil, summoned: false, vault: nil, writerToken: nil)
         state.opened(try await engine.openWhenRead(request))
         XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
 
@@ -52,7 +52,7 @@ final class LibrarySourcesTests: XCTestCase {
         _ = try await libraries.replace(with: .file(fixture.library), using: engine)
 
         let request = PickerOpenRequest(app: nil, appRun: nil, choose: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        practice: nil, presentation: nil, reload: true, resume: nil, site: nil, summoned: false, writerToken: nil)
+                                        practice: nil, presentation: nil, reload: true, resume: nil, site: nil, summoned: false, vault: nil, writerToken: nil)
         state.opened(try await engine.openWhenRead(request))
         XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
 

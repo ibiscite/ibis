@@ -16,6 +16,7 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
+pub(crate) use codec::{spot, stamp};
 mod works;
 
 use super::super::formatting::formatter_error;
@@ -1326,7 +1327,7 @@ fn refresh(
                     // and every citation of a work carries its newest record, or
                     // the next refresh would take an older one back.
                     with_fresh_data(&mut json, &fresh);
-                    if convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
+                    if !field.held && (convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json))) {
                         edits.push(field.edit_code(citation_code(request.app, &json, &suffix)?));
                     }
                     continue;

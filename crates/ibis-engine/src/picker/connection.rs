@@ -906,6 +906,22 @@ impl<'a> Connection<'a> {
     }
 
     pub(super) fn open(&mut self, mut request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        // Warm connections have passed the same-user handshake, including
+        // when the link selected a private listener. Test pipes have not.
+        let vault = if let Some(vault) = request.vault.take() {
+            if !matches!(self.access, Access::Warm { .. })
+                || request.file.is_some()
+                || request.practice.is_some()
+                || request.editor.is_some()
+                || request.writer_token.is_some()
+                || !request.presentation.as_ref().is_some_and(|p| p.word_pane)
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+            Some(Selection::vault(vault)?)
+        } else {
+            None
+        };
         if let Some(practice) = request.practice.take() {
             let samples = super::practice::samples()?;
             let _speaking = self.speak_as(request.language)?;
@@ -1021,7 +1037,9 @@ impl<'a> Connection<'a> {
                 document.filter(|_| choice.is_some_and(|saved| saved.portable.recent_citations()));
             WriterBinding::Verified { token, correction }
         });
-        let selection = if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
+        let selection = if vault.is_some() {
+            vault
+        } else if let Some(file) = manuscript.as_ref().and_then(document::Manuscript::file) {
             Some(Selection::file(file.to_owned()))
         } else {
             super::open_library_setting(&request, choice)?.map(|source| {
@@ -1076,6 +1094,7 @@ impl<'a> Connection<'a> {
         }
         let library = selection.as_ref().map(|selection| selection.source.clone());
         let continuing = library == self.citing
+            && (join || self.selection.as_ref() == selection.as_ref())
             && (request.resume || request.reload)
             && self
                 .runner
