@@ -8,11 +8,11 @@ new-works-since = Published since (YYYY-MM-DD)
 new-works-bad-since = Enter today or an earlier date, like 2026-01-31.
 new-works-changed = The list of DOIs has changed. Nothing was sent. Review the list again.
 new-works-ask = { $count ->
-    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the dates to search, never the document, its name or your label.
-   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
+    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below, its own number for that work and the dates to search, never the document, its name or your label.
+   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below, its own numbers for those works and the dates to search, never the document, its name or your label.
 }
 new-works-running = Looking for new related works…
-new-works-sends = OpenAlex gets the DOIs of up to 100 references and the dates to search. The draft, its name and your label stay on this computer.
+new-works-sends = OpenAlex gets the DOIs of up to 100 references, its own numbers for those works and the dates to search. The draft, its name and your label stay on this computer.
 # Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
 # such as 2026-01-31, and $works titles separated by semicolons.
 new-works-found = { $count ->
