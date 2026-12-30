@@ -315,6 +315,15 @@ fn add_starts_a_library_that_is_not_there_yet() {
     let (code, _, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
+    #[cfg(unix)]
+    {
+        // As any other program saves it, so people who share the folder can read it.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let plain = folder.path().join("plain.txt");
+        std::fs::write(&plain, "").unwrap();
+        assert_eq!(mode(&path), mode(&plain));
+    }
     let kites = "@book{x, title={Paper Kites}, author={Vale, Mira}, year={2021}}";
     let (code, stdout, stderr) = lab.run(&["add", kites, "--bib", bib]);
     assert_eq!(code, 0, "{stderr}");

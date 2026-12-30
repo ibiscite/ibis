@@ -23,10 +23,17 @@ impl AtomicFile {
 
     /// Under the writer's lock, record which numbered file is being filled.
     /// It cannot take the trade name yet: a short write isn't another save.
+    ///
+    /// A new file is the person's own, so it gets an ordinary save's permissions.
     pub fn editing(path: &Path, bytes: &[u8], aside: &Path) -> io::Result<Self> {
-        permissions(path)?;
+        let ordinary = match permissions(path)? {
+            Some(_) => None,
+            None => Some(probe(path, false)?),
+        };
         let (temporary, file) = create_numbered(path, ".tmp")?;
-        Self::write(path, bytes, temporary, file, Some(aside))
+        let mut staged = Self::write(path, bytes, temporary, file, Some(aside))?;
+        staged.ordinary = ordinary;
+        Ok(staged)
     }
 
     fn write(path: &Path, bytes: &[u8], temporary: PathBuf, file: File, aside: Option<&Path>) -> io::Result<Self> {
