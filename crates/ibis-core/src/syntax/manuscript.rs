@@ -43,7 +43,7 @@ pub struct Keys {
 /// All keys in citation order, including those we cannot edit.
 pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Option<Keys> {
     let mut keys = Keys::default();
-    let (scan, ranges) = read(kind, text, stop, &mut keys.labels);
+    let (scan, ranges, _) = read(kind, text, stop, &mut keys.labels);
     if !scan.complete() || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len() {
         return None;
     }
@@ -311,7 +311,8 @@ fn read(
     text: &str,
     stop: &dyn Fn() -> bool,
     labels: &mut HashSet<String>,
-) -> (Manuscript, Vec<Written>) {
+) -> (Manuscript, Vec<Written>, Latex) {
+    let mut facts = Latex::default();
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), stop);
     let mut places = Places::new(text);
     let mut out = Manuscript::default();
@@ -326,7 +327,7 @@ fn read(
         }
         TextKind::Latex => {
             if let Some(tex) = Tex::read(text, &mut work) {
-                latex(&tex, &mut work, &mut places, &mut out, &mut keys);
+                walk_tex(text, &tex, &mut work, &mut places, &mut out, &mut keys, &mut facts);
                 left_marks(&tex.text, &[], &mut work, &mut out);
             }
         }
@@ -338,7 +339,7 @@ fn read(
             kind: ScanProblem::TooLong,
         });
     }
-    (out, keys)
+    (out, keys, facts)
 }
 
 /// The citation of one line that the cursor stands in, and where it is. At its edge
@@ -883,64 +884,83 @@ pub fn bibliography_label(raw: &str) -> String {
         .collect()
 }
 
-/// Bibliography names, or the first line of a declaration we cannot read.
-pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
-    let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false);
-    let mut names = Vec::new();
-    let Some(tex) = Tex::read(text, &mut work) else {
-        return names;
-    };
-    let mut done = 0;
-    for &start in &tex.commands {
-        let name = tex.name(start);
-        if start < done || !matches!(name, "addbibresource" | "bibliography") {
-            continue;
-        }
-        let mut rest = tex.text[start + 1 + name.len()..].trim_start();
-        let unread = || Err(bibliography_label(&text[start..]));
-        let options = optional(&mut rest, '[', ']', &mut work);
-        if options == Some(None) {
-            names.push(unread());
-            break;
-        }
-        let remote = options.flatten().is_some_and(|options| {
-            options.split(',').any(|option| {
-                option
-                    .split_once('=')
-                    .is_some_and(|(key, value)| key.trim() == "location" && value.trim() == "remote")
-            })
-        });
-        let Some(body) = rest.trim_start().strip_prefix('{') else {
-            if rest.trim_start().starts_with('\\') {
-                names.push(unread());
-            }
-            continue;
-        };
-        let (argument, next) = group(body, '{', '}', false, &mut work);
-        done = tex.text.len() - next.len();
-        let unclear = |name: &str| name.is_empty() || name.contains(['\\', '{', '}']) || name.contains("://");
-        let start_of_body = tex.text.len() - body.len();
-        let joined = without_comments(&text[start_of_body..start_of_body + argument.len()]);
-        if remote || argument.len() == body.len() {
-            names.push(unread());
-        } else if name == "bibliography" {
-            names.extend(joined.split(',').map(|name| {
-                let name = name.trim();
-                if unclear(name) {
-                    unread()
-                } else if name.ends_with(".bib") {
-                    Ok(name.to_owned())
-                } else {
-                    Ok(format!("{name}.bib"))
-                }
-            }));
-        } else if unclear(joined.trim()) {
-            names.push(unread());
-        } else {
-            names.push(Ok(joined.trim().to_owned()));
-        }
+#[derive(Default)]
+pub struct Latex {
+    pub bibliography: Vec<Result<String, String>>,
+    pub biblatex: bool,
+    counts: [usize; 4],
+}
+
+const STYLE: [(&str, &str); 4] = [
+    ("latex", "cite"),
+    ("natbib", "citep"),
+    ("biblatex", "autocite"),
+    ("biblatex", "parencite"),
+];
+
+impl Latex {
+    /// The most frequent supported command, preferring plain cite on a tie.
+    pub fn command(&self) -> (&'static str, &'static str) {
+        let best = (0..STYLE.len())
+            .rev()
+            .max_by_key(|&i| self.counts[i])
+            .unwrap_or_default();
+        STYLE[best]
     }
-    names
+}
+
+pub fn latex(text: &str) -> Latex {
+    read(TextKind::Latex, text, &|| false, &mut Default::default()).2
+}
+
+fn declaration(
+    text: &str,
+    masked: &str,
+    start: usize,
+    name: &str,
+    at: &mut usize,
+    facts: &mut Latex,
+    work: &mut Work<'_>,
+) {
+    facts.biblatex |= name == "addbibresource";
+    let mut rest = &masked[start + 1 + name.len()..];
+    let package = matches!(name, "usepackage" | "RequirePackage");
+    let unread = || Err(bibliography_label(&text[start..]));
+    let options = argument(&mut rest, '[', ']', work);
+    let body = options.and_then(|_| argument(&mut rest, '{', '}', work));
+    *at = masked.len() - rest.len();
+    let Ok(Some(body)) = body else {
+        if !package && (body.is_err() || rest.trim_start().starts_with('\\')) {
+            facts.bibliography.push(unread());
+        }
+        return;
+    };
+    let joined = without_comments(&text[marker::place(masked, body)]);
+    if package {
+        facts.biblatex |= joined
+            .split(',')
+            .map(str::trim)
+            .any(|p| p == "biblatex" || p.starts_with("biblatex-"));
+        return;
+    }
+    let remote = options.ok().flatten().is_some_and(|opts| {
+        opts.split(',').any(|opt| {
+            opt.split_once('=')
+                .is_some_and(|(key, value)| key.trim() == "location" && value.trim() == "remote")
+        })
+    });
+    let list = name == "bibliography";
+    for name in joined.splitn(if list { usize::MAX } else { 1 }, ',').map(str::trim) {
+        facts.bibliography.push(
+            if remote || name.is_empty() || name.contains(['\\', '{', '}']) || name.contains("://") {
+                unread()
+            } else if list && !name.ends_with(".bib") {
+                Ok(format!("{name}.bib"))
+            } else {
+                Ok(name.to_owned())
+            },
+        );
+    }
 }
 
 /// TeX drops a comment with its line break and the next line's indentation, so a name
@@ -961,14 +981,15 @@ fn without_comments(raw: &str) -> String {
     out
 }
 
-fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
-    loop {
-        rest = work.trim_start(rest);
-        if !rest.starts_with('%') {
-            return rest.strip_prefix('{');
-        }
-        rest = &rest[work.find(rest, |c| c == '\n')? + 1..];
+fn skip_comments<'a>(mut rest: &'a str, work: &mut Work<'_>) -> &'a str {
+    rest = work.trim_start(rest);
+    while rest.starts_with('%') {
+        let Some(end) = work.find(rest, |c| c == '\n') else {
+            return "";
+        };
+        rest = work.trim_start(&rest[end + 1..]);
     }
+    rest
 }
 
 /// Commands whose first argument is a web address or a path. Nothing in it is a command
@@ -982,52 +1003,34 @@ fn tex_address(rest: &str, work: &mut Work<'_>) -> Option<usize> {
     if !TEX_ADDRESSES.contains(&command) {
         return None;
     }
-    let mut start = name;
-    let delimiter = rest[start..].chars().next()?;
+    let delimiter = rest[name..].chars().next()?;
     // Except in `\href`, a pair of other signs works too, as in `\verb`. Signs that
     // follow the bare name in a sentence or a drawing are left out.
     if command != "href" && delimiter.is_ascii_punctuation() && !r"{}[]()\%#.,;:-".contains(delimiter) {
-        let body = start + delimiter.len_utf8();
+        let body = name + delimiter.len_utf8();
         let close = body + work.find(&rest[body..], |c| c == delimiter || c == '\n')?;
         return rest[close..]
             .starts_with(delimiter)
             .then(|| close + delimiter.len_utf8());
     }
-    start = rest.len() - work.trim_start(&rest[start..]).len();
-    if command == "href" && rest[start..].starts_with('[') {
-        start += tex_group(&rest[start..], ']', work)?;
-        start = rest.len() - work.trim_start(&rest[start..]).len();
-    }
-    if !rest[start..].starts_with('{') {
-        return None;
-    }
-    Some(start + tex_group(&rest[start..], '}', work)?)
-}
-
-/// Where the group that starts `rest` ends, past its `close`. Escaped signs and
-/// signs in inner braces close nothing.
-fn tex_group(rest: &str, close: char, work: &mut Work<'_>) -> Option<usize> {
-    let mut depth = 0;
-    let mut blank_line = false;
-    let mut chars = rest.char_indices().skip(1);
-    while let Some((at, c)) = chars.next() {
-        if !work.spend(c.len_utf8()) {
+    let mut tail = &rest[name..];
+    let options = if command == "href" {
+        argument(&mut tail, '[', ']', work).ok()?
+    } else {
+        None
+    };
+    let body = argument(&mut tail, '{', '}', work).ok()??;
+    // An address cannot span paragraphs. Leave later commands visible.
+    for part in options.into_iter().chain([body]) {
+        if part
+            .split_inclusive('\n')
+            .skip(1)
+            .any(|line| line.ends_with('\n') && line.trim().is_empty())
+        {
             return None;
         }
-        match c {
-            _ if c == close && depth == 0 => return Some(at + c.len_utf8()),
-            '\\' => {
-                chars.next();
-            }
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            // A paragraph ends inside no address: the closing sign is missing.
-            '\n' if blank_line => return None,
-            _ => {}
-        }
-        blank_line = c == '\n' || blank_line && c.is_whitespace();
     }
-    None
+    Some(rest.len() - tail.len())
 }
 
 /// LaTeX read once: what is no text is blanked, so every offset stays the same, and
@@ -1038,13 +1041,11 @@ struct Tex {
     commands: Vec<usize>,
 }
 
-impl Tex {
-    /// The name of the command at `start`.
-    fn name(&self, start: usize) -> &str {
-        let rest = &self.text[start + 1..];
-        &rest[..rest.bytes().take_while(u8::is_ascii_alphabetic).count()]
-    }
+fn command_name(rest: &str) -> &str {
+    &rest[..rest.bytes().take_while(u8::is_ascii_alphabetic).count()]
+}
 
+impl Tex {
     fn read(text: &str, work: &mut Work<'_>) -> Option<Self> {
         let mut commands = Vec::new();
         let mut bytes = text.as_bytes().to_vec();
@@ -1063,7 +1064,7 @@ impl Tex {
             }
             let rest = &text[i + 1..];
             if let Some(argument) = rest.strip_prefix("begin")
-                && let Some(after) = tex_argument(argument, work)
+                && let Some(after) = skip_comments(argument, work).strip_prefix('{')
                 && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
                 && let name = &after[..end]
                 && VERBATIM.contains(&name)
@@ -1094,7 +1095,7 @@ impl Tex {
                 at = end;
             } else if rest
                 .strip_prefix("end")
-                .is_some_and(|after| after.trim_start_matches([' ', '\t']).starts_with("{document}"))
+                .is_some_and(|after| skip_comments(after, work).starts_with("{document}"))
             {
                 let len = bytes.len();
                 blank(&mut bytes, i..len);
@@ -1119,100 +1120,120 @@ impl Tex {
 }
 
 /// Commands that take one `{keys}` argument after up to two `[notes]`.
-const TEX_SINGLE: [&str; 40] = [
-    "cite",
-    "Cite",
-    "citep",
-    "Citep",
-    "citet",
-    "Citet",
-    "citealp",
-    "Citealp",
-    "citealt",
-    "Citealt",
-    "citeauthor",
-    "Citeauthor",
-    "citeyear",
-    "citeyearpar",
-    "citenum",
-    "parencite",
-    "Parencite",
-    "footcite",
-    "footcitetext",
-    "textcite",
-    "Textcite",
-    "smartcite",
-    "Smartcite",
-    "autocite",
-    "Autocite",
-    "supercite",
-    "citetitle",
-    "Citetitle",
-    "citedate",
-    "citeurl",
-    "fullcite",
-    "footfullcite",
-    "nocite",
-    "notecite",
-    "Notecite",
-    "pnotecite",
-    "Pnotecite",
-    "fnotecite",
-    "citeyearnp",
-    "citelist",
-];
-/// BibLaTeX's multicite commands: `(pre)(post)` then `[pre][post]{key}`, repeated.
-const TEX_MULTI: [&str; 13] = [
-    "cites",
-    "Cites",
-    "parencites",
-    "Parencites",
-    "footcites",
-    "footcitetexts",
-    "smartcites",
-    "Smartcites",
-    "textcites",
-    "Textcites",
-    "supercites",
-    "autocites",
-    "Autocites",
-];
-/// `\volcite[pre]{volume}[pages]{key}`: the first braced argument is a volume.
-const TEX_VOLUME: [&str; 7] = [
-    "volcite", "Volcite", "pvolcite", "Pvolcite", "fvolcite", "tvolcite", "avolcite",
-];
-const TEX_NARRATIVE: [&str; 7] = [
-    "citet",
-    "Citet",
-    "textcite",
-    "Textcite",
-    "textcites",
-    "Textcites",
-    "citeauthor",
-];
+const TEX_SINGLE: &str = "cite Cite citep Citep citet Citet citealp Citealp citealt Citealt \
+    citeauthor Citeauthor citeyear citeyearpar citenum parencite Parencite footcite footcitetext \
+    textcite Textcite smartcite Smartcite autocite Autocite supercite citetitle Citetitle citedate \
+    citeurl fullcite footfullcite nocite notecite Notecite pnotecite Pnotecite fnotecite citeyearnp citelist";
+/// BibLaTeX multicites can take two parenthesised notes before their groups.
+const TEX_MULTI: &str = "cites Cites parencites Parencites footcites footcitetexts smartcites \
+    Smartcites textcites Textcites supercites autocites Autocites";
+const TEX_VOLUME: &str = "volcite Volcite pvolcite Pvolcite fvolcite tvolcite avolcite";
+const TEX_NARRATIVE: &str = "citet Citet textcite Textcite textcites Textcites citeauthor";
 /// Commands that pull in another file.
 const TEX_INCLUDE: [&str; 3] = ["input", "include", "subfile"];
 
-/// One optional `open … close` group at the start of `rest`, consumed:
-/// `None` when there is none, `Some(None)` when it runs to the end unclosed,
-/// otherwise what it holds.
-fn optional<'a>(rest: &mut &'a str, open: char, close: char, work: &mut Work<'_>) -> Option<Option<&'a str>> {
-    let after = work.trim_start(rest).strip_prefix(open)?;
+/// Absent, complete, or present but unclosed.
+fn argument<'a>(rest: &mut &'a str, open: char, close: char, work: &mut Work<'_>) -> Result<Option<&'a str>, ()> {
+    let Some(after) = skip_comments(rest, work).strip_prefix(open) else {
+        return Ok(None);
+    };
     let (body, next) = group(after, open, close, false, work);
     *rest = next;
-    Some((body.len() < after.len()).then_some(body))
+    (body.len() < after.len()).then_some(Some(body)).ok_or(())
 }
 
-fn latex(tex: &Tex, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript, written: &mut Vec<Written>) {
+fn literal_key(key: &str) -> bool {
+    key != "*"
+        && !key
+            .as_bytes()
+            .windows(2)
+            .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
+}
+
+struct TexCitation<'a> {
+    rest: &'a str,
+    keys: Vec<(&'a str, Option<Locator>)>,
+}
+
+fn tex_citation<'a>(text: &'a str, name: &str, work: &mut Work<'_>) -> Result<Option<TexCitation<'a>>, ()> {
+    let mut rest = &text[1 + name.len()..];
+    let multi = TEX_MULTI.split_ascii_whitespace().any(|command| command == name);
+    let volume = TEX_VOLUME.split_ascii_whitespace().any(|command| command == name);
+    if !multi && !volume && !TEX_SINGLE.split_ascii_whitespace().any(|command| command == name) {
+        return Ok(None);
+    }
+    rest = rest.strip_prefix('*').unwrap_or(rest);
+    let mut keys = Vec::new();
+    if multi {
+        for _ in 0..2 {
+            argument(&mut rest, '(', ')', work)?;
+        }
+    }
+    loop {
+        let mut note = || argument(&mut rest, '[', ']', work);
+        let mut postnote = note()?;
+        if postnote.is_some() {
+            postnote = note()?.or(postnote);
+        }
+        if volume {
+            if argument(&mut rest, '{', '}', work)?.is_none() {
+                break;
+            }
+            postnote = argument(&mut rest, '[', ']', work)?.or(postnote);
+        }
+        let Some(body) = argument(&mut rest, '{', '}', work)? else {
+            break;
+        };
+        let group: Vec<&str> = body.split(',').map(str::trim).filter(|key| !key.is_empty()).collect();
+        let locator = postnote
+            .filter(|_| group.len() == 1)
+            .and_then(|note| place(&note.replace('~', " ")));
+        keys.extend(group.into_iter().map(|key| (key, locator.clone())));
+        if !multi {
+            break;
+        }
+    }
+    Ok(Some(TexCitation { rest, keys }))
+}
+
+pub(super) fn pasted_tex<'a>(text: &'a str, work: &mut Work<'_>) -> Option<super::read::Citation<'a>> {
+    let name = command_name(text.strip_prefix('\\')?);
+    let read = match tex_citation(text, name, work) {
+        Ok(read) => read?,
+        Err(()) => return Some(super::read::explicit([], "")),
+    };
+    Some(super::read::explicit(
+        read.keys
+            .into_iter()
+            .filter(|(key, _)| literal_key(key))
+            .map(|(key, _)| Cow::Borrowed(key)),
+        read.rest,
+    ))
+}
+
+fn walk_tex(
+    raw: &str,
+    tex: &Tex,
+    work: &mut Work<'_>,
+    places: &mut Places<'_>,
+    out: &mut Manuscript,
+    written: &mut Vec<Written>,
+    facts: &mut Latex,
+) {
     let text = tex.text.as_str();
     let mut at = 0;
     for &start in &tex.commands {
         if start < at {
             continue;
         }
-        let name = tex.name(start);
-        let multi = TEX_MULTI.contains(&name);
-        let volume = TEX_VOLUME.contains(&name);
+        let name = command_name(&text[start + 1..]);
+        if matches!(
+            name,
+            "usepackage" | "RequirePackage" | "bibliography" | "addbibresource"
+        ) {
+            declaration(raw, text, start, name, &mut at, facts, work);
+            continue;
+        }
         // These commands can change the search directory or execute another file.
         if matches!(
             name,
@@ -1227,116 +1248,37 @@ fn latex(tex: &Tex, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manu
         ) {
             out.unresolved_includes = true;
         }
-        let include = TEX_INCLUDE.contains(&name);
-        if !(multi || volume || include || TEX_SINGLE.contains(&name)) {
-            continue;
-        }
-        if include {
+        if TEX_INCLUDE.contains(&name) {
             let mut rest = &text[start + 1 + name.len()..];
-            let after = work.trim_start(rest);
-            let path = if let Some(open) = after.strip_prefix('{') {
-                let (body, next) = group(open, '{', '}', false, work);
-                if body.len() == open.len() {
-                    None
-                } else {
-                    rest = next;
-                    Some(body.trim())
+            let path = match argument(&mut rest, '{', '}', work) {
+                Ok(Some(body)) => Some(without_comments(&raw[marker::place(text, body)])),
+                Ok(None) if name == "input" => {
+                    let line = rest.trim_start_matches([' ', '\t']);
+                    let token = line
+                        .split(|c: char| c.is_whitespace() || matches!(c, '{' | '}' | '\\'))
+                        .next()
+                        .unwrap_or_default();
+                    rest = &line[token.len()..];
+                    (!token.is_empty()).then(|| token.to_owned())
                 }
-            } else if name == "input" {
-                let same_line = rest.trim_start_matches([' ', '\t']);
-                let end = same_line
-                    .find(|c: char| c.is_whitespace() || matches!(c, '{' | '}' | '\\'))
-                    .unwrap_or(same_line.len());
-                let token = &same_line[..end];
-                if !token.is_empty() && !same_line.starts_with('\\') {
-                    rest = &same_line[end..];
-                    Some(token)
-                } else {
-                    None
-                }
-            } else {
-                None
+                _ => None,
             };
             if work.check().is_err() {
                 return;
             }
-            push_unread(out, path, true);
+            push_unread(out, path.as_deref().map(str::trim), true);
             at = text.len() - rest.len();
             continue;
         }
-        let mut rest = &text[start + 1 + name.len()..];
-        rest = rest.strip_prefix('*').unwrap_or(rest);
-        // Each key, with the locator its group's postnote gives when the
-        // group holds that key alone: `\cite[p.~12]{key}`.
-        let mut keys: Vec<(&str, Option<Locator>)> = Vec::new();
-        let mut unclosed = false;
-        if multi {
-            for _ in 0..2 {
-                match optional(&mut rest, '(', ')', work) {
-                    Some(Some(_)) => {}
-                    Some(None) => unclosed = true,
-                    None => break,
-                }
-            }
-        }
-        loop {
-            let mut postnote = None;
-            for _ in 0..2 {
-                if unclosed {
-                    break;
-                }
-                match optional(&mut rest, '[', ']', work) {
-                    Some(Some(note)) => postnote = Some(note),
-                    Some(None) => unclosed = true,
-                    None => break,
-                }
-            }
-            if unclosed {
-                break;
-            }
-            let Some(open) = work.trim_start(rest).strip_prefix('{') else {
-                break;
-            };
-            let (mut body, mut after) = group(open, '{', '}', false, work);
-            let mut input = open;
-            if volume {
-                // Skip the volume; its optional pages are the locator, and
-                // the key follows.
-                rest = after;
-                if let Some(pages) = work.trim_start(rest).strip_prefix('[') {
-                    let (body, next) = group(pages, '[', ']', false, work);
-                    if body.len() == pages.len() {
-                        unclosed = true;
-                        break;
-                    }
-                    postnote = Some(body);
-                    rest = next;
-                }
-                let Some(key) = work.trim_start(rest).strip_prefix('{') else {
-                    break;
-                };
-                (body, after) = group(key, '{', '}', false, work);
-                input = key;
-            }
-            if body.len() == input.len() {
-                unclosed = true;
-                break;
-            }
-            let group: Vec<&str> = body.split(',').map(str::trim).filter(|key| !key.is_empty()).collect();
-            let locator = postnote
-                .filter(|_| group.len() == 1)
-                .and_then(|note| place(&note.replace('~', " ")));
-            keys.extend(group.into_iter().map(|key| (key, locator.clone())));
-            rest = after;
-            if !multi {
-                break;
-            }
+        let read = tex_citation(&text[start..], name, work);
+        if matches!(read, Ok(None)) {
+            continue;
         }
         if work.check().is_err() {
             return;
         }
         let place = places.at(start);
-        if unclosed {
+        let Ok(Some(TexCitation { rest, keys })) = read else {
             // Nothing after this citation is scanned, including later inputs.
             out.unresolved_includes = true;
             out.problems.push(ScanFinding {
@@ -1344,19 +1286,13 @@ fn latex(tex: &Tex, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manu
                 kind: ScanProblem::Unclosed,
             });
             return;
-        }
+        };
         if keys.iter().any(|(key, _)| *key == "*") {
             out.cites_everything = true;
         }
         let cites: Vec<Cite> = keys
             .into_iter()
-            .filter(|(key, _)| {
-                *key != "*"
-                    && !key
-                        .as_bytes()
-                        .windows(2)
-                        .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
-            })
+            .filter(|(key, _)| literal_key(key))
             .inspect(|(key, _)| {
                 written.push(Written {
                     range: Some(marker::place(text, key)),
@@ -1370,12 +1306,15 @@ fn latex(tex: &Tex, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manu
             })
             .collect();
         if !cites.is_empty() {
+            if let Some(index) = STYLE.iter().position(|(_, command)| *command == name) {
+                facts.counts[index] += 1;
+            }
             out.citations.push(Cited {
                 scan: false,
                 place,
                 end: Some(places.at(text.len() - rest.len())),
                 live: None,
-                narrative: TEX_NARRATIVE.contains(&name),
+                narrative: TEX_NARRATIVE.split_ascii_whitespace().any(|command| command == name),
                 cites,
                 quote: citation_quote(text, start, text.len() - rest.len(), TextKind::Latex),
                 quote_unclear: false,

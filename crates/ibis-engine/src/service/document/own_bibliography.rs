@@ -5,7 +5,7 @@
 
 use crate::Cancellation;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, MAX_TEXT_BYTES, TextKind};
-use ibis_core::syntax::manuscript::{bibliography_label, latex_bibliography, typst_bibliography};
+use ibis_core::syntax::manuscript::{bibliography_label, typst_bibliography};
 use std::path::{Component, Path, PathBuf};
 
 /// A literal path, or the first line of a declaration we could not read.
@@ -214,7 +214,7 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Bibliograp
 
 pub(crate) fn named_from(kind: TextKind, text: &str, folder: &Path, root: &Path) -> Vec<BibliographyName> {
     let names = match kind {
-        TextKind::Latex => latex_bibliography(text),
+        TextKind::Latex => ibis_core::syntax::manuscript::latex(text).bibliography,
         TextKind::Markdown | TextKind::Quarto => front_matter(text),
         TextKind::Typst => typst_bibliography(text),
     };
@@ -326,7 +326,11 @@ mod tests {
     }
 
     fn latex(text: &str) -> Vec<String> {
-        latex_bibliography(text).into_iter().map(Result::unwrap).collect()
+        ibis_core::syntax::manuscript::latex(text)
+            .bibliography
+            .into_iter()
+            .map(Result::unwrap)
+            .collect()
     }
 
     fn front_matter(text: &str) -> Vec<String> {

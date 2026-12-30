@@ -77,64 +77,9 @@ macro_rules! declared_choice {
     };
 }
 
-/// An online service Ibis can reach while Online actions is on. Each has its
-/// own switch, off until the person turns it on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnlineService {
-    /// doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.
-    Crossref,
-    /// NCBI PubMed and PubMed Central: PMID and PMCID lookups.
-    Pubmed,
-    /// arXiv: arXiv ID lookups.
-    Arxiv,
-    /// Open Library: ISBN lookups.
-    OpenLibrary,
-    /// OpenAlex: title and text lookups.
-    Openalex,
-    /// Wikidata: item lookups by QID.
-    Wikidata,
-    ClinicalTrials,
-    FederalRegister,
-    CourtListener,
-    /// Explicit catalogue searches only. Each prefix needs its own grant.
-    Dnb,
-    Bnf,
-    Swisscovery,
-    Canada,
-    Lab,
-    /// The Internet Archive's Wayback Machine: snapshots of links.
-    Wayback,
-    /// The websites references link to: link checks.
-    Websites,
-    /// Unpaywall: open-access status by DOI, with the email you give.
-    Unpaywall,
-    /// ORCID's public registry: names of a work's claimed authors.
-    Orcid,
-}
+include!("catalogues.rs");
 
 impl OnlineService {
-    pub const ALL: [Self; 18] = [
-        Self::Crossref,
-        Self::Pubmed,
-        Self::Arxiv,
-        Self::OpenLibrary,
-        Self::Openalex,
-        Self::Wikidata,
-        Self::ClinicalTrials,
-        Self::FederalRegister,
-        Self::CourtListener,
-        Self::Dnb,
-        Self::Bnf,
-        Self::Swisscovery,
-        Self::Canada,
-        Self::Lab,
-        Self::Wayback,
-        Self::Websites,
-        Self::Unpaywall,
-        Self::Orcid,
-    ];
-
     /// The services that look up a reference to add: what the picker's
     /// "Turn on Online actions to add references?" turns on.
     pub const LOOKUP: [Self; 8] = [
@@ -147,30 +92,6 @@ impl OnlineService {
         Self::ClinicalTrials,
         Self::FederalRegister,
     ];
-
-    /// The id the settings file and the command line use.
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Crossref => "crossref",
-            Self::Pubmed => "pubmed",
-            Self::Arxiv => "arxiv",
-            Self::OpenLibrary => "open-library",
-            Self::Openalex => "openalex",
-            Self::Wikidata => "wikidata",
-            Self::ClinicalTrials => "clinical-trials",
-            Self::FederalRegister => "federal-register",
-            Self::CourtListener => "court-listener",
-            Self::Dnb => "dnb",
-            Self::Bnf => "bnf",
-            Self::Swisscovery => "swisscovery",
-            Self::Canada => "canada",
-            Self::Lab => "lab",
-            Self::Wayback => "wayback",
-            Self::Websites => "websites",
-            Self::Unpaywall => "unpaywall",
-            Self::Orcid => "orcid",
-        }
-    }
 }
 
 /// Rows stay in wire order, which is also their order in settings.json.

@@ -436,7 +436,7 @@ impl Engine {
         }
         if document
             .and_then(|path| crate::write::bib::read(path).ok())
-            .is_some_and(|text| loads_biblatex(&text))
+            .is_some_and(|text| ibis_core::syntax::manuscript::latex(&text).biblatex)
         {
             return BibDialect::Biblatex;
         }
@@ -459,28 +459,6 @@ pub(crate) fn name_dialect(output: &mut OutputSpec, dialect: impl FnOnce() -> Bi
     if matches!(output, OutputSpec::Key { syntax, command: None } if syntax == "bibtex") {
         *output = dialect().output();
     }
-}
-
-/// A LaTeX manuscript that loads biblatex, or a style package built on it,
-/// or adds a resource as biblatex does.
-fn loads_biblatex(text: &str) -> bool {
-    text.lines()
-        .map(|line| line.split('%').next().unwrap_or_default())
-        .any(|line| {
-            line.contains("\\addbibresource")
-                || ["\\usepackage", "\\RequirePackage"].iter().any(|command| {
-                    line.split(command).skip(1).any(|rest| {
-                        rest.split_once('{')
-                            .and_then(|(_, names)| names.split_once('}'))
-                            .is_some_and(|(names, _)| {
-                                names.split(',').any(|name| {
-                                    let name = name.trim();
-                                    name == "biblatex" || name.starts_with("biblatex-")
-                                })
-                            })
-                    })
-                })
-        })
 }
 
 /// The dialect a `.bib` with entries is written in: biblatex by its
