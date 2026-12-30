@@ -1608,7 +1608,7 @@ impl Session {
                 } else {
                     "picker-online-bibtex"
                 }),
-                text: std::iter::once(preview.contents.clone())
+                text: std::iter::once(few_names(&preview.contents, language))
                     .chain(file.iter().map(|p| p.display().to_string()))
                     .chain(preview.attachment.clone())
                     .collect(),
@@ -1999,4 +1999,48 @@ impl Session {
         self.remember(shown);
         scene
     }
+}
+
+/// What is saved, with a long list of authors cut short: a card's buttons stay in reach.
+fn few_names(contents: &str, language: Language) -> String {
+    const SHOWN: usize = 5;
+    let lines = contents.lines().map(|line| {
+        let field = line.split('=').next().unwrap_or_default().trim();
+        let (between, end) = if matches!(field, "author" | "editor") {
+            (" and ", '}')
+        } else {
+            ("; ", '·')
+        };
+        let names: Vec<_> = line.split(between).collect();
+        if names.len() <= 2 * SHOWN {
+            return line.to_owned();
+        }
+        let count = (names.len() - SHOWN).to_string();
+        let more = crate::catalogue::say(language, "home-share-more", &[("count", &count)]);
+        let last = names[names.len() - 1];
+        let end = last.rfind(end).map_or("", |at| &last[at..]);
+        let space = if end.starts_with('·') { " " } else { "" };
+        format!("{} {more}{space}{end}", names[..SHOWN].join(between))
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_long_list_of_authors_is_cut_short_on_the_save_card() {
+    let names: Vec<_> = (1..=300).map(|n| format!("Reed{n}, Ana")).collect();
+    let few = |text: &str| few_names(text, Language::English);
+    let bib = format!(
+        "@article{{reed,\n  author = {{{}}},\n  title = {{Tide}}\n}}",
+        names.join(" and ")
+    );
+    assert_eq!(
+        few(&bib),
+        "@article{reed,\n  author = {Reed1, Ana and Reed2, Ana and Reed3, Ana and Reed4, Ana and Reed5, Ana and 295 more},\n  title = {Tide}\n}"
+    );
+    assert_eq!(
+        few(&format!("Tide\n{} · 2023\n10.5555/tide", names.join("; "))),
+        "Tide\nReed1, Ana; Reed2, Ana; Reed3, Ana; Reed4, Ana; Reed5, Ana and 295 more · 2023\n10.5555/tide"
+    );
+    let short = "Tide\nReed, Ana; Tide Group · 2023";
+    assert_eq!(few(short), short);
 }
