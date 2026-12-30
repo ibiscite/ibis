@@ -32,8 +32,9 @@ write is a record the user actually has.
   match: offer the closest results and let the user choose.
 - A hit with `partial: true` matches only part of the query, and `typo: true` means
   spelling was corrected. Offer those as suggestions and ask before citing them.
-- `complete: false` means more references match than you received. Use more
-  distinctive words before saying which one is meant.
+- `more_matches: true` means more references match than you received. Use more
+  distinctive words before saying which one is meant. `complete: false` without it
+  means Ibis couldn't look everywhere: say what `unread` lists.
 - `library_notes` says what is wrong with the library behind an answer. Tell the user.
 - When a result lists `notices`, `losses` or `warnings`, tell the user what needs
   checking. A `losses` entry for a locator means the page is not in the citation.
@@ -84,7 +85,8 @@ For everything around a citation:
   exist: in the library, or `online` when the user allows it. Run it on any reference
   you did not get from `search`. "Not found" is not proof that a work is invented.
 - `libraries` lists what is open and what is wrong in it, entry by entry. Call it when
-  a search misses something the user expects to be there.
+  a search misses something the user expects to be there. It names up to 25 problems a
+  library; `problems_total` counts them all.
 - `lookup` finds a work online from an identifier, link or title, and
   `retraction_check` and `open_access` check one. They are listed only while the user
   allows online actions.
