@@ -157,6 +157,8 @@ pub(super) struct Offers {
     pub engine: Option<Engine>,
     /// The document names its own bibliography, so another library changes nothing in it.
     pub own: bool,
+    /// The library a report was read from. The overview says none.
+    pub library: Option<Fingerprint>,
 }
 
 /// Unique across connections, so an offer made before a reconnect finds
@@ -219,6 +221,7 @@ impl Memory {
             saves: None,
             checked: None,
             own: false,
+            library: None,
             engine: None,
         });
         Ok(actions)

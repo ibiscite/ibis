@@ -175,12 +175,15 @@ impl Session {
     /// Settings were saved. Another library there ends the running job, and the
     /// document whose report came from the last one is named to be checked again.
     pub(crate) fn settings_saved(&mut self, settings: &Path) -> Option<String> {
-        let (file, before) = self.here.clone()?;
-        if self.arrive(file.as_ref(), settings) == before {
-            return None;
-        }
+        let (file, _) = self.here.clone()?;
+        let here = self.arrive(file.as_ref(), settings);
         let state = self.state.recover_lock();
-        let report = state.memory.document.as_ref().filter(|report| !report.own)?;
+        // A press can bring the new library before this event does, so ask the report, not the last press.
+        let report = state
+            .memory
+            .document
+            .as_ref()
+            .filter(|report| !report.own && report.library != Some(here))?;
         Some(report.checked.as_ref()?.path.clone())
     }
 }
@@ -378,10 +381,23 @@ mod tests {
         choose(&s, &s.first);
         let path = s.manuscript.clone();
         let checked = s.f.run_from(None, HomeWork::CheckDocumentLocal { path: path.clone() });
-        assert!(checked.result.is_some());
+        let Some(HomeResult::Report { report }) = checked.result else {
+            panic!("{}", checked.status)
+        };
         assert_eq!(s.f.jobs.settings_saved(&s.f.settings), None);
         choose(&s, &s.second);
-        assert_eq!(s.f.jobs.settings_saved(&s.f.settings), Some(path));
+        // A press that comes before the event is refused, and the document is still named.
+        for work in s.jobs("late.md") {
+            let state = s.f.press(None, report.tools.as_ref().unwrap().basis.clone(), work);
+            assert_eq!(state.status, says("home-library-switched"));
+        }
+        assert_eq!(s.f.jobs.settings_saved(&s.f.settings), Some(path.clone()));
+        assert!(
+            s.f.run_from(None, HomeWork::CheckDocumentLocal { path })
+                .result
+                .is_some()
+        );
+        assert_eq!(s.f.jobs.settings_saved(&s.f.settings), None);
     }
 
     #[test]

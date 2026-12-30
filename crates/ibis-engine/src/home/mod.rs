@@ -893,6 +893,7 @@ impl Work {
                 .map(|tools| (tools.path.clone(), tools.finish.is_some())),
             pages: self.pages_card,
             own: self.own.get(),
+            library: Some(self.library),
             engine: (!library).then_some(self.engine),
         }
     }
