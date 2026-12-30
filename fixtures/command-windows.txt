@@ -1,0 +1,64 @@
+# Window destination | exact command paths from clap
+settings library | libraries
+picker library | search
+ability open-reference | show
+picker reveal-in-zotero | zotero-link
+ability copy-citation | cite
+picker lookup-online | lookup
+ability add-reference | add
+picker undo-lookup | undo
+ability check-document | carry, trials, check
+settings projects | project, projects, projects list, projects create, projects rename, projects remove, projects update
+picker check-library | bib, bib check
+ability correct-fields | bib fix
+ability replace-text | bib replace
+ability merge-lists | bib merge
+ability add-to-project | bib add
+ability export-references | bib export
+picker undo | bib undo
+ability table-of-authorities | authorities
+picker verify-citations | verify
+picker add-reference | import-preview
+ability finish-document | format
+ability review-pages | correct-pages
+ability collect-cited | reference-set
+picker copy-entry | entry
+picker attachments | attachments
+picker read-paper | read, find, quote
+picker highlights | highlights
+picker open-pdf | page-image, preview
+picker share-references | pack
+settings custom-styles | styles
+settings default-format | outputs
+ability add-to-project | add-to-project
+ability archive-link | archive-link
+ability grant-report | grant-report
+ability new-works | new-works
+ability reading-week | reading-week
+ability upload | upload
+settings shortcut | toggle
+settings copy-diagnostics | doctor
+settings about-links | feedback
+settings ai-apps | agents, agents setup, agents status, agents remove
+picker settings | settings, settings get, settings set
+settings export-settings | settings export
+settings import-settings | settings import
+picker review-ai-additions | proposals, proposals list, proposals show, proposals reject
+ability keep-folder | sources
+settings zotero-web | zotero-web
+settings shared-bib | shared-bib
+settings online-services | accounts
+settings connection-google-docs | gdocs, gdocs files
+settings word-pane | word, word setup, word status, word remove
+picker deliver | word insert
+picker word-bibliography | word bibliography
+picker word-refresh | word refresh
+picker undo | word undo
+settings obsidian-vaults | obsidian, obsidian status, obsidian setup, obsidian remove, obsidian update
+settings connection-libre-office | libreoffice, libreoffice status, libreoffice setup
+settings remove-ibis | uninstall
+settings repair-ibis | repair
+except Machine interfaces for scripts and editors | schema, call, projects schema, serve, mcp, gdocs serve, word serve
+except Hidden editor transport and conversion hooks | word steps, libreoffice open, libreoffice edit, libreoffice edit to-word, libreoffice edit to-writer
+except Shell help and completion scripts | help, completions
+except PDF indexing runs automatically in the app | index, index-status
