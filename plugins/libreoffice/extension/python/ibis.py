@@ -397,7 +397,7 @@ def edit_document(command, *args, document=None, correcting=False, approved=None
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
         # These two wait for the person's yes before they convert it.
-        pasted = command not in ("restyle", "typed") and from_word(document, survey.word)
+        pasted = command not in ("restyle", "typed", "undo") and from_word(document, survey.word)
         answer = lambda: run(  # noqa: E731
             writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog, typed=typed_dialog,
             confirm_zotero=lambda: (approved is not None and approved == writer.snapshot)
@@ -551,6 +551,10 @@ def unlink(*_):
 
 def restyle(*_):
     edit("restyle")
+
+
+def undo_change(*_):
+    edit("undo")
 
 
 def refresh(*_):

@@ -97,7 +97,7 @@ pub fn write_native_inputs(directory: &Path) -> Written {
         .words
         .into_iter()
         .filter_map(|(id, word)| match word {
-            picker::PluginWord::Text(text) if id.starts_with("action") || id == "emptyLeft" => {
+            picker::PluginWord::Text(text) if id.starts_with("action") => {
                 Some((id, ibis_engine::catalogue::unmarked(&text)))
             }
             _ => None,

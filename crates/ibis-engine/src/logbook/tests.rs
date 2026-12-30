@@ -400,7 +400,13 @@ fn undo_leaves_what_a_draft_or_a_link_still_needs() {
         let files = tried.files.lock().unwrap();
         let claims = tried.logbook.undo(&files, &id, &Cancellation::default()).unwrap();
         let claim = &claims[0];
-        let by = claim.by.as_ref().map(|by| by.rsplit('/').next().unwrap().to_owned());
+        let by = claim.by.as_ref().map(|by| {
+            std::path::Path::new(by)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        });
         assert_eq!((claim.spot.as_str(), (claim.is, by)), ("lantern", lantern), "{text}");
         assert_eq!((tried.all)().contains("@book{lantern,"), claim.is != Became::TakenBack);
     }

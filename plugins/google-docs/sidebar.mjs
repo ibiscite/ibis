@@ -195,11 +195,10 @@ async function repairPlain(chosen, shown) {
   // Only what the person saw, and only where it still stands.
   adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
   if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
-  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps));
+  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps), doc);
 }
 
-async function listDocument(result) {
-  const doc = googleDocument();
+async function listDocument(result, doc = googleDocument()) {
   const snapshot = await doc.read(), shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
   const change = (name, options) => command(name, options, shown);
@@ -269,7 +268,10 @@ const inTab = shown => googleDocument(undefined, rpc, [], shown);
 function write(name, options = {}, doc = inTab(), beginWrite) {
   return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, steps, beginWrite);
 }
-const command = (name, options, shown) => write(name, options, inTab(shown)).then(listDocument);
+async function command(name, options, shown) {
+  const doc = inTab(shown);
+  await listDocument(await write(name, options, doc), doc);
+}
 
 // Only Ibis can see the library. This document's script receives a single
 // choice from its own frame, never search terms, rows, presses or settings.
@@ -352,7 +354,7 @@ async function chooseAgain(original, index, shown) {
   await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>
     at === index ? chosen : [{ kept: { index: at, was: {}, now: {} } }]) }, shown);
 }
-async function insert(citation, doc) {
+async function insert(citation, doc = inTab()) {
   keepPicked(null);
   let begun = false, result;
   try {
@@ -368,7 +370,7 @@ async function insert(citation, doc) {
     throw error;
   }
   // The citation is in, whatever happens here: saying it failed would have it cited twice.
-  await listDocument(result).catch(() => {});
+  await listDocument(result, doc).catch(() => {});
 }
 get("cite").onclick = () => perform(cite);
 get("again").onclick = () => perform(() => insert(picked));
@@ -389,6 +391,7 @@ get("delay-updates").onchange = event => perform(async () => {
   try { await command("document-options", { delayUpdates: event.target.checked }); }
   catch (error) { event.target.checked = !event.target.checked; throw error; }
 });
+get("undo-change").onclick = () => perform(() => command("undo"));
 get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
 styles.onchange = () => perform(async () => {

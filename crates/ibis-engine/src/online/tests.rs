@@ -1495,7 +1495,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert_eq!(
         undo(token),
         Ok(BibResult::Undone {
-            pdfs: vec![saved_as.into()],
+            pdfs: vec![saved_as.replace('/', std::path::MAIN_SEPARATOR_STR)],
             claims: vec![ibis_core::contract::write::Claim {
                 spot: "lee2026".into(),
                 is: ibis_core::contract::write::Became::TakenBack,

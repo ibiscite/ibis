@@ -25,7 +25,7 @@ function node(kind, children = [], text = "") {
 }
 
 export class FakeDoc {
-  id = "invented-doc";
+  id = `invented-doc-${crypto.randomUUID()}`;
   tab = "invented-tab";
   revision = 1;
   history = [];
@@ -60,6 +60,7 @@ export class FakeDoc {
   getCursor() {
     if (this.offset == null) return null;
     const { documentTab } = this.get().tabs[0];
+    if (this.segment && !documentTab.footnotes?.[this.segment]) return null;
     const content = this.segment ? documentTab.footnotes[this.segment].content : documentTab.body.content;
     const index = this.at ?? this.offset + 1;
     let caret = null;
@@ -269,7 +270,7 @@ export async function mountSidebar(html, doc, events, fetch, kept = new Map(), c
     createElement: tag => tag === "iframe" ? iframe() : new Element(), querySelector: () => main, querySelectorAll: () => [],
   };
   await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
-    document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
+    document, google: { script: { run: script } }, crypto, performance, AbortController, TextEncoder, TextDecoderStream, setTimeout, clearTimeout,
     Option: class { constructor(title, value) { this.title = title; this.value = value; } },
     fetch,
     addEventListener(name, handler) { if (name === "message") heard = handler; },

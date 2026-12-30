@@ -33,7 +33,10 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
         if (note && id === pending?.id && !segment) added++;
         return { id, code, text, note: number, ...(held && { held }) };
       });
-      return { prefs: base.prefs, fields, source: base.source };
+      const key = new TextEncoder().encode(JSON.stringify([base.id, base.tab]));
+      const digest = await crypto.subtle.digest("SHA-256", key);
+      const tab = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+      return { prefs: base.prefs, fields, source: base.source, tab, marks: base.marks, adopted: adopted.map(f => f.id) };
     },
     /** What the tab holds, for `citationsSeen` and `plainCitations`. */
     async held() {
@@ -61,7 +64,7 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
       if (done?.unsure) throw Object.assign(Error("importCheck"), { unsure: done.unsure });
       if (done !== true) throw Error("missing");
     },
-    async placeholder(insert) {
+    async project(insert) {
       const { code } = insert;
       const bibl = insert.kind === "bibliography";
       if (bibl && base.fields.some(field => field.id === "bibl")) throw Error("bibl");
@@ -107,17 +110,19 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
     convert(steps) {
       moves = Object.fromEntries(steps.flatMap(({ citations, ...step }) => (citations ?? [step]).map((move) => [move.id, move])));
     },
-    remove(id) { if (pending?.id === id) pending = null; },
     async apply(_, answer, beginWrite = () => {}) {
       if (answer.prefs !== base.prefs || answer.edits.length || pending || adopted.length || Object.keys(moves).length) {
         const refused = beginWrite();
-        const ok = await call("applyEdits", base, pending ?? null, answer.prefs, answer.edits, moves, adopted);
-        if (ok === false) refused?.();
-        if (ok !== true) throw new WordActionError("actionDocumentChanged");
+        try {
+          const ok = await call("applyEdits", base, pending ?? null, answer.prefs, answer.edits, moves, adopted);
+          if (ok === false) refused?.();
+          if (ok !== true) throw new WordActionError("actionDocumentChanged");
+        } finally {
+          base = pending = null;
+          adopted = [];
+          moves = {};
+        }
       }
-      base = pending = null;
-      adopted = [];
-      moves = {};
     },
     async unlink({ fields }) {
       if (!await call("unlinkAll", base)) throw new WordActionError("actionDocumentChanged");
