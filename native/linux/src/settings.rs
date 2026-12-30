@@ -2101,10 +2101,10 @@ mod tests {
     use ibis_core::contract::settings::SettingsSection;
     use ibis_engine::settings::declaration::{self, Platform};
 
-    fn window() -> (adw::ApplicationWindow, Rc<Settings>) {
+    fn window(id: &str) -> (adw::ApplicationWindow, Rc<Settings>) {
         adw::init().unwrap();
         let app = adw::Application::builder()
-            .application_id("org.ibiscite.Test.SettingsEdit")
+            .application_id(id)
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
@@ -2134,7 +2134,7 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
     fn a_list_drawn_twice_while_a_dialog_closes_keeps_its_place() {
-        let (parent, settings) = window();
+        let (parent, settings) = window("org.ibiscite.Test.SettingsPlace");
         let screen = |number| SettingsScreen {
             number,
             title: "Shortcuts".into(),
@@ -2190,7 +2190,7 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
     fn refresh_keeps_the_live_text_session_and_rebuilds_its_submit_button() {
-        let (parent, settings) = window();
+        let (parent, settings) = window("org.ibiscite.Test.SettingsEdit");
         let screen = |number| SettingsScreen {
             number,
             title: "Projects".into(),

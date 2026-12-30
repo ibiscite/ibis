@@ -666,6 +666,40 @@ fn a_new_reference_goes_into_the_file_and_undo_takes_it_out() {
     assert!(view.total == 1 && view.undo.is_none());
 }
 
+/// Undo finds the entry in the file by its key and fingerprint, so no words are kept.
+#[test]
+fn an_addition_can_be_undone_while_citation_history_is_off() {
+    let before = "@book{moon,\n  title = {Invented moon},\n}\n";
+    let mut page = Page::new(before);
+    page.settings(json!({"recent_citations": false}));
+    page.save(draft(&[("title", "Invented reeds"), ("citation-key", "reeds")]));
+    let book = page.work.settings.with_file_name("logbook");
+    for entry in std::fs::read_dir(book).unwrap() {
+        let kept = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!kept.contains("Invented reeds"), "{kept}");
+    }
+    let mut page = Page::open(page.dir);
+    let added = page.text();
+    // Someone who cites it, and someone who edited it, keep it.
+    std::fs::write(page.path("paper.md"), "As shown [@reeds].\n").unwrap();
+    let undo = page.all().undo.unwrap();
+    assert!(
+        page.try_change(Undo {
+            change: undo.change.clone()
+        })
+        .is_err()
+    );
+    assert_eq!(page.text(), added);
+    std::fs::remove_file(page.path("paper.md")).unwrap();
+    std::fs::write(page.path("library.bib"), added.replace("reeds}", "sedges}")).unwrap();
+    assert!(page.try_change(Undo { change: undo.change }).is_err());
+    std::fs::write(page.path("library.bib"), &added).unwrap();
+    crate::recents::clear_disabled(&page.work.settings).unwrap();
+    page.take_back();
+    assert_eq!(page.text(), before);
+    assert!(page.all().undo.is_none());
+}
+
 /// What someone wrote since is theirs, and Undo is refused rather than guessed.
 #[test]
 fn undo_leaves_what_was_edited_since() {

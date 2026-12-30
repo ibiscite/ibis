@@ -279,6 +279,7 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
                 bytes: None,
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
+                around: None,
             }),
             at: None,
             needs: if i == 1 { vec![(0, 0)] } else { vec![] },
@@ -367,6 +368,7 @@ pub(super) fn open_app(document: &Document) -> Option<Box<dyn Carrier + '_>> {
                         Some(Text {
                             bytes: None,
                             text: Some(line.into()),
+                            around: None,
                             print: Fingerprint::of_bytes(line.as_bytes()),
                         }),
                     );
@@ -853,7 +855,8 @@ fn private_words_end_with_the_question_or_undo() {
     let settings = t.book.dir().with_file_name("settings.json");
     fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
     crate::recents::clear_disabled(&settings).unwrap();
-    assert!(!t.book.record(&saved).unwrap().undoable());
+    // What was only added to a `.bib` is found in the file again.
+    assert!(t.book.record(&saved).unwrap().undoable());
     for entry in fs::read_dir(t.book.dir()).unwrap() {
         let path = entry.unwrap().path();
         assert!(!fs::read_to_string(&path).unwrap().contains("Lake"), "{path:?}");

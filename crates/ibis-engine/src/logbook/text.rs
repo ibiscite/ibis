@@ -340,6 +340,7 @@ pub(crate) fn following(
                 bytes: None,
                 print: print(text),
                 text: Some(text.into()),
+                around: None,
             })
         };
         let mut spot = piece.name.clone();

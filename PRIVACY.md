@@ -240,9 +240,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   app that proposed the change, and fingerprints of the text before and after.
   The text itself, which can include citations and parts of your document, is
   kept only for the last 20 changes that Undo can take back. Ibis remembers up
-  to 300 changes. While Citation history is off, finished changes keep no text,
-  so they have no Undo. The folder never leaves this computer and is not part
-  of a settings backup.
+  to 300 changes. While Citation history is off, finished changes keep no text.
+  Undo can then only take out what was added to a `.bib`, because its key and
+  fingerprint find it in the file. The folder never leaves this computer and is
+  not part of a settings backup.
 - **Deliveries:** the same folder's `deliveries` file holds up to 64 random IDs,
   times and outcomes, with a fingerprint of a citation built from several steps.
   Each new delivery removes settled entries older than an hour. Ibis refuses a

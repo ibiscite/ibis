@@ -23,7 +23,8 @@ impl Logbook {
     ) -> Result<Vec<Claim>, WriteError> {
         self.known()?;
         let undoable = |record: &Record| !record.under_way() && record.undoable();
-        let record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        let mut record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        record.change.steps.iter_mut().for_each(bib::find_words);
         if !record.change.renamed.is_empty() {
             let [step] = record.change.steps.as_slice() else {
                 return Err(WriteProblem::Invalid.into());
@@ -62,9 +63,10 @@ impl Logbook {
             let text = self.take_back(files, client, id, cancel, record, |doc| {
                 matches!(doc, Document::Text { .. })
             })?;
-            let Some(list) = self.record(id).filter(undoable) else {
+            let Some(mut list) = self.record(id).filter(undoable) else {
                 return Ok(text);
             };
+            list.change.steps.iter_mut().for_each(bib::find_words);
             let bib = |doc: &Document| matches!(doc, Document::Bib { .. });
             let remaining = list
                 .change
