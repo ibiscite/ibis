@@ -517,12 +517,7 @@ impl Engine {
             complete: false,
             more_matches: false,
             unread: unfinished(&state, scope, allowed.map_or(TextAccess::Local, TextAccess::Agent)),
-            source_health: health::SourceHealth::of(
-                state
-                    .libraries
-                    .values()
-                    .filter(|l| libraries.is_none_or(|ids| ids.contains(&l.id))),
-            ),
+            source_health: state.health(libraries),
             text_generation: 0,
             closest_passages: vec![],
             hits: vec![],

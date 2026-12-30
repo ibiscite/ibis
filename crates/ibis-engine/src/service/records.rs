@@ -108,15 +108,23 @@ impl Engine {
         })
     }
 }
-/// The libraries a lookup read: every one for a key, the record's own for an id.
-pub(super) fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> health::SourceHealth {
-    health::SourceHealth::of(
-        state
-            .libraries
-            .values()
-            .filter(|info| matches!(selector, ItemSelector::Key(_)) || &info.id == library),
-    )
+
+impl State {
+    /// Count health in the same scope even when search runs out of time.
+    pub(super) fn health(&self, scope: Option<&[LibraryId]>) -> health::SourceHealth {
+        health::SourceHealth::of(
+            self.libraries
+                .values()
+                .filter(|info| scope.is_none_or(|ids| ids.contains(&info.id))),
+        )
+    }
 }
+
+/// A key lookup consulted every library, an id only its own.
+pub(super) fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> health::SourceHealth {
+    state.health(matches!(selector, ItemSelector::Id(_)).then_some(std::slice::from_ref(library)))
+}
+
 pub(super) fn select<'a>(
     snapshot: &'a Snapshot,
     libraries: &BTreeMap<LibraryId, LibraryInfo>,

@@ -255,15 +255,9 @@ impl Engine {
                 ErrorReason::ZoteroNeedsOpening,
             ));
         }
-        let mut source_health = health::SourceHealth::of(state.libraries.values());
-        if !picks.is_empty() {
-            source_health = health::SourceHealth::of(
-                state
-                    .libraries
-                    .values()
-                    .filter(|library| picks.iter().any(|(_, _, pick)| pick.object.id().library == library.id)),
-            );
-        }
+        let source_health = health::SourceHealth::of(state.libraries.values().filter(|library| {
+            picks.is_empty() || picks.iter().any(|(_, _, pick)| pick.object.id().library == library.id)
+        }));
         // Each part is no larger than one citation request, and each entry is
         // checked as cite checks it.
         let mut keys = Vec::new();

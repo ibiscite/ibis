@@ -327,12 +327,7 @@ impl Engine {
         {
             return Err(error(ErrorCode::NotFound));
         }
-        let source_health = health::SourceHealth::of(state.libraries.values().filter(|library| {
-            request
-                .libraries
-                .as_ref()
-                .is_none_or(|scope| scope.contains(&library.id))
-        }));
+        let source_health = state.health(request.libraries.as_deref());
         let (items, collections) = query::scope(&state, request, cancel)?;
         let items = match turn.only {
             Some(only) => Some(HashSet::from([only])),
