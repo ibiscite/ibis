@@ -631,7 +631,13 @@ impl StagedDir {
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
         ordinary_mode(fs::set_permissions(&self.staged, self.ordinary.clone()))?;
-        let place = || folder_after(rename_new(&self.staged, &self.destination), &self.staged, &self.destination);
+        let place = || {
+            folder_after(
+                rename_new(&self.staged, &self.destination),
+                &self.staged,
+                &self.destination,
+            )
+        };
         while_held(HELD_BRIEFLY, place)?;
         self.placed = true;
         sync_directory(&self.destination);
