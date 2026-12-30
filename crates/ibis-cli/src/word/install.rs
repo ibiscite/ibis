@@ -228,10 +228,10 @@ fn add_in_installed() -> bool {
 /// Whether Word's copy of the manifest is this Ibis's; `None` when it cannot
 /// be read, which is not taken as old.
 #[cfg(target_os = "macos")]
-fn add_in_current(_directory: &Path) -> Option<bool> {
+fn add_in_current(directory: &Path) -> Option<bool> {
     fs::read(sideloaded()?)
         .ok()
-        .map(|bytes| bytes == certificate::manifest().as_bytes())
+        .map(|bytes| certificate::manifest(directory).is_ok_and(|manifest| bytes == manifest.as_bytes()))
 }
 
 #[cfg(target_os = "macos")]
@@ -380,7 +380,7 @@ fn add_in_current(directory: &Path) -> Option<bool> {
     }
     fs::read(path)
         .ok()
-        .map(|bytes| bytes == certificate::manifest().as_bytes())
+        .map(|bytes| certificate::manifest(directory).is_ok_and(|manifest| bytes == manifest.as_bytes()))
 }
 
 #[cfg(windows)]

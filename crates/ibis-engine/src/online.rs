@@ -809,8 +809,19 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Websites)?;
     let settings = engine.online_permission(cancel)?;
+    // An address the app sent is its own. One from the person's files or library
+    // stays here unless it is public.
+    let withholds = engine.for_ai_app && !matches!(request.target, CheckScope::One { .. });
     let (inputs, left) = inputs(engine, request.target, Kind::Url, cancel)?;
     let mut checks = link_checks(http, &inputs, cancel)?;
+    if withholds {
+        checks.retain(|check| match check.status {
+            LinkStatus::InvalidUrl => false,
+            LinkStatus::CouldNotCheck => http.link_to_name(&check.url).is_ok(),
+            _ => true,
+        });
+    }
+    let withheld = inputs.len() - checks.len();
     if http.allows(OnlineService::Wayback) {
         for check in checks.iter_mut().filter(|check| check.status == LinkStatus::Dead) {
             cancel.check()?;
@@ -823,7 +834,10 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
         }
     }
     remember_links(settings, &checks);
-    let text = lines(checks.iter().map(link_line), "No links to check.", left);
+    let mut text = lines(checks.iter().map(link_line), "No links to check.", left);
+    if withheld > 0 {
+        text.push_str(&format!("\nLeft out because they may not be public: {withheld}"));
+    }
     let findings = checks
         .iter()
         .any(|check| !matches!(check.status, LinkStatus::Alive | LinkStatus::Redirected));
@@ -833,7 +847,7 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
             unresolved_citations: left.unresolved,
         },
         text,
-        findings || left.any(),
+        findings || withheld > 0 || left.any(),
     )
 }
 

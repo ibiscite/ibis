@@ -4,6 +4,7 @@
 // PLAYWRIGHT names playwright-core's folder; without it these tests skip.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -15,7 +16,7 @@ import { deadlineMs } from "./deadlines.generated.mjs";
 const playwright = process.env.PLAYWRIGHT;
 const skip = playwright ? false : "set PLAYWRIGHT to playwright-core's folder";
 const executable = process.env.IBIS;
-let folder, server, browser, standIn;
+let folder, server, browser, standIn, key;
 
 before(async () => {
   if (skip) return;
@@ -30,6 +31,7 @@ before(async () => {
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
     "-keyout", join(folder, "localhost-key.pem"), "-out", join(folder, "localhost.pem"), "-days", "2",
     "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
+  key = createHash("sha256").update(await readFile(join(folder, "localhost-key.pem"))).update("ibis word pane").digest("hex");
   // The picker opens the app's own library, in a profile of its own.
   const config = join(folder, "profile");
   const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
@@ -77,7 +79,7 @@ async function pane(officeTheme) {
   await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({
     contentType: "text/javascript", body: `{${standIn} Office.context.officeTheme = ${JSON.stringify(officeTheme)};}`,
   }));
-  await page.goto("https://localhost:37477/taskpane.html");
+  await page.goto(`https://localhost:37477/taskpane.html?key=${key}`);
   await page.locator("#insert").waitFor();
   return page;
 }

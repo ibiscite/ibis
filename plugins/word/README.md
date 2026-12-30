@@ -120,7 +120,9 @@ on the Home tab. **Remove** undoes all three.
 
 The app serves the pane on `127.0.0.1:37477` while it runs. The pane reads
 the libraries chosen in the app, Zotero included, through the same warm
-engine as the picker. Word loads Microsoft's Office.js runtime. The pane's
+engine as the picker. It answers only the pane that setup added: the add-in's
+address holds a key that other accounts and apps can't read. After an update
+that changes the add-in, Settings asks you to set up Word again. Word loads Microsoft's Office.js runtime. The pane's
 [Fluent UI assets](vendor/README.md) are built into Ibis.
 
 The same steps without the app: `ibis word setup`, `ibis word status`,

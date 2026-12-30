@@ -865,6 +865,8 @@ pub(crate) struct Libraries<'a> {
     open: Mutex<Option<Opened<'a>>>,
     shells: picker::Shells,
     exchanges: document::Exchanges,
+    /// What the pane shows with every request; see [`pane_key`].
+    pane_key: String,
 }
 
 struct Opened<'a> {
@@ -928,6 +930,7 @@ impl<'a> Libraries<'a> {
             open: Mutex::new(None),
             shells: picker::Shells::new(None),
             exchanges: document::Exchanges::default(),
+            pane_key: String::new(),
         }
     }
 
@@ -939,6 +942,7 @@ impl<'a> Libraries<'a> {
             open: Mutex::new(None),
             shells: picker::Shells::new(None),
             exchanges: document::Exchanges::new(settings_file()),
+            pane_key: String::new(),
         }
     }
 
@@ -1166,7 +1170,8 @@ fn serve(
             ));
         }
     };
-    let libraries = Libraries::new(engine, matches, defaults);
+    let mut libraries = Libraries::new(engine, matches, defaults);
+    libraries.pane_key = pane_key(directory)?;
     if let Err(failure) = libraries.prepare() {
         // The app's server keeps running: the pane says what to choose.
         if !with_app {
@@ -1234,6 +1239,16 @@ fn serve_status(output: &mut impl Write, status: &str) -> Result<ExitCode, Failu
 
 fn unavailable(message: &str) -> Failure {
     Failure::new(ErrorCode::SourceUnavailable, message)
+}
+
+/// What tells the pane from another program on this computer. Only the add-in's
+/// manifest names it, in the pane's address, and only this person can read
+/// that. It follows the certificate's private key, so both change together.
+fn pane_key(directory: &Path) -> Result<String, Failure> {
+    let mut key = std::fs::read(directory.join(KEY))
+        .map_err(|_| unavailable("Ibis could not load its Word certificate and key. Run ibis word setup first."))?;
+    key.extend_from_slice(b"ibis word pane");
+    Ok(ibis_core::contract::Fingerprint::of_bytes(&key).as_str().to_owned())
 }
 
 fn tls(directory: &Path) -> io::Result<Arc<ServerConfig>> {
@@ -1510,6 +1525,9 @@ fn response(
     }
     if only("origin") != Some(format!("https://{localhost}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "origin"));
+    }
+    if only("x-ibis-pane").unwrap_or_default() != libraries.pane_key.as_bytes() {
+        return Err(refuse(FORBIDDEN, "pane"));
     }
     // A pane loaded from an earlier server: its words and picker session are
     // gone, so it reloads rather than show refusals.
