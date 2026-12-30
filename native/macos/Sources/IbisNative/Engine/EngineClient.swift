@@ -505,22 +505,31 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func insertCitation(_ word: PickerWordCitation, into target: AccessibilityWindow.WordDestination) async -> (DeliveryEffect, WordInsertion?) {
-        do {
-            return try await onQueue(cancellable: false) {
-                guard let socket = self.socket, self.pickerLink == self.linkGeneration, socket.peerIsOpen,
-                      case let .inFront(destination) = Self.settled(ask: { DispatchQueue.main.sync { target.answer } })
-                else { return (.stopped, nil) }
-                let insertion = WordPane.insert(word, destination: destination, until: .now + .seconds(20),
-                                                authorize: { target.active != nil })
-                switch insertion {
-                case .written, .writtenWithWarning: return (.wordInserted, insertion)
-                case .unconfirmed, .trackingOff: return (.unknown(uncertainty: .wordField), insertion)
-                case .damaged, .refused: return (.writeFailed, insertion)
-                default: return (.stopped, insertion)
-                }
+        let ready = try? await onQueue(cancellable: false) { () -> AccessibilityWindow.WordDestination.Binding? in
+            guard let socket = self.socket, self.pickerLink == self.linkGeneration, socket.peerIsOpen,
+                  case let .inFront(destination) = Self.settled(ask: { DispatchQueue.main.sync { target.answer } })
+            else { return nil }
+            return destination
+        }
+        guard let destination = ready else { return (.stopped, nil) }
+        // Word is waited for beside the queue, so nothing else in Ibis waits for a long document.
+        let insertion = await withCheckedContinuation { reply in
+            DispatchQueue.global(qos: .userInitiated).async {
+                reply.resume(returning: WordPane.insert(word, destination: destination, until: .now + Self.wordPatience,
+                                                        authorize: { target.active != nil }))
             }
-        } catch { return (.unknown(uncertainty: .noAnswer), nil) }
+        }
+        switch insertion {
+        case .written, .writtenWithWarning: return (.wordInserted, insertion)
+        case .unconfirmed, .trackingOff: return (.unknown(uncertainty: .wordField), insertion)
+        case .damaged, .refused: return (.writeFailed, insertion)
+        default: return (.stopped, insertion)
+        }
     }
+
+    /// The helper ends by itself: each script it runs in Word has a limit. Its answer is the only one that says
+    /// whether the citation went in, so it is waited for almost as long as the engine holds the write, 3 minutes.
+    private static let wordPatience: Duration = .seconds(170)
 
     /// A busy Word is asked again for a few seconds. Nothing is written until it says which document it shows.
     static func settled(for limit: Duration = .seconds(5),

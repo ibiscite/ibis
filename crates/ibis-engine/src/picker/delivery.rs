@@ -169,12 +169,15 @@ pub(super) fn is_writer(app: &AppId) -> bool {
     app.system == crate::SYSTEM && citation_host(app) == Some(CitationHost::Writer)
 }
 
-/// Whether nothing but sending the paste keys is refused.
-pub(super) fn only_keys_refused(reason: Option<CopyReason>) -> bool {
-    matches!(
-        reason,
-        None | Some(CopyReason::PasteOff | CopyReason::PasteUnavailable | CopyReason::AccessibilityRequired)
-    )
+/// Whether nothing but sending the paste keys is refused. Writer's add-on and Word's helper put the
+/// citation in themselves and prove the document again before they write, so a place that couldn't be
+/// proved for keys, or a password field elsewhere, doesn't stop them. The helper needs Accessibility.
+pub(super) fn only_keys_refused(app: Option<&AppId>, reason: Option<CopyReason>) -> bool {
+    match reason {
+        None | Some(CopyReason::PasteUnavailable | CopyReason::SecureInput) => true,
+        Some(CopyReason::PasteOff | CopyReason::AccessibilityRequired) => !app.is_some_and(takes_word_fields),
+        _ => false,
+    }
 }
 
 pub(super) fn plan(
@@ -667,11 +670,15 @@ pub(super) fn deliver(
                     ..
                 }
             )
-            && only_keys_refused(reason)
+            && only_keys_refused(context.destination.map(|(app, _)| app), reason)
             && (context.corrected.is_some()
                 || context.destination.is_some_and(|(app, _)| {
-                    inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
+                    word_fields && takes_word_fields(app)
+                        || inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
                 }));
+        if inserts && context.destination.is_some_and(|(app, _)| takes_word_fields(app)) {
+            plan = make_plan(None, false, false);
+        }
         let action = if inserts { DeliveryAction::Paste } else { plan.action };
         if context.corrected.is_some() && (!word_fields || action != DeliveryAction::Paste) {
             return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
@@ -1161,6 +1168,12 @@ mod tests {
                 (DeliveryIntent::Copy {}, None, None, "apa", false),
                 (return_to(DeliveryAction::Copy), None, None, "apa", false),
                 (paste, Some(CopyReason::TargetChanged), None, "apa", false),
+                (paste, Some(CopyReason::CopyOnly), None, "apa", false),
+                (paste, Some(CopyReason::AccessibilityRequired), None, "apa", false),
+                // Word's helper sends no keys, so what only stops keys doesn't stop it.
+                (paste, Some(CopyReason::PasteUnavailable), None, "apa", true),
+                (paste, Some(CopyReason::SecureInput), None, "apa", true),
+                (paste, Some(CopyReason::PasteUnavailable), Some(false), "apa", false),
                 (paste, None, None, "pandoc", false),
             ] {
                 let grant = grant_after(Duration::ZERO, (system, id), format, fields, None, intent, refusal);

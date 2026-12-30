@@ -214,7 +214,8 @@ final class SceneDriver: ObservableObject {
                 site = captured.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: captured.len), as: UTF8.self) }
             }
             let decision: DeliveryEffect = window?.changedTarget == true ? .copied(reason: .targetChanged)
-                : pid == 0 ? .copied(reason: .noTarget) : NativeDelivery.decision(expected: pid, enabled: true)
+                // The Demo's own paper takes the citation itself, so no app has to be found behind it.
+                : pid == 0 ? (writeCitation == nil ? .copied(reason: .noTarget) : .pasteSent) : NativeDelivery.decision(expected: pid, enabled: true)
             if !reload, let destination, editor == nil, choose == nil, practice == nil {
                 if destination.bundleIdentifier?.lowercased() == "com.microsoft.word" {
                     capture = nil

@@ -807,6 +807,33 @@ fn a_lookup_can_be_cited_without_becoming_a_saved_reference() {
     assert_eq!(desk.orders.len(), 1);
 }
 
+#[test]
+fn word_is_offered_the_citation_when_only_the_paste_keys_are_refused() {
+    use ibis_core::destination::{AppId, CopyReason, System};
+    let word = "WINWORD.EXE";
+    let offered = |app: &str, refusal| {
+        let front = Front {
+            app: Some(AppId {
+                system: System::Windows,
+                id: app.into(),
+            }),
+            refusal: Some(refusal),
+            pastes: false,
+            fields: true,
+            ..Front::default()
+        };
+        let (plan, live) = front.plan(Language::English, true, false);
+        (plan.action != ibis_core::contract::picker::DeliveryAction::Copy, live)
+    };
+    for refusal in [CopyReason::PasteUnavailable, CopyReason::SecureInput] {
+        assert_eq!(offered(word, refusal), (true, true));
+        assert_eq!(offered("editor.exe", refusal), (false, false));
+    }
+    for refusal in [CopyReason::TargetChanged, CopyReason::CopyOnly, CopyReason::NoTarget] {
+        assert_eq!(offered(word, refusal), (false, false));
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn word_restyle_is_bound_to_the_app_and_a_named_csl_style() {
