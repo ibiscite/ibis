@@ -324,7 +324,7 @@ impl EngineError {
                 ErrorReason::ZoteroWebUnfinished => R::Retry,
                 ErrorReason::SettingsInvalid => R::ReviewSettings,
                 ErrorReason::SettingsUnavailable | ErrorReason::SharedBibUnread => R::Retry,
-                ErrorReason::SharedBibAddress => R::EditInput,
+                ErrorReason::SharedBibAddress | ErrorReason::LabCatalogueAddress => R::EditInput,
                 ErrorReason::SharedBibNotFound => R::ReviewSettings,
             };
             return RecoveryInfo::new(&format!("reason-{}", wire_name(reason)), recovery);

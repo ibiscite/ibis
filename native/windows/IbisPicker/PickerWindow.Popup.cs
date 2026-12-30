@@ -59,6 +59,7 @@ public sealed partial class PickerWindow
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
+            NativePaste.ClipboardMessage(Handle, 0, 0, 0);
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             if (demo is null) notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
             {
@@ -495,11 +496,23 @@ public sealed partial class PickerWindow
         if (ShortcutRegistered)
             UnregisterHotKey(Handle, openingId);
         if (popupSubclass is { } subclass)
+        {
+            NativePaste.ClipboardMessage(Handle, 0x0306, 0, 0);
             RemoveWindowSubclass(Handle, subclass, OpenPickerHotKey);
+        }
     }
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
+        // WM_RENDERFORMAT, WM_RENDERALLFORMATS and WM_DESTROYCLIPBOARD.
+        if (message is 0x0305 or 0x0306 or 0x0307)
+        {
+            uint reader = 0;
+            if (message == 0x0305 && GetOpenClipboardWindow() is var window && window != 0)
+                GetWindowThreadProcessId(window, out reader);
+            NativePaste.ClipboardMessage(hwnd, message, (uint)key, reader);
+            return 0;
+        }
         // WM_ACTIVATEAPP also catches leaving from the PDF window.
         if (message == 0x001C && key == 0 && AppWindow.IsVisible)
         {
@@ -704,6 +717,9 @@ public sealed partial class PickerWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetOpenClipboardWindow();
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetAncestor(nint hwnd, uint flags);

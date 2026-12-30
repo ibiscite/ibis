@@ -1,6 +1,6 @@
 //! The short lists the Library shows of itself: what was cited, by document,
 //! what an AI app added that nobody has looked at yet, and the library's own
-//! kinds of reference and collections.
+//! kinds of reference, collections and tags.
 
 use super::*;
 use crate::recents::{self, RecentGroup};
@@ -50,17 +50,33 @@ fn once<'a>(items: impl Iterator<Item = &'a ItemRef>, snapshot: &Snapshot) -> Ve
         .collect()
 }
 
-/// A menu holds no more. The search finds the rest by `in:`.
-const COLLECTIONS: usize = 60;
+/// Bound each group separately. Search finds the rest by `in:` and `#`.
+const MENU_LIMIT: usize = 60;
 
 /// The kinds of reference in the library, where there are several, and its
 /// collections, each named by its place.
 fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
     let mut kinds: BTreeMap<&str, Vec<ItemRef>> = BTreeMap::new();
     let mut collections = Vec::new();
+    let mut tags = BTreeMap::<String, (String, Vec<ItemRef>)>::new();
+    let mut add_tag = |name: &str, items: &[ItemRef]| {
+        let name = name.trim();
+        if !name.is_empty() {
+            tags.entry(name.to_lowercase())
+                .or_insert_with(|| (name.to_owned(), Vec::new()))
+                .1
+                .extend_from_slice(items);
+        }
+    };
     for row in snapshot.objects() {
         match &row.object {
-            LibraryObject::Record(record) => kinds.entry(field(record, "type")).or_default().push(record.id.clone()),
+            LibraryObject::Record(record) => {
+                kinds.entry(field(record, "type")).or_default().push(record.id.clone());
+                for name in field(record, "keyword").split([',', ';']) {
+                    add_tag(name, std::slice::from_ref(&record.id));
+                }
+            }
+            LibraryObject::Tag(tag) => add_tag(&tag.name, &tag.items),
             LibraryObject::Collection(collection) => {
                 let parent = |of: &Collection| match &snapshot.get(of.parent.as_ref()?)?.object {
                     LibraryObject::Collection(parent) => Some(parent),
@@ -86,7 +102,7 @@ fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
         .collect();
     kinds.sort();
     collections.sort_by_cached_key(|(name, collection)| (ibis_core::search::normalize(name), collection.id.clone()));
-    collections.truncate(COLLECTIONS);
+    collections.truncate(MENU_LIMIT);
     let list = |id, title, items: Vec<ItemRef>| List {
         row: HomeLibraryList {
             id,
@@ -106,7 +122,14 @@ fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
         let items = once(collection.items.iter(), snapshot);
         list(HomeLibraryListId::Collection { item }, title, items)
     });
-    kinds.chain(collections).collect()
+    let tags = tags
+        .into_iter()
+        .filter_map(|(name, (label, items))| {
+            let items = once(items.iter(), snapshot);
+            (!items.is_empty()).then(|| list(HomeLibraryListId::Tag { name }, format!("#{label}"), items))
+        })
+        .take(MENU_LIMIT);
+    kinds.chain(collections).chain(tags).collect()
 }
 
 pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lists {
@@ -243,6 +266,11 @@ mod tests {
         let paper = json!({"id": item("A"), "csl": {"type": "book", "title": "Invented tides"}});
         let snapshot = Snapshot::new(vec![
             LibraryObject::Record(serde_json::from_value(paper).unwrap()),
+            LibraryObject::Tag(ibis_core::contract::Tag {
+                id: item("tag"),
+                name: "Reading".into(),
+                items: vec![item("A"), item("gone"), item("A")],
+            }),
             collection("thesis", "Thesis", None, &["A"]),
             // One reference has left the library, and one is listed twice.
             collection("reading", "Reading", Some("thesis"), &["A", "gone", "A"]),
@@ -257,7 +285,8 @@ mod tests {
             .map(|list| (list.row.title.as_str(), list.row.count))
             .collect();
         assert!(named.contains(&("Thesis", 1)) && named.contains(&("Thesis / Reading", 1)));
-        assert_eq!(lists.len(), 4);
+        assert!(named.contains(&("#Reading", 1)));
+        assert_eq!(lists.len(), 5);
         assert!(lists.iter().all(|list| !list.is_cited() && !list.is_added_by_ai()));
     }
 }

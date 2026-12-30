@@ -1157,6 +1157,18 @@ fn enter(
                 }
             })?
         }
+        SettingsEntry::LabCatalogue {} => {
+            let lab = typed
+                .map(crate::online::catalogue_search::LabCatalogue::from_address)
+                .transpose()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::LabCatalogueAddress))?;
+            save(owner, |settings| {
+                // Re-entering the same address keeps a name and protocol set on the command line.
+                if settings.device.lab_catalogue.as_ref().map(|lab| lab.address.as_str()) != typed {
+                    super::device::replace_lab(settings, lab);
+                }
+            })?
+        }
         SettingsEntry::UnpaywallEmail {} => {
             let email = typed
                 .map(|email| unpaywall_email(email).ok_or(ErrorCode::BadInput))
@@ -1250,6 +1262,10 @@ fn row_states(settings: &Settings, folder: Option<&SettingsBackupFolder>) -> Vec
                 text: crate::catalogue::say(None, id, &[]),
             }
         })
+        .chain(settings.device.lab_catalogue.as_ref().map(|lab| SettingsRowState {
+            row: SettingsRowId::LabCatalogue,
+            text: lab.address.clone(),
+        }))
         .chain(settings.portable.unpaywall_email.clone().map(|text| SettingsRowState {
             row: SettingsRowId::UnpaywallEmail,
             text,
@@ -2406,6 +2422,40 @@ mod tests {
             assert!(!owner.path().exists());
             assert_eq!(mutations.load(Ordering::Relaxed), 0);
         }
+    }
+
+    #[test]
+    fn lab_address_uses_the_device_setting_and_never_grants_searches() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let enter = |address: &str| {
+            change_settings(
+                SettingsChangeRequest::Enter {
+                    entry: SettingsEntry::LabCatalogue {},
+                    text: Some(address.to_owned()),
+                },
+                &owner,
+                None,
+                |_, _| panic!("setting an address must not fetch a library"),
+            )
+        };
+        let address = "https://data.example.org/sru";
+        let lab = serde_json::json!({"name":"Tides","standard":"sru","address":address});
+        set_key(&owner, "lab_catalogue", lab.clone()).unwrap();
+        set_key(&owner, "online_services", serde_json::json!(["lab"])).unwrap();
+        assert_eq!(
+            enter("http://localhost/").err().unwrap().reason,
+            Some(ErrorReason::LabCatalogueAddress)
+        );
+        assert!(enter(address).unwrap().online_services.contains(&OnlineService::Lab));
+        assert_eq!(get_key(&owner, "lab_catalogue").unwrap(), lab);
+        let ckan = "https://data.example.org/api/3/action/package_search";
+        let saved = enter(ckan).unwrap();
+        assert_eq!(saved.row_state(SettingsRowId::LabCatalogue), Some(ckan));
+        assert!(!saved.online_services.contains(&OnlineService::Lab));
+        assert_eq!(get_key(&owner, "lab_catalogue").unwrap()["standard"], "ckan");
+        assert!(enter(" ").unwrap().row_state(SettingsRowId::LabCatalogue).is_none());
+        assert!(get_key(&owner, "lab_catalogue").unwrap().is_null());
     }
 
     #[test]

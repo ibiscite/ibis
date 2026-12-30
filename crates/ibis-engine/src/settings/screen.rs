@@ -841,6 +841,53 @@ mod tests {
     use crate::settings::{Owner, backup, native};
 
     #[test]
+    fn lab_address_is_an_editable_field_even_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Owner::open(dir.path().join("settings.json"));
+        let mut window = Window::default();
+        let mut turn = |input| {
+            let saved = native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+            window
+                .act(input, &saved, |_| {
+                    Ok(detail::SettingsDetailResult::new("settings-libraries", vec![]))
+                })
+                .unwrap()
+        };
+        let page = turn(SettingsAct::Show {
+            page: SettingsPageId::Libraries,
+            detail: None,
+        });
+        let field = page
+            .body
+            .iter()
+            .flat_map(|g| &g.rows)
+            .find(|r| r.key.as_deref() == Some("lab_catalogue"))
+            .unwrap();
+        let [
+            Part::Field {
+                id,
+                typed: SettingsTextKind::Address,
+                ..
+            },
+        ] = field.parts.as_slice()
+        else {
+            panic!()
+        };
+        let address = "https://catalogue.example.org/sru";
+        let next = turn(SettingsAct::Enter {
+            id: id.clone(),
+            text: address.into(),
+        });
+        let Some(Effect::Change { request, .. }) = next.effect else {
+            panic!()
+        };
+        native::change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
+        let lab = native::get_key(&owner, "lab_catalogue").unwrap();
+        assert_eq!(lab["address"], address);
+        assert_eq!(lab["standard"], "sru");
+    }
+
+    #[test]
     fn switch_through_screen_cli_reset_and_backup() {
         let dir = tempfile::tempdir().unwrap();
         let owner = Owner::open(dir.path().join("settings.json"));

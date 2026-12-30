@@ -44,11 +44,13 @@ pub struct Focus {
     pub control: Option<std::num::NonZeroUsize>,
     /// Optional at capture. Once observed, it must be proved again.
     pub runtime: Option<Vec<i32>>,
+    pub selection: Option<(i32, i32)>,
 }
 
 pub struct Field {
     pub password: bool,
     pub runtime: Option<Vec<i32>>,
+    pub selection: Option<(i32, i32)>,
 }
 
 /// Windows checks that can be exercised with fake HWNDs on every host.
@@ -227,13 +229,12 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         if let Err(result) = self.checked(&request) {
             return result;
         }
-        let expected = self
-            .ticket
-            .target
-            .window
-            .as_ref()
-            .and_then(|window| D::captured_focus(window).runtime.as_deref());
-        let field = self.desk.focused_field(request.pid, expected.is_some());
+        let Some(focus) = self.ticket.target.window.as_ref().map(D::captured_focus) else {
+            return PostResult::Copied(CopyReason::TargetChanged);
+        };
+        let field = self
+            .desk
+            .focused_field(request.pid, focus.runtime.is_some() || focus.selection.is_some());
         if let Err(result) = self.checked(&request) {
             return result;
         }
@@ -243,7 +244,9 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         if field.password {
             return PostResult::Copied(CopyReason::SecureField);
         }
-        if expected.is_some() && field.runtime.as_deref() != expected {
+        if focus.runtime.is_some() && field.runtime != focus.runtime
+            || focus.selection.is_some() && field.selection != focus.selection
+        {
             #[cfg(debug_assertions)]
             diagnosis::guard("focus");
             return PostResult::Copied(CopyReason::TargetChanged);
@@ -255,9 +258,15 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
             let result = match self.desk.check_clipboard(self.ticket.clipboard) {
                 Err(CopyReason::PasteUnavailable) => Some(PostResult::Unavailable),
                 Err(_) => Some(PostResult::Copied(CopyReason::ClipboardChanged)),
-                Ok(()) if self.focus_ready() != Ok(true) || self.desk.person_acted() => {
+                Ok(())
+                    if self.focus_ready() != Ok(true)
+                        || self.desk.person_acted()
+                        || self.desk.generation() != self.ticket.target.presentation.wrapping_add(1)
+                        || !self.desk.picker_hidden() =>
+                {
                     Some(PostResult::Copied(CopyReason::TargetChanged))
                 }
+                Ok(()) if Instant::now() >= request.deadline => Some(PostResult::Copied(CopyReason::PasteExpired)),
                 Ok(()) => None,
             };
             refused.set(result.or(refused.get()));

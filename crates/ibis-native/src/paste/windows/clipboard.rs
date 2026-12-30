@@ -1,4 +1,8 @@
-//! Eager Windows clipboard writes and proof of the completed sequence.
+//! Windows clipboard writes and proof of the completed sequence.
+
+#[cfg(target_os = "windows")]
+#[path = "render.rs"]
+pub(crate) mod render;
 
 use ibis_core::contract::ClipboardContent;
 use std::task::Poll;
@@ -103,6 +107,9 @@ pub(super) fn write(
         return Err(FAILED.to_string());
     }
     let formats = publish(content, transient)?;
+    if transient {
+        render::defer(owner as usize, &formats[TRANSIENT_FORMATS.len()..]);
+    }
     // CloseClipboard can advance the sequence again when Windows adds
     // synthesized text formats.
     let written = ClipboardMark {
@@ -171,26 +178,14 @@ pub(super) fn put(
         }
         citation.push((kind, data));
     }
-    let marks = citation.iter().take(TRANSIENT_FORMATS.len());
-    if raw::empty().is_err() {
+    let Some((whole, formats)) = restore(
+        &citation,
+        saved,
+        || raw::empty().is_ok(),
+        |kind, bytes| raw::set_without_clear(kind, bytes).is_ok(),
+    ) else {
         return unchanged();
-    }
-    let set = |wanted: &[&(u32, Vec<u8>)]| {
-        let mut formats = Vec::new();
-        let whole = wanted.iter().all(|(kind, data)| {
-            let set = raw::set_without_clear(*kind, data).is_ok();
-            if set {
-                formats.push(*kind);
-            }
-            set
-        });
-        (whole, formats)
     };
-    let (whole, mut formats) = set(&marks.chain(saved).collect::<Vec<_>>());
-    if !whole && raw::empty().is_ok() {
-        // Never knowingly leave just part of a saved copy.
-        (_, formats) = set(&citation.iter().collect::<Vec<_>>());
-    }
     let put = ClipboardMark {
         count: formats.len(),
         formats,
@@ -202,6 +197,70 @@ pub(super) fn put(
         Ok(there.map(|back| (before, back)))
     } else {
         Err(there)
+    }
+}
+
+/// Keep the exclusions on both publications. If a format fails, discard the
+/// partial publication and put the complete citation back before closing.
+/// Retry a failed rollback from its original bytes, never from a partial copy.
+#[cfg(any(target_os = "windows", test))]
+fn restore(
+    citation: &[(u32, Vec<u8>)],
+    saved: &[(u32, Vec<u8>)],
+    mut empty: impl FnMut() -> bool,
+    mut set: impl FnMut(u32, &[u8]) -> bool,
+) -> Option<(bool, Vec<u32>)> {
+    let (marks, payload) = citation.split_at_checked(TRANSIENT_FORMATS.len())?;
+    let mut formats = Vec::new();
+    for attempt in 0..3 {
+        if !empty() {
+            if attempt == 0 {
+                return None;
+            }
+            continue;
+        }
+        formats.clear();
+        let restoring = attempt == 0;
+        let wanted = if restoring { saved } else { payload };
+        if marks.iter().chain(wanted).all(|(kind, bytes)| {
+            if !set(*kind, bytes) {
+                return false;
+            }
+            formats.push(*kind);
+            true
+        }) {
+            return Some((restoring, formats));
+        }
+    }
+    Some((false, formats))
+}
+
+#[test]
+fn a_partial_restore_and_a_failed_rollback_never_become_the_saved_copy() {
+    use std::cell::RefCell;
+    let citation: Vec<_> = (1..=5).map(|kind| (kind, vec![1])).collect();
+    let saved = [(4, vec![2]), (5, vec![3])];
+    for fail in 1..=5 {
+        let board = RefCell::new(Vec::new());
+        let mut writes = 0;
+        let result = restore(
+            &citation,
+            &saved,
+            || {
+                board.borrow_mut().clear();
+                true
+            },
+            |kind, bytes| {
+                writes += 1;
+                if writes == fail || writes == fail + 4 {
+                    return false;
+                }
+                board.borrow_mut().push((kind, bytes.to_vec()));
+                true
+            },
+        );
+        assert_eq!(result, Some((false, vec![1, 2, 3, 4, 5])));
+        assert_eq!(*board.borrow(), citation);
     }
 }
 
@@ -286,6 +345,16 @@ impl ClipboardMark {
         let current = Self::capture();
         self.owned_sequence(owns, &current)?;
         Some(current)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn rendered(&self, after: &Self) -> Option<Self> {
+        // WM_RENDERFORMAT runs on the owner thread. The reader, not the
+        // owner, has OpenClipboard, so only count and sequence are available.
+        (after.sequence.is_some() && self.count == after.count).then(|| Self {
+            sequence: after.sequence,
+            ..self.clone()
+        })
     }
 
     #[cfg(target_os = "windows")]

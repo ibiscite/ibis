@@ -45,6 +45,25 @@ pub(crate) fn validate_endpoint(address: &str, owner: OnlineService) -> Result<(
 }
 
 impl LabCatalogue {
+    pub(crate) fn from_address(address: &str) -> Result<Self, EngineError> {
+        let name = Url::parse(address)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .ok_or_else(input)?;
+        let standard = if address.ends_with(CKAN_SEARCH) {
+            Standard::Ckan
+        } else {
+            Standard::Sru
+        };
+        let catalogue = Self {
+            name,
+            standard,
+            address: address.to_owned(),
+        };
+        catalogue.validate()?;
+        Ok(catalogue)
+    }
+
     pub(crate) fn validate(&self) -> Result<(), EngineError> {
         if self.name.is_empty()
             || self.name.len() > 120

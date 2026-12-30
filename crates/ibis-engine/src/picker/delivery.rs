@@ -1421,14 +1421,20 @@ mod tests {
         };
         assert!(!paste(&ids[0], true, Ok(Dispatch::Written)));
         assert!(deliveries.contains(&ids[0]));
-        assert!(drafts.unsent(None, &deliveries).is_some());
+        assert!(matches!(
+            drafts.recover(None, &deliveries),
+            Some((_, _, crate::logbook::delivery::Whereabouts::NotSent, _))
+        ));
         // Even if the receipt is lost, a stopped paste and a refused write stay distinct.
         for (id, ack, effect) in [
             (&ids[1], Dispatch::Declined, DeliveryEffect::WriteFailed {}),
             (&ids[2], Dispatch::Stopped, DeliveryEffect::Stopped {}),
         ] {
             assert!(paste(id, false, Ok(ack)));
-            assert!(drafts.unsent(None, &deliveries).is_some());
+            assert!(matches!(
+                drafts.recover(None, &deliveries),
+                Some((_, _, crate::logbook::delivery::Whereabouts::NotSent, _))
+            ));
             let lookup = WriteLookup {
                 operation: id.clone().into(),
             };
@@ -1438,7 +1444,10 @@ mod tests {
         }
         // The engine ends during the handover.
         assert!(paste(&ids[3], false, Err(io::ErrorKind::BrokenPipe.into())));
-        assert!(drafts.unsent(None, &deliveries).is_none());
+        assert!(matches!(
+            drafts.recover(None, &deliveries),
+            Some((_, _, crate::logbook::delivery::Whereabouts::Sent, _))
+        ));
     }
 
     #[test]

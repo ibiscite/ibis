@@ -1490,13 +1490,18 @@ impl Connection<'_> {
         } else if session.desktop()
             && opening.restore
             && history.enabled(&self.settings)
-            && let Some((draft, age, unknown, previous)) = self
+            && let Some((draft, age, whereabouts, previous)) = self
                 .drafts
-                .unsent(self.citing.as_ref(), &crate::logbook::Logbook::beside(&self.settings))
+                .recover(self.citing.as_ref(), &crate::logbook::Logbook::beside(&self.settings))
         {
-            session.step(Input::Restore(draft));
-            resumed = Some((age, previous));
-            if unknown {
+            use crate::logbook::delivery::Whereabouts;
+            // The logbook records the handover before the shell sees the task.
+            // A crash on either side of that boundary leaves the saved draft.
+            if whereabouts != Whereabouts::Sent {
+                session.step(Input::Restore(draft));
+                resumed = Some((age, previous));
+            }
+            if whereabouts != Whereabouts::NotSent {
                 session.notice = Some(crate::catalogue::say(self.language, "picker-delivery-no-answer", &[]));
             }
         }
