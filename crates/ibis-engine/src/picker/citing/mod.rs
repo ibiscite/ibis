@@ -1707,6 +1707,15 @@ impl Session {
             Press::Style(style) => {
                 if !self.fixed_style {
                     self.edit(Edit::Style(style), out)
+                } else if self.restyles()
+                    && let Some(style) = style
+                    && crate::outputs::find(&style)
+                        .is_some_and(|f| matches!(f.output, ibis_core::contract::OutputSpec::Csl { .. }))
+                {
+                    out.push(Out::Task(ibis_core::contract::picking::PickerTask::Word {
+                        command: ibis_core::contract::picker::PickerActionId::WordRestyle,
+                        format: Some(style),
+                    }));
                 }
             }
             Press::Undo => {

@@ -439,23 +439,21 @@ class WordApp:
                 self.press(ENTER)
 
     def command(self, words, style=None):
-        """A command of the picker, by its name. With a style, the picker shows that one first."""
+        """A command of the picker, by its name. With a style, the command asks for it."""
         self.summon()
+        self.press(CTRL, 0x4B)
+        self.type(words)
+        until(lambda: any(words.lower() in name.lower() for name in self.state().get("chosen") or []), lambda: f"no command {words!r}: {self.state()}")
+        before = self.everything()
         if style:
+            self.press(ENTER)
             find = lambda id: (f"$x = $null; foreach ($w in @($a::FromHandle([IntPtr]{self.picker()})) + @($a::RootElement.FindAll([Windows.Automation.TreeScope]::Children, "
                                f"[Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, {self.ibis.pid})))) {{ if ($x = By '{id}' $w) {{ break }} }}; ")
-            self.press(CTRL, SHIFT, 0x46)
             until(lambda: self.ask(find("MenuFilter") + "[bool]($x -and -not $x.Current.IsOffscreen)"), "the list of styles did not open")
             self.type(self.FORMATS[style])
             until(lambda: self.ask(find(f"style-{style}") + "[bool]($x -and $x.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)"),
                   f"{style} was not found")
             self.picture(f"restyle-{style}")
-            self.press(ENTER)
-            until(lambda: self.state().get("focused"), "the picker did not come back from its styles")
-        self.press(CTRL, 0x4B)
-        self.type(words)
-        until(lambda: any(words.lower() in name.lower() for name in self.state().get("chosen") or []), lambda: f"no command {words!r}: {self.state()}")
-        before = self.everything()
         self.press(ENTER, runs=True)
         self.settled(before)
 

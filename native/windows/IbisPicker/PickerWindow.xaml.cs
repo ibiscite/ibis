@@ -308,7 +308,7 @@ public sealed partial class PickerWindow : Window
                 wordReader?.Dispose();
                 wordReader = null;
                 if (choice?.Enabled is true && reason is null && demo is null && editor is null && writerToken is null &&
-                    practice is null && !searchScreenOnOpen && captured is { Window: not 0, Selection: null } &&
+                    practice is null && !searchScreenOnOpen && captured is { Window: not 0 } &&
                     captured.Window == targetWindow && capture == captured && !captureSuperseded && AppWindow.IsVisible)
                 {
                     PickerDocument? fact = null;
@@ -318,8 +318,11 @@ public sealed partial class PickerWindow : Window
                     {
                         held = await WordPane.ReadAsync(targetWindow, openedDocument?.Identity, closing.Token);
                         fact = held?.Document ?? new PickerDocumentUnavailable();
+                        // Selected words are searched for. Only a cursor opens on its citation.
+                        if (captured.Selection is not null && fact is PickerDocumentWord word)
+                            fact = word with { Citation = null };
                     }
-                    else if (capturedEdit != 0 && CitationField.IsEdit(capturedEdit) && !target!.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
+                    else if (captured.Selection is null && capturedEdit != 0 && CitationField.IsEdit(capturedEdit) && !target!.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
                     {
                         field = await CitationField.ReadAsync(capturedEdit);
                         fact = field is null ? new PickerDocumentUnavailable() : field.Context();
