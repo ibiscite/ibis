@@ -17,7 +17,7 @@ use ibis_core::contract::{
         HomeCitation, HomeJobState, HomePackSource, HomeReport, HomeResult, HomeShare, HomeShareAs, HomeShareChoice,
         HomeWork,
     },
-    picking::{PickerPanel, PickerScene},
+    picking::PickerScene,
 };
 use ibis_core::destination::System;
 use ibis_engine::demo::{

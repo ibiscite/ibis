@@ -46,7 +46,7 @@ impl Home {
         let model = self.model.borrow();
         let Some(model) = model.as_ref() else { return };
         let dialog = adw::Dialog::builder()
-            .title(&word("home-add-reference"))
+            .title(word("home-add-reference"))
             .content_width(712)
             .content_height(480)
             .build();

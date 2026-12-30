@@ -285,7 +285,7 @@ impl Home {
             page.append(&group);
         }
         if !report.citations.is_empty() {
-            let group = adw::PreferencesGroup::builder().title(&word("home-citations")).build();
+            let group = adw::PreferencesGroup::builder().title(word("home-citations")).build();
             for (group_index, citation) in report.citations.iter().enumerate() {
                 let detail = std::iter::once(citation.place.as_str())
                     .chain(citation.works.iter().map(String::as_str))
@@ -311,7 +311,7 @@ impl Home {
                         });
                     }
                     let open = gtk::MenuButton::builder()
-                        .label(&word("home-open-reference"))
+                        .label(word("home-open-reference"))
                         .menu_model(&menu)
                         .valign(gtk::Align::Center)
                         .build();

@@ -2012,7 +2012,7 @@ impl Home {
             self.action(actions, name, move |home| export(home, &choice));
         });
         gtk::MenuButton::builder()
-            .label(&word("home-export-references"))
+            .label(word("home-export-references"))
             .menu_model(&menu)
             .valign(gtk::Align::Center)
             .build()
@@ -2020,8 +2020,8 @@ impl Home {
 
     fn document_list(self: &Rc<Self>, model: &HomeModel) {
         let documents = adw::PreferencesGroup::builder()
-            .title(&word("home-documents"))
-            .description(&word("home-drop-document"))
+            .title(word("home-documents"))
+            .description(word("home-drop-document"))
             .build();
         let recent = self.recent_documents(&model.document_extensions);
         for local in &recent {
@@ -2161,7 +2161,7 @@ impl Home {
                 .build(),
         );
         let undo = gtk::Button::builder()
-            .label(&word("picker-undo"))
+            .label(word("picker-undo"))
             .valign(gtk::Align::Center)
             .build();
         undo.set_sensitive(!self.busy.get());

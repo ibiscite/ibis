@@ -68,7 +68,7 @@ impl Home {
             .chain(model.styles.iter().map(|style| style.label.as_str()))
             .collect();
         let row = adw::ComboRow::builder()
-            .title(&word("home-citation-style"))
+            .title(word("home-citation-style"))
             .model(&gtk::StringList::new(&names))
             .enable_search(true)
             .build();
@@ -107,7 +107,7 @@ impl Home {
             return;
         };
         let shown = adw::PreferencesGroup::builder()
-            .title(&word("settings-project-bibliography"))
+            .title(word("settings-project-bibliography"))
             .build();
         let row = adw::ActionRow::builder()
             .title(&bibliography.text)

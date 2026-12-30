@@ -113,7 +113,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, changes: &ChangeSet, apply: impl 
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&body));
     let dialog = adw::Dialog::builder()
-        .title(&word("home-review-changes"))
+        .title(word("home-review-changes"))
         .content_width(560)
         .follows_content_size(true)
         .child(&view)
