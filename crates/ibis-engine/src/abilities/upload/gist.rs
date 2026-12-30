@@ -38,17 +38,35 @@ pub(super) fn create(sending: &Sending, files: Files) -> Result<Sent, EngineErro
         }
         contents.insert(name, json!({ "content": text }));
     }
+    let names: Vec<String> = contents.keys().cloned().collect();
     let sizes: Vec<(String, usize)> = contents
         .iter()
         .map(|(name, file)| (name.clone(), file["content"].as_str().map_or(0, str::len)))
         .collect();
-    let body = json!({"description": title, "public": false, "files": contents});
+    let body = json!({"description": title, "public": false, "files": contents}).to_string();
     cancel.check()?;
     permit.check().map_err(|_| refused())?;
     let api = Url::parse(API).map_err(|_| refused())?;
-    let response = engine
-        .online_http(cancel)?
-        .send("POST", &api, token, "application/json", body.to_string())?;
+    let http = engine.online_http(cancel)?;
+    let sent = http.send(
+        "POST",
+        &api,
+        token,
+        "application/json",
+        body.as_bytes(),
+        body.len() as u64,
+    );
+    let response = match sent {
+        Err(_) if http.stopped().is_some() => {
+            return Ok(Sent {
+                complete: false,
+                unconfirmed: names,
+                message: "upload-gist-stopped",
+                link: GISTS.to_owned(),
+            });
+        }
+        sent => sent?,
+    };
     let created: Value = match response.status().as_u16() {
         // The Gist exists by now, whatever is wrong with the answer.
         200..=299 => json(response).map_err(|_| refused())?,

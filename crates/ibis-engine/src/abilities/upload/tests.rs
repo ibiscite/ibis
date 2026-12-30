@@ -248,6 +248,52 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
 }
 
+/// Turning Online actions off stops a file on its way, and says what is already there.
+#[test]
+fn an_upload_stops_with_online_actions_and_says_what_left() {
+    let server = Server::answering(answers);
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("fen.pdf"), [b"%PDF-1.7\n".as_slice(), &[b'x'; 1 << 20]].concat()).unwrap();
+    let library = folder.path().join("refs.bib");
+    let keys: Vec<_> = (0..200).map(|n| format!("fen2026{n:03}")).collect();
+    let entries = keys.iter().map(|key| {
+        let file = if key == "fen2026000" { ", file={fen.pdf}" } else { "" };
+        format!("@book{{{key}, author={{Fen, Rui}}, title={{Invented lanterns {key}}}, year={{2026}}{file}}}\n")
+    });
+    let entries: String = entries.collect();
+    std::fs::write(&library, &entries).unwrap();
+    let items: Vec<_> = keys.iter().map(|key| json!({"by": "key", "value": key})).collect();
+    let cancel = Cancellation::default();
+    for (to, token, after, last) in [
+        ("zenodo", "invented-token", 200_000, ".pdf"),
+        ("gist", "invented-gist-token", 20_000, "/gists"),
+    ] {
+        let engine = server.engine(folder.path(), true);
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+        let request = json!({"id": "upload", "send": {"pack": {"items": items, "pdfs": true}, "to": to}});
+        let request = serde_json::from_value(request).unwrap();
+        let read = |_: ibis_os::secrets::Account<'_>| Ok(Some(token.to_owned()));
+        let review = engine.review_send_with(&request, &cancel, read).unwrap();
+        *server.turns_off.lock().unwrap() = Some((folder.path().join("settings.json"), after, 0));
+        let done = review.send_with(&engine, &cancel, read).unwrap();
+        let (_, _, left) = server.turns_off.lock().unwrap().take().unwrap();
+        assert!(left > after && left < after + 100_000, "{to}: {left}");
+        // What was on its way never arrived whole.
+        let requests = server.requests.lock().unwrap();
+        assert!(requests.iter().all(|request| !request.line.contains(last)));
+        assert_eq!(done.state, SendState::Partial);
+        assert!(done.message.contains("Stopped"), "{}", done.message);
+        if to == "zenodo" {
+            let (there, not) = done.message.split_once("Not uploaded:").unwrap();
+            assert!(there.contains("References.bib") && !there.contains(".pdf"), "{}", done.message);
+            assert!(not.contains(".pdf"), "{}", done.message);
+            assert!(!done.files.is_empty());
+        } else {
+            assert!(done.files.is_empty());
+        }
+    }
+}
+
 /// A request only shows the pack. The yes belongs to what a person was shown,
 /// covers those files and that account, and is spent once.
 #[test]

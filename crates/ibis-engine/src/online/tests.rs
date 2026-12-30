@@ -25,8 +25,13 @@ pub(crate) type Answers = fn(&str, &str, &[u8]) -> Option<Option<(&'static str, 
 pub(crate) struct Server {
     url: Url,
     pub(crate) requests: Arc<Mutex<Vec<Request>>>,
+    pub(crate) turns_off: TurnsOff,
     answers: Answers,
 }
+
+/// Settings where Online actions go off once more than so many bytes of one
+/// request have left, and how many of it had left when it ended.
+type TurnsOff = Arc<Mutex<Option<(std::path::PathBuf, usize, usize)>>>;
 
 // Exercise ureq's HTTP framing, headers and response readers without TCP,
 // a polling server thread or a race between the last response and shutdown.
@@ -34,6 +39,7 @@ pub(crate) struct Server {
 struct Fixture {
     requests: Weak<Mutex<Vec<Request>>>,
     switch_off: Option<(std::path::PathBuf, &'static str)>,
+    turns_off: TurnsOff,
     answers: Answers,
 }
 
@@ -41,6 +47,7 @@ struct Fixture {
 struct Exchange {
     answers: Answers,
     switch_off: Option<(std::path::PathBuf, &'static str)>,
+    turns_off: TurnsOff,
     requests: Arc<Mutex<Vec<Request>>>,
     buffers: LazyBuffers,
     sent: Vec<u8>,
@@ -54,6 +61,7 @@ impl<In: Transport> Connector<In> for Fixture {
         Ok(Some(Exchange {
             answers: self.answers,
             switch_off: self.switch_off.clone(),
+            turns_off: self.turns_off.clone(),
             requests: self.requests.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
             buffers: LazyBuffers::new(4 << 20, 8192),
             sent: Vec::new(),
@@ -68,6 +76,16 @@ impl Transport for Exchange {
 
     fn transmit_output(&mut self, amount: usize, _: NextTimeout) -> Result<(), ureq::Error> {
         self.sent.extend_from_slice(&self.buffers.output()[..amount]);
+        if let Some((settings, most, left)) = &mut *self.turns_off.lock().unwrap()
+            && self.sent.len() > *most
+        {
+            if *left == 0 {
+                std::fs::write(settings, r#"{"online_actions":false}"#).unwrap();
+                // As slow as a real network, where the next look is due.
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            *left = self.sent.len();
+        }
         Ok(())
     }
 
@@ -97,6 +115,7 @@ impl Server {
         Self {
             url: Url::parse("http://127.0.0.1:41119/").unwrap(),
             requests: Arc::default(),
+            turns_off: Arc::default(),
             answers: |_, _, _| None,
         }
     }
@@ -113,6 +132,7 @@ impl Server {
         Fixture {
             requests: Arc::downgrade(&self.requests),
             switch_off: None,
+            turns_off: self.turns_off.clone(),
             answers: self.answers,
         }
     }
@@ -918,6 +938,28 @@ fn a_book_that_may_lack_an_author_says_so() {
     };
     assert!(warned("9780306406157"));
     assert!(!warned("9780000000422"));
+}
+
+/// A file that is still coming in is not kept once Online actions are off.
+#[test]
+fn a_download_stops_with_online_actions() {
+    let server = Server::answering(|_, _, _| Some(Some(("200 OK", format!("%PDF-1.7{}", "x".repeat(100_000))))));
+    for off in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = server.engine(folder.path(), true);
+        let cancel = Cancellation::default();
+        let http = engine.online_http(&cancel).unwrap();
+        let settings = folder.path().join("settings.json");
+        *server.turns_off.lock().unwrap() = off.then_some((settings, 0, 0));
+        let url = server.url("/lanterns.pdf");
+        let saved = download_pdf(&http, &url, folder.path(), &cancel);
+        *server.turns_off.lock().unwrap() = None;
+        assert_eq!(saved.is_ok(), !off);
+        if let Err(error) = saved {
+            assert_eq!(error.reason, Some(ErrorReason::OnlineActionsOff));
+            assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        }
+    }
 }
 
 /// Pause All AI Access ends a check that is already running.
