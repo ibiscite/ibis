@@ -1958,7 +1958,10 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     fs::write(&refs, "").unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     let batch = report.batch.unwrap();
-    let Target::Add { entries, .. } = fixture.target(&batch) else {
+    let Target::Bib(review) = fixture.target(&batch) else {
+        panic!("no batch")
+    };
+    let BibRequest::Add { entries, .. } = review.request else {
         panic!("no batch")
     };
     let shown = batch.batch.as_ref().unwrap();
@@ -2166,7 +2169,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
-    assert!(matches!(fixture.target(fix(&undone)), Target::Rename(_)));
+    assert!(matches!(fixture.target(fix(&undone)), Target::Prepared(job) if job.line.is_some()));
     // The undo is spent once the file is back.
     let job = fixture.run(HomeWork::UndoRename { change: undo.change });
     assert!(job.result.is_none(), "{}", job.status);
@@ -2215,7 +2218,7 @@ fn a_document_and_library_chosen_through_links_change_where_they_really_are() {
             .actions
             .iter()
             .filter(|action| matches!(action.target, HomeTarget::Change { .. }))
-            .any(|action| matches!(fixture.target(action), Target::TidyFile { path } if path == library)),
+            .any(|action| matches!(fixture.target(action), Target::Bib(review) if matches!(review.request, BibRequest::Fix {path, journals:true, capitals:true,..} if path == library))),
         "{overview:?}"
     );
     for link in ["linked.bib", "current", "thesis/link.md"] {
@@ -2765,7 +2768,9 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     assert!(matches!(f.run(copy.clone()).result, Some(HomeResult::Copied { .. })));
     fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
     let destination = f.path("out.bib");
-    let ability = crate::abilities::ALL.iter().find(|ability| !ability.takes.is_empty());
+    let ability = crate::abilities::ALL
+        .iter()
+        .find(|ability| ability.takes.contains(&crate::abilities::Takes::Works));
     let ability = ability.map(|ability| HomeWork::Ability {
         id: ability.id.into(),
         items: items.clone(),
@@ -4805,5 +4810,7 @@ fn a_mark_can_name_a_reference_the_documents_file_lacks() {
         offer: offer(fix(&report)),
     });
     assert!(fs::read_to_string(&path).unwrap().ends_with("One [@rivera2024].\n"));
-    assert!(matches!(fixture.target(fix(&filled)), Target::Add { .. }));
+    assert!(
+        matches!(fixture.target(fix(&filled)), Target::Bib(review) if matches!(review.request,BibRequest::Add{..}))
+    );
 }

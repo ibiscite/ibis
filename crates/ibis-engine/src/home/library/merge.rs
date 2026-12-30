@@ -2,27 +2,29 @@
 //! paths, choices and the confirmation stay here.
 use super::*;
 use crate::home::card::{self, Held};
-use crate::request::{BibRequest, MergeChoice};
 use crate::write::{
     Destination,
-    bibtools::{BibChange, BibResult, ReviewNote},
+    bibtools::{BibChange, ReviewNote},
 };
 use ibis_core::contract::{Fingerprint, TextKind};
 use ibis_os::sync::MutexExt;
 
-#[derive(Clone, Default)]
-pub(in crate::home) struct Selection {
+type Submit = fn(&Work, Selection, bool, bool) -> Result<HomeResult, String>;
+
+#[derive(Clone)]
+pub(crate) struct Selection {
+    submit: Submit,
     revision: u64,
-    path: PathBuf,
-    other: PathBuf,
-    document: Option<PathBuf>,
+    pub(crate) path: PathBuf,
+    pub(crate) other: PathBuf,
+    pub(crate) document: Option<PathBuf>,
     // The revision before choosing their text, for Back.
     lists: Option<Fingerprint>,
-    inputs: Option<Fingerprint>,
-    confirm: Option<Fingerprint>,
+    pub(crate) inputs: Option<Fingerprint>,
+    pub(crate) confirm: Option<Fingerprint>,
     // Defaults by enabled id, and only the departures from those defaults.
     defaults: BTreeMap<usize, bool>,
-    choices: BTreeMap<usize, bool>,
+    pub(crate) choices: BTreeMap<usize, bool>,
     can_choose_text: bool,
     linked: BTreeSet<usize>,
     needs: BTreeMap<usize, Vec<usize>>,
@@ -30,10 +32,31 @@ pub(in crate::home) struct Selection {
     joint: Option<bool>,
     /// The row that was ticked last, which keeps the keyboard.
     ticked: Option<usize>,
-    card: Option<HomeCard>,
+    pub(crate) card: Option<HomeCard>,
 }
 
 impl Selection {
+    pub(crate) fn new(path: PathBuf, other: PathBuf, submit: Submit) -> Self {
+        Self {
+            submit,
+            path,
+            other,
+            revision: 0,
+            document: None,
+            lists: None,
+            inputs: None,
+            confirm: None,
+            defaults: BTreeMap::new(),
+            choices: BTreeMap::new(),
+            can_choose_text: false,
+            linked: BTreeSet::new(),
+            needs: BTreeMap::new(),
+            dependants: BTreeMap::new(),
+            joint: None,
+            ticked: None,
+            card: None,
+        }
+    }
     pub(in crate::home) fn revision(&self) -> u64 {
         self.revision
     }
@@ -80,7 +103,7 @@ impl Selection {
     }
 }
 
-pub(super) fn bibliography(path: &Path) -> bool {
+pub(crate) fn bibliography(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }
 
@@ -102,7 +125,7 @@ fn writable(path: &Path) -> bool {
 }
 
 impl Work {
-    pub(super) fn merge_library(&self) -> Result<PathBuf, String> {
+    pub(crate) fn merge_library(&self) -> Result<PathBuf, String> {
         let library = self
             .engine
             .add_library()
@@ -115,37 +138,6 @@ impl Work {
             Destination::Bibtex { file, .. } if bibliography(&file.path) => Ok(file.path),
             _ => Err(self.words.get("home-merge-bib")),
         }
-    }
-
-    pub(super) fn read_merge(&self, other: PathBuf) -> Result<HomeResult, String> {
-        if !other.is_absolute() || !bibliography(&other) {
-            return Err(self.words.get("home-merge-bib"));
-        }
-        let path = self.merge_library()?;
-        let other = PathBuf::from(crate::chosen::file(&other).map_err(|error| self.words.error(error))?);
-        let stop = self.cancel.clone();
-        if other == path
-            || matches!(
-                ibis_sources::zotero_local::closed::same_local_file(
-                    &path,
-                    &other,
-                    Arc::new(move || stop.is_cancelled()),
-                    ibis_sources::document::READ_BUDGET,
-                ),
-                Ok(Some(true))
-            )
-        {
-            return Err(self.words.get("home-merge-same"));
-        }
-        self.run_merge(
-            Selection {
-                path,
-                other,
-                ..Default::default()
-            },
-            false,
-            false,
-        )
     }
 
     pub(in crate::home) fn answer_merge(&self, held: Selection, act: CardAct) -> Result<HomeResult, String> {
@@ -262,82 +254,10 @@ impl Work {
     }
 
     fn run_merge(&self, selection: Selection, apply: bool, changed: bool) -> Result<HomeResult, String> {
-        let _speaking = crate::catalogue::speak(self.words.0);
-        let ids = |take| {
-            selection
-                .choices
-                .iter()
-                .filter_map(|(&id, &chosen)| (chosen == take).then_some(MergeChoice::Id(id)))
-                .collect()
-        };
-        let mut request = BibRequest::Merge {
-            path: selection.path.clone(),
-            other: selection.other.clone(),
-            documents: selection.document.iter().cloned().collect(),
-            change_text: selection.document.is_some(),
-            revision: selection.inputs.clone(),
-            take: ids(true),
-            leave: ids(false),
-            apply: if apply { selection.confirm.clone() } else { None },
-        };
-        let run = |request: &BibRequest| {
-            self.engine
-                .bib(request, &self.cancel)
-                .map_err(|error| self.words.error(error))
-        };
-        let mut result = run(&request)?;
-        // A cheap tick invalidates the old write token. Derive a new one
-        // only after checking the original inputs and the exact displayed choices.
-        if apply
-            && selection.confirm.is_none()
-            && let BibResult::Preview(change) = &result
-            && let (Some(review), Some(card)) = (&change.review, &selection.card)
-            && review.can_apply
-            && review
-                .lines
-                .iter()
-                .map(|line| (line.id.to_string(), line.taken, &line.window_label))
-                .eq(card.rows.iter().filter_map(|row| {
-                    let tick = row.tick?;
-                    Some((row.id.clone(), tick.on, row.title.as_ref()?))
-                }))
-            && let BibRequest::Merge { apply, .. } = &mut request
-        {
-            *apply = Some(change.changes.confirm.clone());
-            result = run(&request)?;
-        }
-        match result {
-            BibResult::Preview(change) => self.show_merge(selection, change, changed || apply),
-            BibResult::Refused {
-                refreshed: Some(fresh), ..
-            } => {
-                // Even the meaning of a line number may have changed. Start
-                // with the defaults and require a fresh choice of text.
-                let fresh_selection = Selection {
-                    path: selection.path,
-                    other: selection.other,
-                    ..Default::default()
-                };
-                if selection.document.is_some() {
-                    self.run_merge(fresh_selection, false, true)
-                } else {
-                    self.show_merge(fresh_selection, *fresh, true)
-                }
-            }
-            BibResult::Refused {
-                refusal,
-                message,
-                line,
-                files,
-                pdfs,
-                ..
-            } => Err(message.unwrap_or_else(|| self.words.refused(refusal, line, &files, &pdfs))),
-            BibResult::Applied(change) => Ok(self.merge_receipt(selection, change)),
-            _ => Err(self.words.get("picker-native-request-failed")),
-        }
+        (selection.submit)(self, selection, apply, changed)
     }
 
-    fn merge_receipt(&self, selection: Selection, change: BibChange) -> HomeResult {
+    pub(crate) fn merge_receipt(&self, selection: Selection, change: BibChange) -> HomeResult {
         *self.card.recover_lock() = None;
         let message = if selection.document.is_some() && !change.changes.diff.is_empty() {
             self.words
@@ -353,7 +273,12 @@ impl Work {
         }
     }
 
-    fn show_merge(&self, mut selection: Selection, change: BibChange, changed: bool) -> Result<HomeResult, String> {
+    pub(crate) fn show_merge(
+        &self,
+        mut selection: Selection,
+        change: BibChange,
+        changed: bool,
+    ) -> Result<HomeResult, String> {
         let review = change
             .review
             .ok_or_else(|| self.words.get("picker-native-request-failed"))?;

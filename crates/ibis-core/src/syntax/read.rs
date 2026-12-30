@@ -41,21 +41,14 @@ fn select<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
     if let Some(read) = context(text, work) {
         return Some(read);
     }
+    if text.starts_with('\\') {
+        return super::manuscript::pasted_tex(text, work);
+    }
     for caps in &CAPABILITIES {
         if !work.spend(1) {
             return None;
         }
         let read = match caps.syntax {
-            "biblatex" | "latex" => caps.command.and_then(|command| {
-                tex(text, command, false, work).or_else(|| {
-                    (caps.syntax == "biblatex")
-                        .then(|| tex(text, command, true, work))
-                        .flatten()
-                })
-            }),
-            "natbib" => ["citep", "citet", "citeauthor", "citeyearpar"]
-                .into_iter()
-                .find_map(|command| tex(text, command, false, work)),
             "typst" => typst(text, work),
             "org-cite" => org(text, work),
             "myst" => myst(text, work),
@@ -72,7 +65,7 @@ fn select<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
     pandoc(text, work)
 }
 
-fn explicit<'a>(keys: impl IntoIterator<Item = Cow<'a, str>>, rest: &'a str) -> Citation<'a> {
+pub(super) fn explicit<'a>(keys: impl IntoIterator<Item = Cow<'a, str>>, rest: &'a str) -> Citation<'a> {
     Citation {
         keys: keys.into_iter().filter(|key| !key.is_empty()).collect(),
         rest,
@@ -82,34 +75,6 @@ fn explicit<'a>(keys: impl IntoIterator<Item = Cow<'a, str>>, rest: &'a str) -> 
 
 fn comma_keys(text: &str) -> impl Iterator<Item = Cow<'_, str>> {
     text.split(',').map(|key| Cow::Borrowed(key.trim()))
-}
-
-fn tex<'a>(text: &'a str, command: &str, multi: bool, work: &mut Work<'_>) -> Option<Citation<'a>> {
-    let mut rest = text.strip_prefix('\\')?.strip_prefix(command)?;
-    if multi {
-        rest = rest.strip_prefix('s')?;
-    }
-    rest = work.trim_start(rest.strip_prefix('*').unwrap_or(rest));
-    let mut keys = Vec::new();
-    loop {
-        while let Some(after) = rest.strip_prefix('[') {
-            let (_, after) = group(after, '[', ']', false, work);
-            rest = work.trim_start(after);
-        }
-        let Some(after) = rest.strip_prefix('{') else { break };
-        let (body, after) = group(after, '{', '}', false, work);
-        if !work.spend(body.len()) {
-            return None;
-        }
-        keys.extend(comma_keys(body));
-        rest = after;
-        if !multi {
-            break;
-        }
-        rest = work.trim_start(rest);
-    }
-    // Even a damaged optional argument is consumed once, keeping scanning linear.
-    (rest.len() < text.len() - command.len() - 1).then(|| explicit(keys, rest))
 }
 
 /// `\cite[settings][keys]` or `\cite[keys]`: the last bracket holds the keys.

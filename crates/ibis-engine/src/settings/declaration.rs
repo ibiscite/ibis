@@ -420,11 +420,19 @@ macro_rules! rows {
     (help $line:literal => $help:literal) => { $help };
     (quiet) => { false };
     (quiet quiet) => { true };
+    (quiet general) => { false };
+    (extra $id:ident general) => { Some(Preference::$id) };
+    (extra $id:ident $($other:ident)?) => { None };
     (when) => { None };
     (when $on:ident) => { Some(Condition::On { key: Preference::$on }) };
     ($($variant:ident $field:ident: $type:ident ($control:tt) {
         $label:literal, $line:literal $(=> $help:literal)?, $words:expr, $capability:ident $(on [$($system:ident),+])? $(if $on:ident)? $(; $quiet:ident)?
     },)*) => {
+        fn general() -> impl Iterator<Item=Row> {
+            let extra: [Option<Preference>; Preference::ALL.len()] = [$(rows!(extra $variant $($quiet)?)),*];
+            extra.into_iter().flatten().map(row)
+        }
+
         fn available(row: &Row, platform: Platform) -> bool {
             match row.binding {
                 $($(
@@ -596,7 +604,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     ]
                     .into_iter()
                     .chain(language_row(platform))
-                    .chain([row(Preference::PickerPlacement)])
+                    .chain(general())
                     .collect(),
                 ),
                 section(
@@ -1240,6 +1248,7 @@ pub(super) fn key_label(platform: Platform, key: &str) -> Option<&'static str> {
         .flat_map(|group| group.rows)
         .find(|row| settings_key(row, platform).as_deref() == Some(key))
         .map(|row| row.label)
+        .or_else(|| super::device::find(key).map(|setting| setting.label))
 }
 
 /// Keys reflect the settings file as written. Some rows are actions or facts
@@ -1263,16 +1272,12 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
             R::DefaultFormat => "output",
             R::DefaultKeyFormat => "key_output",
             R::CitationLocale => "citation_locale",
-            R::ZoteroProfile => "zotero_profile",
             R::AppFormats => "app_outputs",
-            R::EditorEndpoint => "editor_endpoint",
             R::PinnedStyles => "pinned_styles",
-            R::PauseAi => "pause_ai",
             R::UnpaywallEmail => "unpaywall_email",
             R::OnlineServices => "online_services",
-            R::BackupFolder => "backup_folder",
             R::Library | R::ReloadLibrary | R::LibraryDetails => "library",
-            _ => return None,
+            _ => super::device::row(row.id)?.key,
         },
     };
     Some(key.into())
@@ -2180,7 +2185,7 @@ impl Platform {
     }
 
     /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
-    fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
+    pub(super) fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
         if let Some(choice) = id
             .strip_prefix(catalogue::parity::OWN_NAME)
             .and_then(Language::from_tag)

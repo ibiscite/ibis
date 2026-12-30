@@ -1,6 +1,6 @@
 //! The method registry shared by typed engine calls and headless front ends.
 use crate::IndexProgress;
-use crate::actions::{ActionSpec, AgentAccess, Route};
+use crate::actions::{ActionSpec, AgentAccess, CheckInput, Route};
 use crate::health::Checked;
 use crate::online::{self, *};
 use crate::outputs::OutputsResult;
@@ -14,8 +14,8 @@ use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
-    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
+    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, SearchResult,
+    ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
 use crate::settings;
 use ibis_core::contract::ability::AbilityAnswer;
@@ -242,7 +242,11 @@ macro_rules! rows {
                 $(action: $action:ident, $(agent: $agent:ident,)?)?
                 deadline: $public_deadline:ident,
                 answer: $handler:path,
-                reply: $reply:expr,
+                $(reply: $reply:ident $($boxed:ident)?,)?
+                $(reuse: $reuse:ident,)?
+                $(command: $command:tt,)?
+                $(tool: $tool:tt,)?
+                $(scope: $scope:ident $service:ident $rank:literal $option:literal,)?
                 needs: $needs:ident,
                 network: $network:ident,
                 palette: [$($palette:ident),*],
@@ -259,6 +263,21 @@ macro_rules! rows {
             }
         )*}
     ) => {
+        /// Public answers carry only the result. Only the requested method can read it.
+        #[derive(Debug, Serialize, JsonSchema)]
+        #[serde(untagged)]
+        pub enum Reply {
+            $($( $reply(rows!(@type $result $(, $boxed)?)), )?)*
+        }
+
+        /// Let the CLI bind its own adapters without pulling clap or MCP into the engine.
+        #[macro_export]
+        macro_rules! ibis_frontends {
+            ($visit:ident) => {
+                $visit! { $( $variant [$($command)?] [$($tool)?] )* }
+            };
+        }
+
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         pub enum ActionId {
             $($(#[serde(rename = $name)] $action,)?)*
@@ -289,6 +308,18 @@ macro_rules! rows {
         }
         impl Method {
             pub const ALL: [Self; [$($name),*].len()] = [$(Self::$variant),*];
+            /// The names and display order of the choices under check --online.
+            pub fn online_options() -> impl Iterator<Item=(&'static str,Self)> {
+                let mut options = [$($(($rank,$option,Self::$variant),)?)*];
+                options.sort_by_key(|&(order,_,_)|order);
+                options.into_iter().map(|(_,name,method)|(name,method))
+            }
+            pub const fn online_check(self) -> Option<(CheckInput,Option<OnlineService>)> {
+                match self {
+                    $($(Self::$variant => Some((CheckInput::$scope, rows!(@service $service))),)?)*
+                    _ => None,
+                }
+            }
             pub const fn action(self) -> Option<ActionId> {
                 match self {
                     $($(Self::$variant => Some(ActionId::$action),)?)*
@@ -349,7 +380,7 @@ macro_rules! rows {
                         $handler(engine, params, cancel)
                     }
                     fn reply(result: Self::Result) -> Reply {
-                        ($reply)(result)
+                        rows!(@make result $($reply)? $($reuse)?)
                     }
                     $(fn omitted() -> Value {
                         serde_json::json!($omitted)
@@ -443,6 +474,12 @@ macro_rules! rows {
             )*
         }
     };
+    (@type $ty:ty, Box) => { Box<$ty> };
+    (@type $ty:ty) => { $ty };
+    (@make $value:ident $name:ident) => { Reply::$name($value.into()) };
+    (@make $value:ident) => { $value };
+    (@service Many) => { None };
+    (@service $name:ident) => { Some(OnlineService::$name) };
     (@agent) => { None };
     (@agent $access:ident) => { Some(AgentAccess::$access) };
     (@decode Call, $data:ident) => { Err(ErrorCode::Internal.into()) };
@@ -461,7 +498,13 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Startup,
             answer: answers::libraries,
-            reply: Reply::Libraries,
+            reply: Libraries,
+            command: (styles::declare_libraries, list),
+            tool: { 4, "libraries", "List open libraries", Some(libraries),
+                description: "List the open libraries: each one's id, whether references can be added to it, and what is wrong in it, entry by entry. Call it when a search misses something the user expects. Also names the projects whose bibliography takes additions.",
+                input: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
+                output: libraries_output,
+            },
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -474,7 +517,13 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Read,
             answer: answers::search,
-            reply: |result| Reply::Search(Box::new(result)),
+            reply: Search Box,
+            command: (search::declare_search, search::search),
+            tool: { 1, "search", "Search references", Some(search),
+                description: "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here. Entries in closest_passages are guesses to read, never sources or pages to cite as fact. Never pass near_page as a locator.",
+                input: search_input,
+                output: search_output,
+            },
             needs: Records,
             network: Offline,
             palette: [],
@@ -486,7 +535,13 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Read,
             answer: answers::show,
-            reply: |result| Reply::Show(Box::new(result)),
+            reply: Show Box,
+            command: (show::declare_show, show::show),
+            tool: { 2, "show", "Show a reference", Some(show),
+                description: "Read a reference's fields (pages, publisher, identifiers) by ref. Not needed before citing.",
+                input: show_input,
+                output: show_output,
+            },
             needs: Records,
             network: Offline,
             palette: [Reference],
@@ -497,7 +552,8 @@ ibis_link::with_shell_rows! {rows
             action: ZoteroLink,
             deadline: Read,
             answer: answers::zotero_link,
-            reply: Reply::ZoteroLink,
+            reply: ZoteroLink,
+            command: (show::declare_show, show::show),
             needs: Records,
             network: Offline,
             palette: [],
@@ -509,7 +565,13 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Read,
             answer: answers::cite,
-            reply: |result| Reply::Citation(Box::new(result)),
+            reply: Citation Box,
+            command: (cite::declare_cite, cite::cite),
+            tool: { 3, "cite", "Format a citation", Some(cite),
+                description: "mcp-cite-description",
+                input: cite_input,
+                output: cite_output,
+            },
             needs: Records,
             network: Offline,
             palette: [],
@@ -521,7 +583,12 @@ ibis_link::with_shell_rows! {rows
             agent: Online,
             deadline: Read,
             answer: online::lookup,
-            reply: Reply::Lookup,
+            reply: Lookup,
+            command: (online::declare_lookup, online::lookup),
+            tool: { 17, "lookup", "Look up a reference", None,
+                description: "Look up an identifier, public URL or search phrase, or read a pasted citation or reference. A search phrase answers with `choices`: ask the person which work they mean.",
+                input: online::lookup_input,
+            },
             needs: Nothing,
             network: OptIn,
             palette: [Query],
@@ -532,7 +599,8 @@ ibis_link::with_shell_rows! {rows
             action: AddLookup,
             deadline: Change,
             answer: online::add,
-            reply: Reply::Added,
+            reply: Added,
+            command: (online::declare_add_lookup, online::add_lookup),
             needs: Nothing,
             network: OptIn,
             palette: [],
@@ -543,7 +611,8 @@ ibis_link::with_shell_rows! {rows
             action: UndoLookup,
             deadline: Change,
             answer: online::undo,
-            reply: Reply::Undone,
+            reply: Undone,
+            command: (online::declare_undo_lookup, online::undo_lookup),
             needs: Nothing,
             network: OptIn,
             palette: [],
@@ -555,7 +624,13 @@ ibis_link::with_shell_rows! {rows
             agent: Online,
             deadline: Document,
             answer: online::retraction,
-            reply: Reply::Retractions,
+            reply: Retractions,
+            command: (hidden, documents::retraction_check),
+            tool: { 18, "retraction_check", "Check Crossref for updates", None,
+                description: "Check Crossref for retractions, corrections and expressions of concern: one DOI, a manuscript or .bib file, or a library.",
+                input: online::doi_input,
+            },
+            scope: Identifier Crossref 2 "retractions",
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
@@ -567,7 +642,13 @@ ibis_link::with_shell_rows! {rows
             agent: Online,
             deadline: Document,
             answer: online::dead_link,
-            reply: Reply::Links,
+            reply: Links,
+            command: (hidden, documents::retraction_check),
+            tool: { 19, "dead_link_check", "Check web links", None,
+                description: "Check that web links still open and follow their redirects: one link, a manuscript or .bib file, or a library.",
+                input: online::link_input,
+            },
+            scope: Url Websites 3 "links",
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
@@ -579,7 +660,15 @@ ibis_link::with_shell_rows! {rows
             action: Carry,
             deadline: Change,
             answer: crate::write::carry::answer,
-            reply: Reply::Carry,
+            reply: Carry,
+            command: (plain, Some("Lines that cite something and read the same in both texts were copied. The papers they cite are\n\
+             added to the .bib the document names, and a key that names another paper there is changed in the\n\
+             copied lines alone. Without --confirm nothing is written.\n\n\
+             Example:\n  ibis carry chapter2.md --from chapter1.md"), [
+                ("document","document","DOCUMENT",File,false,"The LaTeX, Markdown or Typst text the paragraph was pasted into",None,None),
+                ("from","from","FILE",File,true,"The text it was copied from",None,None),
+                ("confirm","confirm","TOKEN",Text,true,"",None,None)
+            ]),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -591,7 +680,13 @@ ibis_link::with_shell_rows! {rows
             agent: Online,
             deadline: Document,
             answer: online::open_access,
-            reply: Reply::OpenAccess,
+            reply: OpenAccess,
+            command: (hidden, documents::retraction_check),
+            tool: { 20, "open_access", "Find a free copy with Unpaywall", None,
+                description: "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
+                input: online::doi_input,
+            },
+            scope: Identifier Unpaywall 4 "open-access",
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
@@ -603,7 +698,13 @@ ibis_link::with_shell_rows! {rows
             agent: Online,
             deadline: Document,
             answer: online::identifiers,
-            reply: Reply::Changes,
+            reply: Changes,
+            command: (hidden, documents::retraction_check),
+            tool: { 21, "check_identifiers", "Check DOIs and ISBNs", None,
+                description: "Check every DOI and ISBN of a library or .bib file, and suggest fixes without writing them.",
+                input: online::records_input,
+            },
+            scope: Library Many 1 "identifiers",
             needs: Nothing,
             network: OptIn,
             palette: [],
@@ -615,7 +716,13 @@ ibis_link::with_shell_rows! {rows
             agent: Online,
             deadline: Document,
             answer: online::names,
-            reply: Reply::Changes,
+            reuse: Changes,
+            command: (hidden, documents::retraction_check),
+            tool: { 22, "suggest_names", "Suggest author names from ORCID", None,
+                description: "Suggest fuller author names from ORCID for a library or .bib file, without writing them.",
+                input: online::records_input,
+            },
+            scope: Library Orcid 5 "names",
             needs: Nothing,
             network: OptIn,
             palette: [],
@@ -627,7 +734,7 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Read,
             answer: answers::records,
-            reply: |result| Reply::Citation(Box::new(result)),
+            reuse: Citation,
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -638,7 +745,8 @@ ibis_link::with_shell_rows! {rows
             action: Project,
             deadline: Change,
             answer: answers::project,
-            reply: Reply::Project,
+            reply: Project,
+            command: (documents::declare_project, documents::project),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -650,7 +758,13 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Change,
             answer: answers::bib,
-            reply: |result| Reply::Bib(Box::new(result)),
+            reply: Bib Box,
+            command: (bib::declare_bib, bib::bib),
+            tool: { 6, "bib_check", "Check a .bib file", Some(checking::check_bib),
+                description: "Check a saved .bib file without changing it: duplicate keys, DOIs or titles, missing required fields, damaged entries, capitals a style would lowercase, bytes that are not UTF-8 and keys off the file's pattern. The user fixes them with ibis bib fix.",
+                input: checking::bib_input,
+                output: checking::bib_output,
+            },
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -661,7 +775,21 @@ ibis_link::with_shell_rows! {rows
             action: Authorities,
             deadline: Read,
             answer: crate::authorities::answer,
-            reply: Reply::Authorities,
+            reply: Authorities,
+            command: (plain, Some("Reads full case citations, Id., short forms such as Vale, 512 U.S. at 106, supra, U.S.C. and\n\
+         C.F.R. sections, federal rules and the Constitution. Cases are listed alphabetically, then\n\
+         statutes, rules, regulations and constitutional provisions, each with the lines (paragraphs\n\
+         in Word) that cite it; five or more read passim. A short form Ibis cannot trace to one full\n\
+         citation is listed apart and exits 1; nothing is guessed.\n\n\
+         With --to, a Word brief is copied with Word's own table of authorities fields: an entry after\n\
+         each traced citation, as Word's Mark Citation writes it, and the table where a paragraph\n\
+         reads [table of authorities]. Update the fields in Word (select all, F9) for page numbers.\n\n\
+         Examples:\n  \
+         ibis authorities brief.md\n  \
+         ibis authorities brief.docx --to brief-marked.docx"), [
+                ("document","document","BRIEF",File,false,"",None,None),
+                ("output","to","NEW_DOCX",Output,true,"Write a copy of a Word brief with Word's table of authorities fields",None,None)
+            ]),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -672,7 +800,16 @@ ibis_link::with_shell_rows! {rows
             action: Trials,
             deadline: Read,
             answer: crate::trials::answer,
-            reply: Reply::Trials,
+            reply: Trials,
+            command: (plain, Some("Reads registration numbers with their registry's prefix: ClinicalTrials.gov (NCT), ISRCTN,\n\
+         ANZCTR (ACTRN), DRKS, UMIN, jRCT, PACTR, CTRI, ChiCTR, KCT, EU CT numbers, and EudraCT\n\
+         numbers where the text names EudraCT. A number whose registry has a fixed length and that\n\
+         has another is named and exits 1. ICMJE asks for the number in the abstract and at the\n\
+         trial's first mention.\n\n\
+         Example:\n  \
+         ibis trials manuscript.docx"), [
+                ("document","document","MANUSCRIPT",File,false,"",None,None)
+            ]),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -684,7 +821,13 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Read,
             answer: answers::check,
-            reply: Reply::Check,
+            reply: Check,
+            command: (documents::declare_check, documents::check),
+            tool: { 5, "check", "Check a manuscript's citations", Some(checking::check),
+                description: "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
+                input: checking::check_input,
+                output: checking::check_output,
+            },
             needs: Records,
             network: Offline,
             palette: [],
@@ -696,7 +839,11 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Verification,
             answer: verification::answer,
-            reply: Reply::Verify,
+            reply: Verify,
+            command: (documents::declare_verify, documents::verify),
+            tool: { 8, "verify", "Check citations", None,
+                description: "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
+            },
             needs: Records,
             network: OptIn,
             palette: [],
@@ -707,7 +854,10 @@ ibis_link::with_shell_rows! {rows
             action: ImportPreflight,
             deadline: Read,
             answer: preflight::answer,
-            reply: Reply::ImportPreflight,
+            reply: ImportPreflight,
+            command: (plain, None, [
+                ("file","input","FILE",File,false,"The BibTeX, RIS or EndNote XML file to check",None,None)
+            ]),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -718,7 +868,13 @@ ibis_link::with_shell_rows! {rows
             action: Format,
             deadline: Read,
             answer: answers::format,
-            reply: Reply::Format,
+            reply: Format,
+            command: (plain, None, [
+                ("document","document","DOCX_OR_ODT",File,false,"The original document with citation markers",None,None),
+                ("output","to","NEW_FILE",Output,true,"A new file of the same document type",None,None),
+                ("style","style","STYLE",Text,true,"The CSL style to apply",Some("apa"),None),
+                ("output_locale","locale","LOCALE",Text,true,"Override the style's output locale",None,None)
+            ]),
             needs: Records,
             network: Offline,
             palette: [],
@@ -729,7 +885,17 @@ ibis_link::with_shell_rows! {rows
             action: CorrectPages,
             deadline: Verification,
             answer: answers::correct_pages,
-            reply: Reply::CorrectPages,
+            reply: CorrectPages,
+            command: (plain, Some("Attach the replacement as the reference's only version first. Run without --apply to review.\n\
+             Only a quotation beside its citation can be matched, and only a PDF with printed page labels \
+             gives a page.\n\
+             Citations in text boxes, and live ones changed by hand, are only listed.\n\
+             Keep the copy beside the original: its links to other files are not changed. Included files are \
+             not reviewed."), [
+                ("document","document","DOCUMENT",File,false,"The manuscript that cites the replaced source; it is never changed",None,None),
+                ("apply","apply","ID",List,true,"Make this correction from the review; repeat it for each one you checked",None,Some("to")),
+                ("output","to","NEW_FILE",Output,true,"A new file of the same kind for the corrected copy",None,Some("apply"))
+            ]),
             needs: Records,
             network: Offline,
             palette: [],
@@ -740,7 +906,8 @@ ibis_link::with_shell_rows! {rows
             action: ReferenceSet,
             deadline: Change,
             answer: answers::reference_set,
-            reply: Reply::ReferenceSet,
+            reply: ReferenceSet,
+            command: (documents::declare_reference_set, documents::reference_set),
             needs: Nothing,
             network: OptIn,
             palette: [],
@@ -751,7 +918,8 @@ ibis_link::with_shell_rows! {rows
             action: Entry,
             deadline: Read,
             answer: answers::entry,
-            reply: Reply::Entry,
+            reply: Entry,
+            command: (reading::declare_entry, reading::entry),
             needs: OriginalEntries,
             network: Offline,
             palette: [Reference],
@@ -763,7 +931,13 @@ ibis_link::with_shell_rows! {rows
             agent: Attachments,
             deadline: Read,
             answer: answers::outline,
-            reply: Reply::Outline,
+            reply: Outline,
+            command: (reading::declare_outline, show::show),
+            tool: { 9, "attachments", "List a reference's attachments", Some(reading::outline),
+                description: "List a reference's attachments by ref, with the ids read, find and quote take and whether their text can be read.",
+                input: show_input,
+                output: reading::outline_output,
+            },
             needs: Records,
             network: Offline,
             palette: [Reference],
@@ -775,7 +949,13 @@ ibis_link::with_shell_rows! {rows
             agent: Attachments,
             deadline: Read,
             answer: answers::read,
-            reply: Reply::Read,
+            reply: Read,
+            command: (reading::declare_read, reading::read),
+            tool: { 10, "read", "Read attachment text", Some(reading::read),
+                description: "Read up to 5 pages or 32 KiB of an attachment's text. Cite a page only from cite_page; when it is null, ask the user.",
+                input: reading::read_input,
+                output: reading::read_output,
+            },
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
@@ -787,7 +967,13 @@ ibis_link::with_shell_rows! {rows
             agent: Attachments,
             deadline: Read,
             answer: answers::find_in,
-            reply: Reply::FindIn,
+            reply: FindIn,
+            command: (reading::declare_find_in, reading::read),
+            tool: { 11, "find", "Find words in an attachment", Some(reading::find_in),
+                description: "Find a phrase by id from attachments. Up to 10 passages match the words, which alone do not prove a claim. Pass quote and pdf_page (one-based) to quote. pdf_page_index is zero-based. Cite only a verified cite_page.",
+                input: reading::find_in_input,
+                output: reading::find_in_output,
+            },
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
@@ -799,7 +985,13 @@ ibis_link::with_shell_rows! {rows
             agent: Attachments,
             deadline: Change,
             answer: index_answer,
-            reply: Reply::PdfIndex,
+            reply: PdfIndex,
+            command: (reading::declare_outline, show::show),
+            tool: { 12, "index_pdfs", "Queue PDF indexing", Some(reading::index_pdfs),
+                description: "Prepare the local PDFs of a reference in the background, including scan recognition where available. Use attachments later to check which files are readable.",
+                input: show_input,
+                output: reading::index_output,
+            },
             needs: AttachmentText,
             network: Offline,
             palette: [],
@@ -810,7 +1002,8 @@ ibis_link::with_shell_rows! {rows
             action: IndexStatus,
             deadline: Read,
             answer: index_status_answer,
-            reply: Reply::IndexStatus,
+            reply: IndexStatus,
+            command: (bare, empty),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -822,7 +1015,13 @@ ibis_link::with_shell_rows! {rows
             agent: Attachments,
             deadline: Read,
             answer: answers::quote,
-            reply: Reply::Quote,
+            reply: Quote,
+            command: (reading::declare_quote, reading::quote),
+            tool: { 13, "quote", "Quote a PDF with a citation", Some(reading::quote),
+                description: "Verify words on a PDF page. Check the context with read using the returned attachment and pdf_page as both first_page and last_page. When cite_page is null, ask the user for the printed page and pass it as page. Never cite pdf_page.",
+                input: reading::quote_input,
+                output: reading::quote_output,
+            },
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
@@ -834,7 +1033,13 @@ ibis_link::with_shell_rows! {rows
             agent: Highlights,
             deadline: Read,
             answer: answers::highlights,
-            reply: Reply::Highlights,
+            reply: Highlights,
+            command: (reading::declare_highlights, show::show),
+            tool: { 16, "highlights", "List the user's highlights", Some(reading::highlights),
+                description: "List the highlights, underlines and notes the user made on a reference's PDFs in Zotero, in reading order, 100 at a time. Each marked passage comes with its page and a citation ready to paste. Use next as from to go on.",
+                input: reading::highlights_input,
+                output: reading::highlights_output,
+            },
             needs: AttachmentText,
             network: Offline,
             palette: [Reference],
@@ -845,7 +1050,8 @@ ibis_link::with_shell_rows! {rows
             action: Ability,
             deadline: Document,
             answer: answers::ability,
-            reply: Reply::Ability,
+            reply: Ability,
+            command: (hidden, abilities::run),
             needs: Records,
             network: OptIn,
             palette: [],
@@ -858,7 +1064,13 @@ ibis_link::with_shell_rows! {rows
             // Verify the attachment before starting the platform renderer, which has its own read deadline.
             deadline: Change,
             answer: answers::page_image,
-            reply: Reply::PageImage,
+            reply: PageImage,
+            command: (reading::declare_page_image, reading::page_image),
+            tool: { 14, "page_image", "See a PDF page", Some(reading::page_image),
+                description: "See one page of a PDF attachment as an image, to read figures, tables, equations or scanned pages that text misses. pdf_page counts from the start of the file; it is not the printed page.",
+                input: reading::page_image_input,
+                output: reading::page_image_output,
+            },
             needs: AttachmentText,
             network: Offline,
             palette: [],
@@ -869,7 +1081,8 @@ ibis_link::with_shell_rows! {rows
             action: Share,
             deadline: Change,
             answer: answers::share,
-            reply: |result| Reply::Share(Box::new(result)),
+            reply: Share Box,
+            command: (share::declare_share, share::share),
             needs: Records,
             network: Offline,
             palette: [Reference, References],
@@ -880,7 +1093,8 @@ ibis_link::with_shell_rows! {rows
             action: ExportBib,
             deadline: Change,
             answer: answers::export_bib,
-            reply: Reply::ExportBib,
+            reply: ExportBib,
+            command: (hidden, bib::export_bib),
             needs: Records,
             network: Offline,
             palette: [],
@@ -891,7 +1105,7 @@ ibis_link::with_shell_rows! {rows
             action: Fields,
             deadline: Document,
             answer: answers::fields,
-            reply: Reply::Fields,
+            reply: Fields,
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -902,7 +1116,7 @@ ibis_link::with_shell_rows! {rows
             action: Placement,
             deadline: Read,
             answer: answers::placement,
-            reply: Reply::Placement,
+            reply: Placement,
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -913,7 +1127,7 @@ ibis_link::with_shell_rows! {rows
             action: Clues,
             deadline: Read,
             answer: answers::clues,
-            reply: Reply::Clues,
+            reply: Clues,
             needs: Records,
             network: Offline,
             palette: [],
@@ -924,7 +1138,7 @@ ibis_link::with_shell_rows! {rows
             action: Typed,
             deadline: Read,
             answer: answers::typed,
-            reply: Reply::Typed,
+            reply: Typed,
             needs: Records,
             network: Offline,
             palette: [],
@@ -936,7 +1150,11 @@ ibis_link::with_shell_rows! {rows
             agent: Search,
             deadline: Read,
             answer: answers::styles,
-            reply: Reply::Styles,
+            reply: Styles,
+            command: (styles::declare_styles, styles::styles),
+            tool: { 7, "styles", "Find citation styles", Some(styles),
+                description: "Find CSL style ids by journal or style name. With no query, also lists the locales cite accepts.",
+            },
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -946,7 +1164,7 @@ ibis_link::with_shell_rows! {rows
         Choices "choices": ChoicesRequest => crate::service::Choices {
             deadline: Read,
             answer: crate::service::choices::choices,
-            reply: Reply::Choices,
+            reply: Choices,
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -957,7 +1175,8 @@ ibis_link::with_shell_rows! {rows
             action: Outputs,
             deadline: Read,
             answer: answers::outputs,
-            reply: Reply::Outputs,
+            reply: Outputs,
+            command: (styles::declare_outputs, empty),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -967,7 +1186,8 @@ ibis_link::with_shell_rows! {rows
         Schema "schema": SchemaRequest => Vec<answers::MethodSchema> {
             deadline: Read,
             answer: answers::schema,
-            reply: Reply::Schema,
+            reply: Schema,
+            command: (developer::declare_schema, developer::schema),
             needs: Nothing,
             network: Offline,
             palette: [],
@@ -977,7 +1197,7 @@ ibis_link::with_shell_rows! {rows
         Call "call": CallRequest => Reply {
             deadline: Change,
             answer: answers::call,
-            reply: std::convert::identity,
+            command: (developer::declare_call, developer::call),
             needs: AsCalled,
             network: AsCalled,
             palette: [],

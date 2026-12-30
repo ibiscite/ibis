@@ -45,9 +45,9 @@ fn entities(http: &Http, ids: &str, props: &str) -> Result<Value, EngineError> {
     metadata(http, &endpoint, JSON)
 }
 
-pub(super) fn record(http: &Http, qid: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+pub(super) fn record(http: &Http, qid: &str) -> Result<Value, EngineError> {
     let data = entities(http, qid, "info|claims|labels")?;
-    cancel.check()?;
+    http.cancel.check()?;
     // Wikibase keys the single requested item by its requested QID, even after a redirect.
     let item = data["entities"]
         .as_object()
@@ -124,9 +124,9 @@ pub(super) fn record(http: &Http, qid: &str, cancel: &Cancellation) -> Result<Va
     let ids: Vec<_> = ids.into_iter().collect();
     let mut labels = json!({});
     for batch in ids.chunks(50) {
-        cancel.check()?;
+        http.cancel.check()?;
         let data = entities(http, &batch.join("|"), "labels")?;
-        cancel.check()?;
+        http.cancel.check()?;
         for id in batch {
             if let Some(name) = label(&data["entities"][*id]) {
                 labels[*id] = json!(name);

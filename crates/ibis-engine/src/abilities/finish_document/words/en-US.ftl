@@ -1,0 +1,3 @@
+finish-document-title = Finish a document
+finish-document-help = Make a static copy with formatted citations. Review any markers left outside the document body.
+finish-document-running = Making a static copy…

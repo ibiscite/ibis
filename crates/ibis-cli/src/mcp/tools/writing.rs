@@ -10,24 +10,6 @@ use serde::Deserialize;
 
 pub(super) const TOOLS: &[Tool] = &[
     Tool {
-        name: "add_reference",
-        title: "Add a reference",
-        description: "mcp-add-description",
-        input: || {
-            json!({
-                "type":"object",
-                "properties": {
-                    "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID. Needed unless fields is given."},
-                    "fields":{"type":"object","description":"Optional CSL-JSON metadata, with a title if no identifier resolves."},
-                    "library":{"type":"string","description":"A library id from libraries with can_add. Needed when several have it."}
-                },
-                "additionalProperties":false
-            })
-        },
-        output: addition_schema,
-        answer: Answer::Adds(add_reference),
-    },
-    Tool {
         name: "additions",
         title: "List your additions",
         description: "What became of the references this app asked to add: waiting for the user, added, declined or undone.",
@@ -43,23 +25,6 @@ pub(super) const TOOLS: &[Tool] = &[
             })
         },
         answer: Answer::Lists(additions),
-    },
-    Tool {
-        name: "propose_edit",
-        title: "Propose a reference edit",
-        description: "Request one change to an existing literal BibTeX title or four-digit year. Send one request per reference. Only the person can apply it in Ibis.",
-        input: || {
-            json!({
-                "type":"object", "properties":{
-                    "ref":{"type":"string","description":"The complete checked ref from search."},
-                    "field":{"type":"string","enum":["title","year"]},
-                    "value":{"type":"string","minLength":1,"maxLength":1024,"description":"Plain text, without TeX commands."}
-                },
-                "required":["ref","field","value"], "additionalProperties":false
-            })
-        },
-        output: output_reply,
-        answer: Answer::ProposesEdit(propose_edit),
     },
     Tool {
         name: "propose_insert",
@@ -83,7 +48,7 @@ pub(super) const TOOLS: &[Tool] = &[
     },
 ];
 
-fn propose_edit(
+pub(super) fn propose_edit(
     engine: &Engine,
     session: &Session,
     args: &Map<String, Value>,
@@ -122,7 +87,7 @@ fn output_input() -> Value {
     })
 }
 
-fn output_reply() -> Value {
+pub(super) fn output_reply() -> Value {
     json!({
         "type": "object",
         "properties": {
@@ -173,7 +138,7 @@ struct Input {
     library: Option<LibraryId>,
 }
 
-fn add_reference(
+pub(super) fn add_reference(
     engine: &Engine,
     session: &Session,
     arguments: &Map<String, Value>,

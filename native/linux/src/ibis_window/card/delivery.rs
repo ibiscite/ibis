@@ -80,7 +80,7 @@ impl Home {
             if !sheet.dialog.is_mapped() || !self.sharing() {
                 return Err(failed());
             }
-            Ok(answer.saved)
+            Ok(answer.filename)
         };
         match action {
             Copy => {
@@ -140,14 +140,18 @@ impl Home {
                     .modal(true)
                     .initial_name(&file.filename)
                     .build();
-                let saved = if action == SaveFolder || cloud.is_some() {
+                let path = if action == SaveFolder || cloud.is_some() {
                     if let Some(path) = cloud {
                         dialog.set_initial_folder(Some(&gio::File::for_path(path)));
                     }
                     let Some(folder) = chosen(dialog.select_folder_future(parent).await)? else {
                         return Ok(false);
                     };
-                    check(file, None, Some(crate::local_path(folder).ok_or_else(failed)?), false).await?
+                    let folder = crate::local_path(folder).ok_or_else(failed)?;
+                    // The engine picks a free name, so the receipt shows the one it used.
+                    let name = check(file, None, Some(folder.clone()), false).await?;
+                    let path = std::path::Path::new(&folder).join(name.ok_or_else(failed)?);
+                    path.to_str().ok_or_else(failed)?.to_owned()
                 } else {
                     let Some(target) = chosen(dialog.save_future(parent).await)? else {
                         return Ok(false);
@@ -165,9 +169,9 @@ impl Home {
                             return Ok(false);
                         }
                     }
-                    check(file, Some(path), None, replace).await?
+                    check(file, Some(path.clone()), None, replace).await?;
+                    path
                 };
-                let path = saved.ok_or_else(failed)?;
                 let name = file_name(&path).to_owned();
                 let reveal: Run = Box::new(move |home| home.reveal(&path));
                 self.say(

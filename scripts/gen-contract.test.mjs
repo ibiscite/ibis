@@ -28,11 +28,11 @@ const empty = { title: "Empty", type: "object", additionalProperties: false };
 const method = (name, result = empty) => ({
   method: name, turn: "read", deadline: "read", deadline_ms: 100, params: empty, result, error: empty,
 });
-test("GTK takes both types from the engine row and never sends a held turn as an ordinary call", () => {
+test("GTK takes both types from the engine row and rejects unknown turns", () => {
   const row = { ...method("sample/read-page"), rust: "Page" };
-  const code = gtkRequests([row, { ...method("sample/grant"), rust: "Grant", turn: "held" }]);
+  const code = gtkRequests([row]);
   assert.match(code, /request_sample_read_page.*<Page as ShellRow>::Params.*<Page as ShellRow>::Result/);
-  assert.doesNotMatch(code, /Grant/);
+  assert.throws(() => gtkRequests([{ ...row, turn: "held" }]), /needs a turn/);
   assert.throws(() => gtkRequests([row, { ...row, method: "sample/read_page" }]), /read-page.*read_page/);
 });
 
@@ -49,22 +49,25 @@ const tagged = (kind, field) => ({
 
 test("an app can read the news it subscribes to", () => {
   const news = { title: "News", oneOf: [tagged("job", "state"), tagged("search", "text")] };
-  const code = swiftBindings([{ ...method("sample/subscribe"), news }], {}, [], []);
-  assert.match(code, /enum News: Codable/);
+  const rows = [{ ...method("sample/subscribe"), news }];
+  assert.match(swiftBindings(rows, {}, [], []), /enum News: Codable/);
+  assert.match(csharpBindings(rows, [], []), /JsonSerializable\(typeof\(News\)\)/);
 });
 
 for (const [language, emit] of [
   ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids)],
   ["C#", (rows, ids) => csharpBindings(rows, [], ids)],
 ]) {
-  test(language + " emits a typed call for an ordinary turn and keeps grants out of it", () => {
-    const code = emit([method("sample/read"), { ...method("sample/write"), turn: "held" }], []);
+  test(language + " keeps changes out of the reconnectable reads", () => {
+    assert.throws(() => emit([{ ...method("sample/grant"), turn: "held" }], []), /needs a turn/);
+    const code = emit([method("sample/read"), { ...method("sample/write"), turn: "change" }], []);
     if (language === "Swift") {
       assert.match(code, /func requestSampleRead\(_ request: Empty\) async throws -> Empty/);
-      assert.doesNotMatch(code, /func requestSampleWrite/);
+      assert.match(code, /func requestSampleWrite\([^\n]+\n\s+try await sendChange\(/);
     } else {
       assert.match(code, /Task<Empty> SampleReadAsync\(this PickerEngine client, Empty request,/);
-      assert.doesNotMatch(code, /SampleWriteAsync/);
+      assert.match(code, /new\("sample\/write", false,/);
+      assert.match(code, /Task<Empty> SampleWriteAsync\(/);
     }
   });
 

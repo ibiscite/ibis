@@ -464,10 +464,12 @@ fn link_never_replays_an_unanswered_turn() {
             assert_eq!(first["method"], "changes/subscribe");
             peer.send(&json!({"jsonrpc":"2.0","id":first["id"],"result":{}}))
                 .unwrap();
+            // Closed at once, it could take its own reply with it.
+            peer
         });
         let fresh = endpoint.picker().unwrap();
         linked_call(&fresh, 1, "changes/subscribe", json!({}));
-        replacement.join().unwrap();
+        drop(replacement.join().unwrap());
     }
 }
 
@@ -476,7 +478,6 @@ fn link_stalled_after_hello_ends_at_the_turn_deadline() {
     stalled_turn(false);
 }
 
-#[cfg(unix)]
 #[test]
 fn link_quit_interrupts_a_stalled_turn_within_five_seconds() {
     stalled_turn(true);
@@ -497,6 +498,7 @@ fn stalled_turn(quit: bool) {
         assert_eq!(message["id"], 7);
         peer.writer.write_all(b"Content-Length: 200\r\n").unwrap();
         stalled.send(()).unwrap();
+        peer.reader.get_mut().set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
         assert_eq!(peer.reader.read(&mut [0]).unwrap(), 0);
     });
     let link = endpoint.picker().unwrap();
@@ -516,8 +518,6 @@ fn stalled_turn(quit: bool) {
         }
         assert!(!link.is_open());
     });
-    // Windows lets go of the pipe only here.
-    link.close();
     peer.join().unwrap();
 }
 
@@ -621,7 +621,6 @@ fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
     link.close();
     let fresh = endpoint.picker().unwrap();
     assert!(!fresh.is_private());
-    lookup(&fresh);
     let (tasks, repeated) = std::sync::mpsc::channel();
     fresh
         .on_frame(move |frame| {
@@ -633,6 +632,7 @@ fn link_lost_before_receipt_never_replays_a_delivery_on_the_replacement() {
         })
         .unwrap();
     assert!(linked_call(&fresh, 6, "changes/subscribe", json!({}))["result"].is_object());
+    lookup(&fresh);
     // An old scene cannot issue a second grant on the new session.
     assert!(linked_call(&fresh, 4, "picker/press", press_button(&scene, "copy"))["error"].is_object());
     fresh.close();

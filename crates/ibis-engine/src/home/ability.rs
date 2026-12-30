@@ -95,7 +95,7 @@ pub(super) fn for_works(words: Words, saved: &settings::Settings, zotero: bool) 
 
 impl Work {
     /// What a checked document offers, while every service it needs is on.
-    pub(super) fn for_document(
+    pub(crate) fn for_document(
         &self,
         path: &str,
         links: Option<&crate::OnlineDocument>,

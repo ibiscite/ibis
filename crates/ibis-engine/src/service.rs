@@ -74,7 +74,7 @@ pub use document::{
     WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, bibliography_files,
     citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
-pub(crate) use document::{DocumentCheck, OnlineDocument, OpenMark};
+pub(crate) use document::{DocumentCheck, OnlineDocument, OpenMark, Read as DocumentRead};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub(crate) use project::same_file;
 pub use project::{
@@ -403,54 +403,8 @@ impl<T: Serialize> DispatchResult<T> {
     }
 }
 
-/// Public answers carry only the result. Only the requested method can read it.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(untagged)]
-pub enum Reply {
-    Libraries(health::Checked<LibrariesResult>),
-    Search(Box<SearchResult>),
-    Show(Box<health::Checked<Shown>>),
-    ZoteroLink(health::Checked<ZoteroLinkResult>),
-    Citation(Box<health::Checked<CitationResult>>),
-    Project(health::Checked<ProjectResult>),
-    Check(health::Checked<CheckResult>),
-    Authorities(crate::authorities::Authorities),
-    Trials(crate::trials::Trials),
-    Verify(health::Checked<verification::Verification>),
-    PdfIndex(reading::IndexReceipt),
-    IndexStatus(IndexProgress),
-    ImportPreflight(preflight::ImportPreflight),
-    Format(FormatResult),
-    CorrectPages(health::Checked<PagesResult>),
-    ReferenceSet(ReferenceSetResult),
-    Entry(health::Checked<EntryResult>),
-    Outline(health::Checked<OutlineResult>),
-    Read(health::Checked<ReadResult>),
-    FindIn(health::Checked<FindInResult>),
-    Quote(health::Checked<QuoteResult>),
-    Highlights(health::Checked<HighlightsResult>),
-    Ability(health::Checked<ibis_core::contract::ability::AbilityAnswer>),
-    PageImage(health::Checked<PageImageResult>),
-    Share(Box<health::Checked<ShareResult>>),
-    ExportBib(health::Checked<ExportBibResult>),
-    Fields(FieldsResult),
-    Placement(PlacementResult),
-    Clues(CluesResult),
-    Typed(TypedResult),
-    Styles(StylesResult),
-    Outputs(crate::outputs::OutputsResult),
-    Choices(choices::Choices),
-    Schema(Vec<answers::MethodSchema>),
-    Lookup(crate::online::LookupResult),
-    Added(crate::online::Added),
-    Undone(crate::online::Undone),
-    Retractions(crate::online::RetractionResult),
-    Links(crate::online::LinkResult),
-    Carry(crate::write::carry::CarryResult),
-    OpenAccess(crate::online::OpenAccessResult),
-    Changes(crate::online::Suggestions),
-    Bib(Box<crate::write::bibtools::BibResult>),
-}
+pub use crate::method::Reply;
+
 impl DispatchResult<health::Checked<CitationResult>> {
     pub fn citation(
         result: health::Checked<CitationResult>,

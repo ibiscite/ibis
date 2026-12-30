@@ -106,7 +106,7 @@ fn replaceable(
 impl Work {
     /// Run a job that writes a new file. Over an existing one the job writes elsewhere first, so
     /// the old file stays until the new one is whole.
-    pub(super) fn save(
+    pub(crate) fn save(
         &self,
         destination: String,
         replace: bool,
@@ -171,7 +171,8 @@ impl Session {
                 staged,
             ))
         });
-        let save = || -> Result<Option<String>, String> {
+        let mut filename = None;
+        let save = || -> Result<(), String> {
             let changed = || words.get("home-report-changed");
             let (doc, library_file, original_library, original, staged) = review.ok_or_else(changed)?;
             let error = |e| words.error(e);
@@ -184,23 +185,13 @@ impl Session {
                 .ok_or_else(bad)?;
             staged::check_directory(stage).map_err(|_| changed())?;
             // Remember what the person agreed to replace before checking the manuscript.
-            let target = if let Some(parent) = request.folder.as_deref() {
-                if request.destination.is_some() || request.replace {
+            let target = if let Some(folder) = request.folder.as_deref() {
+                if request.replace || request.destination.is_some() {
                     return Err(bad());
                 }
-                let name = source.file_name().and_then(|n| n.to_str()).ok_or_else(bad)?;
-                let (stem, suffix) = if staged.is_folder() {
-                    (name, "")
-                } else {
-                    name.split_at(name.rfind('.').unwrap_or(name.len()))
-                };
-                let mut path = Path::new(parent).join(name);
-                for number in 2..=1000 {
-                    if path.symlink_metadata().is_err() || Instant::now() >= until {
-                        break;
-                    }
-                    path = Path::new(parent).join(format!("{stem} ({number}){suffix}"));
-                }
+                let path =
+                    super::share::free_path(Path::new(folder), source, staged.is_folder(), until).ok_or_else(bad)?;
+                filename = path.file_name().and_then(|name| name.to_str()).map(str::to_owned);
                 Some((destination_path(&path).map_err(error)?, None))
             } else if let Some(destination) = request.destination.as_deref() {
                 if staged.is_folder() && request.replace {
@@ -265,10 +256,9 @@ impl Session {
             if staged.is_folder()
                 && let Some((path, _)) = &target
             {
-                staged
+                return staged
                     .save_folder(source, path, || Instant::now() >= until)
-                    .map_err(|e| error(not_created(e)))?;
-                return Ok(Some(path.to_string_lossy().into_owned()));
+                    .map_err(|e| error(not_created(e)));
             }
             // Only the bytes verified here can reach Save As. Native delivery checks
             // the same contents as late as possible before returning the path.
@@ -285,14 +275,16 @@ impl Session {
                     Instant::now() < until
                 })
                 .map_err(error)?;
-                return Ok(Some(path.to_string_lossy().into_owned()));
             }
-            Ok(None)
+            Ok(())
         };
         match save() {
-            Ok(saved) => HomeSaveShareResult { saved, problem: None },
+            Ok(()) => HomeSaveShareResult {
+                filename,
+                problem: None,
+            },
             Err(problem) => HomeSaveShareResult {
-                saved: None,
+                filename: None,
                 problem: Some(problem),
             },
         }

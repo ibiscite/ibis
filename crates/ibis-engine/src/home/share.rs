@@ -26,6 +26,35 @@ pub(super) fn model(words: Words) -> HomeShareModel {
     }
 }
 
+/// This is only a suggestion. Publication must still refuse a race with a new file.
+pub(super) fn free_path(
+    folder: &Path,
+    source: &Path,
+    directory: bool,
+    until: std::time::Instant,
+) -> Option<std::path::PathBuf> {
+    let name = Path::new(source.file_name()?);
+    let mut path = folder.join(name);
+    let stem = if directory {
+        name.file_name()?
+    } else {
+        name.file_stem()?
+    }
+    .to_str()?;
+    let suffix = &name.to_str()?[stem.len()..];
+    for n in 2..=10_000 {
+        if std::time::Instant::now() >= until {
+            return None;
+        }
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(path),
+            Err(_) => return None,
+            Ok(_) => path = folder.join(format!("{stem} ({n}){suffix}")),
+        }
+    }
+    None
+}
+
 fn size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / 1048576.)
@@ -654,7 +683,9 @@ pub(super) fn begin(
                 Ok(None)
             };
         };
-        let screen = job.screen.as_mut().unwrap();
+        let Some(screen) = job.screen.as_mut() else {
+            return Err(bad());
+        };
         let Some(card) = &screen.card else { return Err(bad()) };
         if *revision != card.base && *revision != card.revision {
             // A document's inline card can still refresh or save to its own file.
@@ -805,7 +836,11 @@ mod card_tests {
         let path = f.path("review.md");
         std::fs::write(&path, "Read [@lantern2026].").unwrap();
         let report = f.run(HomeWork::CheckDocumentLocal { path: path.clone() });
-        assert!(matches!(report.result, Some(HomeResult::Report { .. })), "{}", report.status);
+        assert!(
+            matches!(report.result, Some(HomeResult::Report { .. })),
+            "{}",
+            report.status
+        );
         let first = card(f.run(HomeWork::ShareCard {
             source: HomePackSource::CheckedDocument { path },
             style: None,
@@ -873,13 +908,13 @@ mod card_tests {
             panic!()
         };
         let file = &payload.files[0];
-        let save = |destination: &str| {
+        let save = |destination: &str, auto: bool| {
             f.jobs.save_share(
                 HomeSaveShareRequest {
                     language: Default::default(),
                     path: file.path.clone(),
-                    folder: None,
-                    destination: Some(f.path(destination)),
+                    folder: auto.then(|| f.path(destination)),
+                    destination: (!auto).then(|| f.path(destination)),
                     replace: false,
                     library_file: None,
                 },
@@ -889,10 +924,14 @@ mod card_tests {
                 std::time::Instant::now() + std::time::Duration::from_secs(30),
             )
         };
-        assert!(save("shared").problem.is_none());
-        assert!(save("shared").problem.is_some());
+        assert!(save("shared", false).problem.is_none());
+        assert!(save("shared", false).problem.is_some());
+        let first = save("shared", true).filename.unwrap();
+        let second = save("shared", true).filename.unwrap();
+        assert_eq!(second, format!("{first} (2)"));
+        assert!(Path::new(&f.path("shared")).join(first).is_dir());
         std::fs::write(Path::new(&file.path).join("extra"), b"not reviewed").unwrap();
-        assert!(save("other").problem.is_some());
+        assert!(save("other", false).problem.is_some());
         assert!(!Path::new(&f.path("other")).exists());
     }
 }

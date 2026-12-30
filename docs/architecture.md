@@ -166,9 +166,9 @@ The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
 The private engine listens on a separate address and shares the same lifetime
-lease. Sessions can join it until the last one closes. The standard-stream
-command `ibis __picker_stdio` still serves isolated test and screenshot fixtures.
-The engine keeps the search and
+lease. Sessions can join it until the last one closes. Isolated test tools can
+run `ibis __picker_stdio` to exchange the same picker turns over standard
+streams. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Citation history on, picker
 connections save added references and their details to `picker-draft.json`
@@ -455,11 +455,11 @@ with one status line and at most one fix, a `PickerFix` id with its label.
 against the schema. The engine ranks Settings search across the same rows that appear in each
 form, including help and choice labels.
 
-The AI connections row reads `settings/ai` separately from Ibis preferences.
-`ibis_engine::agent_apps` shares discovery and edits with `ibis agents`. The
-reply gives each app's status, any proposed replacement and the request for
+The engine reads AI connections when `settings/detail` asks for the relevant
+page. `ibis_engine::agent_apps` shares discovery and edits with `ibis agents`.
+The page gives each app's status, any proposed replacement and the request for
 its button, pinned to the observed connection by a revision. The shell sends
-that request once and displays the fresh reply. Direct file edits recheck the
+that request once through `settings/ai-change` and refreshes the page. Direct file edits recheck the
 observed entry inside the writer lock before staging a private backup and
 replacement. The engine prepares the manual setup text and shells write it
 to the system clipboard on request.
@@ -473,11 +473,12 @@ newer choices. Formats per app live in `settings.json`; paste choices live in
 in [PRIVACY.md](../PRIVACY.md).
 
 The picker screen's `DeliveryPlan` names the action, target and any reason
-for Copy. Return carries the plan that was shown. The engine can revoke an
-offered paste before granting the checked write, and a shown Copy stays Copy.
-After acknowledging the write, shells send a typed `DeliveryEffect` to
-`picker/delivery-receipt` with the original delivery ID. A lost reply never
-triggers another native write. Paste uses a one-use proof tied to
+for Copy. Return sends `picker/press` with the opening and scene the person saw.
+The engine can revoke an offered paste before granting the checked write,
+and a shown Copy stays Copy. The shell answers a delivery task with
+`picker/done`, carrying the task ID and the outcome. A delivered outcome
+includes the typed `DeliveryEffect`. A lost reply never triggers another
+native write. Paste uses a one-use proof tied to
 the target, picker presentation and clipboard generation:
 
 - **macOS:** requires Accessibility and paste-event authorization. Captured

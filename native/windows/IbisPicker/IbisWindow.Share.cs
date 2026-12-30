@@ -39,11 +39,12 @@ public sealed partial class IbisWindow
     {
         var payload = delivery.Payload;
         bool Current() => source == libraryGeneration && !closing.IsCancellationRequested;
-        async Task Check(HomeShareFile item, string? destination = null, bool replace = false)
+        async Task<string?> Check(HomeShareFile item, string? destination = null, bool replace = false, string? folder = null)
         {
             var result = await client.HomeSaveShareAsync(new(Language: client.InterfaceLanguage,
-                Path: item.Path, Replace: replace, Destination: destination), closing.Token);
+                Path: item.Path, Replace: replace, Destination: destination, Folder: folder), closing.Token);
             if (result.Problem is { } problem) throw new IOException(problem);
+            return result.Filename;
         }
 
         string receipt;
@@ -56,8 +57,7 @@ public sealed partial class IbisWindow
             case CardDelivery.SaveFolder:
                 if (LibraryFilePicker.PickFolder(this, label) is not { } parent || !Current()) return false;
                 var pack = payload.Files.Single();
-                await Check(pack, Path.Combine(parent, pack.Filename));
-                receipt = pack.Filename;
+                receipt = await Check(pack, folder: parent) ?? throw new IOException();
                 break;
             case CardDelivery.Save:
                 if (LibraryFilePicker.SaveShare(this, label, payload.Files, closing.Token) is not { } target || !Current())

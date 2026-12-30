@@ -574,7 +574,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--journals` | Give each journal the spelling the file uses most |
 | `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
 | `--sort` | Sort entries by key |
-| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf |
+| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf |
 | `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
 | `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
 | `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
@@ -1134,6 +1134,10 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `COMMAND` | The command to explain, such as cite |
 
+#### About `ibis add`
+
+Add a typed or looked-up reference to the chosen library. In the window you can also review records from files, folders or pasted text.
+
 #### About `ibis add-to-project`
 
 Add references to a project's own `.bib` file. Name a project you saved in Ibis, or the
@@ -1161,6 +1165,24 @@ and `data.snapshot_date` when it has a snapshot. Only `--save` asks Wayback to
 make a public snapshot if the check finds none. The `archive_link` AI tool can
 only look up an existing snapshot.
 
+#### About `ibis add --pdf`
+
+Use `add --pdf` to include a PDF with a new reference. To attach a PDF to an existing entry, select the reference in the window. Undo removes the link and leaves the file in place.
+
+#### About `ibis bib fix --key-style`
+
+Choose a key pattern. Supply each manuscript with `--document` to see which renamed keys it cites. This command leaves the manuscripts unchanged.
+
+#### About `ibis check`
+
+Opening a manuscript checks its citations locally. When you choose an online check, Ibis asks only the services enabled in Settings.
+
+In the window, review the cited items in a Zotero library before creating a collection.
+
+In the window, choose references for a citation mark and review the line that will replace it.
+
+In the window, review a single unambiguous key correction on its manuscript line before applying it.
+
 #### About `ibis check --online identifiers --library`
 
 Check Library compares recent citations with the versions in the open library. It
@@ -1183,6 +1205,26 @@ ibis check draft.md --set references.json
 Compare the cited works with saved references without going online.
 Use `--citation KEY` to see the saved revision of one reference.
 
+#### About `ibis cite`
+
+Copy the selected works in order or review a formatted bibliography in the window. The citation language follows Settings.
+
+#### About `ibis bib fix --dois --names`
+
+Use `--dois` to tidy DOIs and look up missing ones by exact title and year with Crossref. Use `--names` to look up full given names with ORCID. Review the changes before writing.
+
+#### About `ibis cite --format`
+
+Export the selection or the works cited by a checked document. The window asks for a destination before writing.
+
+#### About `ibis bib export --from`
+
+Give a source bibliography with `--from`, the manuscript with `--document` and the destination with `--to`. Review the selected entries before saving.
+
+#### About `ibis format`
+
+Make a static copy with formatted citations. Review any markers left outside the document body.
+
 #### About `ibis check --free-copy`
 
 With online actions and Unpaywall enabled and your email set, read a quotation
@@ -1200,6 +1242,14 @@ checks the quotation locally and discards the file. Compare page numbers
 with your edition. A partial match is inconclusive. The preview and a match
 exit with 0. A missing, ambiguous or unchecked quotation exits with 1.
 
+#### About `ibis bib fix --free-pdfs`
+
+With online actions enabled, Unpaywall can find free copies for entries without a file. Review the proposed links before saving. Undo leaves downloaded files in place.
+
+#### About `ibis bib fix --missing-keys`
+
+Give each entry without a citation key a key in the file’s own pattern. Review the proposed keys before writing.
+
 #### About `ibis grant-report`
 
 `ibis grant-report report.docx --grant AB-42` lists the papers that name a grant
@@ -1215,6 +1265,14 @@ Ibis couldn’t read all of the report’s references. In Word and OpenDocument
 files, footnotes, endnotes and text boxes are read too, but not headers and
 comments. In the window, choose **Compare
 with a Grant…** after checking a document.
+
+#### About `ibis sources keep`
+
+Read new PDFs from each folder named with `--file` and keep their references in the folder’s `ibis-references.bib`.
+
+#### About `ibis bib merge`
+
+Review the other file against the open bibliography and choose which entries and fields to keep.
 
 #### About `ibis new-works`
 
@@ -1232,6 +1290,10 @@ before anything is sent. If the list changes, Ibis shows it again for you to
 review. The date can’t be later than today, and works dated later than today
 are never listed.
 
+#### About `ibis show`
+
+The window opens the selected reference in its library, the reader or a browser. The command line shows its details.
+
 #### About `ibis reading-week`
 
 `ibis reading-week --zotero` lists PDF highlights and underlines created in
@@ -1245,6 +1307,14 @@ inventory, skips missing or invalid creation times and ignores later edits
 when dating a mark. It shows the newest 100 entries that fit. In `--json`,
 `notice` says that marks were left out, `item` identifies the library and paper,
 and `facts` holds the kind, page and UTC time.
+
+#### About `ibis bib fix --rename-files`
+
+Rename attached files in the bibliography’s folder after their references. Review the file names and links before writing.
+
+#### About `ibis bib replace`
+
+Choose each field with `--field`. Review the matches before writing. A replacement can use a captured group such as `$1`.
 
 #### About `ibis check --reply`
 
@@ -1265,6 +1335,14 @@ references need your judgment. An empty reply never counts as a match.
 In the window, check a manuscript and choose **Review Moved Pages…**.
 Check each quotation against the PDF before choosing the pages to correct.
 `ibis correct-pages MANUSCRIPT` shows the proposed corrections without saving a copy.
+
+#### About `ibis bib fix --sort`
+
+Review the order by citation key before saving. Use the returned token with `ibis bib undo`.
+
+#### About `ibis bib fix --journals --protect-capitals`
+
+Use `--journals` for consistent journal names and `--protect-capitals` to preserve capitals such as {DNA}. Either option works alone.
 
 #### About `ibis upload`
 
