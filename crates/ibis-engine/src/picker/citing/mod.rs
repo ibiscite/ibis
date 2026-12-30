@@ -1065,6 +1065,9 @@ impl Session {
             press,
             Press::Filter(_)
                 | Press::Mark(_)
+                // What the shell reads by itself, late, is not the person leaving the commands.
+                | Press::Initial(_)
+                | Press::Fact(known::Fact::Browser(_) | known::Fact::Page(_))
                 | Press::Command(ibis_core::contract::picker::PickerActionId::KeyboardHelp)
         ) && let Some(open) = self.menu.take()
             // The key that opened the commands closes them, and the search is as it was.

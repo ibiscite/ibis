@@ -3520,6 +3520,22 @@ fn word_bibliography_closes_only_on_its_own_confirmed_receipt() {
     }
 }
 
+#[test]
+fn words_read_late_from_the_app_leave_the_commands_open() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    p.open_with(json!({"language":"en-US","presentation":{"paste_ready":true}}));
+    let scene = p.scene();
+    let commands = p.touch(&scene, button("cmd-Actions"), 0);
+    assert!(commands.panel.is_some());
+    let read = p.touch(&scene, json!({"touch":"browser","url":"https://example.org/paper"}), 0);
+    assert!(read.panel.is_some());
+    let read = p.touch(&scene, json!({"touch":"selected","text":"atlas"}), 0);
+    assert!(read.panel.is_some());
+    let back = p.touch(&read, button("cmd-Actions"), 0);
+    assert!(back.panel.is_none());
+}
+
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_document_command_that_refused_comes_back_with_its_reason() {
