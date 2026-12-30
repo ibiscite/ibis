@@ -81,7 +81,7 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
 fn a_library_reached_through_a_linked_folder_takes_additions() {
     use std::os::unix::fs::symlink;
     let work = Fixture::new();
-    let root = ibis_sources::real_path(&work.bib.parent().unwrap()).unwrap();
+    let root = ibis_sources::real_path(work.bib.parent().unwrap()).unwrap();
     let (link, real, moved) = (root.join("Dropbox"), root.join("real"), root.join("CloudStorage"));
     fs::create_dir(&real).unwrap();
     fs::write(real.join("papers.bib"), BIB).unwrap();
@@ -124,7 +124,7 @@ fn a_library_reached_through_a_linked_folder_takes_additions() {
 #[cfg(unix)]
 fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let work = Fixture::new();
-    let root = ibis_sources::real_path(&work.settings.parent().unwrap()).unwrap();
+    let root = ibis_sources::real_path(work.settings.parent().unwrap()).unwrap();
     let (folder, away, other) = (root.join("thesis"), root.join("away"), root.join("other"));
     for place in [&folder, &other] {
         fs::create_dir(place).unwrap();

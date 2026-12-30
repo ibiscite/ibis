@@ -212,7 +212,7 @@ fn a_document_ibis_cannot_read_refuses_without_checking() {
 fn formatting_refuses_linked_parents_before_comparing_file_identity() {
     use super::format::{FormatRefusal, FormatRequest, FormatResult};
     let fixture = Fixture::new(LIBRARY);
-    let root = ibis_sources::real_path(&fixture.folder.path()).unwrap();
+    let root = ibis_sources::real_path(fixture.folder.path()).unwrap();
     let draft = fixture.file("draft.docx", "not parsed during preflight");
     let linked = root.join("linked");
     std::os::unix::fs::symlink(&root, &linked).unwrap();
@@ -797,9 +797,7 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(
-        ibis_sources::real_path(&fixture.folder.path())
-            .unwrap()
-            .join("vale.pdf"),
+        ibis_sources::real_path(fixture.folder.path()).unwrap().join("vale.pdf"),
         "%PDF-1.7\n",
     )
     .unwrap();
@@ -864,7 +862,7 @@ fn a_page_of_another_attached_edition_never_passes_unsaid() {
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let folder = ibis_sources::real_path(&fixture.folder.path()).unwrap();
+    let folder = ibis_sources::real_path(fixture.folder.path()).unwrap();
     std::fs::write(folder.join("vale.pdf"), "%PDF-1.7\n").unwrap();
     std::fs::write(folder.join("first.pdf"), "%PDF-1.7\nfirst\n").unwrap();
     fixture.engine.reload_libraries(None, &Cancellation::default()).unwrap();

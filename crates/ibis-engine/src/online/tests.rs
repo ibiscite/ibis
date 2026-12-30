@@ -2018,7 +2018,7 @@ fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
     use std::os::unix::fs::PermissionsExt;
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
-    let home = ibis_sources::real_path(&folder.path()).unwrap();
+    let home = ibis_sources::real_path(folder.path()).unwrap();
     let program = home.join("invented-ibis");
     let engine = server
         .engine(&home, true)

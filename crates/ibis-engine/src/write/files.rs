@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn a_stopped_rename_respects_every_path_to_the_same_file() {
         let dir = tempfile::tempdir().unwrap();
-        let base = ibis_sources::real_path(&dir.path()).unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let folder = base.join("papers");
         std::fs::create_dir(&folder).unwrap();
         std::os::unix::fs::symlink(&folder, base.join("alias")).unwrap();
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn recovery_does_not_follow_a_replacement_library_link() {
         let dir = tempfile::tempdir().unwrap();
-        let base = ibis_sources::real_path(&dir.path()).unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("maps.bib");
         std::fs::write(base.join("other.bib"), LEE).unwrap();
         std::os::unix::fs::symlink("other.bib", &bib).unwrap();
@@ -865,7 +865,7 @@ mod tests {
     #[test]
     fn a_swap_with_the_same_time_and_length_stops_a_rename() {
         let dir = tempfile::tempdir().unwrap();
-        let base = ibis_sources::real_path(&dir.path()).unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("maps.bib");
         std::fs::write(&bib, LEE).unwrap();
         let scan = base.join("scan.pdf");
@@ -910,7 +910,7 @@ mod tests {
     #[cfg(unix)]
     fn undo_keeps_the_name_another_entry_uses_through_a_link() {
         let dir = tempfile::tempdir().unwrap();
-        let base = ibis_sources::real_path(&dir.path()).unwrap();
+        let base = ibis_sources::real_path(dir.path()).unwrap();
         let bib = base.join("library.bib");
         std::fs::write(&bib, LEE).unwrap();
         std::fs::write(base.join("scan.pdf"), "atlas").unwrap();
