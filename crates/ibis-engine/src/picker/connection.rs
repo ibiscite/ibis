@@ -619,6 +619,10 @@ impl<'a> Connection<'a> {
                         _ => return read(),
                     }
                 }
+                let recording = match &request {
+                    SettingsChangeRequest::SetKey { row, .. } => Some(*row),
+                    _ => None,
+                };
                 let clear_history = matches!(request, SettingsChangeRequest::ClearHistory {});
                 let endpoint_change = matches!(
                     request,
@@ -675,6 +679,7 @@ impl<'a> Connection<'a> {
                 } else {
                     (edit()?, self.editors.status())
                 };
+                self.settings_window.key_refusal = recording.zip(saved.key_refusal.clone());
                 saved.editor_endpoint = endpoint;
                 let history = self.history();
                 if clear_history {

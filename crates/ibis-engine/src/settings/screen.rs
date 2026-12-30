@@ -15,10 +15,12 @@ pub(crate) struct Window {
     query: String,
     controls: HashMap<String, Answer>,
     pending: Option<bool>,
+    pub(crate) key_refusal: Option<(SettingsRowId, String)>,
     pub(crate) updates: Option<UpdatesResult>,
 }
 
 enum Answer {
+    Record,
     Press(Effect),
     Set(bool, Effect),
     Choose(Vec<SettingsDetailChoice>),
@@ -73,6 +75,15 @@ impl Window {
             Filter { query } if query.len() <= 4096 && !self.path.is_empty() => {
                 self.query = query;
                 return Ok(None);
+            }
+            Record { screen, row, binding } if screen == self.number && binding.len() <= 4096 => {
+                if !matches!(self.controls.get(&format!("{row:?}")), Some(Answer::Record)) {
+                    return Err(bad());
+                }
+                change(Change::SetKey {
+                    row,
+                    binding: Some(binding),
+                })
             }
             Press { screen, id } if screen == self.number => {
                 let Some(Answer::Press(effect)) = self.controls.get(&id) else {
@@ -250,7 +261,13 @@ impl Window {
                         }
                         continue;
                     }
-                    rows.push(view.row(row, saved)?);
+                    let mut line = view.row(row, saved)?;
+                    if let Some((id, why)) = &self.key_refusal
+                        && *id == row.id
+                    {
+                        line.description.clone_from(why);
+                    }
+                    rows.push(line);
                     if row.id == SettingsRowId::SearchLibrary && matches!(d::Platform::HERE, d::Platform::Windows) {
                         rows.push(native(SettingsSlot::Palette));
                     }
@@ -477,6 +494,7 @@ impl View {
         let mut parts = vec![];
         let mut link = false;
         let mut trailing = String::new();
+        let mut shortcut = None;
         let slot = |slot| Part::Native { slot };
         let part = match (&row.control, &row.binding) {
             (C::Toggle { .. }, B::Preference { key }) => {
@@ -569,6 +587,24 @@ impl View {
                     key: d::Action::CopyDiagnostics,
                 },
             ) => self.button(id, words(button), false, Effect::CopyDiagnostics {}),
+            (C::Shortcut { .. }, B::Command) if cfg!(target_os = "linux") => {
+                if let Some(key) = saved.keys.iter().find(|key| key.row == Some(row.id)) {
+                    shortcut = key.keys.first().cloned();
+                    if key.custom {
+                        parts.push(self.button(
+                            format!("{id}/reset"),
+                            words("shortcuts-use-default"),
+                            false,
+                            change(Change::SetKey {
+                                row: row.id,
+                                binding: None,
+                            }),
+                        ));
+                    }
+                }
+                self.controls.insert(id, Answer::Record);
+                slot(SettingsSlot::Shortcut)
+            }
             (C::Shortcut { .. }, _) => slot(SettingsSlot::Shortcut),
             (C::Library { .. }, _) => slot(SettingsSlot::Library),
             (C::Integration { .. }, _) => slot(SettingsSlot::Integration),
@@ -601,6 +637,7 @@ impl View {
             disabled: !enabled,
             link,
             trailing,
+            shortcut,
             ..Default::default()
         })
     }
@@ -720,6 +757,37 @@ mod tests {
                 "{:?}",
                 page.id
             );
+            if cfg!(target_os = "linux") && page.id == SettingsPageId::Shortcuts {
+                let row = page
+                    .groups
+                    .iter()
+                    .flat_map(|g| &g.rows)
+                    .find(|r| matches!(r.binding, d::Binding::Command))
+                    .unwrap()
+                    .id;
+                let record = |screen| SettingsAct::Record {
+                    screen,
+                    row,
+                    binding: "Ctrl+F8".into(),
+                };
+                let fresh = turn(SettingsAct::Refresh {}).unwrap();
+                assert!(turn(record(screen.number)).is_err());
+                let working = turn(record(fresh.number)).unwrap();
+                let Some(Effect::Change {
+                    request: Change::SetKey { row: recorded, .. },
+                    ..
+                }) = working.effect
+                else {
+                    panic!("recording must change the displayed shortcut");
+                };
+                assert_eq!(recorded, row);
+                assert!(turn(record(fresh.number)).is_err());
+                turn(SettingsAct::Finished {
+                    screen: working.number,
+                    success: false,
+                })
+                .unwrap();
+            }
             if let Some(Part::Button { id, .. }) = rows
                 .iter()
                 .flat_map(|r| &r.parts)

@@ -442,10 +442,15 @@ pub enum SettingsReadRequest {
     Act { input: SettingsAct },
 }
 
-/// Only a press requires the exact screen. An edit names its control and desired value.
+/// Press, Back and Record require the exact screen. A value edit names its control and desired value.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "act", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsAct {
+    Record {
+        screen: u64,
+        row: SettingsRowId,
+        binding: String,
+    },
     Show {
         page: SettingsPageId,
         detail: Option<SettingsDetailTarget>,
@@ -512,6 +517,9 @@ pub struct SettingsSection {
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLine {
+    /// A recorded command uses the platform's notation for its current keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<super::picker::PickerKeyChord>,
     pub origin: Option<SettingsRowId>,
     pub label: String,
     pub description: String,
