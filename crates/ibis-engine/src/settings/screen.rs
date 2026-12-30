@@ -374,6 +374,11 @@ impl View {
         } else {
             words(row.help_line)
         };
+        if row.id == SettingsRowId::SettingsFile
+            && let Some(note) = &saved.file.note
+        {
+            description.clone_from(note);
+        }
         let mut parts = vec![];
         let mut link = false;
         let mut trailing = String::new();
