@@ -592,6 +592,45 @@ impl Back {
     }
 }
 
+// Typing over a citation can erase its Docs range. Put the missing
+// citations in their original order for the formatter alone. Only the
+// edits approved by Undo can take runs from it, on an exact text match.
+fn formatting_copy(now: &Snapshot, original: &[Edit]) -> Snapshot {
+    let mut copy = now.clone();
+    let mut next = copy.fields.len();
+    let positions: std::collections::HashMap<_, _> = now
+        .fields
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| Some((spot(&f.code)?, i)))
+        .collect();
+    for edit in original.iter().rev() {
+        if let Some(&index) = positions.get(&edit.spot) {
+            next = index;
+            continue;
+        }
+        if edit.spot == PREFS {
+            continue;
+        }
+        let Some(raw) = edit.before.as_ref().and_then(|t| t.text.as_deref()) else {
+            continue;
+        };
+        if let Ok((code, text, note)) = serde_json::from_str::<(String, String, bool)>(raw) {
+            copy.fields.insert(
+                next,
+                DocField {
+                    id: format!("missing:{}", edit.spot),
+                    code,
+                    text,
+                    note: u32::from(note),
+                    ..DocField::default()
+                },
+            );
+        }
+    }
+    copy
+}
+
 pub(super) fn back(
     settings: &Path,
     app: FieldsApp,
@@ -601,7 +640,7 @@ pub(super) fn back(
     fields: &mut Fields<'_>,
 ) -> Result<app::Reversal<Back>, Problem> {
     let page = read(app, now, tab)?;
-    Pending::back(settings, &page, named, |step| {
+    Pending::back(settings, &page, named, |step, original| {
         let Document::App { id, .. } = &step.document else {
             return None;
         };
@@ -660,7 +699,11 @@ pub(super) fn back(
         let mut back = Back { prefs, edits, moves };
         // The named Restore Style offer already checked that every run is plain.
         if named.is_none() {
-            back.format(app, now, fields);
+            if app == FieldsApp::GoogleDocs && original.len() != step.edits.len() {
+                back.format(app, &formatting_copy(now, original), fields);
+            } else {
+                back.format(app, now, fields);
+            }
         }
         Some(back)
     })

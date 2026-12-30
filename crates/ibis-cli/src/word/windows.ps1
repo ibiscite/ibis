@@ -216,7 +216,12 @@ function Read-Fields($fields, $prefix, $note, $at, $entries, $owner) {
       if ($revised -and (Test-Tracked (Field-Range $range $result) $deletion)) { continue }
       $position = if ($note) { $at } else { $range.Start }
       $id = "$prefix$i"
-      $item = @{ id = $id; at = $position; note = $note; code = $code; text = [string]$result.Text; held = (Test-Held $result) -or (Test-Commented $result) }
+      $text = [string]$result.Text
+      $cause = if (Test-Commented $result) { 'comment' }
+        elseif ($text.Contains([char]1)) { 'picture' }
+        elseif ($text.Contains([char]2)) { 'note' }
+        elseif (Test-Held $result) { 'revision' }
+      $item = @{ id = $id; at = $position; note = $note; code = $code; text = $text; held = [bool]$cause; cause = $cause }
       if ($null -ne $entries) {
         $entries[$id] = @{ field = $field; owner = $owner; count = $count; item = $item; code = $range; result = $result }
       }
@@ -337,6 +342,7 @@ function Selection-Snapshot($doc, $range, $outline) {
 }
 
 function Add-Citation($doc, $range, $request, $edit) {
+  $inNote = $false
   $range.Collapse(0)
   if ($range.Start -ne $request.point) { $range.SetRange($request.point, $request.point) }
   foreach ($step in $request.steps) {
@@ -360,24 +366,43 @@ function Add-Citation($doc, $range, $request, $edit) {
         $range.InsertAfter([string]$step.text)
         $range.Collapse(0)
       }
-      'insert-field' {
-        if ($step.footnote) {
-          $note = $doc.Footnotes.Add($range)
-          $range = $note.Range
-          $range.Collapse(0)
-        }
-      }
+      'insert-field' { $inNote = $step.footnote }
     }
   }
-  # A new ADDIN lacks a writable result range on Windows. Start with a
-  # QUOTE result, then set the ADDIN code, as Zotero does.
-  # The result is literal document text, never part of an instruction.
-  $quoted = '""'
-  $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
-  $field.Code.Text = $edit.code
-  $field.Result.Text = $edit.text
-  if (!$edit.code.Equals([string]$field.Code.Text) -or !$edit.text.Equals([string]$field.Result.Text)) {
-    throw 'Word did not keep the new field.'
+  $note = $field = $null
+  $point = $range.Start
+  try {
+    if ($inNote) {
+      $note = $doc.Footnotes.Add($range)
+      $range = $note.Range
+      $range.Collapse(0)
+    }
+    # Start with an empty QUOTE. No part of the citation is an instruction.
+    $quoted = '""'
+    $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
+    $field.Code.Text = $edit.code
+    $field.Result.Text = $edit.text
+    if (!$edit.code.Equals([string]$field.Code.Text) -or !$edit.text.Equals([string]$field.Result.Text)) {
+      throw 'Word did not keep the new field.'
+    }
+  } catch {
+    if ($field) {
+      $instruction = ([string]$field.Code.Text).Trim()
+      if (($instruction -cne $edit.code.Trim() -and $instruction -notmatch '^QUOTE\s+""$') -or
+          ($field.Result.Text -and !$edit.text.Equals([string]$field.Result.Text))) { throw }
+    }
+    if ($note -and $note.Reference.Start -eq $point -and (Test-FreeMark $note.Reference @())) {
+      $body = $note.Range
+      if (!(Test-Plain $body)) { throw }
+      if (!$field -and !$body.Fields.Count -and (Test-NotePrefix $body.Text)) {
+        $note.Delete()
+      } elseif ($field -and $body.Fields.Count -eq 1 -and $body.End -eq $field.Result.End + 1) {
+        $outside = Read-Outside $body.Duplicate @('new') @{ new = @{code=$field.Code; result=$field.Result} }
+        if ($null -ne $outside -and (Test-NotePrefix $outside)) { $note.Delete() }
+      }
+    } elseif (!$inNote -and $field -and $field.Code.Start -eq $point + 1 -and
+              (Test-Plain (Field-Range $field.Code $field.Result))) { $field.Delete() }
+    throw
   }
   $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
   if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
@@ -443,7 +468,7 @@ function Test-NotePrefix([string]$text) {
   !$text.Length -or $text.Equals(' ') -or $text.Equals($mark) -or $text.Equals($mark + ' ')
 }
 
-function Write-Edits($index, $edits) {
+function Write-Edits($doc, $index, $edits) {
   foreach ($edit in $edits) {
     $field = $index[$edit.id].field
     # Earlier writes may have taken time or moved this field since the scan.
@@ -1013,7 +1038,7 @@ $undo = $null
           $new[0].oldText = $new[0].text
         }
         $writing = $true
-        $null = Write-Batch $word $doc { Write-Edits $index $request.edits }
+        $null = Write-Batch $word $doc { Write-Edits $doc $index $request.edits }
         if ($timer) { $times.format = $timer.ElapsedMilliseconds; $timer.Restart() }
         if ($null -ne $request.pieces) {
           # Complete the update on the document whose fields were just written,

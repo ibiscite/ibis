@@ -263,6 +263,8 @@ impl Outcome {
 pub struct Left {
     #[serde(flatten)]
     pub kept: KeptField,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<super::HeldBy>,
     /// The field to name when the person accepts the correction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original: Option<DocField>,
@@ -859,6 +861,7 @@ pub(super) fn outcome(snapshot: &Snapshot, answer: &FieldsAnswer, edits: &[Edit]
                 }
                 Some(field)
             }),
+            cause: shown(&kept.id).and_then(|f| f.cause),
             kept: kept.clone(),
         })
         .collect();

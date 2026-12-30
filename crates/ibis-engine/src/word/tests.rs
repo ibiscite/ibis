@@ -228,6 +228,7 @@ impl Document for Paper {
                 code: code.clone(),
                 text: text.clone(),
                 fixed: false,
+                cause: None,
                 held: (index == 0 && hold_first) || self.held.get(index).copied().unwrap_or(false),
             })
             .collect();

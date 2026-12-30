@@ -1,6 +1,7 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
 use super::{DocField, Document, Problem, Snapshot, Word, revision_state};
+use ibis_engine::word::HeldBy;
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -371,8 +372,12 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         }
         let r = prop(b"2475", &f)?;
         let mut begin = None;
+        let mut unreadable = false;
         let (deleted, held) = match &plans[job.story] {
-            None => optional(range_state(s, &c, &r), (false, true))?,
+            None => optional(range_state(s, &c, &r).map(Some), None)?.unwrap_or_else(|| {
+                unreadable = true;
+                (false, false)
+            }),
             Some(v) if v.is_empty() => (false, false),
             Some(v) => {
                 let start = s.position(START, &c)?;
@@ -389,14 +394,22 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
             return Ok(None);
         }
         let comments = &facts.comments[job.story];
-        let held = held
-            || if comments.is_empty() {
-                false
-            } else {
-                let lo = s.position(START, &r)?;
-                let hi = s.position(END, &r)?;
-                comments.iter().any(|&(from, to)| from < hi && to > lo)
-            };
+        let text = s.content(&r)?;
+        let cause = if comments.contains(&(0, i32::MAX)) {
+            Some(HeldBy::Unplaced)
+        } else if !comments.is_empty() && {
+            let lo = s.position(START, &r)?;
+            let hi = s.position(END, &r)?;
+            comments.iter().any(|&(from, to)| from < hi && to > lo)
+        } {
+            Some(HeldBy::Comment)
+        } else if text.contains('\u{1}') {
+            Some(HeldBy::Picture)
+        } else if text.contains('\u{2}') {
+            Some(HeldBy::Note)
+        } else {
+            held.then_some(HeldBy::Revision)
+        };
         let at = match (job.story, begin) {
             // In a single story field order already is document order. The
             // placement search also measured the caret in these units.
@@ -411,9 +424,10 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
             new_note: false,
             note: job.note as u32,
             code,
-            text: s.content(&r)?,
+            text,
             fixed: false,
-            held,
+            held: unreadable || cause.is_some(),
+            cause,
         }))
     })?;
     Ok(rows.into_iter().flatten().collect())

@@ -168,7 +168,7 @@ impl Pending {
         settings: &Path,
         page: &Page,
         named: Option<&Fingerprint>,
-        prepare: impl FnOnce(&Step) -> Option<T>,
+        prepare: impl FnOnce(&Step, &[super::Edit]) -> Option<T>,
     ) -> Result<Reversal<T>, WriteError> {
         let book = Logbook::beside(settings);
         let alone = alone(settings, page)?;
@@ -191,7 +191,10 @@ impl Pending {
         let mut step = record.asked(0);
         let mut states = record.states[0].iter();
         step.edits.retain(|_| states.next() == Some(&State::TakingBack));
-        let Some(inverse) = (!step.edits.is_empty()).then(|| prepare(&step)).flatten() else {
+        let Some(inverse) = (!step.edits.is_empty())
+            .then(|| prepare(&step, &record.change.steps[0].edits))
+            .flatten()
+        else {
             for state in &mut record.states[0] {
                 if *state == State::TakingBack {
                     *state = State::Left(Why::Changed);

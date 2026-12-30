@@ -212,6 +212,32 @@ pub(crate) use mac::Word;
 #[cfg(windows)]
 pub(crate) use windows::Word;
 
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_desktop_names_what_it_kept_in_place() {
+    use ibis_engine::word::{HeldBy, Left};
+    for (cause, name) in [
+        (HeldBy::Comment, "comment"),
+        (HeldBy::Revision, "tracked change"),
+        (HeldBy::Picture, "picture"),
+        (HeldBy::Note, "note"),
+    ] {
+        let left = Left {
+            kept: ibis_engine::KeptField {
+                id: "b1".into(),
+                reason: ibis_engine::KeptReason::Held,
+                correction: None,
+            },
+            cause: Some(cause),
+            original: None,
+        };
+        let words = super::held_words(&[left]);
+        assert_eq!(words.len(), 1);
+        assert!(words[0].contains(name), "{words:?}");
+        assert_eq!(words[0].contains("tracked change"), cause == HeldBy::Revision);
+    }
+}
+
 /// What the Mac's scripts are asked and answer when citations change place.
 /// A note is named `n3` or `e1`, as in the ids of its fields.
 #[cfg(any(target_os = "macos", test))]
@@ -1157,7 +1183,56 @@ end builtinStyle"#;
     // the person can be typing elsewhere throughout a refresh.
     const INSERT_FIELD: &str = r#"
 on insertField(d, p, storyID, code, inNote, gapText, shown)
-  global madeNote
+  global madeNote, madeField, madeAt
+  set madeNote to missing value
+  set madeField to missing value
+  set madeAt to p
+  try
+    return my putField(d, p, storyID, code, inNote, gapText, shown)
+  on error why number failureNumber
+    if failureNumber is not -1712 then
+      try
+        my withdrawField(d, p, code, shown)
+      end try
+    end if
+    error why number failureNumber
+  end try
+end insertField
+
+-- Only the objects just returned by make, still at the insertion point.
+on withdrawField(d, pointInText, code, shown)
+  global madeNote, madeField, madeAt
+  tell application "Microsoft Word"
+    if (name of active document) is not (name of d) then return
+    set shownNow to ""
+    if madeField is not missing value then
+      if (start of content of field code of madeField) is not (madeAt + 1) then return
+      set shownNow to my shownText(content of result range of madeField)
+      if field type of madeField is not field auto text list then
+        if not my isSame(content of field code of madeField, code) then return
+        if shownNow is not "" and not my isSame(shownNow, shown) then return
+      end if
+    end if
+    if madeNote is not missing value then
+      if (start of content of note reference of madeNote) is not pointInText then return
+      if not my freeNote(madeNote) then return
+      set body to text object of madeNote
+      set expectedCount to 0
+      if madeField is not missing value then set expectedCount to 1
+      if (count of fields of body) is not expectedCount then return
+      if not my justCitation(my shownText(content of body), shownNow) then return
+      delete madeNote
+      set madeNote to missing value
+    else if madeField is not missing value then
+      if not my plainRange(field code of madeField) or not my plainRange(result range of madeField) then return
+      if shownNow is not "" and not my isSame(shownNow, shown) then return
+      delete madeField
+    end if
+  end tell
+end withdrawField
+
+on putField(d, p, storyID, code, inNote, gapText, shown)
+  global madeNote, madeField, madeAt
   tell application "Microsoft Word"
     if storyID is "" then
       set spot to create range d start p end p
@@ -1180,36 +1255,25 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
     set initialText to shown
     -- A list separator, quotes and switches can be field syntax.
     -- Put those citations directly in the result as literal text.
-    if shown contains ";" or shown contains quote or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
+    if shown contains ";" or shown contains quote or shown contains "“" or shown contains "”" or shown contains "„" or shown contains "‟" or shown contains "«" or shown contains "»" or shown contains "\\" or shown contains return or shown contains linefeed or shown contains tab then set initialText to ""
     set instruction to ""
     if initialText is not "" then set instruction to quote & initialText & quote
-    try
-      -- Word creates ADDIN without a result separator. AutoTextList
-      -- supplies one, so the result stays inside the field.
-      if storyID is "" then
-        make new field at spot with properties {field type:field auto text list, field text:instruction}
+    set madeAt to p
+    -- Word creates ADDIN without a result separator. AutoTextList
+    -- supplies one, so the result stays inside the field.
+    if storyID is "" then
+      set madeField to make new field at spot with properties {field type:field auto text list, field text:instruction}
+    else
+      set body to text object of (my noteOf(d, character 1 of storyID, text 2 thru -1 of storyID))
+      set offsetInNote to my noteOffset(body, p)
+      if offsetInNote is 0 then
+        if p is not (start of content of body) then error number -128
+        set madeField to make new field at beginning of body with properties {field type:field auto text list, field text:instruction}
       else
-        set body to text object of (my noteOf(d, character 1 of storyID, text 2 thru -1 of storyID))
-        set offsetInNote to my noteOffset(body, p)
-        if offsetInNote is 0 then
-          if p is not (start of content of body) then error number -128
-          make new field at beginning of body with properties {field type:field auto text list, field text:instruction}
-        else
-          if p is not (end of content of character offsetInNote of body) then error number -128
-          make new field at after character offsetInNote of body with properties {field type:field auto text list, field text:instruction}
-        end if
+        if p is not (end of content of character offsetInNote of body) then error number -128
+        set madeField to make new field at after character offsetInNote of body with properties {field type:field auto text list, field text:instruction}
       end if
-    on error why number failureNumber
-      if inNote is "1" and failureNumber is not -1712 then
-        try
-          if (count of fields of body) is 0 and my shownText(content of body) is "" then
-            delete newNote
-            set madeNote to missing value
-          end if
-        end try
-      end if
-      error why number failureNumber
-    end try
+    end if
     if storyID is "" then
       set lo to p - 1
       if lo < 0 then set lo to 0
@@ -1249,7 +1313,7 @@ on insertField(d, p, storyID, code, inNote, gapText, shown)
     end repeat
     error number -1728
   end tell
-end insertField"#;
+end putField"#;
 
     // A hidden _Ref bookmark can be the only thing targeting a note mark.
     // Include hidden bookmarks for the check, then restore the setting.
@@ -1502,7 +1566,7 @@ on applyFields(argv)
       set parts to items dataAt thru (dataAt + 10) of argv
       set f to my verifyField(argv, d, k, parts)
       set beganWriting to true
-      my writeField(argv, f, k, parts)
+      my writeField(argv, d, f, k, parts)
     end repeat
     my verifyStory(argv, d, fieldTotal, expectedPrefs)
     if prefEnd > 4 then my writePreferences(d, items 5 thru prefEnd of argv)
@@ -1523,7 +1587,7 @@ on verifyStory(argv, d, fieldTotal, expectedPrefs)
   my checkedStory(argv, fieldTotal, expectedPrefs)
 end verifyStory
 
-on writeField(argv, f, k, parts)
+on writeField(argv, d, f, k, parts)
   my writeCode(f, item 6 of parts)
   set f to my checkedField(argv, k, item 6 of parts, item 5 of parts)
   my writeResult(f, item 7 of parts)
@@ -1887,7 +1951,7 @@ on verifyField(argv, d, k, parts)
   return f
 end verifyField
 
-on writeField(argv, f, k, parts)
+on writeField(argv, d, f, k, parts)
   set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly} to items 4 thru 11 of parts
   tell application "Microsoft Word"
     if code is "" then
@@ -2085,7 +2149,7 @@ on run argv
             osascript(
                 &format!(
                     "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}\
-                     {WRITE_PREFS}{WRITE_INPUT}{INSERT}"
+                     {BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{PLAIN_RANGES}{NOTE_BODY}{WRITE_PREFS}{WRITE_INPUT}{INSERT}"
                 ),
                 &[input.path().to_str().ok_or(Problem::Engine)?],
                 ScriptKind::Change,
@@ -2471,9 +2535,7 @@ on run argv
             }
         }
 
-        #[test]
-        #[ignore = "needs Microsoft Word for Mac"]
-        fn every_script_for_word_compiles() {
+        fn scripts() -> BTreeSet<String> {
             SCRIPTS.set(Some(BTreeSet::new()));
             let mut seen = 0;
             // The answers are empty, so a step can stop after its script went out.
@@ -2549,10 +2611,110 @@ on run argv
             word.write(Some(&prefs), &[edit("b1", &[], false, false)]).unwrap();
             sent("going back to a style");
 
+            SCRIPTS.take().unwrap()
+        }
+
+        // Word's compiler accepts an unbound name. Check the locals of
+        // each handler separately, including both forms of writeField.
+        fn unbound(source: &str) -> BTreeSet<String> {
+            let terms =
+                "active after alias all and applescript application as at auto before beginning scope bold bookmark
+                bookmarks boolean by caps case character characters class code color comment comments considering
+                contain contains content contents count create current custom date delete delimiters depth
+                diacriticals div document documents does double else end endnote endnotes entry_index equal
+                error every exists exit false field fields file first font footnote footnotes format from full
+                get global greater hidden highlight hyperlink hyphens id if in indent index information inline
+                insert integer is italic item items last left length less level line linefeed list locked main
+                make missing move my name new no non none normal not note number object objects of on only or
+                out outline paragraph paragraphs posix properties property protection punctuation quote range
+                read real reference repeat result return reverse revision revisions seconds selection set shapes
+                show single size small space start starts story strike string style subscript superscript tab
+                tables tell text than then through thru timeout times to track true try type underline utf8 value
+                variable while white window windows with word heading utf";
+            let mut unknown = BTreeSet::new();
+            let mut bound = BTreeSet::new();
+            let mut handler = String::new();
+            let mut branches = Vec::new();
+            for line in source.lines() {
+                let line = line
+                    .split("--")
+                    .next()
+                    .unwrap()
+                    .split('"')
+                    .step_by(2)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let tokens: Vec<_> = line
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .filter(|s| s.starts_with(|c: char| c.is_ascii_alphabetic()))
+                    .collect();
+                if line.starts_with("on ") {
+                    handler = tokens[1].to_owned();
+                    branches.clear();
+                    bound.clear();
+                    bound.extend(tokens.iter().skip(1).map(|s| s.to_string()));
+                    continue;
+                }
+                if line.starts_with("end ") || handler.is_empty() {
+                    continue;
+                }
+                // An assignment on a path that returns (such as deleting
+                // a note) cannot supply the later formatting path.
+                match tokens.as_slice() {
+                    ["if", .., "then"] => branches.push(bound.clone()),
+                    ["end", "if"] => {
+                        branches.pop();
+                    }
+                    ["return"] if !branches.is_empty() => bound.clone_from(branches.last().unwrap()),
+                    _ => {}
+                }
+                for (i, &name) in tokens.iter().enumerate() {
+                    let after = &tokens[i + 1..];
+                    match name {
+                        "set" if after.get(1) == Some(&"to") || line.contains("set {") => {
+                            bound.extend(after.iter().take_while(|s| **s != "to").map(|s| s.to_string()));
+                        }
+                        "repeat" if after.first() == Some(&"with") => {
+                            bound.insert(after[1].to_owned());
+                        }
+                        "global" | "local" => bound.extend(after.iter().map(|s| s.to_string())),
+                        "error" if i == 1 && tokens[0] == "on" => bound.extend(after.iter().map(|s| s.to_string())),
+                        _ => {}
+                    }
+                    if name == "body" && line.contains("outline level body text")
+                        || bound.contains(name)
+                        || i > 0 && tokens[i - 1] == "my"
+                        || terms
+                            .split_whitespace()
+                            .any(|term| term.eq_ignore_ascii_case(name.trim_end_matches(|c: char| c.is_ascii_digit())))
+                        || name == "ibisLimit"
+                        || name == "s" && line.contains("AppleScript's")
+                    {
+                        continue;
+                    }
+                    unknown.insert(format!("{handler}: {name}"));
+                }
+            }
+            unknown
+        }
+
+        #[test]
+        fn every_handler_has_its_arguments() {
+            let mut missing = BTreeSet::new();
+            for script in scripts() {
+                let source = bounded(&script, "end", Duration::from_secs(30));
+                missing.extend(unbound(&source));
+            }
+            assert!(missing.is_empty(), "{missing:?}");
+            let broken = FIELDS.replace("writeField(argv, d,", "writeField(argv,");
+            assert!(unbound(&broken).iter().any(|s| s.ends_with(": d")));
+        }
+
+        #[test]
+        #[ignore = "needs Microsoft Word for Mac"]
+        fn every_script_for_word_compiles() {
             let folder = tempfile::tempdir().unwrap();
-            let refused: Vec<_> = SCRIPTS
-                .take()
-                .unwrap()
+            let refused: Vec<_> = scripts()
                 .iter()
                 .filter_map(|source| {
                     let script = folder.path().join("invented.applescript");
@@ -2730,6 +2892,19 @@ end run"#
             assert_eq!(word.selected_citation(&snapshot), Ok(Some(id)));
             assert_eq!(word.body_point(), None);
         }
+    }
+
+    #[test]
+    fn quoted_titles_never_become_field_instructions() {
+        let (_, text) = INSERT_FIELD.split_once("set initialText to shown").unwrap();
+        let (choice, _) = text.split_once("set madeAt to p").unwrap();
+        let script = format!(
+            "on run argv\nset shown to item 1 of argv\nset initialText to shown\n{choice}\nreturn instruction\nend run"
+        );
+        for title in ["\"Map\"", "“Map”", "„Map‟", "«Map»"] {
+            assert_eq!(osascript(&script, &[title], ScriptKind::Read).unwrap(), "");
+        }
+        assert_eq!(osascript(&script, &["Map"], ScriptKind::Read).unwrap(), "\"Map\"");
     }
 
     #[test]
@@ -2995,7 +3170,7 @@ on verifyField(argv, d, k, parts)
   if seen is failAt then error number -128
   return k
 end verifyField
-on writeField(argv, f, k, parts)
+on writeField(argv, d, f, k, parts)
 end writeField
 {BATCH}
 on run argv
@@ -3119,6 +3294,33 @@ end run
         }
         assert_eq!(problem(-1712, ScriptKind::Read), Problem::ReadTimedOut);
     }
+}
+
+#[test]
+fn powershell_functions_name_their_inputs() {
+    // Builtins, script constants, the timer and the two collections
+    // scoped to a story by Read-Document.
+    let outer = "true false null matches _ script:trackingOff deletion insertion styles revisionsPerField timer times changes comments";
+    let mut unknown = Vec::new();
+    for part in include_str!("windows.ps1").split("\nfunction ").skip(1) {
+        let (body, _) = part.split_once("\n}").unwrap();
+        let mut locals: std::collections::BTreeSet<_> = outer.split_whitespace().collect();
+        for (i, line) in body.lines().enumerate() {
+            for tail in line.split('#').next().unwrap().split('$').skip(1) {
+                let name = tail
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != ':')
+                    .next()
+                    .unwrap();
+                let rest = tail[name.len()..].trim_start();
+                if i == 0 || rest.starts_with('=') || rest.starts_with("in ") {
+                    locals.insert(name);
+                } else if !name.is_empty() && !locals.iter().any(|v| v.eq_ignore_ascii_case(name)) {
+                    unknown.push((body.lines().next().unwrap(), name));
+                }
+            }
+        }
+    }
+    assert!(unknown.is_empty(), "{unknown:?}");
 }
 
 /// PowerShell's -EncodedCommand is padded standard Base64 of UTF-16LE, without a BOM.
@@ -3348,6 +3550,7 @@ mod windows {
                     text: text(&field["text"]),
                     fixed: false,
                     held: field["held"].as_bool().unwrap_or_default(),
+                    cause: serde_json::from_value(field["cause"].clone()).ok(),
                 })
                 .collect();
             Ok(Snapshot {

@@ -193,6 +193,28 @@ test("Undo restores the italic words of a Chicago note", async () => {
   assert.equal(italic(), "Glass Tides");
 });
 
+test("a citation typed over before Undo does not cost the bibliography its italics", async () => {
+  const doc = new Doc("Atlas");
+  for (const [letter, title] of [["c", "Glass Tides"], ["d", "Lantern Bay"]]) {
+    const identity = "urn:ibis:" + letter.repeat(64);
+    const item_data = JSON.stringify({ id: identity, type: "book", title,
+      author: [{ family: "Dune", given: "Mina" }], issued: { "date-parts": [[2020]] } });
+    await doc.command("insert", { resolvedReferences: [{ identity, item_data }], style: "ieee" });
+  }
+  await doc.command("bibliography");
+  const italic = () => [...doc.data.text].filter((_, at) => doc.data.styles[""]?.[at]?.italic).join("");
+  const titles = italic();
+  assert.match(titles, /Glass Tides/);
+  assert.match(titles, /Lantern Bay/);
+  await doc.command("refresh", { style: "american-medical-association", defaultStyle: false });
+  const first = doc.data.text.indexOf("1");
+  assert.ok(first > 0, doc.data.text);
+  doc.edit(first, first + 1, "mine");
+  await doc.command("undo");
+  assert.match(doc.data.text, /mine/);
+  assert.equal(italic(), titles);
+});
+
 test("Ibis Undo removes the bibliography with its own heading and spacing", async () => {
   const doc = await Doc.cited("Atlas");
   const before = doc.data.text;

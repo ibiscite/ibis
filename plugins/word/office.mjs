@@ -154,6 +154,7 @@ const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
 async function trackedParts(context, ranges, reload) {
   // Queue the anchors with the revision reads. Never load comment text.
   const comments = ranges.map(range => range.getComments().load("items/id"));
+  const objects = ranges.map(r => [r.inlinePictures, r.footnotes, r.endnotes].map(list => list?.load("items")));
   const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
   reloadFields(reload);
   await context.sync();
@@ -161,8 +162,13 @@ async function trackedParts(context, ranges, reload) {
   return {
     deleted: parts.map(([current, , text]) => !current && Boolean(text)),
     inserted: parts.map(([, original, text]) => !original && Boolean(text)),
-    held: parts.map(([current, original, text], i) => comments[i].items.length > 0 ||
-      Boolean(current) && (original ? current !== original : letters(current) !== letters(text))),
+    cause: parts.map(([current, original, text], i) => {
+      if (comments[i].items.length) return "comment";
+      const [pictures, feet, ends] = objects[i];
+      if (pictures?.items.length) return "picture";
+      if (feet?.items.length || ends?.items.length) return "note";
+      if (current && (original ? current !== original : letters(current) !== letters(text))) return "revision";
+    }),
   };
 }
 
@@ -213,9 +219,9 @@ async function locate(context, selection, writing = false) {
   found.sort(order);
   // A citation the person deleted is gone, though Word still counts it.
   const cited = found.filter(({ field }) => isZotero(field));
-  const { deleted, held, inserted } = await trackedParts(context, cited.map(({ result }) => result), writing ? cited : []);
+  const { deleted, cause, inserted } = await trackedParts(context, cited.map(({ result }) => result), writing ? cited : []);
   const selected = places?.find(({ place }) => ["Contains", "ContainsStart", "ContainsEnd", "Equal"].includes(place.value))?.id ?? null;
-  cited.forEach((entry, at) => { entry.held = held[at]; entry.inserted = inserted[at]; });
+  cited.forEach((entry, at) => { entry.cause = cause[at]; entry.held = Boolean(cause[at]); entry.inserted = inserted[at]; });
   return {
     caret: selected,
     tracking: context.document.changeTrackingMode ?? "Off",
@@ -239,8 +245,8 @@ export async function read(context) {
 function snapshot(found) {
   return {
     prefs: found.prefs,
-    fields: found.fields.map(({ id, field, note, result, held, inserted }) => ({
-      id, code: field.code, text: result.text, note, ...(held ? { held } : {}), ...(inserted ? { inserted } : {}),
+    fields: found.fields.map(({ id, field, note, result, held, cause, inserted }) => ({
+      id, code: field.code, text: result.text, note, ...(held ? { held, cause } : {}), ...(inserted ? { inserted } : {}),
     })),
     notes: found.notes.length,
     others: otherManagers(found.all.map(({ field }) => field.code)),
@@ -571,7 +577,7 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
     if (replacement) {
       const { range, newNote, font } = replacement;
       if (replacement.caret) {
-        const { field, note } = placeSteps(range, replacement.paragraph, replacement.steps, font);
+        const { field, note } = placeSteps(range, replacement.paragraph, replacement.steps, font, replacement);
         write(field, edit, font);
         (note ? note.reference : field).select("End");
         continue;
@@ -780,7 +786,7 @@ async function readyToInsert(context, placement, target, original, insert) {
   return { ...current, found, steps };
 }
 
-function placeSteps(range, paragraph, steps, font) {
+function placeSteps(range, paragraph, steps, font, made) {
   let field, note, space;
   for (const step of steps) {
     switch (step.step) {
@@ -802,8 +808,10 @@ function placeSteps(range, paragraph, steps, font) {
         break;
       case "insert-field":
         note = step.footnote ? range.insertFootnote("") : null;
+        made.note = note;
         field = note ? newField(note.body.getRange("Start"), "Start", step.code)
           : space ? newField(space, "After", step.code, font) : newField(range, "End", step.code, font);
+        made.field = field;
         break;
     }
   }
@@ -836,7 +844,27 @@ async function insertCitation(context, placement, pending, answer, beginWrite) {
     throw new WordActionError("actionDocumentChanged");
   }
   Object.assign(replacement, { range: now.range, paragraph: now.paragraph, steps: now.steps, font: insert.footnote ? undefined : font });
-  await writeAll(context, now.found, before, answer, replacements, beginWrite);
+  try {
+    await writeAll(context, now.found, before, answer, replacements, beginWrite);
+  } catch (error) {
+    // A lost reply can hide a complete citation. Only withdraw an empty
+    // insertion, by the handle Word gave this call.
+    if (error.word !== "actionTracking" && replacement.note) {
+      await withdrawEmptyNote(context, replacement, edit).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+async function withdrawEmptyNote(context, { note, field }, edit) {
+  const result = field?.result;
+  const alone = aloneInNote(note, result);
+  field?.load("code");
+  result?.load("text");
+  await context.sync();
+  if (!alone() || field && (result.text !== "" || field.code.trim() !== edit.code.trim())) return;
+  note.delete();
+  await context.sync();
 }
 
 // The end of what precedes a place is enough for the engine to space it.
@@ -967,13 +995,13 @@ async function measure(context, notes, ids, original, previous) {
 // whose current spelling happens to be identical to the old one.
 async function checkFields(context, entries, original, error = "actionDocumentChanged") {
   const expected = new Map(original.fields.map((field) => [field.id, field]));
-  const { deleted, held, inserted } = await trackedParts(context, entries.map(({ result }) => result), entries);
+  const { deleted, cause, inserted } = await trackedParts(context, entries.map(({ result }) => result), entries);
   const clean = new Set();
   entries.forEach(({ id, field, result }, at) => {
     const old = expected.get(id);
     if (field.code !== old.code || result.text !== old.text || deleted[at] ||
-        held[at] !== Boolean(old.held) || inserted[at] !== Boolean(old.inserted)) throw new WordActionError(error);
-    if (!held[at] && !inserted[at]) clean.add(id);
+        Boolean(cause[at]) !== Boolean(old.held) || inserted[at] !== Boolean(old.inserted)) throw new WordActionError(error);
+    if (!cause[at] && !inserted[at]) clean.add(id);
   });
   return clean;
 }
@@ -992,8 +1020,11 @@ function aloneInNote({ body, reference }, result) {
   const lists = [body.fields, body.inlinePictures, body.tables];
   for (const list of lists) list.load("items");
   const mark = protection(reference), plain = protection(body.getRange());
-  return () => mark() && reference.text === NOTE_MARK && plain() && lists[0].items.length === 1
-    && !lists[1].items.length && !lists[2].items.length && [result.text, NOTE_MARK + result.text, NOTE_MARK + " " + result.text].includes(body.text);
+  return () => {
+    const text = result ? result.text : "";
+    return mark() && reference.text === NOTE_MARK && plain() && lists[0].items.length === Number(Boolean(result))
+      && !lists[1].items.length && !lists[2].items.length && [text, NOTE_MARK + text, NOTE_MARK + " " + text].includes(body.text);
+  };
 }
 
 // Only the handles returned by this insertion can identify its copies.
