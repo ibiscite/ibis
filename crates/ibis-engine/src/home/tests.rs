@@ -2153,7 +2153,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         "draft.md now cites lantern2026."
     );
 
-    // Opened again, the document still offers it, unless it changed since.
+    // A change to the document can keep Undo waiting until its words are back.
     let again = |fixture: &mut Fixture| {
         let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
         report.undo.map(|undo| undo.change)
@@ -2161,7 +2161,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     assert_eq!(again(&mut fixture), Some(undo.change.clone()));
     let repaired = fs::read(&path).unwrap();
     fs::write(&path, "Another text [@lantern2026].\n").unwrap();
-    assert_eq!(again(&mut fixture), None);
+    assert_eq!(again(&mut fixture), Some(undo.change.clone()));
     fs::write(&path, repaired).unwrap();
 
     let undone = fixture.report(HomeWork::UndoRename {

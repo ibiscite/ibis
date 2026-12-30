@@ -134,6 +134,21 @@ function cursor_(doc, ctx) {
     above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) };
 }
 
+// Object keys can cross the sidebar bridge in a different order.
+function ordered_(value) {
+  return JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+}
+
+function print_(ctx) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256, ordered_(ctx.body), Utilities.Charset.UTF_8));
+}
+
+function unchanged_(ctx, before) {
+  return ctx.revision === before.revision || print_(ctx) === before.print;
+}
+
 function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) {
   const doc = DocumentApp.getActiveDocument();
   const id = doc.getId();
@@ -195,7 +210,7 @@ function snapshot_(ctx) {
     if (!story || !(from < to)) continue;
     const text = story.plain.slice(from, to);
     const bibl = key === "bibl";
-    fields.push({ id: key, from, to, segment, note: !!segment,
+    fields.push({ id: key, layout: data?.layout, from, to, segment, note: !!segment,
       at: segment ? main.refs[mark].startIndex : from,
       before: segment ? mark : main.refs.filter(r => r.startIndex < from).length,
       lead: lead_(story, from),
@@ -216,7 +231,7 @@ function snapshot_(ctx) {
     const { footnoteId } = r.footnoteReference;
     return [footnoteId, { lead: lead_(main, r.startIndex), text: notes[footnoteId].plain }];
   }).filter(([id]) => fields.some(f => f.segment === id)));
-  return { id, tab, revision, fields, cursor, prefs, source, marks, notes: said };
+  return { id, tab, revision, print: print_(ctx), fields, cursor, prefs, source, marks, notes: said };
 }
 
 // Each changed range carries its own step. Editing one citation must
@@ -235,7 +250,7 @@ function readDocument() { return snapshot_(context_()); }
 function anchor_(requests, target, field, prefs, source) {
   // Every write is told apart from the last, for when only its reply is lost.
   const turn = Math.random().toString(36).slice(2, 8);
-  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, prefs, source, turn }), Utilities.Charset.UTF_8);
+  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, layout: field.layout, prefs, source, turn }), Utilities.Charset.UTF_8);
   const parts = encoded.match(/.{1,190}/g);
   parts.forEach((part, i) => {
     const name = 'ibis_' + field.id + '.' + i + '.' + parts.length + '.' + part;
@@ -298,6 +313,8 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
   const marks = fields.filter(enters).map(entry);
   const shifted = index => index + marks.filter(m => m <= index).length;
   const create = [], changes = [], stale = [], left = new Set();
+  // When a field goes, its own range cannot carry the proof of Undo.
+  let witness = edits.some(e => e.code === "");
   let anchored = 0;
   for (const f of [...fields].reverse()) {
     const fresh = f.id === pending?.id, bibl = f.id === "bibl";
@@ -305,13 +322,14 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
     const written = edit && !edit.code_only;
     if (fresh && !written || written && f.held) throw Error("actionDocumentChanged");
     if (!written && !move) {
-      const same = !edit && !renew && !f.adopt;
+      const same = !edit && !renew && !f.adopt && !witness;
       if (!f.broken) anchored++;
       if (same || f.broken) continue;
+      witness = false;
       stale.push(f.id);
       const at = f.segment ? f.from : shifted(f.from);
       anchor_(changes, { tabId, ...(f.segment && { segmentId: f.segment }) },
-        { id: f.id, code: edit?.code ?? f.code, from: at, to: at + f.to - f.from }, prefs, source);
+        { id: f.id, layout: f.layout, code: edit?.code ?? f.code, from: at, to: at + f.to - f.from }, prefs, source);
       continue;
     }
     stale.push(f.id);
@@ -340,6 +358,23 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
       // The note goes with its mark.
       if (!left.has(f.segment)) changes.push({ deleteContentRange: { range: { tabId, startIndex: start, endIndex: start + 1 } } });
       left.add(f.segment);
+    } else if (!value && Array.isArray(f.layout) && f.layout.length === 2 &&
+               f.layout.every(s => typeof s === "string") && !f.segment) {
+      // Only the spaces, heading and breaks inserted with this list, still beside it.
+      const [head, tail] = f.layout;
+      const from = f.from - head.length, to = f.to + tail.length;
+      const { plain, suggested } = ctx.main;
+      const fits = bibl
+        ? /^\n{0,2}(?:[^\n]+\n)?$/.test(head) && ["", "\n"].includes(tail) && !head.includes("\ufffc") &&
+          (from === 1 || !head || head.startsWith("\n") || plain[from - 1] === "\n") && (tail || plain[to] === "\n")
+        : ["", " "].includes(head) && ["", " "].includes(tail);
+      if (fits && from >= 1 && to < plain.length &&
+          plain.slice(from, f.from) === head && plain.slice(f.to, to) === tail &&
+          !suggested.some(e => e.startIndex < to && from < e.endIndex) &&
+          !fields.some(o => o !== f && !o.segment && o.from < to && from < o.to)) {
+        start -= head.length;
+        gone = to - from;
+      }
     } else if (fresh) {
       let placed = false;
       const inline = !f.segment && ctx.main.plain[f.from];
@@ -365,12 +400,13 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
     if (prefix && !bibl) styleRuns_(changes, target, start, [[{ text: prefix }]]);
     styleRuns_(changes, target, from, paragraphs);
     if (suffix && !bibl) styleRuns_(changes, target, to, [[{ text: suffix }]]);
-    anchor_(changes, target, { id: f.id, code: edit?.code ?? f.code, from, to }, prefs, source);
+    const layout = fresh && (prefix || suffix) ? [prefix, suffix] : f.layout;
+    anchor_(changes, target, { id: f.id, layout, code: edit?.code ?? f.code, from, to }, prefs, source);
     anchored++;
   }
   // The preferences outlive the last citation, on the tab's first character.
   if (anchored) stale.push("prefs");
-  else if (prefs && (renew || !ctx.names.has("prefs"))) {
+  else if (prefs && (witness || renew || !ctx.names.has("prefs"))) {
     stale.push("prefs");
     anchor_(changes, { tabId }, { id: "prefs", from: 1, to: 2 }, prefs, source);
   }
@@ -379,7 +415,7 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
   return { requests, create };
 }
 
-function commit_(ctx, { create, requests }) {
+function commit_(ctx, { create, requests }, retry) {
   function batch(changes, revision) {
     if (!revision) throw Error("actionDocumentChanged");
     return Docs.Documents.batchUpdate({ writeControl: { requiredRevisionId: revision }, requests: changes }, ctx.id);
@@ -400,6 +436,13 @@ function commit_(ctx, { create, requests }) {
     }
     batch(requests, revision);
   } catch (failure) {
+    // Only an explicit revision refusal before the first batch can
+    // be tried again. A lost answer needs evidence from the document.
+    if (retry && !ids && /revision/i.test(failure.message)) {
+      const next = context_();
+      if (next.id === ctx.id && next.tab === ctx.tab && next.revision !== revision &&
+          print_(next) === print_(ctx)) return retry(next);
+    }
     // The document says that nothing of it is in.
     if (!settled_(ctx, create, requests, ids, batch)) throw Error(failure.message + " (unwritten)");
   }
@@ -434,7 +477,7 @@ function settled_(ctx, create, requests, ids, batch) {
 // Another person may type meanwhile. What Ibis read has to stand, wherever it
 // is now: every citation, its note's number and the text before it. The write itself is refused if anything moves after this.
 function stands_(now, before) {
-  const seen = ({ prefs, source, fields, notes }) => JSON.stringify([prefs, source, notes,
+  const seen = ({ prefs, source, fields, notes }) => ordered_([prefs, source, notes,
     fields.map(({ id, code, text, segment, before, lead, held }) => [id, code, text, segment, before, lead, held])]);
   return seen(now) === seen(before);
 }
@@ -444,14 +487,17 @@ function stands_(now, before) {
 // else: the person may have typed them again.
 function stays_(now, before) {
   if (!now || !before) return false;
-  const facts = c => JSON.stringify([c.segment, c.before, c.boundary, c.facts]);
+  const facts = c => ordered_([c.segment, c.before, c.boundary, c.facts]);
   return facts(now) === facts(before) &&
     // Another paragraph can begin alike, once the one before it is gone.
     (now.above === before.above && (now.below === before.below || !!before.tail && now.tail.startsWith(before.tail)) || now.below === before.below && now.lead === before.lead && !now.twice);
 }
 
 function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
-  const ctx = context_();
+  return apply_(context_(), before, pending, prefs, edits, moves, adopted, true);
+}
+
+function apply_(ctx, before, pending, prefs, edits, moves, adopted, retry) {
   if (ctx.id !== before.id || ctx.tab !== before.tab) return false;
   const now = snapshot_(ctx);
   if (!stands_(now, before)) return false;
@@ -459,10 +505,10 @@ function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
   // The citation goes where the caret stood when the person asked for it, also
   // if they clicked elsewhere since. Only a document that changed has to show
   // where that is now.
-  const cursor = ctx.revision === before.revision ? before.cursor : stays_(now.cursor, before.cursor) ? now.cursor : null;
+  const cursor = unchanged_(ctx, before) ? before.cursor : stays_(now.cursor, before.cursor) ? now.cursor : null;
   if (adopted.length) {
     // Text that becomes a citation has to stand exactly where the person saw it.
-    if (ctx.revision !== before.revision) return false;
+    if (!unchanged_(ctx, before)) return false;
     for (const f of adopted) {
       if (fields.some(o => o.id === f.id || o.segment === f.segment && o.from < f.to && f.from < o.to)) return false;
       fields.push({ ...f, adopt: true });
@@ -476,7 +522,8 @@ function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
     fields.splice(pending.place, 0, { ...pending, segment: cursor.segment, at: cursor.at, from: cursor.index, to: cursor.index });
   }
   const { requests, create } = plan_(ctx, fields, pending, prefs, edits, moves, source, barePrefs_(prefs) !== now.prefs);
-  return !requests.length || commit_(ctx, { requests, create });
+  return !requests.length || commit_(ctx, { requests, create },
+    retry && (next => apply_(next, before, pending, prefs, edits, moves, adopted, false)));
 }
 
 // How many fields stand before the caret.
@@ -512,7 +559,7 @@ function said_({ plain, raised }, text) {
 // or copied in Google Docs leaves its citations' ranges behind.
 function findPlain(before, texts) {
   const ctx = context_();
-  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return null;
+  if (ctx.id !== before.id || ctx.tab !== before.tab || !unchanged_(ctx, before)) return null;
   const { fields } = snapshot_(ctx);
   const spots = [];
   const look = (story, segment, at, note) => {
@@ -539,10 +586,14 @@ function findPlain(before, texts) {
 // one without letters has to be all its note says. In the text such a one could
 // be any number, so it is raised or in brackets, and the person sees each in its
 // place before anything is written: `sure` is their yes.
+function locateWord(before, fields, sure) {
+  return attachWord(before, fields, null, null, null, sure);
+}
+
 function attachWord(before, fields, prefs, edits, source, sure) {
   const ctx = context_();
-  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision ||
-      snapshot_(ctx).prefs || !fields.length || fields.length !== edits.length) return false;
+  if (ctx.id !== before.id || ctx.tab !== before.tab || !unchanged_(ctx, before) ||
+      snapshot_(ctx).prefs || !fields.length || edits && fields.length !== edits.length) return false;
   let last = { at: 0, to: 0, segment: null };
   const unsure = [];
   for (const f of fields) {
@@ -569,5 +620,5 @@ function attachWord(before, fields, prefs, edits, source, sure) {
     last = f;
   }
   if (unsure.length && !sure) return { unsure };
-  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source, true));
+  return !edits || commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source, true));
 }

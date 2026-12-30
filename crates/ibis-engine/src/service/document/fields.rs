@@ -16,7 +16,7 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
-pub(crate) use codec::{spot, stamp};
+pub(crate) use codec::{instruction, spot, stamp, with_id};
 mod works;
 
 use super::super::formatting::formatter_error;
@@ -865,7 +865,13 @@ fn refresh(
         request
     };
     let mut ids = HashSet::new();
-    let mut citation_ids = HashSet::new();
+    // A held mark cannot be renamed, even when its copy comes first.
+    let mut citation_ids = request
+        .fields
+        .iter()
+        .filter(|f| f.held)
+        .filter_map(|f| spot(&f.code)?.strip_prefix("citation ").map(str::to_owned))
+        .collect::<HashSet<_>>();
     let mut reads = Vec::with_capacity(request.fields.len());
     for field in &request.fields {
         if !ids.insert(field.id.as_str()) {
@@ -1034,7 +1040,7 @@ fn refresh(
         // A copied citation keeps its own identity.
         let id = json.get("citationID").and_then(Value::as_str).map(str::to_owned);
         let id = match id {
-            Some(id) if citation_ids.insert(id.clone()) => id,
+            Some(id) if field.held || citation_ids.insert(id.clone()) => id,
             _ => {
                 let id = random_id(10);
                 citation_ids.insert(id.clone());

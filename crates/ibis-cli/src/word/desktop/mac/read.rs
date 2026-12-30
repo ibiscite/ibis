@@ -626,7 +626,14 @@ mod tests {
         facts.notes[1].push((42, 0));
         facts.properties.push(("ZOTERO_PREF_2".into(), "b".into()));
         facts.properties.push(("ZOTERO_PREF_1".into(), "a".into()));
-        let snapshot = facts.snapshot("Paper".into(), Vec::new());
+        let field = DocField {
+            id: "b1".into(),
+            code: " ADDIN ZOTERO_ITEM CSL_CITATION {\"title\":\"A\u{1e}B\"} ".into(),
+            text: "Vale\u{1f}Fen\u{1e}May".into(),
+            ..Default::default()
+        };
+        let snapshot = facts.snapshot("Paper".into(), vec![field.clone()]);
+        assert_eq!(snapshot.fields, [field]);
         assert_eq!(snapshot.notes, 1);
         assert_eq!(snapshot.prefs.as_deref(), Some("ab"));
     }

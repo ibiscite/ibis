@@ -27,9 +27,8 @@ method. When a citation style uses notes, Ibis creates Word footnotes.
   `ibis word refresh --zotero` or `ibis word refresh --file sources.bib`.
   References missing from that library keep their stored details.
 
-`mac.mjs` and `windows.mjs` run the real Word check below. They call
-`ibis word` for insertion, bibliography, and refresh, and provide field-level
-`edit` and `read` for the check. They need Node and an
+`mac.mjs` and `windows.mjs` run the real Word check below. Both use
+`ibis word` for every action, including reading the fields and editing one citation. They need Node and an
 `ibis` command. Set `IBIS` to its path if it is not on the PATH. Options after
 `--` name the library, as for any `ibis` command. Place the caret in the main
 text to insert a citation or bibliography. `read` lists fields as `b<n>` in the
