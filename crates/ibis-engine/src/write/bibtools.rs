@@ -554,9 +554,20 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Renames, 
     for entry in file.entries() {
         taken.entry(entry.key.to_lowercase()).or_default().insert(&entry.key);
     }
-    let mut kept = Vec::new();
+    let mut entries: BTreeMap<&str, usize> = BTreeMap::new();
+    for entry in file.entries() {
+        *entries.entry(&entry.key).or_default() += 1;
+    }
+    let mut kept: Vec<String> = Vec::new();
     let mut pending = Vec::new();
     for entry in file.entries() {
+        // Nothing tells which of them a citation means, so a new key could change it.
+        if entries[entry.key.as_str()] > 1 {
+            if !kept.contains(&entry.key) {
+                kept.push(entry.key.clone());
+            }
+            continue;
+        }
         match records.get(&entry.key) {
             Some(fields) if KeyStyle::applies(fields) && !style.matches(fields, &entry.key) => {
                 if protected(&entry.key) {
@@ -2216,6 +2227,54 @@ mod tests {
             said.contains("PDFs/Atlas 5.pdf, …") && !said.contains("Atlas 6"),
             "{said}"
         );
+    }
+
+    #[test]
+    fn a_fix_with_a_repeated_key_writes_what_it_showed() {
+        const TWICE: &str = "@book{two2002,\n  title = {Tides},\n  author = {Fen, Tavi},\n  year = 2002,\n}\n\n\
+            @book{lamps,\n  title = {Lamps and DNA},\n  author = {Vale, Mira},\n  year = 2001,\n}\n\n\
+            @book{lamps,\n  title = {Kites and DNA},\n  author = {Reed, Ana},\n  year = 2003,\n}\n";
+        let cancel = Cancellation::default();
+        for (keys, sort, capitals, kept) in [
+            (None, true, false, 0),
+            (Some(KeyStyle::AuthorYear), false, false, 1),
+            (Some(KeyStyle::AuthorYear), true, true, 1),
+            (None, false, true, 0),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = real(&dir).join("refs.bib");
+            std::fs::write(&path, TWICE).unwrap();
+            let engine = engine(dir.path());
+            let fix = |apply| BibRequest::Fix {
+                path: path.clone(),
+                keys,
+                documents: Vec::new(),
+                journals: false,
+                capitals,
+                sort,
+                files: false,
+                pdfs: false,
+                missing_keys: false,
+                set: Vec::new(),
+                apply,
+            };
+            let shown = change(engine.bib(&fix(None), &cancel).unwrap());
+            assert_eq!(shown.kept.len(), kept);
+            assert!(shown.renamed.iter().all(|rename| rename.key == "two2002"));
+            assert_eq!(shown.renamed.len(), kept);
+            let made = change(engine.bib(&fix(Some(shown.changes.confirm.clone())), &cancel).unwrap());
+            assert_eq!(made.changes.diff, shown.changes.diff);
+            let after = std::fs::read_to_string(&path).unwrap();
+            assert_ne!(after, TWICE);
+            // The first of them stays the one that is cited.
+            assert!(after.find("Lamps and").unwrap() < after.find("Kites and").unwrap());
+            let undo = BibRequest::Undo {
+                path: path.clone(),
+                token: made.undo.unwrap(),
+            };
+            assert!(matches!(engine.bib(&undo, &cancel).unwrap(), BibResult::Undone { .. }));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), TWICE);
+        }
     }
 
     #[test]

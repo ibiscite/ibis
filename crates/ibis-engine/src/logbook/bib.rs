@@ -72,6 +72,7 @@ pub(crate) fn adding(path: &Path, file: &BibFile<'_>, entries: &[(String, String
 /// where an entry stands is never how Ibis finds it again.
 pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Step, WriteError> {
     let new = List::read(after)?;
+    let mut shared_before = false;
     let whole = |text: &str| Text {
         bytes: None,
         print: print(text),
@@ -98,13 +99,17 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
             .any(|piece| piece.name == Name::None && !unnamed.insert(piece.text));
         if !twins && let Some(edits) = edits(&old, &new).filter(|edits| !edits.is_empty()) {
             let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: false }).collect();
-            if moved(text, &moves)? == after {
+            // A key that several entries have leads to none of them, so the whole file is the edit.
+            if moved(text, &moves).is_ok_and(|made| made == after) {
                 step.edits = edits;
                 return Ok(step);
             }
         }
+        shared_before = new.shares_only_what(&old);
     }
-    new.unique()?;
+    if !shared_before {
+        new.unique()?;
+    }
     step.edits.push(Edit {
         spot: WHOLE.into(),
         before: before.map(whole),
@@ -289,7 +294,7 @@ impl<'a> List<'a> {
         let aliases = self.aliases.as_ref().ok_or(WriteProblem::Changed)?;
         for entry in self.file.entries() {
             if keys.insert(entry.key.to_lowercase(), &entry.key).is_some() || self.file.key_shared(&entry.key) {
-                return Err(WriteProblem::Changed.into());
+                return Err(WriteProblem::Repeated.into());
             }
         }
         for (alias, owner) in aliases {
@@ -297,10 +302,55 @@ impl<'a> List<'a> {
                 .insert(alias.to_lowercase(), owner)
                 .is_some_and(|other| other != owner)
             {
-                return Err(WriteProblem::Changed.into());
+                return Err(WriteProblem::Repeated.into());
             }
         }
         Ok(())
+    }
+
+    /// Whether every name that several entries claim here was claimed by the same ones in `old`,
+    /// and entries under one key still stand in their order: the first is the one that is cited.
+    fn shares_only_what(&self, old: &Self) -> bool {
+        let (Some(now), Some(was)) = (self.claimed(), old.claimed()) else {
+            return false;
+        };
+        let texts = |list: &Self| {
+            let mut texts: HashMap<String, Vec<String>> = HashMap::new();
+            for entry in list.file.entries() {
+                texts
+                    .entry(entry.key.clone())
+                    .or_default()
+                    .push(entry.text().to_owned());
+            }
+            texts
+        };
+        let was_texts = texts(old);
+        now.iter().all(|(name, owners)| was.get(name) == Some(owners))
+            && texts(self).iter().all(|(key, now)| {
+                (!self.file.key_shared(key) || old.file.key_shared(key))
+                    && (now.len() < 2
+                        || was_texts.get(key).is_some_and(|was| {
+                            now.len() == was.len()
+                                && now.iter().zip(was).all(|(now, own)| now == own || !was.contains(now))
+                        }))
+            })
+    }
+
+    /// The names that more than one entry goes by, each with its owners.
+    fn claimed(&self) -> Option<HashMap<String, Vec<String>>> {
+        let mut names: HashMap<String, Vec<String>> = HashMap::new();
+        for entry in self.file.entries() {
+            names
+                .entry(entry.key.to_lowercase())
+                .or_default()
+                .push(entry.key.clone());
+        }
+        for (alias, owner) in self.aliases.as_ref()? {
+            names.entry(alias.to_lowercase()).or_default().push(owner.clone());
+        }
+        names.retain(|_, owners| owners.len() > 1);
+        names.values_mut().for_each(|owners| owners.sort());
+        Some(names)
     }
 
     fn alias_of_another(&self, key: &str, owner: Option<&str>) -> bool {
