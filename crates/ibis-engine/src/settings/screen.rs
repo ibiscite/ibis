@@ -282,8 +282,23 @@ impl Window {
                 });
             }
             for (index, group) in pane.groups.iter().enumerate() {
-                let mut rows = vec![];
+                let (mut rows, mut own) = (vec![], vec![]);
                 for (i, row) in group.rows.iter().enumerate() {
+                    // Nothing to allow before an app is connected.
+                    if row.id == SettingsRowId::AiPermission {
+                        let grants = read(SettingsDetailRequest {
+                            target: SettingsDetailTarget::AssistantGrants {},
+                            query: None,
+                        })?;
+                        if grants
+                            .groups
+                            .iter()
+                            .flat_map(|group| &group.rows)
+                            .all(|row| row.id == "empty")
+                        {
+                            continue;
+                        }
+                    }
                     if let d::Control::Detail {
                         target, button: None, ..
                     } = &row.control
@@ -311,6 +326,11 @@ impl Window {
                             item.origin = Some(row.id);
                         }
                         for (section_index, section) in inline.into_iter().enumerate() {
+                            // Below the group's last row a titled part stands as a group of its own.
+                            if section.title.is_some() && i + 1 == group.rows.len() && !group.collapsed {
+                                own.push(section);
+                                continue;
+                            }
                             if let Some(label) = section.title {
                                 rows.push(SettingsLine {
                                     id: format!("{:?}/section/{section_index}", row.id),
@@ -383,6 +403,7 @@ impl Window {
                         rows,
                     });
                 }
+                screen.body.extend(own);
             }
         }
         self.controls = view.controls;
@@ -966,6 +987,29 @@ mod tests {
         window.pending = Some(Pending::Inspect);
         window.step(finish(true, file.clone())).unwrap();
         assert_eq!(window.path, [SettingsDetailTarget::ImportPreflight { file }]);
+    }
+
+    #[test]
+    fn access_waits_for_a_connected_ai_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Owner::open(dir.path().join("settings.json"));
+        let saved = native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        let shown = |id: &str| {
+            let show = SettingsAct::Show {
+                page: SettingsPageId::Ai,
+                detail: None,
+            };
+            let rows = || vec![detail::SettingsDetailRow::new(id, "Example")];
+            let screen = Window::default()
+                .act(show, &saved, |_| {
+                    Ok(detail::SettingsDetailResult::new("settings-ai-apps", rows()))
+                })
+                .unwrap();
+            let mut lines = screen.body.iter().flat_map(|section| &section.rows);
+            lines.any(|line| line.origin == Some(SettingsRowId::AiPermission))
+        };
+        assert!(!shown("empty"));
+        assert!(shown("claude"));
     }
 
     #[test]

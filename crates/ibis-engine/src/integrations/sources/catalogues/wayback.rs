@@ -70,14 +70,12 @@ pub(crate) fn closest(http: &Http, url: &Url) -> Result<Option<Capture>, EngineE
 }
 
 /// A snapshot request may have reached Wayback even when its reply was lost.
-#[allow(dead_code, reason = "an ability may be removed")]
 pub(crate) enum Publication {
     Saved(Capture),
     Requested,
     Unknown,
 }
 
-#[allow(dead_code, reason = "an ability may be removed")]
 pub(crate) fn publish(http: &Http, url: &Url) -> Result<Publication, EngineError> {
     let save = http.endpoint("https://web.archive.org/save/")?;
     let target = Url::parse(&format!("{save}{url}")).map_err(|_| input())?;

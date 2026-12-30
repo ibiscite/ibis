@@ -1,1 +1,1 @@
-Choose a key pattern. Supply each manuscript with `--document` to see which renamed keys it cites. This command leaves the manuscripts unchanged.
+Choose a key pattern. Supply each manuscript with `--document` to see which renamed keys it cites. This command leaves the manuscripts unchanged. It writes nothing while a manuscript beside the list still cites a key it would rename: change the citation there first.

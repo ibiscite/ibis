@@ -426,7 +426,7 @@ impl Document for Remote<'_> {
                 Reversal::Ready(pending, back) => (pending, back),
                 Reversal::Left(claims) => return Outcome::back(claims),
             };
-            *self.writing = Some((pending, back.prefs.clone()));
+            *self.writing = Some((*pending, back.prefs.clone()));
             *self.back = Some(back);
         }
         let mut back = self.back.clone().ok_or(Problem::Changed)?;

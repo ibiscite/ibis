@@ -27,7 +27,6 @@ pub(super) struct Answer {
     pub(super) delivery: ibis_core::contract::picker::DeliveryId,
     pub(super) text: String,
     /// The same citation with its records, as a document's field holds it.
-    pub(super) live: Option<ibis_core::contract::picker::PickerWordCitation>,
     pub(super) until: Instant,
     pub(super) written: mpsc::SyncSender<bool>,
 }
@@ -296,7 +295,7 @@ mod tests {
         let until = Instant::now() + WRITE_DEADLINE;
         let delivery = cayw::invented::claim(&path);
         thread::scope(|scope| {
-            let sending = scope.spawn(|| editors.answer(&id, &delivery, "invented".to_owned(), None, until));
+            let sending = scope.spawn(|| editors.answer(&id, &delivery, "invented".to_owned(), until));
             let answer = answers.recv_timeout(WRITE_DEADLINE).unwrap();
             std::fs::write(&path, r#"{"schema_version":2}"#).unwrap();
             let sent = cayw::reply(
@@ -309,7 +308,7 @@ mod tests {
             );
             answer.written.send(sent).unwrap();
             assert_eq!(sending.join().unwrap(), Some(false));
-            assert!(editors.answer(&id, &delivery, "again".into(), None, until).is_none());
+            assert!(editors.answer(&id, &delivery, "again".into(), until).is_none());
         });
         cayw::invented::check(&path, &delivery, crate::logbook::State::NotDone);
     }

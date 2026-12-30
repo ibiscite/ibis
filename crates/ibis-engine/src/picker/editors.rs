@@ -5,18 +5,17 @@ mod http;
 
 use crate::cayw::{self, CaywOutput, CaywPick, Refusal};
 use crate::events::Subscription;
-use crate::google_docs::GoogleDocs;
 use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
 use ibis_core::contract::events::Event;
-use ibis_core::contract::picker::{DeliveryId, PickerPickResult, PickerWordCitation};
+use ibis_core::contract::picker::DeliveryId;
 use ibis_core::contract::settings::SettingsEditorEndpoint;
 use ibis_core::contract::{CitationForm, EngineError, OutputSpec};
 use ibis_os::sync::MutexExt;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[derive(Clone)]
 pub(super) struct Request {
@@ -24,8 +23,6 @@ pub(super) struct Request {
     pub format: std::borrow::Cow<'static, OutputInfo>,
     pub form: CitationForm,
     pub copy: bool,
-    /// A Google document asks, not a text editor.
-    pub docs: bool,
 }
 
 struct Pending {
@@ -185,7 +182,7 @@ impl Editors {
     /// Only the connection that opened a request may answer or dismiss it.
     pub(super) fn claim(&self, id: &str, continuing: bool) -> Option<Request> {
         let mut state = self.state.recover_lock();
-        if !self.pending_enabled(&state) {
+        if !self.enabled(&state) {
             return None;
         }
         let pending = state.pending.as_mut()?;
@@ -198,7 +195,7 @@ impl Editors {
 
     pub(super) fn waiting(&self, id: &str) -> bool {
         let state = self.state.recover_lock();
-        self.pending_enabled(&state)
+        self.enabled(&state)
             && state
                 .pending
                 .as_ref()
@@ -207,14 +204,7 @@ impl Editors {
 
     /// Whether all of the citation went out in time; `None` when it was never
     /// handed over. After `Some(false)` the editor may have it all the same.
-    pub(super) fn answer(
-        &self,
-        id: &str,
-        delivery: &DeliveryId,
-        text: String,
-        live: Option<PickerWordCitation>,
-        until: Instant,
-    ) -> Option<bool> {
+    pub(super) fn answer(&self, id: &str, delivery: &DeliveryId, text: String, until: Instant) -> Option<bool> {
         let (written, result) = mpsc::sync_channel(1);
         let until = {
             let mut state = self.state.recover_lock();
@@ -224,7 +214,6 @@ impl Editors {
             let answer = http::Answer {
                 delivery: delivery.clone(),
                 text,
-                live,
                 written,
                 until,
             };
@@ -257,21 +246,6 @@ impl Editors {
         })
     }
 
-    /// Whether the person still allows whoever asked.
-    fn pending_enabled(&self, state: &State) -> bool {
-        if state.pending.as_ref().is_some_and(|pending| pending.request.docs) {
-            self.docs_connected()
-        } else {
-            self.enabled(state)
-        }
-    }
-
-    fn docs_connected(&self) -> bool {
-        settings::load(self.owner.path())
-            .cites()
-            .is_ok_and(|saved| saved.device.google_docs.as_ref().is_some_and(GoogleDocs::connected))
-    }
-
     fn ready(&self) -> bool {
         let state = self.state.recover_lock();
         self.enabled(&state)
@@ -295,29 +269,7 @@ impl Editors {
         if stopped.load(Ordering::Acquire) || !self.enabled(&state) {
             return Err(Refusal::Unavailable);
         }
-        self.ask(&mut state, format, pick.form, pick.clipboard, false, until)
-    }
-
-    /// The desktop picker, for a Google document in `style`. It asks nothing
-    /// while no window of Ibis could open.
-    pub(super) fn begin_docs(self: &Arc<Self>, style: &str) -> Result<Asked, Refusal> {
-        let named = |style: &str| outputs::named(&OutputSpec::Csl { style: style.into() });
-        // A document can come from someone with a style this computer lacks. The
-        // document formats what it gets in its own, so any will do to choose in.
-        let format = named(style)
-            .or_else(|| named(outputs::DEFAULT_STYLE))
-            .ok_or(Refusal::Format)?;
-        let mut state = self.state.recover_lock();
-        if state.shells.iter().all(|shell| shell.strong_count() == 0) || !self.docs_connected() {
-            return Err(Refusal::Unavailable);
-        }
-        let until = Instant::now() + LAPSE;
-        let (id, answer) = self.ask(&mut state, format, CitationForm::Normal, false, true, until)?;
-        Ok(Asked {
-            editors: self.clone(),
-            id,
-            answer,
-        })
+        self.ask(&mut state, format, pick.form, pick.clipboard, until)
     }
 
     fn ask(
@@ -326,7 +278,6 @@ impl Editors {
         format: std::borrow::Cow<'static, OutputInfo>,
         form: CitationForm,
         copy: bool,
-        docs: bool,
         until: Instant,
     ) -> Result<(String, mpsc::Receiver<http::Answer>), Refusal> {
         let issuer = self.issuer.ok_or(Refusal::Unavailable)?;
@@ -343,7 +294,6 @@ impl Editors {
                 format,
                 form,
                 copy,
-                docs,
             },
             claimed: false,
             until,
@@ -351,53 +301,6 @@ impl Editors {
         });
         self.notify(state);
         Ok((id, receive))
-    }
-}
-
-/// A request for a Google document lapses this long after its last wait.
-const LAPSE: Duration = Duration::from_secs(10);
-/// How long one wait holds its connection.
-const WAIT: Duration = Duration::from_secs(1);
-
-/// A Google document's request. It ends with the connection that holds it.
-pub(super) struct Asked {
-    editors: Arc<Editors>,
-    id: String,
-    answer: mpsc::Receiver<http::Answer>,
-}
-
-impl Asked {
-    pub(super) fn wait(&self) -> PickerPickResult {
-        {
-            let mut state = self.editors.state.recover_lock();
-            let now = Instant::now();
-            // One that lapsed, or made way for another, never gets an answer.
-            let pending = state
-                .pending
-                .as_mut()
-                .filter(|p| p.request.id == self.id && now < p.until);
-            let Some(pending) = pending else {
-                return PickerPickResult::Ended {};
-            };
-            pending.until = now + LAPSE;
-        }
-        match self.answer.recv_timeout(WAIT) {
-            Ok(answer) => {
-                let citation = answer.live.filter(|_| Instant::now() < answer.until);
-                let _ = answer.written.try_send(citation.is_some());
-                citation.map_or(PickerPickResult::Ended {}, |citation| PickerPickResult::Picked {
-                    citation,
-                })
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => PickerPickResult::Waiting {},
-            Err(mpsc::RecvTimeoutError::Disconnected) => PickerPickResult::Ended {},
-        }
-    }
-}
-
-impl Drop for Asked {
-    fn drop(&mut self) {
-        self.editors.cancel(&self.id);
     }
 }
 
@@ -454,36 +357,4 @@ impl Drop for Attached {
             drop(pending);
         }
     }
-}
-
-#[cfg(test)]
-#[test]
-#[allow(clippy::unwrap_used)]
-fn a_google_documents_request_that_lapsed_or_made_way_ends() {
-    let folder = tempfile::tempdir().unwrap();
-    let editors = Editors::new(Arc::new(Owner::open(folder.path().join("settings.json"))));
-    let ask = || {
-        let format = outputs::named(&OutputSpec::Csl {
-            style: outputs::DEFAULT_STYLE.into(),
-        });
-        let mut state = editors.state.recover_lock();
-        let until = Instant::now() + LAPSE;
-        let (id, answer) = editors
-            .ask(&mut state, format.unwrap(), CitationForm::Normal, false, true, until)
-            .ok()
-            .unwrap();
-        Asked {
-            editors: editors.clone(),
-            id,
-            answer,
-        }
-    };
-    let lapse = || editors.state.recover_lock().pending.as_mut().unwrap().until = Instant::now();
-    let first = ask();
-    assert!(matches!(first.wait(), PickerPickResult::Waiting {}));
-    lapse();
-    assert!(matches!(first.wait(), PickerPickResult::Ended {}));
-    let second = ask();
-    assert!(matches!(first.wait(), PickerPickResult::Ended {}));
-    assert!(matches!(second.wait(), PickerPickResult::Waiting {}));
 }

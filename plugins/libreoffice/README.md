@@ -15,6 +15,9 @@ In Writer:
   0.9 seconds Ibis can paste plain text if it takes the request back. Once
   Writer claims it, Ibis never pastes a second copy. Check the document before
   retrying an interrupted command.
+  The picker leaves at Enter, so you can type on at once: the citation goes where
+  the cursor was, before the new words. If the words before that place have
+  changed meanwhile, Ibis writes nothing and the picker comes back.
 - **Ibis › Edit Citation…** opens the picker on the citation at the cursor, with
   its references in it. **Add Citation…** does the same when the cursor is in a
   citation. Find another paper and press Enter: it takes the place of the only one

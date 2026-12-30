@@ -458,13 +458,15 @@ pub enum Refusal {
     Taken(Target),
 }
 
-/// Combinations the system or text editing keeps on each system.
+/// Combinations the system, text editing or every Ibis window (Settings, close and quit)
+/// keeps on each system.
 fn reserved(binding: &Binding, system: System) -> bool {
     let text = binding.to_string();
     match system {
         System::Macos => [
             "Command+q",
             "Command+w",
+            "Command+,",
             "Command+h",
             "Command+m",
             "Command+Tab",
@@ -506,6 +508,9 @@ fn reserved(binding: &Binding, system: System) -> bool {
                     "Control+v",
                     "Control+x",
                     "Control+a",
+                    "Control+q",
+                    "Control+w",
+                    "Control+,",
                     "Control+Backspace",
                     "Control+Delete",
                     "Control+Left",
@@ -717,9 +722,10 @@ mod tests {
                 assert!(available(id, system) || chords.is_empty() && !rebindable(id, system));
                 for chord in &chords {
                     assert!(chord.modifiers.is_sorted() && (chord.key == "+" || !chord.key.contains('+')));
-                    // Copy is what the system's own key for copying means here.
-                    let copies = id == PickerActionId::Copy;
-                    assert_eq!(copies, reserved(&Binding::from(chord), system), "{system:?} {chord:?}");
+                    // Copy is what the system's own key for copying means here, and
+                    // Settings has one key in every window.
+                    let own = matches!(id, PickerActionId::Copy | PickerActionId::Settings);
+                    assert_eq!(own, reserved(&Binding::from(chord), system), "{system:?} {chord:?}");
                 }
             }
         }
@@ -766,6 +772,29 @@ mod tests {
             ),
             Err(Refusal::System)
         );
+    }
+
+    #[test]
+    fn no_command_takes_the_keys_of_settings_close_and_quit() {
+        for (system, modifier) in [
+            (System::Macos, "Command"),
+            (System::Windows, "Control"),
+            (System::Linux, "Control"),
+        ] {
+            for key in [",", "q", "w"] {
+                assert_eq!(
+                    check(
+                        HomeCommand::FindReferences.into(),
+                        &format!("{modifier}+{key}"),
+                        system,
+                        None,
+                        &BTreeMap::new()
+                    ),
+                    Err(Refusal::System),
+                    "{system:?} {key}"
+                );
+            }
+        }
     }
 
     #[test]

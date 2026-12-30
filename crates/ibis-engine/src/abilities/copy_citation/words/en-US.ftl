@@ -1,3 +1,0 @@
-copy-citation-title = Copy a citation
-copy-citation-help = Copy the selected works in order or review a formatted bibliography in the window. The citation language follows Settings.
-copy-citation-running = Preparing the citation…

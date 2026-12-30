@@ -1,36 +1,16 @@
-use super::{Ability, Online, Reads, Run, Takes, window};
-use crate::home::Work;
+use super::Work;
 use crate::{outputs, outputs::document_style as style, settings};
-use ibis_core::contract::home::{HomeWork::*, *};
+use ibis_core::contract::home::*;
 use ibis_core::contract::{CitationForm, ItemRef, OutputSpec};
 use ibis_core::destination::AppId;
 
-pub(super) static ABILITY: Ability = Ability {
-    id: "copy-citation",
-    mode: Some("cite"),
-    docs: "Copy a citation",
-    help: include_str!("help.md"),
-    reads: Reads::AnyLibrary,
-    takes: &[Takes::Library],
-    asks: &[],
-    after_help: None,
-    offer_if: None,
-    lookup: None,
-    online: Online::Never,
-    for_apps: None,
-    run: Run::Window(window::Task {
-        accepts: |input| matches!(input, CopyCitation { .. } | ReviewBibliography { .. }),
-        writes: false,
-        run: |work, input, saved, _| match input {
-            CopyCitation { items, app } => work.copy(items, app, saved),
-            ReviewBibliography { items, style, .. } => work.bibliography(items, style, saved),
-            _ => Err(work.words.get("home-report-changed")),
-        },
-    }),
-};
-
 impl Work {
-    fn copy(&self, items: Vec<ItemRef>, app: Option<String>, saved: &settings::Settings) -> Result<HomeResult, String> {
+    pub(super) fn copy(
+        &self,
+        items: Vec<ItemRef>,
+        app: Option<String>,
+        saved: &settings::Settings,
+    ) -> Result<HomeResult, String> {
         self.phase("copy-citation-running")?;
         let app = app.map(|id| AppId {
             system: crate::SYSTEM,
@@ -63,7 +43,7 @@ impl Work {
         })
     }
 
-    fn bibliography(
+    pub(super) fn bibliography(
         &self,
         items: Vec<ItemRef>,
         selected: Option<String>,

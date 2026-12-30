@@ -108,8 +108,6 @@ macro_rules! with_shell_rows {
                 PreviewKeys "preview/keys": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
                 /// Read the preview’s catalogue words.
                 PreviewWords "preview/words": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
-                /// Ask the open app's picker for one citation for a Google document.
-                Pick "picker/pick": PickerPickRequest => PickerPickResult { turn: Change, deadline: Read }
                 /// Reconcile one operation after a lost reply, without repeating it.
                 WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
                 /// Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.
@@ -148,12 +146,8 @@ macro_rules! with_shell_rows {
                 Updates "app/updates": ibis_core::contract::settings::UpdatesRequest => ibis_core::contract::settings::UpdatesResult { action: Updates, turn: Change, deadline: Install }
                 /// Format, locale and local Zotero profile choices for Settings.
                 SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read, deadline: Read }
-                /// The bundled project licence and individual third-party licences.
-                SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { action: SettingsLicences, turn: Read, deadline: Read }
                 /// Advance the introduction without changing any settings.
                 WelcomeStep "welcome/step": WelcomeRequest => WelcomeResult { turn: Read, deadline: Read }
-                /// Cite a public DOI from Welcome using the person's online setting.
-                WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { action: WelcomeLookup, turn: Read, deadline: Read }
                 /// The diagnostics report, with the shell's own facts.
                 Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { action: Diagnostics, turn: Read, deadline: Read }
                 /// The public page for reporting a problem or suggesting an idea, filled with the version and system.

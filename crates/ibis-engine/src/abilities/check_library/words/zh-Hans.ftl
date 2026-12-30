@@ -8,10 +8,7 @@ check-library-checked = { $changes ->
     [0] 没有建议的更改
    *[other] 有 { $changes } 项更改待检查
 }，{ $findings ->
-    [0] { $part ->
-        [0] 未发现其他问题。
-       *[other] 在已检查的部分中未发现其他问题。
-    }
+    [0] 未发现其他问题。
    *[other] 另有 { $findings } 个问题。
 }
 check-library-never = 尚未检查

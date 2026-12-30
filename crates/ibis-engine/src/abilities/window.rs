@@ -111,26 +111,6 @@ pub(crate) fn library(work: &Work, change: &HomeLibraryChange) -> Result<HomeRes
         .unwrap_or_else(|| Err(work.words.get("home-report-changed")))
 }
 
-/// A system control supplies the typed input directly. Selection checks,
-/// cancellation and destination replacement stay with the window session.
-pub(crate) struct Task {
-    pub accepts: fn(&HomeWork) -> bool,
-    pub writes: bool,
-    pub run: fn(
-        &Work,
-        HomeWork,
-        &crate::settings::Settings,
-        Option<&crate::settings::LibrarySetting>,
-    ) -> Result<HomeResult, String>,
-}
-
-pub(crate) fn task(work: &HomeWork) -> Option<&'static Task> {
-    ALL.iter().find_map(|ability| match &ability.run {
-        Run::Window(task) if (task.accepts)(work) => Some(task),
-        _ => None,
-    })
-}
-
 pub(crate) struct Manuscript<'a> {
     pub document: HomeDocument,
     pub comparison: Option<(&'a std::path::Path, &'a str)>,

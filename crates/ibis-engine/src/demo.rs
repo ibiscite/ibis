@@ -693,7 +693,7 @@ fn seed_manuscripts(config: &Path, bytes: &[u8]) -> io::Result<()> {
     };
     let used: BTreeSet<_> = keys.iter().copied().collect();
     let missing = (0..=keys.len())
-        .map(|index| format!("demo-missing-{index}"))
+        .map(|index| format!("harlow{}", 2021 + index))
         .find(|key| !used.contains(key.as_str()))
         .ok_or(io::ErrorKind::InvalidData)?;
     // Files read plain text, without isolate marks.
@@ -806,7 +806,7 @@ mod tests {
         assert!(copy.contains("Invented Lanterns"));
         assert!(!copy.contains("private note") && !copy.contains("lanterns.pdf"));
         let check = std::fs::read_to_string(folder.path().join(CHECK_DRAFT)).unwrap();
-        assert!(check.contains("[@vale2024]") && check.contains("[@demo-missing-0]"));
+        assert!(check.contains("[@vale2024]") && check.contains("[@harlow2021]"));
         assert_eq!(std::fs::read_to_string(source).unwrap(), text);
     }
 

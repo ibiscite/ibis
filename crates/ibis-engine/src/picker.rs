@@ -155,6 +155,7 @@ enum Destination<'a> {
     App {
         app: Option<&'a AppId>,
         site: Option<&'a AppId>,
+        text: Option<TextKind>,
     },
     Editor(&'a editors::Request),
 }
@@ -311,7 +312,7 @@ fn open_result(
         p
     });
     let format_scope = match destination {
-        Destination::App { app, site } => format_scope::for_destination(settings, app, site),
+        Destination::App { app, site, text } => format_scope::for_destination(settings, app, site, text),
         Destination::Editor(request) => format_scope::for_editor(request),
     };
     PickerOpenResult {

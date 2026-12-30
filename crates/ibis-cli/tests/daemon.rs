@@ -2434,19 +2434,6 @@ fn shell_replies_are_captured_for_the_shells() {
         json!({"operation":"set-default-key-format","format":"typst"})
     );
     transcripts.push(("settings-detail.key-format", key_format));
-    let licences = shell_turn(
-        engine,
-        shell_action(ActionId::SettingsLicences),
-        json!({"operation":"list"}),
-    );
-    assert!(
-        reply(&licences)["result"]["components"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|component| component["name"] == "serde")
-    );
-    transcripts.push(("settings-licences", licences));
     let backup_file = home.0.path().join("invented-backup.json");
     let export = shell_turn(
         engine,
@@ -2463,13 +2450,6 @@ fn shell_replies_are_captured_for_the_shells() {
             json!({"operation":"enter","entry":{"kind":"import-settings"},"text":backup_file}),
         ),
     ));
-    let lookup = shell_turn(
-        engine,
-        shell_action(ActionId::WelcomeLookup),
-        json!({"doi":"10.9999/invented"}),
-    );
-    assert_eq!(reply(&lookup)["error"]["data"]["reason"], "online-actions-off");
-    transcripts.push(("welcome-lookup", lookup));
     // Each form from the declared menu opens the same template offline and online.
     use ibis_engine::settings::declaration::{HelpCommand, Platform, help};
     for item in help(Platform::HERE) {
@@ -2577,9 +2557,6 @@ fn shell_replies_are_captured_for_the_shells() {
     let placed = shell_turn(engine, "picker/place", place);
     assert_eq!(reply(&placed)["result"]["placement"], "sentence");
     transcripts.push(("picker-place", placed));
-    // Google Docs is off, so its request for the picker is turned away.
-    let docs = json!({"ask":"begin","style":"apa"});
-    transcripts.push(("picker-pick", shell_turn(engine, "picker/pick", docs)));
 
     transcripts.push((
         "write-lookup",
@@ -3967,4 +3944,37 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
         assert!(!changed["prefs"].as_str().unwrap().contains(style));
     }
     engine.close();
+}
+
+#[test]
+fn a_page_number_no_page_carries_opens_the_page_at_that_count_and_says_so() {
+    let home = Home::new();
+    let pdf = home.0.path().join("plain.pdf");
+    let pages = ["Invented cover", "Invented lantern", "Invented end"];
+    std::fs::write(&pdf, ibis_sources::pdf::invented::invented_pdf(&pages, None)).unwrap();
+    let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+    drop(home.connect(Path::new(IBIS)));
+    let mut reader = Linked::open(&home).unwrap();
+    reader.call("changes/subscribe", json!({}));
+    let mut open = |printed: &str| {
+        let target = json!({"target":{"kind":"file","path":pdf},"printed":printed});
+        reader.call("preview/open", target);
+        desktop_event(&mut reader, "preview")["reply"]["value"].clone()
+    };
+    let opened = open("2");
+    assert_eq!(opened["anchor"]["place"]["page"], 2, "{opened}");
+    let said = opened["choose"]["message"].as_str().unwrap();
+    assert!(
+        said.contains("No page printed 2") && said.contains("PDF page 2"),
+        "{said}"
+    );
+    assert_eq!(opened["choose"]["choices"], json!([]));
+
+    let beyond = open("40");
+    assert_eq!(beyond["anchor"]["place"]["page"], 1, "{beyond}");
+    let said = beyond["choose"]["message"].as_str().unwrap();
+    assert!(
+        said.contains("No page printed 40") && !said.contains("PDF page"),
+        "{said}"
+    );
 }

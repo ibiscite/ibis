@@ -1152,7 +1152,12 @@ impl DemoWindow {
                 outcome.append(&label(detail, &["dim-label"]));
             }
         } else {
-            let waiting = picture(tab_icon(tab.id), 2 * design::GAP_PAGE, &["dim-label"]);
+            // A tick would say that the draft had passed.
+            let icon = match tab.id {
+                DemoTabId::Check => "system-search-symbolic",
+                id => tab_icon(id),
+            };
+            let waiting = picture(icon, 2 * design::GAP_PAGE, &["dim-label"]);
             waiting.set_vexpand(true);
             outcome.append(&waiting);
         }

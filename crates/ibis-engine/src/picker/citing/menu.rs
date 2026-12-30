@@ -150,18 +150,10 @@ impl Session {
                     ("format", &base),
                 ],
             ),
+            File => w("picker-why-file", &[("format", &base)]),
             Yours => w("picker-why-yours", &[("kind", &kind), ("format", &base)]),
-            Suggestion => {
-                let hint = app.map_or_else(
-                    || w("picker-format-suggestion", &[]),
-                    |app| w("picker-format-suggested", &[("app", app)]),
-                );
-                format!(
-                    "{} {hint}",
-                    w("picker-why-suggestion", &[("kind", &kind), ("format", &base)])
-                )
-            }
-            Editor | GoogleDocs => w("picker-format-held", &[("format", current)]),
+            Suggestion => w("picker-why-suggestion", &[("kind", &kind), ("format", &base)]),
+            Editor => w("picker-format-held", &[("format", current)]),
         });
         if self.held_style().is_some() {
             w("picker-why-held", &[("format", current), ("reason", &reason)])
@@ -188,7 +180,14 @@ impl Session {
         match id {
             Id::WordBibliography => Some(style),
             Id::WordRefresh => Some(None),
-            Id::Undo if self.word_undo.is_some() && self.person.undo.is_empty() => Some(None),
+            // Steps of a citation that is gone, from an earlier opening, come after the document's own change.
+            Id::Undo
+                if self.word_undo.is_some()
+                    && (self.person.undo.is_empty()
+                        || self.person.draft.is_empty() && self.person.undo.len() <= self.person.earlier) =>
+            {
+                Some(None)
+            }
             Id::WordRestyle => style.map(Some),
             _ => None,
         }
@@ -198,11 +197,7 @@ impl Session {
     /// it, so choosing another one restyles the document.
     pub(super) fn restyles(&self) -> bool {
         let front = &self.known.front;
-        self.fixed_style
-            && !front.writer
-            && !front.pane
-            && front.editor.is_none()
-            && self.word_format(Id::WordRestyle).is_some()
+        self.fixed_style && !front.writer && !front.pane && !front.editor && self.word_format(Id::WordRestyle).is_some()
     }
 
     pub(super) fn links(&self, shown: &Shown) -> Option<&known::Links> {
@@ -234,7 +229,10 @@ impl Session {
         let mut marked = None;
         let menu = self.menu.as_ref();
         let shown = &screen.shown;
-        let ready = scene.main.is_some();
+        let ready = scene
+            .main
+            .as_ref()
+            .is_some_and(|main| scene.buttons.iter().any(|b| b.id == *main && b.off.is_none()));
         let pane = self.embedded();
         let mut ranked = Vec::new();
         let filter = menu.map_or("", Menu::filter).trim();
@@ -420,7 +418,7 @@ impl Session {
                 } else {
                     (!spec.group.is_empty()).then(|| say(spec.group))
                 };
-                if let Some(current) = groups.last_mut().filter(|g| g.label == group) {
+                if let Some(current) = groups.iter_mut().find(|g| g.label == group) {
                     current.buttons.push(key);
                 } else {
                     groups.push(PickerButtonGroup {

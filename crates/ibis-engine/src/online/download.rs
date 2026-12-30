@@ -41,7 +41,6 @@ fn response(http: &Http, url: &str, cancel: &Cancellation) -> Result<ureq::http:
 }
 
 /// Keep the one-off check in memory, bounded by the PDF child's input limit.
-#[allow(dead_code, reason = "an ability may be removed")]
 pub(crate) fn snapshot(http: &Http, url: &str, cancel: &Cancellation) -> Result<Vec<u8>, EngineError> {
     let mut response = response(http, url, cancel)?;
     let mut body = response.body_mut().with_config().limit(MAX_FILE_BYTES).reader();

@@ -250,7 +250,6 @@ pub struct RevisionReview {
 }
 
 impl RevisionReview {
-    #[allow(dead_code, reason = "its ability may be removed")]
     pub(crate) fn message(&self, language: Language) -> String {
         let say = |id: &str, args: &[(&str, &str)]| crate::catalogue::say(language, id, args);
         say(

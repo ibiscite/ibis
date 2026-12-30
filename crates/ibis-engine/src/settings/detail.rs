@@ -607,7 +607,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
         Row::new("zotero-web", crate::catalogue::say(None, "settings-zotero-web", &[]))
             .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
             .key("library.zotero-web")
-            .button("settings-choose", navigate(Target::ZoteroWeb {})),
+            .button("settings-zotero-web-set-up", navigate(Target::ZoteroWeb {})),
         local_switch(
             "outside-files",
             &super::device::OUTSIDE,
@@ -1055,6 +1055,8 @@ fn project(saved: &SettingsResult, name: &str) -> Result<Page, EngineError> {
     file.value.clone_from(&project.bibliography);
     if file.value.is_some() {
         file = file.button("settings-project-clear-bibliography", clear(bibliography()));
+    } else {
+        file = file.value(words("settings-project-bibliography-none"));
     }
     file = file.button(
         "settings-project-choose-bibliography",
@@ -1364,7 +1366,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool, engine: &crate::E
                 }),
             ),
         );
-        let mut refresh = Row::new("refresh", crate::catalogue::say(None, "ai-apps-description", &[]))
+        let mut refresh = Row::new("refresh", crate::catalogue::say(None, "ai-apps-refresh-label", &[]))
             .button("ai-apps-refresh", Effect::Refresh {});
         if let Ok(store) = engine.project_store()
             && let count @ 1.. = store.to_confirm()
@@ -1711,7 +1713,7 @@ fn backup(importing: bool) -> Page {
     let picker = backup_picker(importing);
     let (title, help, button) = if importing {
         (
-            "settings-import-confirm",
+            "settings-import",
             "settings-import-confirm-line",
             "settings-import-button",
         )
@@ -1871,7 +1873,7 @@ fn backup_folder(saved: &SettingsResult) -> Page {
 }
 
 fn licences() -> Result<Page, EngineError> {
-    let rows = crate::about::licences(SettingsLicencesRequest::List {})?
+    let rows = crate::about::licences(crate::about::LicencesRequest::List {})?
         .components
         .into_iter()
         .map(|item| {
@@ -1887,8 +1889,8 @@ fn licences() -> Result<Page, EngineError> {
 }
 
 fn licence(id: Option<String>) -> Result<Page, EngineError> {
-    let request = id.map_or(SettingsLicencesRequest::Project {}, |component| {
-        SettingsLicencesRequest::View { component }
+    let request = id.map_or(crate::about::LicencesRequest::Project {}, |component| {
+        crate::about::LicencesRequest::View { component }
     });
     let reply = crate::about::licences(request)?;
     let info = reply.components.first();

@@ -704,34 +704,6 @@ pub struct PickerWordReference {
     pub in_zotero: bool,
 }
 
-/// What the Google Docs connection asks of the desktop picker. The document's
-/// own script never searches: the person picks in Ibis's window.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "ask", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum PickerPickRequest {
-    /// Open the picker in the document's style.
-    Begin { style: String },
-    /// Wait a moment for the citation. Without the next one the request lapses.
-    Wait {},
-    /// The document no longer wants one.
-    Cancel {},
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "state", rename_all = "kebab-case")]
-pub enum PickerPickResult {
-    Waiting {},
-    Picked {
-        citation: PickerWordCitation,
-    },
-    /// The person closed the picker, or the request lapsed.
-    Ended {},
-    /// The picker already collects a citation for another request.
-    Busy {},
-    /// No Ibis window can open.
-    Closed {},
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeliveryAction {
@@ -916,6 +888,9 @@ pub struct PickerPresentation {
     /// only at opening, for a choice remembered with citation history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub foreground_document: Option<String>,
+    /// The kind of text an editor's window title names. Never the title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<super::TextKind>,
     pub target_name: Option<String>,
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(default)]

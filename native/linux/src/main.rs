@@ -24,6 +24,7 @@ mod redraw;
 mod review;
 mod screen_text;
 mod settings;
+mod setup_question;
 mod shortcut;
 mod system_search;
 mod taken;
@@ -65,9 +66,12 @@ fn word_with(id: &str, args: &[(&str, &str)]) -> String {
     catalogue::text(id, None, args).unwrap_or_default()
 }
 
+/// The application ID of the copy the .run installs.
+const INSTALLED_ID: &str = "org.ibiscite.Ibis";
+
 fn application_id() -> &'static str {
     if ibis_engine::updates::Installation::running().is_some() {
-        "org.ibiscite.Ibis"
+        INSTALLED_ID
     } else {
         env!("IBIS_GTK_APPLICATION_ID")
     }
@@ -214,6 +218,12 @@ fn main() -> ExitCode {
         && flag == demo_window::FLAG
     {
         return demo_window::run(shortcut.to_str().unwrap_or_default());
+    }
+    if arguments.len() == 1 && arguments[0] == ibis_engine::updates::SETUP_QUESTION {
+        return setup_question::run();
+    }
+    if arguments.len() == 1 && arguments[0] == ibis_engine::updates::SETUP_FAILED {
+        return setup_question::failed();
     }
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let writer = matches!(arguments.as_slice(), [flag, token] if flag == "--writer" && token.len() == 32);

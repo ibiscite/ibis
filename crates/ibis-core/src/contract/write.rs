@@ -29,7 +29,12 @@ pub enum WriteProblem {
     AlreadyInLibrary,
     NotOpen,
     Changed,
+    /// Nothing is left that Ibis could take back: it is back already, or the
+    /// words went with the process that kept them while history was off.
+    NothingToUndo,
     FolderChanged,
+    /// Something still uses what the change would rename or remove.
+    StillUsed,
     KeyTaken,
     Damaged,
     /// Something in the file is never closed, so nothing after it is safe.
@@ -44,6 +49,8 @@ pub enum WriteProblem {
     AddingDisabled,
     EditsDisabled,
     ZoteroAuthorization,
+    /// zotero.org does not take the key kept here.
+    ZoteroKey,
     ZoteroWrite,
     /// An identifier alone, which could not be looked up because Online actions are off.
     LookupOff,
@@ -199,6 +206,8 @@ impl WriteProblem {
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided
+            | Self::StillUsed
+            | Self::NothingToUndo
             | Self::Cancelled
             | Self::FilesReplaced
             | Self::NoSafeRename
@@ -206,7 +215,7 @@ impl WriteProblem {
             | Self::Busy
             | Self::OtherSave => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
-            Self::LookupOff | Self::EditsDisabled => R::ReviewSettings,
+            Self::LookupOff | Self::EditsDisabled | Self::ZoteroKey => R::ReviewSettings,
             Self::NoTarget
             | Self::UnknownLibrary
             | Self::LibraryKind
@@ -242,6 +251,7 @@ impl WriteProblem {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
             Self::NotPutBack | Self::MergeHalfway | Self::FilesReplaced => info = info.argument("files", ""),
+            Self::StillUsed => info = info.argument("files", "none"),
             Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
         }

@@ -197,10 +197,14 @@ pub enum HomeWork {
         choice: HomeShareChoice,
     },
     /// Hand over what `HomeShare::acknowledge` withheld, without the references its exclusions name.
+    /// Only a press on the share card asks for it; no app can.
+    #[serde(skip)]
     AcknowledgeShare {
         revision: u64,
     },
     /// Consume one confirmation from the last review on this connection.
+    /// Only a press on the share card asks for it; no app can.
+    #[serde(skip)]
     Send {
         confirmation: String,
     },
@@ -310,6 +314,9 @@ pub struct HomeShare {
     pub has_style: bool,
     /// The first entries, as the output has them.
     pub preview: Vec<String>,
+    /// The lines of `preview` that have italics or other type of their own.
+    #[serde(skip)]
+    pub styled: Vec<Vec<super::citation::DisplayRun>>,
     /// Such as “and 9 more”.
     pub more: Option<String>,
     /// The file’s kind and size.
@@ -737,7 +744,9 @@ pub struct HomeCard {
 pub struct CardPreview {
     pub selectable: bool,
     pub monospaced: bool,
-    pub rtf: Option<String>,
+    /// The lines of `details` that have italics or other type of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styled: Vec<Vec<super::citation::DisplayRun>>,
     pub urls: bool,
     pub filename: Option<String>,
     pub folder: bool,

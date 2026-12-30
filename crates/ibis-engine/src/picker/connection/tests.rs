@@ -21,6 +21,21 @@ fn the_settings_window_asks_zotero_without_a_library_of_its_own() {
     assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
 }
 
+#[test]
+fn only_a_save_this_computers_zotero_refuses_has_it_ask() {
+    use ibis_core::contract::{Language, write::WriteProblem};
+    crate::write::serve_zotero(|line, _| unreachable!("{line}"));
+    for (refusal, asks) in [
+        (WriteProblem::ZoteroAuthorization, true),
+        (WriteProblem::ZoteroKey, false),
+        (WriteProblem::ZoteroReadOnly, false),
+    ] {
+        let said = crate::home::Words(Language::English).problem(refusal.problem());
+        assert_eq!(crate::write::allow_in_zotero(true), asks, "{said}");
+        assert_eq!(said.contains("Choose Always Allow in Zotero’s window"), asks, "{said}");
+    }
+}
+
 /// A save makes the read that is going on out of date. What was added in Zotero
 /// meanwhile must not wait for the next visit.
 #[test]
@@ -368,7 +383,7 @@ fn return_needs_the_offer_on_that_drawing_and_carries_the_original_clipboard_cou
     p.type_in(opening, 2, "tide");
     let tide = p.touch(&atlas, button("cite"), 2);
     assert_eq!(cited(&tide)[0].label, "Tide Tables");
-    p.type_in(opening, 3, "tide, p. 41");
+    p.type_in(opening, 3, "see tide, p. 41");
     let with_page = p.touch(&tide, button("cite"), 32);
     let (sending, task) = p.task(&with_page, button("cite"), 33);
     assert_eq!(task.clipboard_guard, Some(33));
@@ -1347,6 +1362,7 @@ fn a_field_keeps_its_page_for_the_same_work_under_another_library_key() {
 
 #[test]
 fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
+    crate::libreoffice::STAND_IN.store(true, std::sync::atomic::Ordering::Relaxed);
     let rig = Switching::new();
     let mut p = editing(&rig);
     let first = p.start("tide, p. 90");
@@ -1405,6 +1421,21 @@ fn correcting_writer_keeps_a_separate_draft_and_preserves_a_second_reference() {
         assert_eq!(*index, i);
         assert_eq!(was.prefix, now.prefix);
         assert_eq!(now.locator.as_ref().unwrap().value, ["27", "42"][i]);
+    }
+    // The picker leaves before Writer gets the citation. This Writer takes
+    // nothing, so it comes back, with everything in it, and says that nothing was written.
+    let mut shown = changed.clone();
+    for left in ["done", "failed"] {
+        p.press(&shown, button("cite"), 1);
+        let (_, tasks) = p.settle();
+        assert!(matches!(&tasks[..], [task] if matches!(task.task, PickerTask::Away {})));
+        p.done(&tasks[0], json!({"outcome":left}));
+        let (scene, tasks) = p.settle();
+        assert!(matches!(&tasks[..], [task] if matches!(task.task, PickerTask::Back {})));
+        assert_eq!(citation_text(&scene), Some(preview));
+        assert!(!scene.says.is_empty());
+        p.done(&tasks[0], json!({"outcome":"done"}));
+        shown = scene;
     }
     for reload in [false, true] {
         p.open_with(
@@ -2020,7 +2051,16 @@ fn saving_to_zotero_needs_a_fresh_confirmation_and_never_cites() {
             assert!(saved.lock().unwrap().replace(body[0].clone()).is_none());
             (200, 2, json!({"successful":{"0":{"key":body[0]["key"]}}}))
         }
-        get if get.starts_with("GET /api/users/0/items/") => (404, 1, json!(null)),
+        get if get.starts_with("GET /api/users/0/items/") => match &*saved.lock().unwrap() {
+            Some(_) if get.contains("/children") => (200, 2, json!([])),
+            Some(item) => (200, 2, json!({"key":item["key"],"version":2,"data":item})),
+            None => (404, 1, json!(null)),
+        },
+        patch if patch.starts_with("PATCH /api/users/0/items/") => {
+            assert_eq!(*body, json!({"deleted":1}));
+            assert!(saved.lock().unwrap().take().is_some());
+            (204, 3, json!(null))
+        }
         _ => panic!("{line}"),
     });
     let rig = zotero_rig(&server);
@@ -2038,6 +2078,10 @@ fn saving_to_zotero_needs_a_fresh_confirmation_and_never_cites() {
     let saved = p.touch(&preview, button("confirm-save"), 0);
     assert!(server.added.lock().unwrap().is_some(), "{}", json!(saved.says));
     assert!(saved.field.set.is_none());
+    let undone = p.touch(&saved, button("undo-entry"), 0);
+    assert!(server.added.lock().unwrap().is_none());
+    let said = json!(undone.says).to_string();
+    assert!(said.contains("Took back"), "{said}");
 }
 
 #[cfg(unix)]
@@ -2105,6 +2149,24 @@ fn dropping_a_new_pdf_needs_review_of_the_same_file_and_never_changes_the_field(
             assert_eq!(left, before, "{}", json!(undone.says));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), pdf);
         }
+    }
+}
+
+#[test]
+fn an_editor_cites_as_the_file_in_front_takes_it() {
+    let code = ["com.microsoft.VSCode", "Code.exe", "code"][if cfg!(target_os = "macos") {
+        0
+    } else if cfg!(windows) {
+        1
+    } else {
+        2
+    }];
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    for (text, format) in [("latex", "cite"), ("typst", "typst"), ("markdown", "pandoc")] {
+        p.open_with(json!({"language":"en-US","app":code,"summoned":true,"resume":false,
+            "presentation":{"text":text}}));
+        assert_eq!(p.picker.runner.as_ref().unwrap().scope.format.as_deref(), Some(format));
     }
 }
 
@@ -3407,6 +3469,28 @@ fn word_bibliography_closes_only_on_its_own_confirmed_receipt() {
 
 #[cfg(any(target_os = "macos", windows))]
 #[test]
+fn a_document_command_that_refused_comes_back_with_its_reason() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(windows) {
+        "winword.exe"
+    } else {
+        "com.microsoft.Word"
+    };
+    p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+        "document":{"kind":"word","style":"apa"}}}));
+    let scene = p.scene();
+    let commands = p.touch(&scene, button("cmd-Actions"), 0);
+    let (_, task) = p.task(&commands, button("cmd-WordRefresh"), 0);
+    let reason = crate::catalogue::say(None, "word-pane-refusal-zotero-confirmation", &[]);
+    p.done(&task, json!({"outcome":"text","text":reason}));
+    let (scene, tasks) = p.settle();
+    assert!(matches!(&tasks[..], [news] if matches!(news.task, PickerTask::Back {})));
+    assert!(scene.says.iter().any(|s| s.text == reason));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
 fn word_unconfirmed_receipt_never_claims_nothing_was_written() {
     let rig = Switching::new();
     let mut p = editing(&rig);
@@ -3459,14 +3543,46 @@ fn word_commands_offer_the_documents_undo_only_when_the_draft_has_none() {
         "word":{"outcome":"written","edited":0}}),
     );
     p.scene();
+    let expected = paper.read().unwrap().undo_offer(&paper.settings().unwrap()).unwrap();
     let opening = open(&mut p, &mut paper);
     let atlas = p.search(opening, 1, "atlas");
     let added = p.touch(&atlas, button("add"), 0);
     let local = p.touch(&added, button("undo"), 0);
     let commands = p.touch(&local, button("cmd-Actions"), 0);
     let (_, task) = p.task(&commands, button("undo"), 0);
-    let expected = paper.read().unwrap().undo_offer(&paper.settings().unwrap()).unwrap();
     assert!(matches!(&task.task, PickerTask::Word {
         command: PickerActionId::Undo, change: Some(id), format: None,
     } if *id == expected));
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn words_undo_comes_before_the_steps_of_a_citation_emptied_in_an_earlier_opening() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(windows) {
+        "winword.exe"
+    } else {
+        "com.microsoft.Word"
+    };
+    let undo = json!("ab".repeat(32));
+    let open = |p: &mut Switcher<'_>| {
+        p.open_with(
+            json!({"language":"en-US","app":word,"resume":true,"summoned":true,"presentation":{"paste_ready":true,
+            "document":{"kind":"word","style":"apa","undo":undo}}}),
+        )
+    };
+    let opening = open(&mut p);
+    let atlas = p.search(opening, 1, "atlas");
+    let added = p.touch(&atlas, button("add"), 0);
+    let emptied = p.touch(&added, json!({"touch":"backspace"}), 0);
+    // In the same opening, Undo still brings the reference back.
+    let back = p.touch(&emptied, button("undo"), 0);
+    assert_eq!(back.citation.as_ref().unwrap().references.len(), 1);
+    p.touch(&back, json!({"touch":"backspace"}), 0);
+    let opening = open(&mut p);
+    let atlas = p.search(opening, 1, "atlas");
+    let commands = p.touch(&atlas, button("cmd-Actions"), 0);
+    let (_, task) = p.task(&commands, button("undo"), 0);
+    assert!(matches!(&task.task, PickerTask::Word { change: Some(id), .. } if json!(id) == undo));
 }

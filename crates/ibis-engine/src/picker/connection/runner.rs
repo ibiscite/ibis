@@ -19,6 +19,20 @@ use ibis_core::contract::picker::PickerDocument;
 use ibis_core::contract::picking::*;
 use std::{collections::VecDeque, sync::mpsc};
 
+/// How long an app may take to put its window away.
+const AWAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A citation for Writer that waits for the picker to leave.
+struct Away {
+    id: DeliveryId,
+    order: Order,
+    /// When Return was pressed. The cursor of that moment is where it goes.
+    returned: Instant,
+    until: Instant,
+    /// Whether the picker left, once the app has said so.
+    gone: Option<bool>,
+}
+
 pub(super) struct Runner {
     notify_on_open: Option<PickerPresentation>,
     notice: Option<notices::Notice>,
@@ -44,6 +58,8 @@ pub(super) struct Runner {
     set: Option<PickerSetText>,
     guard: Option<u64>,
     pending: Option<(Order, Option<u64>)>,
+    /// Writer gets this one once the picker is out of the way.
+    away: Option<Away>,
     extra_copy: Option<DeliveryId>,
     word_command: Option<DeliveryId>,
     actions: VecDeque<DeliveryId>,
@@ -98,6 +114,7 @@ impl Runner {
             .as_ref()
             .and_then(|sent| sent.until)
             .into_iter()
+            .chain(self.away.as_ref().map(|away| away.until))
             .chain(self.library_until)
             .chain(self.removal_until.map(|(_, until)| until))
             .min()
@@ -277,6 +294,7 @@ impl Runner {
                                 Some(saved),
                                 cx.target.as_ref(),
                                 cx.site.as_ref(),
+                                cx.text,
                             )
                     });
                     match permitted.then(|| offer.inspect()).flatten() {
@@ -488,7 +506,13 @@ impl Runner {
                 }
                 Out::ChangeFormat(change) => {
                     let pin = matches!(*change, PickerChangeFormatRequest::Pin { .. });
-                    match crate::picker::change_format(*change, &cx.owner(), cx.target.as_ref(), cx.site.as_ref()) {
+                    match crate::picker::change_format(
+                        *change,
+                        &cx.owner(),
+                        cx.target.as_ref(),
+                        cx.site.as_ref(),
+                        cx.text,
+                    ) {
                         Ok(_) if pin => {
                             self.run(cx, vec![Out::Formats(String::new())]);
                         }
@@ -564,7 +588,7 @@ impl Runner {
                                 &[("keys", &names)],
                             ));
                         }
-                        Err(e) => self.session.notice = Some(save_error(cx, e.into(), "picker-save-citation-keys")),
+                        Err(e) => self.session.notice = Some(cx.refused(e.into())),
                     }
                     self.step(
                         cx,
@@ -673,7 +697,7 @@ impl Runner {
                                 }
                             }
                         }
-                        Err(e) => self.session.notice = Some(save_error(cx, e, "picker-online-zotero")),
+                        Err(e) => self.session.notice = Some(cx.refused(e)),
                     }
                 }
                 Out::Save(_) if self.session.correction.is_some() || self.session.refused.is_some() => (),
@@ -820,7 +844,7 @@ impl Runner {
                         self.session.ask(&mut out);
                         self.run(cx, out);
                     }
-                    Err(error) => self.session.notice = Some(save_error(cx, error, "picker-try-again")),
+                    Err(error) => self.session.notice = Some(cx.refused(error)),
                     _ => (),
                 }
             }
@@ -842,7 +866,7 @@ impl Runner {
                             })),
                         );
                     }
-                    Err(error) => self.session.notice = Some(save_error(cx, error, "picker-online-undo")),
+                    Err(error) => self.session.notice = Some(cx.refused(error)),
                 }
             }
             _ => (),
@@ -864,7 +888,7 @@ impl Runner {
 
     fn current_scope(&self, cx: &Connection<'_>, saved: Option<&settings::Settings>) -> bool {
         self.scope.project.is_some() == self.project.is_some()
-            && crate::picker::scope_is_current(&self.scope, saved, cx.target.as_ref(), cx.site.as_ref())
+            && crate::picker::scope_is_current(&self.scope, saved, cx.target.as_ref(), cx.site.as_ref(), cx.text)
     }
 
     fn drag(
@@ -899,7 +923,24 @@ impl Runner {
         .ok()?
     }
 
-    fn hand_over(&mut self, cx: &Connection<'_>, order: Order) -> Option<()> {
+    /// Writer's add-on puts the citation in, not a paste. As with Word, the picker
+    /// leaves first, or it would swallow what is typed until Writer has answered.
+    fn step_away(&mut self, cx: &Connection<'_>, order: &Order) -> Option<DeliveryId> {
+        let front = &self.session.known.front;
+        let writer = front.writer
+            && order.live
+            && order.placeholder.is_none()
+            && order.action == DeliveryAction::Paste
+            && front.app == cx.target
+            && cx.editor.is_none()
+            && self.session.delivers()
+            && self.session.still_offered(order);
+        let id = writer.then(task_id)?.ok()?;
+        self.task(id.clone(), PickerTask::Away {});
+        Some(id)
+    }
+
+    fn hand_over(&mut self, cx: &Connection<'_>, order: Order, returned: Instant) -> Option<()> {
         if let Some(manuscript) = &self.manuscript {
             manuscript.inspect()?;
         }
@@ -996,7 +1037,7 @@ impl Runner {
                 draft: (citation.is_some() && !self.session.embedded() && change.is_none())
                     .then(|| self.session.person.draft.kept().fingerprint())
                     .flatten(),
-                until: Instant::now() + Deadline::Delivery.duration(),
+                until: returned + Deadline::Delivery.duration(),
                 #[cfg(test)]
                 now: &Instant::now,
                 system: crate::SYSTEM,
@@ -1005,6 +1046,7 @@ impl Runner {
                 refusal: front.refusal,
                 promised_editable: order.live,
                 writer_binding: &cx.writer_binding,
+                opened: cx.opened,
                 corrected: match change {
                     Some(Correction::Field { .. }) => Some(&correct),
                     _ => None,
@@ -1015,7 +1057,7 @@ impl Runner {
                 },
                 shares_references: order.shares,
                 language: cx.language,
-                editor: cx.editor.as_ref().map(|editor| editor.docs),
+                editor: cx.editor.is_some(),
                 bibliography: citation.and_then(|c| c.bibliography.as_ref()),
                 project: self.project.as_ref(),
                 word_pane: front.pane,
@@ -1064,12 +1106,11 @@ impl Runner {
                         &editor.id,
                         &id,
                         grant.text,
-                        grant.word,
                         Instant::now() + Deadline::Delivery.duration(),
                     );
                     return match editor_sent {
-                        Some(false) if !editor.docs => Err(std::io::ErrorKind::ConnectionAborted.into()),
-                        Some(_) => Ok(delivery::Dispatch::Written),
+                        Some(false) => Err(std::io::ErrorKind::ConnectionAborted.into()),
+                        Some(true) => Ok(delivery::Dispatch::Written),
                         None => Ok(delivery::Dispatch::Stopped),
                     };
                 }
@@ -1256,8 +1297,10 @@ impl Runner {
                 return;
             }
             self.word_command = Some(id.clone());
-        } else if !matches!(task, PickerTask::Deliver { .. } | PickerTask::Close {})
-            && self.extra_copy.as_ref() != Some(&id)
+        } else if !matches!(
+            task,
+            PickerTask::Deliver { .. } | PickerTask::Away {} | PickerTask::Close {}
+        ) && self.extra_copy.as_ref() != Some(&id)
             && self.save.as_ref().is_none_or(|save| save.id != id)
         {
             if self.actions.len() == 64 {
@@ -1311,16 +1354,6 @@ fn destination(target: Option<&ibis_core::destination::AppId>) -> Option<ibis_co
     Some(ibis_core::contract::Fingerprint::of_bytes(&target))
 }
 
-fn save_error(cx: &Connection<'_>, error: EngineError, action: &str) -> String {
-    if error.reason == Some(ibis_core::contract::ErrorReason::ZoteroAddAuthorization) && cx.engine.ask_zotero().is_ok()
-    {
-        let label = crate::catalogue::say(cx.language, action, &[]);
-        crate::catalogue::say(cx.language, "picker-zotero-asks", &[("action", &label)])
-    } else {
-        crate::catalogue::error(&error, crate::catalogue::Audience::App)
-    }
-}
-
 fn task_id() -> Result<DeliveryId, EngineError> {
     crate::library::identity::random_id()?
         .try_into()
@@ -1328,6 +1361,10 @@ fn task_id() -> Result<DeliveryId, EngineError> {
 }
 
 impl Connection<'_> {
+    fn refused(&self, error: EngineError) -> String {
+        crate::write::said(self.language, &error.into())
+    }
+
     pub(super) fn reader_changed(&mut self) {
         if let Some(mut r) = self.runner.take() {
             r.step(self, Input::Reader);
@@ -1417,7 +1454,7 @@ impl Connection<'_> {
             fields: choices.word_fields || pane && self.target.is_none(),
             correcting: false,
             pane,
-            editor: self.editor.as_ref().map(|e| e.docs),
+            editor: self.editor.is_some(),
             form: self.editor.as_ref().map(|e| e.form).unwrap_or_default(),
             writer: !pane
                 && saved
@@ -1489,6 +1526,9 @@ impl Connection<'_> {
                 ));
             }
             session.resume(&mut earlier.session, opening.same_document && same_app);
+            if !opening.reload {
+                session.begin_steps();
+            }
         } else if session.desktop()
             && opening.restore
             && history.enabled(&self.settings)
@@ -1616,6 +1656,7 @@ impl Connection<'_> {
             set,
             guard: None,
             pending: None,
+            away: None,
             extra_copy: None,
             word_command: None,
             actions: VecDeque::new(),
@@ -1740,9 +1781,37 @@ impl Connection<'_> {
         }
         if let Some((order, guard)) = r.pending.take() {
             r.guard = guard;
-            let number = order.id;
-            if r.hand_over(self, order).is_none() {
+            let returned = Instant::now();
+            if let Some(id) = r.step_away(self, &order) {
+                let until = returned + AWAY;
+                r.away = Some(Away {
+                    id,
+                    order,
+                    returned,
+                    until,
+                    gone: None,
+                });
+            } else {
+                let number = order.id;
+                if r.hand_over(self, order, returned).is_none() {
+                    r.receipt(self, number, r.stopped("picker-delivery-stopped"));
+                }
+            }
+        }
+        if let Some(away) = r
+            .away
+            .take_if(|away| away.gone.is_some() || Instant::now() >= away.until)
+        {
+            let number = away.order.id;
+            if away.gone != Some(true) || r.hand_over(self, away.order, away.returned).is_none() {
                 r.receipt(self, number, r.stopped("picker-delivery-stopped"));
+            }
+            let closes =
+                |event: &Event| matches!(event, Event::Task { task } if matches!(task.task, PickerTask::Close {}));
+            if !r.news.iter().any(closes)
+                && let Ok(id) = task_id()
+            {
+                r.task(id, PickerTask::Back {});
             }
         }
         if let Some(sent) = &mut r.sent
@@ -2077,18 +2146,30 @@ impl Connection<'_> {
         let mut r = self.runner.take().ok_or(ErrorCode::BadInput)?;
         if let Some(save) = r.save.take_if(|save| save.id == done.id) {
             r.save_choice(self, save, done.outcome);
+        } else if let Some(away) = r.away.as_mut().filter(|away| away.id == done.id) {
+            away.gone = Some(matches!(done.outcome, PickerOutcome::Done {}));
         } else if r.word_command.as_ref() == Some(&done.id) {
             // A document command has its own helper and no citation grant.
             // Its exit acknowledges this opening only. A lost reply proves
             // neither that Word refused the change nor that it is safe to retry.
             r.word_command = None;
-            let written = matches!(done.outcome, PickerOutcome::Done {});
-            if !written {
-                r.session.notice = Some(crate::catalogue::say(self.language, "claim-word-unknown", &[]));
+            // A command that refused says why, and the picker comes back with it.
+            let (notice, next) = match done.outcome {
+                PickerOutcome::Done {} => (None, Some(PickerTask::Close {})),
+                PickerOutcome::Text { text } => (Some(text), Some(PickerTask::Back {})),
+                _ => (
+                    Some(crate::catalogue::say(self.language, "claim-word-unknown", &[])),
+                    None,
+                ),
+            };
+            if notice.is_some() {
+                r.session.notice = notice;
             }
             r.draw();
-            if written && let Ok(id) = task_id() {
-                r.task(id, PickerTask::Close {});
+            if let Some(next) = next
+                && let Ok(id) = task_id()
+            {
+                r.task(id, next);
             }
         } else if let Some(at) = r.actions.iter().position(|id| *id == done.id) {
             r.actions.remove(at);

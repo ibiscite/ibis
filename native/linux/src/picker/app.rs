@@ -15,6 +15,8 @@ pub(crate) struct PickerApplication {
     can_suggest_manuscript: Cell<bool>,
     tray_session: RefCell<Option<Process>>,
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
+    /// Quit was asked for and waits for a save.
+    quitting: Cell<bool>,
     quote: OnceCell<ibis_window::QuoteBar>,
     demo: Rc<crate::demo::Demo>,
 }
@@ -234,9 +236,41 @@ impl PickerApplication {
             state.show_for(&app, None, token.as_deref(), false, Source::Search(query));
         });
         self.action(app, "quit", None, move |state, app, _| {
-            state.close();
-            state.hold.take();
-            app.quit();
+            let saving = |state: &Self| {
+                state
+                    .ibis_window
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|window| window.saving())
+            };
+            let quit = |state: &Self, app: &adw::Application| {
+                state.close();
+                state.hold.take();
+                app.quit();
+            };
+            if !saving(state) {
+                return quit(state, app);
+            }
+            // A reference that waits to be saved is nowhere else yet. If it
+            // can't be saved, its form stays open and so does Ibis.
+            if state.quitting.replace(true) {
+                return;
+            }
+            let (state, app) = (state.clone(), app.clone());
+            glib::spawn_future_local(async move {
+                while saving(&state) {
+                    glib::timeout_future(Duration::from_millis(100)).await;
+                }
+                state.quitting.set(false);
+                let kept = state
+                    .ibis_window
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|window| window.form_open());
+                if !kept {
+                    quit(&state, &app);
+                }
+            });
         });
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
 
@@ -435,7 +469,7 @@ impl PickerApplication {
                         state.update_shortcut(&app, None, word("shortcuts-awaiting-approval"));
                     }
                     Ok(shortcut_portal::Event::Trigger(Some(trigger))) => {
-                        let status = catalogue::text("app-tray-open-shortcut", None, &[("shortcut", &trigger)])
+                        let status = catalogue::text("shortcuts-open-anywhere", None, &[("shortcut", &trigger)])
                             .unwrap_or_else(|| trigger.clone());
                         state.update_shortcut(&app, Some(trigger), status);
                     }

@@ -121,7 +121,6 @@ impl Work {
         Ok(offered)
     }
 
-    #[allow(dead_code, reason = "a review may be removed")]
     pub(crate) fn offered_document(&self, request: &AbilityRequest) -> Result<HomeDocument, String> {
         self.standing(&document_path(request))
     }

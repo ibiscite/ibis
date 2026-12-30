@@ -13,7 +13,7 @@ const run = { id: 42, run_attempt: 2, head_sha: sha, status: "completed", conclu
 const checks = { name: "Checks", status: "completed", conclusion: "success" };
 const now = new Date("2026-12-27T12:34:56Z");
 
-function prepare(env = {}, responses = {}) {
+function prepare(env = {}, responses = {}, gaps = "# Nothing is missing.\n") {
   const input = { GITHUB_REF: "refs/heads/main", GITHUB_SHA: sha, GITHUB_REPOSITORY: "example/ibis",
     PLATFORMS: "mac,windows,linux", VERSION: "0.10.0", ...env };
   const replies = { [latest]: { tag_name: "v0.9.0" }, [tags]: [], [runs]: { workflow_runs: [run] },
@@ -22,7 +22,7 @@ function prepare(env = {}, responses = {}) {
     assert.ok(Object.hasOwn(replies, endpoint), endpoint);
     if (replies[endpoint] instanceof Error) throw replies[endpoint];
     return replies[endpoint];
-  }, now);
+  }, gaps, now);
 }
 
 test("numbered release uses every platform and compares version components as numbers", () => {
@@ -44,7 +44,7 @@ test("an explicit partial Nightly only reads the latest numbered release", () =>
   const output = prepareRelease(input, endpoint => {
     assert.equal(endpoint, latest);
     return { tag_name: "v0.9.0" };
-  }, now);
+  }, "windows lamp\n", now);
   assert.deepEqual(JSON.parse(output.matrix).include.map(({ platform }) => platform), ["linux", "windows"]);
   assert.equal(output.channel, "nightly");
   assert.equal(output.tag, "nightly-20261227123456");
@@ -59,6 +59,10 @@ test("refuses wrong branches, invalid versions and invalid or incomplete platfor
     assert.throws(() => prepare({ PLATFORMS }), /without repeats/);
   }
   assert.throws(() => prepare({ PLATFORMS: "mac,linux" }), /must include/);
+});
+
+test("refuses a numbered release while one system lacks what another has", () => {
+  assert.throws(() => prepare({}, {}, "# Gaps\n\nwindows lamp\n"), /still lacks[^]*windows lamp$/);
 });
 
 test("refuses equal or lower versions and an existing exact tag", () => {

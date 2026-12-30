@@ -10,6 +10,7 @@ namespace IbisPicker;
 public sealed partial class PreviewWindow
 {
     private int citationTurn;
+    private string? citationProblem;
     private string? citationRevision, announcedCitation;
     private Task formatting = Task.CompletedTask;
     private bool fillingPages;
@@ -107,6 +108,8 @@ public sealed partial class PreviewWindow
             if (reply is PreviewWireReplyCitation result)
             {
                 Relabel(result.Relabeled);
+                if (citationProblem is not null && Notice.Message == citationProblem) Notice.IsOpen = false;
+                citationProblem = null;
                 Citation.Text = result.Text;
                 if (announcedCitation != result.Text)
                 {
@@ -122,15 +125,23 @@ public sealed partial class PreviewWindow
             else if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectPage problem } unnumbered)
             {
                 Relabel(unnumbered.Relabeled);
-                Citation.Text = problem.Problem;
+                ShowCitationProblem(problem.Problem);
                 _ = Step(new PreviewWireInputShow(), false);
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
-            if (Current()) Citation.Text = error is PickerRequestException refusal ? refusal.Error.Text : Word("requestFailed");
+            if (Current()) ShowCitationProblem(error is PickerRequestException refusal ? refusal.Error.Text : Word("requestFailed"));
         }
+    }
+
+    // The line beside the button has room for a citation, not for a reason.
+    private void ShowCitationProblem(string text)
+    {
+        Citation.Text = " ";
+        citationProblem = text;
+        SetNotice(text, InfoBarSeverity.Warning);
     }
 
     private void DrawFooter(PreviewWireScreen next, PreviewWireScreen? old)

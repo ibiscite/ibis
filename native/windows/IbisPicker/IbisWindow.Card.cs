@@ -232,6 +232,16 @@ public sealed partial class IbisWindow
             if (row.Line is null && row.Details is { Length: > 0 } details)
             {
                 var text = ReviewText(string.Join("\n\n", details));
+                if (row.Preview?.Styled is { Length: > 0 } styled)
+                {
+                    text.Text = "";
+                    for (int line = 0; line < details.Length; line++)
+                    {
+                        if (line > 0) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "\n\n" });
+                        var runs = styled.FirstOrDefault(runs => string.Concat(runs.Select(run => run.Text)) == details[line]);
+                        PickerWindow.AppendDisplayRuns(text.Inlines, runs ?? [new DisplayRun(details[line])], singleLine: false);
+                    }
+                }
                 text.IsTextSelectionEnabled = true;
                 AutomationProperties.SetAutomationId(text, row.Id);
                 AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);

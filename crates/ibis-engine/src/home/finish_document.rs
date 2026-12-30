@@ -1,5 +1,4 @@
-use super::{Ability, Online, Reads, Run, Takes, window};
-use crate::home::Work;
+use super::Work;
 use crate::{
     FormatIssueKind, FormatRefusal, FormatRequest, FormatResult,
     home::document::{finding_kind, report},
@@ -7,41 +6,10 @@ use crate::{
     settings,
 };
 use ibis_core::contract::ErrorCode;
-use ibis_core::contract::home::{HomeWork::*, *};
-use std::path::Path;
-
-pub(super) static ABILITY: Ability = Ability {
-    id: "finish-document",
-    mode: Some("format"),
-    docs: "Finish a document",
-    help: include_str!("help.md"),
-    reads: Reads::AnyLibrary,
-    takes: &[Takes::Library],
-    asks: &[],
-    after_help: None,
-    offer_if: None,
-    lookup: None,
-    online: Online::Never,
-    for_apps: None,
-    run: Run::Window(window::Task {
-        accepts: |input| matches!(input, FinishDocument { .. }),
-        writes: true,
-        run: |work, input, saved, source| match input {
-            FinishDocument {
-                path,
-                destination,
-                style,
-                replace,
-            } => work.save(destination, replace, source, Some(Path::new(&path)), |to, there| {
-                work.finish(path.clone(), to, there, style, saved)
-            }),
-            _ => Err(work.words.get("home-report-changed")),
-        },
-    }),
-};
+use ibis_core::contract::home::*;
 
 impl Work {
-    fn finish(
+    pub(super) fn finish(
         &self,
         path: String,
         destination: String,

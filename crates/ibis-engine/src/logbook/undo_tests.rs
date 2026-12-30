@@ -536,7 +536,7 @@ fn private_words_of_an_edit_or_removal_stay_in_memory() {
             if restarted {
                 held::end();
                 assert!(!p.offered(&id) && !p.book.record(&id).unwrap().undoable());
-                assert!(p.undo(&id).is_err());
+                assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::NothingToUndo);
                 assert_eq!(&p.list(), after);
             } else {
                 assert_eq!(p.undo(&id).unwrap(), Became::TakenBack, "{after}");

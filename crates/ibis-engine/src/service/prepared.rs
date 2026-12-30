@@ -194,8 +194,9 @@ impl PreparedCitation {
         engine.cite_snapshot(&self.context, &request, cancel)
     }
 
-    /// Whether `item` can take `form` when it is the only reference cited, so a
-    /// form refused in a group can say "only when cited alone" truthfully.
+    /// `item` in `form` as the only reference cited: `None` when it can't take that
+    /// form even then. In a group the brackets belong to all of them, and a form
+    /// refused there can say "only when cited alone" truthfully.
     pub fn form_alone(
         &self,
         engine: &Engine,
@@ -203,7 +204,7 @@ impl PreparedCitation {
         item: usize,
         form: CitationForm,
         cancel: &Cancellation,
-    ) -> Result<bool, EngineError> {
+    ) -> Result<Option<String>, EngineError> {
         let mut request = self.request.clone();
         request.output = original_output.clone();
         let mut pick = request
@@ -215,7 +216,8 @@ impl PreparedCitation {
         pick.suppress_author = false;
         request.items = vec![pick];
         let result = engine.cite_snapshot(&self.context, &request, cancel)?;
-        Ok(result.outcomes.contains(&ItemOutcome::Rendered { item: 0 }))
+        let rendered = result.outcomes.contains(&ItemOutcome::Rendered { item: 0 });
+        Ok(rendered.then_some(result.text))
     }
 }
 /// Resolution plus what every citation of a request shares: a key output keeps

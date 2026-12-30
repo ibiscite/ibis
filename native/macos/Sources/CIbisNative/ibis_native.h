@@ -68,9 +68,9 @@ uint32_t ibis_native_opening_focus(int32_t expected_pid);
 bool ibis_native_press_takes_target(void);
 IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint32_t opening,
                             IbisUtf8 app_id, IbisUtf8 identity, IbisCaptureChoice choice);
-// Main thread, once after a capture: the selection (0) or browser identifier (1),
-// copied into out as UTF-8. Returns its length, or 0 when none or too long.
-size_t ibis_native_take_text(uint8_t browser, uint8_t *out, size_t capacity);
+// Main thread, once after a capture: the selection (0), browser identifier (1) or kind of file
+// an editor's title names (2), copied into out as UTF-8. Returns its length, or 0 when none or too long.
+size_t ibis_native_take_text(uint8_t which, uint8_t *out, size_t capacity);
 void ibis_native_cancel(void);
 // Main thread: the person pressed Return. What they copy after it is never replaced.
 void ibis_native_pressed(void);

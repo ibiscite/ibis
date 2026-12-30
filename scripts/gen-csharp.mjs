@@ -174,8 +174,8 @@ export function csharpBindings(schemas, actionIds, publicDeadlines = {}) {
   unique("EngineMethods", ["Names", ...calls.map(({ method }) => method)]);
   // Windows uses these descriptors directly or has no caller for the method.
   const direct = new Set([
-    "picker/hello", "picker/typed", "picker/press", "picker/done", "picker/pick", "write/lookup",
-    "settings/ai", "system/shortcuts-change", "settings/catalogue", "settings/licences", "welcome/lookup",
+    "picker/hello", "picker/typed", "picker/press", "picker/done", "write/lookup",
+    "settings/ai", "system/shortcuts-change", "settings/catalogue",
   ]);
   // Refusals decode with the same context as replies.
   const serializable = [...new Set([

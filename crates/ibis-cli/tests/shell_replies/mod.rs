@@ -91,13 +91,10 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
         .map(|turn| turn.method.as_str())
         .collect();
     for method in schemas().keys() {
-        // The capture runs offline. Welcome lookup exercises the no-consent refusal.
         // PDFium is optional on the test host. The preview transcript
         // exercises a missing document and refuses work on its closed handle.
         let covered = if method.starts_with("preview/") {
             turns().any(|turn| turn.method == *method)
-        } else if method == "welcome/lookup" {
-            turns().any(|turn| turn.method == *method && turn.reply.get("error").is_some())
         } else {
             replied.contains(method.as_str())
         };

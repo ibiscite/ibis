@@ -344,7 +344,7 @@ impl Settings {
                 },
             };
             if let Some(key) = &row.settings_key {
-                rendered.add_suffix(&key_menu(&declaration.words[row.label], key.to_string()));
+                key_menu(rendered.upcast_ref(), key.to_string());
             }
             native.insert(row.id, rendered);
         }
@@ -1348,8 +1348,9 @@ impl Settings {
                     );
                     let label = gtk::accessible::Property::Label(&line.label);
                     if segmented {
+                        // The words beside it wrap. A cut "S…" says nothing.
                         let buttons = adw::ToggleGroup::builder()
-                            .can_shrink(true)
+                            .can_shrink(false)
                             .valign(gtk::Align::Center)
                             .build();
                         for option in options {
@@ -1449,11 +1450,13 @@ impl Settings {
                 .tooltip_text()
                 .map_or_else(|| key.clone(), |help| format!("{help}\n{key}"));
             row.set_tooltip_text(Some(&hint));
-            let menu = key_menu(&line.label, key);
-            self.focus.track(&menu_id, 2, &menu);
-            row.add_suffix(&menu);
+            let controls = key_menu(row.upcast_ref(), key);
             let row = row.clone();
-            self.detach.borrow_mut().push(Box::new(move || row.remove(&menu)));
+            self.detach.borrow_mut().push(Box::new(move || {
+                for control in &controls {
+                    row.remove_controller(control);
+                }
+            }));
         }
         (row, actions)
     }
@@ -1558,9 +1561,6 @@ fn activate_button(row: &adw::ActionRow, button: &gtk::Button) {
 fn action_button(label: &str) -> gtk::Button {
     let button = gtk::Button::with_label(label);
     button.set_valign(gtk::Align::Center);
-    if let Some(text) = button.child().and_downcast::<gtk::Label>() {
-        wrap_action(&text);
-    }
     button
 }
 
@@ -1570,26 +1570,68 @@ fn wrap_action(text: &gtk::Label) {
     text.set_max_width_chars(26);
 }
 
-fn key_menu(label: &str, key: String) -> gtk::MenuButton {
-    let copy = gtk::Button::with_label(&word("settings-copy-key"));
-    let popover = gtk::Popover::builder().child(&copy).build();
-    copy.connect_clicked(glib::clone!(
+/// Copies the row's settings key from a right click, a long press or the menu key.
+fn key_menu(row: &gtk::Widget, key: String) -> Vec<gtk::EventController> {
+    let open = Rc::new(glib::clone!(
         #[weak]
-        popover,
-        move |button| {
-            button.clipboard().set_text(&key);
-            popover.popdown();
+        row,
+        move |at: Option<(f64, f64)>| {
+            let copy = gtk::Button::builder()
+                .label(word("settings-copy-key"))
+                .css_classes(["flat"])
+                .build();
+            let popover = gtk::Popover::builder().child(&copy).has_arrow(false).build();
+            let key = key.clone();
+            copy.connect_clicked(glib::clone!(
+                #[weak]
+                popover,
+                move |button| {
+                    button.clipboard().set_text(&key);
+                    popover.popdown();
+                }
+            ));
+            popover.connect_closed(|popover| {
+                let popover = popover.clone();
+                glib::idle_add_local_once(move || popover.unparent());
+            });
+            popover.set_parent(&row);
+            if let Some((x, y)) = at {
+                popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+            }
+            popover.popup();
         }
     ));
-    let name = format!("{} · {}", word("settings-copy-key"), label);
-    let menu = gtk::MenuButton::builder()
-        .icon_name("view-more-symbolic")
-        .tooltip_text(&name)
-        .valign(gtk::Align::Center)
-        .popover(&popover)
-        .build();
-    menu.update_property(&[gtk::accessible::Property::Label(&name)]);
-    menu
+    let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+    click.connect_pressed(glib::clone!(
+        #[strong]
+        open,
+        move |click, _, x, y| {
+            click.set_state(gtk::EventSequenceState::Claimed);
+            open(Some((x, y)));
+        }
+    ));
+    let press = gtk::GestureLongPress::builder().touch_only(true).build();
+    press.connect_pressed(glib::clone!(
+        #[strong]
+        open,
+        move |press, x, y| {
+            press.set_state(gtk::EventSequenceState::Claimed);
+            open(Some((x, y)));
+        }
+    ));
+    let keys = gtk::ShortcutController::new();
+    keys.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("Menu|<Shift>F10"),
+        Some(gtk::CallbackAction::new(move |_, _| {
+            open(None);
+            glib::Propagation::Stop
+        })),
+    ));
+    let controls: Vec<gtk::EventController> = vec![click.upcast(), press.upcast(), keys.upcast()];
+    for control in &controls {
+        row.add_controller(control.clone());
+    }
+    controls
 }
 
 fn failure() -> String {
@@ -2034,7 +2076,9 @@ pub fn files_named(extensions: &[impl AsRef<str>]) -> gtk::FileFilter {
         .iter()
         .map(|extension| format!("*.{}", extension.as_ref()))
         .collect();
-    filter.set_name(Some(&names.join(", ")));
+    let library = extensions.len() > 1 && extensions.iter().any(|extension| extension.as_ref() == "bib");
+    let name = if library { word("library-files") } else { names.join(", ") };
+    filter.set_name(Some(&name));
     filter
 }
 

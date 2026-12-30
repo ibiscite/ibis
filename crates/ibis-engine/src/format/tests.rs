@@ -56,10 +56,10 @@ fn a_chosen_style_beats_guessed_keys_without_changing_known_key_editors() {
     let mut settings = Settings::default();
     settings.portable.output = Some("apa".into());
     for destination in [app(Linux, "libreoffice-writer"), app(Macos, "invented-editor")] {
-        let chosen = choose_at(&settings, Some(&destination), None);
+        let chosen = choose_at(&settings, Some(&destination), None, None);
         assert_eq!(chosen.id.as_deref(), Some("apa"));
         assert_eq!(chosen.from, FormatFrom::Yours);
-        assert_eq!(chosen, usual_at(&settings, Some(&destination), None));
+        assert_eq!(chosen, usual_at(&settings, Some(&destination), None, None));
     }
     assert_eq!(
         said(&settings, Some(&app(Macos, "md.obsidian"))),
@@ -182,7 +182,7 @@ fn site(address: &str) -> AppId {
 }
 
 fn at(settings: &Settings, app: &AppId, site: Option<&AppId>) -> (String, FormatFrom, FormatKind) {
-    let chosen = choose_at(settings, Some(app), site);
+    let chosen = choose_at(settings, Some(app), site, None);
     (chosen.id.unwrap_or_default(), chosen.from, chosen.kind)
 }
 
@@ -203,7 +203,7 @@ fn in_a_browser_each_listed_site_gets_its_own_kind_whatever_the_browser_remember
         ("apa".into(), FormatFrom::Suggestion, FormatKind::Documents)
     );
     assert_eq!(
-        usual_at(&settings, Some(&chrome), Some(&overleaf)).id.as_deref(),
+        usual_at(&settings, Some(&chrome), Some(&overleaf), None).id.as_deref(),
         Some("autocite")
     );
     // The site cannot be read: the browser's own format, as before.
@@ -262,7 +262,7 @@ fn unlisted_sites_use_only_the_browsers_remembered_format() {
     forget_at(&mut settings, Some(&firefox), other.as_ref());
     assert!(settings.device.app_outputs.is_empty());
     assert_eq!(
-        choose_at(&settings, Some(&firefox), wiki.as_ref()).from,
+        choose_at(&settings, Some(&firefox), wiki.as_ref(), None).from,
         FormatFrom::Suggestion
     );
 }
@@ -288,7 +288,7 @@ fn a_site_chooses_only_inside_a_browser_and_never_selects_a_project() {
         .device
         .writing_apps
         .insert(crate::app_context::app_key(&chrome), "Thesis".into());
-    let chosen = choose_at(&settings, Some(&chrome), Some(&overleaf));
+    let chosen = choose_at(&settings, Some(&chrome), Some(&overleaf), None);
     assert_eq!(chosen.from, FormatFrom::Writing);
     settings.device.writing_apps.clear();
     settings
@@ -296,7 +296,7 @@ fn a_site_chooses_only_inside_a_browser_and_never_selects_a_project() {
         .writing_apps
         .insert(crate::app_context::app_key(&overleaf), "Thesis".into());
     assert_eq!(
-        choose_at(&settings, Some(&chrome), Some(&overleaf)).from,
+        choose_at(&settings, Some(&chrome), Some(&overleaf), None).from,
         FormatFrom::Suggestion
     );
     // Nor when a request names the site itself.
@@ -346,4 +346,33 @@ fn an_unlisted_site_name_cannot_be_remembered_directly() {
         assert_eq!(settings.app_output(&id), None);
         assert!(settings.device.app_outputs.is_empty());
     }
+}
+
+#[test]
+fn an_editor_for_any_text_follows_the_file_in_front() {
+    use ibis_core::contract::TextKind::{Latex, Markdown, Typst};
+    let mut settings = Settings::default();
+    let code = app(Linux, "code");
+    let said = |settings: &Settings, app: &AppId, text| {
+        let chosen = choose_at(settings, Some(app), None, text);
+        (chosen.id.unwrap_or_default(), chosen.from)
+    };
+    let file = |id: &str| (id.to_owned(), FormatFrom::File);
+    assert_eq!(said(&settings, &code, Some(Latex)), file("cite"));
+    assert_eq!(said(&settings, &code, Some(Typst)), file("typst"));
+    assert_eq!(said(&settings, &code, Some(Markdown)), file("pandoc"));
+    assert_eq!(said(&settings, &code, None), ("pandoc".into(), FormatFrom::Suggestion));
+    // No other app's file is asked about.
+    let obsidian = app(Linux, "obsidian");
+    assert_eq!(said(&settings, &obsidian, Some(Latex)).0, "pandoc");
+    // Your own keys hold where the file takes them.
+    settings.portable.key_output = Some("autocite".into());
+    assert_eq!(
+        said(&settings, &code, Some(Latex)),
+        ("autocite".into(), FormatFrom::Yours)
+    );
+    assert_eq!(said(&settings, &code, Some(Markdown)), file("pandoc"));
+    // What the person chose in this app stays above the file.
+    settings.remember_app_output(&code, "typst".into());
+    assert_eq!(said(&settings, &code, Some(Latex)), ("typst".into(), FormatFrom::App));
 }

@@ -48,7 +48,7 @@ public sealed partial class WelcomeWindow : Window
     internal bool WaitingForShortcut => !navigating && session.State is { Instruction: PracticeProgress.Opened } && !Rows.Recording;
 
     internal WelcomeWindow(WelcomeSession session, bool firstRun,
-        Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
+        Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut)
     {
         InitializeComponent();

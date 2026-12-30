@@ -78,7 +78,6 @@ pub(crate) enum Target {
         id: &'static str,
         displayed: Box<Displayed>,
     },
-    #[allow(dead_code, reason = "its ability may be removed")]
     SaveRevision {
         displayed: Box<Displayed>,
         key: String,

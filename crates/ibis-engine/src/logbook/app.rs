@@ -176,7 +176,7 @@ fn alone(settings: &Path, page: &Page) -> Result<Option<Locked>, WriteError> {
 }
 
 pub(crate) enum Reversal<T> {
-    Ready(Pending, T),
+    Ready(Box<Pending>, T),
     Left(Vec<Claim>),
 }
 
@@ -210,10 +210,10 @@ impl Pending {
         let book = Logbook::beside(settings);
         let alone = alone(settings, page)?;
         book.reconnect(page, alone.as_ref())?;
-        let (id, mut record) = page
-            .last(&book)
-            .filter(|(id, _)| named.is_none_or(|name| name == id))
-            .ok_or(WriteProblem::Changed)?;
+        let (id, mut record) = page.last(&book).ok_or(WriteProblem::NothingToUndo)?;
+        if named.is_some_and(|name| *name != id) {
+            return Err(WriteProblem::Changed.into());
+        }
         let was = record.states.clone();
         Logbook::plan_undo(
             &Proposals::beside(settings),
@@ -255,7 +255,7 @@ impl Pending {
             permit,
             _alone: alone,
         };
-        Ok(Reversal::Ready(pending, inverse))
+        Ok(Reversal::Ready(Box::new(pending), inverse))
     }
 
     pub fn until(&self) -> u64 {

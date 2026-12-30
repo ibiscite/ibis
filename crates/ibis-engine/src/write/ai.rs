@@ -104,16 +104,23 @@ impl Proposals {
         cancelled(cancel)?;
         self.decide(id, ReviewState::Rejected)
     }
+}
 
+impl Locked {
     /// A process may stop between publishing to the library and settling the
-    /// journal. Resolve only entries in that interval, under the write lock.
+    /// journal. Resolve only entries in that interval, under the write lock, and
+    /// those in Zotero only while nothing else is at work there.
     pub(super) fn recover(
         &self,
         mut entries: Vec<ReferenceRequest>,
         settings: &Path,
         zotero_root: &str,
     ) -> Result<Vec<ReferenceRequest>, WriteError> {
+        let alone = self.alone_in_zotero();
         for proposal in &mut entries {
+            if alone.is_none() && matches!(proposal.target, Destination::Zotero { .. }) {
+                continue;
+            }
             if proposal.status == ReviewState::Pending && proposal.source.is_none() {
                 proposal.status = ReviewState::Rejected;
                 self.save(proposal)?;
@@ -128,7 +135,8 @@ impl Proposals {
                 continue;
             }
             let asked = proposal.source.is_some();
-            proposal.status = match zotero::existing(settings, zotero_root, route, *zotero, key) {
+            proposal.status = match self.asking_zotero(|| zotero::existing(settings, zotero_root, route, *zotero, key))
+            {
                 Ok(Some(seen)) if seen == *version => {
                     self.logbook()
                         .received(&proposal.question(), proposal.target.library(), key)?;
@@ -534,7 +542,10 @@ impl Engine {
             store.reject(id, cancel)?;
             return Ok(());
         }
-        let store = store.lock()?;
+        let store = match &decision {
+            Add { id } | Remove { id } => store.lock_for(&store.get(id)?.target)?,
+            _ => store.lock()?,
+        };
         match decision {
             ApplyEdit { id, confirm } => self.decide_edit(&store, settings, &id, Some(confirm), cancel),
             UndoEdit { id } => self.decide_edit(&store, settings, &id, None, cancel),
@@ -550,13 +561,13 @@ impl Engine {
                 let result = (|| {
                     permit_commit(settings, &proposal, |_| Ok(()))?;
                     let identity = Identity::new(&proposal.fields);
-                    match self.plan_add(settings, &proposal, Some(&identity), None, cancel)? {
+                    match store.asking_zotero(|| self.plan_add(settings, &proposal, Some(&identity), None, cancel))? {
                         Planned::New(plan) => {
                             let shown = plan.preview(&proposal.target);
                             if proposal.question.as_deref() != Some(&shown.contents) {
                                 return Err(WriteProblem::Changed.into());
                             }
-                            proposal.receipt = plan.untaken(proposal.receipt.take())?;
+                            proposal.receipt = store.asking_zotero(|| plan.untaken(proposal.receipt.take()))?;
                             self.commit_add(settings, &store, &mut proposal, *plan, None, cancel)?;
                             let library = proposal.target.library();
                             let _ = self.reload_libraries(Some(library), &Cancellation::default());

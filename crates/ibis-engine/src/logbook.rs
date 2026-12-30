@@ -25,7 +25,7 @@ pub(crate) mod bib;
 pub(crate) mod citations;
 pub(crate) mod delivery;
 pub(crate) mod file;
-mod held;
+pub mod held;
 #[cfg(test)]
 pub(crate) mod laws;
 mod making;
@@ -463,6 +463,18 @@ impl Change {
                 .any(|step| matches!(step.document, Document::Bib { .. }))
     }
 
+    /// Fields in a document that Word, Writer or Google Docs has open.
+    fn of_app(&self) -> bool {
+        self.steps
+            .iter()
+            .all(|step| matches!(step.document, Document::App { .. }))
+    }
+
+    /// With Citation history off, the words of these stay for Undo, in memory.
+    fn leaves_words(&self) -> bool {
+        self.of_references() || self.of_app()
+    }
+
     /// The print a person says yes to: the action and every spot, before and
     /// after. The rest of a document may change meanwhile, and the language of
     /// the title too, and the yes still stands.
@@ -741,10 +753,10 @@ impl Record {
         self.edits().any(|(edit, state)| state.stands() && edit.has_way_back())
     }
 
-    /// Citation history is off. What Undo needs of a reference stays in this
-    /// process alone. Nothing else keeps its words.
+    /// Citation history is off. What Undo needs of a reference, or of a
+    /// citation in a writing app, stays in memory. Nothing else keeps its words.
     fn hush(&mut self) {
-        self.private = self.change.of_references();
+        self.private = self.change.leaves_words();
         if !self.private {
             self.quiet();
         }
@@ -978,7 +990,10 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
 
 /// The whole record in one line, on the disk when this returns.
 fn write(path: &Path, record: &Record) -> Result<(), WriteError> {
-    let bare = record.private.then(|| {
+    // A stop while a writing app has its order can leave a field half written.
+    // Its words stay on the disk until the change ends, or nobody could tell.
+    let halfway = record.under_way() && record.change.of_app();
+    let bare = (record.private && !halfway).then(|| {
         held::keep(path, record);
         record.bare()
     });

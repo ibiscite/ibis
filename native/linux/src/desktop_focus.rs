@@ -7,7 +7,8 @@ pub(crate) use clue::Source as ClueSource;
 use crate::{Compositor, kwin};
 use futures_util::StreamExt;
 use gtk::{gdk, glib, prelude::*};
-use ibis_core::destination::CopyReason;
+use ibis_core::contract::TextKind;
+use ibis_core::destination::{AppId, CopyReason, System, edits_any_text, text_in_title};
 use ibis_native::paste::check_clipboard;
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -59,6 +60,8 @@ enum Target {
 pub struct Focus {
     target: RefCell<Option<Target>>,
     foreground_document: RefCell<Option<String>>,
+    /// The kind of file an editor's title names, kept until the next capture.
+    text: Cell<Option<TextKind>>,
     app: RefCell<Option<App>>,
     kwin: OnceCell<Rc<kwin::Windows>>,
     at_spi: Rc<RefCell<Option<Target>>>,
@@ -113,6 +116,7 @@ impl Focus {
     pub fn capture(&self, window: &impl IsA<gtk::Window>, shortcut: bool) {
         self.clue.take();
         self.foreground_document.take();
+        self.text.take();
         // The Demo's own document stands for the app in front.
         if let Some(demo) = crate::demo_window::current() {
             self.target.take();
@@ -134,6 +138,7 @@ impl Focus {
             return;
         }
         let display = gtk::prelude::WidgetExt::display(window);
+        let mut title = None;
         let (target, pid, class) = match Compositor::current() {
             Compositor::X11 => connect_x11(&display)
                 .and_then(|connection| {
@@ -156,6 +161,7 @@ impl Focus {
             Compositor::Hyprland => crate::hyprland::active()
                 .filter(|front| front.pid != Some(std::process::id()))
                 .map_or((None, None, None), |front| {
+                    title = front.title;
                     (Some(Target::Hyprland(front.address)), front.pid, front.class)
                 }),
             Compositor::Kwin if let Some(windows) = self.kwin.get().filter(|windows| windows.available()) => {
@@ -189,6 +195,27 @@ impl Focus {
             Some(app) if matches!(target, Some(Target::AtSpi(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
             app => app,
         };
+        // Only an editor for any kind of text is asked for its title, and only the kind stays.
+        let editor = app.as_ref().is_some_and(|app| {
+            edits_any_text(&AppId {
+                system: System::Linux,
+                id: app.id.clone(),
+            })
+        });
+        if editor {
+            let title = title.or_else(|| match (&target, pid) {
+                (Some(Target::X11(_)), Some(pid)) => connect_x11(&display).and_then(|found| title_x11(&found, Some(pid))),
+                (Some(Target::AtSpi(sender, path)), Some(pid)) => {
+                    if app_of(pid).is_some_and(|app| app.id == MUTTER_X11_FRAMES) {
+                        title_x11(&RustConnection::connect(None).ok()?.0, None)
+                    } else {
+                        accessible_title(sender, path, pid)
+                    }
+                }
+                _ => None,
+            });
+            self.text.set(title.as_deref().and_then(text_in_title));
+        }
         if shortcut
             && app.is_some()
             && let (Some(Target::AtSpi(sender, path)), Some(pid)) = (&target, pid)
@@ -201,6 +228,10 @@ impl Focus {
 
     pub fn take_document(&self) -> Option<String> {
         self.foreground_document.take()
+    }
+
+    pub fn text(&self) -> Option<TextKind> {
+        self.text.get()
     }
 
     /// The app this capture can name, if any.
@@ -378,6 +409,14 @@ fn app_xwayland() -> Option<App> {
     // Mutter owns the X11 frames. The root property identifies the active client window.
     let (connection, screen) = RustConnection::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
+    let pid = pid_x11(&connection, active_client(&connection, root)?)?;
+    if pid == std::process::id() {
+        return None;
+    }
+    app_of(pid).filter(|app| app.id != MUTTER_X11_FRAMES)
+}
+
+fn active_client(connection: &RustConnection, root: u32) -> Option<u32> {
     let atom = connection
         .intern_atom(true, b"_NET_ACTIVE_WINDOW")
         .ok()?
@@ -389,11 +428,26 @@ fn app_xwayland() -> Option<App> {
         .ok()?
         .reply()
         .ok()?;
-    let pid = pid_x11(&connection, active_x11_window(&reply)?)?;
-    if pid == std::process::id() {
+    active_x11_window(&reply)
+}
+
+/// The title of the active client window, when it belongs to `pid` or none is asked for.
+fn title_x11(connection: &RustConnection, pid: Option<u32>) -> Option<String> {
+    let window = connection
+        .setup()
+        .roots
+        .iter()
+        .find_map(|screen| active_client(connection, screen.root))?;
+    if pid.is_some() && pid_x11(connection, window) != pid {
         return None;
     }
-    app_of(pid).filter(|app| app.id != MUTTER_X11_FRAMES)
+    let atom = connection.intern_atom(true, b"_NET_WM_NAME").ok()?.reply().ok()?.atom;
+    let reply = connection
+        .get_property(false, window, atom, xproto::AtomEnum::ANY, 0, 1024)
+        .ok()?
+        .reply()
+        .ok()?;
+    String::from_utf8(reply.value).ok()
 }
 
 fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
@@ -603,8 +657,30 @@ async fn sender_pid(bus: &Connection, sender: &str) -> Option<u32> {
 /// Only ask the captured AT-SPI window itself, before the picker takes
 /// focus. No window enumeration, accessible names or text. Most windows
 /// don't implement Document and fall back to the file chooser.
+/// The title of the window that sent its activation, from its own process.
+fn accessible_title(sender: &str, path: &str, pid: u32) -> Option<String> {
+    ask_accessible(async {
+        let bus = accessibility_bus().await.ok()?;
+        if sender_pid(&bus, sender).await? != pid {
+            return None;
+        }
+        let reply = bus
+            .call_method(
+                Some(sender),
+                path,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &("org.a11y.atspi.Accessible", "Name"),
+            )
+            .await
+            .ok()?;
+        let name: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
+        String::try_from(name).ok()
+    })
+}
+
 fn document_url(sender: &str, path: &str, pid: u32) -> Option<String> {
-    let read = async {
+    ask_accessible(async {
         let bus = accessibility_bus().await.ok()?;
         if sender_pid(&bus, sender).await? != pid {
             return None;
@@ -634,7 +710,11 @@ fn document_url(sender: &str, path: &str, pid: u32) -> Option<String> {
             .ok()?;
         const ACTIVE: u32 = 1 << 1;
         (state.first()? & ACTIVE != 0).then_some(url)
-    };
+    })
+}
+
+/// One short read before the picker shows. An app that answers late says nothing.
+fn ask_accessible(read: impl Future<Output = Option<String>>) -> Option<String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()

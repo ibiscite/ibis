@@ -536,6 +536,11 @@ pub enum PickerTask {
     Deliver {
         delivery: Box<PickerHandOver>,
     },
+    /// Writer takes the citation itself. Put the picker away and give Writer the
+    /// keyboard, then say so: what is typed from now on is for the document.
+    Away {},
+    /// Writer took nothing, or the picker stays open. Show it as it was.
+    Back {},
     /// Something other than the citation goes on the clipboard.
     Copy {
         text: String,

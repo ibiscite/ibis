@@ -83,7 +83,7 @@ reason-settings-read-timeout = Se agotó el tiempo de espera al leer los ajustes
 reason-shortcuts-permission = Esta biblioteca o referencia no está disponible para Atajos. En Ibis, ve a Ajustes › { settings-libraries } y activa Atajos para la biblioteca.
 reason-no-library-chosen = Aún no has elegido una biblioteca en Ibis en este equipo.
     .app = Elige una biblioteca.
-reason-zotero-update-needed = Actualiza Zotero a la versión 10 para usar tu biblioteca en Ibis.
+reason-zotero-update-needed = Actualiza Zotero a la versión 10 o posterior para usar tu biblioteca en Ibis.
 reason-zotero-sharing-off = Zotero está abierto pero no comparte tu biblioteca con otras apps.
 reason-zotero-profile-needed = Zotero está cerrado e Ibis necesita saber cuál de sus perfiles leer.
     .app = Abre Zotero o elige un perfil.
@@ -644,7 +644,10 @@ settings-picker-appearance = Aspecto
 settings-picker-row-fields = Detalles del resultado
 settings-picker-behaviour = Comportamiento
 settings-double-click = Enviar al hacer doble clic
-settings-double-click-line = Haz doble clic en una referencia seleccionada para hacer lo mismo que al pulsar Retorno.
+settings-double-click-line = Haz doble clic en una referencia seleccionada para hacer lo mismo que al pulsar { $platform ->
+        [windows] Enter
+       *[other] Retorno
+    }.
 settings-double-click-words = ratón clic pegar copiar cita
 settings-commands-in-search = Mostrar comandos al buscar
 settings-commands-in-search-line = Escribe el nombre de un comando, como «Ajustes», y aparece debajo de tus referencias.
@@ -698,7 +701,6 @@ settings-library-switched = Biblioteca cambiada.
 settings-import = Importar ajustes
 settings-import-line = Aplica los ajustes transferibles de una copia de seguridad de Ibis.
 settings-import-button = Importar…
-settings-import-confirm = ¿Importar los ajustes?
 settings-import-confirm-line = Los ajustes de la copia de seguridad seleccionada se aplicarán a Ibis.
 settings-import-done = Ajustes importados.
 settings-export = Exportar ajustes
@@ -988,7 +990,6 @@ picker-undo = Deshacer
 picker-dismiss = Cerrar
 picker-references = Referencias
 # In citation details: back to the search to add another reference to this citation.
-picker-details-add = Añadir referencia
 picker-search-results = Resultados de búsqueda
 picker-results = Resultados
 picker-native-read-date = leído el { $date }
@@ -1236,7 +1237,7 @@ picker-word-refused =
         [changed] No se insertó. El documento cambió mientras Ibis trabajaba. Vuelve a intentarlo.
         [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
         [protected] No se insertó. Este documento está protegido o es de solo lectura. Permite la edición en Word y vuelve a intentarlo.
-        [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento y elige allí Actualizar citas. Tu cita sigue en el selector.
+        [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento. En la copia, abre Ibis en la pestaña Inicio de Word y elige allí Actualizar citas. Tu cita sigue en el selector.
         [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
         [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
         [another-work] No se insertó. { word-pane-refusal-another-work }
@@ -2694,7 +2695,7 @@ word-pane-document-preferences = Preferencias del documento
 word-pane-more-actions = Más acciones
 word-pane-adopt-zotero = ¿Quieres que Ibis gestione y actualice las citas de Zotero y la bibliografía de este documento?
 word-pane-adopt-confirm = Usar Ibis
-word-pane-refusal-zotero-confirmation = Zotero gestiona estas citas. Para cambiar, elige Actualizar citas en Ibis.
+word-pane-refusal-zotero-confirmation = Zotero gestiona estas citas. Para cambiar, elige Actualizar citas en el panel de Ibis en Word o en el menú Ibis en LibreOffice.
 word-pane-include-paginated-urls = Incluir las URL de artículos paginados en las referencias
 word-pane-use-medline-abbreviations = Usar abreviaturas de revistas de MEDLINE
 word-pane-reconnected = Ibis se reinició y el panel se volvió a cargar. Inténtalo de nuevo.
@@ -2795,7 +2796,6 @@ settings-manager-mendeley = Mendeley
 settings-use-found = Usar
 settings-found-title = Encontrado en este equipo
 settings-welcome-finish = Listo
-settings-welcome-library-none = Aún no has elegido nada
 settings-welcome-choices-title = ¿Dónde están tus referencias?
 choice-previous-zotero-line = La biblioteca de Zotero que ya usabas con Ibis
 choice-zotero-line = Tus referencias siguen en Zotero, esté abierto o cerrado
@@ -2918,9 +2918,15 @@ demo-tour-done = Ya probaste lo esencial. Sigue explorando o vuelve a empezar.
 demo-reset = Volver a empezar
 demo-reset-line = Borra el documento y reinicia el recorrido.
 demo-step-cite = Citar una referencia
-demo-step-cite-hint = Abre Ibis en el documento, escribe turing y pulsa Retorno.
+demo-step-cite-hint = Abre Ibis en el documento, escribe turing y pulsa { $platform ->
+        [windows] Enter
+       *[other] Retorno
+    }.
 demo-step-add = Citar dos a la vez
-demo-step-add-hint = Añade una con esta tecla, elige otra y pulsa Retorno.
+demo-step-add-hint = Añade una con esta tecla, elige otra y pulsa { $platform ->
+        [windows] Enter
+       *[other] Retorno
+    }.
 demo-step-locator = Citar una página
 demo-step-locator-hint = Escribe la página tras una coma, como en turing, 433.
 demo-step-format = Cambiar el formato
@@ -3311,6 +3317,7 @@ cli-greeting = Ibis { $version } encuentra referencias y las cita en cualquier l
 cli-settings-key-unknown = Ibis no tiene un ajuste llamado { $key }. Usa la clave de la ayuda del ajuste, como row_year.
 cli-settings-value-invalid = No se puede asignar { $value } a { $key }. Usa un valor permitido, como true, false o null.
 cli-engine-stopped = El motor de Ibis se detuvo antes de responder. Puede que el comando haya terminado. Comprueba el resultado y vuelve a ejecutarlo.
+cli-engine-late = Ibis no respondió a tiempo. Puede que el comando haya terminado. Comprueba el resultado y vuelve a ejecutarlo.
 cli-bib-clean = No se encontraron problemas.
 cli-bib-needs = bib { $action } requiere { $option }. Consulta ibis bib --help
 cli-bib-pattern-invalid = Ibis no admite la expresión regular de --find. Antepon una barra inversa a caracteres como ( [ . para buscarlos literalmente.
@@ -3477,6 +3484,7 @@ preview-inferred = Índice obtenido de los encabezados
 preview-choose-file = Elegir PDF…
 preview-copied = Copiado
 preview-no-printed-page = Ninguna página de este PDF lleva impreso el número { $page }
+preview-counted-page = Ninguna página de este PDF lleva impreso el número { $printed }. Esta es la página { $page } del PDF.
 preview-several-printed-pages = Varias páginas llevan impreso el número { $page }
 preview-go-to-pdf-page = Ir a la página { $page } del PDF
 preview-shortcuts = En la vista previa

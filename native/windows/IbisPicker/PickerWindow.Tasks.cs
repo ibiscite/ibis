@@ -194,7 +194,7 @@ public sealed partial class PickerWindow
             Word: async request =>
             {
                 if (!Current() || !AppWindow.IsVisible || captureSuperseded || openedFor is not { } target ||
-                    capture != target || target.Window == 0 || suspended) return false;
+                    capture != target || target.Window == 0 || suspended) return new PickerOutcomeFailed();
                 var document = openedDocument;
                 HidePopup(returnFocus: true, forDelivery: true);
                 for (int step = 0; step < 50 && GetForegroundWindow() == Handle; step++)
@@ -203,11 +203,14 @@ public sealed partial class PickerWindow
                     GetForegroundWindow() != target.Window)
                 {
                     notificationArea?.Notify(SettingsDeclaration.Text("picker-word-not-done"));
-                    return false;
+                    return new PickerOutcomeFailed();
                 }
                 var (ok, report) = await WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token);
+                // Windows may keep a notification to itself: a refusal is said in the picker.
+                if (!ok && report != SettingsDeclaration.Text("claim-word-unknown"))
+                    return new PickerOutcomeText(report);
                 notificationArea?.Notify(report);
-                return ok;
+                return ok ? new PickerOutcomeDone() : new PickerOutcomeFailed();
             },
             PracticeComplete: task => EndPractice(task),
             UseOwnLibrary: () => EndPractice(ownLibrary: true),
@@ -238,7 +241,17 @@ public sealed partial class PickerWindow
             Reload: TryReloadLibrary,
             ResetPosition: () => PlacePopup(Handle, reset: true),
             Help: ShowKeyHelp,
-            Close: () => DismissPopup(returnFocus: true));
+            Close: () => DismissPopup(returnFocus: true),
+            // Writer's add-on finds its own document, and the place the cursor had.
+            Away: async () =>
+            {
+                if (!Current() || !AppWindow.IsVisible) return false;
+                HidePopup(returnFocus: true, forDelivery: true);
+                for (int step = 0; step < 50 && GetForegroundWindow() == Handle; step++)
+                    await Task.Delay(20, closing.Token);
+                return Current() && !AppWindow.IsVisible;
+            },
+            Back: () => { if (Current()) ReopenPinnedPicker(); });
     }
 
     // WinUI asks for the data after the pointer has moved. Bind that
@@ -264,7 +277,7 @@ public sealed partial class PickerWindow
             if (held is not { } start || dragSource is not null || session != start.At.Opening ||
                 scene is not { Searching: false, Panel: null } drawing || drawing.Number != start.At.Scene ||
                 drawing.Field.Typed != typed || composing || editorRequest is not null || practice is not null ||
-                drawing.Citation?.Replaces is not null || start.Row is null && drawing.Main is null)
+                drawing.Citation?.Replaces is not null || start.Row is null && Named(drawing.Main) is not { Off: null })
             {
                 args.Cancel = true;
                 return;

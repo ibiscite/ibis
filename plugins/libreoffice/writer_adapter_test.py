@@ -45,7 +45,8 @@ class WriterOpeningTest(unittest.TestCase):
         self.controller = self.context.getDesktop().getActiveFrame().getController()
         self.controller.getModel.return_value = self.document
         self.front = Front(MagicMock(), self.document)
-        self.front.started = 1
+        self.front.started, self.front.shown = 1, [(1, self.front.document)]
+        self.front.place = Mock(return_value=None)
         self.edit = Mock(return_value=True)
         self.on_citation = Mock(return_value=False)
         self.menu["add_citation"].__globals__.update(
@@ -73,7 +74,7 @@ class WriterOpeningTest(unittest.TestCase):
         launch()
         opening = self.front.opening[0]
         self.assertNotIn("invented", repr(self.launch.call_args))
-        self.menu["insert_for"]("a" * 32, "2", "1", opening)
+        self.menu["insert_for"]("a" * 32, "2", "2", "1", opening)
         self.assertEqual(self.edit.call_args.kwargs["approved"], shown)
         # Delivery must not put a question behind the picker, even after a change.
         accepted = []
@@ -102,10 +103,10 @@ class WriterOpeningTest(unittest.TestCase):
         token = payload["token"]
 
         def deliver():
-            self.menu["insert_for"]("a" * 32, "2", "1", token)
+            self.menu["insert_for"]("a" * 32, "2", "2", "1", token)
 
         deliver()
-        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document, correcting=False)
+        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document, correcting=False, place=None)
         self.edit.reset_mock()
         self.document.RuntimeUID = "reopened"
         deliver()
@@ -133,13 +134,13 @@ class WriterOpeningTest(unittest.TestCase):
         self.menu["change_citation"]()
         latest = json.loads(self.launch.call_args.kwargs["input"])["token"]
         self.edit.reset_mock()
-        self.menu["insert_for"]("a" * 32, "2", "1", token)
+        self.menu["insert_for"]("a" * 32, "2", "2", "1", token)
         self.document.RuntimeUID = "second"
-        self.menu["insert_for"]("a" * 32, "2", "1", latest)
+        self.menu["insert_for"]("a" * 32, "2", "2", "1", latest)
         self.edit.assert_not_called()
         self.document.RuntimeUID = "first"
-        self.menu["insert_for"]("a" * 32, "2", "1", latest)
-        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document, correcting=True)
+        self.menu["insert_for"]("a" * 32, "2", "2", "1", latest)
+        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document, correcting=True, place=None)
 
     def test_an_unreadable_or_switched_citation_never_becomes_an_insertion(self):
         self.on_citation.return_value = True
@@ -162,13 +163,13 @@ class WriterOpeningTest(unittest.TestCase):
                 self.front.documentEventOccured(SimpleNamespace(Source=document, EventName="OnFocus"))
 
         focus(other, 2)
-        self.menu["insert_for"]("a" * 32, "2100", "2", opening)
+        self.menu["insert_for"]("a" * 32, "2100", "2100", "2", opening)
         focus(self.document, 3)
         # A switch after the key press still rules out the delayed insertion.
-        self.menu["insert_for"]("b" * 32, "2900", "2", opening)
+        self.menu["insert_for"]("b" * 32, "2900", "2900", "2", opening)
         self.edit.assert_not_called()
-        self.menu["insert_for"]("c" * 32, "3100", "2", opening)
-        self.edit.assert_called_once_with("insert", "c" * 32, document=self.document, correcting=False)
+        self.menu["insert_for"]("c" * 32, "3100", "3100", "2", opening)
+        self.edit.assert_called_once_with("insert", "c" * 32, document=self.document, correcting=False, place=None)
 
     def test_unsaved_opening_cannot_insert_into_another_model(self):
         self.document.hasLocation.return_value = False
@@ -178,7 +179,7 @@ class WriterOpeningTest(unittest.TestCase):
         other.getLocation.return_value = self.file.as_uri()
         self.controller.getModel.return_value = other
         self.context.getDocument.return_value = other
-        args = ("a" * 32, "2", "2")
+        args = ("a" * 32, "2", "2", "2")
         payload = json.loads(self.launch.call_args.kwargs["input"])
         self.assertIsNone(payload["document"])
         self.menu["insert_for"](*args, payload["token"])
@@ -186,7 +187,7 @@ class WriterOpeningTest(unittest.TestCase):
         self.context.getDocument.return_value = self.document
         self.controller.getModel.return_value = self.document
         self.menu["insert_for"](*args, payload["token"])
-        self.edit.assert_called_once_with("insert", args[0], document=self.document, correcting=False)
+        self.edit.assert_called_once_with("insert", args[0], document=self.document, correcting=False, place=None)
 
     def test_unsaved_remote_missing_and_conflicting_documents_have_no_scope(self):
         for location in ["", "https://example.org/notes.odt", "file://server/notes.odt",
@@ -1053,6 +1054,43 @@ class StoppedEditTest(unittest.TestCase):
         for expected in (three, two, one):
             self.assertIsNone(self.addon["run"](writer, "undo", title="Undo")[1])
             self.assertEqual(read(), expected)
+
+    @unittest.skipUnless(sys.platform == "linux", "starts its own background process beside a Linux socket")
+    def test_with_history_off_undo_lasts_until_ibis_closes(self):
+        profile = self.requests.parent
+        (profile / "settings.json").write_text(json.dumps({"schema_version": 2, "recent_citations": False}))
+        runtime = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, XDG_RUNTIME_DIR=str(runtime)))
+        ibis = self.addon["IBIS"]
+        engine = subprocess.Popen([ibis, "daemon"], stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (engine.kill(), engine.wait()))
+        until = time.monotonic() + 30
+        while not list(runtime.rglob("*.sock")) and time.monotonic() < until:
+            time.sleep(0.05)
+        status = json.loads(subprocess.check_output([ibis, "__daemon_status"], timeout=30))
+        self.assertEqual(status["pid"], engine.pid)
+        paper = Paper()
+        paper.fields.clear()
+        before = deepcopy(paper.fields)
+        def cite():
+            self.insert(paper, "Island")
+            self.assertEqual(len(paper.fields), 1)
+            # Each command can have a helper of its own, as in Word.
+            self.addon["borrow"](None)
+            records = [file for file in (profile / "logbook").iterdir() if file.is_file()]
+            self.assertTrue(records)
+            for file in records:
+                self.assertNotIn(b"Island", file.read_bytes())
+        cite()
+        self.assertIsNone(self.take_back(paper))
+        self.assertEqual(paper.fields, before)
+        self.addon["borrow"](None)
+        cite()
+        engine.terminate()
+        engine.wait(30)
+        cited = deepcopy(paper.fields)
+        self.take_back(paper)
+        self.assertEqual(paper.fields, cited)
 
     def assert_whole_or_as_before(self, stop):
         cited = Paper()

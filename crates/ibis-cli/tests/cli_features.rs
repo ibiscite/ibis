@@ -277,6 +277,73 @@ fn bib_fix_dois_tidies_a_written_doi_offline_and_changes_nothing_else() -> Resul
 }
 
 #[test]
+fn bib_fix_carries_out_each_option_it_offers() -> Result {
+    let home = ibis_engine::test_support::TestHome::new()?;
+    let path = home.path().join("refs.bib");
+    let entry = |key: &str, title: &str, journal: &str| {
+        format!(
+            "@article{{{key},\n  title = {{{title}}},\n  author = {{Vale, Mira}},\n  journal = {{{journal}}},\n  year = 2024\n}}\n"
+        )
+    };
+    let before = [
+        entry("zeta", "Lanterns of DNA", "Journal of Invented Light"),
+        entry("beta", "Bridges at night", "Journal of Invented Light"),
+        entry("alpha", "Rivers at noon", "journal of invented light"),
+    ]
+    .concat();
+    let cites = home.path().join("draft.md");
+    std::fs::write(&cites, "Read [@vale2024lanterns].\n")?;
+    let bare = "journal of invented light";
+    for (options, changed) in [
+        (&["--journals"][..], before.replace(bare, "Journal of Invented Light")),
+        (&["--protect-capitals"], before.replace("DNA", "{DNA}")),
+        (
+            &["--sort"],
+            [
+                entry("alpha", "Rivers at noon", bare),
+                entry("beta", "Bridges at night", "Journal of Invented Light"),
+                entry("zeta", "Lanterns of DNA", "Journal of Invented Light"),
+            ]
+            .concat(),
+        ),
+        (
+            &["--key-style", "author-year-word", "--document", "draft.md"],
+            before
+                .replace("{zeta,", "{vale2024lanterns,")
+                .replace("{beta,", "{vale2024bridges,")
+                .replace("{alpha,", "{vale2024rivers,"),
+        ),
+    ] {
+        std::fs::write(&path, &before)?;
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(home.path())
+            .args(["bib", "fix", "refs.bib", "--yes"])
+            .args(options)
+            .stdin(std::process::Stdio::null())
+            .output()?;
+        let printed = String::from_utf8(output.stdout)? + &String::from_utf8(output.stderr)?;
+        assert!(output.status.success(), "{options:?}: {printed}");
+        assert_eq!(std::fs::read_to_string(&path)?, changed, "{options:?}: {printed}");
+    }
+    // A manuscript beside the list keeps its citations.
+    std::fs::write(&path, &before)?;
+    std::fs::write(&cites, "Read [@zeta].\n")?;
+    let output = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .current_dir(home.path())
+        .args(["bib", "fix", "refs.bib", "--yes", "--key-style", "author-year-word"])
+        .output()?;
+    let printed = String::from_utf8(output.stdout)? + &String::from_utf8(output.stderr)?;
+    assert!(
+        !output.status.success() && printed.contains("draft.md may still use"),
+        "{printed}"
+    );
+    assert_eq!(std::fs::read_to_string(&path)?, before);
+    Ok(())
+}
+
+#[test]
 fn bib_export_reports_left_out_titles_on_stderr_for_all_document_and_piped_exports() -> Result {
     let home = ibis_engine::test_support::TestHome::new()?;
     let lib1 = home.path().join("lib1.json");

@@ -178,15 +178,19 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
         assert_eq!(report.matches("In your library now: version 2").count(), 1, "{report}");
     }
 
-    let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "missing.json"]);
+    let (status, stdout, stderr) = project.run(&["check", "draft.md", "--set", "missing.json"]);
     assert_eq!(
-        (status, stdout.as_str()),
-        (1, "Couldn’t read the reference set: nothing is at that path.\n")
+        (status, stdout.as_str(), stderr.as_str()),
+        (
+            5,
+            "",
+            "ibis: Couldn’t read the reference set: nothing is at that path.\n"
+        )
     );
-    let (status, stdout, _) = project.run(&["check", "missing.md"]);
+    let (status, stdout, stderr) = project.run(&["check", "missing.md"]);
     assert_eq!(
-        (status, stdout.as_str()),
-        (1, "Couldn’t read the manuscript: nothing is at that path.\n")
+        (status, stdout.as_str(), stderr.as_str()),
+        (5, "", "ibis: Couldn’t read the manuscript: nothing is at that path.\n")
     );
 }
 

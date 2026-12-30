@@ -249,8 +249,8 @@ are yours to edit. Ibis never updates or removes them.
 
 ### Quote from a PDF
 
-**Ibis: Quote from a reference's PDF** lists each passage that holds the words
-you type, with its printed page, and writes
+**Ibis: Quote from a reference's PDF** finds the words you type, shows each
+passage that holds them with its printed page, and quotes just those words:
 `“Each tide rewrote the edge of the harbour” [@lee2026tidal, p. 42]`. It reads
 the PDFs your library links to, on this computer only.
 

@@ -11,11 +11,13 @@ use crate::write::{AddedTo, Destination, Edit, Source, Unverified};
 use ibis_core::contract::{Fingerprint, Language};
 use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use serde_json::{Map, Value};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// Reviewed or declined additions kept for history.
 const MAX_HISTORY: usize = 200;
@@ -40,6 +42,9 @@ struct Reference {
     retry: Option<Fingerprint>,
 }
 
+const WAIT: Duration = Duration::from_secs(3);
+/// After an answer from Zotero, which must not be lost to a slow change of a file.
+const AGAIN: Duration = Duration::from_secs(30);
 const RECOVERED: &str = "recovered-";
 use crate::catalogue::Notice;
 
@@ -52,14 +57,45 @@ pub struct Proposals {
 /// A writer holding this lock has settled interrupted changes first.
 pub(crate) struct Locked {
     store: Proposals,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held until this is dropped"))]
-    lock: FileLock,
+    lock: RefCell<Option<FileLock>>,
+    /// The turn to change Zotero, which one program has at a time. The system lets
+    /// go of it when the program stops, so whoever gets it knows that nothing is
+    /// still on its way to Zotero.
+    zotero: Option<FileLock>,
 }
 
-#[cfg(test)]
 impl Locked {
-    pub(crate) fn file(&self) -> &fs::File {
-        self.lock.file()
+    /// Ask or change Zotero without holding up changes to files. Zotero's turn stays
+    /// taken. Without that turn, as for a file, the lock that all changes need stays.
+    pub(crate) fn asking_zotero<T>(&self, ask: impl FnOnce() -> Result<T, WriteError>) -> Result<T, WriteError> {
+        if self.zotero.is_none() {
+            return ask();
+        }
+        drop(self.lock.take());
+        let answer = ask();
+        // What Zotero got is in the logbook by now. Without the lock the request can't
+        // say so, and recovery asks Zotero again.
+        let lock = self.store.common(AGAIN).map_err(|_| WriteProblem::ZoteroWrite)?;
+        self.lock.replace(Some(lock));
+        answer
+    }
+
+    /// Only Zotero's turn from here on.
+    pub(crate) fn only_zotero(self) -> Option<FileLock> {
+        self.zotero
+    }
+
+    /// Whether nothing else is at work in Zotero, for as long as the answer is kept.
+    pub(crate) fn alone_in_zotero(&self) -> Option<Option<FileLock>> {
+        match self.zotero {
+            Some(_) => Some(None),
+            None => self.store.zotero(Duration::ZERO).ok().map(Some),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn file(&self) -> fs::File {
+        self.lock.borrow().as_ref().unwrap().file().try_clone().unwrap()
     }
 }
 
@@ -270,17 +306,45 @@ impl Proposals {
         })
     }
 
+    /// The lock for a change of `target`. One in Zotero first waits for its turn there.
+    pub(crate) fn lock_for(&self, target: &Destination) -> Result<Locked, WriteError> {
+        match target {
+            Destination::Zotero { .. } => self.lock_zotero(),
+            Destination::Bibtex { .. } => self.lock(),
+        }
+    }
+
+    pub(crate) fn lock_zotero(&self) -> Result<Locked, WriteError> {
+        let turn = self.zotero(WAIT).map_err(|_| WriteProblem::NotSaved)?;
+        self.settled(Some(turn)).map_err(|_| WriteProblem::NotSaved.into())
+    }
+
     pub(super) fn try_lock(&self) -> Result<Locked, WriteError> {
-        self.folder()?;
-        let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
-        let lock = FileLock::acquire(file, std::time::Duration::from_secs(3))
-            .map_err(|_| WriteError::from(WriteProblem::Busy))?;
+        self.settled(None)
+    }
+
+    fn settled(&self, zotero: Option<FileLock>) -> Result<Locked, WriteError> {
         let locked = Locked {
             store: self.clone(),
-            lock,
+            lock: RefCell::new(Some(self.common(WAIT)?)),
+            zotero,
         };
         self.logbook().settle(&locked);
         Ok(locked)
+    }
+
+    fn common(&self, wait: Duration) -> Result<FileLock, WriteError> {
+        self.lock_file(".lock", wait)
+    }
+
+    fn zotero(&self, wait: Duration) -> Result<FileLock, WriteError> {
+        self.lock_file(".zotero", wait)
+    }
+
+    fn lock_file(&self, name: &str, wait: Duration) -> Result<FileLock, WriteError> {
+        self.folder()?;
+        let file = open_private(&self.dir.join(name)).map_err(|_| WriteProblem::NotSaved)?;
+        FileLock::acquire(file, wait).map_err(|_| WriteProblem::Busy.into())
     }
 
     /// Put right what a crash cut short, before a file is only read.

@@ -1723,11 +1723,6 @@
           "const": "editor"
         },
         {
-          "description": "The style of the Google document that asked for the citation.",
-          "type": "string",
-          "const": "google-docs"
-        },
-        {
           "description": "The project chosen for this app (its id stays `writing`).",
           "type": "string",
           "const": "writing"
@@ -1736,6 +1731,11 @@
           "description": "The format this app, or this website in a browser, was given when\nthe person changed it there.",
           "type": "string",
           "const": "app"
+        },
+        {
+          "description": "The file in front, in an editor for any kind of text.",
+          "type": "string",
+          "const": "file"
         },
         {
           "description": "Your format for this kind of app.",
@@ -2945,6 +2945,16 @@
           ]
         },
         {
+          "description": "Nothing is left that Ibis could take back: it is back already, or the\nwords went with the process that kept them while history was off.",
+          "type": "string",
+          "const": "nothing-to-undo"
+        },
+        {
+          "description": "Something still uses what the change would rename or remove.",
+          "type": "string",
+          "const": "still-used"
+        },
+        {
           "description": "Something in the file is never closed, so nothing after it is safe.",
           "type": "string",
           "const": "not-closed"
@@ -2953,6 +2963,11 @@
           "description": "An entry that can't be read looks like the reference to add.",
           "type": "string",
           "const": "same-unread"
+        },
+        {
+          "description": "zotero.org does not take the key kept here.",
+          "type": "string",
+          "const": "zotero-key"
         },
         {
           "description": "An identifier alone, which could not be looked up because Online actions are off.",

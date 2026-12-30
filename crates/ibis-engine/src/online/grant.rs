@@ -36,7 +36,6 @@ impl Grant {
     }
 
     /// The works Crossref lists for it, and how many it couldn't place.
-    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     pub(crate) fn works(&self, http: &super::http::Http) -> Result<super::lookup_crossref::Granted, EngineError> {
         super::lookup_crossref::by_grant(http, self)
     }

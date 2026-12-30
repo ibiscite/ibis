@@ -303,6 +303,10 @@ public sealed partial class PickerWindow
             SettingsRows.Describe(item, source);
             item.Click += (_, _) => chosen = choose;
             menu.Items.Add(item);
+            if (source.Id != SettingsLibrarySourceId.File) continue;
+            var folder = new MenuFlyoutItem { Text = SettingsDeclaration.Text("intake-folder") };
+            folder.Click += (_, _) => chosen = () => ChooseLibraryFolder(this);
+            menu.Items.Add(folder);
         }
         // The file dialog opens over the picker once the menu has gone.
         menu.Closed += (_, _) =>

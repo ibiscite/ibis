@@ -198,25 +198,17 @@ struct CardFileActions: View {
 
 /// The preview's lines, with the italics and bold the copied text carries.
 enum SharePreview {
-    @MainActor
-    static func lines(_ lines: [String], rtf: String?) -> [AttributedString] {
-        let rich = rtf.flatMap { rtf in
-            NSAttributedString(rtf: Data(rtf.utf8), documentAttributes: nil)
-        }
-        return lines.map { line in
-            let line = line.trimmingCharacters(in: .newlines)
-            var shown = AttributedString(line)
-            guard let rich, let range = rich.string.range(of: line) else { return shown }
-            let place = NSRange(range, in: rich.string)
-            rich.enumerateAttribute(.font, in: place) { font, run, _ in
-                guard let traits = (font as? NSFont)?.fontDescriptor.symbolicTraits else { return }
+    static func lines(_ lines: [String], styled: [[DisplayRun]]) -> [AttributedString] {
+        lines.map { line in
+            guard let runs = styled.first(where: { $0.map(\.text).joined() == line }) else { return AttributedString(line) }
+            var shown = AttributedString()
+            for run in runs {
+                var part = AttributedString(run.text)
                 var intent = InlinePresentationIntent()
-                if traits.contains(.italic) { intent.insert(.emphasized) }
-                if traits.contains(.bold) { intent.insert(.stronglyEmphasized) }
-                let local = NSRange(location: run.location - place.location, length: run.length)
-                if !intent.isEmpty, let text = Range(local, in: line), let part = Range(text, in: shown) {
-                    shown[part].inlinePresentationIntent = intent
-                }
+                if run.italic == true { intent.insert(.emphasized) }
+                if run.bold == true { intent.insert(.stronglyEmphasized) }
+                if !intent.isEmpty { part.inlinePresentationIntent = intent }
+                shown += part
             }
             return shown
         }

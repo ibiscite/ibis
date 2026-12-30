@@ -1,5 +1,16 @@
 use super::*;
 
+/// What the reader says when it opened a page by its count.
+pub(super) fn counted_page(printed: &str, page: u32) -> PreviewPageChoices {
+    PreviewPageChoices {
+        message: word(
+            "preview-counted-page",
+            &[("printed", printed), ("page", &page.to_string())],
+        ),
+        choices: vec![],
+    }
+}
+
 impl Screen {
     /// Only numbers printed here or supplied for this exact page can enter a citation.
     pub(super) fn label(&self, page: u32) -> Option<String> {

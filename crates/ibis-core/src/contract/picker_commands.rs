@@ -30,7 +30,7 @@ macro_rules! picker_commands {
     KeepOrder [KeyKeepOrder, Citing, 3] => { "picker-keep-my-order", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-ascending-symbolic"), "palette-citation", 8, web_icon: Some("checkmark"),
         existing: Some("order"), off: Some("picker-native-order-unavailable"), bind: |c| (c.screen.shown.added.len() > 1).then_some(Press::KeepOrder(!c.screen.keep_order)) }
     Undo [KeyUndo, Citing, 8] => { "picker-undo", symbol("arrow.uturn.backward", "\u{E7A7}", "edit-undo-symbolic"), "palette-citation", 9, web_icon: Some("arrow-left"), keys: desktop(&["Command+z"], &["Control+z"]),
-        existing: Some("undo"), off: Some("picker-native-nothing-to-undo"), bind: |c| if c.screen.can_undo { Some(Press::Undo) } else { c.word() } }
+        existing: Some("undo"), off: Some("picker-native-nothing-to-undo"), bind: |c| c.word().or(c.screen.can_undo.then_some(Press::Undo)) }
     Redo [KeyRedo, Citing, 9] => { "picker-native-redo", symbol("arrow.uturn.forward", "\u{E7A6}", "edit-redo-symbolic"), "palette-citation", 10, web_icon: Some("chevron-right"), keys: (&["Shift+Command+z"], &["Control+y"], &["Control+Shift+z"]),
         existing: Some("redo"), off: Some("picker-native-nothing-to-redo"), bind: |c| c.screen.can_redo.then_some(Press::Redo) }
     StartOver [KeyStartOver, Citing, 10] => { "picker-native-start-over", symbol("trash", "\u{E74D}", "edit-clear-all-symbolic"), "palette-citation", 11, web_icon: Some("dismiss"),

@@ -429,13 +429,14 @@ impl Work {
         let card = HomeCard {
             base: if changed { selection.revision } else { selection.base() },
             revision: selection.revision,
-            heading: words.with(
-                "home-merge-heading",
-                &[
-                    ("other", &crate::write::place(&selection.other)),
-                    ("ours", &change.changes.file),
-                ],
-            ),
+            heading: {
+                let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned());
+                let (other, ours) = match (name(&selection.other), name(&selection.path)) {
+                    (Some(other), Some(ours)) if other != ours => (other, ours),
+                    _ => (crate::write::place(&selection.other), change.changes.file.clone()),
+                };
+                words.with("home-merge-heading", &[("other", &other), ("ours", &ours)])
+            },
             focus: ticked.map(|id| id.to_string()).or_else(|| card::first_tick(&rows)),
             message,
             rows,

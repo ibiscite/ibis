@@ -61,8 +61,22 @@ impl Installation {
     /// Keep the old directory until the new shell confirms startup. No old
     /// DLLs leak into a new release, even if the package inventory shrinks.
     fn replace(&self, archive: &Path, start: impl FnOnce() -> Result<(), Problem>) -> Result<(), Problem> {
+        self.replace_if(archive, |_| Ok(true), start, |_| {}).map(|_| ())
+    }
+
+    /// As `replace`, but `may` first sees the new copy's folder and can leave
+    /// everything as it is. The answer is whether the new copy is in. After a
+    /// failure `failed` sees that folder, with the old copy back in its place.
+    fn replace_if(
+        &self,
+        archive: &Path,
+        may: impl FnOnce(&Path) -> Result<bool, Problem>,
+        start: impl FnOnce() -> Result<(), Problem>,
+        failed: impl FnOnce(&Path),
+    ) -> Result<bool, Problem> {
         let parent = self.app.parent().ok_or(Problem::Invalid("no install root"))?;
         fs::create_dir_all(parent)?;
+        let _alone = alone(parent)?;
         let work = tempfile::Builder::new().prefix(".ibis-").tempdir_in(parent)?;
         let next = work.path().join("next");
         let old = work.path().join("old");
@@ -79,13 +93,24 @@ impl Installation {
             fs::set_permissions(next.join(program), fs::Permissions::from_mode(0o755))?;
         }
         fs::write(next.join(OWNER), b"Ibis\n")?;
-        let mut result = Ok(());
-        if self.app.try_exists()? {
-            if !self.owns(&self.picker()) {
-                return Err(Problem::Invalid("installation belongs to another owner"));
+        let installed = self.app.try_exists()?;
+        let may = if installed && !self.owns(&self.picker()) {
+            Err(Problem::Invalid("installation belongs to another owner"))
+        } else {
+            may(&next)
+        };
+        match may {
+            Ok(true) => {}
+            Ok(false) => {
+                discard(work)?;
+                return Ok(false);
             }
-            result = rename(&self.app, &old);
+            Err(error) => {
+                failed(&next);
+                return Err(error);
+            }
         }
+        let result = if installed { rename(&self.app, &old) } else { Ok(()) };
         let result = result
             .and_then(|()| rename(&next, &self.app))
             .map_err(Problem::from)
@@ -108,9 +133,36 @@ impl Installation {
                 let _ = work.keep();
                 return Err(error);
             }
+            failed(&next);
         }
         discard(work)?;
-        result
+        result.map(|()| true)
+    }
+
+    /// An open Ibis would answer in the new copy's place. The new copy asks
+    /// in a window whether to quit it.
+    fn may_start(&self, next: &Path) -> Result<bool, Problem> {
+        if self.package != Package::LinuxZip {
+            return Ok(true);
+        }
+        let asked = Command::new(next.join(self.files()[0]))
+            .arg(super::SETUP_QUESTION)
+            .status()?;
+        match asked.code() {
+            Some(0) => Ok(true),
+            Some(code) if code == i32::from(super::SETUP_NOT_NOW) => Ok(false),
+            // It could not ask, or stopped before an answer: no yes.
+            _ => Err(Problem::Invalid("the new copy could not ask")),
+        }
+    }
+
+    /// The Linux installer has no window of its own, so the new copy says it.
+    fn say_failed(&self, next: &Path) {
+        if self.package == Package::LinuxZip {
+            let _ = Command::new(next.join(self.files()[0]))
+                .arg(super::SETUP_FAILED)
+                .status();
+        }
     }
 
     fn launch(&self, after: Option<u32>) -> Result<(), Problem> {
@@ -163,9 +215,9 @@ impl Installation {
         if !self.owns(&self.picker()) {
             return Err(Problem::Invalid("not a per-user installation"));
         }
-        let work = tempfile::Builder::new()
-            .prefix(".ibis-")
-            .tempdir_in(self.app.parent().ok_or(Problem::Invalid("no parent"))?)?;
+        let parent = self.app.parent().ok_or(Problem::Invalid("no parent"))?;
+        let _alone = alone(parent)?;
+        let work = tempfile::Builder::new().prefix(".ibis-").tempdir_in(parent)?;
         registration(false)?;
         if let Err(error) = rename(&self.app, &work.path().join("removed")) {
             registration(true)?;
@@ -178,6 +230,34 @@ impl Installation {
         register(&self.app, install, false)?;
         Ok(())
     }
+}
+
+/// Only one installer, update or removal at a time: two would each take the
+/// other's folder for the old copy. The lock ends with the process.
+#[cfg(unix)]
+fn alone(parent: &Path) -> Result<Alone, Problem> {
+    let folder = fs::File::open(parent)?;
+    match folder.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => Err(Problem::Invalid("another installer is at work")),
+        // Some network home folders can't lock. That must not stop every install.
+        Ok(()) | Err(fs::TryLockError::Error(_)) => Ok(Alone(folder)),
+    }
+}
+
+struct Alone(#[cfg(unix)] fs::File);
+
+#[cfg(unix)]
+impl Drop for Alone {
+    // Closing is not enough while a program just started still has our files.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Windows does not open a folder as a file, nor rename one that is in use.
+#[cfg(not(unix))]
+fn alone(_: &Path) -> Result<Alone, Problem> {
+    Ok(Alone())
 }
 
 /// Copy a whole installation to `app`, or leave nothing there.
@@ -372,14 +452,26 @@ pub fn setup() -> Result<(), Problem> {
     }
     let install = Installation::here().ok_or(Problem::Invalid("missing profile"))?;
     let fresh = !install.app.exists();
-    install.replace(&env::current_exe()?, || {
-        let started = install.register(true).and_then(|()| install.launch(None));
+    let may = |next: &Path| install.may_start(next);
+    let start = || {
+        let started = install.register(true).and_then(|()| {
+            install.launch(None).or_else(|error| {
+                // Someone opened Ibis in between: ask once more.
+                if install.package == Package::LinuxZip && install.may_start(&install.app)? {
+                    install.launch(None)
+                } else {
+                    Err(error)
+                }
+            })
+        });
         if fresh && started.is_err() {
             let _ = install.register(false);
         }
         started
-    })?;
-    if !crate::settings::test_profile() {
+    };
+    let failed = |next: &Path| install.say_failed(next);
+    let installed = install.replace_if(&env::current_exe()?, may, start, failed)?;
+    if installed && !crate::settings::test_profile() {
         let _ = Command::new(install.app.join(install.files()[1]))
             .arg("__register_addons")
             .status();
@@ -455,6 +547,79 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read(install.picker()).unwrap(), b"old");
+    }
+
+    #[test]
+    fn a_no_to_the_question_leaves_the_open_copy_whole() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::LinuxZip);
+        let archive = package(root.path(), &install, "new");
+        let started = install.replace_if(
+            &archive,
+            |next| {
+                assert_eq!(fs::read(next.join(install.files()[0])).unwrap(), b"new");
+                Ok(false)
+            },
+            || panic!("started after a no"),
+            |_| panic!("a no is no failure"),
+        );
+        assert!(matches!(started, Ok(false)));
+        assert_eq!(fs::read(install.picker()).unwrap(), b"old");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2, "the app and the archive");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_clear_yes_and_no_other_installer_may_replace_the_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::LinuxZip);
+        let archive = package(root.path(), &install, "new");
+        let next = root.path().join("next");
+        fs::create_dir(&next).unwrap();
+        let program = next.join(install.files()[0]);
+        for (script, yes) in [
+            ("exit 0", Some(true)),
+            ("exit 3", Some(false)),
+            ("exit 1", None),
+            ("exit 127", None),
+            ("kill -9 $$", None),
+        ] {
+            // Written by another process: a test beside this one can hold a file of ours open.
+            let made = Command::new("sh")
+                .args(["-c", "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\""])
+                .args([program.as_os_str(), script.as_ref()])
+                .status();
+            assert!(made.unwrap().success());
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(install.may_start(&next).ok(), yes, "{script}");
+        }
+        let mut told = false;
+        let refused = |_: &Path| Err(Problem::Invalid("the new copy could not ask"));
+        assert!(
+            install
+                .replace_if(&archive, refused, || Ok(()), |next| told = next.is_dir())
+                .is_err()
+        );
+        assert!(told);
+        let mut told = false;
+        let stopped = || Err(Problem::Invalid("stopped"));
+        let result = install.replace_if(
+            &archive,
+            |_| Ok(true),
+            stopped,
+            |next| {
+                told = next.is_dir() && fs::read(install.picker()).unwrap() == b"old";
+            },
+        );
+        assert!(result.is_err() && told);
+        let other = alone(root.path()).unwrap();
+        assert!(install.replace(&archive, || Ok(())).is_err());
+        assert!(install.remove_with(|_| Ok(())).is_err());
+        drop(other);
+        assert_eq!(fs::read(install.picker()).unwrap(), b"old");
+        install.replace(&archive, || Ok(())).unwrap();
+        assert_eq!(fs::read(install.picker()).unwrap(), b"new");
     }
 
     #[test]

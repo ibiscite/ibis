@@ -843,8 +843,13 @@ fn headers(scene: &PickerScene) -> impl Iterator<Item = impl PartialEq + '_> {
         .map(|s| (s.rows.len(), s.heading, s.kind, &s.title, &s.word, &s.more))
 }
 
-fn info(scene: &PickerScene) -> (Option<&str>, Option<&str>, bool) {
-    (scene.hint.as_deref(), scene.count.as_deref(), scene.searching)
+/// The library, the hint and the count above the results, and whether a search runs.
+fn info(scene: &PickerScene) -> ([Option<&str>; 3], bool) {
+    let library = scene.library.as_deref().filter(|_| scene.panel.is_none());
+    (
+        [library, scene.hint.as_deref(), scene.count.as_deref()],
+        scene.searching,
+    )
 }
 
 // A closest match can follow a no-match card. The empty panel replaces only a bare list.
@@ -855,8 +860,8 @@ fn inline_empty(scene: &PickerScene) -> Option<&PickerNothing> {
         .filter(|_| scene.panel.is_none() && scene.sections.iter().any(|s| !s.rows.is_empty()))
 }
 
-fn inline_info(scene: &PickerScene) -> Option<(Option<&str>, Option<&str>, bool)> {
-    (!scene.sections.iter().any(|s| s.heading && !s.rows.is_empty()) && info(scene) != (None, None, false))
+fn inline_info(scene: &PickerScene) -> Option<([Option<&str>; 3], bool)> {
+    (!scene.sections.iter().any(|s| s.heading && !s.rows.is_empty()) && info(scene) != ([None; 3], false))
         .then(|| info(scene))
 }
 
@@ -885,13 +890,14 @@ fn row_header(scene: &PickerScene, mut index: usize) -> Option<gtk::Box> {
 }
 
 fn heading_info(line: &gtk::Box, scene: &PickerScene) {
-    for text in scene.hint.iter().chain(&scene.count) {
+    let (texts, searching) = info(scene);
+    for text in texts.into_iter().flatten() {
         let caption = label(text);
         caption.add_css_class("caption");
         caption.add_css_class("dim-label");
         line.append(&caption);
     }
-    if scene.searching {
+    if searching {
         line.append(&gtk::Spinner::builder().spinning(true).build());
     }
 }

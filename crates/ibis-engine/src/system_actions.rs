@@ -631,7 +631,13 @@ pub(crate) fn change_reference(
             let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let engine = engine()?;
             open(&engine, saved, file, &cancel)?;
-            engine.add_verified_citation(path, library, &identifier, &cancel)?;
+            engine
+                .add_verified_citation(path, library, &identifier, &cancel)
+                .inspect_err(|error| {
+                    if error.kind() == ibis_core::contract::write::WriteProblem::ZoteroAuthorization {
+                        let _ = crate::write::ask_zotero();
+                    }
+                })?;
             mark_added(&mut review, &identifier, language);
             return Ok(SystemReferenceChanged {
                 completed: true,

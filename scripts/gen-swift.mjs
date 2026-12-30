@@ -153,8 +153,8 @@ export function swiftBindings(schemas, publicDeadlines, actionIds) {
   // the Mac has no caller. Keep every descriptor for reply and event decoding.
   const direct = new Set([
     "picker/hello", "changes/subscribe", "library/open", "picker/typed", "picker/press", "picker/done",
-    "picker/pick", "write/lookup", "settings/read", "settings/change", "settings/ai", "settings/ai-change",
-    "settings/file", "settings/catalogue", "settings/licences", "welcome/lookup", "diagnostics/report",
+    "write/lookup", "settings/read", "settings/change", "settings/ai", "settings/ai-change",
+    "settings/file", "settings/catalogue", "diagnostics/report",
     "home/start", "home/cancel", "preview/open", "preview/release", "preview/close", "preview/cancel",
   ]);
   const wrappers = methods.filter(({ method }) => !direct.has(method));

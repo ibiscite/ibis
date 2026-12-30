@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace IbisPicker;
 
 /// <summary>The app in front when the picker opened, as the native library captured it.</summary>
-internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal);
+internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal, TextKind? Text = null);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
 internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null, string? Browser = null);
@@ -38,7 +38,7 @@ internal static class NativePaste
                 return null;
             var target = Read("app") is { Length: > 0 } app
                 ? new PasteTarget(app, Read("identity"), Read("name"), Read("site"),
-                    CopyReasonConverter.Parse(Read("refusal"))) : null;
+                    CopyReasonConverter.Parse(Read("refusal")), TextKindConverter.Parse(Read("text"))) : null;
             nint window = root.TryGetProperty("window", out var handle) && handle.TryGetUInt64(out ulong raw)
                 ? unchecked((nint)raw) : 0;
             return new NativeCapture(value, target, window, Read("selection"), Read("browser"));

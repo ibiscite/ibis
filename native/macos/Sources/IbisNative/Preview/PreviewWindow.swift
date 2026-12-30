@@ -204,7 +204,7 @@ final class PreviewReader: ObservableObject {
                 guard self.document != nil else { return }
                 self.status = document.passage
                 if let choose = document.choose {
-                    if compact {
+                    if compact || choose.choices.isEmpty {
                         self.status = choose.message
                     } else {
                         self.printed = request.printed ?? ""

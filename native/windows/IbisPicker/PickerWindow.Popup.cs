@@ -681,7 +681,7 @@ public sealed partial class PickerWindow
                     new SettingsChangeRequestPauseAi(command == NotificationArea.Command.PauseAi)));
                 break;
             case NotificationArea.Command.Quit:
-                Close();
+                Quit();
                 break;
             case NotificationArea.Command.Preview when selection.Preview is { } preview:
                 OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);

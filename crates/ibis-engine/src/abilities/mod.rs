@@ -119,7 +119,6 @@ pub(crate) enum Run {
     /// Reads, then lists something or plans a change.
     Plan(fn(&Known) -> Result<Checked<Answer>, EngineError>),
     /// A plan that can also supply exact, already cited keys to a bibliography review.
-    #[allow(dead_code, reason = "the project folder can be removed")]
     Project {
         plan: fn(&Known) -> Result<Checked<Answer>, EngineError>,
         missing: fn(&Path, &str, &[crate::Finding]) -> Option<bib::Missing>,
@@ -127,8 +126,6 @@ pub(crate) enum Run {
     },
     /// Review the complete read, including links and open marks.
     Manuscript(fn(&crate::home::Work, window::Manuscript) -> Result<ibis_core::contract::home::HomeResult, String>),
-    /// An operation invoked directly by a system control.
-    Window(window::Task),
     /// A typed library form, file selection or drop. Undo belongs to the logbook.
     Library(window::Library),
     /// Adds buttons to the checked document or to particular findings.
@@ -140,13 +137,11 @@ pub(crate) enum Run {
     /// One or more options of the combined bibliography command.
     Fix(&'static bib::Fix),
     /// An option of an existing check. The window keeps its files with the offer.
-    #[allow(dead_code, reason = "any review folder may be removed")]
     Review {
         offers: fn(&Draft) -> Result<Vec<AbilityRequest>, EngineError>,
         run: fn(&crate::home::Work, AbilityRequest) -> Result<ibis_core::contract::home::HomeResult, String>,
     },
     /// Read two local files before opening any library. Never entered by RPC.
-    #[allow(dead_code, reason = "any file comparison can be removed")]
     WithFile {
         extensions: &'static [&'static str],
         local: FileCheck,
@@ -158,7 +153,6 @@ pub(crate) enum Run {
         ) -> Result<ibis_core::contract::home::HomeResult, String>,
     },
     /// A window report on the whole library it offered to check.
-    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     LibraryReport {
         status: fn(&crate::home::Work, Option<&crate::settings::LibrarySetting>) -> String,
         run: fn(
@@ -168,12 +162,10 @@ pub(crate) enum Run {
         ) -> Result<ibis_core::contract::home::HomeResult, String>,
     },
     /// Sends a prepared pack to a service, after a person's yes. AI apps never get it.
-    #[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
     Send(&'static sending::Sends),
 }
 
 /// What a checked document can offer without reading it a second time.
-#[allow(dead_code, reason = "each review may be removed")]
 pub(crate) struct Draft<'a> {
     engine: &'a Engine,
     path: &'a Path,
@@ -275,7 +267,6 @@ impl Online {
     }
 }
 
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub(crate) enum Answer {
     Rows(ShownRows),
     Report(Report),
@@ -372,7 +363,6 @@ impl Reads {
 }
 
 /// All an ability can reach. Nothing here writes, and it goes online only as declared.
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub struct Known<'a> {
     engine: &'a Engine,
     words: Words,
@@ -388,13 +378,11 @@ pub struct Known<'a> {
 }
 
 /// The project someone named, with its `.bib` as it is now.
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 pub struct Project {
     pub name: String,
     pub(crate) file: project::Fresh,
 }
 
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 impl Known<'_> {
     pub fn project(&self) -> Result<&Project, EngineError> {
         self.project.as_ref().ok_or_else(|| ErrorCode::BadInput.into())
@@ -785,7 +773,6 @@ impl Engine {
 }
 
 /// An answer's fields by their names, for `--json`.
-#[allow(dead_code, reason = "abilities stand on it, and any of them can go")]
 fn named(answer: &impl serde::Serialize) -> serde_json::Map<String, serde_json::Value> {
     match serde_json::to_value(answer) {
         Ok(serde_json::Value::Object(fields)) => fields,

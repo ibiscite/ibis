@@ -810,7 +810,10 @@ impl Engine {
         for (name, value) in entry.fields() {
             details.push(merge::words(
                 "home-merge-field",
-                &[("name", &merge::field_name(name)), ("value", value)],
+                &[
+                    ("name", &merge::field_name(name)),
+                    ("value", tools::inner(value).unwrap_or(value)),
+                ],
             ));
         }
         let definitions = added.strip_suffix(entry.text())?.trim();

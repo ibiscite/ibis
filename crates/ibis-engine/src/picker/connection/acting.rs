@@ -14,6 +14,7 @@ impl Connection<'_> {
             self.language,
             self.target.as_ref(),
             self.site.as_ref(),
+            self.text,
             &formats,
             saved,
         )

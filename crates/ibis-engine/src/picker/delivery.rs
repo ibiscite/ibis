@@ -47,14 +47,15 @@ pub(super) struct Context<'a> {
     /// The button said Word or Writer would get an editable citation.
     pub promised_editable: bool,
     pub writer_binding: &'a WriterBinding,
+    pub opened: crate::libreoffice::Opened,
     /// The document's own citation this changes. It goes there and nowhere else.
     pub corrected: Option<Corrects<'a>>,
     /// The text of the app in front that a paste replaces.
     pub over: Option<&'a PickerOver>,
     pub shares_references: bool,
     pub language: Language,
-    /// An editor asked for the citation. Whether it is Google Docs.
-    pub editor: Option<bool>,
+    /// An editor asked for the citation.
+    pub editor: bool,
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a settings::writings::Writing>,
     pub word_pane: bool,
@@ -80,11 +81,12 @@ impl Default for Context<'_> {
             refusal: None,
             promised_editable: false,
             writer_binding: &WriterBinding::Ordinary,
+            opened: crate::libreoffice::Opened::now(false),
             corrected: None,
             over: None,
             shares_references: false,
             language: Language::English,
-            editor: None,
+            editor: false,
             bibliography: None,
             project: None,
             word_pane: false,
@@ -260,19 +262,14 @@ pub(super) fn word_paste(plan: &DeliveryPlan, app: Option<&AppId>, enabled: bool
     enabled && plan.action == DeliveryAction::Paste && app.is_some_and(takes_word_fields)
 }
 
-pub(super) fn editor_plan(language: Language, docs: bool) -> DeliveryPlan {
-    let (title, short_title) = if docs {
-        ("picker-docs-send", "settings-google-docs")
-    } else {
-        ("picker-bar-send", "picker-delivery-editor")
-    };
+pub(super) fn editor_plan(language: Language) -> DeliveryPlan {
     DeliveryPlan {
         action: DeliveryAction::SendToEditor,
         target_label: None,
         reason: None,
         recovery: None,
-        title: crate::catalogue::say(language, title, &[]),
-        short_title: crate::catalogue::say(language, short_title, &[]),
+        title: crate::catalogue::say(language, "picker-bar-send", &[]),
+        short_title: crate::catalogue::say(language, "picker-delivery-editor", &[]),
     }
 }
 
@@ -463,7 +460,7 @@ impl<'a> Context<'a> {
             let word = self.destination.is_some_and(|(app, _)| takes_word_fields(app));
             return if word { Write::Word } else { Write::Writer };
         }
-        if self.editor.is_some() {
+        if self.editor {
             return Write::Editor;
         }
         if self.word_pane {
@@ -564,12 +561,7 @@ pub(super) fn deliver(
         None
     };
     let checked = match context.placeholder {
-        Some(_)
-            if context.editor.is_some()
-                || context.corrected.is_some()
-                || context.word_pane
-                || bibliography.is_some() =>
-        {
+        Some(_) if context.editor || context.corrected.is_some() || context.word_pane || bibliography.is_some() => {
             return Err(ErrorCode::BadInput.into());
         }
         Some(_) => None,
@@ -614,7 +606,7 @@ pub(super) fn deliver(
             WriterBinding::Verified { .. } => !context.promised_editable || request.intent.bibliography(),
         };
         let (copy, reason) = match request.intent {
-            _ if context.editor.is_some() || context.word_pane => (true, None),
+            _ if context.editor || context.word_pane => (true, None),
             DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {} => (true, None),
             _ if context.shares_references => (true, None),
             DeliveryIntent::Return { shown, shown_reason }
@@ -658,10 +650,8 @@ pub(super) fn deliver(
                 shares,
             )
         };
-        let mut plan = if let Some(docs) = context.editor
-            && !matches!(request.intent, DeliveryIntent::Copy {})
-        {
-            editor_plan(context.language, docs)
+        let mut plan = if context.editor && !matches!(request.intent, DeliveryIntent::Copy {}) {
+            editor_plan(context.language)
         } else {
             make_plan(reason, copy, context.shares_references)
         };
@@ -710,14 +700,6 @@ pub(super) fn deliver(
         if promised && word.is_none() && route != Write::Writer {
             return Err(SessionError::SnapshotChanged);
         }
-        let live = context.editor == Some(true) && !matches!(request.intent, DeliveryIntent::Copy {});
-        let word = if live {
-            Some(citation.and_then(|citation| citation.word_citation()).ok_or_else(|| {
-                ibis_core::contract::EngineError::citation(ibis_core::contract::CitationError::UnsupportedForm)
-            })?)
-        } else {
-            word
-        };
         let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
         let claims = crate::logbook::Logbook::beside(settings_path);
         let target = if held_for_word || action != DeliveryAction::Copy {
@@ -751,7 +733,7 @@ pub(super) fn deliver(
             .map(|left| now() + left);
         // From here on the app may have it, whatever becomes of this turn.
         // Recorded first, so a lost answer is never taken for a citation not sent.
-        let cayw = context.editor == Some(false) && action == DeliveryAction::SendToEditor;
+        let cayw = context.editor && action == DeliveryAction::SendToEditor;
         if send_until.is_some() || cayw {
             claims
                 .sending(&request.delivery, context.draft.clone())
@@ -799,6 +781,7 @@ pub(super) fn deliver(
                     &citation,
                     corrected.as_ref(),
                     context.writer_binding.token(),
+                    context.opened,
                     pressed.unwrap_or(until),
                     until,
                     &mut authorize,
@@ -878,7 +861,7 @@ pub(super) fn deliver(
             rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
             plan,
             give_back,
-            reopen: context.keep_open && context.editor.is_none(),
+            reopen: context.keep_open && !context.editor,
             destination_send,
             word,
             over,
@@ -940,7 +923,7 @@ pub(super) fn deliver(
             }),
             (Ok(Dispatch::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
             (Ok(Dispatch::Stopped), _) => Some(DeliveryEffect::Stopped {}),
-            (Ok(Dispatch::Written), _) if context.editor.is_some() => {
+            (Ok(Dispatch::Written), _) if context.editor => {
                 Some(if matches!(request.intent, DeliveryIntent::Copy {}) {
                     DeliveryEffect::Copied { reason: None }
                 } else {
@@ -1057,7 +1040,7 @@ mod tests {
         assert_eq!(context.write_plan(Paste, paste, true), Write::Writer);
         assert_eq!(context.write_plan(Paste, paste, false), Write::Clipboard);
         assert_eq!(context.write_plan(Copy, paste, true), Write::Clipboard);
-        context.editor = Some(false);
+        context.editor = true;
         assert_eq!(
             context.write_plan(SendToEditor, return_to(SendToEditor), true),
             Write::Editor

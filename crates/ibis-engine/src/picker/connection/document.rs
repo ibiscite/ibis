@@ -2,7 +2,7 @@
 //! A second press accepts the named sibling for just this document.
 use super::*;
 use crate::chosen::Chosen;
-use ibis_core::contract::{TextKind, settings::WritingPlace};
+use ibis_core::contract::TextKind;
 
 #[derive(Clone, PartialEq)]
 pub(in crate::picker) struct Manuscript {
@@ -16,11 +16,7 @@ pub(in crate::picker) struct Manuscript {
 
 impl Manuscript {
     fn format_for(document: &Path) -> Option<&'static str> {
-        match TextKind::of(document)? {
-            TextKind::Latex => settings::declaration::key_format(WritingPlace::Latex),
-            TextKind::Markdown | TextKind::Quarto => settings::declaration::key_format(WritingPlace::Markdown),
-            TextKind::Typst => Some("typst"),
-        }
+        crate::format::for_text(TextKind::of(document)?)
     }
 
     pub(super) fn offer(request: &PickerOpenRequest, saved: &settings::Settings) -> Option<Self> {
@@ -40,7 +36,7 @@ impl Manuscript {
             || presentation.document.is_some()
             || ibis_core::destination::is_browser(&app)
             || delivery::is_writer(&app)
-            || crate::picker::format_scope::for_destination(saved, Some(&app), None)
+            || crate::picker::format_scope::for_destination(saved, Some(&app), None, None)
                 .project
                 .is_some()
         {
@@ -199,7 +195,7 @@ impl Connection<'_> {
             || request.identity != self.target_identity
             || request.site.is_some()
             || crate::picker::open_destination(request) != self.target
-            || crate::picker::format_scope::for_destination(saved, self.target.as_ref(), None)
+            || crate::picker::format_scope::for_destination(saved, self.target.as_ref(), None, None)
                 .project
                 .is_some()
         {

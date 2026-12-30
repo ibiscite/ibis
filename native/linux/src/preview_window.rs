@@ -544,7 +544,7 @@ fn open_window(
         .hexpand(true)
         .build();
     find.update_property(&[gtk::accessible::Property::Label(&word("preview-find-hint"))]);
-    let find_count = gtk::Label::builder().wrap(true).build();
+    let find_count = gtk::Label::new(None);
     let find_scans = gtk::Button::builder().visible(false).build();
     let searching = gtk::Spinner::new();
     let close_find = button("window-close-symbolic", "reader-close-find");
@@ -1019,10 +1019,12 @@ impl Reader {
                     candidate.destroy();
                     window.present();
                     if location.printed.is_some() || opened.anchor.hit.is_some() {
+                        // Without a choice the page is already the right one.
+                        if opened.choose.as_ref().is_none_or(|found| found.choices.is_empty()) {
+                            existing.navigate(opened.anchor.place);
+                        }
                         if let Some(found) = opened.choose {
                             existing.choose_page(found);
-                        } else {
-                            existing.navigate(opened.anchor.place);
                         }
                     }
                     existing.focus_request(location, opened.anchor, opened.passage);

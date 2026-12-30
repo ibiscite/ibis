@@ -63,7 +63,7 @@ impl Engine {
         let mut result = Undone::default();
         for id in ids.iter().rev() {
             let gone = cancelled(cancel).map_err(WriteError::from).and_then(|()| {
-                let store = store.lock()?;
+                let store = store.lock_zotero()?;
                 self.take_from_zotero(settings, &store, id, cancel)
             });
             match gone {
@@ -84,7 +84,7 @@ impl Engine {
     ) -> Result<(ReferenceRequest, Vec<Claim>), WriteError> {
         let store = Proposals::beside(settings);
         cancelled(cancel)?;
-        let store = store.lock()?;
+        let store = store.lock_for(&store.get(id)?.target)?;
         self.remove_addition(settings, &store, id, cancel)
     }
 
@@ -140,7 +140,14 @@ impl Engine {
             }
             (Destination::Zotero { .. }, Some(AddedTo::Zotero { .. })) => {
                 let claim = self.take_from_zotero(settings, store, id, cancel)?;
-                Ok((store.get(id)?, vec![claim]))
+                // Its receipt goes with the record, and the caller still names it.
+                Ok((
+                    ReferenceRequest {
+                        status: ReviewState::Undone,
+                        ..proposal
+                    },
+                    vec![claim],
+                ))
             }
             _ => Err(WriteProblem::Invalid.into()),
         }
@@ -172,16 +179,18 @@ impl Engine {
         else {
             return Err(WriteProblem::Invalid.into());
         };
-        let client = zotero::connect(settings, &self.zotero_root(), &route, zotero)?;
-        let _writer = zotero::DirectWriter::open(settings, &client, zotero)?;
-        let is = book.withdraw(&named, record.item().ok_or(WriteProblem::Changed)?.1, |permit| {
-            cancelled(cancel)?;
-            client.allowed(permit, &library, true)?.remove(
-                zotero,
-                &key,
-                version,
-                attachment.as_deref().zip(attachment_version),
-            )
+        let step = record.item().ok_or(WriteProblem::Changed)?.1;
+        let is = store.asking_zotero(|| {
+            let client = zotero::connect(settings, &self.zotero_root(), &route, zotero)?;
+            book.withdraw(&named, step, |permit| {
+                cancelled(cancel)?;
+                client.allowed(permit, &library, true)?.remove(
+                    zotero,
+                    &key,
+                    version,
+                    attachment.as_deref().zip(attachment_version),
+                )
+            })
         })?;
         let _ = store.decide(id, ReviewState::Undone);
         Ok(is.at(key))
@@ -421,7 +430,7 @@ pub(super) fn undo_locked(
             .collect();
         return Ok(Undone { claims, pdfs });
     }
-    Err(WriteProblem::Changed.into())
+    Err(WriteProblem::NothingToUndo.into())
 }
 
 fn print(text: &str) -> Fingerprint {

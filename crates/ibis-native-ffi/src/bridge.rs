@@ -53,6 +53,8 @@ thread_local! {
     static PRESSED: Cell<Option<isize>> = const { Cell::new(None) };
     /// The short selection taken at the last capture, handed to the search once.
     static BROWSER: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The kind of file the title of the captured editor names.
+    static TEXT: RefCell<Option<String>> = const { RefCell::new(None) };
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
     static COPIED: Cell<Option<(u32, isize)>> = const { Cell::new(None) };
     /// The pasted citation, until its paste settles.
@@ -219,6 +221,7 @@ unsafe extern "C" fn ibis_native_capture(
         pid,
         site,
         identifier,
+        text,
     }) = front
     else {
         return empty;
@@ -238,6 +241,7 @@ unsafe extern "C" fn ibis_native_capture(
         return empty;
     }
     BROWSER.set(identifier);
+    TEXT.set(text.and_then(|text| Some(serde_json::to_value(text).ok()?.as_str()?.to_owned())));
     let Some(site) = site else { return empty };
     // Only a canonical table name leaves this call. Its bytes are static.
     lookup(&site).map_or(empty, |entry| IbisUtf8 {
@@ -246,17 +250,21 @@ unsafe extern "C" fn ibis_native_capture(
     })
 }
 
-/// Main thread: copy the selected text or public browser identifier after
-/// capture and forget it. Returns its length in
+/// Main thread: copy the selected text (0), the public browser identifier (1) or the
+/// kind of file an editor's title names (2) after capture and forget it. Returns its length in
 /// bytes, or 0 when there was none or it does not fit.
 // SAFETY: This symbol is unique. The caller passes a writable buffer of
 // `capacity` bytes that it owns for the duration of the call.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ibis_native_take_text(browser: u8, out: *mut u8, capacity: usize) -> usize {
+unsafe extern "C" fn ibis_native_take_text(which: u8, out: *mut u8, capacity: usize) -> usize {
     if MainThreadMarker::new().is_none() || out.is_null() {
         return 0;
     }
-    let Some(text) = (if browser == 0 { SELECTED.take() } else { BROWSER.take() }) else {
+    let Some(text) = (match which {
+        0 => SELECTED.take(),
+        1 => BROWSER.take(),
+        _ => TEXT.take(),
+    }) else {
         return 0;
     };
     // SAFETY: The caller owns a writable buffer of capacity bytes.
@@ -268,6 +276,7 @@ fn cancel() {
     PRESSED.set(None);
     SELECTED.set(None);
     BROWSER.set(None);
+    TEXT.set(None);
     TARGET.revoke_destination();
 }
 

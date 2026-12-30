@@ -241,7 +241,12 @@ impl Readers {
                 let (named, choose) = match requested.filter(|_| info.at.is_none() && info.hit.is_none()) {
                     Some(printed) => match view.go_to(&printed, info.pages) {
                         PreviewGoTo::Page { page } => (Some(page), None),
-                        PreviewGoTo::Choose { value } => (None, Some(value)),
+                        // No page carries the number, as when it is only in the text: the page at that
+                        // count opens, and the reader says so.
+                        PreviewGoTo::Choose { value } => match value.choices[..] {
+                            [PreviewPageChoice { page, .. }] => (Some(page), Some(pages::counted_page(&printed, page))),
+                            _ => (None, Some(value)),
+                        },
                     },
                     None => (info.at, None),
                 };

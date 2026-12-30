@@ -10,10 +10,14 @@
 //! identifier and a physical page may leave [`read_with`]. Drop the address here.
 //! When anything is missing or slow, there is no site and the browser's own
 //! format applies, as for any app.
+//!
+//! An editor for any kind of text is read the same way: only its window's
+//! title, and only the kind of file it names leaves [`read_with`].
 
 use std::time::{Duration, Instant};
 
-use ibis_core::destination::{AppId, is_browser, site};
+use ibis_core::contract::TextKind;
+use ibis_core::destination::{AppId, edits_any_text, is_browser, site, text_in_title};
 
 /// The longest the read may hold the picker's opening, as one paste query.
 pub const LIMIT: Duration = Duration::from_millis(50);
@@ -30,6 +34,8 @@ pub enum Front {
         pid: i32,
         site: Option<AppId>,
         identifier: Option<String>,
+        /// The kind of file the title of an editor's window names.
+        text: Option<TextKind>,
     },
 }
 
@@ -52,6 +58,8 @@ pub trait Source {
     /// The address in the exact retained paste window, owned by `pid`, by
     /// `deadline`. Only [`read_with`] sees the address. Never query focus here.
     fn address(&self, window: CapturedWindow, pid: i32, deadline: Instant) -> Option<String>;
+    /// As [`address`](Self::address), the window's title.
+    fn title(&self, window: CapturedWindow, pid: i32, deadline: Instant) -> Option<String>;
 }
 
 /// Capture once, then read the site from the window retained for paste.
@@ -76,6 +84,11 @@ pub fn read_with<S: Source, T>(
         .flatten()
         .filter(|_| Instant::now() < deadline);
     let site = address.as_deref().and_then(site);
+    let text = (edits_any_text(&app) && source.allowed())
+        .then(|| window.and_then(|window| source.title(window, pid, deadline)))
+        .flatten()
+        .filter(|_| Instant::now() < deadline)
+        .and_then(|title| text_in_title(&title));
     let identifier = address
         .as_deref()
         .and_then(ibis_core::identifier::BrowserPage::read)
@@ -86,6 +99,7 @@ pub fn read_with<S: Source, T>(
             pid,
             site,
             identifier,
+            text,
         }),
         captured,
     )
@@ -155,6 +169,9 @@ mod tests {
                 .then(|| self.address.get().map(str::to_owned))
                 .flatten()
         }
+        fn title(&self, window: CapturedWindow, pid: i32, deadline: Instant) -> Option<String> {
+            self.address(window, pid, deadline)
+        }
     }
 
     /// Reads from a stand-in capture, which must run exactly once.
@@ -198,5 +215,28 @@ mod tests {
             site_of(read(&windows, 7)).map(|site| site.id),
             Some("docs.google.com".into())
         );
+    }
+
+    #[test]
+    fn only_an_editor_for_any_text_is_asked_for_its_title() {
+        let title = Some("draft.tex - Private thesis - Visual Studio Code");
+        let text = |fake: &Fake| match read(fake, 7) {
+            Some(Front::App { text, site: None, .. }) => text,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            text(&Fake::new(System::Windows, "Code.exe", title)),
+            Some(TextKind::Latex)
+        );
+        for id in ["winword.exe", "invented.exe"] {
+            let other = Fake::new(System::Windows, id, title);
+            assert_eq!(text(&other), None);
+            assert_eq!(other.asked.get(), 0, "{id}");
+        }
+        let refused = Fake {
+            allowed: false,
+            ..Fake::new(System::Macos, "com.microsoft.VSCode", title)
+        };
+        assert_eq!((text(&refused), refused.asked.get()), (None, 0));
     }
 }

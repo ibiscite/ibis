@@ -17,10 +17,11 @@ import threading
 import time
 
 import unohelper
+from com.sun.star.awt import XTopWindowListener
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
 from com.sun.star.document import XDocumentEventListener, XUndoAction, XUndoManagerListener
-from ibis_writer import BIBLIOGRAPHY, CITATION, NUMBERED, Writer, WriterError, remember, seen
+from ibis_writer import BIBLIOGRAPHY, CITATION, NUMBERED, Place, Writer, WriterError, remember, seen
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
 # that built it, the one program this add-on runs.
@@ -188,6 +189,58 @@ def now():
     return int(time.time() * 1000)
 
 
+class Window(unohelper.Base, XTopWindowListener):
+    """Where the cursor stood in a document's window each time it lost the keyboard,
+    as to the picker, or got it back. Newest last."""
+
+    def __init__(self, document):
+        self.document = document
+        self.uid = document.RuntimeUID
+        self.places, self.started = [], now()
+        self.window = document.getCurrentController().getFrame().getContainerWindow()
+        self.listen()
+
+    def listen(self):
+        self.window.addTopWindowListener(self)
+
+    def note(self, kept):
+        place = NOWHERE  # As with a picture selected.
+        with suppress(Exception):
+            place = Place(self.document)
+        self.places = [*self.places[-5:], (now(), kept, place)]
+
+    def windowDeactivated(self, _):
+        self.note(True)
+
+    def windowActivated(self, _):
+        self.note(False)
+
+    def windowOpened(self, _):
+        pass
+
+    windowClosing = windowClosed = windowMinimized = windowNormalized = windowOpened
+
+    def disposing(self, _):
+        self.document = self.window = None
+        self.places = []
+
+    def at(self, pressed):
+        """The place at Return. None when the window had the keyboard then: the cursor is still there."""
+        if self.started > pressed:
+            return NOWHERE
+        before = [(kept, place) for moment, kept, place in self.places if moment <= pressed]
+        if before and before[-1][0]:
+            return before[-1][1]
+        # By what is known, the window had the keyboard at Return, or nothing is known. News of
+        # typing comes after news of the keyboard, so without any the cursor is where it was.
+        after = [(kept, place) for moment, kept, place in self.places if moment > pressed]
+        if not after:
+            return None
+        # News that it lost the keyboard came too late to say what was typed before it.
+        kept, place = after[0]
+        return NOWHERE if kept else place
+
+
 class Front(unohelper.Base, XDocumentEventListener):
     """When another document last came to the front. The same one after the
     picker, a menu or a dialog is no change."""
@@ -196,6 +249,8 @@ class Front(unohelper.Base, XDocumentEventListener):
         self.opening = None
         self.closed = False
         self.document, self.changed, self.started = document and document.RuntimeUID, None, now()
+        self.shown = [(self.started, self.document)]  # Which one was in front from when on. Newest last.
+        self.windows = []
         context.getValueByName("/singletons/com.sun.star.frame.theGlobalEventBroadcaster").addDocumentEventListener(self)
 
     def documentEventOccured(self, event):
@@ -204,9 +259,11 @@ class Front(unohelper.Base, XDocumentEventListener):
             # A visit elsewhere before Return is harmless if the original
             # model and saved location are back in front when Writer inserts.
             self.document, self.changed = document, now()
+            self.shown = [*self.shown[-99:], (self.changed, document)]
         if event.EventName in ("OnSaveAsDone", "OnUnload") and self.opening and self.opening[1] == document:
             self.opening = None
         if event.EventName == "OnUnload":
+            self.windows = [window for window in self.windows if window.uid != document]
             seen.pop(document, None)
             listed.pop(document, None)
             known_marks.pop(document, None)
@@ -216,17 +273,47 @@ class Front(unohelper.Base, XDocumentEventListener):
         self.closed = True
         borrow(None)
 
+    def watch(self, document):
+        """Hears when a window of `document` loses the keyboard."""
+        with suppress(Exception):  # Without a window there is no cursor either.
+            shown = document.getCurrentController().getFrame().getContainerWindow()
+            if not any(window.window == shown for window in self.windows):
+                self.windows.append(Window(document))
+
+    def place(self, document, pressed):
+        """Where the cursor of `document` stood at `pressed`, the time of Return."""
+        with suppress(Exception):
+            shown = document.getCurrentController().getFrame().getContainerWindow()
+            for window in self.windows:
+                if window.window == shown:
+                    return window.at(pressed)
+        return NOWHERE
+
+    def at(self, moment):
+        """The document in front at `moment`. None if nobody saw."""
+        return next((document for since, document in reversed(self.shown) if since <= moment), None)
+
     def moved_since(self, moment):
         """A time still to come is from before the clock was set back."""
         return self.changed is not None and moment <= self.changed <= now()
 
 
+class Nowhere:
+    """Ibis can't tell where the cursor stood, and never guesses."""
+
+    def find(self):
+        return None
+
+
+NOWHERE = Nowhere()
 front = None  # Kept from the first call to the add-on on, for as long as LibreOffice runs.
 
 
 def watch_front(context, document):
     global front
     front = front or Front(context, document)
+    if document is not None:
+        front.watch(document)
     return front
 
 

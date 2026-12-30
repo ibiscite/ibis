@@ -370,7 +370,8 @@ def open_settings_page(settings, name):
 
 def reveal_row(settings, label, *, query=None):
     """Find a row by searching Settings for it, as a person would on a long page; Return opens its page and fold."""
-    results_label = check.say("settings-results")
+    query = query or label
+    results_label = check.say("settings-matching", value=query)
 
     def results():
         return next((node for node in check.walk(settings)
@@ -378,7 +379,7 @@ def reveal_row(settings, label, *, query=None):
                      and node.getState().contains(pyatspi.STATE_SHOWING)), None)
 
     check.key("ctrl+f")
-    replace_query(query or label)
+    replace_query(query)
     check.wait(lambda: (found := results()) and check.named(found, label),
                f"Settings search did not find {label}")
     check.key("Return")
@@ -562,10 +563,10 @@ def check_citation_history(settings, cited, window, out, appearance):
     clear = check.say("settings-clear-history")
     reveal_row(settings, clear)
     history = check.say("settings-recent-citations")
-    toggle = check.wait(lambda: next((node for node in check.walk(settings)
-                                     if check.plain(node.name) == history
-                                     and node.getState().contains(pyatspi.STATE_CHECKED)), None),
-                        "Citation history was not on")
+    # The page is drawn again after a change, so look for the switch each time.
+    recording = lambda: any(check.plain(node.name) == history and node.getState().contains(pyatspi.STATE_CHECKED)
+                            for node in check.walk(settings))
+    check.wait(recording, "Citation history was not on")
     check.output("xdotool", "windowactivate", "--sync", window)
     picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
     clear_button = check.say("settings-clear-button")
@@ -578,7 +579,7 @@ def check_citation_history(settings, cited, window, out, appearance):
     press_button(rows[0], clear_button)
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE),
                "Clear did not empty the Library's Cited list")
-    assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
+    check.wait(recording, "Clear turned recording off")
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
 
@@ -907,7 +908,7 @@ if __name__ == "__main__":
             for appearance in ("light", "dark"):
                 try:
                     capture(args.binary.resolve(), scenario, appearance, args.out.resolve())
-                except (AssertionError, subprocess.SubprocessError) as error:
+                except Exception as error:  # One state that fails must not lose the pictures of the rest.
                     failed.append(f"{appearance}/{scenario['id']}: {error}")
     if failed:
         sys.exit("Not captured:\n" + "\n".join(failed))

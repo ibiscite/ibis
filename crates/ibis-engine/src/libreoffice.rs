@@ -496,6 +496,10 @@ fn version() -> String {
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
 fn program() -> Option<PathBuf> {
+    #[cfg(test)]
+    if STAND_IN.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     if let Some(named) = std::env::var_os("IBIS_LIBREOFFICE_PROGRAM").filter(|name| !name.is_empty()) {
         return Some(PathBuf::from(named)).filter(|path| path.is_absolute() && path.is_file());
     }
@@ -863,8 +867,16 @@ pub fn script(function: &str) -> String {
     format!("vnd.sun.star.script:{FILE}|python|ibis.py${function}?language=Python&location=user:uno_packages")
 }
 
+/// A LibreOffice that has the add-on and never takes a citation.
+#[cfg(test)]
+pub(crate) static STAND_IN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
 pub(crate) fn ready() -> bool {
+    #[cfg(test)]
+    if STAND_IN.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
     program().is_some() && installed().is_some_and(|installed| installed == version())
 }
 
@@ -898,15 +910,32 @@ pub fn answer(token: &str, result: Answer) {
     }
 }
 
+/// When the picker opened, and how many windows LibreOffice had then (0 for unknown).
+/// By it Writer knows the document that was in front, the only one that may get the citation.
+#[derive(Clone, Copy)]
+pub(crate) struct Opened {
+    at: Instant,
+    windows: usize,
+}
+
+impl Opened {
+    pub fn now(writer: bool) -> Self {
+        Self {
+            at: Instant::now(),
+            windows: writer.then(ibis_os::windows::libreoffice).flatten().unwrap_or(0),
+        }
+    }
+}
+
 /// Send a citation into Writer and wait until `until` for Writer to take it.
 /// Writer having taken it does not prove the insertion. Only a citation that was
 /// never sent, or that Ibis took back, allows a normal paste.
-/// It refuses once another document came to the front after `pressed`. An add-on
-/// that starts only then compares how many windows LibreOffice had, 0 for unknown.
-pub fn cite(
+/// It refuses unless the document in front when the picker was `opened` still is.
+pub(crate) fn cite(
     citation: &PickerWordCitation,
     corrected: Option<&Corrected>,
     opening: Option<&str>,
+    opened: Opened,
     pressed: Instant,
     until: Instant,
     authorize: impl FnOnce() -> bool,
@@ -915,12 +944,12 @@ pub fn cite(
     if !ready() {
         return None;
     }
-    let windows = ibis_os::windows::libreoffice().unwrap_or(0);
-    let pressed = now() - pressed.elapsed().as_millis() as u64;
+    let ago = |moment: Instant| now() - moment.elapsed().as_millis() as u64;
+    let (pressed, opened, windows) = (ago(pressed), ago(opened.at), opened.windows);
     send(&requests()?, (citation, corrected), until, authorize, |token| {
         let call = match opening {
-            Some(opening) => format!("insert_for({token},{pressed},{windows},{opening})"),
-            None => format!("insert({token},{pressed},{windows})"),
+            Some(opening) => format!("insert_for({token},{pressed},{opened},{windows},{opening})"),
+            None => format!("insert({token},{pressed},{opened},{windows})"),
         };
         run(&program, &[&script(&call)])
     })

@@ -549,37 +549,29 @@ impl Worker {
                 .map_err(SessionError::from)?;
             let supported = result.outcomes.contains(&ItemOutcome::Rendered { item });
             // Refused in a group, a form may still work for this reference alone.
-            let alone = !supported
-                && result.outcomes.len() > 1
-                && citation
+            let alone = if result.outcomes.len() > 1 {
+                citation
                     .form_alone(&self.engine, &original_output, item, form, cancel)
-                    .map_err(SessionError::from)?;
+                    .map_err(SessionError::from)?
+            } else {
+                None
+            };
+            let refused = if alone.is_some() {
+                FormUnavailable::CitedAlone
+            } else {
+                FormUnavailable::Output
+            };
             forms.push(FormOption {
                 form: wire,
                 example: supported.then(|| {
-                    let example = if result.outcomes.len() == 1 {
-                        result.text
-                    } else {
-                        result
-                            .display
-                            .nodes
-                            .iter()
-                            .filter(|node| node.item == Some(item))
-                            .flat_map(|node| &node.content)
-                            .map(|run| run.text.as_str())
-                            .collect()
-                    };
+                    let example = alone.unwrap_or(result.text);
                     if example.chars().count() > 256 {
                         format!("{}…", example.chars().take(255).collect::<String>())
                     } else {
                         example
                     }
                 }),
-                reason: (!supported).then_some(if alone {
-                    FormUnavailable::CitedAlone
-                } else {
-                    FormUnavailable::Output
-                }),
+                reason: (!supported).then_some(refused),
             });
         }
         self.preview_cancellation(reservation)?

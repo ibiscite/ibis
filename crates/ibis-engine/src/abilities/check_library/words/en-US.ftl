@@ -9,10 +9,7 @@ check-library-checked = { $changes ->
     [one] 1 change to review
    *[other] { $changes } changes to review
 }, { $findings ->
-    [0] { $part ->
-        [0] nothing else found.
-       *[other] nothing else found in what was checked.
-    }
+    [0] nothing else found.
     [one] 1 other finding.
    *[other] { $findings } other findings.
 }

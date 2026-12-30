@@ -27,6 +27,16 @@ fn offer(checked: &mut Checked) -> Result<(), String> {
     // Without the paper's own list, the keys could name other works.
     if checked.read.kind != crate::service::ManuscriptKind::Comments && checked.read.unread_bibliography.is_empty() {
         let path = checked.document.path.clone();
+        // Only a document that cites a case, a statute or the like has use for one.
+        let request = AuthoritiesRequest {
+            document: path.clone().into(),
+            output: None,
+        };
+        if !authorities::answer(&checked.work.engine, request, &checked.work.cancel)
+            .is_ok_and(|read| !read.data.authorities.is_empty())
+        {
+            return Ok(());
+        }
         let words = checked.work.words;
         checked.actions.push(Target::Prepared(Prepared {
             label_id: "table-of-authorities-title",

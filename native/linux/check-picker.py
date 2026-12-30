@@ -21,7 +21,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, left_library, library_edits, refused_undo, say, say_variant, until
+from native_check import Try, left_library, library_edits, refused_undo, say, say_one, say_variant, until
 
 
 def plain(name):
@@ -392,7 +392,8 @@ def single_result(frame, citation, _reopen, _app):
 
 def peek(frame, title, detail):
     key("75")  # F9 by keycode. By name xdotool also holds Alt on this display.
-    wait(lambda: named(frame, title, pyatspi.ROLE_HEADING) and named(frame, detail, pyatspi.ROLE_LABEL),
+    wait(lambda: named(frame, title, pyatspi.ROLE_HEADING)
+         and any(detail in plain(node.name) for node in walk(frame) if node.getRole() == pyatspi.ROLE_LABEL),
          f"Peek did not show {title} and {detail}")
     assert search_field(frame), "Peek took focus from Search"
 

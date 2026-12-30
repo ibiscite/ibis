@@ -825,7 +825,6 @@ pub(super) struct Scanned {
 
 /// One citation the window lists, in document order.
 pub(crate) struct DocumentCitation {
-    #[allow(dead_code, reason = "the page review may be removed")]
     pub(crate) quoted_page: bool,
     /// For an explicit local comparison. Never included in the window's citation rows.
     pub(crate) quote: Option<String>,

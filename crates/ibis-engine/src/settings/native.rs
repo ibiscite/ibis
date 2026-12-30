@@ -2105,7 +2105,7 @@ mod tests {
             system: System::Linux,
             id: "gnome-text-editor".into(),
         };
-        let scope = || crate::picker::read_format(&owner, Some(&editor), None).unwrap();
+        let scope = || crate::picker::read_format(&owner, Some(&editor), None, None).unwrap();
         assert_eq!(scope().format.as_deref(), Some("pandoc"));
         let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
         change(SettingsChangeRequest::FinishWelcome {

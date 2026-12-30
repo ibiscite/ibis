@@ -8,10 +8,7 @@ check-library-checked = { $changes ->
     [0] 変更の提案はありません
    *[other] 確認する変更は { $changes } 件です
 }。{ $findings ->
-    [0] { $part ->
-        [0] ほかに問題はありません。
-       *[other] チェックした範囲では、ほかに問題はありません。
-    }
+    [0] ほかに問題はありません。
    *[other] ほかに { $findings } 件見つかりました。
 }
 check-library-never = 未チェック

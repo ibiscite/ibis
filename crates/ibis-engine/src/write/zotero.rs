@@ -9,7 +9,6 @@ use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, En
 use ibis_core::contract::write::{Became, Claim};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
-use ibis_os::atomic_file::{FileLock, open_private};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -260,7 +259,7 @@ const ANSWER: Duration = Duration::from_secs(300);
 
 /// Open Zotero's own question without waiting for its answer. Only something
 /// the person pressed asks: an AI app's addition never does.
-pub(crate) fn ask(root: &str) -> Result<(), WriteError> {
+pub(crate) fn ask() -> Result<(), WriteError> {
     static ASKING: AtomicBool = AtomicBool::new(false);
     #[cfg(test)]
     if tests::asked() {
@@ -269,11 +268,11 @@ pub(crate) fn ask(root: &str) -> Result<(), WriteError> {
     if cfg!(test) || crate::settings::test_profile() {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
-    let server = server_id(root)?;
+    let root = default_root();
+    let server = server_id(&root)?;
     if ASKING.swap(true, Ordering::AcqRel) {
         return Ok(());
     }
-    let root = root.to_owned();
     let asking = std::thread::Builder::new()
         .name("ibis-zotero-question".into())
         .spawn(move || {
@@ -284,6 +283,16 @@ pub(crate) fn ask(root: &str) -> Result<(), WriteError> {
         ASKING.store(false, Ordering::Release);
         WriteProblem::ZoteroAuthorization.into()
     })
+}
+
+/// Why something the person pressed was refused, in the app's words. Every
+/// window says it through here, so that a save Zotero doesn't allow yet
+/// always has Zotero ask.
+pub(crate) fn said(language: ibis_core::contract::Language, problem: &ibis_core::contract::Problem) -> String {
+    if problem.code == "zotero-authorization" && ask().is_ok() {
+        return crate::catalogue::say(language, "picker-zotero-asks", &[]);
+    }
+    crate::catalogue::message_in(language, &problem.info.message, crate::catalogue::Audience::App)
 }
 
 /// Only the person's Settings action waits for Zotero's answer.
@@ -345,7 +354,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
             };
             let (verified, key) = crate::service::zotero_web::write_key(settings, target)?;
             if verified != *account {
-                return Err(WriteProblem::ZoteroAuthorization.into());
+                return Err(WriteProblem::ZoteroKey.into());
             }
             ("https://api.zotero.org/".into(), key)
         }
@@ -993,6 +1002,7 @@ impl Client {
 
     fn status(&self, response: &Response<Body>) -> WriteProblem {
         match response.status().as_u16() {
+            401 | 403 if matches!(self.route, Route::Web { .. }) => WriteProblem::ZoteroKey,
             401 | 403 => WriteProblem::ZoteroAuthorization,
             412 => WriteProblem::Changed,
             _ => WriteProblem::ZoteroWrite,
@@ -1096,35 +1106,26 @@ pub(crate) struct Citation<'a> {
     pub resolved: Option<(&'a ItemRef, &'a Fingerprint, &'a ItemRef)>,
 }
 
-/// One write to a Zotero library at a time: held until the write is settled,
-/// so a second window or app cannot send the same change.
-pub(super) struct DirectWriter {
+/// Where collections are noted. The caller has Zotero's turn, so a second window
+/// or app can't send the same change.
+struct DirectWriter {
     book: Logbook,
     /// The library's own address, or `None` for the personal library of a
     /// Zotero on this computer, which names no account.
     target: Option<WebLibrary>,
-    _lock: Option<FileLock>,
 }
 
 impl DirectWriter {
-    pub(super) fn open(settings: &Path, client: &Client, library: Library) -> Result<Self, WriteError> {
+    fn new(settings: &Path, client: &Client, library: Library) -> Self {
         let target = match (library, &client.route) {
             (Library::Group(id), _) => Some(WebLibrary::Group(id)),
             (Library::User, Route::Web { account }) => Some(WebLibrary::User(*account)),
             (Library::User, Route::Local { .. }) => None,
         };
-        let lock = target
-            .map(|target| {
-                let name = format!("zotero-writer-{target}.lock").replace('/', "-");
-                let file = open_private(&settings.with_file_name(name)).map_err(storage)?;
-                FileLock::acquire(file, Duration::from_secs(3)).map_err(storage)
-            })
-            .transpose()?;
-        Ok(Self {
+        Self {
             book: Logbook::beside(settings),
             target,
-            _lock: lock,
-        })
+        }
     }
 }
 
@@ -1159,8 +1160,8 @@ impl crate::Engine {
         };
         let authorize = || connect(&settings, &self.zotero_root(), route, zotero);
         let client = authorize()?;
-        let _journal = self.project_store()?.lock()?;
-        let writer = DirectWriter::open(&settings, &client, zotero)?;
+        let _turn = self.project_store()?.lock_zotero()?.only_zotero();
+        let writer = DirectWriter::new(&settings, &client, zotero);
         let request = CollectionRequest {
             destination: &destination,
             name,
@@ -1175,7 +1176,7 @@ impl crate::Engine {
     /// `None` when no collection here was made by it.
     pub(crate) fn undo_collection(&self, operation: &Fingerprint) -> Result<Option<Claim>, WriteError> {
         let settings = self.write_settings()?;
-        let _journal = self.project_store()?.lock()?;
+        let _turn = self.project_store()?.lock_zotero()?.only_zotero();
         let book = Logbook::beside(&settings);
         let Some((id, made)) = book.collection(|one| &one.receipt.operation == operation)? else {
             return Ok(None);
@@ -1185,7 +1186,7 @@ impl crate::Engine {
             return Err(WriteProblem::LibraryKind.into());
         };
         let client = connect(&settings, &self.zotero_root(), &route, zotero)?;
-        let writer = DirectWriter::open(&settings, &client, zotero)?;
+        let writer = DirectWriter::new(&settings, &client, zotero);
         client.uncollect(&writer, zotero, &id, &made).map(Some)
     }
 }
@@ -1573,7 +1574,10 @@ impl Client {
                 Err(err)
                     if matches!(
                         err.kind(),
-                        WriteProblem::Changed | WriteProblem::ZoteroReadOnly | WriteProblem::ZoteroAuthorization
+                        WriteProblem::Changed
+                            | WriteProblem::ZoteroReadOnly
+                            | WriteProblem::ZoteroAuthorization
+                            | WriteProblem::ZoteroKey
                     ) =>
                 {
                     return Err(err);
@@ -1898,7 +1902,7 @@ pub(super) mod tests {
             };
             (format!("GET /api/users/0/{path}"), "200 OK", 4, body)
         });
-        let writer = DirectWriter::open(&dir.path().join("settings.json"), &client, Library::User).unwrap();
+        let writer = DirectWriter::new(&dir.path().join("settings.json"), &client, Library::User);
         let item = ItemRef {
             library: LibraryId::new("invented").unwrap(),
             key: "ABCD2345".into(),
@@ -1954,20 +1958,6 @@ pub(super) mod tests {
             assert_eq!(found.map_err(|error| error.kind()), expected);
             done();
         }
-    }
-
-    #[test]
-    fn only_one_writer_holds_a_zotero_library_at_a_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("settings.json");
-        let (client, done) = zotero(0, |_, _, _| unreachable!());
-        let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
-        let file = || open_private(&settings.with_file_name("zotero-writer-group-42.lock")).unwrap();
-        assert!(FileLock::acquire(file(), Duration::ZERO).is_err());
-        let again = file();
-        drop(writer);
-        assert!(FileLock::acquire(again, Duration::from_secs(1)).is_ok());
-        done();
     }
 
     #[test]
@@ -2090,7 +2080,7 @@ pub(super) mod tests {
             };
             let cancel = crate::Cancellation::default();
             let run = |confirm: Option<&Fingerprint>, cites: &[Citation]| {
-                let writer = DirectWriter::open(&settings, &client, Library::Group(42))?;
+                let writer = DirectWriter::new(&settings, &client, Library::Group(42));
                 client.collect(
                     &writer,
                     CollectionRequest {
@@ -2124,7 +2114,7 @@ pub(super) mod tests {
             let offer = crate::write::undo::offer(&store, token);
             if lost {
                 assert!(offer.is_none());
-                let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
+                let writer = DirectWriter::new(&settings, &client, Library::Group(42));
                 let (id, made) = writer.book.collection(|_| true).unwrap().unwrap();
                 assert_eq!(
                     client
@@ -2475,7 +2465,7 @@ pub(super) mod tests {
         let settings = temp.path().join("settings.json");
         let store = Proposals::beside(&settings);
         let deliveries = crate::logbook::Logbook::beside(&settings);
-        let _lock = store.lock().unwrap();
+        let lock = store.lock().unwrap();
         let (client, worker) = zotero(3, |step, _, _| {
             let (status, body) = match step {
                 0 => ("404 Not Found", Value::Null),
@@ -2523,7 +2513,7 @@ pub(super) mod tests {
         };
         deliveries.record_outcome(proposal.outcome().unwrap(), true).unwrap();
         for status in [ReviewState::Writing, ReviewState::Writing, ReviewState::Kept] {
-            let recovered = store.recover(store.list().unwrap(), &settings, &client.root).unwrap();
+            let recovered = lock.recover(store.list().unwrap(), &settings, &client.root).unwrap();
             assert_eq!(recovered[0].status, status);
             assert_eq!(deliveries.lookup(&lookup).unwrap(), recovered[0].outcome());
         }

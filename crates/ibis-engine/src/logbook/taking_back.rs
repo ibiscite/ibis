@@ -23,7 +23,15 @@ impl Logbook {
     ) -> Result<Vec<Claim>, WriteError> {
         self.known()?;
         let undoable = |record: &Record| !record.under_way() && record.undoable();
-        let mut record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
+        let mut record = self.record(id).ok_or(WriteProblem::NothingToUndo)?;
+        if !undoable(&record) {
+            return Err(if record.under_way() {
+                WriteProblem::Changed
+            } else {
+                WriteProblem::NothingToUndo
+            }
+            .into());
+        }
         record.find_words();
         if !record.change.renamed.is_empty() {
             let [step] = record.change.steps.as_slice() else {
