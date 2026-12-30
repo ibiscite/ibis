@@ -24,14 +24,32 @@ fn read_sync(path: &Path) -> Result<String, WriteError> {
     if !metadata.is_file() || metadata.len() > ibis_sources::MAX_LIBRARY_BYTES {
         return Err(WriteProblem::Unreadable.into());
     }
-    read_file(&std::fs::File::open(path).map_err(|_| WriteProblem::Unreadable)?)
+    let refused = |error| held_or(path, &error, WriteProblem::Unreadable);
+    let file = std::fs::File::open(path).map_err(refused)?;
+    text(bytes(&file).map_err(refused)?)
 }
 
+/// `problem`, unless another program holds the file.
+pub(crate) fn held_or(path: &Path, error: &std::io::Error, problem: WriteProblem) -> WriteProblem {
+    if ibis_os::atomic_file::held_elsewhere(path, error) {
+        WriteProblem::OpenElsewhere
+    } else {
+        problem
+    }
+}
+
+#[cfg(windows)]
 pub(crate) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
+    text(bytes(file).map_err(|_| WriteProblem::Unreadable)?)
+}
+
+fn bytes(file: &std::fs::File) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.take(ibis_sources::MAX_LIBRARY_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| WriteProblem::Unreadable)?;
+    file.take(ibis_sources::MAX_LIBRARY_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn text(bytes: Vec<u8>) -> Result<String, WriteError> {
     if bytes.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
         return Err(WriteProblem::Unreadable.into());
     }

@@ -551,6 +551,31 @@ fn in_time(limit: Duration, ask: impl FnOnce() -> bool + Send + 'static) -> InUs
     }
 }
 
+/// Whether another program holds the file at `path`, so that `error` ends once
+/// it lets go. Windows answers a rename over such a file with "access denied",
+/// as for a file one may not write, so the file itself is asked.
+pub fn held_elsewhere(path: &Path, error: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_READ};
+        let says = |error: &io::Error| {
+            let code = error.raw_os_error().map(i32::cast_unsigned);
+            matches!(code, Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION))
+        };
+        let mut open = File::options();
+        // Everything is shared, so only another program's own limits can refuse.
+        open.access_mode(DELETE | FILE_GENERIC_READ).share_mode(7);
+        says(error) || open.open(path).is_err_and(|error| says(&error))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, error);
+        false
+    }
+}
+
 /// Once the old file has lost its public name, an earlier writer may
 /// still hold it open. Never unlink its last name under that writer.
 pub fn open_elsewhere(path: &Path) -> InUse {

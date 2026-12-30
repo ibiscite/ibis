@@ -216,7 +216,11 @@ pub(crate) fn staged(
 ) -> Result<StoredFile, WriteError> {
     let aside = aside(path, before, after).ok_or(WriteProblem::NotWritten)?;
     let staged = AtomicFile::editing(path, text, &aside).and_then(AtomicFile::stored);
-    Ok(staged.map_err(|_| WriteProblem::NotWritten)?)
+    Ok(staged.map_err(|error| unwritten(path, &error))?)
+}
+
+fn unwritten(path: &Path, error: &std::io::Error) -> WriteProblem {
+    write::bib::held_or(path, error, WriteProblem::NotWritten)
 }
 
 /// Replace the file at `path` that holds `before` with `after`, and never
@@ -250,7 +254,7 @@ pub(super) fn replace_if(
         Ok(Replaced::Yes | Replaced::No) => {}
         Ok(Replaced::Unsure) => wait(path, &aside, short(before)),
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
-        Err(_) => return Err(WriteProblem::NotWritten.into()),
+        Err(error) => return Err(unwritten(path, &error).into()),
     }
     let held = |other| {
         let open = seen(path) && open_elsewhere(path) == InUse::Yes;
@@ -264,7 +268,7 @@ pub(super) fn replace_if(
         }
         Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
         Ok(Replaced::No) => Err(held(WriteProblem::Changed)),
-        Err(_) => Err(held(WriteProblem::NotWritten)),
+        Err(error) => Err(held(unwritten(path, &error))),
     }
 }
 
@@ -555,7 +559,7 @@ pub(super) fn remove(
     let id = file.ok_or(WriteProblem::Changed)?;
     #[cfg(windows)]
     {
-        let opened = ibis_os::checked_file::windows_file(path, true).map_err(|_| WriteProblem::NotWritten)?;
+        let opened = ibis_os::checked_file::windows_file(path, true).map_err(|error| unwritten(path, &error))?;
         let same = FileIdentity::opened(&opened).is_some_and(|file| file.named() == *id)
             && write::bib::read_file(&opened).is_ok_and(|text| Fingerprint::of_bytes(text.as_bytes()) == *after);
         if !same || !safe(path) {
@@ -570,7 +574,7 @@ pub(super) fn remove(
             return Err(WriteProblem::Changed.into());
         }
         let aside = removal_path(path, id, after).ok_or(WriteProblem::NotWritten)?;
-        ibis_os::atomic_file::rename_free(path, &aside).map_err(|_| WriteProblem::NotWritten)?;
+        ibis_os::atomic_file::rename_free(path, &aside).map_err(|error| unwritten(path, &error))?;
         finish_removal(path, &aside, id, after, || safe(&aside))?;
     }
     sync_directory(path);
