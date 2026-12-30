@@ -279,6 +279,28 @@ function Test-ConvertScan {
 }
 Test-ConvertScan
 
+# Word gives a quotation of nothing no result, so text written there lands
+# beside the field, where no later command can change it.
+function Test-NewField {
+  $result = [pscustomobject]@{ Kept = ''; Start = 4; End = 5; Selected = $false }
+  $result | Add-Member ScriptProperty Text { $this.Kept } { param($text) if ($this.Kept) { $this.Kept = $text } }
+  $result | Add-Member ScriptProperty Duplicate { $this }
+  $result | Add-Member ScriptMethod SetRange { param($a, $b) }
+  $result | Add-Member ScriptMethod Select { $this.Selected = $true }
+  $fields = [pscustomobject]@{ Field = @{ Code = @{ Text = '' }; Result = $result } }
+  $fields | Add-Member ScriptMethod Add {
+    param($range, $kind, $text)
+    $this.Field.Result.Kept = ([string]$text.Value).Trim('"')
+    $this.Field
+  }
+  $range = [pscustomobject]@{ Start = 4; Fields = $fields }
+  $range | Add-Member ScriptMethod Collapse { param($where) }
+  $edit = @{ code = ' ADDIN A '; text = '(Vale, 2024)' }
+  $field = Add-Citation @{} $range @{ point = 4; steps = @() } $edit
+  if ($field.Result.Text -cne $edit.text -or $field.Code.Text -cne $edit.code -or !$result.Selected) { throw 'New field' }
+}
+Test-NewField
+
 function Test-MoveSurvey($toNotes) {
   function Property-Member($target, $name) { $target.$name }
   $reads = @{ story = 0; range = 0; paragraph = 0; deleted = 0 }

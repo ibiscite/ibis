@@ -371,8 +371,9 @@ function Add-Citation($doc, $range, $request, $edit) {
   }
   # A new ADDIN lacks a writable result range on Windows. Start with a
   # QUOTE result, then set the ADDIN code, as Zotero does.
+  # An empty quotation has no result at all, and the text would land beside the field.
   # The result is literal document text, never part of an instruction.
-  $quoted = '""'
+  $quoted = '"x"'
   $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
   $field.Code.Text = $edit.code
   $field.Result.Text = $edit.text
