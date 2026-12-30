@@ -4,12 +4,19 @@
 //! and asks for them again.
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-static HELD: Mutex<BTreeMap<PathBuf, Change>> = Mutex::new(BTreeMap::new());
+/// Each with its size.
+type Held = BTreeMap<PathBuf, (Change, usize)>;
+static HELD: Mutex<Held> = Mutex::new(BTreeMap::new());
+/// As much as all of them may take. Then the oldest goes, and with it its Undo.
+const MOST: usize = 64 * 1024 * 1024;
 static KEEPER: OnceLock<Box<dyn Keeper>> = OnceLock::new();
 /// Changes whose words the background process doesn't have. It never gets them later.
 static GONE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+/// Changes whose words are in this process alone, because the background process didn't take them.
+static ONLY_HERE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// The way to the words in Ibis's background process. Without that process
 /// they are in this one alone.
@@ -40,7 +47,8 @@ impl Keeper for Here {
     }
 
     fn words(&self, name: &Path) -> std::io::Result<Option<String>> {
-        Ok(held().get(name).map(serde_json::to_string).transpose()?)
+        let words = held().get(name).map(|(change, _)| serde_json::to_string(change));
+        Ok(words.transpose()?)
     }
 
     fn keep(&self, name: &Path, words: Option<String>) -> std::io::Result<()> {
@@ -50,7 +58,7 @@ impl Keeper for Here {
     }
 }
 
-fn held() -> MutexGuard<'static, BTreeMap<PathBuf, Change>> {
+fn held() -> MutexGuard<'static, Held> {
     HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -60,20 +68,42 @@ fn name(path: &Path) -> Option<PathBuf> {
     Some(path.with_file_name(name.strip_prefix(OPEN).unwrap_or(name)))
 }
 
+/// The names of the records beside `name`.
+fn records(name: &Path) -> BTreeSet<PathBuf> {
+    let entries = name.parent().and_then(|folder| std::fs::read_dir(folder).ok());
+    let entries = entries.into_iter().flatten().flatten();
+    entries.filter_map(|entry| self::name(&entry.path())).collect()
+}
+
 fn put(name: PathBuf, change: Option<Change>) {
+    let records = records(&name);
     let mut held = held();
     // The words go with their record.
-    held.retain(|path, _| {
-        let open = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(|name| format!("{OPEN}{name}"));
-        path.exists() || open.is_some_and(|open| path.with_file_name(open).exists())
-    });
-    match change {
-        Some(change) => held.insert(name, change),
-        None => held.remove(&name),
+    held.retain(|path, _| path.parent() != name.parent() || records.contains(path));
+    held.remove(&name);
+    let Some(change) = change else { return };
+    let size = serde_json::to_vec(&change).map_or(usize::MAX, |words| words.len());
+    if size > MOST {
+        return;
+    }
+    let oldest = |held: &Held| {
+        let made = |path: &PathBuf| std::fs::metadata(path).and_then(|record| record.modified()).ok();
+        held.keys().min_by_key(|path| made(path)).cloned()
     };
+    while held.values().map(|(_, size)| size).sum::<usize>() > MOST - size {
+        let Some(path) = oldest(&held) else { break };
+        held.remove(&path);
+    }
+    held.insert(name, (change, size));
+}
+
+fn only_here() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    ONLY_HERE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the words of this record end with this process, a command's.
+pub(super) fn ends_here(path: &Path) -> bool {
+    name(path).is_some_and(|name| only_here().contains(&name))
 }
 
 pub(super) fn keep(path: &Path, record: &Record) {
@@ -88,8 +118,10 @@ pub(super) fn keep(path: &Path, record: &Record) {
     });
     if let Some(keeper) = KEEPER.get() {
         let words = change.as_ref().and_then(|change| serde_json::to_string(change).ok());
-        if let Err(error) = keeper.keep(&name, words) {
-            ibis_os::sync::log(format_args!("words for Undo stay in this process: {error}"));
+        if keeper.keep(&name, words).is_err() && change.is_some() {
+            only_here().insert(name.clone());
+        } else {
+            only_here().remove(&name);
         }
     }
     put(name, change);
@@ -104,21 +136,35 @@ fn fetch(name: &Path) {
     }
     let Some(folder) = name.parent() else { return };
     // Look at the folder first. A change made after that is asked for later.
-    let here: Vec<_> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| self::name(&entry.ok()?.path()))
-        .collect();
-    let theirs = keeper.names(folder).unwrap_or_default();
+    let here = records(name);
+    let theirs = match keeper.names(folder) {
+        Ok(theirs) => theirs,
+        // Nothing runs there, so the words ended with it.
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => vec![],
+        // It may answer the next time.
+        Err(_) => return,
+    };
     gone.extend(here.into_iter().filter(|name| !theirs.contains(name)));
-    if theirs.iter().any(|held| held == name)
-        && let Ok(Some(words)) = keeper.words(name)
-        && let Ok(change) = serde_json::from_str(&words)
-    {
-        put(name.to_owned(), Some(change));
-    } else {
+    if !theirs.iter().any(|held| held == name) {
         gone.insert(name.to_owned());
+        return;
     }
+    let Ok(words) = keeper.words(name) else { return };
+    match words.and_then(|words| serde_json::from_str(&words).ok()) {
+        Some(change) => put(name.to_owned(), Some(change)),
+        None => _ = gone.insert(name.to_owned()),
+    }
+}
+
+/// Whether `words` are of the change on the disk, spot by spot.
+fn of_the_same(record: &Change, words: &Change) -> bool {
+    let spots = |change: &Change| -> Vec<Vec<String>> {
+        let steps = change.steps.iter();
+        steps
+            .map(|step| step.edits.iter().map(|edit| edit.spot.clone()).collect())
+            .collect()
+    };
+    spots(record) == spots(words)
 }
 
 /// Give `record` back the words that are still in memory.
@@ -131,7 +177,9 @@ pub(super) fn give(path: &Path, record: &mut Record) {
         fetch(&name);
     }
     let held = held();
-    let Some(change) = held.get(&name) else { return };
+    let Some((change, _)) = held.get(&name).filter(|(words, _)| of_the_same(&record.change, words)) else {
+        return;
+    };
     record.private = true;
     record.change.title.clone_from(&change.title);
     record.change.undo.clone_from(&change.undo);

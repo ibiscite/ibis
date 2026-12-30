@@ -364,13 +364,23 @@ impl Proposals {
         if !book.history_off() {
             return Ok(());
         }
+        // Every start does this again, so one that was stopped is finished then.
+        let mut changed = Vec::new();
         for (id, path, open) in book.places() {
             if !open && let Some(mut record) = book.record(&id) {
                 record.drop_text(super::offered);
                 record.hush();
-                super::write(&path, &record)?;
+                let (bytes, private) = super::on_disk(&record)?;
+                if fs::read(&path).is_ok_and(|now| now == bytes) {
+                    continue;
+                }
+                if private {
+                    super::held::keep(&path, &record);
+                }
+                changed.push((path, bytes));
             }
         }
+        super::disk::put_all(&changed).map_err(|_| WriteProblem::NotSaved)?;
         for proposal in self.list()? {
             if !matches!(proposal.status, ReviewState::Pending | ReviewState::Writing) {
                 fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved)?;

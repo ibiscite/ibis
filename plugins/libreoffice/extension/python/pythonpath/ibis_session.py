@@ -258,8 +258,8 @@ class Front(unohelper.Base, XDocumentEventListener):
         if event.EventName == "OnFocus" and document and document != self.document:
             # A visit elsewhere before Return is harmless if the original
             # model and saved location are back in front when Writer inserts.
-            self.document, self.changed = document, now()
-            self.shown = [*self.shown[-99:], (self.changed, document)]
+            self.show(document)
+            self.changed = now()
         if event.EventName in ("OnSaveAsDone", "OnUnload") and self.opening and self.opening[1] == document:
             self.opening = None
         if event.EventName == "OnUnload":
@@ -291,7 +291,12 @@ class Front(unohelper.Base, XDocumentEventListener):
 
     def at(self, moment):
         """The document in front at `moment`. None if nobody saw."""
-        return next((document for since, document in reversed(self.shown) if since <= moment), None)
+        return next((document for since, document in reversed(self.shown) if since < moment), None)
+
+    def show(self, document):
+        if document != self.document:
+            self.document = document
+            self.shown = [*self.shown[-99:], (now(), document)]
 
     def moved_since(self, moment):
         """A time still to come is from before the clock was set back."""

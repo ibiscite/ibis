@@ -1051,6 +1051,14 @@ impl Read<'_> {
             let mut waiting = vec![];
             for id in printed {
                 let record = self.lookup(&id, send);
+                match &record {
+                    Some(Err(reason)) => note.clone_from(reason),
+                    Some(Ok(other)) => {
+                        let title = summary(other).0;
+                        note = (self.work.words).with("intake-printed-other", &[("id", &id), ("title", &title)]);
+                    }
+                    None => {}
+                }
                 if record.is_none() {
                     waiting.push(id.clone());
                 }

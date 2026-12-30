@@ -447,14 +447,20 @@ pub(crate) fn addition(language: Option<Language>, added: &crate::online::Added)
     let (key, library, pdf) = match added {
         Added::Bibtex {
             key, attachment_saved, ..
-        } => (key, "BibTeX", attachment_saved),
+        } => (key.as_str(), "BibTeX", attachment_saved),
         Added::Zotero {
-            item, attachment_saved, ..
-        } => (&item.key, "Zotero", attachment_saved),
+            item,
+            record,
+            attachment_saved,
+            ..
+        } => {
+            let title = record.as_ref().and_then(|record| record.csl.get("title")?.as_str());
+            (title.unwrap_or(&item.key), "Zotero", attachment_saved)
+        }
         Added::Preview { .. } | Added::Existing { .. } => return None,
     };
     let args = [
-        ("spots", key.as_str()),
+        ("spots", key),
         ("library", library),
         (
             "pdf",

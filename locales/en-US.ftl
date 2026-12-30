@@ -4610,7 +4610,7 @@ preview-choose-file = Choose PDF…
 preview-copied = Copied
 preview-unverified = Ibis used the page you entered but couldn’t verify the passage on that page.
 preview-no-printed-page = No page printed { $page } in this PDF
-preview-counted-page = No page printed { $printed } in this PDF. This is PDF page { $page }.
+preview-counted-page = No page is numbered { $printed }, so this is PDF page { $page }.
 preview-several-printed-pages = Several pages are printed { $page }
 preview-go-to-pdf-page = Go to PDF Page { $page }
 preview-shortcuts = In Preview
@@ -4713,6 +4713,7 @@ intake-changed = A file or your library changed. Ibis read it again. Review the 
 intake-pending = Not looked up yet
 # The identifier stands in the PDF's text, so it may belong to another work it cites.
 intake-printed = { picker-online-lookup } asks about { $id }, printed in this PDF
+intake-printed-other = { $id }, printed in this PDF, belongs to “{ $title }”. Ibis can’t tell whether that is this paper, so it didn’t use it.
 intake-no-title = This reference doesn’t have a title.
 intake-pdf-untitled = Ibis found no title in this PDF. Type its title to save it.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
@@ -4898,7 +4899,7 @@ picker-native-resumed-minutes =
     }
 picker-native-resumed-other-app = Your draft is open in a different app.
 picker-delivery-waiting = Waiting for { $app }…
-picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
+picker-delivery-not-taken = Not inserted, because { $app } didn’t answer. The citation is still in the picker.
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 picker-native-linux-paste-destination = the previous app
 picker-online-pdf-held =

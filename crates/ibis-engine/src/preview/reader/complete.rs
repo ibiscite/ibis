@@ -238,6 +238,9 @@ impl Readers {
                 if let Some(labels) = info.shown.clone() {
                     view.show(labels);
                 }
+                if let Some((page, label)) = info.counted.clone() {
+                    view.confirmed.insert(page, label);
+                }
                 let (named, choose) = match requested.filter(|_| info.at.is_none() && info.hit.is_none()) {
                     Some(printed) => match view.go_to(&printed, info.pages) {
                         PreviewGoTo::Page { page } => (Some(page), None),

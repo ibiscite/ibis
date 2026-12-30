@@ -26,9 +26,21 @@ pub(super) fn checks_citations(path: &Path) -> bool {
         .is_some_and(|ext| EXTENSIONS.iter().any(|name| ext.eq_ignore_ascii_case(name)))
 }
 
+/// What only an additional check of the document window reads. Asking the
+/// abilities instead would link the whole engine into the GNOME app.
+const ALSO_CHECKED: &[&str] = &["txt", "markdown"];
+
 /// File names accepted by the document window, including its additional checks.
 pub fn names_a_document(path: &Path) -> bool {
-    checks_citations(path) || crate::abilities::file_checks().any(|ability| ability.accepts_file(path))
+    checks_citations(path)
+        || path
+            .extension()
+            .is_some_and(|ext| ALSO_CHECKED.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+}
+
+#[test]
+fn a_document_is_what_the_window_checks() {
+    assert_eq!(window_extensions(), [EXTENSIONS, ALSO_CHECKED].concat());
 }
 
 /// An extra file type offered in the document window never becomes a picker input.

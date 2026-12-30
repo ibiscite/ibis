@@ -3950,7 +3950,7 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
 fn a_page_number_no_page_carries_opens_the_page_at_that_count_and_says_so() {
     let home = Home::new();
     let pdf = home.0.path().join("plain.pdf");
-    let pages = ["Invented cover", "Invented lantern", "Invented end"];
+    let pages = ["Invented cover", "Invented lantern", "Invented end\n3"];
     std::fs::write(&pdf, ibis_sources::pdf::invented::invented_pdf(&pages, None)).unwrap();
     let _daemon = Process(spawn_copy(home.command().arg("daemon")));
     drop(home.connect(Path::new(IBIS)));
@@ -3964,11 +3964,13 @@ fn a_page_number_no_page_carries_opens_the_page_at_that_count_and_says_so() {
     let opened = open("2");
     assert_eq!(opened["anchor"]["place"]["page"], 2, "{opened}");
     let said = opened["choose"]["message"].as_str().unwrap();
-    assert!(
-        said.contains("No page printed 2") && said.contains("PDF page 2"),
-        "{said}"
-    );
+    assert!(said.contains("numbered 2") && said.contains("PDF page 2"), "{said}");
     assert_eq!(opened["choose"]["choices"], json!([]));
+
+    // The page's own footer says the number: nothing to add, and it can be cited.
+    let read = open("3");
+    assert_eq!(read["anchor"]["place"]["page"], 3, "{read}");
+    assert_eq!(read["choose"], Value::Null, "{read}");
 
     let beyond = open("40");
     assert_eq!(beyond["anchor"]["place"]["page"], 1, "{beyond}");
@@ -3977,4 +3979,8 @@ fn a_page_number_no_page_carries_opens_the_page_at_that_count_and_says_so() {
         said.contains("No page printed 40") && !said.contains("PDF page"),
         "{said}"
     );
+
+    reader.call("preview/page", json!({"doc":read["doc"],"page":3}));
+    let page = desktop_event(&mut reader, "preview")["reply"]["value"].clone();
+    assert_eq!(page["label"], "3", "{page}");
 }

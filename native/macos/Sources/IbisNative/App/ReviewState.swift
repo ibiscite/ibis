@@ -598,7 +598,10 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             await press("add", in: store)
         }
-        if let query = scenario?.query { store.type(query); await settle(store) }
+        for query in scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap({ $0 }) {
+            store.type(query)
+            await settle(store)
+        }
         if self == .citationDetails { await press("cmd-CitationDetails", in: store) }
         if let filter = scenario?.formatQuery ?? scenario?.actionQuery {
             await press(scenario?.formatQuery == nil ? "cmd-Actions" : "cmd-Format", in: store)
@@ -607,6 +610,17 @@ enum ReviewState: String, CaseIterable {
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
         report(area(captureFrame(of: [panel])))
+    }
+
+    /// The search of a state that the list shared by the three systems doesn't name.
+    private var reviewSearch: String? {
+        switch self {
+        case .search, .draft, .details, .resultsRightToLeft: "shore"
+        case .resultsOne: "tide line"
+        case .resultsMany: "the"
+        case .resultsLongTitle: "cartographies"
+        default: nil
+        }
     }
 
     private func press(_ button: String, in store: SceneDriver) async {

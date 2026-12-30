@@ -407,6 +407,7 @@ fn extension() -> Vec<u8> {
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
         ("not-saved", "refusal-not-written"),
+        ("nothing-to-undo", "refusal-nothing-to-undo"),
     ] {
         words.insert(key.into(), word(id).into());
     }
@@ -914,14 +915,15 @@ pub fn answer(token: &str, result: Answer) {
 /// By it Writer knows the document that was in front, the only one that may get the citation.
 #[derive(Clone, Copy)]
 pub(crate) struct Opened {
-    at: Instant,
+    /// By the computer's clock. An `Instant` can stand still while it sleeps.
+    at: u64,
     windows: usize,
 }
 
 impl Opened {
     pub fn now(writer: bool) -> Self {
         Self {
-            at: Instant::now(),
+            at: now(),
             windows: writer.then(ibis_os::windows::libreoffice).flatten().unwrap_or(0),
         }
     }
@@ -945,7 +947,7 @@ pub(crate) fn cite(
         return None;
     }
     let ago = |moment: Instant| now() - moment.elapsed().as_millis() as u64;
-    let (pressed, opened, windows) = (ago(pressed), ago(opened.at), opened.windows);
+    let (pressed, opened, windows) = (ago(pressed), opened.at, opened.windows);
     send(&requests()?, (citation, corrected), until, authorize, |token| {
         let call = match opening {
             Some(opening) => format!("insert_for({token},{pressed},{opened},{windows},{opening})"),

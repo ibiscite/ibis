@@ -646,7 +646,7 @@ def launch(document, correction=None):
         return
     saved = saved_document(document)
     token = secrets.token_hex(16)
-    front.document = document.RuntimeUID
+    front.show(document.RuntimeUID)  # Writer's own news of it can come later.
     approved = None
     if has_marks(document):
         # The picker has no delivery deadline yet. Ask in Writer, and keep

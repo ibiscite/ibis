@@ -990,16 +990,22 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
 
 /// The whole record in one line, on the disk when this returns.
 fn write(path: &Path, record: &Record) -> Result<(), WriteError> {
+    let (bytes, private) = on_disk(record)?;
+    if private {
+        held::keep(path, record);
+    }
+    disk::put(path, &bytes).map_err(|_| WriteProblem::NotSaved.into())
+}
+
+/// What the disk gets of `record`, and whether the rest stays in memory.
+fn on_disk(record: &Record) -> Result<(Vec<u8>, bool), WriteError> {
     // A stop while a writing app has its order can leave a field half written.
     // Its words stay on the disk until the change ends, or nobody could tell.
     let halfway = record.under_way() && record.change.of_app();
-    let bare = (record.private && !halfway).then(|| {
-        held::keep(path, record);
-        record.bare()
-    });
+    let bare = (record.private && !halfway).then(|| record.bare());
     let mut bytes = serde_json::to_vec(bare.as_ref().unwrap_or(record)).map_err(|_| WriteProblem::NotSaved)?;
     bytes.push(b'\n');
-    disk::put(path, &bytes).map_err(|_| WriteProblem::NotSaved.into())
+    Ok((bytes, bare.is_some()))
 }
 
 /// Every way the record reaches the disk. In a test the disk can forget all it
@@ -1013,6 +1019,18 @@ mod disk {
         AtomicFile::new(path, bytes)?.replace()?;
         #[cfg(test)]
         laws::disk::kept(path);
+        Ok(())
+    }
+
+    /// Many at once, each whole and kept.
+    pub fn put_all(files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
+        // Every one stays open until all are on the disk.
+        for some in files.chunks(64) {
+            let staged = some.iter().map(|(path, bytes)| AtomicFile::new(path, bytes));
+            AtomicFile::replace_all(staged.collect::<Result<_>>()?)?;
+            #[cfg(test)]
+            some.iter().for_each(|(path, _)| laws::disk::kept(path));
+        }
         Ok(())
     }
 

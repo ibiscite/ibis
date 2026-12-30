@@ -128,6 +128,8 @@ pub struct PreviewDocument {
     pub sought: Option<Sought>,
     /// The number each page shows, read when a printed page was asked for.
     pub shown: Option<Vec<Option<String>>>,
+    /// The page at the count asked for, when only its own text carries that number.
+    pub counted: Option<(u32, String)>,
 }
 
 /// How the look for a search's words in a PDF went.
@@ -399,6 +401,16 @@ impl Shared {
                 pages.next().filter(|_| pages.next().is_none())
             })
         });
+        let counted = printed.filter(|_| at.is_none()).and_then(|printed| {
+            let printed = printed.trim();
+            let page = printed.parse().ok().filter(|page| (1..=pages).contains(page))?;
+            let Reply::Text(words) = renderer.call(Request::Text(page), &stopped).ok()?.reply else {
+                return None;
+            };
+            let all = (0, words.text.chars().count());
+            let carries = crate::service::reading::printed_number(&words.text, Some(printed)) != all;
+            carries.then(|| (page, printed.to_owned()))
+        });
         if pdf_page.is_some_and(|page| !(1..=pages).contains(&page)) {
             return Err(PreviewError::Stale);
         }
@@ -443,6 +455,7 @@ impl Shared {
                 hit,
                 sought,
                 shown,
+                counted,
             },
         ))
     }

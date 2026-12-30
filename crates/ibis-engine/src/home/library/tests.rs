@@ -1529,11 +1529,10 @@ fn a_doi_printed_in_a_pdf_shows_in_its_row_before_it_is_sent() {
     let found = page.look_up(&shown, &[0]);
     assert!(requests.try_iter().all(|line| line.contains("reeds")));
     assert_eq!(found.rows[0].title, "An invented tide");
-    assert!(
-        !found.rows[0].reason.contains("10.5555/reeds"),
-        "{}",
-        found.rows[0].reason
-    );
+    // It was another work's, and the row says so instead of only dropping it.
+    assert!(found.look_up.is_none());
+    let said = &found.rows[0].reason;
+    assert!(said.contains("10.5555/reeds") && said.contains("belongs to"), "{said}");
 }
 
 /// The rows stay as they were, or the papers would look looked up.

@@ -56,6 +56,17 @@ class WriterOpeningTest(unittest.TestCase):
         self.launch = command.start()
         self.addCleanup(command.stop)
 
+    def test_the_document_the_menu_was_used_in_is_in_front_before_writer_says_so(self):
+        self.front.document, self.front.shown = "second", [(1, "first"), (2, "second")]
+        self.menu["add_citation"]()
+        self.front.documentEventOccured(SimpleNamespace(EventName="OnFocus", Source=self.document))
+        self.assertEqual(self.front.at(self.front.shown[-1][0] + 1), "first")
+        self.assertEqual(len(self.front.shown), 3)
+
+    def test_the_moment_the_add_on_starts_is_no_sight_of_a_document(self):
+        self.assertIsNone(self.front.at(self.front.started))
+        self.assertEqual(self.front.at(self.front.started + 1), "first")
+
     def test_adoption_is_decided_before_the_picker_and_only_for_the_checked_snapshot(self):
         launch = self.menu["add_citation"]
         shown = {"fields": ["invented"]}

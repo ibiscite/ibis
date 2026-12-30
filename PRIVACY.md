@@ -257,7 +257,8 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   reference, or of a change in one of these apps, needs stays in memory alone:
   in Ibis's background process, and in the Ibis helper that made the change
   while that runs. Other people's accounts on this computer can't ask that
-  process for it; any program you run yourself could. It is gone when that
+  process for it. Any program you run yourself could read these words, and also
+  replace or remove them. They take at most 64 MB; then the oldest go. It is all gone when that
   process ends: at most about a minute after the last Ibis window, menu and
   connected app has closed, when Ibis updates or the computer restarts, or
   after a crash. For a command that ran without the background process it is
