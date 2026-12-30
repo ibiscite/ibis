@@ -310,6 +310,11 @@ final class SceneDriver: ObservableObject {
         }
     }
 
+    func click(_ id: String, in scene: PickerScene, on: PickerSpot? = nil) {
+        press(.button(id: id, on: on), on: scene)
+        press(.used(button: id, mouse: true), on: scene)
+    }
+
     func key(for command: PickerActionId) -> PickerActionKey? {
         PickerActionKey(scene?.buttons.first { $0.id == command.rawValue }?.keys.first)
     }
@@ -322,7 +327,7 @@ final class SceneDriver: ObservableObject {
         if let scene, canRun(command) { press(.button(id: command.rawValue, on: nil), on: scene) }
     }
 
-    func citationDrag(_ drawing: PickerScene, row: UInt64? = nil) -> NSItemProvider {
+    func citationDrag(_ drawing: PickerScene, row: UInt64? = nil, file: Bool = false) -> NSItemProvider {
         let provider = NSItemProvider()
         guard drawing.opening == scene?.opening, drawing.number == scene?.number, settled,
               drawing.panel == nil, drawing.citation?.replaces == nil, editor == nil, practiceDestination == nil,
@@ -339,13 +344,18 @@ final class SceneDriver: ObservableObject {
             self?.drags.removeValue(forKey: key)?.finish()
             send.finish()
         }
-        let types = [UTType.utf8PlainText, .html, .rtf]
+        let types: [UTType] = file ? [.fileURL] : [.utf8PlainText, .html, .rtf]
         for type in types {
             provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { done in
                 Task {
                     do {
                         let result = try await content.value
-                        let value = type == .html ? result.html : type == .rtf ? result.rtf : result.text
+                        let value = switch type {
+                        case .fileURL: result.fileUri
+                        case .html: result.html
+                        case .rtf: result.rtf
+                        default: result.text
+                        }
                         guard let value else { throw CocoaError(.fileReadUnknown) }
                         done(Data(value.utf8), nil)
                     } catch { done(nil, error) }
@@ -353,7 +363,8 @@ final class SceneDriver: ObservableObject {
                 return nil
             }
         }
-        press(.drag(provider: key, row: row), on: drawing)
+        if file, let row { press(.dragFile(provider: key, row: row), on: drawing) }
+        else { press(.drag(provider: key, row: row), on: drawing) }
         return provider
     }
 
