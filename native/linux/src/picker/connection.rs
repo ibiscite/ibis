@@ -245,14 +245,20 @@ impl Picker {
     }
 
     pub(super) fn open_with_page(&self, summoned: bool, reload: bool, page: Option<PickerReaderPage>) {
+        let paste_ready = self.paste_ready();
         let turn = Turn::Open {
-            foreground_document: self.delivery.focus.take_document(),
+            presentation: Box::new(ibis_core::contract::picker::PickerPresentation {
+                foreground_document: self.delivery.focus.take_document(),
+                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
+                paste_ready,
+                offer_login: crate::demo_window::current().is_none() && settings::login::can_enable(),
+                ..Default::default()
+            }),
             editor: self.editor.borrow().clone(),
             writer_token: self.writer_token.borrow().clone(),
             file: self.file.borrow().clone(),
             reload,
             summoned,
-            paste_ready: self.paste_ready(),
             app: self.delivery.focus.app(),
         };
         self.request(turn, Request::Open(page.map(Box::new)));

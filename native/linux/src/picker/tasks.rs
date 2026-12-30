@@ -240,8 +240,15 @@ impl Picker {
                     _ => false,
                 }
             }
-            PickerTask::EnableLogin {}
-            | PickerTask::RestartUpdate { .. }
+            PickerTask::EnableLogin {} => {
+                window.is_visible()
+                    && settings::login::can_enable()
+                    && matches!(
+                        settings::login::request(window.surface(), true, &word("general-login-description")).await,
+                        Ok(true)
+                    )
+            }
+            PickerTask::RestartUpdate { .. }
             | PickerTask::CopyCrashReport { .. }
             | PickerTask::Word { .. }
             | PickerTask::Restart {}
