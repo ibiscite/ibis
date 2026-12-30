@@ -54,6 +54,72 @@ fn first_cluster() -> ibis_csl::Cluster {
 }
 
 #[test]
+fn an_undated_web_page_says_retrieved_only_with_the_date_it_was_read() {
+    let _guard = format_test();
+    let (_, request) = sample();
+    let library = LibraryId::digest(b"synthetic-format-library");
+    let entry = |style: &str, more: serde_json::Value| {
+        let mut csl = json!({"type":"webpage","title":"Rain on the coast","author":[{"literal":"Rain Group"}],"URL":"https://example.org/rain"});
+        csl.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let snapshot = Snapshot::new(vec![LibraryObject::Record(Record {
+            added_at: None,
+            id: ItemRef {
+                library: library.clone(),
+                key: "example".into(),
+            },
+            csl: serde_json::from_value(csl).unwrap(),
+            citation_keys: vec![],
+            aliases: vec![],
+            warnings: vec![],
+            identifiers: vec![],
+            parent_missing: false,
+        })])
+        .unwrap();
+        let mut request = request.clone();
+        request.form = CitationForm::BibliographyOnly;
+        request.output = OutputSpec::Csl { style: style.into() };
+        Formatter::new().unwrap().format(&snapshot, &request).unwrap().text
+    };
+    let read = json!({"accessed":{"date-parts":[[2026,3,4]]}});
+    let dated = json!({"accessed":{"date-parts":[[2026,3,4]]},"issued":{"date-parts":[[2025]]}});
+    assert_eq!(
+        entry("apa", json!({})),
+        "Rain Group. (n.d.). Rain on the coast. https://example.org/rain"
+    );
+    assert_eq!(
+        entry("apa", read.clone()),
+        "Rain Group. (n.d.). Rain on the coast. Retrieved March 4, 2026, from https://example.org/rain"
+    );
+    assert_eq!(
+        entry("apa", dated),
+        "Rain Group. (2025). Rain on the coast. https://example.org/rain"
+    );
+    for style in [
+        "apa-annotated-bibliography",
+        "apa-cv",
+        "apa-no-ampersand",
+        "apa-no-initials",
+        "apa-numeric-superscript",
+        "apa-numeric-superscript-brackets",
+        "apa-single-spaced",
+        "apa-with-abstract",
+        "game-studies",
+        "stanovnistvo",
+    ] {
+        let without = entry(style, json!({}));
+        assert!(
+            without.contains("coast. https://example.org/rain"),
+            "{style}: {without}"
+        );
+        let with = entry(style, read.clone());
+        assert!(
+            with.contains("2026") && with.contains("https://example.org/rain"),
+            "{style}: {with}"
+        );
+    }
+}
+
+#[test]
 fn document_citations_require_processor_evidence_of_a_locator() {
     let _guard = format_test();
     let (snapshot, mut request) = sample();

@@ -313,7 +313,7 @@ fn build(id: &str, rows: &[Lookup<'_>], unpacked: &mut Unpacked) -> Result<Resol
     };
     let own = row(id)?;
     let rules = own.3.map_or(Ok(own), row)?;
-    let xml: Arc<str> = file_in(rules.7, rules.8, rules.9, unpacked)?.into();
+    let xml: Arc<str> = retrieved_with_its_date(file_in(rules.7, rules.8, rules.9, unpacked)?).into();
     let forced_locale = own.3.and(own.4).map(str::to_owned);
     let sentence_titles = sentence_titles(own.0) || sentence_titles(rules.0);
     Ok(Resolved {
@@ -332,6 +332,35 @@ fn build(id: &str, rows: &[Lookup<'_>], unpacked: &mut Unpacked) -> Result<Resol
         verified_forms: crate::STYLES.iter().any(|(id, _)| *id == rules.0),
         xml,
     })
+}
+
+/// APA's style file and the ten made from it write "Retrieved" before the
+/// address of an undated page even when no date accessed is known. APA 7 (9.16)
+/// writes the word only with that date. Here the word joins the date's group, so
+/// the processor leaves out both together. The bundled files stay as published.
+fn retrieved_with_its_date(xml: String) -> String {
+    const WORD: &str = r#"<text term="retrieved" text-case="capitalize-first"/>"#;
+    const DATE: [&str; 4] = [
+        r#"<group delimiter=", ">"#,
+        r#"<date form="text" variable="accessed"/>"#,
+        r#"<text term="from"/>"#,
+        "</group>",
+    ];
+    let Some(start) = xml.find(WORD) else { return xml };
+    let mut end = start + WORD.len();
+    for part in DATE {
+        let rest = xml[end..].trim_start();
+        if !rest.starts_with(part) {
+            return xml;
+        }
+        end = xml.len() - rest.len() + part.len();
+    }
+    format!(
+        "{}<group delimiter=\" \">{}</group>{}",
+        &xml[..start],
+        &xml[start..end],
+        &xml[end..]
+    )
 }
 
 /// The bundled tag a request's language means: exact, or a language's main
