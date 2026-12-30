@@ -70,12 +70,12 @@ impl Fixture {
         }
     }
 
-    fn view(&self) -> View {
+    fn view(&self) -> Screen {
         self.view_for(self.file.clone())
     }
 
     /// Another PDF, with other contents, that names the same work.
-    fn another_file(&self) -> View {
+    fn another_file(&self) -> Screen {
         let other = self.root.path().join("another.pdf");
         fs::write(
             &other,
@@ -85,13 +85,13 @@ impl Fixture {
         self.view_for(other)
     }
 
-    fn view_for(&self, file: PathBuf) -> View {
+    fn view_for(&self, file: PathBuf) -> Screen {
         let (source, revision, _) = self
             .engine
             .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
             .unwrap();
         let path = self.root.path().join("voyages.bib");
-        View {
+        Screen {
             links: LibrarySession {
                 selection: path.exists().then(|| LibrarySelection::file(path)),
                 ..Default::default()
@@ -108,32 +108,26 @@ impl Fixture {
             })),
             place: Some(PreviewPlace { page: 2, y: 317 }),
             labels: Some(vec![None, Some("xiv".into())]),
-            ..View::default()
+            ..Screen::default()
         }
     }
 
-    fn select(view: &mut View) {
+    fn select(view: &mut Screen) {
         view.selection = Some(Selection {
             id: 9,
             text: "East wind".into(),
             first: 2,
             last: 2,
             region: None,
-            pages: String::new(),
             rects: vec![PreviewSelectionPage {
                 page: 2,
-                rects: vec![PreviewRect {
-                    left: 1,
-                    top: 5,
-                    right: 80,
-                    bottom: 30,
-                }],
+                rects: vec![rect(1, 5, 79, 25)],
             }],
         });
     }
 
     /// The library the picker shows, in the settings.
-    fn answers(&self, view: &View) -> links::Answers {
+    fn answers(&self, view: &Screen) -> links::Answers {
         links::read(&self.settings, &view.info.as_ref().unwrap().revision).unwrap()
     }
 
@@ -149,7 +143,7 @@ impl Fixture {
         fs::read_to_string(self.root.path().join("voyages.bib")).unwrap()
     }
 
-    fn prepare(&self, view: &mut View, cx: &Context<'_>, restore: bool) -> Reply {
+    fn prepare(&self, view: &mut Screen, cx: &Context<'_>, restore: bool) -> Reply {
         let task = view.task(
             view.info.as_ref().unwrap(),
             &self.settings,
@@ -163,15 +157,15 @@ impl Fixture {
         view.finish_link(1, cx, result).unwrap()
     }
 
-    fn begin(&self, view: &mut View) -> Box<PreviewLinkDialog> {
+    fn begin(&self, view: &mut Screen) -> Box<PreviewLinkDialog> {
         dialog(self.prepare(view, &self.context(), false))
     }
 
-    fn search(&self, view: &mut View, query: &str) -> Box<PreviewLinkDialog> {
+    fn search(&self, view: &mut Screen, query: &str) -> Box<PreviewLinkDialog> {
         dialog(self.send(view, Command::Search { query: query.into() }).unwrap())
     }
 
-    fn confirm(&self, view: &mut View) -> ItemRef {
+    fn confirm(&self, view: &mut Screen) -> ItemRef {
         let reply = self.send(view, Command::Confirm {}).unwrap();
         let Reply::Linked { reference, resume, .. } = reply else {
             panic!()
@@ -180,7 +174,7 @@ impl Fixture {
         reference
     }
 
-    fn send(&self, view: &mut View, command: Command) -> Result<Reply, EngineError> {
+    fn send(&self, view: &mut Screen, command: Command) -> Result<Reply, EngineError> {
         let turn = view.command(
             PreviewLinkRequest {
                 doc: 1,
@@ -203,7 +197,7 @@ impl Fixture {
         }
     }
 
-    fn restored(&self) -> View {
+    fn restored(&self) -> Screen {
         let mut view = self.view();
         let fresh = Engine::new().unwrap().without_file_watches();
         let cx = Context {
@@ -343,7 +337,7 @@ fn an_unread_library_leaves_the_owner_open() {
 #[test]
 fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
     let f = Fixture::new("@book{a,title={Reed Lamps}}\n@book{b,title={Fen Harbors}}");
-    let linked = |mut view: View| match f.prepare(&mut view, &f.context(), true) {
+    let linked = |mut view: Screen| match f.prepare(&mut view, &f.context(), true) {
         Reply::Linked { title, .. } => Some(title),
         _ => None,
     };
@@ -379,7 +373,7 @@ fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
 }
 
 impl Fixture {
-    fn create(&self) -> (View, ItemRef) {
+    fn create(&self) -> (Screen, ItemRef) {
         let mut view = self.view();
         self.begin(&mut view);
         self.send(&mut view, Command::Create {}).unwrap();
@@ -415,14 +409,14 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     fs::write(&explicit, "@book{chosen,title={Invented Tides},author={Vale, May}}").unwrap();
     let mut cx = f.context();
     cx.links.selection = Some(LibrarySelection::file(f.root.path().join("voyages.bib")));
-    let mut shell = Shell::default();
+    let mut shell = Readers::default();
     shell.subscribe(Arc::new(|| {}));
-    let open = serde_json::json!({"target":{"kind":"file","path":f.file},"library_file":explicit});
+    let open = json!({"target":{"kind":"file","path":f.file},"library_file":explicit});
     shell.call(ShellMethod::PreviewOpen, open, cx).unwrap();
     let view = &mut shell.views.get_mut(&1).unwrap().1;
     // Supply the rendered file without depending on PDFium.
     view.info = f.view().info;
-    let handle = |view: &View| {
+    let handle = |view: &Screen| {
         let info = view.info.as_ref().unwrap();
         info.source.handle_key(&info.revision, view.links.key().as_ref())
     };
@@ -445,7 +439,7 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     assert_eq!(loose, handle(view));
 
     // The next opening on the original engine has no library selection.
-    let open = serde_json::json!({"target":{"kind":"file","path":f.file}});
+    let open = json!({"target":{"kind":"file","path":f.file}});
     shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap();
     let view = &mut shell.views.get_mut(&2).unwrap().1;
     view.info = f.view().info;
@@ -466,27 +460,15 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         Action::StartComparison,
     ] {
         let mut view = f.view();
-        Fixture::select(&mut view);
         view.labels = None;
         view.confirmed = BTreeMap::from([(1, "xiii".into()), (2, "xiv".into())]);
         view.cited_from = Some(2);
-        let pool = PreviewPool::new(PathBuf::new()).unwrap();
-        let mut session = pool.session(&f.engine);
-        let handle = session.view().unwrap();
-        session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
-        let mut shell = Shell::default();
+        view.place = Some(PreviewPlace { page: 1, y: 0 });
         let (tx, rx) = std::sync::mpsc::channel();
+        let mut shell = selection_shell(&f, view);
         shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
-        session.hold_links();
-        shell.session = Some(session);
-        shell.views.insert(1, (handle, view));
-        let mut start = |act| {
-            let params = serde_json::to_value(act).unwrap();
-            let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() else {
-                panic!()
-            };
-            job
-        };
+        let handle = shell.views[&1].0;
+        let mut start = |act| shell.job(&f, PreviewAct, json!(act));
         let restore = start(Act::new(1, Action::RestoreLink));
         let mut act = Act::new(1, action);
         act.page = Some(1);
@@ -586,7 +568,7 @@ fn zotero(title: &'static str, engine: &Engine) {
     );
 }
 
-fn zotero_view(f: &Fixture, title: Arc<Mutex<&'static str>>) -> View {
+fn zotero_view(f: &Fixture, title: Arc<Mutex<&'static str>>) -> Screen {
     let mut view = f.view();
     view.links.selection = Some(LibrarySelection::new(
         LibrarySetting::Zotero(crate::request::ZoteroLibrary::User.into()),
@@ -617,10 +599,13 @@ fn a_restored_zotero_link_reveals_its_item() {
     let external = f.confirm(&mut first);
     zotero("Invented Tides", &f.engine);
     let mut view = zotero_view(&f, title.clone());
-    let Reply::Linked { reference, menu, .. } = f.prepare(&mut view, &f.context(), true) else {
+    let Reply::Linked { reference, .. } = f.prepare(&mut view, &f.context(), true) else {
         panic!()
     };
-    assert!(menu.iter().any(|row| row.action == Action::Zotero));
+    let Reply::Screen { value } = view.view(1, 2) else {
+        panic!()
+    };
+    assert!(value.buttons.iter().any(|row| row.action == Action::Zotero));
     assert_eq!(reference, external);
     let reply = view.act(Act::new(1, Action::Zotero), &mut f.context()).unwrap();
     assert!(
@@ -688,7 +673,7 @@ fn a_pdf_the_reader_was_told_about_is_attached_only_when_the_reference_has_it() 
     assert_eq!(dropped(), ("Reed Lamps".into(), true));
 }
 
-fn selection_shell(f: &Fixture, mut view: View) -> Shell {
+fn selection_shell(f: &Fixture, mut view: Screen) -> Readers {
     Fixture::select(&mut view);
     Arc::make_mut(view.info.as_mut().unwrap()).pages = 17;
     let pool = PreviewPool::new(PathBuf::new()).unwrap();
@@ -696,7 +681,7 @@ fn selection_shell(f: &Fixture, mut view: View) -> Shell {
     let handle = session.view().unwrap();
     session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
     session.hold_links();
-    let mut shell = Shell::default();
+    let mut shell = Readers::default();
     shell.subscribe(Arc::new(|| {}));
     shell.session = Some(session);
     shell.views.insert(1, (handle, view));
@@ -704,13 +689,111 @@ fn selection_shell(f: &Fixture, mut view: View) -> Shell {
 }
 
 fn drag(to: u32, mode: &str) -> Value {
-    serde_json::json!({"doc":1,"from":{"page":1,"x":0,"y":0},"to":{"page":to,"x":30000,"y":30000},"mode":mode})
+    json!({"doc":1,"from":{"page":1,"x":0,"y":0},"to":{"page":to,"x":30000,"y":30000},"mode":mode})
 }
 
-fn selection_action(id: u64, action: Action) -> Value {
-    let mut act = Act::new(1, action);
-    act.selection = Some(id);
-    serde_json::to_value(act).unwrap()
+impl Readers {
+    fn run(&mut self, f: &Fixture, method: ShellMethod, params: Value) -> Reply {
+        self.call(method, params, f.context()).unwrap()
+    }
+
+    fn job(&mut self, f: &Fixture, method: ShellMethod, params: Value) -> u64 {
+        let Reply::Started { job, .. } = self.run(f, method, params) else {
+            panic!()
+        };
+        job
+    }
+
+    fn answer(&mut self, job: u64, result: PreviewResult) {
+        self.session
+            .as_mut()
+            .unwrap()
+            .complete_test_job(self.pending[&job].job, result);
+    }
+
+    fn draw(&mut self, f: &Fixture, input: Value) -> Box<PreviewScreen> {
+        let reply = self.run(f, PlaceMethod, json!({"doc":1, "input":input}));
+        let Reply::Screen { value } = reply else { panic!() };
+        value
+    }
+}
+
+use crate::ShellMethod::{PreviewAct, PreviewFind, PreviewPlace as PlaceMethod, PreviewSelect};
+use crate::preview::reader::tests::{rect, sheet};
+use serde_json::json;
+
+#[test]
+fn late_matches_and_drags_are_bound_to_the_question_page_and_handle() {
+    let f = Fixture::new("");
+    let mut r = selection_shell(&f, f.view());
+    let query = json!({"kind":"find","query":"wind","anchored":false});
+    let first = r.draw(&f, query.clone());
+    let job = r.job(&f, PreviewFind, json!({"doc":1,"question":first.more}));
+    r.draw(&f, query);
+    r.answer(job, PreviewResult::Inspected(vec![]));
+    assert!(matches!(r.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
+    let job = r.job(&f, PreviewSelect, drag(1, "word"));
+    let next = r.draw(&f, json!({"kind":"scroll","place":{"page":1,"y":0}}));
+    assert!(!next.can_cite && next.selection.is_none());
+    assert!(!next.buttons.iter().any(|b| b.action == Action::Share && b.enabled));
+    assert!(matches!(r.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
+    let job = r.job(&f, PreviewSelect, drag(1, "line"));
+    r.close(1);
+    assert!(matches!(r.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
+}
+
+#[test]
+fn only_the_visible_page_and_a_proven_number_can_leave_the_reader() {
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.confirm(&mut view);
+    view.keep(sheet(1, "West").0);
+    view.keep(sheet(2, "East").0);
+    view.offset = Some(10);
+    let mut r = selection_shell(&f, view);
+    let go = json!({"kind":"jump","screen":0,"place":{"page":1,"y":0}});
+    let page = r.draw(&f, go);
+    assert!(page.back && page.field.is_empty());
+    let press = |screen, page| json!({"doc":1,"screen":screen,"page":page,"selection":9,"action":"cite"});
+    assert!(matches!(r.run(&f, PreviewAct, press(0, 2)), Reply::Cancelled {}));
+    assert!(matches!(r.run(&f, PreviewAct, press(1, 2)), Reply::Cancelled {}));
+    assert!(matches!(
+        r.run(&f, PreviewAct, press(1, 1)),
+        Reply::Effect {
+            value: Effect::Page { .. },
+            ..
+        }
+    ));
+    let prompt = r.draw(&f, json!({"kind":"show"}));
+    assert!(matches!(prompt.submit, Action::Resume));
+    let edit = |screen| json!({"kind":"field","screen":screen,"text":"99"});
+    r.draw(&f, edit(prompt.number));
+    let dismissed = r.draw(&f, json!({"kind":"dismiss","screen":prompt.number}));
+    assert!(dismissed.field.is_empty());
+    assert!(
+        r.call(PlaceMethod, json!({"doc":1,"input":edit(prompt.number)}), f.context())
+            .is_err()
+    );
+    let back = r.draw(&f, json!({"kind":"back","screen":dismissed.number}));
+    assert!(back.forward && back.place.page == 2 && back.field == "xiv");
+    let mut act = Act::new(1, Action::Cite);
+    act.selection = Some(9);
+    let view = &mut r.views.get_mut(&1).unwrap().1;
+    let reply = view.act(act.clone(), &mut f.context()).unwrap();
+    assert!(copied(reply).contains("xiv"));
+    let modified = f.file.metadata().unwrap().modified().unwrap();
+    let mut data = fs::read(&f.file).unwrap();
+    let middle = data.len() / 2;
+    data[middle] ^= 1;
+    fs::write(&f.file, data).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&f.file)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(view.act(act, &mut f.context()).is_err());
 }
 
 #[test]
@@ -719,27 +802,17 @@ fn late_page_labels_cannot_replace_a_newer_quotation_prompt() {
     let (mut view, _) = f.create();
     view.labels = None;
     let mut shell = selection_shell(&f, view);
-    let request = |action| serde_json::json!({"doc":1, "page":2, "action":action, "selection":9});
-    let Reply::Started { job, .. } = shell
-        .call(ShellMethod::PreviewAct, request("cite"), f.context())
-        .unwrap()
-    else {
-        panic!("expected a label lookup");
-    };
+    let request = |action| json!({"doc":1, "screen":0, "page":2, "action":action, "selection":9});
+    let job = shell.job(&f, PreviewAct, request("cite"));
     shell.views.get_mut(&1).unwrap().1.labels = Some(vec![]);
     assert!(matches!(
-        shell.call(ShellMethod::PreviewAct, request("copy-with-citation"), f.context()),
-        Ok(Reply::Effect {
+        shell.run(&f, PreviewAct, request("copy-with-citation")),
+        Reply::Effect {
             value: Effect::Page { .. },
             ..
-        })
+        }
     ));
-    let pending = shell.pending[&job].job;
-    shell
-        .session
-        .as_mut()
-        .unwrap()
-        .complete_test_job(pending, PreviewResult::Labels(vec![]));
+    shell.answer(job, PreviewResult::Labels(vec![]));
     assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
     assert_eq!(
         shell.views[&1].1.after_page.as_ref().unwrap().action,
@@ -751,37 +824,29 @@ fn late_page_labels_cannot_replace_a_newer_quotation_prompt() {
 fn a_missing_selection_id_never_widens_a_passage_action() {
     let f = Fixture::new("");
     let mut shell = selection_shell(&f, f.view());
-    let refused = |shell: &mut Shell| {
+    let refused = |shell: &mut Readers| {
         for action in ["share", "copy", "copy-with-citation", "cite", "cite-selection"] {
-            let params = serde_json::json!({"doc":1,"action":action,"page":1});
+            let params = json!({"doc":1,"screen":shell.views[&1].1.number,"action":action,"page":2});
             assert!(
                 matches!(
-                    shell.call(ShellMethod::PreviewAct, params, f.context()),
-                    Ok(Reply::Failure { message, .. }) if !message.is_empty()
+                    shell.run(&f,PreviewAct,params),
+                    Reply::Failure { message, .. } if !message.is_empty()
                 ),
                 "{action}"
             );
         }
     };
     refused(&mut shell);
-    let Reply::Started { job, .. } = shell
-        .call(ShellMethod::PreviewSelect, drag(1, "word"), f.context())
-        .unwrap()
-    else {
-        panic!()
-    };
+    let job = shell.job(&f, PreviewSelect, drag(1, "word"));
     refused(&mut shell);
-    let clear = serde_json::json!({"doc":1,"action":"clear-selection"});
-    assert!(matches!(
-        shell.call(ShellMethod::PreviewAct, clear, f.context()),
-        Ok(Reply::Empty {})
-    ));
+    let clear = json!({"doc":1,"screen":1,"action":"clear-selection"});
+    assert!(matches!(shell.run(&f, PreviewAct, clear), Reply::Empty {}));
     assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
-    let share = serde_json::json!({"doc":1,"action":"share"});
-    let Ok(Reply::Effect {
+    let share = json!({"doc":1,"screen":2,"action":"share"});
+    let Reply::Effect {
         value: Effect::File { path, .. },
         ..
-    }) = shell.call(ShellMethod::PreviewAct, share, f.context())
+    } = shell.run(&f, PreviewAct, share)
     else {
         panic!()
     };
@@ -795,32 +860,11 @@ fn a_region_cannot_leave_after_another_drag_or_a_change_of_edition() {
     for changed in [false, true] {
         let f = Fixture::new("");
         let mut shell = selection_shell(&f, f.view());
-        let Reply::Started { job, .. } = shell
-            .call(ShellMethod::PreviewSelect, drag(1, "region"), f.context())
-            .unwrap()
-        else {
-            panic!()
-        };
-        let page = PageInfo {
-            page: 1,
-            width: 600000,
-            height: 800000,
-            rotation: 0,
-            label: None,
-        };
-        let pending = shell.pending[&job].job;
-        shell
-            .session
-            .as_mut()
-            .unwrap()
-            .complete_test_job(pending, PreviewResult::Inspected(vec![(page, None)]));
-        let Reply::Selection { value } = shell.finish(job, &mut f.context()).unwrap() else {
-            panic!()
-        };
-        let act = selection_action(value.id, Action::Share);
-        let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewAct, act, f.context()).unwrap() else {
-            panic!()
-        };
+        let job = shell.job(&f, PreviewSelect, drag(1, "region"));
+        shell.answer(job, PreviewResult::Inspected(vec![sheet(1, "")]));
+        assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Empty {})));
+        let act = json!({"doc":1,"screen":1,"action":"share","selection":job});
+        let job = shell.job(&f, PreviewAct, act);
         let mut cache = cache::Cache::new(8).unwrap();
         let clip = PixelRect {
             x: 0,
@@ -839,20 +883,11 @@ fn a_region_cannot_leave_after_another_drag_or_a_change_of_edition() {
             rotation: 0,
         };
         let tile = cache.put(key, clip, &[1; 8]).unwrap();
-        let pending = shell.pending[&job].job;
-        shell
-            .session
-            .as_mut()
-            .unwrap()
-            .complete_test_job(pending, PreviewResult::Tile(tile));
+        shell.answer(job, PreviewResult::Tile(tile));
         if changed {
             fs::write(&f.file, b"%PDF-1.7\nOther edition").unwrap();
         } else {
-            assert!(
-                shell
-                    .call(ShellMethod::PreviewSelect, drag(17, "text"), f.context())
-                    .is_err()
-            );
+            assert!(shell.call(PreviewSelect, drag(17, "text"), f.context()).is_err());
         }
         let error = shell.finish(job, &mut f.context()).err().unwrap();
         if changed {
