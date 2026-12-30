@@ -1340,8 +1340,15 @@ impl Engine {
                 Err(refusal) => return Ok(Err(refusal)),
             };
             let mut links = ibis_sources::document::DirectLinks::default();
-            if online_links && let Err(refusal) = links.text(text) {
-                return Ok(Err(refusal));
+            if online_links {
+                // A comment is not in the finished paper, so nobody expects its links to be asked.
+                let Some(text) = ibis_core::syntax::manuscript::uncommented(kind, text, &*stop(cancel)) else {
+                    cancel.check()?;
+                    return Ok(Err(Refusal::TooLarge));
+                };
+                if let Err(refusal) = links.text(&text) {
+                    return Ok(Err(refusal));
+                }
             }
             return Ok(Ok((
                 Fingerprint::of_bytes(&bytes),

@@ -23,10 +23,13 @@ export function zoomPage(preview, picture, event, devicePixelRatio) {
   preview.scrollTop = down * picture.scrollHeight - preview.clientHeight / 2;
 }
 
+// Ibis answers only the pane whose address its own manifest gave.
+const paneKey = () => new URLSearchParams(globalThis.location?.search).get("key") ?? "";
+
 export function paneRequest(server, method, params, signal) {
   return fetch("/rpc", {
     signal, method: "POST", mode: "same-origin", redirect: "error",
-    headers: { "content-type": "application/json", "x-ibis-server": server },
+    headers: { "content-type": "application/json", "x-ibis-server": server, "x-ibis-pane": paneKey() },
     body: JSON.stringify({ method, params }),
   });
 }

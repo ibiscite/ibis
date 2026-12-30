@@ -416,6 +416,19 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
     })
 }
 
+/// After a stop the words can be gone. The prints of the whole text remain.
+fn whole(file: &Fingerprint, edit: &Edit) -> Option<Now> {
+    if edit.before.iter().chain(&edit.after).any(|side| side.text.is_some()) {
+        return None;
+    }
+    let at: At = serde_json::from_str(edit.at.as_deref()?).ok()?;
+    if file == &at.original {
+        Some(Now::Before)
+    } else {
+        (file == &at.written).then_some(Now::After)
+    }
+}
+
 pub(super) fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'_>]) -> Result<String, WriteError> {
     let old = Read::of(path, text)?;
     let mut places = Vec::new();
@@ -472,7 +485,7 @@ impl Carrier for Paper<'_> {
             .iter()
             .map(|edit| {
                 let Some(place) = found(&text, &file, edit) else {
-                    return Ok(Now::Changed);
+                    return Ok(whole(&file, edit).unwrap_or(Now::Changed));
                 };
                 Ok(if read.stamp(place.range)? == place.here {
                     place.now

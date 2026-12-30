@@ -1869,12 +1869,24 @@ test("a comment holds its citation or bibliography while the style changes", asy
     const { kept } = await restyle(word, "ieee");
     assert.equal(field.comment, "Check this name", place);
     assert.equal(field.result.text, before, place);
-    assert.ok(kept.some(item => item.reason === "held"), place);
+    assert.ok(kept.some(item => item.reason === "held" && item.cause === "comment"), place);
     delete field.comment;
     if (!note) {
       await run("refresh", {}, doc, edit);
       assert.match(field.result.text, /\[1\]/);
     }
+  }
+});
+
+test("pictures and note marks hold a field for their own reason", async () => {
+  for (const [collection, cause] of [["inlinePictures", "picture"], ["footnotes", "note"], ["endnotes", "note"]]) {
+    const word = new Word();
+    await apa(word, "insert", { key: "fen2023" });
+    const [field] = citedFields(word);
+    field.result[collection] = { load() { return this; }, items: [{}] };
+    const { kept } = await restyle(word, "ieee");
+    assert.equal(kept[0].cause, cause);
+    assert.equal(field.result.text, "(Fen, 2023)");
   }
 });
 
@@ -1916,6 +1928,7 @@ test("a citation with a tracked change inside is left alone and named until the 
   for (const style of ["chicago-notes-bibliography", "ieee"]) {
     const { kept } = await run("refresh", { style, defaultStyle: false }, document(word.context), edit);
     assert.deepEqual(kept.map(({ reason }) => reason), ["held"], style);
+    assert.equal(kept[0].cause, "revision");
     assert.equal(fen.result.text, before);
     assert.ok(word.main.includes(fen), "it stays in the text");
   }
@@ -2073,6 +2086,53 @@ test("restyling a paper takes the same number of Word round trips as one citatio
   // Read back fields and preferences once, including the new note story.
   assert.deepEqual(await roundTrip(5), [22, 21]);
   assert.deepEqual(await roundTrip(1), [22, 21]);
+});
+
+test("a failed field insertion withdraws its empty footnote but leaves an annotated note", async () => {
+  for (const comment of [false, true]) {
+    const word = new Word();
+    const make = word.noteAt.bind(word);
+    word.noteAt = at => {
+      const note = make(at);
+      if (comment) note.comment = "Keep this";
+      const get = note.body.getRange;
+      note.body.getRange = where => {
+        if (where === "Start") throw Error("Field refused");
+        return get(where);
+      };
+      return note;
+    };
+    await assert.rejects(run("insert", { ...NOTES, key: "fen2023" }, document(word.context, planOnce), edit));
+    assert.equal(word.main.filter(item => item.notes).length, Number(comment));
+  }
+});
+
+test("a missed read after moving a citation retries the read alone", async () => {
+  const word = await cited();
+  const before = word.texts();
+  for (const style of [NOTES.style, "apa"]) {
+    const doc = document(word.context);
+    let moves = 0, miss = false;
+    await run("refresh", { style }, {
+      ...doc,
+      async convert(...args) {
+        await doc.convert(...args);
+        moves++;
+        if (style === "apa") throw Error("Lost reply");
+        miss = true;
+      },
+      async read() {
+        if (miss) {
+          miss = false;
+          throw Error("Word is busy");
+        }
+        return doc.read();
+      },
+    }, edit);
+    assert.equal(moves, 1);
+    assert.equal(citedFields(word).length, 2);
+  }
+  assert.equal(word.texts().join(""), before.join(""));
 });
 
 test("a restyle that loses Ibis leaves the document as it was or says how to go back", async () => {

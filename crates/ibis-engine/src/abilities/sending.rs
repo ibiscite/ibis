@@ -399,6 +399,9 @@ impl SendPlan {
         let change = Change::by_person("upload", title.clone(), vec![step]).map_err(failed)?;
         let id = book.begin(change).map_err(failed)?;
         let permit = book.start(&id, 0).map_err(failed)?;
+        let _runs = book.uploading(&id).map_err(failed)?;
+        // Other changes go on while this one waits for the network.
+        drop(store);
         let sending = Sending {
             permit: &permit,
             engine,

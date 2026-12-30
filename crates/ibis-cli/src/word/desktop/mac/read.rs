@@ -1,6 +1,7 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
 use super::{DocField, Document, Problem, Snapshot, Word, revision_state};
+use ibis_engine::word::HeldBy;
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -182,31 +183,45 @@ fn preference(name: String, value: impl FnOnce() -> Result<String>) -> Result<Op
     Ok(Some((name, value()?)))
 }
 
-// Ask once for every story's anchors. No author or comment text is read.
-const COMMENTS: &str = r#"
-on anchors(r, kindNumber)
-  set replyText to ""
-  tell application "Microsoft Word"
-    repeat with i from 1 to (count of Word comments of r)
-      set span to scope of Word comment i of r
-      set replyText to replyText & kindNumber & " " & (start of content of span) & " " & (end of content of span) & linefeed
-    end repeat
-  end tell
-  return replyText
-end anchors
-
+// Word exposes the anchors on the document. A range in a note need not
+// implement the collection. Never ask for a comment's author or text.
+pub(super) const COMMENTS: &str = r#"
 on run argv
   tell application "Microsoft Word"
     set d to active document
     if name of d is not item 1 of argv or (id of active window as text) is not item 2 of argv then error number -128
-    set replyText to my anchors(text object of d, 0)
-    if (count of footnotes of d) > 0 then set replyText to replyText & my anchors((«event sWRDWGSr» d given «class wSrT»:footnotes story), 1)
-    if (count of endnotes of d) > 0 then set replyText to replyText & my anchors((«event sWRDWGSr» d given «class wSrT»:endnotes story), 2)
+    set replyText to ""
+    try
+      set total to count of Word comments of d
+    on error
+      return "unknown"
+    end try
+    repeat with i from 1 to total
+      set kindNumber to -1
+      try
+        set span to scope of Word comment i of d
+        set storyKind to story type of span
+        if storyKind is main text story then set kindNumber to 0
+        if storyKind is footnotes story then set kindNumber to 1
+        if storyKind is endnotes story then set kindNumber to 2
+        if kindNumber ≥ 0 then
+          set replyText to replyText & kindNumber & " " & (start of content of span) & " " & (end of content of span) & linefeed
+        else
+          set replyText to replyText & "1 0 2147483647" & linefeed & "2 0 2147483647" & linefeed
+        end if
+      on error
+        if kindNumber is -1 then return "unknown"
+        set replyText to replyText & kindNumber & " 0 2147483647" & linefeed
+      end try
+    end repeat
     return replyText
   end tell
 end run"#;
 
 fn anchors(reply: &str) -> Result<[Vec<(i32, i32)>; 3]> {
+    if reply == "unknown" {
+        return Ok(std::array::from_fn(|_| vec![(0, i32::MAX)]));
+    }
     let mut stories: [Vec<_>; 3] = Default::default();
     for line in reply.lines() {
         let mut words = line.split_whitespace();
@@ -357,8 +372,12 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         }
         let r = prop(b"2475", &f)?;
         let mut begin = None;
+        let mut unreadable = false;
         let (deleted, held) = match &plans[job.story] {
-            None => optional(range_state(s, &c, &r), (false, true))?,
+            None => optional(range_state(s, &c, &r).map(Some), None)?.unwrap_or_else(|| {
+                unreadable = true;
+                (false, false)
+            }),
             Some(v) if v.is_empty() => (false, false),
             Some(v) => {
                 let start = s.position(START, &c)?;
@@ -375,14 +394,22 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
             return Ok(None);
         }
         let comments = &facts.comments[job.story];
-        let held = held
-            || if comments.is_empty() {
-                false
-            } else {
-                let lo = s.position(START, &r)?;
-                let hi = s.position(END, &r)?;
-                comments.iter().any(|&(from, to)| from < hi && to > lo)
-            };
+        let text = s.content(&r)?;
+        let cause = if comments.contains(&(0, i32::MAX)) {
+            Some(HeldBy::Unplaced)
+        } else if !comments.is_empty() && {
+            let lo = s.position(START, &r)?;
+            let hi = s.position(END, &r)?;
+            comments.iter().any(|&(from, to)| from < hi && to > lo)
+        } {
+            Some(HeldBy::Comment)
+        } else if text.contains('\u{1}') {
+            Some(HeldBy::Picture)
+        } else if text.contains('\u{2}') {
+            Some(HeldBy::Note)
+        } else {
+            held.then_some(HeldBy::Revision)
+        };
         let at = match (job.story, begin) {
             // In a single story field order already is document order. The
             // placement search also measured the caret in these units.
@@ -397,9 +424,10 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
             new_note: false,
             note: job.note as u32,
             code,
-            text: s.content(&r)?,
+            text,
             fixed: false,
-            held,
+            held: unreadable || cause.is_some(),
+            cause,
         }))
     })?;
     Ok(rows.into_iter().flatten().collect())
@@ -523,6 +551,16 @@ impl Word {
             self.reading(16)?
         };
         self.bound = Some(reading.bound.clone());
+        self.unplaced_comment |= reading.fields.iter().any(|f| {
+            let story = if f.id.starts_with('n') {
+                1
+            } else if f.id.starts_with('e') {
+                2
+            } else {
+                0
+            };
+            f.held && reading.facts.comments[story].contains(&(0, i32::MAX))
+        });
         self.last = self.opening.as_ref().map(|_| reading.facts.clone());
         Ok(reading.facts.snapshot(reading.bound.name, reading.fields))
     }
@@ -557,6 +595,15 @@ impl Word {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_places_belong_to_one_story_even_in_a_paper_with_notes() {
+        assert!(!COMMENTS.contains("«event"));
+        assert_eq!(anchors("").unwrap(), [vec![], vec![], vec![]]);
+        let seen = anchors("0 3 6\n2 8 10\n1 0 2147483647").unwrap();
+        assert_eq!(seen, [vec![(3, 6)], vec![(0, i32::MAX)], vec![(8, 10)]]);
+        assert!(anchors("unknown").unwrap().iter().all(|v| v == &[(0, i32::MAX)]));
+    }
 
     #[test]
     fn file_and_window_spelling_keep_case_and_accents_but_accept_both_unicode_forms() {

@@ -370,6 +370,7 @@ impl Engine {
             search_client: self.search_client.clone(),
             zotero_better_bibtex: self.zotero_better_bibtex,
             for_ai_app: self.for_ai_app,
+            ai_app: self.ai_app.clone(),
             granted: self.granted.clone(),
             #[cfg(test)]
             online_test_http: self.online_test_http.clone(),

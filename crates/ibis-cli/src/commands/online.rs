@@ -192,6 +192,9 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 if let Some(pdf) = &preview.attachment {
                     eprintln!("PDF: {}", human::field(pdf));
                 }
+                if let Some(line) = &preview.sends {
+                    eprintln!("{line}");
+                }
                 let name = human::field(&preview.changes.file);
                 agreed(input, &cli("cli-bib-ask", &[("name", &name)]))
             };

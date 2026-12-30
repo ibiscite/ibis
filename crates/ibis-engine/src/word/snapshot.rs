@@ -10,6 +10,16 @@ pub const BIBLIOGRAPHY: &str = " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[
 pub const PREF: &str = "ZOTERO_PREF_";
 const PREF_PIECE: usize = 255;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeldBy {
+    Comment,
+    Revision,
+    Picture,
+    Note,
+    Unplaced,
+}
+
 /// One Zotero field as the document holds it. `id` is `b<n>` in the text,
 /// `n<note>.<n>` in a footnote and `e<note>.<n>` in an endnote; `at` orders a
 /// note's fields at its reference.
@@ -31,6 +41,8 @@ pub struct DocField {
     /// Its text holds more than Ibis can write again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<HeldBy>,
 }
 
 /// The front document's name, its preferences as `(name, value)` pieces, and its fields.

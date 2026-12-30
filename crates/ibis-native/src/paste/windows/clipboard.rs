@@ -88,7 +88,7 @@ fn wait_for_proof<T>(open: impl FnMut() -> Option<T>) -> Option<T> {
 /// caller holds the owner's lock, so no other Ibis copy can take the same
 /// HWND's ownership between closing the write and proving its sequence.
 /// Without a mark for a paste ticket, an unchanged transient write
-/// is republished as an ordinary copy under the same lock. `pressed` is the
+/// is published again under the same lock, for the person to paste. `pressed` is the
 /// mark at Return: a clipboard changed since is left alone. `replacing`
 /// saves any previous copy and checks the press with the clipboard still open.
 #[cfg(target_os = "windows")]
@@ -101,7 +101,6 @@ pub(super) fn write(
     replacing: impl FnOnce() -> bool,
 ) -> Result<Option<ClipboardMark>, String> {
     let owner = owner as clipboard_win::types::HWND;
-    use clipboard_win::Clipboard;
     // No other app can write while it is open.
     if !pressed.same(&ClipboardMark::capture()) || !replacing() {
         return Err(FAILED.to_string());
@@ -119,15 +118,27 @@ pub(super) fn write(
     };
     drop(open);
     let completed = windows_sequence(owner, &written);
-    if transient
-        && completed.is_none()
-        && let Some(_open) = wait_for_proof(|| Clipboard::new_for(owner).ok())
-        && written.sequence_while_open(owner).is_some()
-    {
-        // Keep the clipboard open between the proof and the ordinary copy.
-        publish(content, false)?;
+    if transient && completed.is_none() {
+        leave_to_person(owner, content, &written)?;
     }
     Ok(completed)
+}
+
+/// Ibis can't paste, but the person can. Nobody chose Copy, so the citation
+/// stays out of clipboard history and the cloud, like the paste it stands for.
+#[cfg(target_os = "windows")]
+fn leave_to_person(
+    owner: clipboard_win::types::HWND,
+    content: ClipboardContent<'_>,
+    written: &ClipboardMark,
+) -> Result<(), String> {
+    // Keep the clipboard open between the proof and the new publication.
+    if let Some(_open) = wait_for_proof(|| clipboard_win::Clipboard::new_for(owner).ok())
+        && written.sequence_while_open(owner).is_some()
+    {
+        publish(content, true)?;
+    }
+    Ok(())
 }
 
 /// Whether the open clipboard's app asked other programs to keep no copy, as
@@ -589,6 +600,37 @@ mod tests {
         ] {
             assert_eq!(paste.iter().find(|flavor| supported.contains(flavor)), Some(&expected));
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_citation_left_after_a_failed_paste_stays_out_of_history_and_the_cloud() -> Result<(), String> {
+        use clipboard_win::{Clipboard, formats::CF_UNICODETEXT, raw};
+        if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
+            return Ok(());
+        }
+        let _alone = ONE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let owner = winsafe::HWND::GetDesktopWindow();
+        let content = ClipboardContent {
+            text: "(Invented, 2031)",
+            html: None,
+            rtf: None,
+        };
+        let open = wait_for_reader(|| Clipboard::new_for(owner.ptr()).ok()).ok_or(FAILED)?;
+        let formats = publish(content, true)?;
+        let written = ClipboardMark {
+            count: formats.len(),
+            formats,
+            sequence: sequence(),
+        };
+        drop(open);
+        let before = sequence();
+        leave_to_person(owner.ptr(), content, &written)?;
+        assert_ne!(sequence(), before, "it was published again");
+        let _open = Clipboard::new_attempts(20).map_err(|_| "open clipboard")?;
+        assert!(private());
+        assert!(raw::is_format_avail(CF_UNICODETEXT));
+        Ok(())
     }
 
     // Exercises the native Windows clipboard with invented data in CI.

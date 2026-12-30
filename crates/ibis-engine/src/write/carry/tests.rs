@@ -143,6 +143,35 @@ fn undo_of_a_copied_paragraph_keeps_a_paper_cited_since() {
     }
 }
 
+/// A third text that names its own list, without the paper, never got it from
+/// this one. In a book the project can name more lists than the text does.
+#[test]
+fn undo_of_a_copied_paragraph_passes_a_text_with_a_list_of_its_own() {
+    let copied = "Lanterns stood by the invented ladders [@fen2023].\n";
+    for book in [false, true] {
+        let two = Two::new("md", copied, FEN, copied, OTHER_VALE);
+        let third = "---\nbibliography: own.bib\n---\nOther words [@fen2023].\n";
+        std::fs::write(two.path("third.md"), third).unwrap();
+        std::fs::write(two.path("own.bib"), VALE).unwrap();
+        if book {
+            std::fs::write(two.path("_quarto.yml"), "project:\n  type: book\n").unwrap();
+        }
+        let before = two.files();
+        let done = two.ask(two.ask(None).unwrap().confirm).unwrap();
+        let store = two.engine.project_store().unwrap();
+        let cancel = Cancellation::default();
+        let left = undo::undo(&store, &two.path("second.md"), &done.undo.unwrap(), &cancel);
+        if book {
+            assert_ne!(two.files(), before);
+        } else {
+            let claims = left.unwrap().claims;
+            assert_eq!(two.files(), before);
+            // Both drafts cite it, each as it did before.
+            assert!(!claims.is_empty() && claims.iter().all(|claim| !claim.folder_asked));
+        }
+    }
+}
+
 /// The second document already cites another paper, and the copied line keeps its words.
 #[test]
 fn undo_takes_the_one_added_paper_back_beside_an_older_citation() {

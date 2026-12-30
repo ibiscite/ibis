@@ -24,7 +24,7 @@ impl Logbook {
         self.known()?;
         let undoable = |record: &Record| !record.under_way() && record.undoable();
         let mut record = self.record(id).filter(undoable).ok_or(WriteProblem::Changed)?;
-        record.change.steps.iter_mut().for_each(bib::find_words);
+        record.find_words();
         if !record.change.renamed.is_empty() {
             let [step] = record.change.steps.as_slice() else {
                 return Err(WriteProblem::Invalid.into());
@@ -66,7 +66,7 @@ impl Logbook {
             let Some(mut list) = self.record(id).filter(undoable) else {
                 return Ok(text);
             };
-            list.change.steps.iter_mut().for_each(bib::find_words);
+            list.find_words();
             let bib = |doc: &Document| matches!(doc, Document::Bib { .. });
             let remaining = list
                 .change
@@ -236,6 +236,14 @@ impl Logbook {
         }
         let open = self.dir.join(format!("{OPEN}{}", id.as_str()));
         disk::rename(&self.place(id), &open).map_err(|_| WriteProblem::NotSaved)?;
+        // The names and spots to go back to, which a finished one doesn't keep.
+        if record.private {
+            let mut record = record.clone();
+            for step in &mut record.change.steps {
+                step.staged = None;
+            }
+            return write(&open, &record);
+        }
         let states = record.states.clone();
 
         self.add(
@@ -381,12 +389,15 @@ impl Logbook {
         let edits = record.edits().zip(was.iter().flatten()).zip(documents);
         let edits = edits.filter(|(((edit, _), was), document)| include(document) && ours(edit, was));
         let claims = edits
-            .map(|(((edit, state), _), document)| state.claim(document, edit))
+            .map(|(((edit, state), _), document)| {
+                let claim = state.claim(document, edit);
+                // The paper that got it still cites it, without it, as before.
+                Claim {
+                    folder_asked: claim.folder_asked && basis.is_none(),
+                    ..claim
+                }
+            })
             .collect();
-        if let Some(mut ended) = self.record(id).filter(|record| !record.under_way()) {
-            ended.drop_text(State::stands);
-            let _ = write(&self.place(id), &ended);
-        }
         Ok(claims)
     }
 }

@@ -127,7 +127,7 @@ impl Logbook {
             if record.states[0][0].stands() {
                 record.states[0][0] = State::Gone;
             }
-            record.drop_text(|_| false);
+            record.drop_text(|_, _| false);
         }
         record.collection = made;
         write(&self.place(id), &record)
@@ -195,7 +195,7 @@ impl Logbook {
                 let _turn = self.turn()?;
                 if let Some(mut record) = self.record(&permit.change) {
                     // A version in Zotero never comes back.
-                    record.drop_text(|_| false);
+                    record.drop_text(|_, _| false);
                     write(&self.place(&permit.change), &record)?;
                 }
                 return result;

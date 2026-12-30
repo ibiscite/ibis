@@ -443,10 +443,10 @@ function Test-Edits {
   $code | Add-Member ScriptProperty Text { 'a' } { throw 'Unnecessary code write' }
   $field = [pscustomobject]@{ Result = $result; Code = $code }
   $edit = ConvertFrom-Json '{"id":"b1","expect":"a","code":"a","text":"abc","oldText":"abc","spans":[]}'
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($font.Italic -or $font.SmallCaps -or $font.Subscript -or $font.Underline) { throw 'Inherited formatting' }
   $edit.spans = ,@(0, 3, 'icup')
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($font.Italic -ne -1 -or $font.SmallCaps -ne -1 -or $font.Underline -ne 1 -or
       $font.Superscript -ne -1) { throw 'Uniform formatting' }
 
@@ -457,14 +457,14 @@ function Test-Edits {
   $edit.spans = ,@(1, 3, 'bs')
   $edit.code = 'A'
   $edit.text = 'ABC'
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($field.Code.Text -cne 'A' -or $field.Result.Text -cne 'ABC' -or $font.Italic -or
       $span.Font.Start -ne 18 -or $span.Font.End -ne 20 -or $span.Font.Bold -ne -1 -or
       $span.Font.Subscript -ne -1) { throw 'Partial formatting' }
   $edit | Add-Member NoteProperty codeOnly $true
   $field = [pscustomobject]@{ Code = @{ Text = 'a' } }
   $field | Add-Member ScriptProperty Result { throw 'Touched a code-only result' }
-  Write-Edits @{ b1 = @{ field = $field } } @($edit)
+  Write-Edits $doc @{ b1 = @{ field = $field } } @($edit)
   if ($field.Code.Text -cne 'A') { throw 'Code-only edit' }
 }
 Test-Edits
@@ -523,7 +523,7 @@ function Test-ChangedDuringWrite {
     @{ id = 'b2'; expect = 'B'; code = 'B page 7'; oldText = '2'; text = 'two' }
   )
   $failed = $false
-  try { Write-Edits $index $edits } catch { $failed = $true }
+  try { Write-Edits $doc $index $edits } catch { $failed = $true }
   if (!$failed -or $first.Text -cne 'one' -or $second.Code.Text -cne 'B' -or
       $second.Result.Text -cne 'typed while updating A') { throw 'Overwrote a later edit' }
 }
@@ -561,7 +561,7 @@ function Test-LiveRevisions {
       inserted { $result.Revisions = @(@{ Type = 1; Range = @{ Start = 1; End = 9 } }) }
     }
     $failed = $false
-    try { Write-Edits $index @($edit) } catch {
+    try { Write-Edits $doc $index @($edit) } catch {
       $reason = switch ($risk) {
         noEnd { 'Missing field position.' }
         noCount { 'Cannot read revisions.' }
@@ -590,7 +590,7 @@ function Test-EmptyResult {
   $field = @{ Code = @{ Text = 'A' }; Result = $result }
   $edit = @{ id = 'b1'; expect = 'A'; code = 'A'; oldText = ''; text = 'abc'; spans = ,@(0, 3, 'i') }
   $failed = $false
-  try { Write-Edits @{ b1 = @{ field = $field } } @($edit) } catch { $failed = $true }
+  try { Write-Edits $doc @{ b1 = @{ field = $field } } @($edit) } catch { $failed = $true }
   if (!$failed -or $result.Font.Count) { throw 'Formatted an empty result after a failed write' }
 }
 Test-EmptyResult

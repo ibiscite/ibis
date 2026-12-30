@@ -45,7 +45,8 @@ There is no Google Workspace Marketplace listing yet. See [Publish](#publish).
 - Google Docs drops named ranges from text that is cut and pasted. The sidebar
   remembers what the last eight documents cited, in this browser only, and
   lists text that matches a lost citation. It becomes a citation again only
-  when you choose **Repair**. **Disconnect** forgets the list.
+  when you choose **Repair**. **Disconnect** forgets the list. After Disconnect
+  in Ibis's Settings, the sidebar forgets it the next time it is opened.
 - A citation you edited by hand is kept and named. **Restore** takes the edit
   back. One with a suggestion or a line break in it is left as it is and still
   counted.
@@ -73,9 +74,13 @@ Turned on and never connected, it is off again once Ibis closes.
 - A page gets a key only when a person allows it in the app. The notice shows
   the number the sidebar shows. Three refusals in a row stop the questions for
   a minute.
-- The key works only for the address that got it. The browser keeps the key,
-  and Ibis only its hash. A new approval replaces the last one.
-- The key opens styles, field review, placement and formatting of the records
+- The key works only for the address that got it, and never leaves the browser:
+  another program could be listening while Ibis is closed. The sidebar sends a
+  random number to `/hello`. Ibis, which keeps only the key's hash, proves with
+  it that it knows that hash. Both make a pass from the same numbers, and the
+  requests carry the pass. It ends when Ibis closes. A new approval replaces
+  the key.
+- The pass opens styles, field review, placement and formatting of the records
   the document already carries. It gives no search, file, PDF, lookup, setting
   or path.
 - For a new citation the sidebar can only ask Ibis to open its picker. It gets

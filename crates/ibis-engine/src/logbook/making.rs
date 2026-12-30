@@ -22,7 +22,7 @@ impl Logbook {
         }
         let latest = self.available(&change)?;
         let id = Fingerprint::of_bytes(format!("change {}", Proposals::new_id()).as_bytes());
-        let record = Record {
+        let mut record = Record {
             logbook: VERSION,
             // The clock can be put back. The newest change is still the last.
             at: now().max(latest.saturating_add(1)),
@@ -36,7 +36,9 @@ impl Logbook {
             originals: Vec::new(),
             collection: None,
             warned: false,
+            private: false,
         };
+        record.private = self.history_off() && record.change.of_references();
         write(&self.dir.join(format!("{OPEN}{}", id.as_str())), &record)?;
         Ok(id)
     }
@@ -370,6 +372,11 @@ impl Logbook {
                 continue;
             }
             let Ok(_turn) = self.turn() else { return };
+            // It may have ended since it was read.
+            let uploads = |step: &Step| matches!(step.document, Document::Upload { .. });
+            if record.change.steps.iter().any(uploads) && (self.is_uploading(&id) || !path.exists()) {
+                continue;
+            }
             if finish_line(&path, &bytes).is_err() {
                 continue;
             }

@@ -267,7 +267,7 @@ probe!(partial, p, {
     let plain = words.replace(['\u{2068}', '\u{2069}'], "");
     assert_eq!(
         plain,
-        "Took back oak. No text in the file’s folder cites it. cedar stays, because chapter still uses it."
+        "Took back oak. No text in the file’s folder needs it. cedar stays, because chapter still uses it."
     );
 });
 
@@ -386,6 +386,42 @@ probe!(order, p, {
     }
     assert!(!p.book.record(&first).unwrap().change.steps[0].edits[0].has_way_back());
     assert!(p.undo(&first).is_err() && p.read().contains("first"));
+});
+
+probe!(a_request_without_an_answer_keeps_its_words_no_longer_than_an_undo, p, {
+    let text = |words: &str| Text {
+        bytes: None,
+        print: Fingerprint::of_bytes(words.as_bytes()),
+        text: Some(words.into()),
+        around: None,
+    };
+    let step = Step {
+        document: Document::Zotero {
+            library: serde_json::from_value("library".into()).unwrap(),
+        },
+        edits: vec![Edit {
+            spot: "ABCD2345".into(),
+            before: None,
+            after: Some(text("Invented words")),
+            at: None,
+            needs: vec![],
+        }],
+        ..p.list("refs.bib", TREE)
+    };
+    let lost = p
+        .book
+        .send_each(plan(vec![step]), |_| Err(WriteProblem::ZoteroWrite.into()));
+    assert!(lost.is_err());
+    let kept = || {
+        let files = fs::read_dir(p.book.dir()).unwrap();
+        let mut files = files.map(|file| fs::read_to_string(file.unwrap().path()).unwrap());
+        files.any(|text| text.contains("Invented words"))
+    };
+    assert!(kept(), "its answer can still come");
+    for i in 0..MAX_UNDO {
+        p.add(&[&format!("key{i}")]);
+    }
+    assert!(!kept());
 });
 
 probe!(moves, p, {

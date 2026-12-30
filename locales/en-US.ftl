@@ -107,7 +107,7 @@ reason-online-doi-registry = Ibis doesn’t support this DOI registry. Try searc
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
 reason-online-unknown-prefix = Ibis can’t look up this kind of identifier. If it is a title, put a space after the colon.
-reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
+reason-online-path = This looks like the path or name of a file, and Ibis never sends one online. If it is a title, write it without slashes, backslashes or an ending such as .pdf.
 reason-online-pdf = Ibis couldn’t read this local PDF. Check that it is downloaded and can be opened.
 reason-online-zotero = Zotero couldn’t save the reference. Open Zotero and try again.
 reason-ai-adding-disabled = Adding references is off for this AI app in Ibis Settings.
@@ -306,7 +306,7 @@ cli-loss-something = part of the citation
 cli-doctor-about = Check your libraries and settings offline, without writing or sending anything
 cli-feedback-about = Report a problem or suggest an idea on the public issue page
 cli-feedback-idea = Suggest an idea instead of reporting a problem
-cli-feedback-link = Open this page to write it. It fills in only the Ibis version and your system, and nothing is sent until you submit it.
+cli-feedback-link = Open this page to write it. Opening it already gives GitHub your Ibis version and, for a problem, your system. Everything else is sent only when you submit it.
     { $url }
 cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods } engine methods, { $outputs } key outputs, { $styles } citation styles
 cli-spelling-match = (spelling match)
@@ -733,7 +733,7 @@ settings-online-service-court-listener-line = Sends the volume, reporter and pag
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = Sends a link to the Wayback Machine to find a snapshot. It saves a public snapshot only when you ask.
 settings-online-service-websites = Linked websites
-settings-online-service-websites-line = Asks the website a reference links to whether the link still works.
+settings-online-service-websites-line = Asks the websites your references and documents link to whether the links still work.
 settings-online-service-unpaywall = Unpaywall
 settings-online-service-unpaywall-line = Sends a DOI and your email to Unpaywall to find a free copy.
 settings-online-service-orcid = ORCID
@@ -1791,6 +1791,7 @@ picker-word-inserted-edited =
     }
 # $stale: a sentence that names the citations and what they would be now.
 picker-word-inserted-stale = { picker-word-inserted } { $stale }
+word-unplaced-comment = Word couldn’t show where a comment belongs. Ibis left the fields it might cover in place.
 word-write-interrupted = An earlier Ibis write stopped in Word—check Track Changes and the last citation, or use Undo in Word.
 word-tracking-resumed = Ibis turned Track Changes back on.
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
@@ -1991,8 +1992,8 @@ home-checked =
         [one] {" · "}1 needs attention
        *[other] {" · "}{ $findings } need attention
     }
-home-local-check = Checked offline. Turn on Online actions to check DOIs too.
-home-local-first = Checked offline. Choose { home-check-document } to check DOIs too.
+home-local-check = Checked offline. Turn on Online actions to check DOIs and web links too.
+home-local-first = Checked offline. Choose { home-check-document } to check DOIs and web links too.
 home-incomplete-check = Part of the document couldn’t be checked.
 check-nocite-left = Works that only \nocite{ "{*}" } cites were left out, because this document names no bibliography that Ibis could read.
 home-check-bibliography = Checked against { $files }.
@@ -2377,6 +2378,13 @@ word-open-document = Open a document in Word first.
 word-document-switched = Another document came to the front. Check which document is open.
 claim-word-error = Word reported an error. Check the document.
 claim-word-error-code = Word reported error { $code }. Check the document.
+claim-word-interrupted =
+    { $prefs ->
+        [before] Word stopped with the original settings.
+        [after] Word stopped with the new settings.
+       *[unknown] Word stopped with different settings.
+    }
+    Notes: { $notes }. Original fields: { $old }. Updated fields: { $new }. Other fields: { $other }. Check these before continuing (b for body, n for footnote, e for endnote).
 claim-word-unknown = Word didn’t confirm the change. Check the document before retrying.
 claim-in = { $file } — { $what }
 claim-undo-in = Undo in { $file } — { $what }
@@ -2404,8 +2412,8 @@ claim-not-done =
 claim-taken-back = Took back { $spots }.
 claim-folder-asked =
     { $count ->
-        [one] No text in the file’s folder cites it.
-       *[other] No text in the file’s folder cites them.
+        [one] No text in the file’s folder needs it.
+       *[other] No text in the file’s folder needs them.
     }
 claim-changed =
     { $count ->
@@ -3778,6 +3786,7 @@ ai-add-no-identifier = The app gave no DOI, ISBN or other number, so Ibis couldn
 ai-add-online-off = Online actions are off, so Ibis couldn’t check this reference.
 ai-add-no-match = Ibis couldn’t find a matching catalog record.
 ai-add-lookup-unavailable = Ibis couldn’t verify this reference with the catalog.
+ai-add-authors-differ = The catalog’s author list may be incomplete or name someone twice. Check it with the book’s title page.
 ai-add-conflicting-title = The catalog returned a different title from the one supplied.
 ai-add-receipt = { $app } added { $reference }
 ai-add-zotero-authorize = Ask Zotero
@@ -3859,6 +3868,8 @@ cli-bib-finding = { $code ->
 cli-bib-needs = bib { $action } needs { $option }. See: ibis bib --help
 cli-bib-pattern-invalid = --find isn’t a regular expression Ibis can use. Escape characters such as ( [ . with a backslash to match them as written.
 cli-bib-preview = Nothing was written. Run again with --yes to write this change.
+# Beside the question whether to save a reference that has a DOI.
+cli-add-checks = After saving, Ibis asks Crossref whether { $doi } was retracted.
 cli-bib-ask = Write this change to { $name }? [y/N]
 cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
@@ -4218,7 +4229,7 @@ word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
 word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
-word-pane-held = Holds a tracked change to accept or reject
+word-pane-held = Ibis can’t safely replace this text
 word-pane-keep = Keep
 word-pane-restore = Restore
 word-pane-citation-copied = Citation copied.
@@ -4356,7 +4367,7 @@ word-pane-refusal-another-work = This document already cites another work that h
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-kept-edited = You changed this citation’s text by hand, so Ibis can’t put another paper under it. Restore the citation first, then try again.
-word-pane-refusal-kept-held = This citation’s text holds a change to accept or reject, a note or a picture. Deal with that first, then try again.
+word-pane-refusal-kept-held = This citation contains a comment, a tracked change, a note or a picture. Deal with that first, then try again.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
 word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
 word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
@@ -4387,7 +4398,11 @@ word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
 claim-citations-stayed = { $count } stayed in place to protect edits, links or other content.
-word-pane-kept-held = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
+word-pane-kept-held = { $count } left as is because Ibis couldn’t safely replace the text.
+word-pane-kept-comment = { $count } left as is to keep a comment in place.
+word-pane-kept-revision = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
+word-pane-kept-picture = { $count } left as is to keep a picture in place.
+word-pane-kept-note = { $count } left as is to keep a note in place.
 word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
 word-pane-other-citations =
@@ -4656,6 +4671,8 @@ intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your library changed. Ibis read it again. Review the updated list before saving.
 intake-pending = Not looked up yet
+# The identifier stands in the PDF's text, so it may belong to another work it cites.
+intake-printed = { picker-online-lookup } asks about { $id }, printed in this PDF
 intake-no-title = This reference doesn’t have a title.
 intake-pdf-untitled = Ibis found no title in this PDF. Type its title to save it.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.

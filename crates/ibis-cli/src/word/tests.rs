@@ -509,6 +509,44 @@ fn rpc_and_subscriptions_require_the_pane_origin_and_current_server() {
     assert!(call(server_id(), &origin, changes).is_err_and(|e| e.kind == "picker"));
 }
 
+/// Another program on this computer can say it is the pane's page. It can't
+/// know the key, which only the installed manifest names.
+#[test]
+fn only_the_pane_the_manifest_names_reaches_the_library() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, private) = certificate::generate().unwrap();
+    std::fs::write(folder.path().join(KEY), private).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let mut libraries = Libraries::local(&engine);
+    libraries.pane_key = pane_key(folder.path()).ok().unwrap();
+    let manifest = certificate::manifest(folder.path()).ok().unwrap();
+    let named: Vec<_> = manifest.split("/taskpane.html").skip(1).collect();
+    assert_eq!(named.len(), 2);
+    for address in named {
+        assert!(
+            address.starts_with(&format!("?key={}\"", libraries.pane_key)),
+            "{address}"
+        );
+    }
+    let call = |shown: &str, body: &str| {
+        let request = format!(
+            "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: https://localhost:{PORT}\r\n\
+            Content-Type: application/json\r\n{shown}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        response(&mut request.as_bytes(), PORT, &libraries, &mut None).map(|_| ())
+    };
+    let highlights = r#"{"method":"highlights","params":{"item":{"key":"invented"}}}"#;
+    let changes = r#"{"method":"changes","params":{"session":"invented-pane-0001"}}"#;
+    let fields = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
+    for body in [highlights, changes, fields] {
+        for shown in ["", "X-Ibis-Pane: invented\r\n"] {
+            assert!(call(shown, body).is_err_and(|refused| refused.kind == "pane"));
+        }
+    }
+    assert!(call(&format!("X-Ibis-Pane: {}\r\n", libraries.pane_key), fields).is_ok());
+}
+
 #[test]
 fn the_add_in_version_changes_with_its_content() {
     let manifest = include_str!("../../../../plugins/word/manifest.xml");

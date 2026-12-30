@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import { table, FakeDoc, mountSidebar } from "./fake.mjs";
+import { greeting, table, FakeDoc, mountSidebar } from "./fake.mjs";
 import { call, citations, documentStyle, editText, located, run, stepping, survey, returning } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
 import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
@@ -191,6 +191,28 @@ test("Undo restores the italic words of a Chicago note", async () => {
   assert.equal(result.claims.length, 1, result.warning);
   assert.doesNotMatch(result.warning, /\.\.|\.,/);
   assert.equal(italic(), "Glass Tides");
+});
+
+test("a citation typed over before Undo does not cost the bibliography its italics", async () => {
+  const doc = new Doc("Atlas");
+  for (const [letter, title] of [["c", "Glass Tides"], ["d", "Lantern Bay"]]) {
+    const identity = "urn:ibis:" + letter.repeat(64);
+    const item_data = JSON.stringify({ id: identity, type: "book", title,
+      author: [{ family: "Dune", given: "Mina" }], issued: { "date-parts": [[2020]] } });
+    await doc.command("insert", { resolvedReferences: [{ identity, item_data }], style: "ieee" });
+  }
+  await doc.command("bibliography");
+  const italic = () => [...doc.data.text].filter((_, at) => doc.data.styles[""]?.[at]?.italic).join("");
+  const titles = italic();
+  assert.match(titles, /Glass Tides/);
+  assert.match(titles, /Lantern Bay/);
+  await doc.command("refresh", { style: "american-medical-association", defaultStyle: false });
+  const first = doc.data.text.indexOf("1");
+  assert.ok(first > 0, doc.data.text);
+  doc.edit(first, first + 1, "mine");
+  await doc.command("undo");
+  assert.match(doc.data.text, /mine/);
+  assert.equal(italic(), titles);
 });
 
 test("Ibis Undo removes the bibliography with its own heading and spacing", async () => {
@@ -725,18 +747,25 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   for (const value of ["function run(", "function googleDocument(", "Cite your papers here"]) assert.ok(js.includes(value));
   const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.gs"), "utf8"));
   const events = [], requests = [];
-  let expired = false;
+  let expired = false, pass;
+  const kept = new Map();
   const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
     const { method, params } = JSON.parse(options.body);
-    requests.push(method ?? "pair");
+    requests.push(method ?? url.split("/").at(-1));
+    assert.ok(!JSON.stringify(options).includes("invented"), "the key stays in the browser");
     const ok = data => Response.json({ ok: true, data });
     if (url.endsWith("/pair")) return ok({ token: "invented" });
-    assert.equal(options.headers.Authorization, "Bearer invented");
     if (expired) return Response.json({ ok: false, error: "token" }, { status: 401 });
+    if (url.endsWith("/hello")) {
+      const answer = greeting(JSON.parse(options.body));
+      pass = answer.pass;
+      return ok(answer);
+    }
+    assert.equal(options.headers.Authorization, "Bearer " + pass);
     if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
     if (method === "disconnect") return ok(null);
     throw Error(method);
-  }, new Map(), () => ({error:expired ? "connect" : "closed"}));
+  }, kept, () => ({error:expired ? "connect" : "closed"}));
   const { connect, cite, disconnect } = elements;
   assert.deepEqual(events, []);
   await connect.onclick();
@@ -749,9 +778,11 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   await cite.onclick();
   assert.match(elements.status.textContent, /Open Ibis/);
   assert.equal(main.hidden, false);
+  kept.set("ibis-cited", "[]");
   expired = true;
   await cite.onclick();
   assert.equal(main.hidden, true);
+  assert.ok(!kept.has("ibis-cited"), "what it cited is gone once Ibis disconnected");
   assert.equal(document.activeElement, connect);
   assert.equal(requests.filter(method => method === "pair").length, 1);
   expired = false;
@@ -786,6 +817,7 @@ async function openedSidebar(doc, answer = () => undefined, kept = new Map()) {
   const pane = await mountSidebar(html, doc, [], async (url, options) => {
     const { method, params } = JSON.parse(options.body);
     const ok = data => Response.json({ ok: true, data });
+    if (url.endsWith("/hello")) return ok(greeting(JSON.parse(options.body), kept.get("ibis-connection")));
     const own = !answer.choose && answer(method, params, ok);
     if (own) return own;
     if (url.endsWith("/pair")) return ok({ token: "invented" });
