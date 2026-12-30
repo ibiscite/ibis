@@ -162,6 +162,56 @@ public sealed partial class PickerWindow
     private (string Id, Gesture? At)? menuClick;
     private string? shownSample;
 
+    // Letters typed after the keys for Commands or formats, before the menu is drawn. They belong to it, not to the search.
+    private string? heldForMenu;
+    private int holding;
+
+    private async void HoldLetters()
+    {
+        heldForMenu = "";
+        int mine = ++holding;
+        await Task.Delay(1500);
+        // No menu came: the letters are typed text after all.
+        if (mine == holding && ReleaseLetters() is { Length: > 0 } letters)
+            Search.Text += letters;
+    }
+
+    private string? ReleaseLetters()
+    {
+        var letters = heldForMenu;
+        heldForMenu = null;
+        return letters;
+    }
+
+    private void HoldForMenu(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
+    {
+        if (heldForMenu is not { } held || composing) return;
+        string now = Search.Text, next = args.NewText;
+        int start = Search.SelectionStart, after = now.Length - start - Search.SelectionLength;
+        int typedLetters = next.Length - start - after;
+        if (typedLetters < 0) held = held.Length > 0 ? held[..^1] : held;
+        else if (next.StartsWith(now[..start], StringComparison.Ordinal)) held += next.Substring(start, typedLetters);
+        heldForMenu = held;
+        args.Cancel = true;
+    }
+
+    // Return on a marked command whose list still belongs to the letters before the last one. It is pressed once the list
+    // for all the letters is drawn, and only if the same command is still marked.
+    private (Gesture At, PickerButton Button, string Filter)? menuReturn;
+
+    private void FinishMenuReturn(PickerPanelMenu? menu)
+    {
+        if (menuReturn is not { } pressed) return;
+        if (menu is null || composing || pressed.At.Opening != session || MenuFilter.Text != pressed.Filter)
+            menuReturn = null;
+        else if (menu.Filter == pressed.Filter)
+        {
+            menuReturn = null;
+            if (menu.Marked == pressed.Button.Id && Named(pressed.Button.Id) is { Off: null } now && now.Label == pressed.Button.Label)
+                Press(pressed.At with { Scene = scene!.Number }, new PickerTouchButton(now.Id));
+        }
+    }
+
     private void FilterChanged(TextBox sender, TextBoxTextChangingEventArgs args) => SendFilter();
 
     private void SendFilter()
@@ -169,6 +219,7 @@ public sealed partial class PickerWindow
         if (composing || scene?.Panel is not PickerPanelMenu || MenuFilter.Text == filter) return;
         filter = MenuFilter.Text;
         filterWaiting = true;
+        menuReturn = null;
         Press(new PickerTouchFilter(filter));
     }
 
@@ -181,6 +232,7 @@ public sealed partial class PickerWindow
         {
             shownMenu = "";
             menuClick = null;
+            FinishMenuReturn(null);
             ShowSample(null);
             if (MenuList.Items.Count > 0) MenuList.Items.Clear();
             if (wasOpen)
@@ -196,6 +248,12 @@ public sealed partial class PickerWindow
             filter = menu.Filter;
             MenuFilter.Text = filter;
             if (active) MenuFilter.Focus(FocusState.Programmatic);
+            if (ReleaseLetters() is { Length: > 0 } letters)
+            {
+                MenuFilter.Text = filter + letters;
+                MenuFilter.Select(MenuFilter.Text.Length, 0);
+                SendFilter();
+            }
         }
         filterWaiting = menu.Filter != MenuFilter.Text;
         MenuFilter.PlaceholderText = menu.Title;
@@ -233,6 +291,7 @@ public sealed partial class PickerWindow
             if (marked is not null)
                 MenuList.ScrollIntoView(marked);
         }
+        FinishMenuReturn(menu);
     }
 
     private ListViewItem MenuRow(PickerButton button)

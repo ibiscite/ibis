@@ -38,7 +38,7 @@
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      BorderThickness="0" PlaceholderForeground="{ThemeResource TextFillColorSecondaryBrush}"
-                     TextChanging="QueryChanged"
+                     TextChanging="QueryChanged" BeforeTextChanging="HoldForMenu"
                      TextCompositionStarted="CompositionStarted"
                      TextCompositionEnded="CompositionEnded" />
             <TextBox x:Name="MenuFilter" Grid.Column="1" Visibility="Collapsed" FontSize="{StaticResource SearchText}"

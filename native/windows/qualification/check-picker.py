@@ -117,8 +117,6 @@ def clipboard_handoff(executable, environment):
     from shots import show_window, wait
     module = load_driver()
     driver = module.Windows()
-    if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
-        raise Refused("The handoff check needs its own Notepad")
     gate = Path(environment["HOME"]) / "handoff"
     gate.touch()
     environment["IBIS_CHECK_HANDOFF"] = str(gate)
@@ -130,7 +128,7 @@ def clipboard_handoff(executable, environment):
             raise Refused("Lost picker focus")
         driver.send([(ESCAPE, False), (ESCAPE, True)])
         wait(process, lambda: picker not in driver.windows(), "picker to hide")
-        editor = module.Notepad(driver, environment)
+        editor = module.Editor(driver, environment)
         try:
             for replace in (True, False):
                 editor.press(CTRL, SHIFT, 0x59)
@@ -163,7 +161,7 @@ def clipboard_handoff(executable, environment):
                     editor.press(CTRL, 0x23)  # Ctrl+End
                 else:
                     wait(process, lambda: editor.matches(citation), "one paste on the next attempt")
-            print("Notepad copied during the handoff. Only the next citation was pasted.")
+            print("The editor copied during the handoff. Only the next citation was pasted.")
         finally:
             editor.stop()
 
