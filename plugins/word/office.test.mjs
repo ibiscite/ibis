@@ -1409,6 +1409,13 @@ test("a cited work is one work by its identity, however its citations spell it",
     { items: [item("Notes", { csl: { DOI: "10.1/a" } }), item("Notes", { csl: { DOI: "10.1/b" } })] },
   ]);
   assert.equal(records.length, 3);
+  // Two introductions of one year, and two chapters that carry their book's DOI.
+  const by = (family, title, csl) => item(title, { csl: { author: [{ family }], ...csl } });
+  assert.deepEqual(citedRecords([{ items: [
+    by("Vale", "Introduction"), by("Moreno", "Introduction"), by("Vale", "introduction "),
+    by("Vale", "Lamps", { DOI: "10.5555/book" }), by("Vale", "Wicks", { DOI: "10.5555/book" }),
+  ] }]).map(({ title, author }) => `${author[0].family} ${title}`),
+  ["Vale Introduction", "Moreno Introduction", "Vale Lamps", "Vale Wicks"]);
 });
 
 test("the works a document cites export once each, with a key for every one", async () => {

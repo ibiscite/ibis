@@ -264,16 +264,18 @@ export async function citations(doc) {
 
 /**
  * One cited work's identity, the same however its citations spell it: Ibis's
- * own reference id, then its DOI, then the Zotero URI it came with, and only
- * then its title and year.
+ * own reference id, then its DOI with its title, as chapters can carry their
+ * book's DOI, then the Zotero URI it came with, and only then its title,
+ * authors and year.
  */
 export function workKey({ reference, uri, csl }) {
   if (reference) return reference;
-  const doi = typeof csl?.DOI === "string" && csl.DOI.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
-  if (doi) return `doi:${doi}`;
-  if (uri) return uri;
   const title = typeof csl?.title === "string" ? csl.title.trim().toLowerCase() : "";
-  if (title) return `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}`;
+  const doi = typeof csl?.DOI === "string" && csl.DOI.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
+  if (doi) return `doi:${doi}\u0000${title.replace(/[^\p{L}\p{N}]/gu, "")}`;
+  if (uri) return uri;
+  if (title) return JSON.stringify([title, csl.issued?.["date-parts"]?.[0]?.[0] ?? "",
+    [csl.author ?? []].flat().map((name) => String(name?.family ?? name?.literal ?? "").toLowerCase())]);
   // A letter or a dataset can have no title; its whole record tells it apart.
   return csl ? JSON.stringify(csl) : null;
 }
