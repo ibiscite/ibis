@@ -161,6 +161,9 @@ pub struct Manuscript {
     /// `\nocite{*}`: every entry of the bibliography counts as cited.
     #[serde(default)]
     pub cites_everything: bool,
+    /// Keys whose reference the manuscript holds itself, so no library needs it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_keys: Vec<String>,
     /// Files the manuscript includes that were not read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_files: Vec<String>,

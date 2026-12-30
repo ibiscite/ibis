@@ -683,6 +683,7 @@ fn resolve(
             ..Finding::new(Some(mark.place), None, Problem::LeftMark)
         }))
         .collect();
+    let own_keys = manuscript.own_keys.iter().collect::<BTreeSet<_>>();
     let mut keys = Vec::new();
     let mut known: BTreeMap<(&str, bool, bool), usize> = BTreeMap::new();
     for cited in &manuscript.citations {
@@ -728,6 +729,7 @@ fn resolve(
             let (problem, current) = match &keys[index].1 {
                 Ok(found) if found.current == cite.key || cited.scan || cited.live.is_some() => continue,
                 Ok(found) => (Problem::Renamed, Some(found.current.clone())),
+                Err(Problem::Missing) if own_keys.contains(&cite.key) => continue,
                 Err(Problem::Duplicate) => {
                     let lines = state.libraries.values().flat_map(|info| info.repeated_lines(&cite.key));
                     let lines: Vec<_> = lines.map(|line| line.to_string()).collect();
@@ -1408,6 +1410,7 @@ impl Engine {
                 .collect(),
             cites_everything: false,
             marks: Vec::new(),
+            own_keys: Vec::new(),
             unread_files: Vec::new(),
             unresolved_includes: false,
         };
