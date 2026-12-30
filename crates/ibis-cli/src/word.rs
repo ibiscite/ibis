@@ -519,23 +519,21 @@ fn edit(
                 #[cfg(target_os = "macos")]
                 let (here, document_style) = word.as_ref().map(desktop::Word::offer).unwrap_or_default();
                 #[cfg(windows)]
-                let here = {
+                let (here, document_style) = {
                     let window = action.get_one::<i32>("window-handle").copied();
                     let digest = action.get_one::<String>("document-digest").cloned();
                     let read = window
                         .filter(|window| *window != 0)
                         .ok_or(Problem::NoDocument)
                         .and_then(|window| desktop::Word::front(Some(window), digest))
-                        .and_then(|mut word| Ok((word.citation_at_cursor()?, word)));
-                    let (here, word) = match read {
-                        Ok((here, word)) => (here, Ok(word)),
-                        Err(problem) => (None, Err(problem)),
+                        .and_then(|mut word| Ok((word.offer()?, word)));
+                    let (offer, word) = match read {
+                        Ok((offer, word)) => (offer, Ok(word)),
+                        Err(problem) => ((None, None), Err(problem)),
                     };
                     opened = Some(word);
-                    here
+                    offer
                 };
-                #[cfg(windows)]
-                let document_style = here.as_ref().and_then(|asked| asked.style.clone());
                 #[cfg(target_os = "macos")]
                 let unavailable = word.is_err();
                 #[cfg(windows)]
