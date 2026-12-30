@@ -144,6 +144,10 @@ async function missingFrom(context, version, ranges) {
   return texts.map((text, at) => !reviewed(text) && Boolean(ranges[at].text));
 }
 
+// Word lets only the main text have comments. Asking for them inside a note
+// fails, and the whole batch with it.
+const commentsOn = (range, inNote, items = "items") => (inNote ? { items: [] } : range.getComments().load(items));
+
 const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
 
 /**
@@ -151,10 +155,13 @@ const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
  * of its text waits to be accepted or rejected. Ibis would write over that
  * part, so such a citation is held as it is. One only inserted whole is not.
  */
-async function trackedParts(context, ranges, reload) {
+async function trackedParts(context, entries, reload) {
+  const ranges = entries.map(({ result }) => result);
   // Queue the anchors with the revision reads. Never load comment text.
-  const comments = ranges.map(range => range.getComments().load("items/id"));
-  const objects = ranges.map(r => [r.inlinePictures, r.footnotes, r.endnotes].map(list => list?.load("items")));
+  const comments = entries.map(({ note, result }) => commentsOn(result, note, "items/id"));
+  // Nor can a note have notes. Asked inside one, Word answers with that note itself.
+  const objects = entries.map(({ note, result }) => [result.inlinePictures, ...(note ? [] : [result.footnotes, result.endnotes])]
+    .map(list => list?.load("items")));
   const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
   reloadFields(reload);
   await context.sync();
@@ -219,7 +226,7 @@ async function locate(context, selection, writing = false) {
   found.sort(order);
   // A citation the person deleted is gone, though Word still counts it.
   const cited = found.filter(({ field }) => isZotero(field));
-  const { deleted, cause, inserted } = await trackedParts(context, cited.map(({ result }) => result), writing ? cited : []);
+  const { deleted, cause, inserted } = await trackedParts(context, cited, writing ? cited : []);
   const selected = places?.find(({ place }) => ["Contains", "ContainsStart", "ContainsEnd", "Equal"].includes(place.value))?.id ?? null;
   cited.forEach((entry, at) => { entry.cause = cause[at]; entry.held = Boolean(cause[at]); entry.inserted = inserted[at]; });
   return {
@@ -419,7 +426,7 @@ async function locateTyped(context, ask, edits, original) {
     // Read only results we would replace, in the last batch before writing.
     const rewritten = new Set(edits.filter((edit) => !edit.code_only).map(({ id }) => id));
     const live = found.fields.filter(({ id }) => rewritten.has(id))
-      .map(({ result }) => ({ result, clean: protection(result), xml: result.getOoxml() }));
+      .map(({ note, result }) => ({ result, clean: protection(result, note), xml: result.getOoxml() }));
     await checkFields(context, found.fields, snapshot(found), "actionTypedChanged");
     if (!editable()) throw notEditable(context.document.activeWindow);
     if (paragraphs.items.length !== texts.length || paragraphs.items.some(({ text }, i) => text !== texts[i])
@@ -877,10 +884,9 @@ const footnotesBefore = ({ notes }, { key: [at] }) => notes.filter(({ kind, loca
 // A range with a pending change or an anchor must survive. Hidden bookmarks
 // include the targets of Word's NOTEREF fields. WordApi 1.5 exposes
 // formatting revisions only through the range's Open XML.
-function protection(range) {
+function protection(range, inNote) {
   const bookmarks = range.getBookmarks(true, true);
-  const comments = range.getComments();
-  comments.load("items");
+  const comments = commentsOn(range, inNote);
   const supports = globalThis.Office?.context?.requirements?.isSetSupported("WordApi", "1.6");
   const changes = supports === false ? null : range.getTrackedChanges();
   changes?.load("items");
@@ -894,7 +900,7 @@ function protection(range) {
 // every original still exists. A number or a search hit alone is no anchor.
 function source(item, copied = false) {
   const { entries, holder, gap, start } = item;
-  const checks = entries.map(({ result }) => protection(result));
+  const checks = entries.map(({ note, result }) => protection(result, note));
   if (!holder) {
     const whole = start.expandTo(item.end);
     const pictures = whole.inlinePictures;
@@ -914,7 +920,7 @@ function source(item, copied = false) {
     for (const list of lists) list.load("items");
     reference.load("text");
     const mark = ["Current", "Original"].map((version) => reference.getReviewedText(version));
-    checks.push(protection(reference), protection(body.getRange()),
+    checks.push(protection(reference), protection(body.getRange(), true),
       () => reference.text === item.mark && reviewed(mark[0]) === reviewed(mark[1]) && lists[0].items.length === entries.length
         && !lists[1].items.length && !lists[2].items.length && body.text === item.text);
   }
@@ -995,7 +1001,7 @@ async function measure(context, notes, ids, original, previous) {
 // whose current spelling happens to be identical to the old one.
 async function checkFields(context, entries, original, error = "actionDocumentChanged") {
   const expected = new Map(original.fields.map((field) => [field.id, field]));
-  const { deleted, cause, inserted } = await trackedParts(context, entries.map(({ result }) => result), entries);
+  const { deleted, cause, inserted } = await trackedParts(context, entries, entries);
   const clean = new Set();
   entries.forEach(({ id, field, result }, at) => {
     const old = expected.get(id);
@@ -1008,8 +1014,8 @@ async function checkFields(context, entries, original, error = "actionDocumentCh
 
 // A tracked deletion can leave the same words visible. Check before giving
 // up the original and again before taking back a failed copy.
-function intactCopy({ field, result, code }, text) {
-  const clean = protection(result);
+function intactCopy({ field, result, code, note }, text) {
+  const clean = protection(result, note);
   return () => field.code.trim() === code.trim() && result.text === text && clean();
 }
 
@@ -1019,7 +1025,7 @@ function aloneInNote({ body, reference }, result) {
   body.load("text");
   const lists = [body.fields, body.inlinePictures, body.tables];
   for (const list of lists) list.load("items");
-  const mark = protection(reference), plain = protection(body.getRange());
+  const mark = protection(reference), plain = protection(body.getRange(), true);
   return () => {
     const text = result ? result.text : "";
     return mark() && reference.text === NOTE_MARK && plain() && lists[0].items.length === Number(Boolean(result))
@@ -1126,7 +1132,7 @@ async function convert(context, steps, measured, original) {
         const location = end.compareLocationWith(item.note.reference.getRange("Start"));
         const fields = item.note.body.fields;
         fields.load("items");
-        checks.push(protection(item.note.reference), protection(item.note.body.getRange()),
+        checks.push(protection(item.note.reference), protection(item.note.body.getRange(), true),
           () => location.value === "Equal" && fields.items.length === 1);
       }
     }

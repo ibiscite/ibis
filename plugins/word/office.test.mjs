@@ -98,7 +98,11 @@ function protection(item) {
     },
     getTrackedChanges: () => list(item.inserted || item.deleted || item.partly || item.revised ? [{}] : []),
     getBookmarks: (hidden) => ({ value: hidden && item.bookmark ? [item.bookmark] : [] }),
-    getComments: () => list(item.comment ? [{}] : []),
+    // As in Word, where only the main text has comments.
+    getComments() {
+      if (Array.isArray(item) || (item.story && item.story !== item.story.word.main)) throw new Error("GeneralException");
+      return list(item.comment ? [{}] : []);
+    },
   };
 }
 
@@ -184,6 +188,8 @@ class Field {
     this.result = new Result("");
     this.result.owner = this;
     Object.assign(this.result, protection(this));
+    // Asked for notes inside a note, Word answers with that note itself.
+    if (story !== story.word.main) this.result.footnotes = { load() { return this; }, items: [{}] };
     this.inserted = tracks(story);
   }
   load() {}
@@ -1852,17 +1858,11 @@ test("under Track Changes a deleted citation stays deleted, and an inserted one 
 });
 
 test("a comment holds its citation or bibliography while the style changes", async () => {
-  for (const place of ["body", "footnote", "endnote", "list"]) {
+  for (const place of ["body", "list"]) {
     const word = new Word();
-    const body = word.context.document.body;
     const doc = document(word.context);
-    const note = place === "footnote" || place === "endnote";
-    await run("insert", { style: note ? "chicago-notes-bibliography" : "apa", key: "fen2023" }, doc, edit);
+    await run("insert", { style: "apa", key: "fen2023" }, doc, edit);
     if (place === "list") await apa(word, "bibliography", {});
-    if (place === "endnote") {
-      body.endnotes = body.footnotes;
-      body.footnotes = { load() {}, items: [] };
-    }
     const field = citedFields(word).at(-1);
     const before = field.result.text;
     field.comment = "Check this name";
@@ -1871,10 +1871,8 @@ test("a comment holds its citation or bibliography while the style changes", asy
     assert.equal(field.result.text, before, place);
     assert.ok(kept.some(item => item.reason === "held" && item.cause === "comment"), place);
     delete field.comment;
-    if (!note) {
-      await run("refresh", {}, doc, edit);
-      assert.match(field.result.text, /\[1\]/);
-    }
+    await run("refresh", {}, doc, edit);
+    assert.match(field.result.text, /\[1\]/);
   }
 });
 
@@ -2906,8 +2904,7 @@ test("a revised space, mark, bookmark or comment keeps a note in place", async (
     if (risk === "space") {
       word.caret = word.main.indexOf(note);
       word.type(" ").deleted = true;
-    } else if (risk === "comment") field.comment = true;
-    else note[risk] = true;
+    } else note[risk] = true;
     await restyle(word, "apa");
     assert.ok(word.main.includes(note), risk);
     assert.match(field.result.text, /2024/);

@@ -226,6 +226,7 @@ fn discard(work: tempfile::TempDir) -> Result<(), Problem> {
 #[cfg(windows)]
 fn powershell() -> Command {
     let mut command = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    command.env_remove("PSModulePath"); // PowerShell 7's modules are not for this one.
     command.args(["-NoProfile", "-NonInteractive", "-Command"]);
     command
 }

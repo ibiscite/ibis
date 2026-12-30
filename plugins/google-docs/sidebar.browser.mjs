@@ -78,8 +78,10 @@ test("typing and arrows in the style list change nothing before the person settl
   await page.click("#cite");
   await page.frameLocator("#picker iframe").locator("body").waitFor();
   await page.waitForFunction(() => document.activeElement.tagName === "IFRAME");
-  await page.keyboard.type("Lanterns");
-  await page.frameLocator("#picker iframe").getByText("Lanterns of the North").first().waitFor();
+  // The list shows the only reference before anything is typed. Return cites it
+  // once the picker has drawn the citation for what was typed, never before.
+  await page.keyboard.insertText("Lanterns");
+  await page.frameLocator("#picker iframe").getByText("(Vale, 2024)").first().waitFor();
   await page.keyboard.press("Enter");
   const text = () => doc.line.value;
   const until = async (work, wanted) => {

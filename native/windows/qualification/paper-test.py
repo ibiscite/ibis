@@ -425,7 +425,7 @@ class WordApp:
                 self.press(SHIFT, ENTER)
                 until(lambda: self.state().get("query") == "", "Shift+Return added nothing")
         if not early:
-            until(lambda: (self.state().get("offer") or "").startswith("Insert"), lambda: f"the picker did not offer to insert: {self.state()}")
+            until(lambda: "Paste into Microsoft Word" in (self.state().get("offer") or ""), lambda: f"the picker did not offer to insert: {self.state()}")
         self.press(ENTER)
         if early:
             # Return cites only what was already on screen. Otherwise the picker shows it first, and the next Return cites it.
@@ -433,7 +433,7 @@ class WordApp:
                 if not self.picker():
                     return "gone"
                 state = self.state()
-                return (state.get("offer") or "").startswith("Insert") and TITLES[cite.refs[-1].key] in (state.get("chosen") or [])
+                return "Paste into Microsoft Word" in (state.get("offer") or "") and TITLES[cite.refs[-1].key] in (state.get("chosen") or [])
             time.sleep(1.5)
             if until(next_step, lambda: f"the picker neither cited nor offered to: {self.state()}") != "gone":
                 self.press(ENTER)

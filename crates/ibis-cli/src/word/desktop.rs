@@ -3397,6 +3397,7 @@ mod windows {
                 .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
             let mut child = Command::new(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
                 .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded(LOADER)])
+                .env_remove("PSModulePath") // PowerShell 7's modules are not for this one.
                 .creation_flags(CREATE_NO_WINDOW)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
