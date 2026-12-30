@@ -403,9 +403,12 @@ public sealed partial class PickerWindow
     // After Begin, the native library checks it under the clipboard lock.
     private uint BeginWrite(NativeCapture? target, PickerGuard guard)
     {
-        if (!Matches(guard)) return 0;
+        // A paste checks the original sequence under the native clipboard lock,
+        // where it can account for the previous paste restoring the saved copy.
+        bool Valid() => target is null ? Matches(guard) : guard.Current(Interlocked.Read(ref deliveryTurn));
+        if (!Valid()) return 0;
         NativePaste.Pressed(Handle, guard.Value);
-        return Matches(guard) ? NativePaste.Begin(target, guard.Value) : 0;
+        return Valid() ? NativePaste.Begin(target, guard.Value) : 0;
     }
 
     private async Task<DeliveryEffect> WriteCopy(string text, string? html, string? rtf, PickerGuard guard, Func<bool> current)
@@ -446,7 +449,7 @@ public sealed partial class PickerWindow
         static PickerOutcomeDelivered Said(DeliveryEffect effect) => new(effect);
 
         bool correction = delivery is { Over: { } } or { Word.Change: { } };
-        if (!CanWrite() || !Matches(guard) || delivery.Text.Contains('\0') || practice is not null || suspended ||
+        if (!CanWrite() || delivery.Action != DeliveryAction.Paste && !Matches(guard) || delivery.Text.Contains('\0') || practice is not null || suspended ||
             delivery.Action == DeliveryAction.SendToEditor || delivery.Before is not null ||
             correction && (delivery.Action != DeliveryAction.Paste || demo is not null))
             return Said(new DeliveryEffectStopped());
@@ -515,7 +518,7 @@ public sealed partial class PickerWindow
             uint request = BeginWrite(target, guard);
             if (request == 0) return Said(new DeliveryEffectStopped());
             uint? receipt = await NativePaste.WriteAsync(request, delivery.Text, delivery.Html, delivery.Rtf,
-                true, delivery.GiveBack, () => CanWrite() && Matches(guard), closing.Token);
+                true, delivery.GiveBack, CanWrite, closing.Token);
             if (receipt is null or 0)
                 return Said(receipt is null ? new DeliveryEffectStopped() : new DeliveryEffectWriteFailed());
             HidePopup(returnFocus: true, forDelivery: true);
