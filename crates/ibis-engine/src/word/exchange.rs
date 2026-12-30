@@ -369,7 +369,7 @@ impl Document for Remote<'_> {
         {
             page.marks.extend_from_slice(&self.marks);
             if !page.marks.is_empty() || self.tab.is_some() {
-                let _ = crate::logbook::Logbook::beside(settings).reconnect(&page);
+                let _ = crate::logbook::Logbook::beside(settings).reconnect(&page, None);
             }
         }
         self.last = Some(snapshot.clone());

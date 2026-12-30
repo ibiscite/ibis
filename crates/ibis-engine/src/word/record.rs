@@ -334,7 +334,8 @@ impl Plan {
 
         let book = Logbook::beside(&settings);
         let files = Proposals::beside(&settings).lock().map_err(|_| Problem::Engine)?;
-        book.reconnect(&self.before).map_err(|_| Problem::Changed)?;
+        book.reconnect(&self.before, Some(&files))
+            .map_err(|_| Problem::Changed)?;
         let change =
             Change::by_person("fields", self.step.document.place(), vec![self.step]).map_err(|_| Problem::Engine)?;
         // The connection checks the captured selection and the complete
@@ -422,7 +423,14 @@ pub(super) fn one_way(
         step,
         if converted.is_some() { "convert" } else { "unlink" },
     )
-    .map_err(|_| Problem::Changed)
+    .map_err(refused)
+}
+
+fn refused(error: crate::write::WriteError) -> Problem {
+    match error.kind() {
+        crate::write::WriteProblem::NotSaved => Problem::Engine,
+        _ => Problem::Changed,
+    }
 }
 
 fn unique<'a>(fields: &'a [DocField], id: &str) -> Result<&'a DocField, Problem> {
@@ -642,7 +650,7 @@ pub(super) fn back(
         }
         Some(back)
     })
-    .map_err(|_| Problem::Changed)
+    .map_err(refused)
 }
 
 use super::{Command, Fields, Look, Outcome, run, steps::answered};
