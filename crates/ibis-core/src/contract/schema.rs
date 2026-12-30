@@ -38,8 +38,11 @@ mod tests {
         let sent = schema["properties"].as_object().unwrap();
         let page = concat!(
             include_str!("../../../../plugins/word/taskpane.mjs"),
+            include_str!("../../../../plugins/word/scene.mjs"),
             include_str!("../../../../plugins/word/session.mjs")
         );
+        // The file they share is named like the object.
+        let page = page.replace("scene.mjs", "");
         let chains = page.split(|char: char| !(char.is_alphanumeric() || "_.?".contains(char)));
         let read: std::collections::BTreeSet<_> = chains
             .flat_map(|chain| chain.split('.').zip(chain.split('.').skip(1)))
