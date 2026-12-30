@@ -125,6 +125,8 @@ pub(crate) struct Session {
     last_order: u64,
     menu: Option<Menu>,
     pub(in crate::picker) files: files::Files,
+    pub(in crate::picker) copy_file: bool,
+    pub(in crate::picker) share_file: bool,
     pub(in crate::picker) reading: Option<(String, Vec<String>)>,
     read_file: Option<(Arc<files::Target>, Arc<crate::service::FileChoice>, usize)>,
     pub(super) last: Option<Arc<PickerDraft>>,
