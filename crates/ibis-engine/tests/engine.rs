@@ -19,6 +19,7 @@ mod prepared;
 mod privacy;
 mod records;
 mod resting;
+mod saves;
 mod search_quality;
 mod services;
 mod settings_backup;
