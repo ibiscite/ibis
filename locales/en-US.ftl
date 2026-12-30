@@ -1629,6 +1629,7 @@ picker-sentence-place =
 # Stands in the previewed citation where its page will go, and is pressed to type the page.
 picker-add-page = add page
 picker-add-page-description = Add a page to this citation
+picker-last-in-file = Last in { $name }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

@@ -287,11 +287,65 @@ pub(super) struct Back {
     pub edits: Vec<super::Edit>,
 }
 
+impl Back {
+    // The logbook keeps the exact words, but not the styled runs. Format
+    // the previous document using only its embedded records. Never let a
+    // new rendering change the text or code that Undo has permission to write.
+    fn format_bibliography(&mut self, now: &Snapshot, fields: &mut Fields<'_>) {
+        let Some(index) = self
+            .edits
+            .iter()
+            .position(|e| !e.code_only && e.code.contains("ZOTERO_BIBL "))
+        else {
+            return;
+        };
+        let list = &self.edits[index];
+        let changes: std::collections::HashMap<_, _> = self.edits.iter().map(|e| (&e.id, e)).collect();
+        let mut prior = Vec::new();
+        for mut field in now.fields() {
+            if let Some(edit) = changes.get(&field.id) {
+                if edit.code.is_empty() {
+                    continue;
+                }
+                field.code.clone_from(&edit.code);
+                field.text.clone_from(&edit.source.text);
+                if field.id == list.id {
+                    field.set = Some(crate::FieldSet::Restore);
+                }
+            }
+            prior.push(field);
+        }
+        let request = FieldsRequest {
+            app: FieldsApp::Word,
+            prefs: Some(self.prefs.clone()),
+            fields: prior,
+            style: None,
+            default_style: false,
+            locale: None,
+            places: None,
+            adopt_zotero: false,
+            current_library: false,
+        };
+        if let Ok(answer) = fields(&request, None).and_then(answered)
+            && let Some(rendered) = answer.edits.into_iter().find(|e| e.id == list.id && !e.code_only)
+        {
+            let mut source = list.source.clone();
+            source.paragraphs = rendered.paragraphs;
+            source.indent = rendered.indent;
+            let formatted = super::Edit::new(&source, &list.old_text);
+            if formatted.text == list.text {
+                self.edits[index] = formatted;
+            }
+        }
+    }
+}
+
 pub(super) fn back(
     settings: &Path,
     app: FieldsApp,
     now: &Snapshot,
     tab: Option<&Fingerprint>,
+    fields: &mut Fields<'_>,
 ) -> Result<app::Reversal<Back>, Problem> {
     let page = read(app, now, tab)?;
     Pending::back(settings, &page, |step| {
@@ -348,7 +402,11 @@ pub(super) fn back(
             edits.sort_by_key(|e| std::cmp::Reverse(now.fields.iter().position(|f| f.id == e.id)));
         }
         let (prefs, _) = stamp(app, prefs, Some(&mark))?;
-        Some(Back { prefs, edits })
+        let mut back = Back { prefs, edits };
+        if app == FieldsApp::Word {
+            back.format_bibliography(now, fields);
+        }
+        Some(back)
     })
     .map_err(|_| Problem::Changed)
 }
@@ -469,7 +527,7 @@ impl StyleUndo {
 
     pub fn apply(self, doc: &mut impl StyleDocument, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         let now = self.check(doc, fields, true)?;
-        doc.take_back(&now).map_err(|e| {
+        doc.take_back(&now, fields).map_err(|e| {
             if matches!(e, Problem::Word(_) | Problem::ChangeUnconfirmed) {
                 Problem::Halfway
             } else {

@@ -908,6 +908,25 @@ fn restyle_in_window(
 const SAVED_PAPER: &str = "/Papers/Invented.docx";
 
 #[test]
+fn undo_restores_the_formatted_bibliography() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let original = paper.written.iter().find(|e| e.code.contains("ZOTERO_BIBL ")).unwrap();
+    let paragraphs = original.paragraphs.clone();
+    assert!(paragraphs.iter().flatten().any(|r| r.italic));
+    let before = paper.fields.clone();
+    paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+    let first = paper.read().unwrap().fields.remove(0);
+    let change = Command::Revise(first, FieldSet::Citation(cite("muller2019")));
+    run(&mut paper, change, None, false, &mut ask(&engine)).unwrap();
+    assert_ne!(paper.fields.last(), before.last());
+    run(&mut paper, Command::Undo, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.fields, before);
+    let restored = paper.written.iter().find(|e| e.code.contains("ZOTERO_BIBL ")).unwrap();
+    assert_eq!(restored.paragraphs, paragraphs);
+}
+
+#[test]
 fn restore_style_reformats_the_live_body_citations_once_more() {
     let engine = engine();
     let mut paper = body_citations(&engine);

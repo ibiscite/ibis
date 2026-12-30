@@ -20,11 +20,11 @@ pub trait Document {
         ibis_os::paths::settings_file()
     }
 
-    fn take_back(&mut self, snapshot: &Snapshot) -> Result<Outcome, Problem> {
+    fn take_back(&mut self, snapshot: &Snapshot, fields: &mut Fields<'_>) -> Result<Outcome, Problem> {
         let app = self.host().ok_or(Problem::Changed)?;
         let settings = self.settings().ok_or(Problem::Engine)?;
         use crate::logbook::app::Reversal;
-        let (pending, back) = match super::record::back(&settings, app, snapshot, None)? {
+        let (pending, back) = match super::record::back(&settings, app, snapshot, None, fields)? {
             Reversal::Ready(pending, back) => (pending, back),
             Reversal::Left(claims) => return Outcome::back(claims),
         };
@@ -396,7 +396,7 @@ impl Steps<'_, '_> {
             return Err(Problem::Changed);
         }
         match command {
-            Command::Undo => self.document.take_back(&snapshot),
+            Command::Undo => self.document.take_back(&snapshot, self.fields),
             Command::Refresh | Command::RefreshFromLibrary => self.refresh(&snapshot),
             Command::Correct(crate::Corrected { asked, cites, unsorted }) => {
                 let field = snapshot
