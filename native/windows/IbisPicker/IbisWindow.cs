@@ -35,6 +35,16 @@ public sealed partial class IbisWindow : Window
     internal bool Saving { get; private set; }
     /// <summary>The last save didn't succeed, so what it held is only on screen.</summary>
     internal bool Unsaved { get; private set; }
+
+    /// <summary>Brings an open form to the front, and says whether there is one.</summary>
+    internal bool ShowForm()
+    {
+        if (Navigation.XamlRoot is not { } root ||
+            !Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is ContentDialog)) return false;
+        AppWindow.Show();
+        Activate();
+        return true;
+    }
     private bool canCancel;
     private CancellationTokenSource? cancelJob;
 

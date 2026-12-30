@@ -5,12 +5,15 @@ final class AppUpdates {
     static let notificationID = "ibis.update"
     private let picker: () -> (CitationWindow, SceneDriver)?
     private let isIdle: () -> Bool
+    private let showForm: () -> Bool
 
     /// `isIdle` says nobody is working in Ibis outside the picker: no Settings,
     /// Library or About window, shortcut recording or the paste permission guide.
-    init(picker: @escaping () -> (CitationWindow, SceneDriver)?, isIdle: @escaping () -> Bool) {
+    /// `showForm` brings an open form to the front and says whether there is one.
+    init(picker: @escaping () -> (CitationWindow, SceneDriver)?, isIdle: @escaping () -> Bool, showForm: @escaping () -> Bool) {
         self.picker = picker
         self.isIdle = isIdle
+        self.showForm = showForm
     }
 
     #if canImport(Sparkle)
@@ -18,7 +21,7 @@ final class AppUpdates {
     private lazy var updater = OwnPreferences.forTests ? nil : NightlyUpdater.make(staged: StagedUpdate(canRestart: { [weak self] in
         guard let (panel, store) = self?.picker() else { return false }
         return !panel.pickerIsOpen && store.canRestartForUpdate
-    }, isIdle: { [weak self] in self?.isIdle() == true }))
+    }, isIdle: { [weak self] in self?.isIdle() == true }, showForm: { [weak self] in self?.showForm() == true }))
 
     var restarting: Bool { updater?.restarting == true }
     var canTerminate: Bool { updater?.canTerminate != false }
@@ -63,6 +66,7 @@ final class StagedUpdate {
     private static let failureKey = "lastUpdateFailure"
     private let restartAllowed: () -> Bool
     private let isIdle: () -> Bool
+    private let showForm: () -> Bool
     private let defaults: PreferenceStore
     private let interval: TimeInterval
     private var install: (() -> Void)?
@@ -74,11 +78,12 @@ final class StagedUpdate {
     var quiet = true
 
     /// `canRestart` says no citation is in progress; `isIdle` adds that nobody
-    /// is working in Ibis at all.
-    init(canRestart: @escaping () -> Bool, isIdle: @escaping () -> Bool,
+    /// is working in Ibis at all; `showForm` brings an open form to the front.
+    init(canRestart: @escaping () -> Bool, isIdle: @escaping () -> Bool, showForm: @escaping () -> Bool = { false },
          defaults: PreferenceStore = OwnPreferences.store, interval: TimeInterval = 60) {
         restartAllowed = canRestart
         self.isIdle = isIdle
+        self.showForm = showForm
         self.defaults = defaults
         self.interval = interval
     }
@@ -128,6 +133,12 @@ final class StagedUpdate {
 
     private func apply(when ready: Bool) -> Bool {
         guard ready, let install, !restarting else { return false }
+        // What is typed in an open form is nowhere else, so the update waits for another press.
+        if showForm() {
+            requested = false
+            schedule()
+            return false
+        }
         restarting = true
         stopTimer()
         install()

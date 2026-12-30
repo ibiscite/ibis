@@ -17,6 +17,8 @@ pub(crate) struct PickerApplication {
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
     /// Quit was asked for and waits for a save.
     quitting: Cell<bool>,
+    /// The installer asked for the quit under way.
+    making_way: Cell<bool>,
     quote: OnceCell<ibis_window::QuoteBar>,
     demo: Rc<crate::demo::Demo>,
 }
@@ -260,8 +262,9 @@ impl PickerApplication {
                     .as_ref()
                     .is_some_and(|window| window.show_form())
             };
+            let replaced = state.making_way.take() || settings::updates::asked();
             if !saving(state) {
-                if settings::updates::asked() && form(state) {
+                if replaced && form(state) {
                     return settings::updates::stay();
                 }
                 return quit(state, app);
@@ -285,6 +288,11 @@ impl PickerApplication {
             });
         });
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
+        // The installer's: like Quit, but never over an open form.
+        self.action(app, "make-way", None, |state, app, _| {
+            state.making_way.set(true);
+            app.activate_action("quit", None);
+        });
 
         self.action(app, "settings", None, move |state, app, _| {
             if let Some(window) = state.picker_window(app) {

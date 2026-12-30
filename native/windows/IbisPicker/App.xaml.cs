@@ -17,7 +17,7 @@ public partial class App : Application
 
     internal void Quit() => Quit(null);
 
-    internal void Quit(Func<bool>? last) => picker?.Quit(last);
+    internal void Quit(Func<bool>? last, bool replaced = false) => picker?.Quit(last, replaced);
 
     internal void Notify()
     {
@@ -347,8 +347,8 @@ public partial class App : Application
         var remove = new EventWaitHandle(false, EventResetMode.AutoReset,
             $@"Local\org.ibiscite.Ibis.Remove.{identity.User!.Value}.{Environment.ProcessId}");
         var removal = ThreadPool.RegisterWaitForSingleObject(remove,
-            // Ibis stays open if a save failed, and hears the next try too.
-            (_, _) => dispatcher.TryEnqueue(Quit), null, Timeout.Infinite, executeOnlyOnce: false);
+            // Ibis stays open over a form or after a failed save, and hears the next try too.
+            (_, _) => dispatcher.TryEnqueue(() => Quit(null, replaced: true)), null, Timeout.Infinite, executeOnlyOnce: false);
         lifetime.Register(() => { picker = null; removal.Unregister(null); remove.Dispose(); });
         if (activationPipe is not null)
             _ = Task.Run(() => PickerLaunch.Listen(activationPipe, request =>

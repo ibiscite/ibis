@@ -34,7 +34,7 @@ fn is_open(bus: &gio::DBusConnection) -> Option<bool> {
 fn quits(bus: &gio::DBusConnection) -> bool {
     // The action, no parameter, and no platform data: (sava{sv}).
     let quit = glib::Variant::tuple_from_iter([
-        "quit".to_variant(),
+        "make-way".to_variant(),
         Vec::<glib::Variant>::new().to_variant(),
         glib::VariantDict::new(None).end(),
     ]);

@@ -275,7 +275,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }, isIdle: { [weak self] in
         guard let self else { return false }
         return !shortcuts.recording && !PermissionHelper.shared.isShowing && !ibisWindowOpen
-    })
+    }, showForm: { [weak self] in self?.homeWindow?.showForm() == true })
 
     private var homeWindow: HomeWindow?
     /// Quit was asked for and waits for a save.

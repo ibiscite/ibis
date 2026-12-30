@@ -44,6 +44,14 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         store.window = window
     }
 
+    /// Brings an open form to the front, and says whether there is one.
+    func showForm() -> Bool {
+        guard store.showingSheet || window?.attachedSheet != nil else { return false }
+        showWindow(nil)
+        NSApp.activate()
+        return true
+    }
+
     /// Another library starts with nothing of the last one: no rows, choices, open questions, Undo or late answers.
     /// It gets a window of its own in the same place. Refilling the open one can send AppKit's layout of its toolbar
     /// round in circles until AppKit stops Ibis.

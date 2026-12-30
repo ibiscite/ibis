@@ -49,6 +49,22 @@ final class UpdateRestartTests: XCTestCase {
     }
 
     @MainActor
+    func testAnOpenFormHoldsTheUpdateUntilItIsAskedForAgain() {
+        var form = true, installs = 0
+        let staged = StagedUpdate(canRestart: { true }, isIdle: { false }, showForm: { form },
+                                  defaults: MemoryPreferences(), interval: 3600)
+        // Asked for before the download ended.
+        staged.stage({ installs += 1 }, requested: true)
+        XCTAssertFalse(staged.installIfIdle())
+        XCTAssertFalse(staged.request())
+        form = false
+        XCTAssertFalse(staged.installIfIdle(), "the press before the form does not count any more")
+        XCTAssertEqual(installs, 0)
+        XCTAssertTrue(staged.request())
+        XCTAssertEqual(installs, 1)
+    }
+
+    @MainActor
     func testStagingLooksForIdleAfterSparkleReturnsAndNotUnderAMenu() {
         var installs = 0
         let staged = StagedUpdate(canRestart: { true }, isIdle: { true }, defaults: MemoryPreferences(), interval: 3600)
