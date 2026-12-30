@@ -1954,6 +1954,8 @@ home-pack-summary = { $references ->
     [one] 1 attachment
    *[other] { $attachments } attachments
     }
+home-current-draft = Current Draft
+home-choose-references = Choose in Picker
 home-start-references = Start a References File…
 home-paste-to-add = Paste to Add…
 home-reference-input = Enter an identifier, reference, or title.
