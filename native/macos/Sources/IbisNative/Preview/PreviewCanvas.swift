@@ -30,18 +30,6 @@ enum PreviewCanvasZoom: Equatable {
     static func fit(viewport: CGFloat, page: CGFloat, margin: CGFloat) -> CGFloat {
         min(viewport - 2 * margin, CGFloat(LayoutTokens.readerPageMax)) / page
     }
-
-    func stepped(by factor: CGFloat, fit: CGFloat) -> Self {
-        let current: CGFloat
-        switch self {
-        case .fitWidth: current = fit
-        case .actualSize: current = 1
-        case .scale(let value): current = value
-        }
-        let next = max(0.5, min(4, current * factor))
-        if factor < 1 && next > current { return self }
-        return .scale(next)
-    }
 }
 
 struct PreviewCanvasDrag {
@@ -110,6 +98,7 @@ struct PreviewCanvas: NSViewRepresentable {
     let onSelection: (PreviewCanvasDrag?, UUID?) -> Void
     var onFit: (CGFloat) -> Void = { _ in }
     var onZoom: (PreviewCanvasZoom) -> Void = { _ in }
+    var onStep: (Bool) -> Void = { _ in }
     var register: (PreviewDocumentView) -> Void = { _ in }
     var menu: () -> NSMenu? = { nil }
 
@@ -416,7 +405,7 @@ final class PreviewDocumentView: NSView {
             case .actualSize:
                 scroll.magnification = 1
             case .scale(let value):
-                scroll.magnification = max(0.5, min(4, value))
+                scroll.magnification = value
             }
             rebuild()
             if let anchor { go(to: anchor, inset: 0) }
@@ -430,11 +419,8 @@ final class PreviewDocumentView: NSView {
     }
 
     func pinch(_ scale: CGFloat) {
-        let zoom = PreviewCanvasZoom.scale(max(0.5, min(4, scale)))
+        let zoom = PreviewCanvasZoom.scale(scale)
         appliedZoom = zoom
-        if case .scale(let limited) = zoom, limited != scale {
-            enclosingScrollView?.magnification = limited
-        }
         rebuild()
         model?.onZoom(zoom)
         scheduleRefresh()
@@ -676,13 +662,15 @@ final class PreviewDocumentView: NSView {
 
     func updatePlace(immediately: Bool = false) {
         guard let model, !visibleRect.isEmpty, let place = currentPlace, immediately || place != lastPlace else { return }
+        let pageChanged = lastPlace?.page != place.page
         lastPlace = place
-        model.onPlace(place)
+        if immediately || pageChanged { model.onPlace(place) }
         placeTask?.cancel()
         if immediately { return }
         placeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled, let self else { return }
+            if !pageChanged { self.model?.onPlace(place) }
             if self.window?.firstResponder === self, self.announcedPage != place.page,
                let label = self.model?.pageLabels[place.page] ?? self.pages[place.page]?.accessibilityLabel {
                 self.announcedPage = place.page
@@ -717,7 +705,7 @@ final class PreviewDocumentView: NSView {
     @objc private func cancelSelection(_ notification: Notification? = nil) {
         guard let tracking else { return }
         stopTracking()
-        model?.onSelection(nil, tracking.id)
+        model?.onSelection(.init(from: tracking.start, to: tracking.start, mode: .text), tracking.id)
     }
 
     override func cancelOperation(_ sender: Any?) { cancelSelection() }
@@ -729,7 +717,7 @@ final class PreviewDocumentView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        stopTracking()
+        cancelSelection()
         guard let start = location(event, withinPaper: true) else {
             model?.onSelection(nil, nil)
             return
@@ -786,8 +774,8 @@ final class PreviewDocumentView: NSView {
         if flags.contains(.command), let model {
             switch event.charactersIgnoringModifiers {
             case "0": model.onZoom(.fitWidth)
-            case "+", "=": model.onZoom(model.zoom.stepped(by: 1.2, fit: scroll.magnification))
-            case "-": model.onZoom(model.zoom.stepped(by: 1 / 1.2, fit: scroll.magnification))
+            case "+", "=": model.onStep(true)
+            case "-": model.onStep(false)
             default: super.keyDown(with: event)
             }
             return

@@ -279,6 +279,7 @@ impl Settings {
                 if query.split_whitespace().all(|part| name.contains(part)) {
                     add(
                         Hit {
+                            title: title.to_string(),
                             page: page.id,
                             row: RowId::SearchLibrary,
                         },

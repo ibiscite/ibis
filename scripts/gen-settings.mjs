@@ -92,7 +92,7 @@ function literal(type, value, models, windows, name, depth = 2) {
   }
   function args(fields, skip) {
     const properties = Object.keys(value ?? {}).filter((key) => key !== skip);
-    if (properties.some((key) => !fields.some((field) => field.key === key))) {
+    if ((windows || name !== "SettingsRow") && properties.some((key) => !fields.some((field) => field.key === key))) {
       throw new Error(`unexpected settings field in ${name}: ${quoted(value)}`);
     }
     return fields.map(({ key, type }) => {
@@ -130,24 +130,17 @@ function literal(type, value, models, windows, name, depth = 2) {
   throw new Error(`invalid settings ${name ?? type.kind}: ${quoted(value)}`);
 }
 
-function swiftAccessors(pages) {
-  const seen = new Set();
-  const access = (name, path) => {
-    const property = swift(name);
-    if (seen.has(name)) return [];
-    seen.add(name);
-    return [`    static let ${property} = ${path}`];
-  };
-  const accessors = pages.flatMap((page, pageIndex) => {
-    const pagePath = `pages[${pageIndex}]`;
-    return [
-      ...access(`${page.id}-page`, pagePath),
-      ...page.groups.flatMap((group, groupIndex) => group.rows.flatMap((row, rowIndex) =>
-        access(row.id, `${pagePath}.groups[${groupIndex}].rows[${rowIndex}]`))),
-    ];
-  });
-  uniqueNames("SettingsDeclaration", [...seen], swift);
-  return accessors;
+// SettingsScreen supplies the form. Native slots and commands use the declaration.
+function swiftRows(pages, models) {
+  uniqueNames("SettingsDeclaration", pages.map((page) => `${page.id}-page`), swift);
+  const rows = pages.flatMap((page) => page.groups.flatMap((group) => group.rows));
+  const native = rows.filter((row) => ["native", "action", "command"].includes(row.binding.kind)
+    || ["shortcut", "library", "integration"].includes(row.control.kind));
+  return [
+    "    static let rows: [SettingsRowId: SettingsRow] = [",
+    ...native.map((row) => `        .${swift(row.id)}: ${literal(models.SettingsRow, row, models, false, "SettingsRow")},`),
+    "    ]",
+  ];
 }
 
 /**
@@ -159,7 +152,13 @@ export function nativeSettings(schema, pages, words, windows = false, defined = 
   if (title !== "SettingsPage") throw new Error("settings schema needs a SettingsPage root");
   const models = Object.fromEntries(Object.entries({ ...$defs, [title]: root })
     .map(([name, schema]) => [name, { ...shape(schema), external: defined.has(name) }]));
-  const values = pages.map((page) => literal(models[title], page, models, windows, title));
+  if (!windows && models.SettingsRow) {
+    for (const name of ["SettingsPage", "SettingsGroup", "SettingsCondition"]) delete models[name];
+    models.SettingsControl.variants = models.SettingsControl.variants.filter(({ tag }) =>
+      !["detail", "editor-endpoint", "text"].includes(tag));
+    models.SettingsRow.fields = models.SettingsRow.fields.filter(({ key }) =>
+      ["id", "label", "help", "helpLine", "binding", "control", "capability"].includes(key));
+  }
   if (onboarding && !models.Onboarding) throw new Error("settings schema needs the Onboarding type");
   const welcome = onboarding && literal(models.Onboarding, onboarding, models, windows, "Onboarding", 1);
   if (help && !models.HelpItem) throw new Error("settings schema needs the HelpItem type");
@@ -170,9 +169,7 @@ export function nativeSettings(schema, pages, words, windows = false, defined = 
   const types = Object.entries(models).filter(([name]) => !defined.has(name))
     .map(([name, model]) => declaration(name, model, windows));
   if (!windows) {
-    const keys = Object.keys(words["en-US"] ?? {});
-    return [header, "", ...types, "", "enum SettingsDeclaration {", "    static let pages: [SettingsPage] = [",
-      ...values.map((value) => `        ${value},`), "    ]", ...swiftAccessors(pages), "",
+    return [header, "", ...types, "", "enum SettingsDeclaration {", "", ...swiftRows(pages, models), "",
       ...(welcome ? [`    static let onboarding = ${welcome}`, ""] : []),
       ...(helpItems ? [`    static let help: [HelpItem] = ${helpItems}`, ""] : []),
       ...(statusItems ? [`    static let statusMenu: [StatusItem] = ${statusItems}`, ""] : []),
@@ -181,13 +178,12 @@ export function nativeSettings(schema, pages, words, windows = false, defined = 
       "    }",
       "",
       "    static func text(_ id: String, in language: Language) -> String {",
-      "        words[id].map { PickerWords.text($0, in: language) } ?? id",
+      "        PickerWord(rawValue: id).map { PickerWords.text($0, in: language) } ?? id",
       "    }",
       "",
-      ...(keys.length ? ["    private static let words: [String: PickerWord] = [",
-        ...keys.map((id) => `        ${quoted(id)}: .${swift(id)},`), "    ]"]
-        : ["    private static let words: [String: PickerWord] = [:]"]), "}", ""].join("\n");
+      "}", ""].join("\n");
   }
+  const values = pages.map((page) => literal(models[title], page, models, windows, title));
   const languages = Object.entries(words).map(([language, entries]) => [
     `        [${quoted(language)}] = new() {`,
     ...Object.entries(entries).map(([id, text]) => `            [${quoted(id)}] = ${quoted(text)},`),

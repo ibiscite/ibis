@@ -26,6 +26,8 @@ pub(super) struct Sheet {
     lost: RefCell<Vec<(CardRole, String)>>,
     /// The row that takes the keyboard once it is drawn.
     focus: RefCell<Option<String>>,
+    controls: RefCell<std::collections::HashMap<String, glib::WeakRef<gtk::Widget>>>,
+    drawing: Cell<bool>,
     /// A button was pressed, so the answer starts at its top.
     pressed: Cell<bool>,
     /// What was typed since the last answer.
@@ -407,6 +409,8 @@ impl Sheet {
             revision: Cell::default(),
             lost: RefCell::default(),
             focus: RefCell::default(),
+            controls: RefCell::default(),
+            drawing: Cell::default(),
             pressed: Cell::default(),
             typed: RefCell::default(),
         });
@@ -509,13 +513,18 @@ impl Sheet {
 
     /// Give `widget` the keyboard if this row is to have it.
     fn focus_row(&self, id: &str, widget: &impl IsA<gtk::Widget>) {
+        self.controls
+            .borrow_mut()
+            .insert(id.into(), widget.as_ref().downgrade());
         if self.focus.borrow().as_deref() != Some(id) {
             return;
         }
         self.focus.take();
         // ListView can bind the row before its dialog is mapped.
         widget.add_tick_callback(|target, _| {
-            target.grab_focus();
+            if !crate::redraw::active(target) {
+                target.grab_focus();
+            }
             glib::ControlFlow::Break
         });
     }
@@ -547,15 +556,8 @@ impl Sheet {
                 .title(title)
                 .use_markup(false)
                 .use_subtitle(true)
-                .expression(gtk::PropertyExpression::new(
-                    gtk::StringObject::static_type(),
-                    None::<&gtk::Expression>,
-                    "string",
-                ))
-                .enable_search(names.len() > 8)
-                .model(&gtk::StringList::new(&names))
-                .selected(choice.selected as u32)
                 .build();
+            crate::redraw::choices(&menu, &names, choice.selected as u32);
             menu.upcast_ref::<gtk::Widget>()
                 .update_property(&[gtk::accessible::Property::Label(title)]);
             let group = adw::PreferencesGroup::new();
@@ -565,6 +567,7 @@ impl Sheet {
             let (weak, owner, id) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone());
             menu.connect_selected_notify(move |menu| {
                 if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade())
+                    && !sheet.drawing.get()
                     && menu.is_mapped()
                     && menu.selected() != gtk::INVALID_LIST_POSITION
                 {
@@ -738,8 +741,27 @@ impl Sheet {
             self.scroll.vadjustment().set_value(0.0);
         }
         let place = card.rows.iter().position(|row| Some(&row.id) == card.focus.as_ref());
+        self.drawing.set(true);
+        self.controls.borrow_mut().retain(|_, weak| weak.upgrade().is_some());
+        let active = self.controls.borrow().iter().find_map(|(id, weak)| {
+            let widget = weak.upgrade()?;
+            crate::redraw::active(&widget).then(|| (id.clone(), widget))
+        });
         self.focus.replace(card.focus);
-        self.update_rows(card.rows);
+        self.update_rows(card.rows, active);
+        self.drawing.set(false);
+        // An explicit transition can target an already bound row. Do not
+        // force a second bind just to give that control the keyboard.
+        let requested = self.focus.borrow().clone();
+        if let Some(id) = requested
+            && let Some(widget) = self.controls.borrow().get(&id).and_then(glib::WeakRef::upgrade)
+            && widget.is_mapped()
+        {
+            self.focus.take();
+            if !crate::redraw::active(&widget) {
+                widget.grab_focus();
+            }
+        }
         if let Some(at) = scroll {
             // Splicing rows and focusing their replacement can both move the viewport.
             let revision = card.revision;
@@ -755,14 +777,42 @@ impl Sheet {
         }
     }
 
-    fn update_rows(&self, rows: Vec<CardRow>) {
+    fn update_rows(&self, rows: Vec<CardRow>, active: Option<(String, gtk::Widget)>) {
         let before = self.rows.n_items() as usize;
+        let old = |i: usize| self.rows.item(i as u32).and_downcast::<glib::BoxedAnyObject>().unwrap();
+        // Splice on either side of the interaction. One large splice can
+        // unbind an unchanged control between two changed neighbours.
+        if let Some((id, widget)) = active
+            && let Some(i) = (0..before).find(|i| old(*i).borrow::<CardRow>().id == id)
+            && let Some(j) = rows.iter().position(|row| row.id == id)
+        {
+            let stored = old(i);
+            let mut last = stored.borrow_mut::<CardRow>();
+            let next = &rows[j];
+            if let Some(combo) = widget.downcast_ref::<adw::ComboRow>()
+                && let Some(choice) = &next.choice
+            {
+                let names: Vec<_> = choice.options.iter().map(String::as_str).collect();
+                crate::redraw::choices(combo, &names, choice.selected as u32);
+                last.choice.clone_from(&next.choice);
+            }
+            if *last == *next {
+                drop(last);
+                self.focus.take();
+                self.patch(i + 1, before - i - 1, &rows[j + 1..]);
+                self.patch(0, i, &rows[..j]);
+                return;
+            }
+        }
+        self.patch(0, before, &rows);
+    }
+
+    fn patch(&self, offset: usize, before: usize, rows: &[CardRow]) {
         let same = |i: usize, row: &CardRow| {
             self.rows
-                .item(i as u32)
+                .item((offset + i) as u32)
                 .and_downcast::<glib::BoxedAnyObject>()
-                // The row that gets the keyboard is drawn again to take it.
-                .is_some_and(|old| *old.borrow::<CardRow>() == *row && self.focus.borrow().as_ref() != Some(&row.id))
+                .is_some_and(|old| *old.borrow::<CardRow>() == *row)
         };
         let start = rows
             .iter()
@@ -783,7 +833,10 @@ impl Sheet {
             .cloned()
             .map(glib::BoxedAnyObject::new)
             .collect();
-        self.rows.splice(start as u32, (before - start - end) as u32, &added);
+        let removed = before - start - end;
+        if removed != 0 || !added.is_empty() {
+            self.rows.splice((offset + start) as u32, removed as u32, &added);
+        }
     }
 }
 
@@ -791,6 +844,81 @@ impl Sheet {
 mod tests {
     use super::*;
     use ibis_core::contract::home::{CardInput, CardMore, CardTick};
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn preparation_keeps_the_open_choice_between_changed_rows() {
+        let (_app, home) = super::super::tests::new_home("org.ibiscite.Test.CardChoice");
+        home.window.present();
+        let show = |revision: u64, options: Vec<&str>| {
+            let note = |id: &str| CardRow {
+                id: id.into(),
+                details: vec![revision.to_string()],
+                ..Default::default()
+            };
+            home.show_card(
+                HomeCard {
+                    base: 1,
+                    revision,
+                    heading: "Share".into(),
+                    message: None,
+                    focus: Some("as".into()),
+                    buttons: vec![],
+                    rows: vec![
+                        note("first"),
+                        CardRow {
+                            id: "as".into(),
+                            title: Some("As".into()),
+                            choice: Some(ibis_core::contract::home::CardChoice {
+                                options: options.into_iter().map(String::from).collect(),
+                                selected: 0,
+                            }),
+                            ..Default::default()
+                        },
+                        note("last"),
+                    ],
+                },
+                true,
+            );
+        };
+        show(1u64, vec!["List", "Citation"]);
+        let sheet = home.library.card.borrow().clone().unwrap();
+        let menu = || {
+            sheet
+                .controls
+                .borrow()
+                .get("as")?
+                .upgrade()?
+                .downcast::<adw::ComboRow>()
+                .ok()
+        };
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while menu().is_none_or(|row| !row.is_mapped()) {
+            assert!(std::time::Instant::now() < deadline, "the card did not map");
+            context.iteration(false);
+        }
+        let row = menu().unwrap();
+        assert!(row.grab_focus());
+        let keys = row
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|item| item.ok()?.downcast::<gtk::EventControllerKey>().ok())
+            .find(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
+            .unwrap();
+        assert!(keys.emit_by_name::<bool>("key-pressed", &[&gdk::Key::space, &65u32, &gdk::ModifierType::empty()]));
+        let open = || crate::redraw::popup(row.upcast_ref()).is_some();
+        assert!(open());
+        let model = row.model().unwrap();
+        show(2, vec!["List", "Citation"]);
+        assert_eq!(menu(), Some(row.clone()));
+        assert_eq!(row.model(), Some(model.clone()));
+        assert!(open());
+        show(3, vec!["List", "Citation", "Text"]);
+        assert_eq!(model.n_items(), 3);
+        assert!(open());
+        home.window.destroy();
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
@@ -814,6 +942,7 @@ mod tests {
             ..Default::default()
         };
         let role = |role, label: &str, enabled| CardButton {
+            explicit: false,
             role,
             label: label.into(),
             lost: None,
