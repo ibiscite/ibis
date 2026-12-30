@@ -8,8 +8,12 @@ use ibis_core::contract::{
     Snapshot,
 };
 use ibis_os::atomic_file::AtomicFile;
+use ibis_os::scratch::{Area, Scratch};
 use std::path::{Path, PathBuf};
-use std::{fs, io, time::Duration};
+use std::{
+    io,
+    time::{Duration, SystemTime},
+};
 
 fn citing(
     items: Vec<ItemRef>,
@@ -28,23 +32,15 @@ fn citing(
     }
 }
 
+const PACKS: Area = Area::tree("ibis-pack-");
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
     let root = crate::identity::cache_dir()
         .ok_or(io::ErrorKind::NotFound)?
         .join("staged-packs");
-    for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().starts_with("ibis-pack-")
-            && entry.file_type().is_ok_and(|kind| kind.is_dir())
-            && entry
-                .metadata()
-                .and_then(|info| info.modified())
-                .and_then(|time| time.elapsed().map_err(io::Error::other))
-                .is_ok_and(|age| age > Duration::from_secs(24 * 60 * 60))
-        {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
+    PACKS.sweep(&root, SystemTime::now(), |age, _| age < DAY);
     Ok(root)
 }
 
@@ -104,7 +100,7 @@ impl Work {
             .map_err(|error| self.words.error(error))
     }
 
-    pub(super) fn stage(&self, document: Option<&Path>) -> Result<tempfile::TempDir, String> {
+    pub(super) fn stage(&self, document: Option<&Path>) -> Result<Scratch, String> {
         let origin = document
             .map(|path| super::saving::Origin::read(&self.engine, path, &self.cancel))
             .transpose()
@@ -114,7 +110,7 @@ impl Work {
         clear_old_packs()
             .and_then(|root| {
                 ibis_os::paths::private_folder(&root)?;
-                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+                PACKS.create(&root)
             })
             .map_err(|_| self.words.get("picker-native-request-failed"))
     }
@@ -222,7 +218,9 @@ impl Work {
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Keep the staging directory for a day.
         let sends = self.send_offers(review.sending)?;
-        let _ = stage.keep();
+        stage
+            .hand_off()
+            .map_err(|_| self.words.get("picker-native-request-failed"))?;
         Ok(StagedPack {
             references: review.titles.len(),
             files: pack.files.len(),
@@ -259,4 +257,36 @@ impl Work {
         })
         .map_err(|error| self.words.error(error))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn startup_leaves_new_packs_and_reclaims_expired_ones_only_with_proof() {
+    let root = clear_old_packs().unwrap();
+    ibis_os::paths::private_folder(&root).unwrap();
+    let live = PACKS.create(&root).unwrap();
+    let pack = PACKS.create(&root).unwrap();
+    let path = pack.path().to_owned();
+    let folder = path.join("pack");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("list.bib"), "invented").unwrap();
+    pack.hand_off().unwrap();
+    let other = tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(&root).unwrap();
+    std::fs::write(other.path().join("notes"), "unrelated").unwrap();
+    crate::Engine::new().unwrap();
+    assert!(folder.join("list.bib").exists());
+    let expire = |dir: &Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(dir.with_extension("owner"))
+            .unwrap()
+            .set_modified(SystemTime::now() - DAY - Duration::from_secs(60))
+            .unwrap();
+    };
+    expire(&path);
+    expire(live.path());
+    crate::Engine::new().unwrap();
+    assert!(live.path().exists());
+    assert!(!path.exists() && !path.with_extension("owner").exists());
+    assert!(other.path().join("notes").exists());
 }
