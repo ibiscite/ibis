@@ -307,6 +307,7 @@ impl Page {
 
         // GtkTextView exposes GtkAccessibleText. Its native keyboard selection
         // also feeds the same engine geometry as a gesture over the PDF.
+        let view = self.text.downgrade();
         buffer.connect_mark_set(move |buffer, _, mark| {
             if !mark
                 .name()
@@ -318,6 +319,11 @@ impl Page {
             let bounds = buffer
                 .selection_bounds()
                 .map(|(start, end)| start.offset() as usize..end.offset() as usize);
+            // GTK also ends a selection when words are selected elsewhere. That is
+            // not this reader's choice, and a comparison still needs the passage.
+            if bounds.is_none() && view.upgrade().is_some_and(|view| !view.has_focus()) {
+                return;
+            }
             select(SelectionInput::transcript(&text, bounds));
         });
     }

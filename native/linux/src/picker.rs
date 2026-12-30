@@ -148,6 +148,8 @@ struct Picker {
     opening: Cell<Option<u64>>,
     scene: RefCell<Option<Arc<PickerScene>>>,
     menu_return: RefCell<Option<key_presses::MenuReturn>>,
+    /// The opening and time of a key that opens a menu whose scene is still on its way.
+    menu_coming: Cell<Option<(u64, Instant)>>,
     held: RefCell<HashSet<u32>>,
     numbering: Cell<bool>,
     results: gtk::ListBox,

@@ -138,6 +138,7 @@ impl Picker {
             opening: Cell::default(),
             scene: RefCell::default(),
             menu_return: RefCell::default(),
+            menu_coming: Cell::default(),
             held: RefCell::default(),
             numbering: Cell::default(),
             pending_speech: RefCell::default(),
@@ -255,6 +256,7 @@ impl Picker {
                 && !picker.composing.get()
                 && !picker.assigning.get()
                 && filter.is_child_visible()
+                && picker.menu_coming.get().is_none()
                 && let Some(at) = picker.drawn()
             {
                 picker.menu_return.take();
