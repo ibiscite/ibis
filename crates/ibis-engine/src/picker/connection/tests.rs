@@ -1,4 +1,6 @@
 mod files;
+#[cfg(target_os = "linux")]
+mod writer;
 use super::*;
 use crate::{preview::PreviewTarget, request::ItemSelector};
 use ibis_core::contract::preview::PreviewReply;

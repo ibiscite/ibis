@@ -124,6 +124,10 @@ impl Picker {
             return if repeat && is_return(key) { Stop } else { Proceed };
         }
         let mods = mods & gtk::accelerator_get_default_mod_mask();
+        if key == gdk::Key::Escape {
+            self.escapes.set(self.escapes.get().wrapping_add(1));
+            self.menu_return.take();
+        }
         // A refused opening has no scene to supply a Close button.
         if self.opening.get().is_none() {
             if key == gdk::Key::Escape

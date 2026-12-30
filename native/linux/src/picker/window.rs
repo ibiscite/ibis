@@ -152,6 +152,7 @@ impl Picker {
             outside: Cell::default(),
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
+            escapes: Cell::default(),
             tasks: RefCell::default(),
             share: OnceCell::new(),
             pending_drag: RefCell::default(),
@@ -304,6 +305,12 @@ impl Picker {
         self.search.set_position(-1);
         self.assigning.set(false);
         self.send_text();
+    }
+
+    // The engine returns this opaque guard with work caused by the press.
+    // Escape invalidates waiting work without faking a clipboard change.
+    pub(super) fn press_guard(&self) -> u64 {
+        self.clipboard_changes.get().wrapping_add(self.escapes.get())
     }
 
     pub(super) fn send_text(&self) {

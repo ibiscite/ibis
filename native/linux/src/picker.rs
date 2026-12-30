@@ -115,7 +115,7 @@ impl Drawn {
             connection: picker.process.borrow().as_ref().map(Process::id),
             opening: scene.opening,
             scene: scene.number,
-            clipboard: picker.clipboard_changes.get(),
+            clipboard: picker.press_guard(),
         }
     }
 
@@ -171,6 +171,7 @@ struct Picker {
     outside: Cell<u32>,
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
+    escapes: Cell<u64>,
     tasks: RefCell<HashSet<DeliveryId>>,
     report: Option<crash::Report>,
     share: OnceCell<Box<dyn Fn(Vec<ItemRef>)>>,

@@ -1,4 +1,3 @@
-# One line per refusal, checked against the native picker handlers in tests/parity.rs.
+# What one system still lacks that another has: one line per refusal, checked against
+# the native picker handlers in crates/ibis-engine/tests/parity.rs. It is empty before a release.
 # What a system has no use for is in not-on-this-system.txt instead.
-# Document bibliography offers and citation history need an identity that survives reloads.
-gnome picker document-history
