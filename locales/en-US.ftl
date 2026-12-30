@@ -815,7 +815,7 @@ settings-updates-damaged = The download didn’t match what the release lists, s
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
 # The installer on Linux and Windows, started while Ibis is open.
 setup-open-title = Ibis is open
-setup-open-line = To install this version, Ibis has to quit. It opens again when the new version is in.
+setup-open-line = To install this version, Ibis has to quit. Save what you are typing there first: anything unsaved is lost. Ibis opens again when the new version is in.
 setup-open-button = Quit and Install
 setup-open-later = Not Now
 setup-open-stuck = Ibis didn’t quit
