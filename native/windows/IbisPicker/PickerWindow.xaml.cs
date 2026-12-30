@@ -46,6 +46,9 @@ public sealed partial class PickerWindow : Window
     private readonly List<Event> early = [];
     private readonly List<string> initialTyping = [];
     private PickerTouch? openingFact;
+    private nint capturedEdit;
+    private CitationField? citationField;
+    private PickerDocumentWord? offeredWord;
     private ulong typed;
     // The search text the engine knows: what was sent last, or what it put there itself.
     private string fieldText = "";
@@ -134,6 +137,7 @@ public sealed partial class PickerWindow : Window
         foreach (var preview in previewWindows.ToArray())
             preview.Close();
         CloseSetupWindows();
+        pdfShare.Dispose();
         demoHost?.Close();
         turns.Clear();
         engine?.Dispose();
@@ -283,7 +287,7 @@ public sealed partial class PickerWindow : Window
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
             bool offerLogin = demo is null && editor is null && practice is null &&
                 await WindowsLoginItem.UpdateAsync() is { IsOn: false, CanToggle: true };
-            var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
+            var presentation = new PickerPresentation(CopyFile: true, ShareFile: true, Copy: reason, TargetName: target?.Name,
                 OfferLogin: offerLogin, UpdateReady: SettingsUpdates.ReadyVersion, CrashReport: crashReport?.Written,
                 PasteReady: reason is null);
             bool HistoryEnabled() => !captureSuperseded && captured == capture && settingsReadProblem is null &&
@@ -296,10 +300,37 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested || source != libraryRevision)
                 return;
             openedDocument = canRead && HistoryEnabled() ? continuing ?? saved?.History : null;
+            if (summoned)
+            {
+                citationField = null;
+                offeredWord = null;
+                if (choice?.Enabled is true && reason is null && demo is null && editor is null && writerToken is null &&
+                    practice is null && !searchScreenOnOpen && captured is { Window: not 0, Selection: null } &&
+                    captured.Window == targetWindow && capture == captured && !captureSuperseded && AppWindow.IsVisible)
+                {
+                    PickerDocument? fact = null;
+                    CitationField? field = null;
+                    if (WordHistory.CanRead(captured, targetWindow, savedSettings?.Preferences.WordFields == true, editor))
+                        fact = await WordPane.OfferAsync(targetWindow, openedDocument?.Identity, closing.Token);
+                    else if (capturedEdit != 0 && CitationField.IsEdit(capturedEdit) && !target!.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        field = await CitationField.ReadAsync(capturedEdit);
+                        fact = field is null ? new PickerDocumentUnavailable() : field.Context();
+                    }
+                    if (source != libraryRevision || closing.IsCancellationRequested) return;
+                    if (capture == captured && !captureSuperseded && AppWindow.IsVisible)
+                    {
+                        offeredWord = fact as PickerDocumentWord;
+                        citationField = field;
+                        presentation = presentation with { Document = fact };
+                    }
+                }
+            }
             if (Shortcut() && saved is not null)
                 presentation = presentation with { ForegroundDocument = saved.Url };
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: resume, summoned: summoned, editor: editor,
+                app: target?.App, identity: target?.Identity, site: target?.Site,
+                choose: shareChoice is null ? null : PickerChoose.Many, resume: resume && shareChoice is null, summoned: summoned, editor: editor,
                 presentation: editor is null ? presentation : null, historyDocument: openedDocument, writerToken: openedWriterToken);
         }
         catch (PickerRequestException refusal)
@@ -430,7 +461,8 @@ public sealed partial class PickerWindow : Window
     private void OpenForTarget(bool summoned = true, string? writerToken = null, NativeCapture? shortcut = null)
     {
         reopenFor = capture;
-        BeginLibraryOpen();
+        // A reconnect or a settings refresh continues the search in the open window.
+        BeginLibrarySwitch(summoned ? "" : Search.Text);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned, writerToken: writerToken, shortcut: shortcut));
     }
 
@@ -681,6 +713,8 @@ public sealed partial class PickerWindow : Window
         if (engine is { } client)
             foreach (var task in early.OfType<EventTask>()) Carry(client, task.Task);
         early.Clear();
+        heldForMenu = null;
+        menuReturn = null;
         fieldText = "";
         appliedText = null;
         remark = null;

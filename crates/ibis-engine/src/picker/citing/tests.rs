@@ -208,6 +208,21 @@ fn receipt(desk: &mut Desk, outcome: Outcome) -> Arc<Screen> {
 }
 
 #[test]
+fn cite_hints_at_the_current_copy_key_only_when_pasting() {
+    let mut desk = Desk::new(LIBRARY);
+    for pastes in [true, false] {
+        over_an_app(&mut desk, |front| front.pastes = pastes);
+        desk.search("atlas");
+        let scene = desk.session.scene(None, false, "APA", &[]);
+        let cite = scene.buttons.iter().find(|b| b.id == "cite").unwrap();
+        let copy = scene.buttons.iter().find(|b| b.id == "copy").unwrap();
+        let key = crate::keys::Binding::from(&copy.keys[0]).label(crate::SYSTEM);
+        let hint = crate::catalogue::say(Language::English, "picker-copy-instead", &[("key", &key)]);
+        assert_eq!(cite.description.as_ref().is_some_and(|d| d.contains(&hint)), pastes);
+    }
+}
+
+#[test]
 fn return_sends_the_citation_its_screen_offered_once() {
     let mut desk = Desk::new(LIBRARY);
     over_an_app(&mut desk, |_| {});
@@ -477,6 +492,42 @@ fn start_over_remembers_what_the_search_gave_the_shelf() {
 }
 
 #[test]
+#[cfg(target_os = "windows")]
+fn arrows_move_the_same_added_reference_only_outside_text_editing() {
+    use ibis_core::contract::picking::{PickerScene, PickerTouch};
+    let arrow = |scene: &PickerScene, name: &str| {
+        scene
+            .buttons
+            .iter()
+            .find(|b| b.keys.iter().any(|k| k.key == name && k.modifiers.is_empty()))
+            .map(|b| PickerTouch::Button {
+                id: b.id.clone(),
+                on: None,
+            })
+    };
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas; census");
+    desk.press(Press::Add);
+    let shelf = desk.press(Press::KeepOrder(true));
+    let before = keys(&shelf.citation);
+    let first = desk.session.scene(None, false, "APA", &[]);
+    let left = desk.session.resolve(first.number, arrow(&first, "Left").unwrap());
+    desk.press_on(first.number, left);
+    let moved = desk.settle();
+    assert_eq!(keys(&moved.citation), [before[1], before[0]]);
+    let second = desk.session.scene(None, false, "APA", &[]);
+    let right = desk.session.resolve(second.number, arrow(&second, "Right").unwrap());
+    desk.press_on(second.number, right);
+    assert_eq!(keys(&desk.settle().citation), before);
+    desk.search("tide");
+    let editing = desk.session.scene(None, false, "APA", &[]);
+    assert!(arrow(&editing, "Left").is_none() && arrow(&editing, "Right").is_none());
+    let stale = desk.session.resolve(first.number, arrow(&first, "Left").unwrap());
+    desk.press_on(first.number, stale);
+    assert_eq!(desk.session.person.draft.order(), shelf.shown.added);
+}
+
+#[test]
 fn focus_follows_one_occurrence_and_backspace_follows_the_style() {
     let mut desk = Desk::new(LIBRARY);
     desk.press(Press::Style(Some("apa".into())));
@@ -530,6 +581,34 @@ fn reopening_last_is_one_reversible_replacement() {
     assert_eq!(keys(&back.citation), ["atlas"]);
     assert_eq!(page(&back.citation[0]), Some("32"));
     assert_eq!(back.citation[0].details.prefix.as_deref(), Some("see"));
+}
+
+#[test]
+fn automatic_peek_never_samples_an_online_hit_or_a_stale_search() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.session.alongside = true;
+    let screen = desk.search("atlas");
+    let mut online = screen.citation[0].row.clone();
+    online.id.library = crate::online::lookup_library();
+    assert!(!known::paper(&online));
+    assert!(desk.session.alongside_row().is_some());
+    desk.session.unsaved_hit = Some(Arc::new(serde_json::json!({"title":"Island Atlas"})));
+    assert!(desk.session.sample_asked().is_none());
+    assert!(desk.session.scene(None, false, "APA", &[]).peek.is_none());
+    desk.input(Input::Typed {
+        text: "tide".into(),
+        number: 2,
+    });
+    assert!(desk.session.scene(None, false, "APA", &[]).peek.is_none());
+    desk.settle();
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    let close = scene.peek.unwrap().close;
+    let press = desk.session.resolve(
+        scene.number,
+        ibis_core::contract::picking::PickerTouch::Button { id: close, on: None },
+    );
+    desk.press_on(scene.number, press);
+    assert!(desk.session.scene(None, false, "APA", &[]).peek.is_none());
 }
 
 #[test]

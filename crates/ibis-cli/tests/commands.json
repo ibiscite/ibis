@@ -141,7 +141,7 @@
   "ibis word setup": ["--help Help -h"],
   "ibis word status": ["--help Help -h"],
   "ibis word steps": ["--front SetTrue default=false","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],
-  "ibis word undo": ["--document <document> Set","--window-title <window-title> Set","--window-handle <window-handle> Set","--document-digest <document-digest> Set requires=[(IsPresent, \"window-handle\")]","--help Help -h"],
+  "ibis word undo": ["--document <document> Set","--window-title <window-title> Set","--window-handle <window-handle> Set","--document-digest <document-digest> Set","--help Help -h"],
   "ibis zotero-link": ["[KEY] Set conflicts=id","--id <ID_JSON> Set","--pdf SetTrue default=false","--attachment <KEY> Set","--page <N> Set","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],
   "ibis zotero-web": ["<ACTION> Set required","[LIBRARY]... Append","--key SetTrue default=false","--file <PATH> Append","--zotero-group <GROUP_ID> Append","--source <NAME[=LIBRARY]> Append","--zotero-profile <NAME> Set","--help Help -h"],
   "profile add": {"add_reference":"full","add_to_project":"full","additions":"full","bib_check":"full","check":"full","cite":"full","libraries":"full","search":"full","show":"full","styles":"full","verify":"full"},

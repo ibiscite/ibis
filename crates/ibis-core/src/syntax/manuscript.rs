@@ -1200,7 +1200,17 @@ pub(super) fn pasted_tex<'a>(text: &'a str, work: &mut Work<'_>) -> Option<super
     let name = command_name(text.strip_prefix('\\')?);
     let read = match tex_citation(text, name, work) {
         Ok(read) => read?,
-        Err(()) => return Some(super::read::explicit([], "")),
+        // A selection can stop inside the braces. The keys that were copied are still meant.
+        Err(()) => {
+            let after = text[1 + name.len()..].trim_start_matches('*').trim_start();
+            let copied = after.strip_prefix('{').filter(|body| !body.contains(['{', '}']));
+            let keys = copied.into_iter().flat_map(|body| body.split(',')).map(str::trim);
+            return Some(super::read::explicit(
+                keys.filter(|key| !key.is_empty() && literal_key(key))
+                    .map(Cow::Borrowed),
+                "",
+            ));
+        }
     };
     Some(super::read::explicit(
         read.keys

@@ -185,9 +185,21 @@ fn vendored_art_is_unchanged() {
     assert!(read("plugins/word/vendor/LICENSE-fluent-web-components.txt").contains("Microsoft Corporation"));
     assert!(!read("plugins/word/vendor/NOTICE-fluent-web-components.txt").is_empty());
 
-    let glyphs = Regex::new(r#"(?m)^ *<symbol id="icon-.*</symbol>$"#).unwrap();
-    let pane = read("plugins/word/taskpane.html");
-    let icons: String = glyphs.find_iter(&pane).map(|m| format!("{}\n", m.as_str())).collect();
+    // The shared picker keeps each icon's path. As the symbols they came from, they have the digest of the package's.
+    let scene = read("plugins/word/scene.mjs");
+    let paths = scene
+        .split_once("const paths = {")
+        .unwrap()
+        .1
+        .split_once("};")
+        .unwrap()
+        .0;
+    let glyph = Regex::new(r#""([a-z-]+)": "([^"]+)""#).unwrap();
+    let symbol = |found: regex::Captures<'_>| {
+        let (name, path) = (&found[1], &found[2]);
+        format!("    <symbol id=\"icon-{name}\" viewBox=\"0 0 16 16\"><path d=\"{path}\"/></symbol>\n")
+    };
+    let icons: String = glyph.captures_iter(paths).map(symbol).collect();
     assert_eq!(
         digest(icons.as_bytes()),
         "ecf7ed67696cb5440e8bb8c6b21e7e60bb81f8ecbd7516a4b8df58a2e6ffada5"

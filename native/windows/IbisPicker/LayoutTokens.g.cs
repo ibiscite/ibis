@@ -7,14 +7,11 @@ internal enum PickerFooterBand { Notice, Citation, Actions }
 
 internal static class LayoutTokens
 {
-    internal const int PickerCompactDesktopWidth = 600;
     internal const int PickerHeader = 56;
     internal const int PickerRowMedium = 56;
     internal const int PickerActionRow = 48;
     internal const int PickerPaletteRow = 38;
     internal const int PickerInset = 16;
-    internal const int PickerSideWidth = 340;
-    internal const int PickerFormatRow = 34;
     internal const int SettingsWindowsWidth = 840;
     internal const int SettingsHeight = 540;
     internal const int SettingsMinWidth = 320;

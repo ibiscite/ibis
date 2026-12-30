@@ -59,6 +59,7 @@ public sealed partial class PickerWindow
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
+            NativePaste.ClipboardMessage(Handle, 0, 0, 0);
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             if (demo is null) notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
             {
@@ -139,7 +140,8 @@ public sealed partial class PickerWindow
         {
             editorRequest = null;
             nint foreground = GetForegroundWindow();
-            TakeTarget(foreground, pressedIn);
+            if (shareChoice is null) TakeTarget(foreground, pressedIn);
+            else capture = null;
             var shortcut = fromShortcut && pressedIn is { } pressed && pressed != 0 && capture?.Window == foreground &&
                 MainWindow(foreground) == pressed && !OwnWindowActive(pressed) ? capture : null;
             PresentPopup(foreground, openLibrary: openLibrary, frame: frame, writerToken: writerToken, shortcut: shortcut);
@@ -163,6 +165,8 @@ public sealed partial class PickerWindow
             capture is { Target: not null } taken && MainWindow(taken.Window) != window)
             capture = taken with { Target = null };
         captureSuperseded = false;
+        capturedEdit = capture is { Target.Refusal: null, Selection: null } && capture.Window == foreground
+            ? FocusedField(foreground) : 0;
     }
 
     private void PresentPopup(nint foreground, bool openLibrary = true,
@@ -175,7 +179,7 @@ public sealed partial class PickerWindow
         // Capture can outlast another foreground change. Keep screen search's explicit source.
         nint displayWindow = frame is null ? foreground : GetForegroundWindow();
         PlacePopup(displayWindow, frame: frame?.Window == foreground && displayWindow == foreground ? frame : null);
-        AppWindow.IsShownInSwitchers = true;
+        ShowInSwitchers(true);
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
@@ -433,13 +437,27 @@ public sealed partial class PickerWindow
 
         else if (capture is not null)
             captureSuperseded = true;
-        AppWindow.IsShownInSwitchers = true;
+        ShowInSwitchers(true);
         AppWindow.Show(false);
         if (captureSuperseded) ReportFront(false);
     }
 
+    private void ShowInSwitchers(bool show)
+    {
+        // Desktops without a task switcher can still show and dismiss the picker.
+        try { AppWindow.IsShownInSwitchers = show; }
+        catch (NotImplementedException) { }
+    }
+
     private void HidePopup(bool returnFocus = false, bool forDelivery = false)
     {
+        capturedEdit = 0;
+        citationField = null;
+        offeredWord = null;
+        // A chooser has no paste destination. Never reactivate an earlier editor.
+        if (shareChoice is not null) returnFocus = false;
+        shareChoice?.TrySetResult(null);
+        shareChoice = null;
         pickerReview?.Hide();
         checkingLibrary = false;
         handingOff = forDelivery;
@@ -462,7 +480,7 @@ public sealed partial class PickerWindow
             else
                 demo.Activate();
         }
-        AppWindow.IsShownInSwitchers = false;
+        ShowInSwitchers(false);
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
         if (shown)
@@ -478,11 +496,23 @@ public sealed partial class PickerWindow
         if (ShortcutRegistered)
             UnregisterHotKey(Handle, openingId);
         if (popupSubclass is { } subclass)
+        {
+            NativePaste.ClipboardMessage(Handle, 0x0306, 0, 0);
             RemoveWindowSubclass(Handle, subclass, OpenPickerHotKey);
+        }
     }
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
+        // WM_RENDERFORMAT, WM_RENDERALLFORMATS and WM_DESTROYCLIPBOARD.
+        if (message is 0x0305 or 0x0306 or 0x0307)
+        {
+            uint reader = 0;
+            if (message == 0x0305 && GetOpenClipboardWindow() is var window && window != 0)
+                GetWindowThreadProcessId(window, out reader);
+            NativePaste.ClipboardMessage(hwnd, message, (uint)key, reader);
+            return 0;
+        }
         // WM_ACTIVATEAPP also catches leaving from the PDF window.
         if (message == 0x001C && key == 0 && AppWindow.IsVisible)
         {
@@ -687,6 +717,9 @@ public sealed partial class PickerWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetOpenClipboardWindow();
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetAncestor(nint hwnd, uint flags);

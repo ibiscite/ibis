@@ -21,6 +21,7 @@ struct Fake {
     window: Cell<usize>,
     control: Cell<Option<NonZeroUsize>>,
     runtime: Option<Vec<i32>>,
+    selection: Option<(i32, i32)>,
     runtime_requested: Cell<bool>,
     before_last: Option<fn(&Fake)>,
     held_back: Cell<bool>,
@@ -60,6 +61,7 @@ impl Fake {
             window: Cell::new(100),
             control: Cell::new(NonZeroUsize::new(101)),
             runtime: Some(vec![11, 22]),
+            selection: Some((12, 12)),
             runtime_requested: Cell::new(false),
             before_last: None,
             held_back: Cell::new(false),
@@ -170,6 +172,7 @@ impl TicketDesk for Fake {
         }?;
         Some(Field {
             password,
+            selection: self.selection,
             runtime: if check_runtime { self.runtime.clone() } else { None },
         })
     }
@@ -223,6 +226,7 @@ fn focus(window: usize) -> Focus {
     Focus {
         active: window,
         control: NonZeroUsize::new(window + 1),
+        selection: Some((12, 12)),
         runtime: Some(vec![11, 22]),
     }
 }
@@ -468,6 +472,57 @@ fn blocked_key_ups_are_retained_and_recovered_before_any_later_paste() {
             deliver_ticket(&desk, &ticket(), consent(true)),
             Delivered::Pasted
         ));
+    }
+}
+
+#[test]
+fn a_moved_or_unprovable_caret_in_the_same_word_field_stops_the_paste() {
+    for changed in [Some((13, 13)), Some((12, 14)), None] {
+        let mut desk = Fake::new("citation");
+        desk.selection = changed;
+        assert_eq!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            Delivered::Copied(CopyReason::TargetChanged)
+        );
+        assert!(desk.events.borrow().is_empty());
+    }
+}
+
+#[test]
+fn an_opening_shortcut_or_click_during_the_last_checks_cancels_delivery() {
+    for interrupt in [|d: &Fake| d.generation.set(12), |d: &Fake| d.acted.set(true)] {
+        let mut desk = Fake::new("citation");
+        desk.before_last = Some(interrupt);
+        assert_eq!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            Delivered::Copied(CopyReason::TargetChanged)
+        );
+        assert!(desk.events.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_busy_clipboard_in_the_last_check_can_clear_or_be_cancelled() {
+    for cancel in [false, true] {
+        let mut desk = Fake::new("citation");
+        desk.before_last = Some(|desk| {
+            if desk.posts.borrow().len() == 1 {
+                desk.sequence.set(None);
+            }
+        });
+        desk.after_focus_wait = Some(if cancel {
+            |d, _| d.generation.set(12)
+        } else {
+            |d, _| d.sequence.set(Some(17))
+        });
+        let result = deliver_ticket(&desk, &ticket(), consent(true));
+        if cancel {
+            assert_eq!(result, Delivered::Copied(CopyReason::TargetChanged));
+            assert!(desk.events.borrow().is_empty());
+        } else {
+            assert_eq!(result, Delivered::Pasted);
+            assert_eq!(desk.input_requests.borrow().len(), 1);
+        }
     }
 }
 

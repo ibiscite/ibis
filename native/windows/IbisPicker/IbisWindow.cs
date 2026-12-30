@@ -353,7 +353,15 @@ public sealed partial class IbisWindow : Window
     }
 
     /// <summary>What the keys do here, as saved in Settings.</summary>
-    internal HomeShortcut[] Shortcuts { get; set; } = [];
+    internal HomeShortcut[] Shortcuts
+    {
+        get;
+        set
+        {
+            field = value;
+            DrawSelection();
+        }
+    } = [];
 
     // Text keeps its own keys, so Select All, Undo and Paste stay with the list and the window.
     private void ShortcutKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
@@ -362,10 +370,16 @@ public sealed partial class IbisWindow : Window
             Shortcuts.FirstOrDefault(row => PickerKeys.Has(row.Keys, pressed)) is not { } shortcut)
             return;
         bool library = !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem);
+        bool editing = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot)
+            is TextBox or RichEditBox or PasswordBox;
         Action? run = shortcut.Command switch
         {
             HomeCommand.FindReferences when ReferenceEquals(Navigation.SelectedItem, LibraryItem) =>
                 () => LibrarySearch.Focus(FocusState.Keyboard),
+            HomeCommand.SelectAll when library && !editing => () => _ = SelectAllLibraryAsync(),
+            HomeCommand.UndoChange when library && !editing && libraryView?.Undo is { } undo =>
+                () => _ = ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)),
+            HomeCommand.PasteReferences when library && !editing => PasteIntake,
             HomeCommand.NewReference => AddReference,
             HomeCommand.ShowDetails when library && libraryPane != LibraryPaneKind.None => CloseLibraryPane,
             HomeCommand.ShowDetails when library && LibraryRows.SelectedItems.Count == 1 => OpenLibraryDetails,
@@ -395,22 +409,6 @@ public sealed partial class IbisWindow : Window
 
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Z && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
-            && PickerKeys.IsDown(VirtualKey.Control) && !PickerKeys.IsDown(VirtualKey.Shift)
-            && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
-        {
-            if (libraryView?.Undo is { } undo) _ = ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change));
-            else return;
-            args.Handled = true;
-            return;
-        }
-        if (args.Key == VirtualKey.V && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
-            && PickerKeys.IsDown(VirtualKey.Control)
-            && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
-        {
-            args.Handled = true;
-            PasteIntake();
-        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();

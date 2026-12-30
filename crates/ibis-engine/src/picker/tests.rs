@@ -332,6 +332,33 @@ fn picker_title_keeps_comparisons_and_drops_formatting() {
 }
 
 #[test]
+fn a_collection_match_names_the_right_parent_when_names_repeat() {
+    let home = crate::test_support::scratch().unwrap();
+    let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
+    let database = rusqlite::Connection::open(home.path().join("library/zotero.sqlite")).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO collections VALUES(31,1,'FOLDER01','North',NULL),(32,1,'FOLDER02','South',NULL),
+            (33,1,'FOLDER03','Lagoons',31),(34,1,'FOLDER04','Lagoons',32);
+         INSERT INTO collectionItems VALUES(34,10);",
+        )
+        .unwrap();
+    drop(database);
+    let open = json!({"action":"open-zotero","profile":"Invented library"});
+    engine
+        .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    let found = find(&engine, "lagoons", &[], Language::English);
+    let reasons = &found.sections[0].rows[0].match_reasons;
+    assert!(
+        reasons
+            .iter()
+            .any(|why| why.contains("Lagoons") && why.contains("South")),
+        "{reasons:?}"
+    );
+}
+
+#[test]
 fn search_explains_an_author_hidden_by_et_al() {
     let (_dir, engine) = library(vec![json!({
         "id":"birds", "title":"Invented birds", "type":"book",

@@ -15,8 +15,31 @@ public sealed partial class PickerWindow
     private PickerDropped? pendingDrop;
     private IbisWindow? ibisWindow;
     private bool checkingLibrary;
+    private TaskCompletionSource<ItemRef[]?>? shareChoice;
 
-    private (PickerResult Row, Gesture? At, PickerTouch? Touch)? rowDown;
+    private async Task<ItemRef[]?> ChooseForShare(CancellationToken cancellation)
+    {
+        if (shareChoice is not null || demo is not null || practice is not null || editorRequest is not null ||
+            closing.IsCancellationRequested || cancellation.IsCancellationRequested || !EnsureEngine()) return null;
+        if (AppWindow.IsVisible) HidePopup();
+        var pending = shareChoice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancellation.Register(() => pending.TrySetResult(null));
+        try
+        {
+            ShowPopup(forceForeground: true);
+            return await pending.Task;
+        }
+        finally
+        {
+            if (shareChoice == pending)
+            {
+                shareChoice = null;
+                if (AppWindow.IsVisible) HidePopup();
+            }
+        }
+    }
+
+    private (PickerResult Row, Gesture? At, PickerTouch? Touch, bool File)? rowDown;
     private sealed record Tap(ItemRef Item, string Cite, ulong Row, ulong Time, Windows.Foundation.Point Where);
     private Tap? lastTap, pendingTap;
 
@@ -28,9 +51,9 @@ public sealed partial class PickerWindow
         if (container.Content is not PickerResult result || PlaceOf(result) is not { } row || scene is null) return;
         var point = args.GetCurrentPoint(Results);
         for (var node = args.OriginalSource as DependencyObject; node is not null && node != container; node = VisualTreeHelper.GetParent(node))
-            if (node is Button)
+            if (node is Button or Border { Name: "RowPdf" })
             {
-                rowDown = (result, Drawn(), null);
+                rowDown = (result, Drawn(), null, node is Border);
                 return;
             }
         var place = scene.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(row));
@@ -41,7 +64,7 @@ public sealed partial class PickerWindow
         var id = PickerKeys.IsDown(VirtualKey.Control) ? place?.Toggle : twice ? place?.Activate : null;
         pendingTap = twice || !point.Properties.IsLeftButtonPressed || id is not null ? null :
             new(result.Row.Id, result.Row.Cite, row, point.Timestamp, point.Position);
-        rowDown = (result, Drawn(), id is null ? new PickerTouchRow(row) : new PickerTouchButton(id, new PickerSpotRow(row)));
+        rowDown = (result, Drawn(), id is null ? new PickerTouchRow(row) : new PickerTouchButton(id, new PickerSpotRow(row)), false);
     }
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListViewItem, object> trackedRows = new();
@@ -51,8 +74,9 @@ public sealed partial class PickerWindow
         if (!trackedRows.TryAdd(container, this))
             return;
         container.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => RowDown(container, args)), true);
-        EnableDrag(container, () => rowDown is { Touch: not null } held && held.Row == container.Content
-            ? PlaceOf(held.Row) : null);
+        EnableDrag(container, () => rowDown is { } held && held.Row == container.Content &&
+            (held.File || held.Touch is not null) && PlaceOf(held.Row) is { } index
+            ? (index, held.File) : null);
         container.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
         {
             var held = rowDown;
@@ -141,7 +165,17 @@ public sealed partial class PickerWindow
 
         if (row.FindName("RowButtons") is PickerFooter buttons && PlaceOf(result) is { } index)
         {
-            var inline = scene?.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(index))?.Inline;
+            var menu = scene?.RowMenus.FirstOrDefault(menu => menu.Rows.Contains(index));
+            var inline = menu?.Inline;
+            if (row.FindName("RowPdf") is Border pdf)
+            {
+                pdf.Visibility = Shown(menu?.DragFile is not null);
+                if (menu?.DragFile is { } label)
+                {
+                    AutomationProperties.SetName(pdf, label);
+                    ToolTipService.SetToolTip(pdf, label);
+                }
+            }
             buttons.MaxWidth = Math.Max(100, Layout.ActualWidth / 3);
             ShowButtons(buttons, Named(inline), on: new PickerSpotRow(index));
             buttons.Visibility = Shown(buttons.Children.Count > 0);
@@ -201,6 +235,7 @@ public sealed partial class PickerWindow
         }
         var window = new IbisWindow
         {
+            ChooseReferences = ChooseForShare,
             ShowSettings = () => OpenSettings(),
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = LookUp,

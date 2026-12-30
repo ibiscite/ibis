@@ -894,7 +894,6 @@ fn pasted_latex_and_manuscript_keys_agree() {
         r"\cite{#1,*}",
         r"\cite[see]% why
 {d}",
-        r"\cite{unfinished",
     ] {
         let mut work = Work::new(2048, &|| false);
         let pasted = super::super::read::citation(text, &mut work).unwrap().unwrap();
@@ -902,4 +901,11 @@ fn pasted_latex_and_manuscript_keys_agree() {
         let keys = doc.citations.iter().flat_map(|c| c.cites.iter().map(|k| &*k.key));
         assert_eq!(pasted.keys, keys.collect::<Vec<_>>(), "{text}");
     }
+    // Copied text can stop inside the braces. In a document that citation is damaged.
+    let mut work = Work::new(2048, &|| false);
+    let half = super::super::read::citation(r"\cite{one, two", &mut work)
+        .unwrap()
+        .unwrap();
+    assert_eq!(half.keys, ["one", "two"]);
+    assert!(scan(TextKind::Latex, r"\cite{one, two", &|| false).citations.is_empty());
 }

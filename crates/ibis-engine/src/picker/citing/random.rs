@@ -239,9 +239,10 @@ fn run(seed: u64) -> usize {
                 let (job, question) = desk.late.swap_remove(i);
                 // Do not prepare a cancelled ticket in place of the active one.
                 let answer = match question {
-                    Question::Citation(_) => {
-                        Answer::Citation(Err(crate::picker::refresh_failed(Language::English, None)), vec![])
-                    }
+                    Question::Citation(_) => Answer::Citation(
+                        Box::new(Err(crate::picker::refresh_failed(Language::English, None))),
+                        vec![],
+                    ),
                     _ => known::answer(&desk.engine, &mut desk.drawn, &question, None, &Cancellation::default()),
                 };
                 desk.input(Input::Answer {

@@ -77,7 +77,7 @@ pub use crate::child::{
 };
 
 #[cfg(target_os = "macos")]
-pub use crate::child::{ChildError, Limits as ChildLimits, run as run_bounded_child};
+pub use crate::child::ChildError;
 #[cfg(unix)]
 pub use crate::child::{run_until_marker, with_writer_lock};
 

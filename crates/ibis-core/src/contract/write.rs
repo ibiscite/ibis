@@ -130,28 +130,6 @@ impl Claim {
 }
 
 impl WriteProblem {
-    /// Whether the same try can work later: a drive, a program or another save
-    /// was in the way. Otherwise what it was for has changed for good.
-    pub fn can_pass(self) -> bool {
-        matches!(
-            self,
-            Self::StoreUnreadable
-                | Self::Busy
-                | Self::NotSaved
-                | Self::Unreadable
-                | Self::BackupFailed
-                | Self::NotWritten
-                | Self::NotPutBack
-                | Self::MergeHalfway
-                | Self::NotOpen
-                | Self::Cancelled
-                | Self::EditsDisabled
-                | Self::ZoteroAuthorization
-                | Self::ZoteroWrite
-                | Self::ZoteroReadOnly
-        )
-    }
-
     /// The one mapping from a write refusal to its message and fix.
     pub fn problem(self) -> Problem {
         self.about(None)
@@ -349,8 +327,6 @@ pub struct WriteOutcome {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WriteResolution {
     pub outcome: WriteOutcome,
-    /// Redrawn in the current language, without a stored citation or app name.
-    pub receipt: Option<super::picker::DeliveryReceipt>,
 }
 
 /// A provider that misses the capture budget leaves no saved contents.

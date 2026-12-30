@@ -1342,6 +1342,10 @@ Check each quotation against the PDF before choosing the pages to correct.
 
 Review the order by citation key before saving. Use the returned token with `ibis bib undo`.
 
+#### About `ibis authorities`
+
+List the authorities in a brief, grouped by kind. The document window can copy the table or save it in a new text file.
+
 #### About `ibis bib fix --journals --protect-capitals`
 
 Use `--journals` for consistent journal names and `--protect-capitals` to preserve capitals such as {DNA}. Either option works alone.
