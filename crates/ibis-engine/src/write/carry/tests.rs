@@ -143,6 +143,31 @@ fn undo_of_a_copied_paragraph_keeps_a_paper_cited_since() {
     }
 }
 
+/// The second document already cites another paper, and the copied line keeps its words.
+#[test]
+fn undo_takes_the_one_added_paper_back_beside_an_older_citation() {
+    let copied = "Lanterns stood by the invented ladders [@fen2023].\n";
+    let two = Two::new(
+        "md",
+        copied,
+        FEN,
+        &format!("Orchards here were quiet [@vale2024].\n\n{copied}"),
+        OTHER_VALE,
+    );
+    let before = two.files();
+    let done = two.ask(two.ask(None).unwrap().confirm).unwrap();
+    assert!(two.files().1.contains("{fen2023,"));
+    let store = two.engine.project_store().unwrap();
+    undo::undo(
+        &store,
+        &two.path("second.md"),
+        &done.undo.unwrap(),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(two.files(), before);
+}
+
 #[test]
 fn a_paper_the_second_list_has_under_another_key_is_cited_by_that_key() {
     let ours = "@article{lanterns,title={Harbour lanterns},author={Vale, Ada},year={2024},doi={10.5555/lamp}}\n";
