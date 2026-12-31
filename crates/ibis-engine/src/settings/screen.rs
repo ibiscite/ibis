@@ -364,7 +364,8 @@ impl Window {
                         } else if let Some(item) = inline
                             .iter_mut()
                             .flat_map(|g| &mut g.rows)
-                            .find(|line| !line.label.is_empty())
+                            // The mark beside the version has words too, but it is a picture.
+                            .find(|line| !line.label.is_empty() && line.facts.is_empty())
                         {
                             item.origin = Some(row.id);
                         }

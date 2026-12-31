@@ -26,7 +26,7 @@ use ibis_core::contract::system_actions::{
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
-    Action, Binding, Capability, Control, Declaration, Native, PageId, Row, RowId, WritingApp,
+    Action, Binding, Capability, Condition, Control, Declaration, Native, PageId, Row, RowId, WritingApp,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -474,8 +474,16 @@ impl Settings {
             .find(|row| row.id == id)
     }
     fn supports(&self, row: &Row) -> bool {
-        row.capability != Capability::ClipboardRestore
-            || crate::give_back::supported(&gtk::prelude::WidgetExt::display(&self.window))
+        match row.binding {
+            // Only a desktop that asks before one app types in another has this row.
+            Binding::Native {
+                key: Native::PasteAccess,
+            } => Compositor::current().uses_keyboard_portal(),
+            _ => {
+                row.capability != Capability::ClipboardRestore
+                    || crate::give_back::supported(&gtk::prelude::WidgetExt::display(&self.window))
+            }
+        }
     }
     pub fn set_ai_additions(&self, label: Option<&str>) {
         self.additions.set_title(label.unwrap_or_default());
@@ -1002,6 +1010,13 @@ impl Settings {
             }
         }
         let mut target = None;
+        let searched = reveal.is_some();
+        let waits_for = reveal.as_ref().and_then(|(id, _)| {
+            let Some(Condition::On { key }) = self.row(*id)?.enabled_when else { return None };
+            let rows = self.declaration.pages.iter().flat_map(|page| &page.groups).flat_map(|group| &group.rows);
+            let first = rows.into_iter().find(|row| matches!(row.binding, Binding::Preference { key: k } if k == key))?;
+            Some((format!("{:?}", first.id), 1))
+        });
         for section in screen.body {
             let mut kept = retained.take_if(|old| old.belongs_to(&section));
             let group = kept.as_ref().map(|old| old.group.clone()).unwrap_or_default();
@@ -1187,13 +1202,16 @@ impl Settings {
                 if !moved || !focus.is_some_and(|w| w.is_ancestor(&s.body)) {
                     adjustment.set_value(position.offset);
                 }
-                if moved {
+                // What the search asked for wins: the list of hits closes in this
+                // turn, and GTK gives its focus to the first row of the page.
+                if moved && !searched {
                     return;
                 }
                 if let Some(target) = target {
                     target.set_focusable(true);
-                    if !target.grab_focus() {
-                        target.child_focus(gtk::DirectionType::TabForward);
+                    // A row that waits for another one can't take the keyboard. That other one gets it.
+                    if !target.grab_focus() && !target.child_focus(gtk::DirectionType::TabForward) {
+                        s.focus.restore(waits_for);
                     }
                     if let Some(viewport) = s.scroll.child().and_downcast::<gtk::Viewport>()
                         && target.is_ancestor(&viewport)
