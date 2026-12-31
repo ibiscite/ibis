@@ -339,6 +339,29 @@ fn latex_skips_both_branches_of_a_nested_box_test_in_inactive_text() {
 }
 
 #[test]
+fn latex_aliases_and_possible_document_ends_do_not_hide_later_citations() {
+    let text = r"\let\ifanon = \iffalse
+\ifanon\cite{first}\else\cite{second}\fi
+\let\citealias\cite
+\cite{last}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert!(read.complete());
+    assert_eq!(
+        cited(read),
+        of(&[(2, 8, &["first"]), (2, 25, &["second"]), (4, 1, &["last"])])
+    );
+    let text = r"\ifdefined\NeverDefined\end{document}\fi
+\cite{live}
+\end{document}
+\cite{past}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert!(!read.complete());
+    assert_eq!(read.problems[0].kind, ScanProblem::UncertainBranch);
+    assert_eq!(cited(read), of(&[(2, 1, &["live"])]));
+    assert!(super::keys(TextKind::Latex, text, &|| false).is_none());
+}
+
+#[test]
 fn latex_conditional_operands_do_not_open_tests_or_citations() {
     let text = r"\ifdefined % this command is the operand
 \iffalse

@@ -1079,8 +1079,8 @@ fn command_name(rest: &str) -> &str {
     &rest[..rest.bytes().take_while(u8::is_ascii_alphabetic).count()]
 }
 
-/// One unexpanded token, with whether TeX ignores spaces after it.
-fn tex_operand<'a>(rest: &'a str, skip_space: bool, work: &mut Work<'_>) -> Option<(&'a str, bool)> {
+/// Read one unexpanded token. Only a control word absorbs following spaces.
+fn tex_operand<'a>(rest: &'a str, skip_space: bool, work: &mut Work<'_>) -> Option<(&'a str, &'a str)> {
     let rest = if skip_space || rest.starts_with('%') {
         skip_comments(rest, work)
     } else {
@@ -1088,23 +1088,42 @@ fn tex_operand<'a>(rest: &'a str, skip_space: bool, work: &mut Work<'_>) -> Opti
     };
     let (length, word) = if let Some(control) = rest.strip_prefix('\\') {
         let name = command_name(control);
-        (1 + name.len().max(control.chars().next()?.len_utf8()), !name.is_empty())
+        (1 + name.len().max(control.chars().next()?.len_utf8()), name)
     } else {
-        (rest.chars().next()?.len_utf8(), false)
+        (rest.chars().next()?.len_utf8(), "")
     };
     work.spend(length);
     Some((&rest[length..], word))
 }
 
-fn tex_conditional_operands<'a>(command: &str, rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
-    match command {
-        "ifdefined" => Some(tex_operand(rest, true, work)?.0),
-        "ifx" => {
-            let (tail, word) = tex_operand(rest, true, work)?;
-            Some(tex_operand(tail, word, work)?.0)
-        }
-        _ => None,
+/// These operands are tokens, not commands to execute. Track aliases as
+/// tests without assuming their value survives macro expansion or grouping.
+fn tex_operands<'a>(
+    command: &str,
+    rest: &'a str,
+    declared: &mut HashSet<&'a str>,
+    work: &mut Work<'_>,
+) -> Option<&'a str> {
+    if !matches!(command, "ifdefined" | "ifx" | "newif" | "let") {
+        return None;
     }
+    let (tail, name) = tex_operand(rest, true, work)?;
+    match command {
+        "ifx" => return Some(tex_operand(tail, !name.is_empty(), work)?.0),
+        "newif" if !name.is_empty() => {
+            declared.insert(name);
+        }
+        "let" => {
+            let value = skip_comments(tail, work);
+            let (after, source) = tex_operand(value.strip_prefix('=').unwrap_or(value), true, work)?;
+            if !name.is_empty() && (TEX_CONDITIONS.contains(&source) || declared.contains(source)) {
+                declared.insert(name);
+            }
+            return Some(after);
+        }
+        _ => {}
+    }
+    Some(tail)
 }
 
 impl Tex {
@@ -1112,7 +1131,6 @@ impl Tex {
         let mut commands = Vec::new();
         let mut conditions = Vec::new();
         let mut inverted = None;
-        let mut declaration = None;
         let mut declared = HashSet::new();
         let mut uncertain = 0;
         let mut uncertain_at = None;
@@ -1132,26 +1150,15 @@ impl Tex {
             }
             let rest = &text[i + 1..];
             let command = command_name(rest);
-            let mut next_control = || {
-                let next = skip_comments(&rest[command.len()..], work);
-                next.starts_with('\\').then(|| text.len() - next.len())
-            };
+            let body = i + 1 + command.len();
             // Only a literal test can make a branch inactive.
-            // Track nested tests without trying to evaluate user macros.
             let skip = match command {
-                name if declaration == Some(i) => {
-                    declared.insert(name);
-                    false
-                }
-                "newif" => {
-                    declaration = next_control();
-                    false
-                }
                 "unless" => {
-                    inverted = next_control();
+                    let next = skip_comments(&text[body..], work);
+                    inverted = next.starts_with('\\').then(|| text.len() - next.len());
                     false
                 }
-                "else" => conditions.len() > uncertain && conditions.last() == Some(&true),
+                "else" => conditions.len() > uncertain && conditions.last() == Some(&Some(true)),
                 "fi" => {
                     conditions.pop();
                     uncertain = uncertain.min(conditions.len());
@@ -1164,7 +1171,7 @@ impl Tex {
                         _ => None,
                     };
                     let active = literal.map(|value| value ^ (inverted == Some(i)));
-                    conditions.push(active == Some(true));
+                    conditions.push(active);
                     active == Some(false)
                 }
                 // Packages can provide tests or ordinary commands with this prefix.
@@ -1178,7 +1185,6 @@ impl Tex {
                 }
                 _ => false,
             };
-            let body = i + 1 + command.len();
             if skip {
                 match inactive_branch(&text[body..], &declared, work) {
                     Ok(Some(end)) => {
@@ -1193,7 +1199,7 @@ impl Tex {
                     Ok(None) => {}
                 }
             }
-            if let Some(tail) = tex_conditional_operands(command, &text[body..], work) {
+            if let Some(tail) = tex_operands(command, &text[body..], &mut declared, work) {
                 at = text.len() - tail.len();
                 blank(&mut bytes, body..at);
                 continue;
@@ -1228,14 +1234,16 @@ impl Tex {
                 work.spend(end - i);
                 blank(&mut bytes, i..end);
                 at = end;
-            } else if uncertain == 0
-                && rest
-                    .strip_prefix("end")
-                    .is_some_and(|after| skip_comments(after, work).starts_with("{document}"))
-            {
-                let len = bytes.len();
-                blank(&mut bytes, i..len);
-                break;
+            } else if command == "end" && skip_comments(&text[body..], work).starts_with("{document}") {
+                work.spend(conditions.len());
+                if uncertain == 0 && !conditions.contains(&None) {
+                    let len = bytes.len();
+                    blank(&mut bytes, i..len);
+                    break;
+                }
+                // An unevaluated branch cannot terminate the whole scan.
+                uncertain_at.get_or_insert(i);
+                at = body;
             } else if let Some(end) = tex_address(rest, work) {
                 blank(&mut bytes, i..i + 1 + end);
                 at = i + 1 + end;
