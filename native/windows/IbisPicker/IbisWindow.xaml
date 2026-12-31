@@ -269,7 +269,8 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Button x:Name="LibraryBack" Margin="{StaticResource GapRelatedRightInset}" Click="LibraryPaneClosed" Visibility="Collapsed" />
-                            <TextBlock x:Name="LibraryPaneTitle" Grid.Column="1" Style="{StaticResource SectionHeadingStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="LibraryPaneTitle" Grid.Column="1" Style="{StaticResource SectionHeadingStyle}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                             <Button x:Name="LibraryPaneClose" Grid.Column="2" Click="LibraryPaneClosed"
                                     Style="{ThemeResource SubtleButtonStyle}">
                                 <FontIcon Glyph="&#xE711;" FontSize="12" />

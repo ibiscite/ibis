@@ -150,6 +150,7 @@ public sealed partial class IbisWindow
         var selected = LibraryRows.SelectedItems.Count == 1 ? (LibraryRows.SelectedItem as LibraryEntry)?.Row : null;
         var query = libraryQuery = libraryQuery with { Selected = selected?.Item };
         if (selected is null || libraryPane == LibraryPaneKind.Check) libraryPane = LibraryPaneKind.None;
+        if (libraryPane == LibraryPaneKind.Reference) LibraryInspector.ChangeView(null, 0, null, true);
         DrawSelection();
         DrawLibraryDetails(null, view.AttachPdf);
         if (selected is null) return;
@@ -256,18 +257,20 @@ public sealed partial class IbisWindow
         else CloseLibraryPane();
     }
 
-    private void OpenLibraryDetails()
-    {
-        ShowLibraryPane(LibraryPaneKind.Reference);
-        // Beside the list the arrows go on through it. Alone, the details need the keyboard.
-        if (NarrowLibrary) LibraryBack.Focus(FocusState.Programmatic);
-    }
+    private void OpenLibraryDetails() => ShowLibraryPane(LibraryPaneKind.Reference);
 
     private void ShowLibraryPane(LibraryPaneKind pane)
     {
+        bool changed = pane != libraryPane;
         libraryPane = pane;
         LayoutLibraryBrowser();
         DrawSelection();
+        if (changed && pane != LibraryPaneKind.None)
+        {
+            LibraryInspector.ChangeView(null, 0, null, true);
+            // When the inspector replaces the list, the keyboard must follow it.
+            if (NarrowLibrary) LibraryBack.Focus(FocusState.Programmatic);
+        }
     }
 
     private void LibraryPaneClosed(object sender, RoutedEventArgs args) => CloseLibraryPane();
@@ -276,7 +279,8 @@ public sealed partial class IbisWindow
     {
         ShowLibraryPane(LibraryPaneKind.None);
         LibraryRows.UpdateLayout();
-        if (LibraryRows.SelectedItem is { } item && LibraryRows.ContainerFromItem(item) is Control row) row.Focus(FocusState.Programmatic);
+        if (LibraryRows.Visibility == Visibility.Collapsed) LibrarySearch.Focus(FocusState.Programmatic);
+        else if (LibraryRows.SelectedItem is { } item && LibraryRows.ContainerFromItem(item) is Control row) row.Focus(FocusState.Programmatic);
         else LibraryRows.Focus(FocusState.Programmatic);
     }
 
