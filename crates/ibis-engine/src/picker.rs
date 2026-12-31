@@ -883,40 +883,41 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
     })
 }
 
-fn search_row(
+fn search_rows(
     engine: &Engine,
     query: &ibis_core::search::query::QueryExplanation,
-    hit: &crate::service::SearchHit,
+    hits: &[crate::service::SearchHit],
     status: Option<&crate::online::status::Status>,
     zotero: Option<&ibis_sources::zotero_source::ZoteroReading>,
     language: Language,
     details: RowDetails,
-) -> Option<PickerRow> {
-    let mut row = row(&hit.item, language, details)?;
-    let hidden = hit.matched.contains(&ibis_core::search::MatchField::Author) && hidden_author_match(&row, query);
-    let collection = hit
-        .matched
-        .contains(&ibis_core::search::MatchField::Collection)
-        .then(|| engine.collection_found(&row.id, query))
-        .flatten();
-    row.match_reasons = match_reasons(
-        &hit.matched,
-        hit.highlight.as_ref(),
-        hit.typo,
-        hit.partial.then_some(hit.clues.as_slice()),
-        hidden,
-        collection.as_deref(),
-        language,
-    );
-    row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
-    // Keep the missing search clues visible even in a compact row.
-    let missing = hit.partial && hit.clues.iter().any(|clue| !clue.matched);
-    show_match(&mut row, missing);
-    if let LibraryObject::Record(record) = &hit.item.object {
-        let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
-        row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
-    }
-    Some(row)
+) -> Vec<PickerRow> {
+    let collections = engine.found_collections(hits, query);
+    hits.iter()
+        .filter_map(|hit| {
+            let mut row = row(&hit.item, language, details)?;
+            let hidden =
+                hit.matched.contains(&ibis_core::search::MatchField::Author) && hidden_author_match(&row, query);
+            row.match_reasons = match_reasons(
+                &hit.matched,
+                hit.highlight.as_ref(),
+                hit.typo,
+                hit.partial.then_some(hit.clues.as_slice()),
+                hidden,
+                collections.get(&row.id).map(String::as_str),
+                language,
+            );
+            row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
+            // Keep the missing search clues visible even in a compact row.
+            let missing = hit.partial && hit.clues.iter().any(|clue| !clue.matched);
+            show_match(&mut row, missing);
+            if let LibraryObject::Record(record) = &hit.item.object {
+                let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
+                row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
+            }
+            Some(row)
+        })
+        .collect()
 }
 
 fn show_match(row: &mut PickerRow, missing: bool) {
@@ -1585,17 +1586,6 @@ pub(crate) fn search(
         }
         let flags = engine.online_status();
         let zotero = engine.zotero_reading_now();
-        let draw = |result: &crate::service::SearchResult, hit: &crate::service::SearchHit| {
-            search_row(
-                engine,
-                &result.parsed_query,
-                hit,
-                flags.as_deref(),
-                zotero.as_ref(),
-                language,
-                details,
-            )
-        };
         // An unfinished filter still offers local completions. A single missing
         // identifier gets the lookup row, while a list keeps its own review.
         near = hidden.is_none()
@@ -1615,7 +1605,15 @@ pub(crate) fn search(
             sample = near::request(&words, &result, picked);
         }
         {
-            let mut rows: Vec<_> = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            let mut rows = search_rows(
+                engine,
+                &result.parsed_query,
+                &result.hits,
+                flags.as_deref(),
+                zotero.as_ref(),
+                language,
+                details,
+            );
             if together {
                 near::limit(&mut rows, near::ROWS, picked);
             }
