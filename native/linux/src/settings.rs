@@ -52,9 +52,11 @@ impl Focus {
 
     fn current(&self, rows: &impl IsA<gtk::Widget>) -> Option<(String, usize)> {
         let focus = rows.root()?.focus()?;
-        self.controls.borrow().iter().find_map(|(id, index, weak)| {
-            let widget = weak.upgrade()?;
-            (focus == widget || focus.is_ancestor(&widget)).then(|| (id.clone(), *index))
+        let controls = self.controls.borrow();
+        std::iter::successors(Some(focus), gtk::Widget::parent).find_map(|widget| {
+            controls.iter().find_map(|(id, index, weak)| {
+                (weak.upgrade().as_ref() == Some(&widget)).then(|| (id.clone(), *index))
+            })
         })
     }
 
@@ -1168,7 +1170,11 @@ impl Settings {
                         if let Some(fold) = &fold {
                             fold.set_expanded(true);
                         }
-                        target = Some(grant.clone().map_or(widget, |row| row.upcast()));
+                        let switch = widget
+                            .downcast_ref::<adw::ActionRow>()
+                            .and_then(|row| row.activatable_widget())
+                            .filter(|control| control.is::<gtk::Switch>() && control.is_sensitive());
+                        target = Some(grant.clone().map(|row| row.upcast()).or(switch).unwrap_or(widget));
                     }
                 }
             }
@@ -2257,6 +2263,50 @@ mod tests {
         settings.sidebar.focus_search();
         settle(&|| settings.placing.get().is_none());
         assert_eq!(place.value(), 300.0);
+        parent.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn refreshing_expanded_settings_keeps_focus_on_the_switch() {
+        let (parent, settings) = window("org.ibiscite.Test.SettingsSwitch");
+        let screen = |number, on| SettingsScreen {
+            number,
+            title: "Ibis Picker".into(),
+            pages: vec![],
+            open: PageId::Picker,
+            detail: None,
+            back: false,
+            search: None,
+            effect: None,
+            working: false,
+            reset: None,
+            body: vec![SettingsSection {
+                symbol: None,
+                caption: None,
+                title: Some("Result details".into()),
+                footer: None,
+                collapsed: true,
+                rows: vec![SettingsLine {
+                    origin: Some(RowId::RowAuthors),
+                    label: "Show authors".into(),
+                    parts: vec![Part::Switch {
+                        id: "row_authors".into(),
+                        on,
+                        enabled: true,
+                    }],
+                    ..Default::default()
+                }],
+            }],
+        };
+        settings.draw(screen(1, true), true, Some((RowId::RowAuthors, None)));
+        settings.window.present();
+        let switch = settings.focus.widget("row_authors", 0).unwrap();
+        assert!(switch.grab_focus());
+        settings.draw(screen(2, false), false, None);
+        let next = settings.focus.widget("row_authors", 0).unwrap();
+        assert_ne!(switch, next);
+        assert_eq!(settings.window.root().unwrap().focus(), Some(next));
         parent.destroy();
     }
 
