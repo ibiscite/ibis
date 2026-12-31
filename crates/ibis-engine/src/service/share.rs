@@ -2268,7 +2268,12 @@ mod tests {
         save_pdf(&engine, &item, &source, true).unwrap();
         assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
         assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
-        assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
+        // macOS may still be checking for writers to the replaced file.
+        let watched = crate::logbook::file::watched(&copy);
+        for entry in std::fs::read_dir(&copies).unwrap() {
+            let path = entry.unwrap().path();
+            assert!(path == copy || watched.contains(&path), "unexpected file {path:?}");
+        }
     }
 
     #[test]

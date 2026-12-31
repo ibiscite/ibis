@@ -380,7 +380,7 @@ static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// The files beside `path` that Ibis asks about now.
 #[cfg(test)]
-pub(super) fn watched(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn watched(path: &Path) -> Vec<PathBuf> {
     let asked = WATCHED.recover_lock().contains(path);
     let files = waiting(path).into_iter().flatten().map(|(file, _)| file);
     files.filter(|_| asked).collect()
