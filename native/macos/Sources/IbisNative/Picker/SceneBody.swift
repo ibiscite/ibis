@@ -66,9 +66,7 @@ struct SceneBody: View {
                             if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
                             else { Text(verbatim: scene.format) }
                             ForEach(scene.footer, id: \.self) { id in
-                                if id != "add" || scene.buttons.contains(where: { $0.id == id && $0.off == nil }) {
-                                    button(id, in: scene).focused($footer, equals: id)
-                                }
+                                button(id, in: scene).focused($footer, equals: id)
                             }
                         }
                         ViewThatFits(in: .horizontal) {

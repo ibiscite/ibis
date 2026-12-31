@@ -25,7 +25,7 @@ from native_check import TestProfile, profile_environment
 # search goes to the citation preview and walks back from there.
 TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
              ("CitationPreviewButton", "the citation preview button"),
-             ("FormatChooser", "the Format button"), ("add", "the Add Reference button"),
+             ("FormatChooser", "the Format button"),
              ("cmd-Actions", "the Actions button"),
              ("MainButton", "the main action"))
 TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
@@ -669,9 +669,9 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
         wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked in the footer")
-        wait(lambda: snapshot(action="add").get("chosen"), "Add Reference in the card footer")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Add Reference to return to search with both references")
-        print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and last.get("preview") == year_only,
+             "Keep My Order to return to search with both references and their locator")
+        print("UIA verified that Keep My Order preserved the citation and returned focus to search", flush=True)
 
         # Give focus to the same disposable document used by the other desktop journeys.
         from shots import DOCUMENT_TITLE, review_document, show_window

@@ -347,7 +347,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    { $_ -in 'add', 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details' } {
+                    { $_ -in 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {
                             $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()

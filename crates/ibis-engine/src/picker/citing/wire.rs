@@ -1796,7 +1796,16 @@ impl Session {
             if desktop {
                 bind(Id::Copy, Some(say("picker-native-copy")));
             }
-            footer.extend(bind(Id::Toggle, Some(say("key-add-to-citation"))));
+            // Shift+Return and Commands always stage the draft. A single match
+            // already has a plus, except in the embedded reference chooser.
+            let add = bind(Id::Toggle, None);
+            let row_adds_draft = s.marked_typed
+                && s.rows.contains(&s.marked)
+                && matches!(self.person.field.parts(), [part] if part.page_for.is_none())
+                && !(self.embedded() && self.choose.is_some());
+            if !row_adds_draft && s.offer.is_some() && s.tokens.iter().any(|token| matches!(token, Token::Typed(_))) {
+                footer.extend(add);
+            }
             bind(Id::Undo, None);
             bind(Id::Redo, None);
             footer.extend(bind(

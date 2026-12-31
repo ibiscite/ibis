@@ -435,6 +435,21 @@ fn a_search_without_a_match_turns_add_off_and_keeps_its_key_for_the_next_words()
 }
 
 #[test]
+fn a_single_match_has_one_plus_and_the_draft_keeps_its_shortcut() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    let found = p.search(opening, 1, "atlas, p. 7");
+    assert!(!found.footer.iter().any(|id| id == "add"));
+    assert!(found.buttons.iter().any(|b| b.id == "add" && !b.keys.is_empty()));
+    let plus = found.row_menus[0].toggle.as_deref().unwrap();
+    let added = p.touch(&found, row(plus, 0), 1);
+    assert_eq!(cited(&added).len(), 1);
+    assert_eq!(cited(&added)[0].details.locator.as_ref().unwrap().value, "7");
+    assert!(!added.footer.iter().any(|id| id == "add"));
+}
+
+#[test]
 fn shift_return_adds_one_clear_match_pages_stay_with_the_work_and_undo_removes_only_the_last() {
     let rig = Switching::new();
     let mut p = books(&rig);
