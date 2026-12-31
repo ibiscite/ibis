@@ -156,6 +156,17 @@ test("one Return on a match that stands there cites it once, however early", { s
   await page.context().close();
 });
 
+// A single match has one Add control, on the result itself.
+async function addMatch(page) {
+  const add = page.locator('#results .row-actions [data-action^="add-row:"]');
+  await add.waitFor();
+  assert.equal(await add.locator("use").getAttribute("href"), "#icon-add");
+  assert.ok(await add.getAttribute("aria-label"));
+  assert.equal(await page.locator("#add").isVisible(), false);
+  await add.click();
+  await page.locator("#basket-items .basket-item").waitFor();
+}
+
 test("the picker names the library and holds the removal receipt under the pointer or focus", { skip }, async () => {
   const page = await pane();
   const pauses = [];
@@ -166,9 +177,8 @@ test("the picker names the library and holds the removal receipt under the point
   });
   await search(page, "vale lanterns");
   assert.match(await page.locator("#cite .picker-library").textContent(), /refs/);
-  assert.equal(await page.locator("#add use").getAttribute("href"), "#icon-add");
   assert.equal(await page.locator("#insert use").getAttribute("href"), "#icon-checkmark");
-  await page.locator("#add").click();
+  await addMatch(page);
   await page.locator('#basket-items [data-action^="remove:"]').click();
   const undo = page.locator('#cite [data-action^="undo-remove-"]');
   await undo.hover();
@@ -188,7 +198,7 @@ test("a short pane keeps insertion visible with a long citation and open prefere
   const page = await pane();
   await page.setViewportSize({ width: 220, height: 320 });
   await search(page, "vale lanterns");
-  await page.locator("#add").click();
+  await addMatch(page);
   await idle(page);
   await page.locator("#basket-items li").first().evaluate(item => {
     for (let i = 0; i < 20; i++) item.parentElement.append(item.cloneNode(true));
@@ -200,7 +210,7 @@ test("a short pane keeps insertion visible with a long citation and open prefere
   const scrolls = (selector) => page.locator(selector).evaluate(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight);
   assert.ok(await scrolls(".citation-fields"));
   assert.ok(await inside("#insert"));
-  assert.ok(await inside("#add"));
+  assert.equal(await page.locator("#add").isVisible(), false);
   await page.locator("#tab-document").click();
   await idle(page);
   await page.locator("summary").click();
@@ -283,9 +293,9 @@ test("a quotation is cited to its own paper, whatever the search and the citatio
   await search(page, "vale lanterns");
   await passages();
   // The search still answers behind the passages: they close with their paper.
-  await page.locator("#query input").fill("fen clouds");
+  await search(page, "fen clouds");
   await page.locator("#pdf").waitFor({ state: "hidden" });
-  await page.locator("#add").click();
+  await addMatch(page);
   await idle(page);
   // Two papers fit equally well, so the first is only shown as current.
   await search(page, "moss 2020");

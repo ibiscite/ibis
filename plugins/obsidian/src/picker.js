@@ -100,6 +100,7 @@ class CitationWindow extends Modal {
       this.view = mountScene(this.contentEl, this.session, catalogue, handlers);
       if (!handlers.choose) {
         this.instructions = this.contentEl.ownerDocument.createElement("small");
+        this.instructions.className = "ibis-key-help";
         this.contentEl.append(this.instructions);
       }
       await this.session.open();
@@ -220,19 +221,27 @@ class CitationWindow extends Modal {
         "Esc " + word(open ? "keyBack" : "keyCancel"),
       ].filter(Boolean).join(" · ");
     }
-    for (const node of actions.querySelectorAll(".note-action")) node.remove();
-    const button = (label, action) => {
-      const node = actions.ownerDocument.createElement("button");
-      node.className = "note-action";
-      node.type = "button";
+    // Keep native button focus while the engine sends another drawing.
+    const buttons = this.noteActions ??= new Map();
+    const used = new Set();
+    const button = (id, label, action) => {
+      used.add(id);
+      let node = buttons.get(id);
+      if (!node) {
+        node = actions.ownerDocument.createElement("button");
+        node.className = "note-action";
+        node.type = "button";
+        buttons.set(id, node);
+        actions.append(node);
+      }
       node.textContent = label;
       node.onclick = action;
-      actions.append(node);
       return node;
     };
     this.identifier = !scene.panel && !scene.searching && scene.empty && identifierIn(input.value);
     if (this.identifier) {
-      const lookup = button(word("lookUp",{id:this.identifier}), () => this.lookUp(this.identifier));
+      const identifier = this.identifier;
+      const lookup = button("lookup:" + identifier, word("lookUp",{id:identifier}), () => this.lookUp(identifier));
       lookup.title = word("lookUpAbout");
     }
     const refs = scene.citation?.references || [];
@@ -244,8 +253,18 @@ class CitationWindow extends Modal {
     this.paper = key && {id,key,locator:ref?.details.locator};
     if (this.paper && (!scene.panel || scene.panel.panel === "details")) {
       const paper = this.paper;
-      button(word("keyOpen"), () => openPaper(this.plugin, paper));
-      if (refs.length <= 1) button(word("linkNote"), () => this.link(paper));
+      const identity = JSON.stringify(paper.id);
+      button("open:" + identity, word("keyOpen"), () => openPaper(this.plugin, paper));
+      if (refs.length <= 1) button("link:" + identity, word("linkNote"), () => this.link(paper));
+    }
+    for (const [id, node] of buttons) {
+      if (used.has(id)) continue;
+      if (node === node.ownerDocument.activeElement) {
+        const locator = scene.panel?.panel === "details" && this.contentEl.querySelector(".locator-value");
+        (locator || input).focus();
+      }
+      node.remove();
+      buttons.delete(id);
     }
   }
 

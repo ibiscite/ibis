@@ -2133,6 +2133,7 @@ const paths = {
   "document-search": "M5 1a2 2 0 0 0-2 2v2.26q.48-.18 1-.23V3a1 1 0 0 1 1-1h3v2.5C8 5.33 8.67 6 9.5 6H12v7a1 1 0 0 1-1 1h-.09q.18.5 0 1H11a2 2 0 0 0 2-2V5.41c0-.4-.16-.78-.44-1.06L9.65 1.44A1.5 1.5 0 0 0 8.59 1zm6.8 4H9.5a.5.5 0 0 1-.5-.5V2.2zm-5.2 7.3a3.5 3.5 0 1 1 .7-.7l2.55 2.55a.5.5 0 0 1-.7.7zM7 9.5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0",
   "checkmark": "M13.86 3.66a.5.5 0 0 1-.02.7l-7.93 7.48a.6.6 0 0 1-.84-.02L2.4 9.1a.5.5 0 0 1 .72-.7l2.4 2.44 7.65-7.2a.5.5 0 0 1 .7.02",
   "more-horizontal": "M5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0m4 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m3 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2",
+  "edit": "M11.8 1.2a2.12 2.12 0 0 1 3 3l-9.7 9.7-4.2 1.2 1.2-4.2zm-.6 2L3 11.5l-.6 2.1 2.1-.6 8.3-8.3zm.7-.7 1.6 1.6.6-.6a1.13 1.13 0 0 0-1.6-1.6z",
   "add": "M8 2c.28 0 .5.22.5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5c0-.28.22-.5.5-.5",
   "copy": "M5 6H3.5C2.67 6 2 6.67 2 7.5v5c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5V12h1v.5A2.5 2.5 0 0 1 7.5 15h-4A2.5 2.5 0 0 1 1 12.5v-5A2.5 2.5 0 0 1 3.5 5H5zm7.5-5A2.5 2.5 0 0 1 15 3.5v5a2.5 2.5 0 0 1-2.5 2.5h-4A2.5 2.5 0 0 1 6 8.5v-5A2.5 2.5 0 0 1 8.5 1zm-4 1C7.67 2 7 2.67 7 3.5v5c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5v-5c0-.83-.67-1.5-1.5-1.5z",
   "document-pdf": "M2.5 10a1.5 1.5 0 0 1 0 3H2v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM2 12h.5a.5.5 0 0 0 0-1H2zm4-2c.83 0 1.5.67 1.5 1.5v2c0 .83-.67 1.5-1.5 1.5H5a.5.5 0 0 1-.5-.5v-4c0-.28.22-.5.5-.5zm-.5 4H6a.5.5 0 0 0 .5-.5v-2A.5.5 0 0 0 6 11h-.5zm5.5-4a.5.5 0 0 1 0 1H9.5v1h1a.5.5 0 0 1 0 1h-1v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM9.59 1c.39 0 .78.16 1.06.44l2.91 2.91c.28.28.44.67.44 1.06V13a2 2 0 0 1-2 2h-1.59q.09-.24.09-.5V14H12a1 1 0 0 0 1-1V6h-2.5A1.5 1.5 0 0 1 9 4.5V2H6a1 1 0 0 0-1 1v6q-.58.02-1 .38V3c0-1.1.9-2 2-2zM10 4.5c0 .28.22.5.5.5h2.29L10 2.21z"
@@ -2344,14 +2345,22 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
       if (!spec) return [];
       // Beside its work a button needs only the verb. Speech still hears which work.
       const text = label ?? (on && spec.short) ?? spec.label;
-      const node = button(id === drawn.main ? "primary" : "subtle", text || spec.label, event => {
+      // A row toggle belongs to the work beside it, even in a narrow pane.
+      const glyph = on?.at === "row" && id.startsWith("add-row:") ? "add"
+        : on?.at === "row" && id.startsWith("take-row:") ? "dismiss"
+        : on?.at === "reference" && id.startsWith("remove:") ? "dismiss"
+        : on?.at === "reference" && id === "details" ? "edit" : null;
+      const node = button(id === drawn.main ? "primary" : "subtle", glyph ? null : text || spec.label, event => {
         event.stopPropagation();
         void click(id, on, drawn);
       });
       node.type = "button";
       node.dataset.action = id;
-      if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
-      if (!label && text && text !== spec.label) node.setAttribute("aria-label", spec.label);
+      if (glyph) {
+        node.setAttribute("icon-only", "");
+        node.append(icon(glyph));
+      } else if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
+      if (glyph || (!label && text && text !== spec.label)) node.setAttribute("aria-label", spec.label);
       node.disabled = !!spec.off;
       node.title = [spec.off ?? spec.description ?? spec.label,
         ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
@@ -2522,7 +2531,9 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
       const marked = rows()[scene.marked];
       shelf?.(scene, marked, catalog);
       shown?.(scene, marked, catalog);
-      if (!fluent && !list.hidden) list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
+      if (!list.hidden && scene.marked != null) {
+        list.querySelectorAll(".choice")[scene.marked]?.scrollIntoView({block:"nearest", inline:"nearest"});
+      }
       if (numbering) drawNumbers();
 
     }
@@ -2716,6 +2727,7 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
       get("insert-form").addEventListener("keydown", event => {
         const scene = library.state();
         if (scene?.panel?.panel !== "details" || event.target === form || event.isComposing || event.keyCode === 229) return;
+        if (event.target.closest("button, select, a[href], fluent-button, fluent-dropdown")) return;
         if (handlers.key?.(event,scene)) { event.preventDefault(); return; }
         const spec = sceneKey(event, scene.buttons);
         if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void library.click(spec.id); }
@@ -2869,8 +2881,9 @@ const sceneStyle = `
 .ibis-scene .row-title { font-weight:500 }
 .ibis-scene .choice .row-copy > :is(.row-title,.row-line) { overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
 .ibis-scene .row-year { font-variant-numeric:tabular-nums }
-.ibis-scene .row-actions { display:flex; flex-wrap:wrap; flex:1 0 100%; margin-inline-start:-.8em }
-.ibis-scene .choice:not([aria-selected=true]):not(:hover):not(:focus-within) .row-actions { display:none }
+.ibis-scene .row-actions { display:flex; align-self:center; gap:.2em }
+.ibis-scene button[icon-only] { padding:0; width:2.2em; min-height:2.2em; flex:none }
+.ibis-scene .row-actions button[icon-only] { color:inherit }
 .ibis-scene .row-flag { display:flex; gap:.4em; flex:1 0 100%; padding-top:.25em; font-size:.88em }
 .ibis-scene .row-menu { flex:1 0 100%; display:flex; flex-direction:column; align-items:flex-start; padding-top:.3em }
 .ibis-scene mark { background:none; color:inherit; font-weight:700 }
@@ -2884,7 +2897,7 @@ const sceneStyle = `
 .ibis-scene li { display:flex; flex-wrap:wrap; align-items:center; border-radius:var(--corner) }
 .ibis-scene li + li { border-top:1px solid var(--line); border-radius:0 }
 .ibis-scene li button { min-height:2em; padding-inline:.5em }
-.ibis-scene li button.row-copy { flex:1 1 9em; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
+.ibis-scene li button.row-copy { flex:1 1 0; min-width:0; overflow-wrap:anywhere; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
 .ibis-scene .locator { display:flex; gap:.4em }
 .ibis-scene .locator > :first-child { flex:0 1 45% }
 .ibis-scene .options { display:flex; flex-wrap:wrap; gap:.4em }
@@ -3679,6 +3692,7 @@ class CitationWindow extends Modal {
       this.view = mountScene(this.contentEl, this.session, catalogue, handlers);
       if (!handlers.choose) {
         this.instructions = this.contentEl.ownerDocument.createElement("small");
+        this.instructions.className = "ibis-key-help";
         this.contentEl.append(this.instructions);
       }
       await this.session.open();
@@ -3799,19 +3813,27 @@ class CitationWindow extends Modal {
         "Esc " + word(open ? "keyBack" : "keyCancel"),
       ].filter(Boolean).join(" · ");
     }
-    for (const node of actions.querySelectorAll(".note-action")) node.remove();
-    const button = (label, action) => {
-      const node = actions.ownerDocument.createElement("button");
-      node.className = "note-action";
-      node.type = "button";
+    // Keep native button focus while the engine sends another drawing.
+    const buttons = this.noteActions ??= new Map();
+    const used = new Set();
+    const button = (id, label, action) => {
+      used.add(id);
+      let node = buttons.get(id);
+      if (!node) {
+        node = actions.ownerDocument.createElement("button");
+        node.className = "note-action";
+        node.type = "button";
+        buttons.set(id, node);
+        actions.append(node);
+      }
       node.textContent = label;
       node.onclick = action;
-      actions.append(node);
       return node;
     };
     this.identifier = !scene.panel && !scene.searching && scene.empty && identifierIn(input.value);
     if (this.identifier) {
-      const lookup = button(word("lookUp",{id:this.identifier}), () => this.lookUp(this.identifier));
+      const identifier = this.identifier;
+      const lookup = button("lookup:" + identifier, word("lookUp",{id:identifier}), () => this.lookUp(identifier));
       lookup.title = word("lookUpAbout");
     }
     const refs = scene.citation?.references || [];
@@ -3823,8 +3845,18 @@ class CitationWindow extends Modal {
     this.paper = key && {id,key,locator:ref?.details.locator};
     if (this.paper && (!scene.panel || scene.panel.panel === "details")) {
       const paper = this.paper;
-      button(word("keyOpen"), () => openPaper(this.plugin, paper));
-      if (refs.length <= 1) button(word("linkNote"), () => this.link(paper));
+      const identity = JSON.stringify(paper.id);
+      button("open:" + identity, word("keyOpen"), () => openPaper(this.plugin, paper));
+      if (refs.length <= 1) button("link:" + identity, word("linkNote"), () => this.link(paper));
+    }
+    for (const [id, node] of buttons) {
+      if (used.has(id)) continue;
+      if (node === node.ownerDocument.activeElement) {
+        const locator = scene.panel?.panel === "details" && this.contentEl.querySelector(".locator-value");
+        (locator || input).focus();
+      }
+      node.remove();
+      buttons.delete(id);
     }
   }
 
