@@ -175,6 +175,7 @@ struct SceneBody: View {
                     let footer = id == scene.formatButton || scene.footer.contains(id) || id == scene.main
                     HStack(spacing: DesignTokens.gapTight) {
                         if spec.checked == true { Image(systemName: "checkmark") }
+                        else if id == "references" { Image(systemName: "chevron.backward") }
                         else if !footer, let symbol = spec.symbol { Image(systemName: symbol) }
                         Text(verbatim: title ?? spec.short ?? spec.label)
                         if id == scene.formatButton {
@@ -570,7 +571,18 @@ struct SceneBody: View {
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
         switch panel {
         case let .menu(about, _, groups, marked, preview, _):
-            if let about { Text(verbatim: about).pickerHeading(scale) }
+            if !scene.footer.isEmpty {
+                HStack(spacing: scale.spacing) {
+                    buttons(scene.footer, in: scene)
+                        .controlSize(scale.cardControlSize)
+                        .buttonBorderShape(.capsule)
+                        .layoutPriority(1)
+                    if let about {
+                        Text(verbatim: about).font(scale.labelFont).foregroundStyle(supportingInk)
+                    }
+                }
+                .padding(.horizontal, scale.rowPadding)
+            } else if let about { Text(verbatim: about).pickerHeading(scale) }
             let choices = ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: scale.tightSpacing) {
