@@ -694,6 +694,12 @@ enum ReviewState: String, CaseIterable {
         }
         if let filter = scenario?.formatQuery ?? scenario?.actionQuery {
             await press(scenario?.formatQuery == nil ? "cmd-Actions" : "cmd-Format", in: store)
+            // A pending citation preview may arrive before the menu. Never type
+            // the format filter into the reference search.
+            await waitFor("the menu search field") {
+                if case .menu = store.scene?.panel { return true }
+                return false
+            }
             if !filter.isEmpty {
                 panel.focusSearch()
                 guard let editor = panel.firstResponder as? NSTextView, let search = editor.delegate as? NSSearchField
