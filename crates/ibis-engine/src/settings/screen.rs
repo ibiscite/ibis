@@ -1072,7 +1072,7 @@ mod tests {
         let mut told = |input| {
             window
                 .key_refusal
-                .get_or_insert((SettingsRowId::SearchLibrary, "Taken".into()));
+                .get_or_insert((SettingsRowId::OnlineActions, "Taken".into()));
             let screen = window
                 .act(input, &saved, |_| {
                     Ok(detail::SettingsDetailResult::new("settings-general", vec![]))
@@ -1087,7 +1087,7 @@ mod tests {
                 page.groups
                     .iter()
                     .flat_map(|g| &g.rows)
-                    .any(|row| row.id == SettingsRowId::SearchLibrary)
+                    .any(|row| row.id == SettingsRowId::OnlineActions)
             })
             .unwrap()
             .id;
