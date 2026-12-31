@@ -29,7 +29,7 @@ struct SceneBody: View {
     @State private var hoveredNotice: UInt64?
     @FocusState private var focusedReference: String?
     @FocusState private var footer: String?
-    @State private var focusOnExpansion: String?
+    @State private var pendingReferenceFocus: String?
     @State private var rows: [UInt64] = []
     private var scale: PickerScale { PickerScale(driver.textSize) }
 
@@ -121,7 +121,7 @@ struct SceneBody: View {
             if ReviewState.requested != nil { driver.reviewAnchors = anchors }
         }
         .onChange(of: driver.openingGeneration) {
-            focusOnExpansion = nil
+            pendingReferenceFocus = nil
         }
         .dropDestination(for: String.self) { texts, _ in
             guard let scene = driver.scene, scene.panel == nil, texts.count == 1, let text = texts.first,
@@ -157,11 +157,21 @@ struct SceneBody: View {
         driver.press(.pauseNotice(paused: hovered || focused, say: notice.id), on: scene)
     }
 
+    // Details removes the shelf from the view tree. Return to the same paper
+    // when it comes back, even if the citation style changed its position.
+    private func activate(_ id: String, in scene: PickerScene, on spot: PickerSpot?) {
+        if id == "details", case let .reference(index) = spot,
+           let refs = scene.citation?.references, index < UInt64(refs.count) {
+            pendingReferenceFocus = refs[Int(index)].id
+        }
+        driver.click(id, in: scene, on: spot)
+    }
+
     @ViewBuilder private func button(_ id: String, in scene: PickerScene, on: PickerSpot? = nil,
                                      title: String? = nil, marked: Bool? = nil) -> some View {
         if let spec = scene.buttons.first(where: { $0.id == id }) {
             Button {
-                driver.click(id, in: scene, on: on)
+                activate(id, in: scene, on: on)
             } label: {
                 if let marked {
                     command(spec, marked: marked)
@@ -470,7 +480,7 @@ struct SceneBody: View {
         .onChange(of: driver.moveToken) {
             guard let id = line.references.last(where: { $0.added })?.id else { return }
             if disclose && !driver.referencesExpanded {
-                focusOnExpansion = id
+                pendingReferenceFocus = id
                 driver.referencesExpanded = true
             } else { focusedReference = id }
         }
@@ -505,7 +515,7 @@ struct SceneBody: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if ref.menu.first?.buttons.contains("details") == true {
-                            driver.click("details", in: scene, on: .reference(reference: UInt64(index)))
+                            activate("details", in: scene, on: .reference(reference: UInt64(index)))
                         } else { focusedReference = ref.id }
                     }
                     .onMoveCommand { direction in
@@ -535,9 +545,9 @@ struct SceneBody: View {
             }
         }
         .onAppear {
-            if let id = focusOnExpansion {
-                focusOnExpansion = nil
-                focusedReference = id
+            if let id = pendingReferenceFocus {
+                pendingReferenceFocus = nil
+                if line.references.contains(where: { $0.id == id }) { focusedReference = id }
             }
         }
     }
@@ -549,7 +559,7 @@ struct SceneBody: View {
             ForEach(choices.filter { $0 != "repeat" }, id: \.self) { id in
                 if (id == "details" || id.hasPrefix("remove:")), let spec = scene.buttons.first(where: { $0.id == id }) {
                     RowButton(symbol: id == "details" ? "pencil" : "xmark.circle", title: spec.label, key: spec.keys.first) {
-                        driver.click(id, in: scene, on: on)
+                        activate(id, in: scene, on: on)
                     }
                     .foregroundStyle(supportingInk)
                     .disabled(spec.off != nil)
