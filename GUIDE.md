@@ -38,6 +38,8 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 - Real apps: `scripts/dev.sh try` cites and uses the Library as a person would.
   It ends with what the command line does to files on this computer: held open by another
   program, killed in the middle, several at once. `scripts/dev.sh try files` runs only those, in a minute.
+  On Linux `try settings` turns every switch and searches for every row, in three minutes, and
+  `try welcome` goes through Welcome by keyboard, without Zotero or internet. The plain `try` has both.
   `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand. With the
   other machines' `.local/try/` copied here, `compare` also shows what passed on each
   system. Start a script of your own that cites or copies with
