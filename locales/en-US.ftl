@@ -3642,6 +3642,7 @@ google-docs-closed-title = Ibis isn’t open
 google-docs-try-again = Try Again
 google-docs-import-word = Load citation data from Word
 google-docs-return-word = Save citation data for Word
+google-docs-download = In a file you download from Google Docs, citations are plain text. Ibis can update them only in this document.
 google-docs-pairing-title = Allow this document in Ibis
 google-docs-pairing = Ibis shows a number too. If it’s the same, choose Allow there.
 google-docs-denied = Ibis didn’t allow this sidebar. Choose Connect to ask again.

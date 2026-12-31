@@ -293,7 +293,7 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited]
     : listHeld ? [element("small", why(bibliography))] : []));
-  get("unlink").hidden = !citations.length && !bibliography;
+  get("unlink").hidden = get("download").hidden = !citations.length && !bibliography;
   await listPlain(doc, late).catch(() => { get("plain-area").hidden = true; });
   if (late()) return;
   listed = listing(shown);
