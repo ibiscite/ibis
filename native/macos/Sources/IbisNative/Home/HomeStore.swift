@@ -978,8 +978,9 @@ final class HomeStore: ObservableObject {
         }
         switch action.target {
         case let .saveRevision(file, offer):
-            save(name: file.basename, ext: file.extension, in: .library) { path, _ in
-                .saveRevision(destination: path, offer: offer)
+            let pressed = basis(.library)
+            chooseSaveDestination(name: file.basename, ext: file.extension) { [weak self] url, _ in
+                self?.run(.saveRevision(destination: url.path, offer: offer), in: .library, on: pressed)
             }
         case let .run(clearsReport, offer):
             if clearsReport { clearDocumentReport() }
@@ -1418,17 +1419,18 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String, Bool) -> HomeWork) {
-        let pressed = basis(section ?? self.section)
-        chooseSaveDestination(name: name, ext: ext) { [weak self] url, replace in
+    private func save(name: String, ext: String?, work: @escaping (String, Bool) -> HomeWork) {
+        let section = self.section
+        let pressed = basis(section)
+        chooseSaveDestination(name: name, ext: ext, canReplace: true) { [weak self] url, replace in
             self?.run(work(url.path, replace), in: section, on: pressed)
         }
     }
 
-    func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL, Bool) -> Void) {
+    func chooseSaveDestination(name: String, ext: String?, canReplace: Bool = false, save: @escaping (URL, Bool) -> Void) {
         guard let window, !busy else { return }
         let panel = NSSavePanel()
-        let confirmation = SaveConfirmation()
+        let confirmation = SaveConfirmation(replace: canReplace)
         panel.delegate = confirmation
         panel.offer(ext.map { name + "." + $0 } ?? name, ext: ext)
         panel.beginSheetModal(for: window.attachedSheet ?? window) { result in

@@ -399,15 +399,18 @@ final class SceneDriver: ObservableObject {
         var outcome = PickerOutcome.done
         switch news.task {
         case let .deliver(delivery):
+            let generation = openingGeneration
             writing = true
+            defer { writing = false }
             let result = await deliver(delivery, guardCount: news.clipboardGuard)
             outcome = .delivered(effect: result.0, word: result.1)
+            // Report this delivery even if the picker has reopened during the paste.
+            guard generation == openingGeneration else { break }
             switch result.0 {
             case .pasteSent, .copied, .wordInserted:
                 if delivery.reopen { window?.makeKeyAndOrderFront(nil) } else { window?.dismiss(forDelivery: true) }
             default: window?.makeKeyAndOrderFront(nil)
             }
-            writing = false
         case let .drag(content, provider):
             if let stream = drags.removeValue(forKey: provider) {
                 stream.yield(content)
@@ -445,14 +448,15 @@ final class SceneDriver: ObservableObject {
         case .chooseLibrary: outcome = run(window.map { panel in { panel.chooseLibrary(nil) } })
         case let .saveFile(name, replace, title):
             let dialog = NSSavePanel()
+            let confirmation = SaveConfirmation(replace: replace)
+            dialog.delegate = confirmation
             dialog.title = title
             dialog.nameFieldStringValue = name
             guard let window, window.isVisible else { outcome = .failed; break }
             let response = await dialog.beginSheetModal(for: window)
+            withExtendedLifetime(confirmation) { dialog.delegate = nil }
             guard news.opening == scene?.opening else { outcome = .failed; break }
-            if response == .OK, let url = dialog.url, replace || !FileManager.default.fileExists(atPath: url.path) {
-                outcome = .chosen(path: url.path)
-            } else { outcome = .chosen(path: nil) }
+            outcome = .chosen(path: response == .OK ? dialog.url?.path : nil)
         case let .chooseFile(extensions, title):
             let dialog = NSOpenPanel()
             dialog.title = title
