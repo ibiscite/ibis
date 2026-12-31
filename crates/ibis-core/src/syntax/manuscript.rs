@@ -44,7 +44,13 @@ pub struct Keys {
 pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Option<Keys> {
     let mut keys = Keys::default();
     let (scan, ranges, _) = read(kind, text, stop, &mut keys.labels);
-    if !scan.complete() || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len() {
+    if !scan.complete()
+        || scan
+            .problems
+            .iter()
+            .any(|problem| problem.kind == ScanProblem::InvalidScan)
+        || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len()
+    {
         return None;
     }
     let values = scan.citations.into_iter().flat_map(|citation| {
@@ -328,6 +334,12 @@ fn read(
         }
         TextKind::Latex => {
             if let Some(tex) = Tex::read(text, &mut work) {
+                if let Some(at) = tex.uncertain {
+                    out.problems.push(ScanFinding {
+                        place: places.at(at),
+                        kind: ScanProblem::InvalidScan,
+                    });
+                }
                 walk_tex(text, &tex, &mut work, &mut places, &mut out, &mut keys, &mut facts);
                 left_marks(&tex.text, &[], &mut work, &mut out);
             }
@@ -1066,10 +1078,39 @@ struct Tex {
     text: String,
     /// Where each command's backslash is.
     commands: Vec<usize>,
+    uncertain: Option<usize>,
 }
 
 fn command_name(rest: &str) -> &str {
     &rest[..rest.bytes().take_while(u8::is_ascii_alphabetic).count()]
+}
+
+/// One unexpanded token, with whether TeX ignores spaces after it.
+fn tex_operand<'a>(rest: &'a str, skip_space: bool, work: &mut Work<'_>) -> Option<(&'a str, bool)> {
+    let rest = if skip_space || rest.starts_with('%') {
+        skip_comments(rest, work)
+    } else {
+        rest
+    };
+    let (length, word) = if let Some(control) = rest.strip_prefix('\\') {
+        let name = command_name(control);
+        (1 + name.len().max(control.chars().next()?.len_utf8()), !name.is_empty())
+    } else {
+        (rest.chars().next()?.len_utf8(), false)
+    };
+    work.spend(length);
+    Some((&rest[length..], word))
+}
+
+fn tex_conditional_operands<'a>(command: &str, rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
+    match command {
+        "ifdefined" => Some(tex_operand(rest, true, work)?.0),
+        "ifx" => {
+            let (tail, word) = tex_operand(rest, true, work)?;
+            Some(tex_operand(tail, word, work)?.0)
+        }
+        _ => None,
+    }
 }
 
 impl Tex {
@@ -1080,6 +1121,7 @@ impl Tex {
         let mut declaration = None;
         let mut declared = HashSet::new();
         let mut uncertain = 0;
+        let mut uncertain_at = None;
         let mut bytes = text.as_bytes().to_vec();
         let mut at = 0;
         while at < text.len() {
@@ -1133,12 +1175,35 @@ impl Tex {
                 }
                 // Packages can provide tests or ordinary commands with this prefix.
                 // Keep the surrounding branches visible where their boundaries are uncertain.
-                name if name.starts_with("if") => {
+                name if unknown_tex_test(name) => {
                     uncertain = conditions.len();
+                    if uncertain > 0 {
+                        uncertain_at.get_or_insert(i);
+                    }
                     false
                 }
                 _ => false,
             };
+            let body = i + 1 + command.len();
+            if skip {
+                match inactive_branch(&text[body..], &declared, work) {
+                    Ok(Some(end)) => {
+                        at = body + end;
+                        blank(&mut bytes, i..at);
+                        continue;
+                    }
+                    Err(unknown) => {
+                        uncertain = conditions.len();
+                        uncertain_at.get_or_insert(body + unknown);
+                    }
+                    Ok(None) => {}
+                }
+            }
+            if let Some(tail) = tex_conditional_operands(command, &text[body..], work) {
+                at = text.len() - tail.len();
+                blank(&mut bytes, body..at);
+                continue;
+            }
             if let Some(argument) = rest.strip_prefix("begin")
                 && let Some(after) = skip_comments(argument, work).strip_prefix('{')
                 && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
@@ -1169,17 +1234,14 @@ impl Tex {
                 work.spend(end - i);
                 blank(&mut bytes, i..end);
                 at = end;
-            } else if rest
-                .strip_prefix("end")
-                .is_some_and(|after| skip_comments(after, work).starts_with("{document}"))
+            } else if uncertain == 0
+                && rest
+                    .strip_prefix("end")
+                    .is_some_and(|after| skip_comments(after, work).starts_with("{document}"))
             {
                 let len = bytes.len();
                 blank(&mut bytes, i..len);
                 break;
-            } else if skip && let Some(end) = inactive_branch(&rest[command.len()..], &declared, work) {
-                let end = i + 1 + command.len() + end;
-                blank(&mut bytes, i..end);
-                at = end;
             } else if let Some(end) = tex_address(rest, work) {
                 blank(&mut bytes, i..i + 1 + end);
                 at = i + 1 + end;
@@ -1195,6 +1257,7 @@ impl Tex {
         Some(Tex {
             text: into_text(bytes),
             commands,
+            uncertain: uncertain_at,
         })
     }
 }
@@ -1224,25 +1287,35 @@ const TEX_CONDITIONS: &[&str] = &[
     "ifdraft",
 ];
 
+fn unknown_tex_test(name: &str) -> bool {
+    // These package macros take their branches as arguments, with no matching \fi.
+    name.starts_with("if") && !matches!(name, "ifthenelse" | "ifbool" | "iftoggle")
+}
+
 /// Stop before the matching `\else` or `\fi` so the lexer handles the delimiter.
-fn inactive_branch(rest: &str, declared: &HashSet<&str>, work: &mut Work<'_>) -> Option<usize> {
+/// An undeclared possible test makes the delimiter uncertain at its offset.
+fn inactive_branch(rest: &str, declared: &HashSet<&str>, work: &mut Work<'_>) -> Result<Option<usize>, usize> {
     let (mut at, mut depth) = (0, 0);
-    loop {
-        at += work.find(&rest[at..], |c| c == '%' || c == '\\')?;
+    while let Some(next) = work.find(&rest[at..], |c| c == '%' || c == '\\') {
+        at += next;
         if rest.as_bytes()[at] == b'%' {
-            at += rest[at..].find('\n')?;
+            let Some(end) = rest[at..].find('\n') else {
+                break;
+            };
+            at += end;
             continue;
         }
         let name = command_name(&rest[at + 1..]);
         match name {
-            "else" | "fi" if depth == 0 => return Some(at),
+            "else" | "fi" if depth == 0 => return Ok(Some(at)),
             "fi" => depth -= 1,
             _ if TEX_CONDITIONS.contains(&name) || declared.contains(name) => depth += 1,
-            _ if name.starts_with("if") => return None,
+            _ if unknown_tex_test(name) => return Err(at),
             _ => {}
         }
         at += 1 + rest[at + 1..].chars().next().map_or(0, char::len_utf8).max(name.len());
     }
+    Ok(None)
 }
 
 /// Commands that take one `{keys}` argument after up to two `[notes]`.

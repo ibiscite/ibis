@@ -4,6 +4,10 @@ use std::path::Path;
 fn keys(kind: TextKind, text: &str) -> Vec<(usize, usize, Vec<String>)> {
     let read = scan(kind, text, &|| false);
     assert!(read.problems.is_empty(), "{:?}", read.problems);
+    cited(read)
+}
+
+fn cited(read: Manuscript) -> Vec<(usize, usize, Vec<String>)> {
     read.citations
         .into_iter()
         .map(|cited| {
@@ -335,6 +339,65 @@ fn latex_skips_both_branches_of_a_nested_box_test_in_inactive_text() {
 }
 
 #[test]
+fn latex_conditional_operands_do_not_open_tests_or_citations() {
+    let text = r"\ifdefined % this command is the operand
+\iffalse
+\cite{live}
+\fi
+\newif\ifanon
+\ifx\ifanon\iftrue
+\cite{first}
+\else
+\cite{second}
+\fi
+\ifdefined\cite{operand}\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[
+            (3, 1, &["live"]),
+            (7, 1, &["first"]),
+            (9, 1, &["second"]),
+            (12, 1, &["shore"])
+        ])
+    );
+    assert!(scan(TextKind::Latex, text, &|| false).complete());
+}
+
+#[test]
+fn latex_skips_raw_conditional_tokens_and_argument_macros_in_inactive_text() {
+    let text = r"\iffalse
+\ifx\iffalse\fi\fi
+\ifthenelse{\boolean{draft}}{\cite{draft}\end{document}}{}
+\ifbool{draft}{\cite{draft}}{}
+\iftoggle{draft}{\cite{draft}}{}
+\else
+\cite{reef}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(7, 1, &["reef"]), (9, 1, &["shore"])])
+    );
+    assert!(scan(TextKind::Latex, text, &|| false).complete());
+}
+
+#[test]
+fn latex_reports_uncertain_coverage_when_an_inactive_branch_may_contain_an_unknown_test() {
+    let text = r"\iffalse
+\end{document}
+\ifmyflag\cite{unknown}\fi
+\else
+\cite{live}
+\fi";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert_eq!(read.problems[0].kind, ScanProblem::InvalidScan);
+    assert_eq!(read.problems[0].place.line, 3);
+    assert_eq!(cited(read), of(&[(3, 10, &["unknown"]), (5, 1, &["live"])]));
+    assert!(super::keys(TextKind::Latex, text, &|| false).is_none());
+}
+
+#[test]
 fn latex_keeps_an_else_when_an_undeclared_test_may_own_it() {
     let text = r"\iftrue\ifmyflag
 \cite{first}
@@ -343,8 +406,10 @@ fn latex_keeps_an_else_when_an_undeclared_test_may_own_it() {
 \fi\fi
 \iffalse\cite{hidden}\fi
 \cite{shore}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert_eq!(read.problems[0].kind, ScanProblem::InvalidScan);
     assert_eq!(
-        keys(TextKind::Latex, text),
+        cited(read),
         of(&[(2, 1, &["first"]), (4, 1, &["second"]), (7, 1, &["shore"])])
     );
 }
@@ -368,15 +433,16 @@ fn latex_tracks_newif_tests_without_opening_a_test_at_the_declaration() {
 }
 
 #[test]
-fn latex_does_not_open_a_test_for_every_command_with_an_if_prefix() {
+fn latex_does_not_open_a_test_for_an_argument_style_macro() {
     let text = r"\iftrue
-\iflabel{\cite{reef}}
-\fi
+\ifbool{draft}{\cite{reef}}{}
 \else
+\cite{hidden}
+\fi
 \cite{shore}";
     assert_eq!(
         keys(TextKind::Latex, text),
-        of(&[(2, 10, &["reef"]), (5, 1, &["shore"])])
+        of(&[(2, 16, &["reef"]), (6, 1, &["shore"])])
     );
 }
 
