@@ -1309,10 +1309,15 @@ mod tests {
         assert_ne!(original, row(1));
         entry.set_text("A late edit for the previous scan");
         assert!(sheet.typed.borrow().is_empty());
+        home.queue_files(ibis_core::contract::home::HomeLibraryChange::DropFiles {
+            paths: vec!["invented.bib".into()],
+        });
+        assert_eq!(home.library.pending.borrow().len(), 1);
         let source = home.library.source_generation.get();
         home.forget_library();
         assert_ne!(source, home.library.source_generation.get());
         assert!(home.library.card.borrow().is_none());
+        assert!(home.next_files().is_none());
         home.window.destroy();
     }
 }

@@ -72,10 +72,13 @@ public sealed partial class IbisWindow
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         void Answer(CardAct act)
         {
-            var revision = card.Revision;
+            var inputBase = card.Base;
             _ = WhenFreeAsync(() => RunAsync(async client =>
             {
-                var answer = await JobAsync(client, new HomeWorkCard(act, card.Base, []));
+                // An earlier edit can redraw the same card or replace its rows entirely.
+                if (inputBase != card.Base) return;
+                var revision = card.Revision;
+                var answer = await JobAsync(client, new HomeWorkCard(act, inputBase, []));
                 if (answer is HomeResultCard next && shownReport?.Card?.Revision == revision)
                 {
                     card = next.Card;

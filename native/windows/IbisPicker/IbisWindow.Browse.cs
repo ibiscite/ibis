@@ -178,7 +178,7 @@ public sealed partial class IbisWindow
         if (busy) return Task.CompletedTask;
         pendingSearch = null;
         fieldSearch = text;
-        return FilterLibraryAsync(text.Length == 0 ? new(0, "") : libraryQuery with { Query = text });
+        return FilterLibraryAsync(libraryQuery with { Query = text });
     }
 
     private Task FilterLibraryAsync(HomeLibraryQuery query)
@@ -205,7 +205,9 @@ public sealed partial class IbisWindow
         pendingSearch = null;
         pendingQuery = null;
         Navigation.SelectedItem = LibraryItem;
+        var source = libraryGeneration;
         await ReadOverviewAsync(client);
+        if (source != libraryGeneration) return;
         await ReadLibraryBrowseAsync(client, new(0, "", list), retain: false);
     }
 

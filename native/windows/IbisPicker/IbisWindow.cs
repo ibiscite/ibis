@@ -756,11 +756,12 @@ public sealed partial class IbisWindow : Window
         var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
         if (closing.IsCancellationRequested) return;
-        if (query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false)
+        if (source != libraryGeneration)
         {
-            if (source != libraryGeneration) ShowProblem(SettingsDeclaration.Text("home-library-switched"));
+            ShowProblem(SettingsDeclaration.Text("home-library-switched"));
             return;
         }
+        if (query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false) return;
         if (wholeList && libraryView?.Limit is { } limit)
         {
             ShowProblem(limit);
