@@ -964,6 +964,7 @@ session-remove = 削除
 session-copy = 文献リストをコピー
 writing-cancel = キャンセル
 picker-open-zotero = Zoteroを開く
+picker-offer-changed = 引用内容が変わりました。選択内容を確認して、もう一度お試しください。
 picker-search-label = 参考文献を検索
 picker-apply = 適用
 # $word: a word that finds the person’s own cited reference, never a sample one.
@@ -2532,7 +2533,8 @@ maintenance-repair-nothing = 修復は不要です
 maintenance-repair-nothing-line = Ibisがほかのアプリに追加した項目はすべて設定済みで最新です。
 maintenance-repair-done = Ibisを修復しました
 maintenance-remove-title = Ibisを削除しますか？
-maintenance-remove-line = Ibisは以下の変更を行って終了します。ライブラリ、書類、設定は残ります。
+maintenance-remove-line = Ibisは以下の変更を行って終了します。
+maintenance-remove-kept = ライブラリ、書類、設定、保存したキー、履歴、.bib のバックアップはこのコンピュータに残ります。
 maintenance-remove-button = 削除
 maintenance-remove-done = ほかのアプリからIbisを削除しました
 maintenance-remove-done-line-macos = Ibisが終了し、Finderに表示されます。ゴミ箱に移動すると完了です。

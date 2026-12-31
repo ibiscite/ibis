@@ -203,6 +203,7 @@ intent-phrase-search = 搜索 { $applicationName } 参考文献
 
 ## The picker
 
+picker-offer-changed = 引文已更改。请核对所选内容后重试。
 picker-search-label = 搜索参考文献
 picker-result-count = { $count ->
    *[other] { $count } 个结果
@@ -2363,7 +2364,8 @@ maintenance-repair-nothing = 无需修复
 maintenance-repair-nothing-line = Ibis 添加到其他应用的所有组件均已设置并保持最新。
 maintenance-repair-done = Ibis 已修复
 maintenance-remove-title = 移除 Ibis？
-maintenance-remove-line = Ibis 将进行以下更改并退出。你的文献库、文档和设置将保留。
+maintenance-remove-line = Ibis 将进行以下更改并退出。
+maintenance-remove-kept = 你的文献库、文档、设置、已保存的密钥、历史记录和 .bib 备份将保留在这台电脑上。
 maintenance-remove-button = 移除
 maintenance-remove-done = 已从其他应用中移除 Ibis
 maintenance-remove-done-line-macos = Ibis 将退出并在“访达”中显示。将它移到废纸篓即可完成移除。

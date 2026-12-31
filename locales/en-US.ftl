@@ -883,7 +883,8 @@ maintenance-repair-nothing = Nothing needs repair
 maintenance-repair-nothing-line = Everything Ibis added to other apps is set up and current.
 maintenance-repair-done = Ibis is repaired
 maintenance-remove-title = Remove Ibis?
-maintenance-remove-line = Ibis will make the changes below and quit. Your libraries, documents, settings and saved keys stay.
+maintenance-remove-line = Ibis will make the changes below and quit.
+maintenance-remove-kept = Your libraries, documents, settings, saved keys, history and .bib backups stay on this computer.
 maintenance-remove-button = Remove
 maintenance-remove-done = Ibis is out of your other apps
 maintenance-remove-done-line-macos = Ibis will quit and show itself in Finder. Move it to the Bin to finish.
@@ -1514,6 +1515,7 @@ session-remove = Remove
 session-copy = Copy Bibliography
 writing-cancel = Cancel
 picker-open-zotero = Open Zotero
+picker-offer-changed = The citation changed. Check the selection and try again.
 picker-search-label = Search references
 picker-apply = Apply
 # $word: a word that finds the person’s own cited reference, never a sample one.

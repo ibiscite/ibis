@@ -203,6 +203,7 @@ intent-phrase-search = ابحث في مراجع { $applicationName }
 
 ## The picker
 
+picker-offer-changed = تغيّر الاستشهاد. تحقّق من التحديد وحاول مرة أخرى.
 picker-search-label = ابحث في المراجع
 picker-result-count =
     { $count ->
@@ -2661,7 +2662,8 @@ maintenance-repair-nothing = لا شيء يحتاج إلى إصلاح
 maintenance-repair-nothing-line = كل ما أضافه Ibis إلى التطبيقات الأخرى مُعدّ ومحدّث.
 maintenance-repair-done = تم إصلاح Ibis
 maintenance-remove-title = هل تريد إزالة Ibis؟
-maintenance-remove-line = سيُجري Ibis التغييرات التالية ثم يُغلق. ستبقى مكتباتك ومستنداتك وإعداداتك.
+maintenance-remove-line = سيُجري Ibis التغييرات التالية ثم يُغلق.
+maintenance-remove-kept = ستبقى مكتباتك ومستنداتك وإعداداتك ومفاتيحك المحفوظة والسجل والنسخ الاحتياطية لملفات ‎.bib على هذا الكمبيوتر.
 maintenance-remove-button = أزل
 maintenance-remove-done = أُزيل Ibis من تطبيقاتك الأخرى
 maintenance-remove-done-line-macos = سيُغلق Ibis ويظهر في فايندر. انقله إلى سلة المهملات لإتمام الإزالة.
