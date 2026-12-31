@@ -81,7 +81,9 @@ def new_file(lab):
     plain = folder / "plain.txt"
     plain.write_text("")
     assert path.stat().st_mode == plain.stat().st_mode, f"{path.stat().st_mode:o}"
-    assert lab.undo(added)[0] == 0 and not path.read_text(encoding="utf-8").strip()
+    assert lab.undo(added)[0] == 0
+    # The file goes too where the disk can tell that it is still the one Ibis made.
+    assert not path.exists() or not path.read_text(encoding="utf-8").strip()
 
 
 def fix(lab):
