@@ -618,8 +618,7 @@ export function mountPane(page, office, word, host, platform) {
   }
   let styleOpening;
   function showCitation(scene, highlighted) {
-    const panel = scene.panel;
-    offerPdf(panel ? undefined : highlighted);
+    offerPdf(pdfReady(scene) ? highlighted : undefined);
     if (styleOpening!==scene.opening) {
       styleOpening=scene.opening;
       formatIn(shownStyle ?? newStyle());
@@ -662,12 +661,20 @@ export function mountPane(page, office, word, host, platform) {
   let pdf = null;
   let pdfCheck;
   let pdfSearch;
+  function pdfReady(scene) {
+    return scene && !scene.panel && !scene.searching && scene.field.typed === cite.typed();
+  }
+  function hidePdf() {
+    clearTimeout(pdfSearch);
+    pdfSearch = undefined;
+    pdfPanel.hidden = true;
+  }
   function offerPdf(row) {
     clearTimeout(pdfCheck);
     // The passages belong to one paper, so they close when the search moves to another.
     if (!sameItem(pdf?.item, row?.id) || pdf?.cite !== row?.cite) {
       pdf = null;
-      pdfPanel.hidden = true;
+      hidePdf();
     }
     findPdf.hidden = !pdf;
     if (!row || pdf) return;
@@ -675,7 +682,8 @@ export function mountPane(page, office, word, host, platform) {
       try {
         const { attachments } = await rpc("attachments", { item: { by: "id", value: row.id } });
         const found = attachments.find((file) => file.media_type === "application/pdf" && file.text === "available");
-        if (found && sameItem(library.highlighted()?.id, row.id) && library.highlighted()?.cite === row.cite) {
+        const marked = library.highlighted();
+        if (found && pdfReady(library.state()) && sameItem(marked?.id, row.id) && marked?.cite === row.cite) {
           pdf = { item: row.id, cite: row.cite, title: row.title, attachment: found.id };
           findPdf.hidden = false;
         }
@@ -685,11 +693,15 @@ export function mountPane(page, office, word, host, platform) {
     }, searchDelay);
   }
   function closePdf() {
-    pdfPanel.hidden = true;
+    hidePdf();
     query.control.focus({ preventScroll: true });
   }
+  // The old result can still be drawn before the new typing reaches Ibis.
+  query.control.addEventListener("input", event => {
+    if (!event.isComposing) offerPdf(undefined);
+  });
   findPdf.addEventListener("click", () => {
-    if (!pdf) return;
+    if (!pdf || !pdfReady(library.state())) return;
     get("pdf-reference").textContent = pdf.title || words.untitled;
     pdfQuery.value = "";
     passages.replaceChildren();
@@ -787,12 +799,12 @@ export function mountPane(page, office, word, host, platform) {
     for (const [label, quoting] of [[words.quote, true], [words.cite, false]]) {
       const review = button("subtle", label, () => {
         const current = library.highlighted();
-        if (!sameItem(current?.id, item) || current?.cite !== work || pdf?.attachment !== attachment) {
+        const drawn = library.state();
+        if (!pdfReady(drawn) || !sameItem(current?.id, item) || current?.cite !== work || pdf?.attachment !== attachment) {
           showError(new Error(words.passageMoved));
           return;
         }
         const excerpt = quoting ? shown.replace(/^…|…$/g, "") : quote;
-        const drawn = library.state();
         closePdf();
         void perform(insert, async () => {
           const checked = await cite.act(drawn, {
@@ -813,20 +825,21 @@ export function mountPane(page, office, word, host, platform) {
   }
   pdfQuery.addEventListener("input", () => {
     clearTimeout(pdfSearch);
+    pdfSearch = undefined;
     const words_ = (pdfQuery.value ?? "").trim();
     const attachment = pdf?.attachment;
     passages.replaceChildren();
     get("pdf-empty").hidden = true;
     if (!words_ || !attachment) return;
-    pdfSearch = setTimeout(async () => {
+    const search = pdfSearch = setTimeout(async () => {
       try {
         const answer = await rpc("find", { attachment, query: words_ });
-        if ((pdfQuery.value ?? "").trim() !== words_ || pdf?.attachment !== attachment) return;
+        if (pdfSearch !== search) return;
         passages.replaceChildren(...answer.passages.map(passageRow));
         get("pdf-empty").textContent = words.pdfNothing;
         get("pdf-empty").hidden = Boolean(answer.passages.length);
       } catch (error) {
-        showError(error);
+        if (pdfSearch === search) showError(error);
       }
     }, searchDelay);
   });

@@ -292,9 +292,22 @@ test("a quotation is cited to its own paper, whatever the search and the citatio
   };
   await search(page, "vale lanterns");
   await passages();
-  // The search still answers behind the passages: they close with their paper.
-  await search(page, "fen clouds");
-  await page.locator("#pdf").waitFor({ state: "hidden" });
+  // Typing closes the old PDF even while its paper is still the marked row.
+  let finishTyping;
+  const typing = new Promise(resolve => { finishTyping = resolve; });
+  await page.route("**/rpc", async route => {
+    const frame = route.request().postDataJSON()?.params?.frame;
+    if (frame?.method === "picker/typed" && frame.params.text === "fen clouds") await typing;
+    return route.fallback();
+  });
+  const searched = search(page, "fen clouds");
+  try {
+    await page.locator("#pdf").waitFor({ state: "hidden", timeout: 2000 });
+    assert.equal(await page.locator("#find-pdf").isHidden(), true);
+  } finally {
+    finishTyping();
+    await searched;
+  }
   await addMatch(page);
   await idle(page);
   // Two papers fit equally well, so the first is only shown as current.
@@ -310,20 +323,15 @@ test("a quotation without a printed page brings its paper into a citation the se
   const page = await pane();
   await cite(page, "fen clouds");
   // After a finished search, the paper cited before is offered for the next one.
+  // Opening its PDF waits for the search that contains the separator.
   await page.locator("#query input").fill("vale;");
-  // The button may still stand there for the paper before.
-  for (let turn = 0; turn < 20; turn += 1) {
-    await page.locator("#find-pdf").click();
-    if (/Clouds/.test(await page.locator("#pdf-reference").textContent())) break;
-    await page.locator("#pdf-back").click();
-    await page.waitForTimeout(100);
-  }
+  await page.locator("#find-pdf").click();
   assert.match(await page.locator("#pdf-reference").textContent(), /Clouds/);
   await page.locator("#pdf-query input").fill("harbour");
   await page.locator(".passage-actions fluent-button").nth(1).click();
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => word.main.length > 1 || document.querySelector('#status[intent="error"]:not([hidden])'));
   await idle(page);
-  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/);
+  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/, await status(page));
 });
 
 test("a quotation never lands beside another work that took its paper's key", { skip }, async () => {
