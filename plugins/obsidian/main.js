@@ -3979,7 +3979,6 @@ class KeySuggest extends EditorSuggest {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
-    this.asked = 0;
     this.limit = 12;
     // Obsidian handles Enter alone.
     for (const modifier of ["Shift", "Mod", "Alt"]) {
@@ -4019,17 +4018,20 @@ class KeySuggest extends EditorSuggest {
   getSuggestions(context) {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
-    this.offered = {context, file:this.app.workspace.getActiveFile?.(),
-      buffer:context.editor.cm?.state.doc, text:context.editor.getValue?.()};
-    const asked = ++this.asked;
-    const open = openCitation(context.editor.getLine(context.start.line), context.start.ch, context.end.ch);
+    const { editor, start, end } = context;
+    const offered = this.offered = { editor, file: this.app.workspace.getActiveFile?.(),
+      doc: editor.cm?.state.doc ?? editor.getValue?.() };
+    const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
     // A replaced answer waits for its replacement's, which may itself wait for a newer one.
-    const answer = this.find(context, asked, open).then((found) => (asked === this.asked ? found : this.newest));
-    this.newest = answer;
-    return answer;
+    offered.answer = this.find(context, offered, open).then(items => {
+      if (offered !== this.offered) return this.offered.answer;
+      offered.items = items;
+      return items;
+    });
+    return offered.answer;
   }
 
-  async find({ query, editor }, asked, open) {
+  async find({ query, editor }, offered, open) {
     try {
       if (!query) {
         const keys = keysIn(editor.getValue?.() || "").filter(key => !open?.keys.includes(key));
@@ -4039,7 +4041,7 @@ class KeySuggest extends EditorSuggest {
           ...recent.filter(item => item.key && !keys.includes(item.key) && !open?.keys.includes(item.key))].slice(0, this.limit);
       }
       await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
-      if (asked !== this.asked) return [];
+      if (offered !== this.offered) return [];
       return (await this.plugin.api.v1.search(query, {limit:this.limit})).filter(item => item.key);
     } catch {
       return [];
@@ -4063,15 +4065,17 @@ class KeySuggest extends EditorSuggest {
    */
   selectSuggestion(item, event) {
     const context = this.context;
-    if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
-    if (this.pressed === "Mod") return void openPaper(this.plugin, item);
-    const { editor, start } = context;
+    if (!context || !item.key || context.editor.cm?.composing || compositionKey(event) || event?.repeat) return;
+    const { editor, start, file } = context;
     const offered = this.offered;
-    if (context.file && context.file !== this.app.workspace.getActiveFile?.()) return;
-    if (context === offered?.context && (offered.file !== this.app.workspace.getActiveFile?.()
-        || offered.buffer !== editor.cm?.state.doc
-        || offered.text !== editor.getValue?.())) return;
-    if (this.used === context || event?.repeat) return;
+    const active = this.app.workspace.getActiveFile?.();
+    if (this.used === context || (file && file !== active)) return;
+    // Obsidian can leave the last list visible until a new query resolves.
+    if (offered && (!offered.items?.includes(item) || offered.editor !== editor || offered.file !== active
+        || offered.doc !== (editor.cm?.state.doc ?? editor.getValue?.()))) return;
+    const cursor = editor.getCursor?.();
+    if (offered && cursor && (cursor.line !== context.end.line || cursor.ch !== context.end.ch || editor.somethingSelected?.())) return;
+    if (this.pressed === "Mod") return void openPaper(this.plugin, item);
     this.used = context;
     const adding = this.pressed === "Shift";
     const differently = this.pressed === "Alt";
@@ -4086,9 +4090,9 @@ class KeySuggest extends EditorSuggest {
     }
     // Details are read from a whole citation, so one still open is closed.
     editor.replaceRange(adding || (differently && open && !open.closed) ? `${text}]` : text, start, end);
-    const cursor = { line: start.line, ch: start.ch + text.length };
-    editor.setCursor(cursor);
-    this.chosen = adding ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
+    const after = { line: start.line, ch: start.ch + text.length };
+    editor.setCursor(after);
+    this.chosen = adding ? null : { ...after, text: editor.getLine(after.line).slice(0, after.ch) };
     this.plugin.glow?.(editor, start, [[adding && !open ? 1 : 0, key]]);
     if (differently) editCitation(this.plugin, editor, this.plugin.app.workspace.getActiveViewOfType(MarkdownView), item.key);
   }

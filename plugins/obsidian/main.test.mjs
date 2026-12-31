@@ -797,12 +797,13 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.equal(suggest.onTrigger({ line: 2, ch: 4 }, note("Text", "```", "x @d")), null);
   assert.equal(suggest.onTrigger({ line: 1, ch: 11 }, note("---", "author: @me", "---")), null);
   assert.ok(suggest.onTrigger({ line: 4, ch: 4 }, note("---", "a: 1", "---", "", "x @d")));
-  const context = { ...suggest.onTrigger({ line: 0, ch: 11 }, line("See [-@synt")), editor: line("See [-@synt") };
+  let value = "See [-@synt";
+  const editor = { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {}, getLine() { return value; } };
+  const context = { ...suggest.onTrigger({ line: 0, ch: 11 }, editor), editor };
   assert.deepEqual([context.start.ch, context.query], [6, "synt"]);
   const [found] = await suggest.getSuggestions(context);
   assert.equal(found.key, "taylor2026");
-  let value = "See [-@synt";
-  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {}, getLine() { return value; } } };
+  suggest.context = context;
   suggest.selectSuggestion(found);
   assert.equal(value, "See [-@taylor2026");
   // The key just chosen does not open the list again; typing on does.
@@ -812,6 +813,30 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   const second = line("[@dale2025, p. 4; @]");
   const others = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 19 }, second), editor: second });
   assert.ok(others.every(item => item.key !== "dale2025"));
+});
+
+test("an old @ suggestion cannot replace a new query or a moved selection", async () => {
+  const { plugin } = await modal({});
+  const [suggest] = plugin.suggests;
+  const editor = editorWith("@v", { line: 0, ch: 2 });
+  editor.getLine = () => editor.value;
+  editor.replaceRange = (text, from, to) => editor.apply([{ text, from, to }]);
+  editor.setCursor = at => { editor.selection = at; };
+  suggest.find = async ({query}) => [{ key: query === "v" ? "vale" : "reed" }];
+  const ask = () => suggest.getSuggestions(suggest.context = { ...suggest.onTrigger(editor.selection, editor), editor });
+  const [old] = await ask();
+  editor.value = "@r";
+  const pending = ask();
+  suggest.selectSuggestion(old);
+  assert.equal(editor.value, "@r");
+  const [fresh] = await pending;
+  suggest.selectSuggestion(old);
+  editor.selection = { line: 0, ch: 0 };
+  suggest.selectSuggestion(fresh);
+  assert.equal(editor.value, "@r");
+  editor.selection = { line: 0, ch: 2 };
+  suggest.selectSuggestion(fresh);
+  assert.equal(editor.value, "@reed");
 });
 
 test("Enter and its three partners after @", async () => {
