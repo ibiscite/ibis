@@ -411,6 +411,7 @@ impl Step {
         match self.document {
             Document::App { .. } => LIMIT + Duration::from_secs((self.edits.len() as u64 * 5).min(270)),
             Document::Upload { .. } => UPLOAD,
+            Document::Zotero { .. } if self.edits.iter().any(|edit| edit.spot.ends_with("/upload")) => UPLOAD,
             _ => LIMIT,
         }
     }

@@ -603,7 +603,8 @@ ibis_link::with_shell_rows! {rows
         /// Preview a reference for BibTeX or Zotero, and save it after confirmation.
         AddLookup "add": AddRequest => Added {
             action: AddLookup,
-            deadline: Change,
+            // A large PDF can take this long to reach zotero.org.
+            deadline: Install,
             answer: online::add,
             reply: Added,
             command: (online::declare_add_lookup, online::add_lookup),

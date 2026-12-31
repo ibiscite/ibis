@@ -93,7 +93,14 @@ impl Work {
         }
         let library = proposal.library.as_ref().ok_or(WriteProblem::NoTarget)?;
         let destination = self.engine.add_destination(&self.settings, Some(library))?;
-        let choose = |there: &[Arc<SnapshotObject>]| proposal.chosen(self, &picks, there);
+        let web = destination.is_web();
+        let choose = |there: &[Arc<SnapshotObject>]| {
+            let works = proposal.chosen(self, &picks, there)?;
+            if web && works.iter().any(|work| !work.pdfs.is_empty()) {
+                self.phase("intake-sending-pdfs").map_err(|_| WriteProblem::Cancelled)?;
+            }
+            Ok(works)
+        };
         self.engine
             .add_works(&self.settings, &destination, choose, &self.cancel)
     }

@@ -433,13 +433,25 @@ impl Http {
             "PUT" => self.agent.put(url.as_str()),
             _ => return Err(service()),
         };
-        request
+        let request = request
             .header("Authorization", authorization.as_str())
             .header("Content-Type", content_type)
+            .header("Accept", "application/json");
+        self.upload(request, body, size, Duration::from_secs(600))
+    }
+
+    /// Send `body` with a request made elsewhere, for as long as the person allows it.
+    pub(crate) fn upload(
+        &self,
+        request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+        body: impl Read,
+        size: u64,
+        within: Duration,
+    ) -> Result<Response<Body>, EngineError> {
+        request
             .header("Content-Length", size)
-            .header("Accept", "application/json")
             .config()
-            .timeout_global(Some(Duration::from_secs(600)))
+            .timeout_global(Some(within))
             .build()
             .send(ureq::SendBody::from_reader(&mut self.allowed(body)))
             .map_err(|error| self.stopped().unwrap_or_else(|| unreached(error)))

@@ -223,6 +223,9 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 break;
             }
         }
+        if bib.is_none() && preview.attachment.is_some() && mode.stderr_terminal() {
+            eprintln!("{}", cli("cli-add-sending-pdf", &[]));
+        }
         params["confirm"] = json!(preview.changes.confirm);
         result = add(&params)?;
     }

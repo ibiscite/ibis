@@ -409,7 +409,7 @@ impl Engine {
                 {
                     *version = made.version;
                     *attachment_version = made.attachment_version;
-                    attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
+                    attachment_saved = attachment.as_ref().map(|_| made.pdf_saved);
                     if let Some(id) = undo::of_zotero(store, &proposal.id) {
                         let _ = store.logbook().confirmed(&id, proposal);
                     }

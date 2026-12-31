@@ -160,6 +160,16 @@ impl Destination {
         }
     }
 
+    pub(crate) fn is_web(&self) -> bool {
+        matches!(
+            self,
+            Self::Zotero {
+                route: Route::Web { .. },
+                ..
+            }
+        )
+    }
+
     fn same_library(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Bibtex { file: a, .. }, Self::Bibtex { file: b, .. }) => a.resolved == b.resolved,

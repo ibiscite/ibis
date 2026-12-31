@@ -4,15 +4,17 @@
 use super::{AddedTo, Destination, MARKER, WriteError, WriteProblem};
 use crate::Cancellation;
 use crate::logbook::{self, Logbook, Permit};
+use crate::online::http::Http;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::write::{Became, Claim};
-use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
+use ibis_core::contract::{ErrorCode, Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -45,6 +47,8 @@ pub(crate) struct Client {
     root: String,
     pub(super) route: Route,
     key: String,
+    /// For zotero.org, where Online actions can go off between two requests.
+    settings: Option<PathBuf>,
 }
 
 pub(crate) fn library(target: WebLibrary) -> Library {
@@ -74,8 +78,9 @@ pub(super) struct Plan {
 pub(super) struct Made {
     /// The new item's version.
     pub version: u64,
-    /// Version returned by the PDF write, if confirmed.
+    /// The version of the PDF's item. It is there without its file when that didn't arrive.
     pub attachment_version: Option<u64>,
+    pub pdf_saved: bool,
 }
 
 impl Plan {
@@ -346,6 +351,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
         root,
         route: route.clone(),
         key,
+        settings: matches!(route, Route::Web { .. }).then(|| settings.to_owned()),
     })
 }
 
@@ -363,6 +369,7 @@ pub(super) fn existing(
             root: root.into(),
             route: route.clone(),
             key: String::new(),
+            settings: None,
         },
         Route::Web { .. } => connect(settings, root, route, library)?,
     };
@@ -574,7 +581,7 @@ impl Client {
                 requests,
                 client: self,
                 library,
-                cancel,
+                online: Http::shared().allowing(cancel, BTreeSet::new(), self.settings.as_deref()),
             };
             if plan.marked {
                 let collection = match plan.collection {
@@ -602,14 +609,19 @@ impl Client {
                 Ok(version)
             })?;
             // The parent exists even when its attachment fails.
-            let attachment_version = plan
-                .pdf
-                .zip(attachment.as_deref())
-                .and_then(|(pdf, child)| write.attach(&prefix, key, child, version, &pdf).ok());
-            Ok(Made {
+            let mut made = Made {
                 version,
-                attachment_version,
-            })
+                attachment_version: None,
+                pdf_saved: false,
+            };
+            if let Some((pdf, child)) = plan.pdf.zip(attachment.as_deref())
+                && let Ok(empty) = write.attach(&prefix, key, child, version, &pdf)
+            {
+                let filled = write.fill(&prefix, child, empty, &pdf);
+                made.pdf_saved = filled.is_ok();
+                made.attachment_version = Some(filled.unwrap_or(empty));
+            }
+            Ok(made)
         })
     }
 }
@@ -618,13 +630,14 @@ struct Sending<'a, 'b> {
     requests: &'a mut logbook::zotero::Requests<'b>,
     client: &'a Client,
     library: &'a LibraryId,
-    cancel: &'a Cancellation,
+    online: Http,
 }
 
 impl Sending<'_, '_> {
     fn next<T>(&mut self, send: impl FnOnce(&Client) -> Result<T, WriteError>) -> Result<T, WriteError> {
+        let online = &self.online;
         self.requests.next(|permit| {
-            super::cancelled(self.cancel)?;
+            stopped(online)?;
             send(&self.client.allowed(permit, self.library, false)?)
         })
     }
@@ -640,13 +653,17 @@ impl Sending<'_, '_> {
             content_type: "application/pdf",
             filename: &pdf.title,
         };
-        let created_version = self.next(|client| {
+        self.next(|client| {
             let (created, version) = client.create(&format!("{library}/items"), version, item)?;
             if created != key {
                 return Err(WriteProblem::ZoteroWrite.into());
             }
             Ok(version)
-        })?;
+        })
+    }
+
+    /// Send the file of the attachment `key`, which is empty at `version`.
+    fn fill(&mut self, library: &str, key: &str, version: u64, pdf: &Pdf) -> Result<u64, WriteError> {
         let file = format!("{library}/items/{key}/file");
         let md5 = checksum(pdf);
         let modified = std::time::SystemTime::now()
@@ -666,10 +683,11 @@ impl Sending<'_, '_> {
             read_json(response)
         })?;
         if upload["exists"] == 1 {
-            return Ok(created_version);
+            return Ok(version);
         }
         let text = |name: &str| upload[name].as_str().ok_or(WriteProblem::ZoteroWrite);
         let (url, upload_key) = (text("url")?, text("uploadKey")?);
+        let online = self.online.clone();
         self.next(|client| {
             let send = client.agent().post(url);
             let send = match &client.route {
@@ -684,17 +702,16 @@ impl Sending<'_, '_> {
                 Route::Web { .. } if storage_url(url) => send,
                 _ => return Err(WriteProblem::ZoteroWrite.into()),
             };
-            let body = [
-                upload["prefix"].as_str().unwrap_or_default().as_bytes(),
-                &pdf.bytes,
-                upload["suffix"].as_str().unwrap_or_default().as_bytes(),
-            ]
-            .concat();
+            let prefix = upload["prefix"].as_str().unwrap_or_default().as_bytes();
+            let suffix = upload["suffix"].as_str().unwrap_or_default().as_bytes();
+            let body = prefix.chain(pdf.bytes.as_slice()).chain(suffix);
+            let size = (prefix.len() + pdf.bytes.len() + suffix.len()) as u64;
+            let send = send.header("Content-Type", text("contentType").unwrap_or("application/pdf"));
             client.check()?;
-            let sent = send
-                .header("Content-Type", text("contentType").unwrap_or("application/pdf"))
-                .send(body.as_slice())
-                .map_err(|_| WriteProblem::ZoteroWrite)?;
+            let sent = online.upload(send, body, size, upload_time(size)).map_err(|_| {
+                let stop = stopped(&online).err();
+                stop.unwrap_or_else(|| WriteProblem::ZoteroWrite.into())
+            })?;
             if sent.status().as_u16() != 201 {
                 return Err(WriteProblem::ZoteroWrite.into());
             }
@@ -712,6 +729,20 @@ impl Sending<'_, '_> {
                 .and_then(|version| version.parse().ok())
                 .ok_or_else(|| WriteProblem::ZoteroWrite.into())
         })
+    }
+}
+
+/// Five minutes, and more for a file that a slow line can't send in that time.
+fn upload_time(size: u64) -> Duration {
+    Duration::from_secs(300 + size / (200 * 1024))
+}
+
+/// Why nothing more may be sent: the person stopped it, or turned Online actions off.
+fn stopped(online: &Http) -> Result<(), WriteError> {
+    match online.stopped() {
+        None => Ok(()),
+        Some(error) if error.code == ErrorCode::Cancelled => Err(WriteProblem::Cancelled.into()),
+        Some(_) => Err(WriteProblem::LookupOff.into()),
     }
 }
 
@@ -865,7 +896,7 @@ impl Client {
     fn agent(&self) -> &'static Agent {
         #[cfg(test)]
         if self.root.starts_with("http://127.0.0.1:") {
-            return agent();
+            return tests::hasty().unwrap_or_else(agent);
         }
         static WEB: OnceLock<Agent> = OnceLock::new();
         match self.route {
@@ -1742,6 +1773,7 @@ pub(super) mod tests {
             root: ROOT.into(),
             route,
             key: "a".repeat(32),
+            settings: None,
         };
         let mut step = 0;
         SCRIPT.set(Some(Box::new(move |request| {
@@ -1803,6 +1835,16 @@ pub(super) mod tests {
         SERVED.set(true);
     }
 
+    /// Requests without a time of their own get two seconds, so a slow test needn't be long.
+    pub(super) fn hasty() -> Option<&'static Agent> {
+        static HASTY: OnceLock<Agent> = OnceLock::new();
+        let start = || {
+            let config = Agent::config_builder().timeout_global(Some(Duration::from_secs(2)));
+            config.http_status_as_error(false).proxy(None).build().into()
+        };
+        IN_A_HURRY.get().then(|| HASTY.get_or_init(start))
+    }
+
     pub(super) fn next_key() -> Option<String> {
         REAL.with_borrow_mut(|real| {
             let (_, drawn) = real.as_mut()?;
@@ -1817,6 +1859,7 @@ pub(super) mod tests {
             root: REAL.with_borrow(|real| real.as_ref().map_or(ROOT, |real| &real.0).to_owned()),
             route: route.clone(),
             key: "a".repeat(32),
+            settings: None,
         })
     }
 
@@ -1829,6 +1872,7 @@ pub(super) mod tests {
         static REMAINING: std::cell::Cell<usize>=const {std::cell::Cell::new(0)};
         static SERVED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
         static ALLOWED: std::cell::Cell<bool>=const {std::cell::Cell::new(true)};
+        static IN_A_HURRY: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
         static ASKED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
     }
 
@@ -2446,6 +2490,170 @@ pub(super) mod tests {
         worker();
     }
 
+    /// Add an item with a large PDF to a stand-in that takes the file in small
+    /// parts, and calls `part` after each. Answers what was made, how much of the
+    /// file arrived, and whether it was registered.
+    fn send_large(settings: &Path, part: impl Fn(usize) + Send + 'static) -> (Made, usize, bool) {
+        use std::io::{BufRead, BufReader, Write};
+        const SIZE: usize = 24 * 1024 * 1024;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let root = format!("http://{address}/api/");
+        let to = format!("{root}local/uploads/UPLOAD1");
+        let stand_in = std::thread::spawn(move || {
+            let (mut version, mut arrived, mut registered) = (3, 0, false);
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                loop {
+                    let mut head = Vec::new();
+                    let mut line = String::new();
+                    while stream.read_line(&mut line).is_ok_and(|read| read > 2) {
+                        head.push(std::mem::take(&mut line).to_lowercase());
+                    }
+                    let Some(first) = head.first().cloned() else { break };
+                    if first.starts_with("get /end") {
+                        return (arrived, registered);
+                    }
+                    let size = head.iter().find_map(|line| line.strip_prefix("content-length:"));
+                    let size: usize = size.unwrap().trim().parse().unwrap();
+                    let (status, body) = if first.contains("/uploads/") {
+                        let mut some = vec![0; 1024 * 1024];
+                        while arrived < size {
+                            match stream.read(&mut some) {
+                                Ok(read) if read > 0 => arrived += read,
+                                _ => break,
+                            }
+                            part(arrived);
+                        }
+                        if arrived < size {
+                            break;
+                        }
+                        ("201 Created", Value::Null)
+                    } else {
+                        let mut body = vec![0; size];
+                        stream.read_exact(&mut body).unwrap();
+                        version += 1;
+                        if !first.contains("/file") {
+                            let sent: Value = serde_json::from_slice(&body).unwrap();
+                            ("200 OK", json!({"successful":{"0":{"key":sent[0]["key"]}}}))
+                        } else if body.starts_with(b"upload=") {
+                            registered = true;
+                            ("204 No Content", Value::Null)
+                        } else {
+                            ("200 OK", json!({"url":to, "uploadKey":"UPLOAD1"}))
+                        }
+                    };
+                    let body = if status.starts_with("204") {
+                        String::new()
+                    } else {
+                        body.to_string()
+                    };
+                    let length = body.len();
+                    let answer = format!(
+                        "HTTP/1.1 {status}\r\n{SERVER}: InventedServer\r\n{LAST_VERSION}: {version}\r\nContent-Length: {length}\r\n\r\n{body}"
+                    );
+                    stream.get_mut().write_all(answer.as_bytes()).unwrap();
+                    if registered {
+                        return (arrived, registered);
+                    }
+                }
+            }
+            unreachable!()
+        });
+        real(&root);
+        IN_A_HURRY.set(true);
+        let route = Route::Local {
+            server: "InventedServer".into(),
+            profile: LibraryId::new("invented").unwrap(),
+        };
+        let client = Client {
+            permit: None,
+            root,
+            route: route.clone(),
+            key: "a".repeat(32),
+            settings: Some(settings.to_owned()),
+        };
+        let plan = Plan {
+            library: Library::User,
+            version: 3,
+            route: route.clone(),
+            item: json!({"itemType":"book"}),
+            collection: None,
+            marked: false,
+            pdf: Some(Pdf {
+                title: "invented.pdf".into(),
+                bytes: vec![b'x'; SIZE],
+            }),
+        };
+        let mut proposal = crate::write::ReferenceRequest::by_person(
+            Destination::Zotero {
+                library: LibraryId::digest(b"invented"),
+                zotero: Library::User,
+                route,
+                name: "Invented".into(),
+            },
+            Map::new(),
+        );
+        proposal.receipt = Some(AddedTo::Zotero {
+            key: "ABCD2345".into(),
+            version: 4,
+            attachment: Some("EFGH2345".into()),
+            attachment_version: None,
+        });
+        let made = client
+            .add(
+                &Logbook::beside(settings),
+                plan,
+                &proposal,
+                None,
+                &Cancellation::default(),
+            )
+            .unwrap();
+        if let Ok(mut end) = std::net::TcpStream::connect(address) {
+            let _ = end.write_all(b"GET /end HTTP/1.1\r\n\r\n");
+        }
+        let (arrived, registered) = stand_in.join().unwrap();
+        assert!(registered || arrived < SIZE);
+        (made, arrived, registered)
+    }
+
+    fn online_actions(settings: &Path, on: bool) {
+        std::fs::write(settings, json!({"online_actions":on}).to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_pdf_gets_the_time_its_size_needs() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = temp.path().join("settings.json");
+        online_actions(&settings, true);
+        let start = std::time::Instant::now();
+        // Longer than an ordinary request may take.
+        let (made, _, registered) = send_large(&settings, move |_| {
+            if start.elapsed() < Duration::from_secs(3) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        assert!(registered && made.pdf_saved);
+        assert_eq!((made.version, made.attachment_version), (4, Some(7)));
+    }
+
+    #[test]
+    fn online_actions_off_stops_a_pdf_on_its_way() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = temp.path().join("settings.json");
+        online_actions(&settings, true);
+        let off = settings.clone();
+        let (made, _, registered) = send_large(&settings, move |arrived| {
+            if arrived > 0 {
+                online_actions(&off, false);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        assert!(!registered && !made.pdf_saved);
+        // The reference stays, and Undo knows the empty attachment with it.
+        assert_eq!((made.version, made.attachment_version), (4, Some(5)));
+    }
+
     #[test]
     fn a_missing_or_different_item_cannot_settle_a_lost_create_reply() {
         use crate::write::{Destination, Proposals, ReferenceRequest, ReviewState};
@@ -2535,6 +2743,7 @@ pub(super) mod tests {
                 root: String::new(),
                 route,
                 key: String::new(),
+                settings: None,
             };
             let error = client.unanswered(error);
             // It may have come through all the same, so it stays as doubtful as any lost answer.
