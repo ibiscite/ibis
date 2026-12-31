@@ -29,6 +29,7 @@ pub mod sending;
 pub(crate) mod window;
 
 include!(concat!(env!("OUT_DIR"), "/abilities.rs"));
+register_abilities!();
 
 pub struct Ability {
     /// The command, and the name on the wire. Its words start with it.

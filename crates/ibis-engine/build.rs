@@ -87,27 +87,29 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
 fn abilities() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=src/abilities");
     println!("cargo::rerun-if-changed=../../locales");
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("src/abilities");
     let out = PathBuf::from(env::var("OUT_DIR")?);
     let mut folders = Vec::new();
-    for entry in fs::read_dir(&root)? {
+    for entry in fs::read_dir("src/abilities")? {
         let path = entry?.path();
         if path.is_dir() {
             folders.push(path);
         }
     }
     folders.sort();
-    let mut code = String::new();
+    // Resolve modules at the call in src/abilities/mod.rs. An absolute path
+    // here would bind a shared Cargo target directory to the first checkout.
+    let mut code = String::from("macro_rules! register_abilities { () => {\n");
     let mut entries = String::new();
     for folder in &folders {
         let name = folder
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or("invalid ability name")?;
-        code.push_str(&format!("#[path = {:?}]\nmod {name};\n", folder.join("mod.rs")));
+        code.push_str(&format!("mod {name};\n"));
         entries.push_str(&format!("&{name}::ABILITY, "));
     }
     code.push_str(&format!("pub static ALL: &[&Ability] = &[{entries}];\n"));
+    code.push_str("}; }\n");
     fs::write(out.join("abilities.rs"), code)?;
     fs::create_dir_all(out.join("words"))?;
     for entry in fs::read_dir("../../locales")? {
