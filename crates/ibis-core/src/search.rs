@@ -2369,7 +2369,7 @@ mod tests {
         let mut content = SearchContent::default();
         content.add_pdf(book.id.clone(), "paper", &["The winter party"], Some(1), None);
         let index = build_index(vec![book]);
-        for (words, expected) in [("winter -art", 1), ("winter -par", 0)] {
+        for (words, expected) in [("winter -arty", 1), ("winter -par", 0)] {
             let query = ParsedQuery::parse(words, &|| false).unwrap();
             let options = SearchOptions {
                 content: Some(&content),
