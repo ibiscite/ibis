@@ -74,15 +74,31 @@ final class HomeWindowTests: XCTestCase {
         let hidden = toolbar.items.filter { !visible.contains($0) && !($0 is NSTrackingSeparatorToolbarItem) }
         XCTAssertEqual(hidden.map(\.itemIdentifier.rawValue), ["ibis.check-back"])
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.librarySearch).frame.width, 110)
-        func visibleIDs() -> Set<String> {
-            Set((toolbar.visibleItems ?? []).map(\.itemIdentifier.rawValue).filter { $0.hasPrefix("ibis.") })
+        // AppKit can rebuild the bridged toolbar or move an item into overflow.
+        // Read the window's current item settings independently of that layout.
+        func shownIDs() -> Set<String> {
+            Set((window.toolbar?.items ?? [])
+                .filter { !$0.isHidden }
+                .map(\.itemIdentifier.rawValue)
+                .filter { $0.hasPrefix("ibis.") })
         }
-        let browsing = visibleIDs()
+        func toolbarState() -> String {
+            let visible = window.toolbar?.visibleItems?.map(\.itemIdentifier.rawValue) ?? []
+            return "\(window.title), shown: \(shownIDs().sorted()), visible: \(visible)"
+        }
+        let browsing = shownIDs()
         XCTAssertTrue(browsing.contains("ibis.filter"))
+        XCTAssertFalse(browsing.contains("ibis.check-back"))
         store.showLibraryCheck()
-        try await eventually { visibleIDs() == ["ibis.check-back"] }
+        try await eventually(details: "Check Library should show only Back in its app toolbar.",
+                             observed: toolbarState()) {
+            window.title == SettingsDeclaration.text("home-check-library") && shownIDs() == ["ibis.check-back"]
+        }
         store.leaveLibraryCheck(restoreFocus: true)
-        try await eventually { visibleIDs() == browsing && store.librarySearch != nil }
+        try await eventually(details: "Back should restore the Library toolbar and search.",
+                             observed: toolbarState()) {
+            window.title == store.overview?.name && shownIDs() == browsing && store.librarySearch != nil
+        }
         let sections = try XCTUnwrap(store.model?.sections)
         XCTAssertEqual(sections.first?.section, .library)
         let library = try XCTUnwrap(store.overview?.name)
