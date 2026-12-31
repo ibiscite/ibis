@@ -58,6 +58,12 @@ enum MacLayout {
 /// grouped forms and on glass: bylines, help lines and captions.
 let supportingInk = Color.secondary.mix(with: .primary, by: 0.26)
 
+extension View {
+    func primaryActionStyle() -> some View {
+        buttonStyle(.borderedProminent).tint(MacLayout.selection(true))
+    }
+}
+
 extension Color {
     /// Ibis red (`--ibis` in tokens.css, from brand/settings.json): the one place it is named.
     static let ibisScarlet = Color(red: 194 / 255, green: 58 / 255, blue: 28 / 255)

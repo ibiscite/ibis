@@ -99,7 +99,7 @@ struct ReviewChangesView: View {
                 .focused($cancelFocused)
                 .onAppear { cancelFocused = true }
             Button(changes.apply) { store.applyReview(review) }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .anchor(.systemButton, if: ReviewState.requested != nil)
         }
         .disabled(store.busy)

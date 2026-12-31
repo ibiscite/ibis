@@ -31,7 +31,9 @@ struct HomeCardView: View {
         case let .open(extensions):
             store.chooseFile(extensions: extensions) { answer(.press(button: button.role, file: $0)) }
         case let .save(file, _):
-            store.chooseSaveDestination(name: file.basename, ext: file.extension) { answer(.press(button: button.role, file: $0.path)) }
+            store.chooseSaveDestination(name: file.basename, ext: file.extension) { url, _ in
+                answer(.press(button: button.role, file: url.path))
+            }
         case nil: answer(.press(button: button.role, file: nil))
         }
     }
@@ -133,7 +135,7 @@ struct HomeCardView: View {
                 ForEach(card.rows, id: \.id) { draw($0) }
                 ForEach(card.buttons, id: \.role) { button in
                     Button(button.label) { press(button) }
-                        .buttonStyle(.borderedProminent)
+                        .primaryActionStyle()
                         .disabled(!button.enabled)
                         .accessibilityHint(help(button))
                         .help(help(button))
@@ -213,7 +215,7 @@ struct HomeCardView: View {
                 if let main = button(.main) {
                     let primary = Button(main.label) { press(main) }.disabled(store.busy || !main.enabled)
                     if main.explicit == true {
-                        primary.buttonStyle(.borderedProminent)
+                        primary.primaryActionStyle()
                     } else { primary.keyboardShortcut(.defaultAction) }
                 }
             }

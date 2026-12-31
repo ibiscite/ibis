@@ -33,7 +33,10 @@ struct NativeTextField: NSViewRepresentable {
         context.coordinator.parent = self
         if field.isEnabled != context.environment.isEnabled { field.isEnabled = context.environment.isEnabled }
         if field.font != font { field.font = font }
-        field.placeholderString = placeholder
+        if field.placeholderAttributedString?.string != placeholder {
+            field.placeholderAttributedString = NSAttributedString(
+                string: placeholder, attributes: [.foregroundColor: NSColor(supportingInk)])
+        }
         field.setAccessibilityLabel(label.isEmpty ? placeholder : label)
         if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             field.stringValue = text
