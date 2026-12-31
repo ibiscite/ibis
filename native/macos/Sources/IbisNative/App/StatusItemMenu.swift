@@ -314,7 +314,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             add(paste.label, action: .pausePaste(paste.enabled))
         case .aiAccess:
             if state.canPauseAi {
-                add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai", in: language),
+                add(state.aiPaused ? SettingsDeclaration.text("settings-resume-ai", in: language)
+                                   : SettingsDeclaration.text("settings-pause-ai", in: language),
                     action: .pauseAi(!state.aiPaused))
             }
             if let lastRequest = state.lastAiRequest {

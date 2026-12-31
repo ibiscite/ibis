@@ -6,6 +6,12 @@ import XCTest
 @testable import IbisNative
 
 final class HomeWindowTests: XCTestCase {
+    func testLibraryToolbarLabelsAreInTheGeneratedCatalogue() {
+        for key in ["home-local-filter", "home-local-sort", "home-local-cite", "home-export-references", "session-copy"] {
+            XCTAssertNotEqual(SettingsDeclaration.text(key, in: .enUS), key)
+        }
+    }
+
     @MainActor
     func testSettingsReviewFollowsWaitingAdditionsAndIgnoresStalePresses() async throws {
         let fixture = try Fixture()

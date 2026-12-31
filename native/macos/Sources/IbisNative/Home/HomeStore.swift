@@ -551,7 +551,7 @@ final class HomeStore: ObservableObject {
     func chooseIntakeFiles(folder: Bool = false, _ picked: @escaping ([URL]) -> Void) {
         guard let window, library != nil, !busy else { return }
         let panel = NSOpenPanel()
-        panel.prompt = SettingsDeclaration.text(folder ? "intake-folder" : "home-local-import")
+        panel.prompt = folder ? SettingsDeclaration.text("intake-folder") : SettingsDeclaration.text("home-local-import")
         panel.canChooseDirectories = folder
         panel.canChooseFiles = !folder
         if !folder {

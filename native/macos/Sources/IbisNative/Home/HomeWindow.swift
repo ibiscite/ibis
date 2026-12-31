@@ -190,7 +190,7 @@ private struct HomeRoot: View {
         .visibilityPriority(.high)
         ToolbarItem(id: "ibis.filter", placement: .primaryAction) {
             let filtering = store.section == .library
-            let label = SettingsDeclaration.text(filtering ? "home-local-filter" : "home-export-references")
+            let label = filtering ? SettingsDeclaration.text("home-local-filter") : SettingsDeclaration.text("home-export-references")
             let tools = store.reports[.thisDocument]?.tools
             Menu {
                 if filtering, let library = store.library {
@@ -231,7 +231,7 @@ private struct HomeRoot: View {
         }
         ToolbarItem(placement: .primaryAction) {
             let library = store.section == .library
-            let label = SettingsDeclaration.text(library ? "home-local-cite" : "session-copy")
+            let label = library ? SettingsDeclaration.text("home-local-cite") : SettingsDeclaration.text("session-copy")
             Button(label, systemImage: "document.on.document") {
                 if library { store.copy(store.selectedItems, app: store.listApp) }
                 else { store.copyBibliography() }
