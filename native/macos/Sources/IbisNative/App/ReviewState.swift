@@ -716,6 +716,11 @@ enum ReviewState: String, CaseIterable {
         }
         if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
         let capture = captureFrame(of: [panel])
+        if !panel.libraryButton.isHiddenOrHasHiddenAncestor {
+            let icon = panel.libraryButton.convert(panel.libraryButton.bounds, to: nil)
+            reportContrastRegion("symbol", CGRect(x: icon.minX, y: panel.frame.height - icon.maxY,
+                                                   width: icon.width, height: icon.height), in: panel, capture: capture)
+        }
         for (anchor, rect) in store.reviewAnchors {
             switch anchor {
             case .citationQuote:

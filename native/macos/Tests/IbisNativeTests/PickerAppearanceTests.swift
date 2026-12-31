@@ -107,8 +107,12 @@ final class PickerAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerKeepsTheOpeningFrameThroughSearchAndStartOver() async throws {
-        let (fixture, panel) = try await pickerWindow()
+    func testPickerKeepsSearchAnchoredAndRestoresTheOpeningFrameAfterAdd() async throws {
+        // A date-added would leave a Recently Added section to show after Add.
+        let (fixture, panel) = try await pickerWindow(records: """
+            [{"id":"invented-lanterns","citation-key":"vale2024lanterns","type":"book",
+              "title":"Invented lanterns","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}}]
+            """)
         defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
         let store = panel.store
         let frame = panel.frame
@@ -120,8 +124,13 @@ final class PickerAppearanceTests: XCTestCase {
         store.pressButton("add")
         try await eventually { store.citation.first?.added == true && store.settled }
         XCTAssertFalse(store.referencesExpanded)
-        XCTAssertEqual(panel.frame, frame)
+        try await eventually(observed: "frame=\(panel.frame), rows=\(store.references.count)") {
+            panel.frame.height < frame.height
+        }
+        XCTAssertEqual(panel.frame.maxY, frame.maxY)
+        XCTAssertEqual(panel.frame.width, frame.width)
         store.referencesExpanded = true
+        try await eventually { panel.frame == frame }
         store.pressButton("cmd-StartOver")
         try await eventually { store.citation.isEmpty && panel.field.stringValue.isEmpty }
         XCTAssertFalse(store.referencesExpanded)
@@ -148,5 +157,10 @@ final class PickerAppearanceTests: XCTestCase {
         XCTAssertFalse(panel.field.isHidden)
         XCTAssertEqual(panel.field.frame, query)
         XCTAssertEqual(panel.field.stringValue, "invented")
+        store.pressButton("add")
+        try await eventually { store.settled && store.citation.first?.added == true
+            && store.scene?.sections.first?.kind == .recentlyAdded }
+        XCTAssertFalse(store.referencesExpanded)
+        XCTAssertEqual(panel.frame, frame)
     }
 }

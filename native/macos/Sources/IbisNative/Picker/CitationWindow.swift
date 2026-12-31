@@ -86,6 +86,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     var changedTarget: Bool { focus.changed }
     var suspended: Bool { focus.suspended }
     private var lastSize: PickerSize?
+    private var resultsHeight: CGFloat?
     private var closing: AnyCancellable?
     private var screens: AnyCancellable?
     var pickerIsOpen: Bool { isVisible || opening }
@@ -93,7 +94,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private(set) var target: NSRunningApplication?
     let field = NSSearchField()
     private let menuSearch = NSSearchField()
-    private let libraryButton = NSButton()
+    let libraryButton = NSButton()
     private var menuReturn = MenuReturn()
     private let search = NSStackView()
     private let glyph = NSHostingView(rootView: SearchGlyph())
@@ -131,7 +132,6 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isExcludedFromWindowsMenu = true
         isMovableByWindowBackground = true
-        minSize = NSSize(width: 480, height: 320)
         search.addArrangedSubview(field)
         search.addArrangedSubview(menuSearch)
         libraryButton.isBordered = false
@@ -208,6 +208,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         opening = true
         focus = TargetFocus()
         lastSize = nil
+        minSize = NSSize(width: 480, height: 320)
+        resultsHeight = nil
         target = NSWorkspace.shared.frontmostApplication.flatMap { app in
             guard editor == nil, practice == nil, pinned == nil, choose == nil,
                   app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
@@ -304,6 +306,21 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
     }
 
+    // Shrink only after Add clears the results. A new query restores the user's
+    // working height without moving Search or resizing for each keystroke.
+    func fitShelf(_ bodyHeight: CGFloat?) {
+        guard !inLiveResize, bodyHeight != nil || resultsHeight != nil else { return }
+        let full = resultsHeight ?? frame.height
+        let chrome = search.frame.height + DesignTokens.gapSection + 2 * DesignTokens.gapGroup
+        let height = bodyHeight.map { min(full, ceil($0 + chrome)) } ?? full
+        resultsHeight = bodyHeight == nil ? nil : full
+        minSize.height = min(height, 320)
+        guard frame.height != height else { return }
+        let top = min(frame.maxY, screen?.visibleFrame.maxY ?? frame.maxY)
+        let bottom = max(top - height, screen?.visibleFrame.minY ?? top - height)
+        setFrame(NSRect(x: frame.minX, y: bottom, width: frame.width, height: height), display: true)
+    }
+
     func windowWillMove(_ notification: Notification) {
         moving = true
         placeTask?.cancel()
@@ -318,7 +335,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     func windowWillStartLiveResize(_ notification: Notification) { placeTask?.cancel() }
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let screen else { return }
-        placement.saveSize(frame.size, on: .init(screen, visible: screen.visibleFrame))
+        let size = CGSize(width: frame.width, height: resultsHeight ?? frame.height)
+        placement.saveSize(size, on: .init(screen, visible: screen.visibleFrame))
     }
 
     struct WordFocus {
@@ -499,7 +517,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
            let button = scene.buttons.first(where: { $0.id == "cmd-ChooseLibrary" }), let symbol = button.symbol {
             libraryButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.label)
             libraryButton.setAccessibilityLabel(button.label)
-            libraryButton.toolTip = [button.off ?? button.label, PickerActionKey(button.keys.first)?.glyph]
+            libraryButton.toolTip = [scene.library, button.off ?? button.label, PickerActionKey(button.keys.first)?.glyph]
                 .compactMap { $0 }.joined(separator: "  ")
             libraryButton.isEnabled = button.off == nil
             libraryButton.isHidden = false

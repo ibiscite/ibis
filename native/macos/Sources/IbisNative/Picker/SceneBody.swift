@@ -26,6 +26,10 @@ struct SceneBody: View {
     var body: some View {
         Group {
             if let scene = driver.scene {
+                let shelfOnly = scene.panel == nil && scene.peek == nil && scene.clue == nil && scene.empty == nil
+                    && scene.searchTools.isEmpty && scene.filters.isEmpty && !scene.searching
+                    && scene.sections.allSatisfy { $0.rows.isEmpty } && scene.citation?.canDisclose == true
+                    && driver.citation.allSatisfy(\.added) && !driver.referencesExpanded
                 VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                     if let hint = scene.hint { Text(verbatim: hint).pickerHeading(scale).lineLimit(3) }
                     ForEach(scene.says.prefix(1), id: \.id) { notice in
@@ -56,7 +60,7 @@ struct SceneBody: View {
                     }
                     if let panel = scene.panel { panelView(panel, in: scene) }
                     else {
-                        if !driver.referencesExpanded || scene.citation?.canDisclose != true {
+                        if !shelfOnly && (!driver.referencesExpanded || scene.citation?.canDisclose != true) {
                             HStack(alignment: .top, spacing: scale.spacing) {
                                 results(scene)
                                 if let peek = scene.peek {
@@ -101,6 +105,10 @@ struct SceneBody: View {
                                 ? "citationDisclosure" : scene.footer.last ?? scene.formatButton
                         }
                     }
+                }
+                .fixedSize(horizontal: false, vertical: shelfOnly)
+                .onGeometryChange(for: CGFloat?.self) { shelfOnly ? $0.size.height : nil } action: { height in
+                    driver.window?.fitShelf(height)
                 }
             } else { ProgressView().controlSize(.small) }
         }

@@ -291,10 +291,11 @@ final class PickerTests: XCTestCase {
 }
 
 @MainActor
-func pickerWindow(recent: Bool = true, needsKeyboard: Bool = true) async throws -> (Fixture, CitationWindow) {
+func pickerWindow(recent: Bool = true, needsKeyboard: Bool = true, records: String? = nil) async throws -> (Fixture, CitationWindow) {
     guard !needsKeyboard || CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
     _ = NSApplication.shared
     let fixture = try Fixture()
+    if let records { try Data(records.utf8).write(to: fixture.library) }
     if !recent {
         try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
