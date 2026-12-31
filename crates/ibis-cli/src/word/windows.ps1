@@ -281,7 +281,9 @@ function Test-EditsCurrent($index, $edits) {
 
 # Word takes reading a paragraph's own OutlineLevel for a change of it: Undo
 # then selects the paragraph, and the next letter replaces it.
-function Outline-Level($paragraph) { [int]$paragraph.Range.ParagraphFormat.OutlineLevel }
+function Outline-Level($paragraph) {
+  [int]$paragraph.Range.ParagraphFormat.OutlineLevel
+}
 
 function Paragraph-Snapshot($paragraph) {
   if ($null -eq $paragraph) { return $null }
