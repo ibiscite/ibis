@@ -522,17 +522,6 @@ impl Picker {
         self.set_forms(&form, entry, choices);
         rows.append(&form);
         fields.append(&rows);
-        // GtkViewport follows the focused entry inside an AdwEntryRow. In a
-        // short window its labels and borders can still be clipped.
-        for row in [
-            kind.upcast_ref::<gtk::Widget>(),
-            locator.upcast_ref(),
-            before.upcast_ref(),
-            after.upcast_ref(),
-            form.upcast_ref(),
-        ] {
-            reveal_focused_row(row);
-        }
         self.bind_detail_tabs(&rows);
 
         // A reply for a previous keystroke can still be on screen. Name
@@ -695,26 +684,6 @@ impl Picker {
         ));
         rows.add_controller(keys);
     }
-}
-
-fn reveal_focused_row(row: &gtk::Widget) {
-    let focus = gtk::EventControllerFocus::new();
-    focus.connect_enter(|focus| {
-        let weak = focus.downgrade();
-        // Let the viewport finish following the entry before revealing its row.
-        glib::idle_add_local_once(move || {
-            if let Some(focus) = weak.upgrade()
-                && focus.contains_focus()
-                && let Some(row) = focus.widget()
-                && let Some(viewport) = row
-                    .ancestor(gtk::Viewport::static_type())
-                    .and_downcast::<gtk::Viewport>()
-            {
-                viewport.scroll_to(&row, None);
-            }
-        });
-    });
-    row.add_controller(focus);
 }
 
 fn set_locators(kind: &adw::ComboRow, locator: &adw::EntryRow, item: &PickerReference, locators: &[PickerLocator]) {

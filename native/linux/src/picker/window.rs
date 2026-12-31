@@ -207,6 +207,29 @@ impl Picker {
             }
         ));
 
+        // GTK follows the entry inside a row. Reveal its label and border too,
+        // including when a wrapping citation shrinks the panel without moving focus.
+        let panel = picker.panel.downgrade();
+        let reveal = move || {
+            let Some(panel) = panel.upgrade().filter(|panel| panel.is_mapped()) else {
+                return;
+            };
+            glib::idle_add_local_once(move || {
+                if let Some(view) = panel.child().and_downcast::<gtk::Viewport>()
+                    && let Some(focus) = panel.root().and_then(|root| root.focus())
+                    && let Some(row) = focus.ancestor(gtk::ListBoxRow::static_type())
+                    && row.is_ancestor(&view)
+                {
+                    view.scroll_to(&row, None);
+                }
+            });
+        };
+        window.connect_focus_widget_notify({
+            let reveal = reveal.clone();
+            move |_| reveal()
+        });
+        picker.panel.vadjustment().connect_page_size_notify(move |_| reveal());
+
         // Losing focus before our deliberate hide ends the paste grant, even
         // when pinning keeps the picker open or focus comes straight back.
         let weak = Rc::downgrade(&picker);
