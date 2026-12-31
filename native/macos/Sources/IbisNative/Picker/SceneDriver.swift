@@ -325,7 +325,8 @@ final class SceneDriver: ObservableObject {
     func press(_ what: PickerTouch, on drawing: PickerScene) {
         let count: UInt64?
         if case let .button(id, _) = what {
-            if id != "escape", window?.acceptsMenuChoice(drawing) == false { return }
+            // A pending filter makes the list stale, but navigation still works.
+            if id != "escape", !drawing.footer.contains(id), window?.acceptsMenuChoice(drawing) == false { return }
             count = clipboardGuard(button: true)
         } else {
             count = clipboardGuard(button: false)
