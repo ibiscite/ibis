@@ -206,7 +206,8 @@ final class WordPane {
             document(command, change: change, format: format, destination: destination) { answer.give($0) }
             Task {
                 try? await Task.sleep(for: limit)
-                if answer.give(false) { NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-still-changing")) }
+                // Not a failure: the picker closes, and lets go of its own helper.
+                if answer.give(true) { NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-still-changing")) }
             }
         }
     }
