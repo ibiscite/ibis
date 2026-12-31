@@ -41,18 +41,25 @@ impl Picker {
 
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
+        let previous = old.and_then(|s| s.panel.as_ref());
+        let formats = format_menu(panel);
+        let was_formats = format_menu(previous);
         let page = self.list.parent().and_downcast::<gtk::Box>().unwrap();
         let card = self.shelf_home.first_child().and_downcast::<gtk::Box>();
         let editor = card
             .as_ref()
             .filter(|_| matches!(panel, Some(PickerPanel::Details { .. })));
-        let host = editor.unwrap_or(&page);
+        let host = if formats {
+            &self.format_page
+        } else {
+            editor.unwrap_or(&page)
+        };
         let parent = self.panel.parent().and_downcast::<gtk::Box>();
         if parent.as_ref() != Some(host) {
             if let Some(parent) = parent {
                 parent.remove(&self.panel);
             }
-            if editor.is_some() {
+            if formats || editor.is_some() {
                 host.prepend(&self.panel);
             } else {
                 host.insert_child_after(&self.panel, Some(&self.list));
@@ -60,23 +67,36 @@ impl Picker {
         }
         // The chosen shelf becomes the editor, with the live quotation below it.
         self.fields.set_visible(editor.is_none());
+        self.shelf_home.set_visible(!formats);
         self.shelf_home.set_vexpand(editor.is_some());
         if let Some(card) = card.as_ref() {
             card.set_vexpand(editor.is_some());
         }
-        let beside = scene.peek.is_some();
+        let beside = !formats && scene.peek.is_some();
         let has_rows = scene.sections.iter().any(|s| !s.rows.is_empty());
         let replacing = panel.is_some() || !has_rows && scene.empty.is_some();
         let results = !replacing && (has_rows || scene.searching || scene.citation.is_none());
         self.list.set_visible(results);
         self.panel.set_visible(replacing);
-        self.paper.set_visible(beside);
+        self.format_page.set_visible(formats);
         page.set_visible(editor.is_none() && (replacing || beside || results));
-        let previous = old.and_then(|s| s.panel.as_ref());
-        if beside {
-            self.draw_paper(scene, old);
-        } else if self.paper.child().is_some() {
+        let paper_host = if formats { &self.format_page } else { &page };
+        if let Some(parent) = self.paper.parent().and_downcast::<gtk::Box>()
+            && &parent != paper_host
+        {
+            parent.remove(&self.paper);
+            paper_host.append(&self.paper);
+        }
+        if formats != was_formats {
             self.paper.set_child(gtk::Widget::NONE);
+        }
+        if !formats {
+            self.paper.set_visible(beside);
+            if beside {
+                self.draw_paper(scene, old.filter(|_| !was_formats));
+            } else if self.paper.child().is_some() {
+                self.paper.set_child(gtk::Widget::NONE);
+            }
         }
         if matches!(previous, Some(PickerPanel::Details { .. })) && !matches!(panel, Some(PickerPanel::Details { .. }))
         {
@@ -135,7 +155,7 @@ impl Picker {
                 ..
             }) => {
                 let mut bibliography = None;
-                let mut lines: Vec<_> = about.iter().cloned().collect();
+                let mut lines: Vec<_> = about.iter().filter(|_| !formats).cloned().collect();
                 if let Some(preview) = preview
                     && let (Some(sample), Some(citation)) = (&preview.sample, &preview.citation)
                 {
@@ -155,6 +175,12 @@ impl Picker {
                     }
                 }
                 let description = lines.join("\n");
+                let (description, bibliography) = if formats {
+                    self.draw_format_sample(&description, bibliography);
+                    (about.clone().unwrap_or_default(), None)
+                } else {
+                    (description, bibliography)
+                };
                 if let Some(old) = old
                     && let Some(PickerPanel::Menu {
                         title: old_title,
@@ -191,13 +217,7 @@ impl Picker {
                 detail.add_css_class("dim-label");
                 detail.set_visible(!description.is_empty());
                 body.append(&detail);
-                let entry = gtk::TextView::builder()
-                    .wrap_mode(gtk::WrapMode::WordChar)
-                    .editable(false)
-                    .cursor_visible(false)
-                    .focusable(false)
-                    .css_classes(["dim-label", "ibis-sample-entry"])
-                    .build();
+                let entry = sample_entry();
                 show_entry(&entry, bibliography);
                 body.append(&entry);
                 let menu = column();
@@ -326,6 +346,23 @@ impl Picker {
             None => return,
         };
         self.panel.set_child(Some(&body));
+    }
+
+    fn draw_format_sample(&self, description: &str, bibliography: Option<(String, bool)>) {
+        self.paper
+            .set_visible(!description.is_empty() || bibliography.is_some());
+        let body = contents(&self.paper).unwrap_or_else(|| {
+            let body = panel_box();
+            body.append(&label(""));
+            body.append(&sample_entry());
+            self.paper.set_child(Some(&body));
+            body
+        });
+        let detail = body.first_child().and_downcast::<gtk::Label>().unwrap();
+        detail.set_text(description);
+        detail.set_visible(!description.is_empty());
+        let entry = body.last_child().and_downcast::<gtk::TextView>().unwrap();
+        show_entry(&entry, bibliography);
     }
 
     pub(super) fn close_button(
@@ -745,6 +782,20 @@ pub(super) fn panel_box() -> gtk::Box {
 
 pub(super) fn contents(scroll: &gtk::ScrolledWindow) -> Option<gtk::Box> {
     scroll.child().and_downcast::<gtk::Viewport>()?.child().and_downcast()
+}
+
+fn format_menu(panel: Option<&PickerPanel>) -> bool {
+    matches!(panel, Some(PickerPanel::Menu { title, .. }) if title == &word("picker-format-label"))
+}
+
+fn sample_entry() -> gtk::TextView {
+    gtk::TextView::builder()
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .editable(false)
+        .cursor_visible(false)
+        .focusable(false)
+        .css_classes(["dim-label", "ibis-sample-entry"])
+        .build()
 }
 
 // A negative paragraph indent in Pango leaves the first line flush and

@@ -50,11 +50,17 @@ impl Picker {
         paper.set_max_content_width(layout_tokens::PICKER_SIDE_WIDTH as i32);
         let results_page = bar();
         results_page.set_vexpand(true);
+        let format_page = bar();
+        format_page.set_visible(false);
+        format_page.set_hexpand(true);
+        format_page.set_vexpand(true);
         scrolled.set_hexpand(true);
         scrolled.set_vexpand(true);
         results_page.append(&scrolled);
         results_page.append(&panel);
         results_page.append(&paper);
+        // Reference previews can stack at compact widths. Formats keeps both scroll areas side by side.
+        results_page.append(&format_page);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&above);
         content.append(&results_page);
@@ -128,6 +134,7 @@ impl Picker {
             shelf_home,
             shelf_expanded: Cell::default(),
             panel,
+            format_page,
             detail_origin: RefCell::default(),
             paper,
             footer,
