@@ -265,6 +265,10 @@ def history_off(lab):
         lab.rest()
         code, said = lab.run("undo")
         assert code and "ibis undo" not in said and path.read_bytes() == now, said
+        # Asking for Undo reopened the engine. Windows gives it exclusive access
+        # to its lock file, so wait for shutdown before checking every file.
+        if WINDOWS:
+            lab.rest()
         told = [str(file.relative_to(lab.settings)) for file in lab.settings.rglob("*")
                 if file.is_file() and b"Zanzibarite" in file.read_bytes()]
         assert not told, f"the words are in {told}"
