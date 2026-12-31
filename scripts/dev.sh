@@ -216,7 +216,9 @@ build_gtk() {
     printf '%s\n' "$target/debug/ibis-gtk"
     return
   fi
-  serial cargo build --locked -p ibis >&2 || return
+  local packages=(-p ibis)
+  if [[ $command == build || $command == try ]]; then packages+=(-p ibis-gen); fi
+  serial cargo build --locked "${packages[@]}" >&2 || return
   cargo_executable ibis-gtk --manifest-path native/linux/Cargo.toml
 }
 
@@ -331,12 +333,8 @@ case "$system:$command" in
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
     app=(off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk")
     if [[ $command == check ]]; then "${app[@]}"; exit; fi
-    if [[ $built == true ]]; then
-      gen="$(dirname "$gtk")/ibis-gen"
-      [[ -x $gen ]] || { echo "Missing ibis-gen. Run scripts/dev.sh try first." >&2; exit 1; }
-    else
-      gen=$(cargo_executable ibis-gen -p ibis -p ibis-gen)
-    fi
+    gen="$(dirname "$gtk")/ibis-gen"
+    [[ -x $gen ]] || { echo "Missing ibis-gen. Run scripts/dev.sh build first." >&2; exit 1; }
     app+=(--gen "$gen")
     if [[ -n ${1:-} ]]; then "${app[@]}" --only "$1"; exit; fi
     and_files "$(dirname "$gtk")/ibis" "${app[@]}" ;;
