@@ -400,6 +400,8 @@ pub enum Replaced {
     /// The new text has the name. The old file is still under `aside`: the system
     /// didn't say in time whether a program has it open and could save into it.
     Unsure,
+    /// The trade was reversed because another program still has the original open.
+    Open,
     /// Someone saved the file, and it is as they left it.
     No,
     /// Two saves came at once. One has the name, and the other this one.
@@ -769,7 +771,11 @@ fn end_trade(
         }
         if back && ours(out) && named(out) {
             fs::remove_file(out)?;
-            Replaced::No
+            if open == InUse::Yes {
+                Replaced::Open
+            } else {
+                Replaced::No
+            }
         } else {
             Replaced::Kept(keep_beside(out, path)?)
         }
@@ -2332,7 +2338,7 @@ mod tests {
         for (open, old, stays, replaced) in [
             (InUse::Unknown, "seen", "ours", Replaced::Unsure),
             (InUse::Unknown, "a late save", "a late save", Replaced::No),
-            (InUse::Yes, "seen", "seen", Replaced::No),
+            (InUse::Yes, "seen", "seen", Replaced::Open),
             (InUse::No, "seen", "ours", Replaced::Yes),
         ] {
             fs::write(&aside, old)?;
