@@ -537,3 +537,22 @@ fn a_message_names_what_works() {
     let (_, stdout, stderr) = crate::decode(output);
     assert!(stdout.contains("ibis doctor --file thesis.bib"), "{stdout}{stderr}");
 }
+
+/// An editor saves its old copy over an addition. Nothing of it "stays".
+#[test]
+fn undo_says_when_an_older_copy_already_took_the_addition_away() {
+    let lab = Lab::new();
+    let old = "@book{kept2001, title={Kept}, year={2001}}\n";
+    let bib = lab.file("shared.bib", old);
+    let atlas = "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}";
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", &bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1.to_owned();
+    std::fs::write(&bib, old).unwrap();
+    let (_, stdout, stderr) = lab.run(&["undo", &addition, "--yes"]);
+    assert!(
+        format!("{stdout}{stderr}").contains("nothing to undo"),
+        "{stdout}{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&bib).unwrap(), old);
+}

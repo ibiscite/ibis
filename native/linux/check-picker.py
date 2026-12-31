@@ -21,7 +21,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, left_library, library_edits, refused_undo, say, say_one, say_variant, until
+from native_check import Try, left_library, library_edits, refused_undo, saved_over, say, say_one, say_variant, until
 
 
 def plain(name):
@@ -1030,6 +1030,10 @@ def check_library(app, step):
         left_library(app, look, app.switch)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, app.switch)
+    with step("library-outside", alone=True) as look:
+        saved_over(app, look, app.switch)
+    with step("library-share", alone=True) as look:
+        share_by_tab(app, look)
     with step("picker-typed", alone=True) as look:
         # What is typed before the chosen library has opened is a search in that library.
         shelf = app.folder / "Invented slow shelf.bib"
@@ -1041,6 +1045,28 @@ def check_library(app, step):
                 type_text(words)
             until(lambda: app.listed("Invented pebble ledger"), f"{words}, typed while the library opened")
         look(app.picture)
+
+
+def share_by_tab(app, look):
+    """Tab alone reaches every control of a card with several of them."""
+    app.choose("Paper coast and DNA")
+    app.tool(say("home-share-action"))
+    wait(lambda: app.shown(say("home-share-as")), "Share did not open")
+    tab_until(app.shown(say("home-share-as"))[0], "As")
+    key("space")
+    wait(lambda: app.shown(say("home-share-bundle")), "As did not open from the keyboard")
+    key("End", "Return")
+    files = say("home-share-files")
+    wait(lambda: app.shown(files), "Share did not offer a pack")
+    look(app.picture)
+    reached = set()
+    for _ in range(25):
+        reached |= {plain(node.name) for node in walk(app.window) if node.getState().contains(pyatspi.STATE_FOCUSED)}
+        key("Tab")
+    controls = {say("intent-style"), files, *map(say, ("home-share-as", "home-share-pdfs", "home-share-folder", "home-share-to",
+                                                       "home-copy-pack", "preview-save-as"))}
+    assert controls <= reached, f"Tab did not reach {', '.join(sorted(controls - reached))}"
+    key("Escape")
 
 
 def showing_picker(desktop):

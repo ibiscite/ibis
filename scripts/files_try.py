@@ -174,7 +174,7 @@ def older_copy(lab):
     added = lab.done("add", entry("x", "Bells"), "--bib", path, "--yes")
     path.write_bytes(old)
     code, said = lab.undo(added)
-    assert code and path.read_bytes() == old, said
+    assert "nothing to undo" in said and path.read_bytes() == old, said
     fixed = lab.done("bib", "fix", path, "--protect-capitals", "--yes")
     mine = path.read_text(encoding="utf-8") + "% typed by hand\n"
     path.write_text(mine, encoding="utf-8")
