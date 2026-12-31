@@ -1086,7 +1086,7 @@ fn refresh(
             if !field.fixed && !field.held {
                 move_fields.push(field.id.clone());
             }
-            if request.app == FieldsApp::Word && (field.note != 0) == (*note != 0) {
+            if request.app == FieldsApp::Word && !field.held && (field.note != 0) == (*note != 0) {
                 stayed += 1;
             }
         }
@@ -1584,7 +1584,8 @@ fn refresh(
         }
     });
     // A measured place can still contain prose. Count what actually stayed,
-    // including fixed and held citations the editor never had to measure.
+    // including fixed citations the editor never had to measure. The app names
+    // each held one with its own reason, from `kept`.
     if stayed > 0 && move_fields.is_empty() && warning.is_none() {
         warning = Some(crate::catalogue::stayed(stayed));
     }

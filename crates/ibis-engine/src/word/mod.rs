@@ -18,7 +18,8 @@ pub use typed::{Dialog, repair};
 pub use exchange::{Answer, Exchange, Exchanges, Failure, Message, Refusal, Said, Start, Step, Stopped, Turn};
 pub use problem::Problem;
 pub use snapshot::{
-    BIBLIOGRAPHY, DocField, Edit, HeldBy, InsertionPoint, PLACEHOLDER, PREF, Snapshot, WordCursor, pref_pieces,
+    BIBLIOGRAPHY, DocField, Edit, HeldBy, InsertionPoint, PLACEHOLDER, PREF, Snapshot, WordCursor, is_citation,
+    pref_pieces,
 };
 pub use steps::{
     Command, Document, Entry, Fields, Left, Look, Options, Outcome, UndoTarget, answered, carry, entries, run,

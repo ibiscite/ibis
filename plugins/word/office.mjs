@@ -163,6 +163,8 @@ async function trackedParts(context, entries, reload) {
   const objects = entries.map(({ note, result }) => [result.inlinePictures, ...(note ? [] : [result.footnotes, result.endnotes])]
     .map(list => list?.load("items")));
   const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
+  // The first link in the range. Ibis writes none, so any is the person's.
+  for (const range of ranges) range.load("hyperlink");
   reloadFields(reload);
   await context.sync();
   const parts = texts.map(([current, original], at) => [reviewed(current), reviewed(original), ranges[at].text]);
@@ -174,6 +176,7 @@ async function trackedParts(context, entries, reload) {
       const [pictures, feet, ends] = objects[i];
       if (pictures?.items.length) return "picture";
       if (feet?.items.length || ends?.items.length) return "note";
+      if (ranges[i].hyperlink) return "link";
       if (current && (original ? current !== original : letters(current) !== letters(text))) return "revision";
     }),
   };

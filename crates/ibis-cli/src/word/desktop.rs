@@ -243,25 +243,32 @@ pub(crate) use windows::Word;
 #[test]
 fn the_desktop_names_what_it_kept_in_place() {
     use ibis_engine::word::{HeldBy, Left};
-    for (cause, name) in [
-        (HeldBy::Comment, "comment"),
-        (HeldBy::Revision, "tracked change"),
-        (HeldBy::Picture, "picture"),
-        (HeldBy::Note, "note"),
-    ] {
+    let said = |cause| {
         let left = Left {
             kept: ibis_engine::KeptField {
                 id: "b1".into(),
                 reason: ibis_engine::KeptReason::Held,
                 correction: None,
             },
-            cause: Some(cause),
+            cause,
             original: None,
         };
-        let words = super::held_words(&[left]);
+        super::held_words(&[left])
+    };
+    let mut list: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(include_str!("../../../../fixtures/held.json")).unwrap();
+    list.remove("about").unwrap();
+    for (name, _) in list {
+        let cause: HeldBy = serde_json::from_value(name.as_str().into()).unwrap();
+        let words = said(Some(cause));
         assert_eq!(words.len(), 1);
-        assert!(words[0].contains(name), "{words:?}");
-        assert_eq!(words[0].contains("tracked change"), cause == HeldBy::Revision);
+        assert_ne!(words, said(None), "{name}");
+        let named = if cause == HeldBy::Revision {
+            "tracked change"
+        } else {
+            &name
+        };
+        assert!(words[0].contains(named), "{words:?}");
     }
 }
 

@@ -86,12 +86,14 @@ pub const BIBLIOGRAPHY: &str = " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[
 pub const PREF: &str = "ZOTERO_PREF_";
 const PREF_PIECE: usize = 255;
 
+/// What a person can put in a citation or a bibliography that Ibis can't write
+/// again. `fixtures/held.json` says what each writing app has to notice, and
+/// each app's tests go through that list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HeldBy {
     Comment,
     Revision,
-    /// Only Writer keeps one in a citation's own text.
     Link,
     Picture,
     Note,
@@ -139,7 +141,7 @@ pub struct Snapshot {
 
 /// Whether a field is a citation or a bibliography, not another that only
 /// names Zotero, such as a link to a bookmark it made.
-fn is_citation(code: &str) -> bool {
+pub fn is_citation(code: &str) -> bool {
     let code = code.trim_start();
     let code = code.strip_prefix("ADDIN ").unwrap_or(code);
     ["ZOTERO_ITEM ", "ZOTERO_BIBL "]

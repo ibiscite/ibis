@@ -12,7 +12,7 @@ function showSidebar() {
 // has a character for each of Docs' positions, U+FFFC where none is text and
 // a line break right before each paragraph.
 function story_(content) {
-  const story = { lines: [], refs: [], suggested: [], raised: [], plain: "" };
+  const story = { lines: [], refs: [], linked: [], suggested: [], raised: [], plain: "" };
   (function walk(blocks, inside) {
     for (const block of blocks) {
       for (const row of block.table?.tableRows || []) for (const cell of row.tableCells) walk(cell.content, true);
@@ -24,6 +24,7 @@ function story_(content) {
         e.startIndex = e.startIndex ?? 0;
         if (e.footnoteReference) story.refs.push(e);
         if (e.textRun?.textStyle?.baselineOffset === "SUPERSCRIPT") story.raised.push(e);
+        if (e.textRun?.textStyle?.link) story.linked.push(e);
         if (e.textRun?.suggestedInsertionIds?.length || e.textRun?.suggestedDeletionIds?.length) story.suggested.push(e);
         return e.textRun?.content ?? "\ufffc".repeat(e.endIndex - e.startIndex);
       }).join("");
@@ -166,6 +167,8 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
   return ctx;
 }
 
+function within_(elements, from, to) { return elements.some(e => e.startIndex < to && from < e.endIndex); }
+
 // Each range carries its own code and preferences, and marks only the citation
 // itself, in the text or in its note. A copy may have a new document, tab,
 // range and footnote ID. Never use any of those as storage keys.
@@ -216,7 +219,9 @@ function snapshot_(ctx) {
       lead: lead_(story, from),
       code: data?.code || (bibl ? " ADDIN ZOTERO_BIBL {" : " ADDIN ZOTERO_ITEM CSL_CITATION {"),
       broken: !data?.code,
-      held: story.suggested.some(e => e.startIndex < to && from < e.endIndex) ? "suggestion"
+      held: within_(story.suggested, from, to) ? "suggestion"
+        // Ibis writes no links, so one here is the person's.
+        : within_(story.linked, from, to) ? "link"
         : text.includes("\ufffc") ? "object" : !bibl && text.includes("\n") ? "break" : held,
       text: text.replaceAll("\n", "\r"),
       around: [story.plain.slice(Math.max(0, from - 24), from), story.plain.slice(to, to + 24)] });
@@ -265,7 +270,7 @@ function styleRuns_(out, target, start, paragraphs) {
     for (const run of runs) {
       if (!run.text) continue;
       const range = { ...target, startIndex: at, endIndex: at + run.text.length };
-      const textStyle = { link: run.link, bold: !!run.bold, italic: !!run.italic, underline: !!run.underline, smallCaps: !!run.small_caps,
+      const textStyle = { link: undefined, bold: !!run.bold, italic: !!run.italic, underline: !!run.underline, smallCaps: !!run.small_caps,
         baselineOffset: run.script === "superscript" ? "SUPERSCRIPT" : run.script === "subscript" ? "SUBSCRIPT" : "NONE" };
       out.push({ updateTextStyle: { range, textStyle, fields: Object.keys(textStyle).join(",") } });
       at = range.endIndex;
@@ -288,7 +293,7 @@ function runs_(ctx, f) {
   return (f.segment ? ctx.notes[f.segment] : ctx.main).lines.flatMap(l => l.paragraph.elements).flatMap(e => {
     const { content, textStyle: s = {} } = e.textRun || {};
     const text = content?.slice(Math.max(0, f.from - e.startIndex), Math.max(0, f.to - e.startIndex));
-    return text ? [{ text, bold: s.bold, italic: s.italic, underline: s.underline, small_caps: s.smallCaps, link: s.link,
+    return text ? [{ text, bold: s.bold, italic: s.italic, underline: s.underline, small_caps: s.smallCaps,
       script: s.baselineOffset?.toLowerCase() }] : [];
   });
 }
@@ -378,7 +383,7 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
         : ["", " "].includes(head) && ["", " "].includes(tail);
       if (fits && from >= 1 && to < plain.length &&
           plain.slice(from, f.from) === head && plain.slice(f.to, to) === tail &&
-          !suggested.some(e => e.startIndex < to && from < e.endIndex) &&
+          !within_(suggested, from, to) &&
           !fields.some(o => o !== f && !o.segment && o.from < to && from < o.to)) {
         start -= head.length;
         gone = to - from;
@@ -575,7 +580,7 @@ function findPlain(before, texts) {
       for (const from of said_(story, text)) {
         const to = from + text.length;
         if (fields.some(f => f.segment === segment && f.from < to && from < f.to) ||
-            story.suggested.some(e => e.startIndex < to && from < e.endIndex)) continue;
+            within_(story.suggested, from, to)) continue;
         spots.push({ text, from, to, segment, note: !!segment, at: at ?? from,
           before: note ?? ctx.main.refs.filter(r => r.startIndex < from).length, lead: lead_(story, from),
           around: [story.plain.slice(Math.max(0, from - 24), from), story.plain.slice(to, to + 24)] });

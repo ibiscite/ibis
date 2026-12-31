@@ -509,6 +509,7 @@ case fails to build until all three show it.
 | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
 | What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` compares the ledger with the three native picker dispatchers. Native CI exercises picker command handlers. |
+| What holds a citation back in a document | `fixtures/held.json` | Word on each system, the Word side pane, Writer and Google Docs each put everything on it in a citation and expect it to stay and be named |
 | Which command does what a window does | `fixtures/command-windows.txt` | One test in `ibis-cli` reads it both ways: no command without a window or a reason, no window action without a command or a reason |
 
 When a second app needs something the first app built by hand, move it into

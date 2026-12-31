@@ -132,7 +132,9 @@ class Result {
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
   }
-  load() {}
+  load(names) {
+    if (names === "hyperlink") this.hyperlink = this.owner.link ?? "";
+  }
   compareLocationWith(range) {
     return relation(this.owner.story, this.owner, range.owner);
   }
@@ -143,8 +145,9 @@ class Result {
   insertText(text, where) {
     const run = { text, font: {} };
     if (where === "Replace") {
-      // Word loses an anchor inside a result it replaces.
+      // Word loses an anchor or a link inside a result it replaces.
       delete this.owner.comment;
+      delete this.owner.link;
       // Under Track Changes the old text stays beside the new.
       this.runs = [run, ...(this.owner.keeps() ? this.runs : [])];
       this.indents = [this.indents[0]];
@@ -1907,34 +1910,36 @@ test("under Track Changes a deleted citation stays deleted, and an inserted one 
   assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
 });
 
-test("a comment holds its citation or bibliography while the style changes", async () => {
-  for (const place of ["body", "list"]) {
-    const word = new Word();
-    const doc = document(word.context);
-    await run("insert", { style: "apa", key: "fen2023" }, doc, edit);
-    if (place === "list") await apa(word, "bibliography", {});
-    const field = citedFields(word).at(-1);
-    const before = field.result.text;
-    field.comment = "Check this name";
-    const { kept } = await restyle(word, "ieee");
-    assert.equal(field.comment, "Check this name", place);
-    assert.equal(field.result.text, before, place);
-    assert.ok(kept.some(item => item.reason === "held" && item.cause === "comment"), place);
-    delete field.comment;
-    await run("refresh", {}, doc, edit);
-    assert.match(field.result.text, /\[1\]/);
-  }
-});
+// What a person can put in a citation, by the list every writing app is held to.
+const planted = {
+  comment: (field) => { field.comment = "Check this name"; },
+  link: (field) => { field.link = "https://example.org/"; },
+  picture: (field) => { field.result.inlinePictures = { load() { return this; }, items: [{}] }; },
+  note: (field) => { field.result.footnotes = { load() { return this; }, items: [{}] }; },
+  revision: (field) => { field.partly = { Current: field.result.text, Original: `${field.result.text} draft` }; },
+};
 
-test("pictures and note marks hold a field for their own reason", async () => {
-  for (const [collection, cause] of [["inlinePictures", "picture"], ["footnotes", "note"], ["endnotes", "note"]]) {
-    const word = new Word();
-    await apa(word, "insert", { key: "fen2023" });
-    const [field] = citedFields(word);
-    field.result[collection] = { load() { return this; }, items: [{}] };
-    const { kept } = await restyle(word, "ieee");
-    assert.equal(kept[0].cause, cause);
-    assert.equal(field.result.text, "(Fen, 2023)");
+test("what a person put in a citation or bibliography stays while the style changes, and is named", async () => {
+  const { about, ...list } = JSON.parse(await readFile(new URL("../../fixtures/held.json", import.meta.url), "utf8"));
+  assert.ok(about);
+  for (const [cause, { except }] of Object.entries(list)) {
+    if (except?.word) continue;
+    for (const place of ["body", "list"]) {
+      const word = new Word();
+      const doc = document(word.context);
+      await apa(word, "insert", { key: "fen2023" });
+      if (place === "list") await apa(word, "bibliography", {});
+      const field = citedFields(word).at(-1);
+      const before = field.result.text;
+      planted[cause](field);
+      const { kept } = await restyle(word, "ieee");
+      assert.equal(field.result.text, before, `${cause} in ${place}`);
+      assert.ok(kept.some((item) => item.reason === "held" && item.cause === cause), `${cause} in ${place}`);
+      for (const key of ["comment", "link", "partly"]) delete field[key];
+      for (const key of ["inlinePictures", "footnotes"]) delete field.result[key];
+      await run("refresh", {}, doc, edit);
+      assert.match(field.result.text, /\[1\]/, `${cause} in ${place}`);
+    }
   }
 });
 

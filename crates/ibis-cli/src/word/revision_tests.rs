@@ -68,6 +68,11 @@ fn word_story_lists_match_the_original_range_functions() {
         serde_json::to_vec(&arrangements()).unwrap(),
     )
     .unwrap();
+    std::fs::write(
+        folder.path().join("held.json"),
+        include_str!("../../../../fixtures/held.json"),
+    )
+    .unwrap();
     std::fs::write(&path, format!("{functions}\n{}", include_str!("revision_tests.ps1"))).unwrap();
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])

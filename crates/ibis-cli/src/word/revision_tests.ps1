@@ -725,3 +725,55 @@ function Test-Undo {
   if ($record.IsRecordingCustomRecord) { throw 'Did not finish our Undo step' }
 }
 Test-Undo
+
+# Every thing on the shared list, in a citation and in a bibliography. Word
+# lists a link as a field of its own, right after the one it is inside.
+function Test-HeldFields {
+  $list = Get-Content -Raw "$PSScriptRoot/held.json" | ConvertFrom-Json
+  $names = @($list.psobject.Properties.Name | Where-Object { $_ -ne 'about' })
+  if (!$names.Count) { throw 'No list' }
+  function New-Field($code, $start, $end, $text = 'Vale') {
+    $whole = [pscustomobject]@{ Start = 0; End = 0 }
+    $whole | Add-Member ScriptMethod SetRange { param($a, $b) $this.Start = $a; $this.End = $b }
+    @{ Code = @{ Text = $code; Start = $start; Duplicate = $whole }
+       Result = @{ Text = $text; Start = $start + 2; End = $end } }
+  }
+  function New-Fields($all) {
+    $fields = [pscustomobject]@{ Count = $all.Count; All = $all }
+    $fields | Add-Member ScriptMethod Item { param($i) $this.All[$i - 1] } -PassThru
+  }
+  foreach ($code in ' ADDIN ZOTERO_ITEM CSL_CITATION {} ', ' ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY ') {
+    foreach ($cause in $names) {
+      $changes = $comments = @()
+      $one = New-Field $code 10 30
+      $all = @($one)
+      switch ($cause) {
+        comment { $comments = @(@{ start = 14; end = 16 }) }
+        picture { $one.Result.Text = 'V' + [char]1 }
+        note { $one.Result.Text = 'V' + [char]2 }
+        revision { $changes = @(@{ Type = 2; Range = @{ Start = 14; End = 16 } }) }
+        link { $all += New-Field ' HYPERLINK "https://example.org" ' 14 24 }
+        default { throw "Nothing plants $cause" }
+      }
+      $all += New-Field $code 40 60
+      $read = @(Read-Fields (New-Fields $all) 'b' 0 0 @{})
+      if ($read.Count -ne 2 -or !$read[0].held -or $read[0].cause -cne $cause -or $read[1].held) { throw "Lost: $cause" }
+    }
+    $changes = $comments = @()
+    foreach ($shapes in @(), @(1)) {
+      $one = New-Field $code 10 30 'V/ale'
+      $one.Result.InlineShapes = $shapes
+      $read = @(Read-Fields (New-Fields @($one)) 'b' 0 0 @{})
+      if ($read[0].held -ne [bool]$shapes.Count) { throw 'A slash or a picture' }
+    }
+    # A link after the citation is the text's own. A page number inside is held
+    # without a name, and a link to a citation's bookmark is still a link.
+    foreach ($case in @(' HYPERLINK "https://example.org" ', 34, $false, $null), @(' PAGE ', 14, $true, $null),
+                      @(' HYPERLINK \l "ZOTERO_BREF_invented" ', 14, $true, 'link')) {
+      $all = @((New-Field $code 10 30), (New-Field $case[0] $case[1] ($case[1] + 4)))
+      $read = @(Read-Fields (New-Fields $all) 'b' 0 0 @{})
+      if ($read[0].held -ne $case[2] -or $read[0].cause -cne $case[3]) { throw "Wrong for $($case[0])" }
+    }
+  }
+}
+Test-HeldFields
