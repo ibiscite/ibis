@@ -139,9 +139,11 @@ test("Excel resets the disabled Insert Citation label after closing Commands", {
   const query = page.locator("#query input");
   const insert = page.locator("#insert");
   await page.waitForFunction(() => document.querySelector("#query").control?.hasAttribute("aria-expanded"));
-  const label = await insert.locator("[data-word=insert]").textContent();
-  assert.equal(label, "Insert Citation");
-  assert.ok(await insert.isDisabled());
+  const checkInsert = async () => {
+    assert.equal(await insert.locator("[data-word=insert]").textContent(), "Insert Citation");
+    assert.ok(await insert.evaluate(button => button.disabled));
+  };
+  await checkInsert();
   await query.press("Control+k");
   const commands = page.locator("#library-search > input.query");
   await commands.fill("Sort by Relevance");
@@ -149,8 +151,7 @@ test("Excel resets the disabled Insert Citation label after closing Commands", {
   await commands.press("Escape");
   await commands.waitFor({ state: "hidden" });
   await insert.waitFor();
-  assert.ok(await insert.isDisabled());
-  assert.equal(await insert.locator("[data-word=insert]").textContent(), label);
+  await checkInsert();
   await page.context().close();
 });
 
