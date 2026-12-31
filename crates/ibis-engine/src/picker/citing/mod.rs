@@ -669,7 +669,7 @@ impl Session {
         }
         self.clear_search(out);
         let edit = self.person.draft.insert(draft.items.iter().cloned());
-        self.edit(Edit::Recall(Box::new(edit), false, draft.held.clone()), out);
+        self.edit(Edit::Recall(Some(Box::new(edit)), false, draft.held.clone()), out);
         self.held = Some(Held {
             press: Press::SendList(Arc::new(draft), Box::new(self.known.front.clone()), style),
             offer: None,

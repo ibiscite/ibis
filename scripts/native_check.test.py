@@ -75,6 +75,32 @@ for key in sys.argv[1:]:
                 check.profile_environment(bad)
         self.assertFalse(list(target.iterdir()))
 
+    def test_mac_cleanup_targets_only_the_invented_document_and_collector(self):
+        spec = importlib.util.spec_from_file_location("journey", check.ROOT / "scripts/smoke-native.py")
+        journey = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(journey)
+        driver = journey.MacOS.__new__(journey.MacOS)
+        driver.kept_clipboard = MagicMock()
+        driver.helper = MagicMock()
+        driver.editor, driver.document_path = 11, self.root / "journey.txt"
+        driver.collector = self.root / "ibis-journey-collector-sample.command"
+        driver.collector_pid = 33
+        driver.require_live_collector = MagicMock()
+        with patch.object(subprocess, "run") as run, patch.object(os, "kill") as stop:
+            run.return_value.stdout = "22\n"
+            driver.close()
+            driver.require_live_collector.assert_called_once()
+            stop.assert_called_once_with(33, journey.signal.SIGTERM)
+            driver.helper.assert_any_call("close-document", 11, driver.document_path)
+            driver.helper.assert_any_call("close", "22", driver.collector.stem)
+            # The original process has gone and its PID belongs to another program.
+            driver.require_live_collector.side_effect = AssertionError()
+            stop.reset_mock()
+            driver.close()
+            stop.assert_not_called()
+            for invocation in run.call_args_list:
+                self.assertEqual(invocation.args[0], ["pgrep", "-x", "Terminal"])
+
     def test_windows_keys_stay_in_our_windows(self):
         """No key leaves the helper while a window the check did not open is in front, or while Return would cite into one."""
         spec = importlib.util.spec_from_file_location("win32", check.ROOT / "native/windows/qualification/win32.py")

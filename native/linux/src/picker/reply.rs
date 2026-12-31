@@ -186,7 +186,7 @@ impl Picker {
                 .and_then(|s| s.citation.as_ref())
                 .zip(scene.citation.as_ref())
                 .and_then(|(before, after)| citation::new_order(before, after));
-            self.announce_change(&self.search.text(), change, order);
+            self.announce_change(scene.field.typed, change, order);
         }
         // The tray opens a fresh picker. Ask for the same command as the menu,
         // once its first scene is ready, never through an earlier drawing.
@@ -513,11 +513,7 @@ impl Picker {
                 .results
                 .ancestor(gtk::ScrolledWindow::static_type())
                 .map_or(0, |view| view.height());
-            scene
-                .marked
-                .map_or(0, |i| i + 1)
-                .max(8)
-                .max(height as usize / 40 + 1)
+            scene.marked.map_or(0, |i| i + 1).max(8).max(height as usize / 40 + 1)
         };
         let mut index = 0;
         for row in scene.sections.iter().flat_map(|s| &s.rows) {

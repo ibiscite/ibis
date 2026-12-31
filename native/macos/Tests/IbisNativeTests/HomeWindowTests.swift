@@ -592,9 +592,17 @@ final class HomeWindowTests: XCTestCase {
         let engine = fixture.client()
         var works: [HomeWork] = []
         var emptied = false
+        var refuseBibliography = false
         let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in }, startHome: { request in
                                   works.append(request.work)
+                                  if refuseBibliography, case .reviewBibliography = request.work {
+                                      let failed = EngineClient.HomeJobs.makeStream()
+                                      failed.continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
+                                                                              result: nil, running: false, status: "List unavailable"))
+                                      failed.continuation.finish()
+                                      return failed.stream
+                                  }
                                   return try await engine.startHome(request)
                               }, noteRecentDocument: { _ in })
         defer { store.close() }
@@ -604,12 +612,16 @@ final class HomeWindowTests: XCTestCase {
             store.reports[.thisDocument]?.findings.firstIndex { $0.text.contains(key) }
         }
         try await eventually { !store.busy && line("inventedFirst") != nil && line("inventedSecond") != nil }
+        XCTAssertNotNil(store.bibliography)
+        refuseBibliography = true
         let watching = store.$reports.dropFirst().sink { if $0[.thisDocument] == nil { emptied = true } }
         defer { watching.cancel() }
         store.showEvidence(try XCTUnwrap(line("inventedSecond")))
         try Data("Read [@vale2024lanterns] and [@inventedSecond].\n".utf8).write(to: draft)
         try await eventually { !store.busy && line("inventedFirst") == nil }
         XCTAssertTrue(works.contains(.checkDocumentLocal(path: draft.path)))
+        XCTAssertEqual(store.messages[.thisDocument], "List unavailable")
+        XCTAssertNil(store.bibliography, "Copy must not use the bibliography from the previous report.")
         XCTAssertFalse(emptied, "The old list stays until the new one is there.")
         XCTAssertEqual(store.evidence, line("inventedSecond"))
         XCTAssertNotNil(store.evidence)

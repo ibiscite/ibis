@@ -49,11 +49,15 @@ func range(_ element: AXUIElement) -> [Int]? {
 /// The text area of the window showing this document, found by role (TextEdit
 /// has one per window). TextEdit can restore other documents at launch, so
 /// only the journey's own window is read or selected.
-func textArea(_ app: AXUIElement, _ path: String) -> AXUIElement? {
+func documentWindows(_ app: AXUIElement, _ path: String) -> [AXUIElement] {
     let wanted = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-    var stack = elements(app, kAXWindowsAttribute).filter {
+    return elements(app, kAXWindowsAttribute).filter {
         URL(string: string($0, kAXDocumentAttribute))?.resolvingSymlinksInPath().path == wanted
     }
+}
+
+func textArea(_ app: AXUIElement, _ path: String) -> AXUIElement? {
+    var stack = documentWindows(app, path)
     var seen = 0
     while let item = stack.popLast(), seen < 2000 {
         seen += 1
@@ -410,11 +414,16 @@ case "collector-key":
     }
     post(0, [], unicode: Array("z".utf16), to: target)
     out(["posted": true])
-case "close":
-    // close PID TITLE-PART: press the close button of that app's matching window.
+case "close", "close-document":
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
-    let windows = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute)
-        .filter { string($0, kAXTitleAttribute).contains(arguments[2]) }
+    let app = AXUIElementCreateApplication(target)
+    let windows: [AXUIElement]
+    if arguments[0] == "close-document" {
+        windows = documentWindows(app, arguments[2])
+    } else {
+        guard arguments[2].hasPrefix("ibis-journey-collector-") else { fail("usage") }
+        windows = elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute).contains(arguments[2]) }
+    }
     var closed = 0
     for window in windows {
         if let button = attribute(window, kAXCloseButtonAttribute),

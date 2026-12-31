@@ -35,6 +35,7 @@ struct HomeLibraryBrowser: View {
                                 if let card = store.libraryCard {
                                     ScrollView {
                                         HomeCardView(store: store, card: card, inline: true, section: .library)
+                                            .id(card.base)
                                             .padding()
                                     }
                                 } else if let failure = store.messages[.library] {

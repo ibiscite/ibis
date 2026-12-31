@@ -40,7 +40,8 @@ final class SceneDriver: ObservableObject {
         let generation = openingGeneration
         return { [weak self] in self?.openingGeneration == generation && self?.window?.isVisible == true }
     }
-    var settled: Bool { scene?.searching == false && scene?.field.typed == typed }
+    var fieldIsCurrent: Bool { scene?.field.typed == typed }
+    var settled: Bool { scene?.searching == false && fieldIsCurrent }
     var isDelivering: Bool { writing || scene?.citation?.writing == true }
     var canRestartForUpdate: Bool {
         !isDelivering && !libraryComing && !openingNow && (request == nil || settled) && citation.isEmpty

@@ -29,7 +29,10 @@ pub(in crate::picker) enum Edit {
     Insert(Vec<(usize, Item)>),
     Take(Vec<u64>),
     Replace(Vec<u64>, Box<Edit>),
+    // A format or ordering choice made after a delivery began belongs to
+    // the next citation, even if its receipt has not arrived yet.
     Order {
+        after: u64,
         order: Vec<u64>,
         keep: bool,
     },
@@ -38,24 +41,29 @@ pub(in crate::picker) enum Edit {
         locator: Option<ibis_core::contract::Locator>,
         proposed: bool,
     },
-    Recall(Box<Edit>, bool, Option<String>),
-    Style(Option<String>),
+    /// Change the references and their one-time options together. Before the
+    /// first Add there can be options to reset without a reference to remove.
+    Recall(Option<Box<Edit>>, bool, Option<String>),
+    Style {
+        after: u64,
+        style: Option<String>,
+    },
 }
 
 impl Edit {
     pub(super) fn restores(&self, stale: &impl Fn(&KeptItem) -> bool) -> bool {
         match self {
             Self::Insert(items) => items.iter().any(|(_, i)| stale(&i.kept)),
-            Self::Recall(edit, ..) | Self::Replace(_, edit) => edit.restores(stale),
+            Self::Recall(Some(edit), ..) | Self::Replace(_, edit) => edit.restores(stale),
             _ => false,
         }
     }
 
     /// These references are in a document now: no step brings them back. False when
     /// nothing is left to do.
-    pub fn forget(&mut self, gone: &[u64]) -> bool {
+    pub fn forget(&mut self, gone: &[u64], delivered: u64) -> bool {
         match self {
-            Self::Recall(edit, ..) => edit.forget(gone),
+            Self::Recall(edit, ..) => edit.as_mut().is_some_and(|edit| edit.forget(gone, delivered)),
             Self::Insert(items) => {
                 items.retain(|(_, item)| !gone.contains(&item.occurrence));
                 !items.is_empty()
@@ -66,7 +74,11 @@ impl Edit {
             }
             Self::Replace(names, _) => !names.iter().any(|id| gone.contains(id)),
             Self::Page { id, .. } => !gone.contains(id),
-            Self::Order { .. } | Self::Style(_) => true,
+            Self::Order { order, after, .. } => {
+                order.retain(|id| !gone.contains(id));
+                *after >= delivered && !order.is_empty()
+            }
+            Self::Style { after, .. } => *after >= delivered,
         }
     }
 }
@@ -101,9 +113,13 @@ impl Draft {
     pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
         Some(match edit {
             Edit::Recall(edit, keep, style) => {
-                let inverse = self.apply(*edit)?;
+                let inverse = match edit {
+                    Some(edit) => Some(Box::new(self.apply(*edit)?)),
+                    None if self.keep_order == keep && self.style == style => return None,
+                    None => None,
+                };
                 Edit::Recall(
-                    Box::new(inverse),
+                    inverse,
                     std::mem::replace(&mut self.keep_order, keep),
                     std::mem::replace(&mut self.style, style),
                 )
@@ -144,8 +160,9 @@ impl Draft {
                 }
                 (!taken.is_empty()).then_some(Edit::Insert(taken))?
             }
-            Edit::Order { order, keep } => {
+            Edit::Order { order, keep, after } => {
                 let before = Edit::Order {
+                    after,
                     order: self.order(),
                     keep: self.keep_order,
                 };
@@ -169,11 +186,14 @@ impl Draft {
                     proposed: std::mem::replace(&mut kept.page_proposed, proposed),
                 }
             }
-            Edit::Style(style) => {
+            Edit::Style { style, after } => {
                 if self.style == style {
                     return None;
                 }
-                Edit::Style(std::mem::replace(&mut self.style, style))
+                Edit::Style {
+                    after,
+                    style: std::mem::replace(&mut self.style, style),
+                }
             }
         })
     }
