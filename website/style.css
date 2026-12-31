@@ -99,7 +99,7 @@ section { padding-block: var(--website-section-pad); }
 .draft-reserve { visibility: hidden; pointer-events: none; user-select: none; }
 /* A citation is plain text in the sentence. From 30rem it moves to the next line whole; on the
    narrowest phones it breaks only where it could not fit, at a space first. */
-p.draft .key { padding: 0; border: 0; border-radius: 0; background: transparent; white-space: normal; overflow-wrap: anywhere; transition: none; }
+p.draft .key { display: inline-block; max-inline-size: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; white-space: normal; overflow-wrap: anywhere; transition: none; }
 .picker { margin: 0; font: var(--type-body-size)/1.4 var(--font); }
 .picker figcaption { margin-bottom: var(--space-3); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); margin-top: var(--space-8); }
@@ -232,7 +232,6 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
   :root:not([data-theme="light"]) .logo-light { display: none; }
   :root:not([data-theme="light"]) .logo-dark { display: block; }
 }
-@media (min-width: 30rem) { p.draft .key { white-space: nowrap; } }
 @media (min-width: 40rem) { .gloss { block-size: 4rem; } }
 /* Wide: the sidebar beside the reading column. */
 @media (min-width: 62rem) {

@@ -33,6 +33,8 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
   output.dir = "ltr";
   // Keep the live region mounted so the first copy is announced.
   const announce = el("span", { className: "demo-status" }); announce.setAttribute("role", "status"); status.setAttribute("aria-hidden", "true");
+  const resultsStatus = el("span", { className: "demo-status" });
+  resultsStatus.setAttribute("role", "status");
   const copy = el("button", { type: "button", className: "picker-primary" }), add = el("button", { type: "button" });
   function keyCaps(accelerator) {
     const caps = el("span", { className: "key-caps" }); caps.setAttribute("aria-hidden", "true");
@@ -108,6 +110,8 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     headingLabel.textContent = words(state.query.trim() ? "headingQuery" : "headingEmpty");
     list.setAttribute("aria-label", headingLabel.textContent);
     count.textContent = words(found.length === 1 ? "countOne" : "countMany", { count: found.length });
+    const summary = found.length ? count.textContent : words("noMatches");
+    if (resultsStatus.textContent !== summary) resultsStatus.textContent = summary;
     for (const { row, item, tile, ref } of rows.values()) {
       item.hidden = !found.includes(ref); const selected = ref === current;
       row.classList.toggle("is-selected", selected); row.setAttribute("aria-selected", String(selected));
@@ -146,7 +150,10 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
   add.addEventListener("click", () => { const ref = model.found()[state.selected]; if (ref) model.add(ref.key); render(); });
   paste.addEventListener("click", performPaste);
   figure.closest("ol").addEventListener("keydown", event => {
-    if (!event.isComposing && event.keyCode !== 229 && matchesAccelerator(event, "CmdOrCtrl+V", mac) && state.copied && state.copied !== state.pasted && event.target !== input) { event.preventDefault(); performPaste(); }
+    if (event.isComposing || event.keyCode === 229) return;
+    // Copy moves focus out of the panel. A held Return must not activate Paste.
+    if (event.repeat && event.key === "Enter" && event.target === paste) { event.preventDefault(); return; }
+    if (matchesAccelerator(event, "CmdOrCtrl+V", mac) && state.copied && state.copied !== state.pasted && event.target !== input) { event.preventDefault(); performPaste(); }
   });
   reopen.addEventListener("click", () => { state.open = true; render(); input.focus(); });
   function open() {
@@ -159,7 +166,13 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     if (event.repeat && event.key === "Enter") { event.preventDefault(); return; }
     if (event.target === select) { if (event.key === keysFor("escape")) input.focus(); return; }
     const is = action => matchesAccelerator(event, keysFor(action), mac);
-    if (is("escape")) { event.preventDefault(); model.back(); render(); if (!state.open) reopen.focus(); return; }
+    if (is("escape")) {
+      event.preventDefault();
+      model.back();
+      render();
+      (state.open ? input : reopen).focus();
+      return;
+    }
     if (event.target !== input) return;
     if (is("add")) { event.preventDefault(); const ref = model.found()[state.selected]; if (ref) model.add(ref.key); }
     else if (is("copy")) { event.preventDefault(); performCopy(); return; }
@@ -174,7 +187,7 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     }
   });
   figure.querySelector(".picker-panel").replaceWith(panel);
-  figure.append(reopen, hint, announce); render();
+  figure.append(reopen, hint, resultsStatus, announce); render();
   if (anchorBottom < 0) window.scrollBy({ top: section.getBoundingClientRect().bottom - anchorBottom, behavior: "instant" });
   return { open };
 }

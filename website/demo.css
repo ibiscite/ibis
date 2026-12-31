@@ -65,7 +65,8 @@
 .picker .picker-actions .picker-more { color: var(--text-secondary); }
 .picker .picker-actions :is(button, .picker-static-control):has(kbd) { padding-inline-end: var(--key-gap); }
 .picker .picker-actions button:hover { background: var(--fill-control-hover); }
-.picker .picker-primary, .picker .picker-actions .picker-primary { background: var(--accent); color: var(--text-on-accent); }
+.picker .picker-actions .picker-primary:not(:disabled) { background: var(--selected); color: var(--selected-text); }
+.picker .picker-primary:focus-visible { outline-color: currentColor; }
 .picker-actions kbd[data-single] { padding-inline: 0; }
 .picker-actions kbd[data-label="↵"] { line-height: calc(var(--key) - 2 * var(--border-width) + .2em); }
 .picker-primary kbd { background: color-mix(in srgb, var(--text-on-accent) 22%, transparent); border-color: transparent; color: inherit; box-shadow: none; border-radius: var(--r-small); }
@@ -78,7 +79,6 @@
 .picker-empty strong { color: var(--text); font-size: var(--type-title-size); }
 .picker-empty p { margin: var(--space-2) 0 var(--space-4); }
 .picker-empty .ui-icon { margin-bottom: var(--space-3); color: var(--text-tertiary); }
-.draft code { display: inline; white-space: normal; overflow-wrap: anywhere; }
 .paste-gap { display: inline-block; min-width: 7rem; line-height: 1; border-bottom: var(--ring-width) dashed var(--scarlet); }
 .draft .paste-slot { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); vertical-align: .1em; min-height: 0; padding: .1em .5em; border: var(--border-width) dashed var(--scarlet); border-radius: var(--website-chip-radius); background: var(--website-accent-soft); color: var(--scarlet); font: var(--type-body-size)/1.4 var(--font); }
 .picker button, .draft button { position: relative; }
@@ -92,11 +92,11 @@
   .pick:hover .tile:not(.is-added) .tile-kind { display: none; }
   .pick:hover .tile:not(.is-added) .tile-add { display: block; }
   .picker button:not(.tile):not(.picker-primary):not(:disabled):hover, .draft button:hover { background: var(--fill-control-hover); }
-  .picker .picker-primary:not(:disabled):hover { background: var(--accent-hover); }
+  .picker .picker-primary:not(:disabled):hover { background: color-mix(in srgb, var(--selected) 90%, black); }
   .draft .paste-slot:hover { background: var(--website-accent-soft); border-style: solid; }
 }
 .picker button:not(.tile):not(:disabled):active, .draft button:active { background: var(--fill-control-pressed); }
-.picker .picker-primary:not(:disabled):active { background: var(--accent-pressed); }
+.picker .picker-primary:not(:disabled):active { background: color-mix(in srgb, var(--selected) 80%, black); }
 @container picker (max-width: 28.75em) {
   .picker-shelf { padding-inline: var(--space-1); gap: var(--space-1); }
   .picker-citation { gap: min(var(--row-gap), 1cqi); }
