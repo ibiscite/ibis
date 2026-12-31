@@ -5,7 +5,8 @@ private extension PickerCitationLine {
 
     // Never hide a reference that needs attention behind the disclosure.
     var canDisclose: Bool {
-        (showsPreview || count != nil) && !references.isEmpty && !references.contains { $0.problem != nil }
+        (showsPreview || count != nil && references.allSatisfy(\.added))
+            && !references.isEmpty && !references.contains { $0.problem != nil }
     }
 }
 
@@ -503,24 +504,26 @@ struct SceneBody: View {
                         .foregroundStyle(ref.added ? Color.accentColor : supportingInk)
                         .frame(width: scale.iconWidth)
                         .accessibilityHidden(true)
-                    if scene.panel == nil {
-                        if ref.menu.first?.buttons.contains("details") == true {
-                            Button { activate("details", in: scene, on: spot) } label: { title }
-                                .buttonStyle(.plain)
-                                .accessibilityValue(ref.added ? PickerWords.text(.cited) : "")
-                                .help(PickerWords.text(.details))
-                                .focusable()
-                                .focused($focusedReference, equals: ref.id)
-                                .onMoveCommand { direction in
-                                    if direction == .left || direction == .right {
-                                        let next = index + (direction == .left ? -1 : 1)
-                                        if line.references.indices.contains(next) { focusedReference = line.references[next].id }
-                                        else if direction == .right { driver.window?.focusSearch() }
-                                    } else if ref.added, direction == .up || direction == .down {
-                                        driver.press(.reorder(reference: UInt64(index), steps: direction == .up ? -1 : 1), on: scene)
-                                    }
+                    if ref.menu.first?.buttons.contains("details") == true,
+                       scene.buttons.contains(where: { $0.id == "details" && $0.off == nil }) {
+                        Button { activate("details", in: scene, on: spot) } label: { title }
+                            .buttonStyle(.plain)
+                            .accessibilityValue(ref.added ? PickerWords.text(.cited) : "")
+                            .help(PickerWords.text(.details))
+                            .focusable()
+                            .focused($focusedReference, equals: ref.id)
+                            .onMoveCommand { direction in
+                                guard scene.panel == nil else { return }
+                                if direction == .left || direction == .right {
+                                    let next = index + (direction == .left ? -1 : 1)
+                                    if line.references.indices.contains(next) { focusedReference = line.references[next].id }
+                                    else if direction == .right { driver.window?.focusSearch() }
+                                } else if ref.added, direction == .up || direction == .down {
+                                    driver.press(.reorder(reference: UInt64(index), steps: direction == .up ? -1 : 1), on: scene)
                                 }
-                        } else { title }
+                            }
+                    } else { title }
+                    if scene.panel == nil {
                         Menu { referenceCommands(ref, in: scene, on: spot) } label: {
                             Image(systemName: "ellipsis").frame(width: DesignTokens.target, height: DesignTokens.target)
                         }
@@ -529,7 +532,7 @@ struct SceneBody: View {
                         .fixedSize()
                         .accessibilityLabel(PickerWords.text(.commands))
                         .help(PickerWords.text(.commands))
-                    } else { title }
+                    }
                 }
                 .frame(minHeight: scale.bodyPoints * 2 + scale.spacing)
                 .id(ref.id)
@@ -608,7 +611,9 @@ struct SceneBody: View {
                     }
                     ScrollViewReader { proxy in
                         ScrollView { references(line, in: scene, preview: line.showsPreview) }
-                            .onAppear { proxy.scrollTo(line.references[Int(reference)].id, anchor: .top) }
+                            .onChange(of: line.references[Int(reference)].id, initial: true) { _, id in
+                                proxy.scrollTo(id, anchor: .top)
+                            }
                     }
                 }
                 .padding(.horizontal, scale.rowPadding)
