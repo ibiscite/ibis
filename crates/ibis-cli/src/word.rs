@@ -436,7 +436,8 @@ fn names_library(matches: &ArgMatches) -> bool {
 }
 
 fn names_source(matches: &ArgMatches) -> bool {
-    !crate::source_arguments(matches).is_empty()
+    let inputs = crate::LibraryInputs::read(matches);
+    inputs.names_library() || !inputs.profiles.is_empty()
 }
 
 #[cfg(any(test, target_os = "macos", windows))]

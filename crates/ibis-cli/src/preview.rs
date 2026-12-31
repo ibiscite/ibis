@@ -1,8 +1,6 @@
 //! Decide whether a preview names a library reference or a local PDF before
 //! launching a desktop app that may have a different working directory.
-use super::{
-    Failure, cli, commands, explain, other_source_arguments, settings_backup, source_values, stdin_json, toggle,
-};
+use super::{Failure, LibraryInputs, cli, commands, explain, settings_backup, stdin_json, toggle};
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_engine::preview::contract::PreviewTargetRequest;
@@ -33,15 +31,18 @@ pub(super) fn declaration() -> Command {
 }
 
 fn preview_library(matches: &ArgMatches) -> Result<Option<String>, Failure> {
-    let files = source_values::<PathBuf>(matches, "file");
+    let inputs = LibraryInputs::read(matches);
     // The app accepts one file or its own libraries. Never drop a second source.
-    if !other_source_arguments(matches).is_empty()
-        || files.len() > 1
-        || !files.is_empty() && matches.get_flag("app-libraries")
+    if inputs.names_non_file_library()
+        || !inputs.profiles.is_empty()
+        || inputs.files.len() > 1
+        || !inputs.files.is_empty() && inputs.app
     {
         return Err(Failure::new(ErrorCode::Usage, cli("cli-preview-library", &[])));
     }
-    let Some(path) = files.first() else { return Ok(None) };
+    let Some(path) = inputs.files.first() else {
+        return Ok(None);
+    };
     let file = std::path::absolute(path)
         .ok()
         .and_then(|file| file.into_os_string().into_string().ok());

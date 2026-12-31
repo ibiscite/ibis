@@ -743,48 +743,65 @@ fn library_options(matches: &ArgMatches) -> String {
 }
 
 fn library_arguments(matches: &ArgMatches) -> Vec<String> {
-    let mut options = source_arguments(matches);
-    if matches.get_flag("app-libraries") {
-        options.push("--app-libraries".into());
-    }
-    options
+    LibraryInputs::read(matches).arguments()
 }
 
-/// The shared bibliography a command names; one at a time.
-fn named_shared_bib(matches: &ArgMatches) -> Option<ibis_engine::settings::SharedBib> {
-    source_values(matches, "shared-bib").pop()
+/// Explicit library arguments collected across command scopes.
+struct LibraryInputs {
+    files: Vec<PathBuf>,
+    groups: Vec<u64>,
+    personal: bool,
+    adapters: Vec<String>,
+    web: Vec<ibis_engine::settings::WebLibrary>,
+    shared: Vec<ibis_engine::settings::SharedBib>,
+    profiles: Vec<String>,
+    app: bool,
 }
 
-fn source_arguments(matches: &ArgMatches) -> Vec<String> {
-    let mut options = Vec::new();
-    for path in source_values::<PathBuf>(matches, "file") {
-        options.extend(["--file".into(), path.display().to_string()]);
+impl LibraryInputs {
+    fn read(matches: &ArgMatches) -> Self {
+        Self {
+            files: source_values(matches, "file"),
+            groups: source_values(matches, "zotero-group"),
+            personal: matches.get_flag("zotero"),
+            adapters: source_values(matches, "source"),
+            web: source_values(matches, "zotero-web"),
+            shared: source_values(matches, "shared-bib"),
+            profiles: source_values(matches, "zotero-profile"),
+            app: matches.get_flag("app-libraries"),
+        }
     }
-    options.extend(other_source_arguments(matches));
-    options
-}
 
-fn other_source_arguments(matches: &ArgMatches) -> Vec<String> {
-    let mut options = Vec::new();
-    if matches.get_flag("zotero") {
-        options.push("--zotero".into());
+    fn names_non_file_library(&self) -> bool {
+        self.personal
+            || !self.groups.is_empty()
+            || !self.adapters.is_empty()
+            || !self.web.is_empty()
+            || !self.shared.is_empty()
     }
-    for group in source_values::<u64>(matches, "zotero-group") {
-        options.extend(["--zotero-group".into(), group.to_string()]);
+
+    fn names_library(&self) -> bool {
+        !self.files.is_empty() || self.names_non_file_library()
     }
-    for web in source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web") {
-        options.extend(["--zotero-web".into(), web.to_string()]);
+
+    fn arguments(&self) -> Vec<String> {
+        fn pairs<T: ToString>(options: &mut Vec<String>, flag: &str, values: impl IntoIterator<Item = T>) {
+            for value in values {
+                options.extend([flag.into(), value.to_string()]);
+            }
+        }
+
+        let mut options = Vec::new();
+        pairs(&mut options, "--file", self.files.iter().map(|path| path.display()));
+        options.extend(self.personal.then(|| "--zotero".to_owned()));
+        pairs(&mut options, "--zotero-group", &self.groups);
+        pairs(&mut options, "--zotero-web", &self.web);
+        pairs(&mut options, "--shared-bib", self.shared.last());
+        pairs(&mut options, "--source", &self.adapters);
+        pairs(&mut options, "--zotero-profile", self.profiles.last());
+        options.extend(self.app.then(|| "--app-libraries".to_owned()));
+        options
     }
-    if let Some(bib) = named_shared_bib(matches) {
-        options.extend(["--shared-bib".into(), bib.to_string()]);
-    }
-    for source in source_values::<String>(matches, "source") {
-        options.extend(["--source".into(), source]);
-    }
-    if let Some(profile) = source_values::<String>(matches, "zotero-profile").last() {
-        options.extend(["--zotero-profile".into(), profile.clone()]);
-    }
-    options
 }
 
 /// The name this program was started as, such as `ibis.exe`; `ibis` when that name is
@@ -1217,13 +1234,14 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
 ) -> Result<Execution, Failure> {
     let (name, args) = matches.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     // Unlike files and groups, each of these chooses a single source for the whole command.
-    if source_values::<ibis_engine::settings::SharedBib>(matches, "shared-bib").len() > 1 {
+    let inputs = LibraryInputs::read(matches);
+    if inputs.shared.len() > 1 {
         return Err(Failure::new(
             ErrorCode::Usage,
             "Choose only one shared bibliography with --shared-bib.",
         ));
     }
-    if source_values::<String>(matches, "zotero-profile").len() > 1 {
+    if inputs.profiles.len() > 1 {
         return Err(Failure::new(
             ErrorCode::Usage,
             "Choose only one Zotero profile with --zotero-profile.",
@@ -1598,25 +1616,26 @@ fn open_libraries_using(
     let cancel = Cancellation::default();
     let mut names = std::collections::BTreeMap::new();
     let mut tokens = std::collections::BTreeMap::new();
-    let mut files = source_values::<PathBuf>(matches, "file");
-    let named_groups = source_values::<u64>(matches, "zotero-group");
-    let named_personal = matches.get_flag("zotero");
-    let sources = source_values::<String>(matches, "source");
-    let web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
-    let shared = named_shared_bib(matches);
-    let mut named = !files.is_empty()
-        || !named_groups.is_empty()
-        || named_personal
-        || !sources.is_empty()
-        || !web.is_empty()
-        || shared.is_some();
+    let inputs = LibraryInputs::read(matches);
+    let mut named = inputs.names_library();
+    let LibraryInputs {
+        mut files,
+        groups: named_groups,
+        personal: named_personal,
+        adapters: sources,
+        web,
+        shared,
+        profiles,
+        app: asked,
+    } = inputs;
+    let shared = shared.into_iter().last();
     let mut allow_partial = false;
     let mut unread_bibliography = Vec::new();
     // A manuscript checked or packed with no library named goes by the .bib
     // it names itself, as LaTeX, Pandoc or Typst would build it. A check can do
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
-        && !matches.get_flag("app-libraries")
+        && !asked
         && let Some((verb, args)) = matches.subcommand()
         && (sends_a_pack(verb)
             || matches!(verb, "check" | "pack" | "carry" | "correct-pages")
@@ -1655,7 +1674,6 @@ fn open_libraries_using(
     }
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
-    let asked = matches.get_flag("app-libraries");
     if asked && defaults == Defaults::None {
         return Err(Failure::new(
             ErrorCode::Usage,
@@ -1731,9 +1749,7 @@ fn open_libraries_using(
             .into_iter()
             .chain(named_groups.iter().copied().map(ZoteroLibrary::Group))
             .collect(),
-        zotero_profile: source_values::<String>(matches, "zotero-profile")
-            .pop()
-            .or_else(|| app.as_ref()?.profile.clone()),
+        zotero_profile: profiles.into_iter().last().or_else(|| app.as_ref()?.profile.clone()),
         kept_web: name == "verify"
             && !online_only
             && (!web.is_empty() || app.as_ref().is_some_and(|app| matches!(app.choice, ZoteroWeb(_)))),
