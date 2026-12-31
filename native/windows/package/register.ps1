@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $app = [IO.Path]::GetFullPath($env:IBIS_APP)
 $picker = Join-Path $app 'IbisPicker.exe'
 $install = $env:IBIS_REGISTER -eq '1'
+$check = $env:IBIS_REGISTER -eq 'check'
 $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $link = Join-Path $start 'Ibis.lnk'
 $uninstall = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Ibis'
@@ -10,21 +11,37 @@ $run = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $test = $env:IBIS_TEST_PROFILE -in '1','shots'
 if ($test) {
     $hive = Join-Path $env:LOCALAPPDATA 'test-registry.json'
-    $path = if (Test-Path -LiteralPath $hive) { (Get-Content -Raw -LiteralPath $hive | ConvertFrom-Json).Path }
+    $saved = if (Test-Path -LiteralPath $hive) { Get-Content -Raw -LiteralPath $hive | ConvertFrom-Json }
+    $path = $saved.Path
 } else {
     $user = [Microsoft.Win32.Registry]::CurrentUser
-    $environment = $user.CreateSubKey('Environment')
+    $environment = if ($check) { $user.OpenSubKey('Environment') } else { $user.CreateSubKey('Environment') }
+    if (!$environment) { exit 1 }
     $path = $environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
 }
 $parts = @($path -split ';' | Where-Object { $_ -and $_ -ne $app })
-if ($install) {
-    $parts += $app
+if ($install -or $check) {
     $entry = @{
         DisplayName = 'Ibis'
         DisplayIcon = $picker
         InstallLocation = $app
         UninstallString = '"' + (Join-Path $app 'ibis.exe') + '" uninstall --yes'
     }
+    if ($check) {
+        if (($path -split ';') -notcontains $app -or !(Test-Path -LiteralPath $link -PathType Leaf)) { exit 1 }
+        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+        if ($shortcut.TargetPath -ne $picker -or $shortcut.WorkingDirectory -ne $env:USERPROFILE) { exit 1 }
+        if (!$test) {
+            $key = $user.OpenSubKey($uninstall)
+            if (!$key) { exit 1 }
+        }
+        foreach ($item in $entry.GetEnumerator()) {
+            $value = if ($test) { $saved.Uninstall.($item.Key) } else { $key.GetValue($item.Key) }
+            if ($value -ne $item.Value) { exit 1 }
+        }
+        exit 0
+    }
+    $parts += $app
     [IO.Directory]::CreateDirectory($start) | Out-Null
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $shortcut.TargetPath = $picker

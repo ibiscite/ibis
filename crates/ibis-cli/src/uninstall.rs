@@ -21,7 +21,8 @@ use std::{
 };
 
 /// What stays, and how a person takes it out too. Shown in the help and at the end.
-const KEPT: &str = "Libraries, documents and Ibis's settings are kept. Keys and tokens you saved stay in this computer's password store, under com.ibiscite.ibis: \
+const KEPT: &str = "Ibis keeps your libraries, documents, settings, saved history and .bib backups. \
+    Keys and tokens you saved stay in this computer's password store, under com.ibiscite.ibis: \
     delete them there, or run ibis accounts forget NAME and ibis zotero-web forget --key before you remove Ibis. \
     For system-managed copies, finish removal with the system installer: \
     Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.";
@@ -67,12 +68,18 @@ struct Step {
     #[serde(skip_serializing_if = "String::is_empty")]
     detail: String,
     #[serde(skip)]
-    vault: Option<PathBuf>,
+    path: Option<PathBuf>,
     #[serde(skip)]
     app: Option<&'static str>,
 }
 
 impl Step {
+    fn folder(kind: Kind, path: PathBuf, action: &'static str) -> Self {
+        let mut step = Self::new(kind, path.display().to_string(), action);
+        step.path = Some(path);
+        step
+    }
+
     fn new(kind: Kind, target: String, action: &'static str) -> Self {
         Self {
             kind,
@@ -80,7 +87,7 @@ impl Step {
             action,
             outcome: "planned",
             detail: String::new(),
-            vault: None,
+            path: None,
             app: None,
         }
     }
@@ -116,9 +123,7 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
             } else {
                 "take out the Ibis plugin"
             };
-            let mut step = Step::new(Kind::Obsidian, vault.display().to_string(), action);
-            step.vault = Some(vault);
-            steps.push(step);
+            steps.push(Step::folder(Kind::Obsidian, vault, action));
         }
     }
     if let Some(home) = home {
@@ -140,18 +145,22 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
             }
         }
     }
-    if let Some(cache) = ibis_sources::identity::cache_dir().filter(|cache| cache.is_dir()) {
+    if let Some(cache) = ibis_sources::identity::cache_dir().filter(|cache| cache.is_dir())
+        && (!repair || !cache.read_dir().is_ok_and(|mut files| files.next().is_none()))
+    {
         let action = if repair {
             "clear it; Ibis reads libraries again"
         } else {
             "delete it"
         };
-        steps.push(Step::new(Kind::Cache, cache.display().to_string(), action));
+        steps.push(Step::folder(Kind::Cache, cache, action));
     }
-    if let Some(install) = Installation::running() {
-        steps.push(Step::new(
+    if let Some(install) = Installation::running()
+        && (!repair || !install.registered())
+    {
+        steps.push(Step::folder(
             Kind::Installation,
-            install.app.display().to_string(),
+            install.app,
             if repair {
                 "restore the per-user launcher and command"
             } else {
@@ -165,6 +174,7 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
 fn apply(step: &mut Step, home: Option<&Home>, repair: bool, quit: bool) {
     let done = match step.kind {
         Kind::Installation => Installation::running()
+            .filter(|install| step.path.as_ref() == Some(&install.app))
             .and_then(|install| {
                 if repair {
                     install.register(true)
@@ -182,7 +192,7 @@ fn apply(step: &mut Step, home: Option<&Home>, repair: bool, quit: bool) {
         Kind::Word if repair => word::set_up_again(),
         Kind::Word => word::take_out(),
         Kind::LibreOffice => libreoffice::take_out().map_err(|(code, message)| Failure::new(code, message)),
-        Kind::Obsidian => match &step.vault {
+        Kind::Obsidian => match &step.path {
             Some(vault) if repair => obsidian::bring_up_to_date(vault).map_err(Failure::from),
             Some(vault) => obsidian::take_out(vault).map_err(Failure::from),
             None => Ok(()),
@@ -206,13 +216,14 @@ fn apply(step: &mut Step, home: Option<&Home>, repair: bool, quit: bool) {
             }
             Ok(())
         }
-        Kind::Cache => std::fs::remove_dir_all(&step.target)
-            .or_else(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
+        Kind::Cache => step
+            .path
+            .as_ref()
+            .ok_or(std::io::ErrorKind::InvalidInput)
+            .and_then(|path| match std::fs::remove_dir_all(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.kind()),
             })
             .map_err(|_| {
                 Failure::new(
@@ -276,7 +287,11 @@ pub(super) fn run<R: BufRead, E: Write>(
 fn fingerprint(name: &str, steps: &[Step]) -> ibis_core::contract::Fingerprint {
     let shape: Vec<_> = steps
         .iter()
-        .map(|step| json!({ "kind": step.kind, "target": step.target, "action": step.action }))
+        .map(|step| {
+            // Two different native paths can have the same display text.
+            let path = step.path.as_ref().map(|p| p.as_os_str().as_encoded_bytes());
+            json!({ "kind": step.kind, "target": step.target, "path": path, "action": step.action })
+        })
         .collect();
     ibis_core::contract::Fingerprint::of_bytes(json!({ "command": name, "steps": shape }).to_string().as_bytes())
 }
@@ -284,6 +299,9 @@ fn fingerprint(name: &str, steps: &[Step]) -> ibis_core::contract::Fingerprint {
 fn ask<R: BufRead, E: Write>(input: &mut R, errors: &mut E, steps: &[Step], repair: bool) -> bool {
     for step in steps {
         let _ = writeln!(errors, "{}: {}", step.target, step.action);
+    }
+    if !repair {
+        let _ = writeln!(errors, "{KEPT}");
     }
     let _ = write!(
         errors,
@@ -318,12 +336,14 @@ fn report(name: &str, steps: &[Step], unchanged: bool, plan: &ibis_core::contrac
     if unchanged && !steps.is_empty() {
         text.push_str("\nNothing was changed.\n");
     }
+    let mut data = json!({ "action": name, "dry_run": unchanged, "plan": plan, "steps": steps });
     if name == "uninstall" {
+        data["kept"] = KEPT.into();
         text.push_str(&format!("\n{KEPT}\n"));
     }
     let failed = steps.iter().any(|step| step.outcome == "failed");
     DispatchResult {
-        data: json!({ "action": name, "dry_run": unchanged, "plan": plan, "steps": steps }),
+        data,
         text: Some(text.trim_end().to_owned()),
         source_findings: false,
         exit_code: if failed { ExitCode::Findings } else { ExitCode::Ok },
