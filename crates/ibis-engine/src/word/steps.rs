@@ -621,6 +621,9 @@ impl Steps<'_, '_> {
 
     fn insert(mut self, snapshot: &Snapshot, code: &str, set: &FieldSet) -> Result<Outcome, Problem> {
         let bibliography = matches!(set, FieldSet::Bibliography);
+        if bibliography && snapshot.fields.iter().any(|field| field.code.contains("ZOTERO_BIBL")) {
+            return Err(Problem::Refused("second-bibliography".into()));
+        }
         self.document.capture_placement(bibliography)?;
         if matches!(set, FieldSet::ResolvedCitation(_))
             && let Some(id) = self.document.selected_citation(snapshot)?
