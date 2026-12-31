@@ -113,7 +113,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         self.store = store
         self.chooseLibrary = chooseLibrary
         bodyView = NSHostingView(rootView: SceneBody(driver: store))
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
+        super.init(contentRect: NSRect(origin: .zero, size: LayoutTokens.pickerFrame(store.pickerSize)),
                    styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
         store.window = self
         delegate = self
@@ -265,8 +265,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
     }
 
-    func present() {
+    func present() async {
         guard opening else { return }
+        // Apply the saved display and size before the first visible frame.
+        let generation = store.openingGeneration
+        place(reset: false)
+        await placeTask?.value
+        guard opening, generation == store.openingGeneration else { return }
         opening = false
         if target == nil { NSApp.activate(ignoringOtherApps: true) }
         makeKeyAndOrderFront(nil)
@@ -290,7 +295,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func settle() {
-        guard let request = placement.request(size: store.scene?.size ?? .standard) else { return }
+        guard let request = placement.request(size: store.scene?.size ?? store.pickerSize) else { return }
         placeTask?.cancel()
         placeTask = Task { [weak self] in
             guard let result = try? await self?.store.engine.requestPickerPlace(request),
@@ -455,10 +460,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func draw(_ scene: PickerScene) {
         if lastSize == nil && (changedTarget || suspended) { updateTarget(scene) }
-        if lastSize != scene.size {
-            lastSize = scene.size
-            place(reset: false)
-        }
+        if (lastSize ?? store.pickerSize) != scene.size { place(reset: false) }
+        lastSize = scene.size
         announcer.update(scene.announcement, query: field.stringValue, fieldIsCurrent: store.fieldIsCurrent) {
             [weak store] in $0.post(in: store)
         }
