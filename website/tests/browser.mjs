@@ -187,3 +187,23 @@ test("commands are readable without inert copy buttons when JavaScript is off", 
   assert.equal(await page.locator("#install pre").textContent(), "brew install ibiscite/tap/ibis");
   assert.equal(await page.locator(".copy:visible").count(), 0);
 });
+
+test("phone layouts keep the action names visible for touch and keyboard", async t => {
+  for (const hasTouch of [false, true]) {
+    const page = await sitePage(320, { hasTouch });
+    t.after(() => page.close());
+    await page.goto(origin + "/#try");
+    await page.locator(".picker select").selectOption("parencite");
+    await page.locator(".picker input").focus();
+    for (const key of ["Shift+Enter", "ArrowDown", "Shift+Enter"]) await page.keyboard.press(key);
+    const actions = page.locator(".picker-actions button");
+    assert.deepEqual(await actions.locator(".picker-action-label").allTextContents(), ["Remove", "Copy 2 as \\parencite"]);
+    for (const button of await actions.all()) {
+      assert.ok(await button.evaluate(node => {
+        const label = node.querySelector(".picker-action-label").getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return label.width > 1 && label.left >= box.left && label.right <= box.right && box.right <= innerWidth;
+      }));
+    }
+  }
+});

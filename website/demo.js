@@ -73,8 +73,7 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
   const citation = el("div", { className: "picker-citation" }, beak, output, closingBeak);
   const shelf = el("div", { className: "picker-shelf" }, citation, status);
   const headingLabel = el("span"), heading = el("p", { className: "picker-meta" }, headingLabel, count);
-  const more = el("span", { className: "picker-static-control picker-more" }, el("span", { className: "picker-action-label", textContent: words("more") }), keyCaps("CmdOrCtrl+K"));
-  const actions = el("div", { className: "picker-actions" }, add, copy, more);
+  const actions = el("div", { className: "picker-actions" }, add, copy);
   actions.setAttribute("role", "group"); actions.setAttribute("aria-label", words("actionsLabel"));
   const panel = el("div", { className: "picker-panel" }, el("div", { className: "picker-search" },
     el("div", { className: "picker-field" }, mark, input), el("div", { className: "picker-controls" }, format)),
