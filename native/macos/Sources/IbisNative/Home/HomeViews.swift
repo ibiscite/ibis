@@ -49,8 +49,8 @@ struct HomeSidebar: View {
                         anchor: HomeSection.library.rawValue)
                         .tag(Item.section(.library))
                     ForEach(sidebarLists, id: \.id) { list in
-                        Label(list.title, systemImage: list.symbol)
-                            .lineLimit(1)
+                        row(list.title, symbol: list.symbol, selected: selection.wrappedValue == .list(list.id),
+                            anchor: list.symbol)
                             .help(list.title)
                             .badge(Int(clamping: list.count))
                             .tag(Item.list(list.id))

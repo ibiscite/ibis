@@ -573,9 +573,10 @@ enum ReviewState: String, CaseIterable {
                 await showShortcutConflict(settings, in: window)
                 await readyKeyWindow(window)
             }
-            if self == .settingsObsidian {
-                // Obsidian sits low on the pane: page down until its first and last vaults are in view.
-                await scrollSettings(window, untilVisible: { settings.reviewSidebar })
+            if self == .settingsObsidian || self == .settingsAppearance || self == .settingsAppearanceLarger {
+                let first = self == .settingsObsidian ? "obsidian-first" : "appearance-preview"
+                let last = self == .settingsObsidian ? "obsidian-last" : first
+                await scrollSettings(window, from: first, through: last) { settings.reviewSidebar }
                 await readyKeyWindow(window)
             }
             reportSidebarRegions(settings.reviewSidebar, in: window)
@@ -606,7 +607,17 @@ enum ReviewState: String, CaseIterable {
         if self == .citationDetails { await press("cmd-CitationDetails", in: store) }
         if let filter = scenario?.formatQuery ?? scenario?.actionQuery {
             await press(scenario?.formatQuery == nil ? "cmd-Actions" : "cmd-Format", in: store)
-            if let scene = store.scene { store.press(.filter(text: filter), on: scene) }
+            if !filter.isEmpty {
+                panel.focusSearch()
+                guard let editor = panel.firstResponder as? NSTextView, let search = editor.delegate as? NSSearchField
+                else { trace("no menu search editor"); exit(1) }
+                search.stringValue = filter
+                panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
+                await waitFor("the filtered menu and sample") {
+                    guard case let .menu(_, shown, _, _, preview, _) = store.scene?.panel else { return false }
+                    return shown == filter && (scenario?.formatQuery == nil || preview?.citation != nil)
+                }
+            }
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
@@ -800,7 +811,7 @@ enum ReviewState: String, CaseIterable {
         await waitFor("the picker scene") { store.settled }
     }
 
-    private func scrollSettings(_ window: NSWindow, untilVisible anchors: () -> [ReviewAnchor: CGRect]) async {
+    private func scrollSettings(_ window: NSWindow, from start: String, through end: String, anchors: () -> [ReviewAnchor: CGRect]) async {
         func scrollViews(_ view: NSView) -> [NSScrollView] {
             if let scroll = view as? NSScrollView { return [scroll] }
             return view.subviews.flatMap(scrollViews)
@@ -816,10 +827,10 @@ enum ReviewState: String, CaseIterable {
             let found = anchors()
             let clip = form.contentView
             var origin = clip.bounds.origin
-            if let first = found[.measure("obsidian-first")], let last = found[.measure("obsidian-last")] {
+            if let first = found[.measure(start)], let last = found[.measure(end)] {
                 if first.minY >= top + margin, last.maxY <= height - margin { return }
-                // Laid out: put the header just under the toolbar.
-                origin.y += first.minY - (top + margin * 2)
+                // Leave the controls above a sample visible. A long list starts at its header.
+                origin.y += start == end ? last.maxY - (height - margin * 2) : first.minY - (top + margin * 2)
             } else {
                 origin.y += clip.bounds.height / 3
             }
@@ -827,7 +838,7 @@ enum ReviewState: String, CaseIterable {
             form.reflectScrolledClipView(clip)
             try? await Task.sleep(for: .milliseconds(150))
         }
-        trace("timeout waiting for the Obsidian section in view")
+        trace("timeout waiting for \(start) through \(end) in view")
         exit(1)
     }
 
