@@ -11,6 +11,7 @@ struct SceneBody: View {
     @FocusState private var focusedReference: String?
     @FocusState private var footer: String?
     @State private var showReferences = false
+    @State private var focusOnExpansion: String?
     @State private var rows: [UInt64] = []
     private var scale: PickerScale { PickerScale(driver.textSize) }
 
@@ -84,7 +85,10 @@ struct SceneBody: View {
                 }
             } else { ProgressView().controlSize(.small) }
         }
-        .onChange(of: driver.openingGeneration) { showReferences = false }
+        .onChange(of: driver.openingGeneration) {
+            showReferences = false
+            focusOnExpansion = nil
+        }
         .dropDestination(for: String.self) { texts, _ in
             guard let scene = driver.scene, scene.panel == nil, texts.count == 1, let text = texts.first,
                   driver.window?.field.stringValue == "" else { return false }
@@ -383,11 +387,23 @@ struct SceneBody: View {
             }
             if line.writing { ProgressView().controlSize(.small) }
             if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(supportingInk) }
-            if !disclose || showReferences { referenceList(line, in: scene, preview: preview) }
+            if !disclose || showReferences {
+                referenceList(line, in: scene, preview: preview)
+                    .onAppear {
+                        // The target must be mounted before SwiftUI can give it focus.
+                        if let id = focusOnExpansion {
+                            focusOnExpansion = nil
+                            focusedReference = id
+                        }
+                    }
+            }
         }
         .onChange(of: driver.moveToken) {
-            showReferences = true
-            focusedReference = line.references.last(where: { $0.added })?.id
+            guard let id = line.references.last(where: { $0.added })?.id else { return }
+            if disclose && !showReferences {
+                focusOnExpansion = id
+                showReferences = true
+            } else { focusedReference = id }
         }
         .onChange(of: focusedReference) { _, id in
             guard let id, let index = line.references.firstIndex(where: { $0.id == id }) else { return }
