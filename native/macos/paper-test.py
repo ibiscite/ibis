@@ -406,7 +406,9 @@ class WordApp(App):
         since = time.monotonic()
         end = since + 240
         while time.monotonic() - since < 1.2:
-            assert time.monotonic() < end, "Ibis never finished"
+            assert time.monotonic() < end, "Ibis never finished:\n" + "\n".join(
+                line for line in subprocess.run(["ps", "-axo", "pid,etime,command"], capture_output=True, text=True).stdout.splitlines()
+                if str(self.desk.bundle).removeprefix("/private") in line or "osascript" in line)
             if self.desk.scripting() or self.hands.picker_onscreen() or self.unfinished():
                 since = time.monotonic()
             time.sleep(.1)
