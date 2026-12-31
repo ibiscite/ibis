@@ -38,7 +38,7 @@ ibis-engine/src/settings.rs 5 | tests: an_edit_of_the_settings_file_during_a_sav
 ibis-engine/src/settings/backup.rs 1 | whole: a backup of the settings
 ibis-engine/src/settings/folder.rs 1 | whole: the settings kept in a synced folder
 ibis-engine/src/updates.rs 6 | again: a download of a new version
-ibis-engine/src/updates/install.rs 4 | again: the installed app, beside the old one until it starts
+ibis-engine/src/updates/install.rs 5 | again: the app stays beside the old one until it starts, repair atomically replaces only a known generated launcher
 ibis-engine/src/write/files.rs 1 | tests: a_new_reference_with_its_pdf
 ibis-native/src/paste/windows/mod.rs 1 | none of a person's: a mark for a check of the test app
 ibis-os/src/atomic_file.rs 5 | the tool the others save with
