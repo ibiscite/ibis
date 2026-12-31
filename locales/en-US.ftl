@@ -2529,6 +2529,7 @@ picker-word-restyle = Restyle Document
 picker-word-done = Done in Word.
 picker-word-restore-style = Restore previous style
 picker-word-not-done = Word didn’t do it.
+picker-word-still-changing = Ibis is still changing the document in Word, and says so when it’s done.
 palette-actions-title = { -commands-name }
 picker-add-reference = Add Reference…
 picker-cited-since-opening = Cited Since Opening

@@ -2456,6 +2456,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "picker-word-done",
         "picker-word-restore-style",
         "picker-word-not-done",
+        "picker-word-still-changing",
         "claim-word-unknown",
         "settings-detail-refresh",
         "settings-tool-path-installed",

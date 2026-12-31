@@ -1229,6 +1229,7 @@ end paragraphData"#;
           if not my isSame(my locationData(probe), opening) then error number -128
         end if
         set placed to my insertField(d, p, storyID, arg1, arg2, gapText, readyText)
+        if arg2 is "1" then my leaveNote(d, p)
         if suffixGap is not "" and storyID is "" then
           set f to field ((text 2 thru -1 of placed) as integer) of d
           if not my isSame(content of field code of f, arg1) then error number -2700
@@ -1249,6 +1250,19 @@ on builtinStyle(styleId)
     return item (-(styleId as integer)) of builtins
   end tell
 end builtinStyle"#;
+
+    // Word leaves the cursor before the mark of a new note, and words typed on would go before it.
+    // Only a cursor that still is where the citation went in goes behind it.
+    const LEAVE_NOTE: &str = r#"
+on leaveNote(d, p)
+  try
+    tell application "Microsoft Word"
+      if (name of active document) is not (name of d) or (story type of selection) is not main text story then return
+      if (selection start of selection) is not p or (selection end of selection) is not p then return
+      select (create range d start (p + 1) end (p + 1))
+    end tell
+  end try
+end leaveNote"#;
 
     // A detached, collapsed range stays in its own story. Do not select it:
     // the person can be typing elsewhere throughout a refresh.
@@ -1314,13 +1328,6 @@ on putField(d, p, storyID, code, inNote, gapText, shown)
       set newNote to make new footnote at d with properties {text range:spot}
       set madeNote to newNote
       if (start of content of note reference of newNote) is not p then error number -2700
-      -- Word leaves the cursor before the new mark, and words typed on would go before it.
-      try
-        if (name of active document) is (name of d) and (selection start of selection) is p and (selection end of selection) is p and (story type of selection) is main text story then
-          set behindNote to end of content of note reference of newNote
-          select (create range d start behindNote end behindNote)
-        end if
-      end try
       set storyID to "n" & (entry_index of newNote)
       set body to text object of newNote
       if (content of body) is "No Reference" then set content of body to ""
@@ -2290,7 +2297,7 @@ on run argv
             let input = write_args(&args)?;
             osascript(
                 &format!(
-                    "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}\
+                    "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}{LEAVE_NOTE}\
                      {BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{PLAIN_RANGES}{NOTE_BODY}{WRITE_PREFS}{WRITE_INPUT}{INSERT}"
                 ),
                 &[input.path().to_str().ok_or(Problem::Engine)?],
@@ -3293,7 +3300,7 @@ end editableDocument
 on run argv
   set failAt to item 1 of argv
   set failNumber to item 2 of argv as integer
-  my applyFields({{"doc", "path", "1", "2", "key", "updated", "current", "2", "b", "1", "", "code1", "old1", "a", "new1", "", "", "", "0", "b", "2", "", "code2", "old2", "b", "new2", "", "", "", "0"}})
+  my applyFields({{"doc", "path", "1", "2", "key", "updated", "current", "2", "b", "1", "", "code1", "old1", "a", "new1", "", "", "", "0", "", "", "b", "2", "", "code2", "old2", "b", "new2", "", "", "", "0", "", ""}})
   return eventsSeen
 end run"#
         );
@@ -3359,7 +3366,7 @@ end writeField
 {BATCH}
 on run argv
   set failAt to item 1 of argv as integer
-  my applyFields({{"doc", "path", "1", "0", "", "2", "b", "1", "", "x", "a", "y", "b", "", "", "", "0", "b", "2", "", "x", "a", "z", "c", "", "", "", "0"}})
+  my applyFields({{"doc", "path", "1", "0", "", "2", "b", "1", "", "x", "a", "y", "b", "", "", "", "0", "", "", "b", "2", "", "x", "a", "z", "c", "", "", "", "0", "", ""}})
   return ""
 end run"#
         );
@@ -3374,7 +3381,8 @@ end run"#
         let field = FIELDS;
         assert_eq!(field.matches("my resetFont(r)").count(), 1);
         assert!(!field.contains("font object of r"));
-        assert_eq!(field.matches("start of content of r").count(), 1);
+        // Once for the spans, and once for a heading Ibis writes over the list.
+        assert_eq!(field.matches("start of content of r").count(), 2);
         assert!(field.contains(r#"if spans is not "" then set base to start of content of r"#));
 
         let font = font_handler().ok().unwrap();
