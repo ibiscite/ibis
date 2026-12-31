@@ -15,6 +15,7 @@ final class SceneDriver: ObservableObject {
     @Published var homeShortcuts: [HomeShortcut] = []
     var pickerPlacement: OpeningPlacement = .sentence
     var pickerSize: PickerSize = .standard
+    var scale: PickerScale { PickerScale(window: scene?.size ?? pickerSize, text: textSize) }
     var file: URL?
     var historyEnabled = false
     var smallSurprises = false

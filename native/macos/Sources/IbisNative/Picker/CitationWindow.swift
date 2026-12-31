@@ -487,7 +487,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         announcer.update(scene.announcement, query: field.stringValue, fieldIsCurrent: store.fieldIsCurrent) {
             [weak store] in $0.post(in: store)
         }
-        let scale = PickerScale(store.textSize)
+        let scale = store.scale
         let font = scale.searchFont
         field.font = font
         menuSearch.font = font
