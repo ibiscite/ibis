@@ -81,7 +81,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
     const identity = "urn:ibis:" + createHash("sha256").update(JSON.stringify(id)).digest("hex");
     return { identity, item_data: JSON.stringify({ ...csl, id: identity }) };
   };
-  const status = () => JSON.parse(execFileSync(ibis, ["--json", "libreoffice", "status"], { env, encoding: "utf8" }));
+  const status = () => JSON.parse(execFileSync(ibis, ["--json", "libreoffice", "status"], { env, encoding: "utf8" })).data;
   assert.equal(status().state, "needed");
 
   // Settings' setup writes the add-on and hands it to LibreOffice, which asks

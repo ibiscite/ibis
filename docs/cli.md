@@ -451,9 +451,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--width N` | Use N columns for human terminal output instead of the detected width |
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
 | `--zotero` | Read the personal library of Zotero 10 or newer on this computer, open or closed |
+| `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
+| `--file PATH` | Open a BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML file, or a folder of PDFs Ibis has kept; repeat for several libraries |
+| `--zotero-group GROUP_ID` | Read a local Zotero group library by its group ID; repeat for several |
+| `--source NAME[=LIBRARY]` | Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several |
+| `--zotero-profile NAME` | Which Zotero profile to read while Zotero is closed, when there are several |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--shared-bib URL` | Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online |
-| `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
 **`ibis search`**: Find references
 

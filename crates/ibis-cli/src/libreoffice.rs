@@ -7,7 +7,7 @@
 //! standard input. The `setup` command hands the
 //! file to LibreOffice, which asks the person.
 use crate::word::Libraries;
-use crate::{Defaults, Failure};
+use crate::{Defaults, Execution, Failure};
 use clap::{ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
@@ -51,33 +51,18 @@ pub(super) fn run(
     defaults: Defaults,
     input: &mut impl BufRead,
     output: &mut impl Write,
-) -> Result<ExitCode, Failure> {
-    let json = matches.get_flag("json");
+) -> Result<Execution, Failure> {
     match args.subcommand() {
         Some(("open", _)) => {
             let opening: libreoffice::Opening = serde_json::from_reader(input.take(ibis_os::paths::MAX_SETTINGS_BYTES))
                 .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
             opening.launch(crate::toggle::writer)?;
-            Ok(ExitCode::Ok)
+            Ok(Execution::Stdio(ExitCode::Ok))
         }
-        Some(("status", _)) => {
-            report(&status(), json, output)?;
-            Ok(ExitCode::Ok)
-        }
+        Some(("status", _)) => Ok(report(status(), false)),
         Some(("setup", _)) => {
             libreoffice::setup().map_err(|(code, message)| Failure::new(code, message))?;
-            let status = status();
-            if !json && status.state != State::Ready {
-                // LibreOffice installs it once the person agrees there.
-                writeln!(
-                    output,
-                    "LibreOffice asks before it adds Ibis. Answer there, then restart Writer."
-                )
-                .map_err(|_| Failure::from(EngineError::new(ErrorCode::Internal)))?;
-                return Ok(ExitCode::Ok);
-            }
-            report(&status, json, output)?;
-            Ok(ExitCode::Ok)
+            Ok(report(status(), true))
         }
         Some(("edit", edit)) => {
             let output = RefCell::new(output);
@@ -129,33 +114,30 @@ pub(super) fn run(
                 }
                 written?;
                 if answer.is_err() || closed == Some(None) {
-                    return Ok(ExitCode::Internal);
+                    return Ok(Execution::Stdio(ExitCode::Internal));
                 }
                 if file_event.is_some() {
                     break;
                 }
             }
-            Ok(ExitCode::Ok)
+            Ok(Execution::Stdio(ExitCode::Ok))
         }
         _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
 }
 
-fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Failure> {
-    let line = if json {
-        serde_json::to_string(status).unwrap_or_default()
-    } else {
-        match status.state {
-            State::NoLibreOffice => "LibreOffice is not installed here.".to_owned(),
-            State::NeedsPython => {
-                ibis_engine::catalogue::text(libreoffice::NEEDS_PYTHON_MESSAGE, None, &[]).unwrap_or_default()
-            }
-            State::Needed => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
-            State::Outdated => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
-            State::Ready => format!("The Ibis add-on {} is in LibreOffice.", status.version),
+fn report(status: Status, setup: bool) -> Execution {
+    let line = match status.state {
+        State::Ready => format!("The Ibis add-on {} is in LibreOffice.", status.version),
+        _ if setup => "LibreOffice asks before it adds Ibis. Answer there, then restart Writer.".to_owned(),
+        State::NoLibreOffice => "LibreOffice is not installed here.".to_owned(),
+        State::NeedsPython => {
+            ibis_engine::catalogue::text(libreoffice::NEEDS_PYTHON_MESSAGE, None, &[]).unwrap_or_default()
         }
+        State::Needed => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
+        State::Outdated => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
     };
-    writeln!(output, "{line}").map_err(|_| Failure::from(EngineError::new(ErrorCode::Internal)))
+    Execution::local(crate::success(json!(status), Some(line)))
 }
 
 /// Runs one edit with the add-on as the document.

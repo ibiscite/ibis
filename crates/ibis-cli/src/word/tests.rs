@@ -311,9 +311,7 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
         }),
     ] {
         let has_copies = copies.is_some();
-        let mut bytes = Vec::new();
-        assert!(report(ready, copies, true, &mut bytes).is_ok());
-        let result: ibis_engine::WordReport = serde_json::from_slice(&bytes).unwrap();
+        let result: ibis_engine::WordReport = serde_json::from_value(report(ready, copies).data).unwrap();
         assert_eq!(result.details, ready);
         assert_eq!(result.state, WordState::Ready);
         assert_eq!(result.copies.is_some(), has_copies);

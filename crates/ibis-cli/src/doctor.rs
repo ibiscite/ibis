@@ -169,7 +169,7 @@ impl Checks {
                 match super::bib_beside(unchosen) {
                     Ok((name, _)) => {
                         let mut result = check("not-checked", "no-library");
-                        result["message"] = json!(cli("cli-doctor-beside", &[("name", &super::human::field(&name))]));
+                        result["message"] = json!(cli("cli-doctor-beside", &[("name", &super::human::quoted(&name))]));
                         result
                     }
                     Err(_) => check("failed", "no-library"),

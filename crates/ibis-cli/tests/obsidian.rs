@@ -15,8 +15,8 @@ fn obsidian(home: &TestHome, profile: &Path, args: &[&str]) -> (bool, serde_json
         .args(args)
         .output()
         .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
-    let answer = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
-    (out.status.success(), answer)
+    let mut answer = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    (out.status.success(), answer["data"].take())
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn obsidian_from_flathub_lists_its_vaults() {
         .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
-    assert_eq!(answer["vaults"][0]["path"], serde_json::json!(vault), "{answer}");
+    assert_eq!(answer["data"]["vaults"][0]["path"], serde_json::json!(vault), "{answer}");
 }
 
 /// Obsidian writes its own list of plugins while Ibis copies its files in.

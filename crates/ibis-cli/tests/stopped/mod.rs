@@ -471,7 +471,7 @@ fn the_plugin_set_up_in_an_obsidian_vault() {
         look: |home| {
             let said = obsidian(home, alone(home), "status").output().unwrap().stdout;
             let status: Value = serde_json::from_slice(&said).unwrap();
-            status["vaults"][0]["enabled"] == true
+            status["data"]["vaults"][0]["enabled"] == true
         },
     }
     .holds();

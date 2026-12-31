@@ -543,8 +543,8 @@ def set_up_word(cli, environment, certificate):
     shutil.copytree(certificate, folder)
     run = lambda *words, **more: json.loads(subprocess.run([str(cli), "--json", "word", *words], cwd=cli.parent, env=dict(environment, **more), check=True,
                                                           capture_output=True, text=True, timeout=60, **QUIET).stdout)
-    status = json.dumps(run("status")).replace(" ", "")
-    if '"trusted":true' not in status or '"renew":true' in status:
+    status = run("status")["data"]
+    if not status["trusted"] or status.get("renew"):
         raise check.Refused("The certificate is not trusted, or it is due for a new one")
     before = (folder / "localhost.pem").read_bytes()
     # The one change to the person's own Word a test may make: which pane it opens. It is put back at the end.

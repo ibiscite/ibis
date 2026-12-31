@@ -11,7 +11,7 @@ use ibis_engine::{FieldsRequest, FieldsResult, google_docs};
 
 const HTTP_PORT: u16 = 37478;
 
-pub(crate) fn command(libraries: [&Arg; 4]) -> Command {
+pub(crate) fn command() -> Command {
     let help = crate::cli("google-docs-service", &[]);
     Command::new("gdocs")
         .about(help.clone())
@@ -34,7 +34,6 @@ pub(crate) fn command(libraries: [&Arg; 4]) -> Command {
         .subcommand(
             Command::new("serve")
                 .about(help)
-                .args(libraries.map(Arg::clone))
                 .arg(Arg::new("language").long("language").hide(true)),
         )
 }

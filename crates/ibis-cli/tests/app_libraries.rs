@@ -584,6 +584,17 @@ fn doctor_and_its_report_agree_on_every_check_code_and_exit_status() {
 fn doctor_lists_named_offline_sources() {
     let home = Home::new();
     home.choose(PROFILE, &home.library("chosen.bib"));
+    let (code, out, err) = home.run(&[
+        "--zotero-web",
+        "user/475",
+        "doctor",
+        "--zotero-web",
+        "group/17",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["data"]["sources"].as_array().unwrap().len(), 2, "{out}");
     for (flag, value, kind) in [
         ("--source", "endnote=Invented.enl", "adapter"),
         ("--zotero-web", "user/475", "zotero-web"),
@@ -763,7 +774,7 @@ fn a_grant_report_says_what_goes_to_crossref_before_it_does() {
         "{stderr}"
     );
     let (_, _, stderr) = ask("AB-42", &["--json"]);
-    assert!(!stderr.contains("Crossref gets"), "{stderr}");
+    assert!(stderr.contains("Crossref gets"), "{stderr}");
 }
 
 #[test]
@@ -789,7 +800,7 @@ fn the_new_works_command_keeps_the_report_fields_and_the_label_optional() {
     };
     let (status, out, err) = ask("2026-01-31", &["--json"]);
     assert_eq!(status, 0, "{err}{out}");
-    assert!(!err.contains("OpenAlex gets"));
+    assert!(err.contains("OpenAlex gets"), "{err}");
     let answer: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         answer["data"],

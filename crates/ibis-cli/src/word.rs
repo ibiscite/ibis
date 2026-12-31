@@ -4,8 +4,9 @@
 //!
 //! The pane reads the libraries the app chose, Zotero included, through the
 //! warm engine the picker shares; it holds the engine only while Word uses it.
-use crate::{Backend, Defaults, Failure};
+use crate::{Backend, Defaults, Execution, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
+#[cfg(any(test, target_os = "macos", windows))]
 use ibis_core::contract::system_actions::WordCopies;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
 use ibis_engine::word::{self as document, Problem};
@@ -39,10 +40,9 @@ const IDLE: Duration = Duration::from_secs(120);
 /// A server the app starts waits this long for an older one to let go of the port.
 const BIND_WAIT: Duration = Duration::from_secs(15);
 
-pub(super) fn command(libraries: [&Arg; 4]) -> Command {
+pub(super) fn command() -> Command {
     let insert = Command::new("insert")
         .about("Insert a live citation at the cursor in the front Word document")
-        .args(libraries.map(Arg::clone))
         .arg(
             Arg::new("key")
                 .value_name("KEY")
@@ -106,7 +106,6 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
     );
     let refresh = Command::new("refresh")
         .about("Update every citation and the bibliography in the front Word document")
-        .args(libraries.map(Arg::clone))
         .arg(style("Change the document's style to this CSL style ID or Ibis format"));
     #[cfg(target_os = "macos")]
     let refresh = refresh.arg(
@@ -153,7 +152,6 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         .subcommand(
             Command::new("bibliography")
                 .about("Insert the bibliography at the cursor in the front Word document")
-                .args(libraries.map(Arg::clone))
                 .arg(style(
                     "CSL style ID or Ibis format for a document that has none yet, default APA",
                 )),
@@ -171,13 +169,11 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .hide(true)
                 .about(
                     "Change a document that another program holds, one step at a time, over standard input and output",
-                )
-                .args(libraries.map(Arg::clone)),
+                ),
         )
         .subcommand(
             Command::new("serve")
                 .about("Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you")
-                .args(libraries.map(Arg::clone))
                 .arg(
                     Arg::new("with-app")
                         .long("with-app")
@@ -225,7 +221,7 @@ pub(super) fn run(
     defaults: Defaults,
     input: &mut impl BufRead,
     output: &mut impl Write,
-) -> Result<ExitCode, Failure> {
+) -> Result<Execution, Failure> {
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
@@ -233,10 +229,11 @@ pub(super) fn run(
     #[cfg(any(target_os = "macos", windows))]
     if name == "steps" && action.get_flag("front") {
         return front(&Libraries::new(engine, matches, defaults), input, output)
+            .map(Execution::Stdio)
             .map_err(|p| unavailable(&p.sentence()));
     }
     if name == "steps" {
-        return steps(&Libraries::new(engine, matches, defaults), input, output);
+        return steps(&Libraries::new(engine, matches, defaults), input, output).map(Execution::Stdio);
     }
     if !cfg!(any(target_os = "macos", windows)) && test_certificate.is_none() {
         return Err(Failure::new(
@@ -248,11 +245,7 @@ pub(super) fn run(
     let json = matches.get_flag("json");
     match name {
         #[cfg(any(target_os = "macos", windows))]
-        "setup" => {
-            let status = install::setup(&folder()?)?;
-            report(status, None, json, output)?;
-            Ok(ExitCode::Ok)
-        }
+        "setup" => Ok(Execution::local(report(install::setup(&folder()?)?, None))),
         #[cfg(any(target_os = "macos", windows))]
         "status" => {
             let directory = folder()?;
@@ -268,15 +261,10 @@ pub(super) fn run(
             };
             #[cfg(windows)]
             let copies = None;
-            report(status, copies, json, output)?;
-            Ok(ExitCode::Ok)
+            Ok(Execution::local(report(status, copies)))
         }
         #[cfg(any(target_os = "macos", windows))]
-        "remove" => {
-            let status = install::remove(&folder()?)?;
-            report(status, None, json, output)?;
-            Ok(ExitCode::Ok)
-        }
+        "remove" => Ok(Execution::local(report(install::remove(&folder()?)?, None))),
         #[cfg(any(target_os = "macos", windows))]
         "insert" | "bibliography" | "refresh" | "undo" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
@@ -294,6 +282,7 @@ pub(super) fn run(
                 input,
                 output,
             )
+            .map(Execution::Stdio)
         }
         _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
@@ -446,9 +435,8 @@ fn names_library(matches: &ArgMatches) -> bool {
     matches.get_flag("app-libraries") || names_source(matches)
 }
 
-pub(crate) fn names_source(matches: &ArgMatches) -> bool {
+fn names_source(matches: &ArgMatches) -> bool {
     !crate::source_arguments(matches).is_empty()
-        || !crate::source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web").is_empty()
 }
 
 #[cfg(any(test, target_os = "macos", windows))]
@@ -507,7 +495,7 @@ fn edit(
     json: bool,
     input: &mut impl BufRead,
     output: &mut impl Write,
-) -> Result<ExitCode, Failure> {
+) -> Result<Execution, Failure> {
     use document::{Command, Look, Outcome};
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     use ibis_core::contract::picker::WordInsertion;
@@ -718,20 +706,20 @@ fn edit(
                 .and_then(|()| writeln!(output))
                 .and_then(|()| output.flush())
                 .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
-            return Ok(code);
+            return Ok(Execution::Stdio(code));
         }
         outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
     };
     #[cfg(target_os = "macos")]
     if dismissed {
-        return Ok(ExitCode::Ok);
+        return Ok(Execution::Stdio(ExitCode::Ok));
     }
-    let written = if json {
-        serde_json::to_string(&outcome)
-            .map_err(|_| EngineError::new(ErrorCode::Internal))
-            .map(|line| writeln!(output, "{line}"))?
-    } else if name == "undo" {
-        writeln!(output, "{}", outcome.warning.unwrap_or_default())
+    let data = json!(outcome);
+    if json {
+        return Ok(Execution::local(crate::success(data, None)));
+    }
+    let text = if name == "undo" {
+        outcome.warning.unwrap_or_default()
     } else {
         let Outcome {
             written,
@@ -757,73 +745,46 @@ fn edit(
             .chain(style_back)
             .collect::<Vec<_>>()
             .join(" ");
-        writeln!(output, "{done}").and_then(|()| {
-            if outdated {
-                writeln!(
-                    output,
-                    "Could not read the library. Kept the document's reference details."
-                )?;
-            }
-            // Each line names something else to settle, so none hides another.
-            if let Some(unresolved) = unresolved {
-                writeln!(output, "{unresolved}")?;
-            }
-            if let Some(warning) = warning {
-                writeln!(output, "{warning}")?;
-            }
-            if let Some(stale) = stale {
-                writeln!(output, "{stale}")?;
-            }
-            for message in held_words(&left) {
-                writeln!(output, "{message}")?;
-            }
-            let kept = kept - held;
-            if kept > 0 {
-                writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
-            }
-            Ok(())
-        })
+        // Each line names something else to settle, so none hides another.
+        let edited = kept.saturating_sub(held);
+        std::iter::once(done)
+            .chain(outdated.then(|| "Could not read the library. Kept the document's reference details.".to_owned()))
+            .chain(unresolved)
+            .chain(warning)
+            .chain(stale)
+            .chain(held_words(&left))
+            .chain((edited > 0).then(|| format!("Left {edited} field(s) as they were: edited by hand.")))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
-    written
-        .and_then(|()| output.flush())
-        .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
-    Ok(ExitCode::Ok)
+    Ok(Execution::local(crate::success(data, Some(text))))
 }
 
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-fn report(status: Status, copies: Option<WordCopies>, json: bool, output: &mut impl Write) -> Result<(), Failure> {
-    let written = if json {
-        let value = serde_json::to_string(&ibis_engine::WordReport {
-            details: status,
-            state: status.state(),
-            ready: status.ready(),
-            copies,
-        })
-        .map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        writeln!(output, "{value}")
-    } else {
-        let yes = |done: bool| if done { "yes" } else { "no" };
-        writeln!(
-            output,
-            "Word on this computer: {}\nCertificate: {}\nTrusted by this account: {}\nAdd-in in Word: {}\nPane server running: {}",
-            yes(status.word),
-            yes(status.certificate),
-            yes(status.trusted),
-            yes(status.add_in),
-            yes(status.serving),
-        )
-        .and_then(|()| match (status.configured(), status.word) {
-            (true, _) => writeln!(
-                output,
-                "Restart Word if it is open, then click Ibis on the Home tab. If it isn't there, open it once from Add-ins > Developer Add-ins."
-            ),
-            (false, false) => writeln!(output, "Install Word, open it once, then run ibis word setup."),
-            (false, true) => writeln!(output, "Run ibis word setup to finish."),
-        })
+#[cfg(any(test, target_os = "macos", windows))]
+fn report(status: Status, copies: Option<WordCopies>) -> ibis_engine::DispatchResult {
+    let yes = |done: bool| if done { "yes" } else { "no" };
+    let next = match (status.configured(), status.word) {
+        (true, _) => {
+            "Restart Word if it is open, then click Ibis on the Home tab. If it isn't there, open it once from Add-ins > Developer Add-ins."
+        }
+        (false, false) => "Install Word, open it once, then run ibis word setup.",
+        (false, true) => "Run ibis word setup to finish.",
     };
-    written
-        .and_then(|()| output.flush())
-        .map_err(|_| unavailable("Ibis could not write to the terminal."))
+    let text = format!(
+        "Word on this computer: {}\nCertificate: {}\nTrusted by this account: {}\nAdd-in in Word: {}\nPane server running: {}\n{next}",
+        yes(status.word),
+        yes(status.certificate),
+        yes(status.trusted),
+        yes(status.add_in),
+        yes(status.serving),
+    );
+    let data = ibis_engine::WordReport {
+        details: status,
+        state: status.state(),
+        ready: status.ready(),
+        copies,
+    };
+    crate::success(json!(data), Some(text))
 }
 
 /// The lock a pane server holds while it serves, beside the setup lock, so
