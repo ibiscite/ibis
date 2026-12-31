@@ -39,7 +39,7 @@ internal sealed partial class NotificationArea
                 var undo = new UndoOffer(id, "Undo Atlas");
                 var citation = new RecentCopy(new(false, id), "Invented citation");
                 var entry = new RecentCopy(new(true, id), "Invented bibliography");
-                var preview = new RecentPreview(WinPreviewTarget.Argument("atlas"), "Invented PDF", "atlas.bib");
+                var preview = new RecentPreview(new WinPreviewTarget("key", Key: "atlas"), "Invented PDF", "atlas.bib");
                 var quotes = new DesktopQuotes();
                 if (populated) quotes.Update(new(Label: "Show quote from A & B", Offer: "invented"));
                 using var tray = new NotificationArea(0, () => null, (_, _) => { }, register: false)

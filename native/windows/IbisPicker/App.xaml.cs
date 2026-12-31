@@ -336,7 +336,7 @@ public partial class App : Application
                 case LaunchKind.Reference: window.OpenDesktopReference(request.Target); break;
                 case LaunchKind.PickerLink: window.Summon(pickerLink: request.Target); break;
                 case LaunchKind.File: window.OpenManuscript(request); break;
-                case LaunchKind.Preview or LaunchKind.Evidence: window.OpenPreviewArgument(request); break;
+                case LaunchKind.Preview or LaunchKind.PreviewKey or LaunchKind.Evidence: window.OpenPreviewArgument(request); break;
             }
         }
         var dispatcher = picker.DispatcherQueue;

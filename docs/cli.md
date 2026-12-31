@@ -840,6 +840,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `TARGET` | PDF path, citation key, or DOI |
+| `--key KEY` | Look up a citation key or DOI even when it looks like a file |
 | `--page LABEL` | Go to a printed page |
 | `--find QUERY` | Find text or a caption in the PDF |
 | `--evidence FILE` | Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin |
