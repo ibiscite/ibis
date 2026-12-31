@@ -613,8 +613,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         row(Preference::Appearance),
                         row(Preference::Accent),
                         row(Preference::TextSize),
-                        row(Preference::Density),
-                        row(Preference::PickerSize),
                         row(Preference::MonochromeMenuBar),
                     ],
                 ),
@@ -833,6 +831,42 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
             ],
         ),
         page(
+            PageId::Picker,
+            "app-window-picker",
+            ["text.magnifyingglass", "Find", "system-search-symbolic"],
+            vec![
+                section(
+                    "picker-size",
+                    "settings-picker-size",
+                    vec![row(Preference::PickerSize), row(Preference::Density)],
+                ),
+                section(
+                    "row-fields",
+                    "settings-picker-row-fields",
+                    vec![
+                        row(Preference::RowAuthors),
+                        row(Preference::RowYear),
+                        row(Preference::RowVenue),
+                        row(Preference::ShowItemType),
+                        row(Preference::RowCitekey),
+                        row(Preference::RowDoi),
+                        row(Preference::RowTags),
+                    ],
+                ),
+                section(
+                    "behaviour",
+                    "settings-picker-behaviour",
+                    vec![
+                        row(Preference::DoubleClickSends),
+                        row(Preference::CommandsInSearch),
+                        row(Preference::AlwaysAddPage),
+                        row(Preference::ReturnOpensInZotero),
+                        row(Preference::PreviewPanel),
+                    ],
+                ),
+            ],
+        ),
+        page(
             PageId::Citing,
             "settings-citing",
             ["quote.opening", "Comment", "accessories-text-editor-symbolic"],
@@ -881,30 +915,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Some("settings-choose"),
                             Detail::Projects {},
                         ),
-                    ],
-                ),
-                section(
-                    "row-fields",
-                    "settings-picker-row-fields",
-                    vec![
-                        row(Preference::RowAuthors),
-                        row(Preference::RowYear),
-                        row(Preference::RowVenue),
-                        row(Preference::ShowItemType),
-                        row(Preference::RowCitekey),
-                        row(Preference::RowDoi),
-                        row(Preference::RowTags),
-                    ],
-                ),
-                section(
-                    "behaviour",
-                    "settings-picker-behaviour",
-                    vec![
-                        row(Preference::DoubleClickSends),
-                        row(Preference::CommandsInSearch),
-                        row(Preference::AlwaysAddPage),
-                        row(Preference::ReturnOpensInZotero),
-                        row(Preference::PreviewPanel),
                     ],
                 ),
                 more(vec![
@@ -1019,7 +1029,13 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Detail::AssistantGrants {},
                         )
                     },
-                    ai_row(),
+                    detail(
+                        R::AiApps,
+                        "ai-apps-group",
+                        "ai-apps-description",
+                        None,
+                        Detail::Assistants {},
+                    ),
                 ],
             )],
         ),
@@ -1205,6 +1221,14 @@ fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'s
     let direct = matches!(target, Detail::Import {} | Detail::Export {});
     // The labels on the page it opens, so a search for one finds the way there.
     let search_words: &[&str] = match &target {
+        Detail::Assistants {} => &[
+            "ai-apps-words",
+            "ai-add-manual",
+            "ai-apps-highlights-manual",
+            "ai-apps-refresh-label",
+            "ai-apps-manual-setup",
+            "ai-apps-attachment-defaults",
+        ],
         Detail::Library {} => &[
             "settings-library-include",
             "settings-zotero-adding",
@@ -1464,19 +1488,6 @@ fn unpaywall_email_row() -> Row {
                 entry: SettingsEntry::UnpaywallEmail {},
             },
             Binding::Control,
-        )
-    }
-}
-
-fn ai_row() -> Row {
-    Row {
-        search_words: &["ai-apps-words"],
-        ..detail(
-            RowId::AiApps,
-            "ai-apps-group",
-            "ai-apps-description",
-            None,
-            Detail::Assistants {},
         )
     }
 }
@@ -2317,7 +2328,7 @@ pub struct SearchResult {
 impl Declaration {
     /// Rows whose words hold every word of `query`, in any case and without
     /// accents: an exact label first, then a label that starts with the query,
-    /// a label or a switch behind the row holding every word, then the pane, group, help, search and
+    /// an exact choice or a label or switch holding every word, then the pane, group, help, search and
     /// choice words. Picker keys follow every other row, so "copy" finds the
     /// paste setting before the Copy key. Every system ranks the same rows the same way.
     pub fn search(&self, query: &str) -> Vec<Hit> {
@@ -2345,7 +2356,11 @@ impl Declaration {
                         0
                     } else if label.starts_with(&query) {
                         1
-                    } else if detail.is_some() || words.iter().all(|word| label.contains(word)) {
+                    } else if detail.is_some()
+                        || words.iter().all(|word| label.contains(word))
+                        || matches!(&row.control, Control::Choice { options, .. }
+                            if options.iter().any(|option| fold(text(option.label)) == query))
+                    {
                         2
                     } else {
                         let all = rest.iter().fold(label, |all, id| {
@@ -2677,8 +2692,9 @@ mod tests {
     fn search_ranking(platform: Platform, declaration: &Declaration) {
         let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
         assert_eq!(first("Reload Library"), Some(RowId::ReloadLibrary), "{platform:?}");
-        // Words beyond the label count, in any case and without accents.
-        assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
+        // The exact size option wins over the same keyword on the row spacing control.
+        assert_eq!(first("COMPÁCT"), Some(RowId::PickerSize), "{platform:?}");
+        assert_eq!(first("compact rows"), Some(RowId::Density), "{platform:?}");
         assert!(declaration.search("  ").is_empty());
         assert!(declaration.search("zzzz").is_empty());
         // Every service in the list is found by its own name.
@@ -2697,6 +2713,8 @@ mod tests {
             ("better bibtex", RowId::LibraryDetails),
             ("api key", RowId::ZoteroWeb),
             ("shared bibliography", RowId::SharedBib),
+            ("manually configured apps read your highlights", RowId::AiApps),
+            ("add references from manually configured apps", RowId::AiApps),
         ] {
             let hits = declaration.search(words);
             assert!(hits.iter().any(|hit| hit.row == row), "{words}: {hits:?}");
@@ -2745,7 +2763,7 @@ mod tests {
             .filter_map(KeyCommand::row)
             .collect::<HashSet<_>>();
         assert_eq!(picker_keys, rebindable, "{platform:?}");
-        assert_eq!(declaration.search("command palette")[0].page, PageId::Citing);
+        assert_eq!(declaration.search("command palette")[0].page, PageId::Picker);
         let welcome = &declaration.onboarding;
         let apps: Vec<_> = welcome
             .places

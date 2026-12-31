@@ -698,13 +698,12 @@ impl Snapshot {
         &self.fingerprints
     }
     pub fn get(&self, id: &ItemRef) -> Option<&SnapshotObject> {
-        find(&self.objects, id)
+        Some(&self.objects[self.position(id)?])
     }
-}
-
-fn find<'a>(sorted: &'a [Arc<SnapshotObject>], id: &ItemRef) -> Option<&'a SnapshotObject> {
-    let index = sorted.binary_search_by(|item| item.object.id().cmp(id)).ok()?;
-    Some(&sorted[index])
+    /// Index into this snapshot's objects, valid only for this snapshot.
+    pub fn position(&self, id: &ItemRef) -> Option<usize> {
+        self.objects.binary_search_by(|item| item.object.id().cmp(id)).ok()
+    }
 }
 
 impl<'de> Deserialize<'de> for Snapshot {

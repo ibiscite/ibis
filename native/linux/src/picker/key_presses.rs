@@ -171,6 +171,21 @@ impl Picker {
             .as_ref()
             .is_none_or(|w| w.is_ancestor(&self.search) || w == &self.search);
         let editing = focus.as_ref().and_then(|f| f.downcast_ref::<gtk::Text>());
+        // The old scene's keys mean nothing for the menu that is coming.
+        if self.menu_coming.get().is_some() {
+            return if is_return(key) || matches!(key, gdk::Key::Escape | gdk::Key::Up | gdk::Key::Down) {
+                Stop
+            } else {
+                Proceed
+            };
+        }
+        // Activating the page link, disclosure or a reference menu must not deliver a citation.
+        if mods.is_empty()
+            && (is_return(key) || key == gdk::Key::space)
+            && focus.as_ref().is_some_and(|f| f.is_ancestor(&self.shelf_home))
+        {
+            return if repeat { Stop } else { Proceed };
+        }
         if mods.is_empty()
             && matches!(key, gdk::Key::Up | gdk::Key::Down)
             && scene.panel.is_none()
@@ -190,14 +205,6 @@ impl Picker {
                     .is_some_and(|l| l.selection_bounds().is_some()))
         {
             return Proceed;
-        }
-        // The old scene's keys mean nothing for the menu that is coming.
-        if self.menu_coming.get().is_some() {
-            return if is_return(key) || matches!(key, gdk::Key::Escape | gdk::Key::Up | gdk::Key::Down) {
-                Stop
-            } else {
-                Proceed
-            };
         }
         // A menu's main button supersedes the citation shortcut behind it.
         if let Some(PickerPanel::Menu {

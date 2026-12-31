@@ -111,45 +111,119 @@ impl Home {
         group.add(&framed(&input, 160));
         let paths = Rc::new(RefCell::new(vec![]));
         let line = buttons();
-        let names = dim("");
-        let set = glib::clone!(
+        let selected = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
+        let picks = gtk::ScrolledWindow::builder()
+            .child(&selected)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .max_content_height(144)
+            .visible(false)
+            .build();
+        let update = glib::clone!(
             #[strong]
             paths,
             #[weak]
             save,
             #[weak]
-            names,
-            move |files: Vec<String>| {
-                names.set_text(&files.iter().map(|file| file_name(file)).collect::<Vec<_>>().join(", "));
-                paths.replace(files);
-                save.set_sensitive(true);
+            input,
+            #[weak]
+            picks,
+            move || {
+                let has_files = !paths.borrow().is_empty();
+                picks.set_visible(has_files);
+                save.set_sensitive(has_files || !Self::text(&input).trim().is_empty());
+            }
+        );
+        let add = glib::clone!(
+            #[strong]
+            paths,
+            #[strong]
+            update,
+            #[weak]
+            selected,
+            #[weak]
+            input,
+            move |files: Vec<String>, folder: bool| {
+                for path in files {
+                    if paths.borrow().contains(&path) {
+                        continue;
+                    }
+                    let row = adw::ActionRow::builder()
+                        .use_markup(false)
+                        .title(file_name(&path))
+                        .activatable(false)
+                        .focusable(false)
+                        .tooltip_text(&path)
+                        .build();
+                    let icon = gtk::Image::from_icon_name(if folder {
+                        "folder-symbolic"
+                    } else {
+                        "text-x-generic-symbolic"
+                    });
+                    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+                    row.add_prefix(&icon);
+                    let remove = gtk::Button::builder()
+                        .icon_name("list-remove-symbolic")
+                        .tooltip_text(word("session-remove"))
+                        .css_classes(["flat"])
+                        .valign(gtk::Align::Center)
+                        .build();
+                    let label = format!("{} · {}", word("session-remove"), file_name(&path));
+                    remove.update_property(&[
+                        gtk::accessible::Property::Label(&label),
+                        gtk::accessible::Property::Description(&path),
+                    ]);
+                    row.add_suffix(&remove);
+                    paths.borrow_mut().push(path.clone());
+                    selected.append(&row);
+                    remove.connect_clicked(glib::clone!(
+                        #[strong]
+                        paths,
+                        #[strong]
+                        update,
+                        #[weak]
+                        input,
+                        #[weak]
+                        selected,
+                        #[weak]
+                        row,
+                        move |_| {
+                            let neighbor = row.next_sibling().or_else(|| row.prev_sibling());
+                            paths.borrow_mut().retain(|keep| keep != &path);
+                            selected.remove(&row);
+                            update();
+                            if !neighbor.is_some_and(|row| row.child_focus(gtk::DirectionType::TabForward)) {
+                                input.grab_focus();
+                            }
+                        }
+                    ));
+                }
+                update();
             }
         );
         if let Some(prompt) = self.import_label() {
             let choose = button(&prompt, false);
             let extensions = model.library_import_extensions.clone();
-            let set = set.clone();
-            self.on_click(&choose, move |home| home.pick_files(&prompt, &extensions, set.clone()));
+            let add = add.clone();
+            self.on_click(&choose, move |home| {
+                let add = add.clone();
+                home.pick_files(&prompt, &extensions, move |paths| add(paths, false));
+            });
             line.append(&choose);
         }
         let folder = button(&word("intake-folder"), false);
         self.on_click(&folder, move |home| {
-            let set = set.clone();
-            home.pick_folder(move |path| set(vec![path]));
+            let add = add.clone();
+            home.pick_folder(move |path| add(vec![path], true));
         });
         line.append(&folder);
         group.add(&line);
-        group.add(&names);
-        save.set_sensitive(false);
-        input.buffer().connect_changed(glib::clone!(
-            #[weak]
-            save,
-            #[strong]
-            paths,
-            move |b| save.set_sensitive(
-                !paths.borrow().is_empty() || !b.text(&b.start_iter(), &b.end_iter(), false).trim().is_empty()
-            )
-        ));
+        group.add(&picks);
+        update();
+        input.buffer().connect_changed(move |_| update());
         dialog.set_focus(Some(&input));
         self.on_click(&save, move |home| {
             apply(

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-internal enum LaunchKind { Preview, Evidence, Reference, PickerLink, File, Writer }
+internal enum LaunchKind { Preview, Evidence, Reference, PickerLink, File, Writer, PreviewKey }
 
 internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
     LaunchKind Kind = LaunchKind.Preview, string? LibraryFile = null)
@@ -33,23 +33,24 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
             return new PickerLaunch(ticket, Kind: LaunchKind.Evidence);
         if (arguments is ["--reference", { Length: > 0 } id])
             return new PickerLaunch(id, Kind: LaunchKind.Reference);
-        if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))
+        if (arguments.Length < 2 || arguments.Length % 2 != 0 || arguments[0] is not ("--preview" or "--preview-key") || string.IsNullOrWhiteSpace(arguments[1]))
             return null;
         string? page = null, find = null, library = null;
         for (int index = 2; index + 1 < arguments.Length; index += 2)
         {
-            if (arguments[index] == "--page")
+            if (arguments[index] == "--page" && page is null)
                 page = arguments[index + 1];
-            else if (arguments[index] == "--find")
+            else if (arguments[index] == "--find" && find is null)
                 find = arguments[index + 1];
-            else if (arguments[index] == "--file")
+            else if (arguments[index] == "--file" && library is null)
                 library = arguments[index + 1];
+            else return null;
         }
 
-        string target = arguments[1];
-        if (!Path.IsPathFullyQualified(target) && File.Exists(target))
-            target = Path.GetFullPath(target);
-        return new PickerLaunch(target, page, find, LibraryFile: library);
+        if (arguments[0] == "--preview-key")
+            return new PickerLaunch(arguments[1], page, find, LaunchKind.PreviewKey, library);
+        try { return new PickerLaunch(Path.GetFullPath(arguments[1]), page, find, LibraryFile: library); }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { return null; }
     }
 
     internal bool IsDocument(string[] extensions) => Kind == LaunchKind.File &&

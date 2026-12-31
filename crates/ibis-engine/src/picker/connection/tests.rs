@@ -435,6 +435,21 @@ fn a_search_without_a_match_turns_add_off_and_keeps_its_key_for_the_next_words()
 }
 
 #[test]
+fn a_single_match_has_one_plus_and_the_draft_keeps_its_shortcut() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let opening = p.open(false);
+    let found = p.search(opening, 1, "atlas, p. 7");
+    assert!(!found.footer.iter().any(|id| id == "add"));
+    assert!(found.buttons.iter().any(|b| b.id == "add" && !b.keys.is_empty()));
+    let plus = found.row_menus[0].toggle.as_deref().unwrap();
+    let added = p.touch(&found, row(plus, 0), 1);
+    assert_eq!(cited(&added).len(), 1);
+    assert_eq!(cited(&added)[0].details.locator.as_ref().unwrap().value, "7");
+    assert!(!added.footer.iter().any(|id| id == "add"));
+}
+
+#[test]
 fn shift_return_adds_one_clear_match_pages_stay_with_the_work_and_undo_removes_only_the_last() {
     let rig = Switching::new();
     let mut p = books(&rig);
@@ -665,7 +680,19 @@ fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
         json!(saved)
     );
     assert!(saved.buttons.iter().any(|b| b.id == "undo-entry"));
-    p.touch(&saved, button("undo-entry"), 1);
+    // A second press from the old review, a button missing from its scene
+    // and a change in paste capability must leave this receipt actionable.
+    let again = p.touch(&review, button("confirm-save"), 1);
+    assert!(again.buttons.iter().any(|b| b.id == "undo-entry"));
+    let missing = p.touch(&saved, button("dismiss-notice-stale"), 1);
+    assert!(missing.buttons.iter().any(|b| b.id == "undo-entry"));
+    let away = p.touch(
+        &missing,
+        json!({"touch":"front","paste_ready":false,"copy":"target-changed"}),
+        1,
+    );
+    assert!(away.buttons.iter().any(|b| b.id == "undo-entry"));
+    p.touch(&away, button("undo-entry"), 1);
     assert!(!std::fs::read_to_string(&path).unwrap().contains("Northern Caves"));
 }
 
@@ -1629,6 +1656,35 @@ fn summoning_word_on_the_next_line_or_in_another_paper_leaves_the_review_behind(
         assert!(now.last().unwrap().text.contains("Moor"));
         assert_eq!(paper.read().unwrap().fields[..1], pearl);
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
+fn restyling_word_only_offers_document_styles_and_names_the_actual_style() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(target_os = "macos") {
+        "com.microsoft.Word"
+    } else {
+        "winword.exe"
+    };
+    let opening = p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+        "document":{"kind":"word","style":"ieee"}}}));
+    let original = p.search(opening, 1, "atlas");
+    let menu = p.touch(&original, button("cmd-WordRestyle"), 1);
+    assert_eq!(
+        json!(menu.panel)["about"],
+        "Restyle Document · Now \u{2068}IEEE\u{2069}"
+    );
+    assert!(menu.buttons.iter().any(|b| b.id == "style-apa"));
+    assert!(
+        !menu
+            .buttons
+            .iter()
+            .any(|b| matches!(b.id.as_str(), "style-pandoc" | "pin" | "alternative"))
+    );
+    let filtered = p.touch(&menu, json!({"touch":"filter","text":"pandoc"}), 1);
+    assert!(!filtered.buttons.iter().any(|b| b.id == "style-pandoc"));
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -3725,8 +3781,15 @@ fn word_commands_offer_the_documents_undo_only_when_the_draft_has_none() {
     let opening = open(&mut p, &mut paper);
     let atlas = p.search(opening, 1, "atlas");
     let added = p.touch(&atlas, button("add"), 0);
+    assert!(added.buttons.iter().any(|b| b.id == "undo" && b.label == "Undo"));
     let local = p.touch(&added, button("undo"), 0);
     let commands = p.touch(&local, button("cmd-Actions"), 0);
+    assert!(
+        commands
+            .buttons
+            .iter()
+            .any(|b| b.id == "undo" && b.label == "Undo Last Ibis Change")
+    );
     let (_, task) = p.task(&commands, button("undo"), 0);
     assert!(matches!(&task.task, PickerTask::Word {
         command: PickerActionId::Undo, change: Some(id), format: None,

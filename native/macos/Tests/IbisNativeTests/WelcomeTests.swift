@@ -179,9 +179,9 @@ final class WelcomeTests: XCTestCase {
         XCTAssertTrue(setup.landed)
         XCTAssertEqual(setup.style, "cite")
         XCTAssertEqual(setup.cited.first?.output, "apa")
-        let paper = try await engine.requestPickerPracticePaper(
-            PickerPracticePaperRequest(citations: setup.cited.map(\.items), output: setup.output))
-        XCTAssertEqual(paper.citations, ["\\cite{shannon1948}"])
+        await setup.formatSheet()
+        XCTAssertNil(setup.paperProblem)
+        XCTAssertEqual(setup.papers[setup.output]?.citations, ["\\cite{shannon1948}"])
     }
 
     @MainActor

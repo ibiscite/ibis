@@ -87,32 +87,23 @@ fn scaled_css() -> String {
     css
 }
 
-/// The dark mark and Ibis's dimming follow libadwaita's style, since GTK 4.14 reads no @media.
+/// High contrast uses the system foreground for symbolic marks and its own dimming.
 fn follow_style(display: &gdk::Display) {
-    // The flat bird takes Scarlet 400 on dark.
-    let dark = gtk::CssProvider::new();
-    dark.load_from_string(".ibis-mark, .ibis-quote, .ibis-search-bird > image.left { color: #F2552F; }");
-    // Dimmed text and icons meet 4.5:1: libadwaita's 55% gives about 3:1 on the light surface.
-    // High contrast keeps libadwaita's own, stronger value.
-    let dim = gtk::CssProvider::new();
-    dim.load_from_string("window { --dim-opacity: 75%; }");
+    let style = gtk::CssProvider::new();
     let apply = glib::clone!(
         #[strong]
         display,
         move |manager: &adw::StyleManager| {
             apply_accent();
-            for (provider, on) in [
-                (&dark, manager.is_dark() && !manager.is_high_contrast()),
-                (&dim, !manager.is_high_contrast()),
-            ] {
-                gtk::style_context_remove_provider_for_display(&display, provider);
-                if on {
-                    gtk::style_context_add_provider_for_display(
-                        &display,
-                        provider,
-                        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-                    );
-                }
+            gtk::style_context_remove_provider_for_display(&display, &style);
+            if !manager.is_high_contrast() {
+                let scarlet = if manager.is_dark() { "#F2552F" } else { "#C23A1C" };
+                // Adwaita's default 55% dimming gives about 3:1 on the light surface.
+                style.load_from_string(&format!(
+                    "window {{ --dim-opacity: 75%; }}\n\
+                     .ibis-mark, .ibis-quote, .ibis-search-bird > image.left {{ color: {scarlet}; }}"
+                ));
+                gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             }
         }
     );

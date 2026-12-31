@@ -212,7 +212,7 @@ impl Installation {
             if quit && self.package == Package::WindowsZip && !self::quit(&self.app, false)?.success() {
                 return Err(io::Error::other("Ibis is still open").into());
             }
-            register(&self.app, on).map_err(Problem::from)
+            self.register(on)
         })
     }
 
@@ -231,10 +231,30 @@ impl Installation {
         discard(work)
     }
 
+    pub fn registered(&self) -> bool {
+        register(&self.app, Registration::Check).is_ok()
+    }
+
     pub fn register(&self, install: bool) -> Result<(), Problem> {
-        register(&self.app, install)?;
+        let mode = if install {
+            Registration::Install
+        } else {
+            Registration::Remove
+        };
+        register(&self.app, mode)?;
+        #[cfg(target_os = "linux")]
+        if install {
+            register(&self.app, Registration::Check)?;
+        }
         Ok(())
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Registration {
+    Check,
+    Install,
+    Remove,
 }
 
 /// Only one installer, update or removal at a time: two would each take the
@@ -342,10 +362,15 @@ fn quit(_: &Path, _: bool) -> io::Result<std::process::ExitStatus> {
 }
 
 #[cfg(windows)]
-fn register(app: &Path, install: bool) -> io::Result<()> {
+fn register(app: &Path, mode: Registration) -> io::Result<()> {
+    let action = match mode {
+        Registration::Check => "check",
+        Registration::Install => "1",
+        Registration::Remove => "0",
+    };
     let status = powershell()
         .env("IBIS_APP", app)
-        .env("IBIS_REGISTER", if install { "1" } else { "0" })
+        .env("IBIS_REGISTER", action)
         .arg(include_str!("../../../../native/windows/package/register.ps1"))
         .status()?;
     if !status.success() {
@@ -355,7 +380,7 @@ fn register(app: &Path, install: bool) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn register(app: &Path, install: bool) -> io::Result<()> {
+fn register(app: &Path, mode: Registration) -> io::Result<()> {
     use std::os::unix::fs::symlink;
     let home = PathBuf::from(env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
     let bin = home.join(".local/bin");
@@ -367,29 +392,38 @@ fn register(app: &Path, install: bool) -> io::Result<()> {
     let link = bin.join("ibis");
     let cli = app.join("ibis");
     let owned = fs::read_link(&link).is_ok_and(|target| target == cli);
-    if install {
-        fs::create_dir_all(&bin)?;
-        fs::create_dir_all(desktop.parent().ok_or(io::ErrorKind::NotFound)?)?;
-        if !owned {
-            symlink(cli, &link)?;
-        }
+    if mode != Registration::Remove {
         let path = app.to_string_lossy();
         if path.contains(['\n', '\r', '"', '\x60', '$', '\\', '%']) {
             return Err(io::Error::other("unsupported desktop entry path"));
         }
-        #[cfg(target_os = "linux")]
-        register_search(&data, app, true)?;
         // Offer the same handlers as the package. Never change mimeapps.list.
         let types = include_str!("../../../../native/linux/deb/org.ibiscite.Ibis.Development.desktop")
             .lines()
             .find(|line| line.starts_with("MimeType="))
             .ok_or(io::ErrorKind::InvalidData)?;
-        fs::write(
-            &desktop,
+        let entry = |types| {
             format!(
                 "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\" %u\n{types}\nIcon={path}/ibis.png\nCategories=Office;\n"
-            ),
-        )?;
+            )
+        };
+        let current = entry(types);
+        if mode == Registration::Check {
+            if !owned || !registration_matches(&desktop, &current) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            #[cfg(target_os = "linux")]
+            register_search(&data, app, mode)?;
+            return Ok(());
+        }
+        if !owned {
+            fs::create_dir_all(&bin)?;
+            symlink(cli, &link).map_err(|error| registration_error(&link, error))?;
+        }
+        #[cfg(target_os = "linux")]
+        register_search(&data, app, mode)?;
+        // Older releases generated the same launcher with only the scheme handler.
+        install_desktop_registration(&desktop, &current, &entry("MimeType=x-scheme-handler/ibis;"))?;
     } else {
         if owned {
             fs::remove_file(link)?;
@@ -399,7 +433,7 @@ fn register(app: &Path, install: bool) -> io::Result<()> {
             .filter(|path| path.is_absolute())
             .unwrap_or_else(|| home.join(".config"));
         #[cfg(target_os = "linux")]
-        register_search(&data, app, false)?;
+        register_search(&data, app, mode)?;
         remove_launchers(&desktop, &config, app)?;
     }
     #[cfg(target_os = "linux")]
@@ -409,8 +443,49 @@ fn register(app: &Path, install: bool) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn registration_matches(path: &Path, expected: &str) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() == expected.len() as u64)
+        && fs::read_to_string(path).is_ok_and(|text| text == expected)
+}
+
+#[cfg(not(windows))]
+fn registration_error(path: &Path, error: io::Error) -> io::Error {
+    if error.kind() != io::ErrorKind::AlreadyExists {
+        return error;
+    }
+    let reason = crate::catalogue::say(None, "reason-destination-changed", &[]);
+    io::Error::new(error.kind(), format!("{}: {reason}", path.display()))
+}
+
+#[cfg(not(windows))]
+fn install_registration(path: &Path, contents: &str) -> io::Result<()> {
+    // A partial write would look like a foreign registration on the next repair.
+    if path.symlink_metadata().is_ok() {
+        if registration_matches(path, contents) {
+            return Ok(());
+        }
+        return Err(registration_error(path, io::ErrorKind::AlreadyExists.into()));
+    }
+    fs::create_dir_all(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
+    ibis_os::atomic_file::AtomicFile::new(path, contents.as_bytes())?
+        .create()
+        .map_err(|error| registration_error(path, error))
+}
+
+#[cfg(not(windows))]
+fn install_desktop_registration(path: &Path, contents: &str, previous: &str) -> io::Result<()> {
+    if contents == previous || !registration_matches(path, previous) {
+        return install_registration(path, contents);
+    }
+    let before = ibis_core::contract::Fingerprint::of_bytes(previous.as_bytes());
+    let staged = ibis_os::atomic_file::AtomicFile::new(path, contents.as_bytes())?.stored()?;
+    crate::logbook::file::settings(staged, Some(&before), contents).map_err(|error| registration_error(path, error))
+}
+
 #[cfg(target_os = "linux")]
-fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
+fn register_search(data: &Path, app: &Path, mode: Registration) -> io::Result<()> {
     const ID: &str = "org.ibiscite.Ibis";
     let render = |template: &str| {
         template
@@ -418,7 +493,7 @@ fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
             .replace("@PATH@", "/org/ibiscite/Ibis/search")
             .replace("@NAME@", &crate::catalogue::say(None, "picker-native-app", &[]))
     };
-    let entries = [
+    for (relative, contents) in [
         (
             format!("gnome-shell/search-providers/{ID}-search-provider.ini"),
             render(include_str!("../../../../native/linux/search/gnome.ini.in")),
@@ -434,18 +509,15 @@ fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
                 app.display()
             ),
         ),
-    ];
-    for (relative, contents) in entries {
+    ] {
         let path = data.join(relative);
-        if install {
-            fs::create_dir_all(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
-            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut file) => io::Write::write_all(&mut file, contents.as_bytes())?,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-                Err(error) => return Err(error),
+        match mode {
+            Registration::Install => install_registration(&path, &contents)?,
+            Registration::Check if !registration_matches(&path, &contents) => {
+                return Err(io::ErrorKind::InvalidData.into());
             }
-        } else if fs::read_to_string(&path).is_ok_and(|text| text == contents) {
-            fs::remove_file(path)?;
+            Registration::Remove if registration_matches(&path, &contents) => fs::remove_file(path)?,
+            _ => {}
         }
     }
     Ok(())
@@ -674,18 +746,56 @@ mod tests {
         let app = data.join("My Apps");
         let service = data.join("dbus-1/services/org.ibiscite.Ibis.service");
         let runner = data.join("krunner/dbusplugins/org.ibiscite.Ibis.desktop");
-        register_search(data, &app, true).unwrap();
+        register_search(data, &app, Registration::Install).unwrap();
         assert!(
             fs::read_to_string(&service)
                 .unwrap()
                 .contains("My Apps/ibis-gtk\" --gapplication-service")
         );
+        register_search(data, &app, Registration::Install).unwrap();
+        register_search(data, &app, Registration::Check).unwrap();
         fs::write(&service, "other").unwrap();
-        register_search(data, &app, true).unwrap();
+        assert!(register_search(data, &app, Registration::Check).is_err());
+        let error = register_search(data, &app, Registration::Install).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(error.to_string().contains("org.ibiscite.Ibis.service"));
         assert!(runner.exists());
-        register_search(data, &app, false).unwrap();
+        register_search(data, &app, Registration::Remove).unwrap();
         assert!(!runner.exists());
         assert_eq!(fs::read_to_string(service).unwrap(), "other");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn desktop_repair_updates_only_the_previous_generated_launcher() {
+        let root = tempfile::tempdir().unwrap();
+        let desktop = root.path().join("org.ibiscite.Ibis.desktop");
+        let previous = "[Desktop Entry]\nExec=\"/own/ibis-gtk\" %u\nMimeType=x-scheme-handler/ibis;\n";
+        let contents = previous.replace("x-scheme-handler/ibis;", "x-scheme-handler/ibis;text/markdown;");
+
+        fs::write(&desktop, previous).unwrap();
+        install_desktop_registration(&desktop, &contents, previous).unwrap();
+        assert_eq!(fs::read_to_string(&desktop).unwrap(), contents);
+        install_desktop_registration(&desktop, &contents, previous).unwrap();
+
+        for changed in [
+            previous.replace("/own/", "/other/"),
+            format!("{previous}Comment=Custom launcher\n"),
+        ] {
+            fs::write(&desktop, &changed).unwrap();
+            let error = install_desktop_registration(&desktop, &contents, previous).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(&desktop).unwrap(), changed);
+        }
+
+        fs::remove_file(&desktop).unwrap();
+        let other = root.path().join("linked.desktop");
+        fs::write(&other, previous).unwrap();
+        std::os::unix::fs::symlink(&other, &desktop).unwrap();
+        let error = install_desktop_registration(&desktop, &contents, previous).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_link(&desktop).unwrap(), other);
+        assert_eq!(fs::read_to_string(&other).unwrap(), previous);
     }
 
     #[test]

@@ -54,7 +54,7 @@ proptest! {
         let text = fs::read_to_string(&destination).unwrap();
         let columns = concat!(
             "type,title,author,editor,issued,container-title,collection-title,volume,issue,page,",
-            "number,edition,publisher,publisher-place,DOI,ISBN,ISSN,URL,accessed\r\n"
+            "number,edition,publisher,publisher-place,DOI,ISBN,ISSN,URL,accessed,ibis\r\n"
         );
         prop_assert!(text.starts_with(columns));
         let read = ibis_sources::load_file(std::path::Path::new(&destination)).unwrap();

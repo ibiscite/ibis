@@ -64,8 +64,10 @@ final class SceneDriver: ObservableObject {
     private var typed: UInt64 = 0
     private var assigned: UInt64?
     var searchScreenOnOpen = false
+    var reviewAnchors: [ReviewAnchor: CGRect] = [:]
     var visibleRows: [UInt64] = []
     @Published var numbering = false
+    @Published var referencesExpanded = false
     @Published var focusFooter = 0
     @Published var moveToken = 0
     private var capture: PickerTouch?
@@ -79,6 +81,7 @@ final class SceneDriver: ObservableObject {
     private var listener: Task<Void, Never>?
     private(set) var openingGeneration: UInt64 = 0
     private(set) var dismissal: Task<Void, Never>?
+    private var queuedPress: QueuedPress?
     private let writeCitation: ((PickerHandOver) -> UInt32)?
     private static let run = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 
@@ -142,6 +145,8 @@ final class SceneDriver: ObservableObject {
         let pid = destination?.processIdentifier ?? 0
         let focus = !reload && pid != 0 ? ibis_native_opening_focus(pid) : 0
         openingGeneration += 1
+        referencesExpanded = false
+        queuedPress = nil
         scene = nil
         catalog = nil
         typed = 0
@@ -272,11 +277,13 @@ final class SceneDriver: ObservableObject {
         if let message = libraries.replacementProblem { window?.refuse(message) }
     }
 
-    private func enqueue(_ input: @escaping @MainActor (UInt64) async throws -> Void) {
+    private func enqueue(_ press: QueuedPress? = nil, _ input: @escaping @MainActor (UInt64) async throws -> Void) {
+        queuedPress = press
         let generation = openingGeneration
         let previous = dismissal
         dismissal = Task {
             await previous?.value
+            if queuedPress === press { queuedPress = nil }
             guard generation == openingGeneration, let revision = catalog?.revision else { return }
             do { try await input(revision) }
             catch {
@@ -291,6 +298,7 @@ final class SceneDriver: ObservableObject {
     }
 
     func type(_ text: String) {
+        if referencesExpanded { referencesExpanded = false }
         if window?.field.stringValue != text { window?.assign(text, selected: false) }
         typed += 1
         enqueue { [weak self, typed, engine] revision in
@@ -324,9 +332,30 @@ final class SceneDriver: ObservableObject {
         return await WordReader.ask(target.processIdentifier)
     }
 
+    // Each edit carries the whole field. Replaying every intermediate value can
+    // evict the scene the final edit and Done refer to from the engine's history.
+    private final class QueuedPress {
+        var value: PickerPress
+
+        init(_ value: PickerPress) { self.value = value }
+
+        func replaceText(with next: PickerPress) -> Bool {
+            guard value.opening == next.opening, value.scene == next.scene,
+                  case let .details(control, _, _, reference) = value.what,
+                  control == .locatorValue || control == .prefix || control == .suffix,
+                  case let .details(field, _, _, index) = next.what,
+                  field == control, index == reference else { return false }
+            value = next
+            return true
+        }
+    }
+
     func send(_ press: PickerPress) {
+        if queuedPress?.replaceText(with: press) == true { return }
+        let pending = QueuedPress(press)
         let save = Save()
-        enqueue { [engine] revision in
+        enqueue(pending) { [engine] revision in
+            let press = pending.value
             if press.opening == revision { try await engine.pickerInput(PickerPressMethod.self, press) }
             save.end()
         }
@@ -399,15 +428,18 @@ final class SceneDriver: ObservableObject {
         var outcome = PickerOutcome.done
         switch news.task {
         case let .deliver(delivery):
+            let generation = openingGeneration
             writing = true
+            defer { writing = false }
             let result = await deliver(delivery, guardCount: news.clipboardGuard)
             outcome = .delivered(effect: result.0, word: result.1)
+            // Report this delivery even if the picker has reopened during the paste.
+            guard generation == openingGeneration else { break }
             switch result.0 {
             case .pasteSent, .copied, .wordInserted:
                 if delivery.reopen { window?.makeKeyAndOrderFront(nil) } else { window?.dismiss(forDelivery: true) }
             default: window?.makeKeyAndOrderFront(nil)
             }
-            writing = false
         case let .drag(content, provider):
             if let stream = drags.removeValue(forKey: provider) {
                 stream.yield(content)
@@ -445,18 +477,19 @@ final class SceneDriver: ObservableObject {
         case .chooseLibrary: outcome = run(window.map { panel in { panel.chooseLibrary(nil) } })
         case let .saveFile(name, replace, title):
             let dialog = NSSavePanel()
+            let confirmation = SaveConfirmation(replace: replace)
+            dialog.delegate = confirmation
             dialog.title = title
             dialog.nameFieldStringValue = name
             guard let window, window.isVisible else { outcome = .failed; break }
             let response = await dialog.beginSheetModal(for: window)
+            withExtendedLifetime(confirmation) { dialog.delegate = nil }
             guard news.opening == scene?.opening else { outcome = .failed; break }
-            if response == .OK, let url = dialog.url, replace || !FileManager.default.fileExists(atPath: url.path) {
-                outcome = .chosen(path: url.path)
-            } else { outcome = .chosen(path: nil) }
+            outcome = .chosen(path: response == .OK ? dialog.url?.path : nil)
         case let .chooseFile(extensions, title):
             let dialog = NSOpenPanel()
             dialog.title = title
-            dialog.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
+            dialog.allowedContentTypes = UTType.fileTypes(for: extensions)
             guard let window, window.isVisible else { outcome = .failed; break }
             let response = await dialog.beginSheetModal(for: window)
             guard news.opening == scene?.opening else { outcome = .failed; break }
@@ -509,7 +542,7 @@ final class SceneDriver: ObservableObject {
             outcome = await WordPane.shared.document(command, change: change, format: format, destination: destination) ? .done : .failed
         case .checkDocument:
             let dialog = NSOpenPanel()
-            dialog.allowedContentTypes = (catalog?.documentExtensions ?? []).compactMap { UTType(filenameExtension: $0) }
+            dialog.allowedContentTypes = UTType.fileTypes(for: catalog?.documentExtensions ?? [])
             guard let window, window.isVisible, let checkDocument,
                   await dialog.beginSheetModal(for: window) == .OK, let path = dialog.url,
                   news.opening == scene?.opening else { outcome = .failed; break }

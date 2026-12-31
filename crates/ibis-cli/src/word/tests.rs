@@ -51,9 +51,34 @@ fn a_refresh_that_wrote_nothing_does_not_claim_an_update() {
 #[test]
 fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
     let manifest = include_str!("../../../../plugins/word/manifest.xml");
-    for host in ["Document", "Presentation", "Workbook"] {
+    for (host, tooltip) in [
+        ("Document", "Ibis.Tooltip"),
+        ("Presentation", "Ibis.Tooltip.Slide"),
+        ("Workbook", "Ibis.Tooltip.Cell"),
+    ] {
         assert!(manifest.contains(&format!("<Host Name=\"{host}\"/>")));
-        assert!(manifest.contains(&format!("<Host xsi:type=\"{host}\">")));
+        let (commands, _) = manifest
+            .split_once(&format!("<Host xsi:type=\"{host}\">"))
+            .and_then(|(_, host)| host.split_once("</Host>"))
+            .unwrap();
+        let (_, home) = commands.split_once("<OfficeTab id=\"TabHome\">").unwrap();
+        let (home, _) = home.split_once("</OfficeTab>").unwrap();
+        let (_, button) = home
+            .split_once("<Control xsi:type=\"Button\" id=\"Ibis.OpenPane\">")
+            .unwrap();
+        let (button, _) = button.split_once("</Control>").unwrap();
+        assert!(button.contains("<Action xsi:type=\"ShowTaskpane\">"), "{host}");
+        assert!(
+            button.contains(&format!("<Description resid=\"{tooltip}\"/>")),
+            "{host}"
+        );
+        assert!(manifest.contains(&format!("<bt:String id=\"{tooltip}\" ")), "{host}");
+        for size in [16, 32, 80] {
+            let binding = format!("<bt:Image size=\"{size}\" resid=\"Ibis.Icon{size}\"/>");
+            assert!(button.contains(&binding), "{host} Home button");
+            let (group_icon, _) = home.split_once("<Control ").unwrap();
+            assert!(group_icon.contains(&binding), "{host} Home ribbon group");
+        }
     }
     for size in [16u32, 32, 48, 64, 80] {
         let path = format!("/icon-{size}.png");
@@ -303,6 +328,26 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
         ..Status::default()
     };
     assert_eq!(ready.state(), WordState::Ready);
+    let busy = report(
+        Status {
+            port_busy: true,
+            ..ready
+        },
+        None,
+    )
+    .text
+    .unwrap();
+    assert!(busy.contains("Pane server running: no") && busy.contains("37477"));
+    let stopped = report(
+        Status {
+            serving: false,
+            ..ready
+        },
+        None,
+    )
+    .text
+    .unwrap();
+    assert!(stopped.contains("ibis word serve"));
     for copies in [
         None,
         Some(WordCopies {
@@ -311,9 +356,7 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
         }),
     ] {
         let has_copies = copies.is_some();
-        let mut bytes = Vec::new();
-        assert!(report(ready, copies, true, &mut bytes).is_ok());
-        let result: ibis_engine::WordReport = serde_json::from_slice(&bytes).unwrap();
+        let result: ibis_engine::WordReport = serde_json::from_value(report(ready, copies).data).unwrap();
         assert_eq!(result.details, ready);
         assert_eq!(result.state, WordState::Ready);
         assert_eq!(result.copies.is_some(), has_copies);

@@ -10,12 +10,14 @@ struct PickerSamplePage: View {
     let entry: PickerPeekText?
 
     var body: some View {
-        GroupBox {
-            page
-                .foregroundStyle(Color(nsColor: .textColor))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
+        page
+            .foregroundStyle(Color(nsColor: .textColor))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, scale.rowPadding)
+            .padding(.vertical, scale.spacing)
+            .background(Color(nsColor: .textBackgroundColor), in: scale.cardShape)
+            .overlay { scale.cardShape.strokeBorder(.separator) }
+            .accessibilityElement(children: .combine)
     }
 
     private var page: some View {
@@ -76,7 +78,7 @@ struct PickerSamplePage: View {
         let serif = base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? base
         let paragraph = NSMutableParagraphStyle()
         // The indent is one icon column, the step the picker's rows take.
-        if hanging { paragraph.headIndent = scale.titleInset - scale.inset }
+        if hanging { paragraph.headIndent = scale.titleInset - scale.rowPadding }
         let parts = runs.isEmpty ? [DisplayRun(bold: nil, italic: nil, script: superscript ? .superscript : nil,
                                               smallCaps: nil, text: fallback, underline: nil)] : runs
         let text = NSMutableAttributedString()

@@ -298,6 +298,15 @@ class WriterAdapterTest(unittest.TestCase):
             self.writer.apply(None, [{"id": "typed-0", "code": "ZOTERO_ITEM CSL_CITATION {}"}])
         self.writer.attach.assert_not_called()
 
+    def test_rejected_revision_prevents_an_earlier_mark_from_being_trimmed(self):
+        self.checked_fields(({"id": "b1", "code": "old"}, Mock()),
+                            ({"id": "b2", "code": "held", "move_only": True}, Mock()))
+        self.writer.trim = Mock()
+        with self.assertRaisesRegex(WriterError, "kept-held"):
+            self.writer.apply(None, [{"id": "b1", "expect": "old", "code": "new"},
+                                     {"id": "b2", "expect": "held", "code": "changed"}])
+        self.writer.trim.assert_not_called()
+
     def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
         old, new = Mock(), Mock()
         self.checked_fields(({"id": "b1", "code": "old"}, old), ({"id": "b2", "code": "new"}, new))

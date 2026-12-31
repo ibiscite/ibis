@@ -61,8 +61,6 @@ impl Picker {
         content.append(&status);
         content.append(&notice);
         content.append(&shelf_home);
-        content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        content.append(&footer);
 
         let header = adw::HeaderBar::new();
         header.add_css_class("ibis-header");
@@ -86,8 +84,9 @@ impl Picker {
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
         toolbar.set_top_bar_style(adw::ToolbarStyle::RaisedBorder);
-        // Keep Search anchored. Let the body scroll if even the list minimum
-        // and wrapped actions together are taller than the work area.
+        toolbar.add_bottom_bar(&footer);
+        toolbar.set_bottom_bar_style(adw::ToolbarStyle::RaisedBorder);
+        // Search and delivery stay in place while the space between them scrolls.
         let body = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&content)
@@ -127,7 +126,9 @@ impl Picker {
             above,
             notice,
             shelf_home,
+            shelf_expanded: Cell::default(),
             panel,
+            detail_origin: RefCell::default(),
             paper,
             footer,
             status,
@@ -151,7 +152,7 @@ impl Picker {
             search_icon: Cell::new(SearchIcon::Bird),
             picker_size: Cell::default(),
             placement: placement::Placement::default(),
-            show_item_type: Cell::new(true),
+            row_style: Cell::new((true, Density::Medium)),
             outside: Cell::default(),
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),
@@ -205,6 +206,29 @@ impl Picker {
                 picker.queue_fit_rows();
             }
         ));
+
+        // GTK follows the entry inside a row. Reveal its label and border too,
+        // including when a wrapping citation shrinks the panel without moving focus.
+        let panel = picker.panel.downgrade();
+        let reveal = move || {
+            let Some(panel) = panel.upgrade().filter(|panel| panel.is_mapped()) else {
+                return;
+            };
+            glib::idle_add_local_once(move || {
+                if let Some(view) = panel.child().and_downcast::<gtk::Viewport>()
+                    && let Some(focus) = panel.root().and_then(|root| root.focus())
+                    && let Some(row) = focus.ancestor(gtk::ListBoxRow::static_type())
+                    && row.is_ancestor(&view)
+                {
+                    view.scroll_to(&row, None);
+                }
+            });
+        };
+        window.connect_focus_widget_notify({
+            let reveal = reveal.clone();
+            move |_| reveal()
+        });
+        picker.panel.vadjustment().connect_page_size_notify(move |_| reveal());
 
         // Losing focus before our deliberate hide ends the paste grant, even
         // when pinning keeps the picker open or focus comes straight back.

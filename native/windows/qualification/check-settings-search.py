@@ -13,7 +13,8 @@ DOWN, SPACE = 0x28, 0x20
 AUTHORS = "Show authors"
 EMAIL = "Email for Unpaywall"
 WORD_FIELDS = "Editable citations in Word"
-KEY_FORMAT = "Default citation key format"
+KEY_FORMAT = "Default key format"
+PLACEMENT = "Where Ibis opens"
 NO_MATCH = "zzibisqualificationzz"
 TIPS = "Show tips"
 COPY_CONFIRMATION = "Show copy confirmation"
@@ -73,19 +74,27 @@ def exercise(app, env, module, driver, pictures):
             driver.text(query)
             return start
 
-        def search_for(label):
+        def no_match(query):
+            focus_search()
+            type_query(query)
+            suggestion = f"No settings match ‘\u2068{query}\u2069’"
+            wait(process, lambda: state(suggestion=suggestion).get("suggestion"), f"no Windows Settings result for {query}")
+            press(check.ENTER)
+            wait(process, lambda: not state(suggestion=suggestion).get("suggestion"), "no-match list to close")
+
+        def search_for(label, query=None):
             focus_search()
             # An earlier result list can contain the same label below its first
             # entry. Let it close before using Down on the new query.
             press(check.CTRL, 0x41)
             press(check.BACKSPACE)
             wait(process, lambda: not state(suggestion=label).get("suggestion"), "old search to clear")
-            started = type_query(label.lower())
+            started = type_query(query or label.lower())
             wait(process, lambda: state(suggestion=label).get("suggestion"), label, interval=.01)
             return (monotonic() - started) * 1000
 
-        def find_hit(label):
-            results_ms = search_for(label)
+        def find_hit(label, query=None):
+            results_ms = search_for(label, query)
             started = monotonic()
             press(DOWN)
             press(check.ENTER)
@@ -128,19 +137,18 @@ def exercise(app, env, module, driver, pictures):
             wait(process, lambda: read(window).get("focus") == "Search", "picker search focus")
             press(check.CTRL, 0xBC)  # Ctrl+comma
             window = show_window(driver, process, "Ibis Settings")
+            # Navigation.Loaded sizes the window. A resize before then gets overwritten.
+            opened = wait(process, lambda: (s if (s := state()).get("page") and
+                                            s.get("searchVisible") and not s.get("paneToggle") else None),
+                          "Settings to open with expanded navigation")
             if layout == "narrow":
                 driver.resize(window, 600)
-            opened = wait(process, lambda: (s if (s := state()).get("page") and
-                                            s.get("paneToggle") == (layout == "narrow") else None),
-                          f"{layout} Settings layout")
+                wait(process, lambda: (s := state()).get("paneToggle") and not s.get("searchVisible"),
+                     "compact navigation with the search pane closed")
             if pictures:
                 capture_window(window, process.pid, pictures / f"{layout}.png")
 
-            focus_search()
-            type_query(NO_MATCH)
-            no_match = f"No settings match ‘\u2068{NO_MATCH}\u2069’"
-            wait(process, lambda: state(suggestion=no_match).get("suggestion"), "the no-matches suggestion")
-            press(check.ENTER)
+            no_match(NO_MATCH)
             if state().get("page") != opened["page"]:
                 raise AssertionError("Submitting a query with no matches changed the Settings page")
 
@@ -148,9 +156,9 @@ def exercise(app, env, module, driver, pictures):
             state(suggestion=AUTHORS, target=AUTHORS)
             uia_ms = (monotonic() - before) * 1000
             results_ms, started = find_hit(AUTHORS)
-            hit = wait(process, lambda: (s if (s := state(target=AUTHORS)).get("page") == "Citing" and
+            hit = wait(process, lambda: (s if (s := state(target=AUTHORS)).get("page") == "Ibis Picker" and
                                          s.get("targetFocused") else None),
-                       "exact Show authors toggle focus on Citing", interval=.01)
+                       "exact Show authors toggle focus on Ibis Picker", interval=.01)
             focus_ms = (monotonic() - started) * 1000
             print(f"{layout}: no matches kept {opened['page']}; Show authors focused its toggle; "
                   f"typing to result {results_ms:.0f} ms, Down/Enter to focus {focus_ms:.0f} ms, "
@@ -188,8 +196,12 @@ def exercise(app, env, module, driver, pictures):
 
             phase = f"opening the {layout} citation key format detail"
             find_hit(KEY_FORMAT)
-            wait(process, lambda: (s := state()).get("page") == "Citing" and s.get("focusId") == "SettingsLinkDefaultKeyFormat",
-                 "Citing with the key format row focused")
+
+            def key_format_focused():
+                current = state()
+                return current.get("page") == "Citing" and current.get("focusId") == "SettingsLinkDefaultKeyFormat"
+
+            wait(process, key_format_focused, "Citing with the key format row focused")
             press(check.ENTER)
             wait(process, lambda: state().get("page") == KEY_FORMAT, KEY_FORMAT)
             detail = None
@@ -200,10 +212,15 @@ def exercise(app, env, module, driver, pictures):
                 return detail.get("detailChoiceVisible")
 
             try:
-                wait(process, choice_visible, "Suggested format's Select button in the detail viewport")
+                wait(process, choice_visible, "the Suggested format row in the detail viewport")
             except AssertionError as error:
-                raise AssertionError(f"{error}; last button and viewport: {detail}") from error
-            print(f"{layout}: the key format detail's Select button is fully visible", flush=True)
+                raise AssertionError(f"{error}; last row and viewport: {detail}") from error
+            print(f"{layout}: the key format detail's Suggested format row is fully visible", flush=True)
+
+            phase = f"returning from the {layout} citation key format detail"
+            wait(process, lambda: state(back=True).get("backFocused"), "keyboard focus on Back")
+            press(check.ENTER)
+            wait(process, key_format_focused, "Back to return focus to the key format row on Citing")
 
             phase = f"checking {layout} Picker controls and their dependency"
             picker_switch(TIPS, "On")
@@ -224,17 +241,13 @@ def exercise(app, env, module, driver, pictures):
             picker_switch(COPIED_TEXT, "Off")
             change_switch("show_copied_text", True)
 
-            for key in ("picker_placement", "monochrome_menu_bar"):
-                focus_search()
-                type_query(key)
-                no_match = f"No settings match ‘\u2068{key}\u2069’"
-                wait(process, lambda: state(suggestion=no_match).get("suggestion"),
-                     f"no Windows Settings search result for {key}")
-                press(check.ENTER)
+            phase = f"checking {layout} platform-specific settings"
+            find_hit(PLACEMENT, "picker_placement")
+            wait(process, lambda: (s := state()).get("page") == "General" and s.get("focus") == PLACEMENT,
+                 f"General with {PLACEMENT} focused")
+            no_match("monochrome_menu_bar")
 
             phase = f"closing {layout} Settings"
-            # Citing is a top-level page. Back only exists inside a detail.
-            wait(process, lambda: not state(suggestion=no_match).get("suggestion"), "no-match list to close")
             if layout == "narrow" and state().get("searchVisible"):
                 press(check.ESCAPE)
                 wait(process, lambda: not state().get("searchVisible"), "the navigation pane to close")

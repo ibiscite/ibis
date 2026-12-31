@@ -15,8 +15,8 @@ fn obsidian(home: &TestHome, profile: &Path, args: &[&str]) -> (bool, serde_json
         .args(args)
         .output()
         .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
-    let answer = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
-    (out.status.success(), answer)
+    let mut answer = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    (out.status.success(), answer["data"].take())
 }
 
 #[test]
@@ -90,6 +90,20 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     assert!(ok, "{set}");
     assert_eq!(set["vaults"][0]["current"], true);
     assert_eq!(set["vaults"][0]["enabled"], true);
+    // Updating the first vault succeeds before the second refuses to overwrite a manual installation.
+    let batch = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .args(["--json", "obsidian", "--obsidian-profile"])
+        .arg(&profile)
+        .args(["setup", "--vault"])
+        .arg(&notes)
+        .arg("--vault")
+        .arg(&essays)
+        .output()
+        .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
+    assert!(!batch.status.success());
+    let response: serde_json::Value = serde_json::from_slice(&batch.stdout).unwrap_or_default();
+    assert_eq!(response["error"]["completed_vaults"], set["vaults"], "{response}");
     let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&enabled).ok(),
@@ -309,7 +323,11 @@ fn obsidian_from_flathub_lists_its_vaults() {
         .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
-    assert_eq!(answer["vaults"][0]["path"], serde_json::json!(vault), "{answer}");
+    assert_eq!(
+        answer["data"]["vaults"][0]["path"],
+        serde_json::json!(vault),
+        "{answer}"
+    );
 }
 
 /// Obsidian writes its own list of plugins while Ibis copies its files in.

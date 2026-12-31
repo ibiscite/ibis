@@ -8,35 +8,37 @@ struct HomeFindingRow: View {
     var primary = false
 
     var body: some View {
-        LabeledContent {
-            if let action = finding.action, store.inlineReview(at: index) == nil {
-                if primary {
-                    HomeActionButton(store: store, action: action, finding: index)
-                        .buttonStyle(.borderedProminent)
-                } else {
-                    HomeActionButton(store: store, action: action, finding: index)
-                }
-            }
-        } label: {
-            Label {
-                Text(finding.text).textSelection(.enabled)
-                if let line = finding.action?.line {
-                    // The one change, before and after, as a two-line diff.
-                    Text("− " + line.before).font(.callout.monospaced()).foregroundStyle(supportingInk)
-                    Text("+ " + line.after).font(.callout.monospaced())
-                }
-                if let location = finding.location {
-                    Text(location).foregroundStyle(supportingInk)
-                }
-            } icon: {
-                Image(systemName: finding.kind == .newWork ? "doc.text" : finding.kind == .retraction ? "exclamationmark.octagon.fill"
-                                                                : "exclamationmark.triangle.fill")
-                    .symbolRenderingMode(.multicolor)
-                    .accessibilityHidden(true)
-            }
-        }
-        if let review = store.inlineReview(at: index) {
+        let review = store.inlineReview(at: index)
+        if let action = finding.action, review == nil {
+            LabeledContent {
+                let button = HomeActionButton(store: store, action: action, finding: index)
+                if primary { button.primaryActionStyle() } else { button }
+            } label: { details }
+        } else { details }
+        if let review {
             ReviewChangesView(store: store, review: review).id(review.id)
         }
+    }
+
+    private var details: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
+            Image(systemName: finding.kind == .newWork ? "doc.text" : finding.kind == .retraction
+                  ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                Text(finding.text).textSelection(.enabled)
+                if let line = finding.action?.line {
+                    FieldComparison(before: line.before, after: line.after)
+                        .macTextStyle(.callout, monospaced: true)
+                }
+                if let location = finding.location {
+                    Text(location).macTextStyle(.callout).foregroundStyle(supportingInk)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, DesignTokens.gapTight)
     }
 }

@@ -3,6 +3,11 @@ use super::*;
 use ibis_core::contract::citation::{CitationForm, Locator};
 use ibis_core::contract::picker::{PickerDetailControl, PickerLocator};
 
+pub(super) enum DetailOrigin {
+    Citation(String),
+    Control(glib::WeakRef<gtk::Widget>),
+}
+
 pub(super) fn row_popup(row: &gtk::ListBoxRow, x: f64, y: f64) {
     if let Some(pop) = row.last_child().and_downcast::<gtk::Popover>() {
         pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -11,25 +16,64 @@ pub(super) fn row_popup(row: &gtk::ListBoxRow, x: f64, y: f64) {
 }
 
 impl Picker {
+    pub(super) fn remember_detail_origin(&self, scene: &PickerScene, old: Option<&PickerScene>) {
+        let Some(old) = old.filter(|old| old.opening == scene.opening) else {
+            self.detail_origin.take();
+            return;
+        };
+        if matches!(scene.panel, Some(PickerPanel::Details { .. }))
+            && !matches!(old.panel, Some(PickerPanel::Details { .. }))
+        {
+            let origin = if let Some(id) = self.focused_citation(old) {
+                Some(DetailOrigin::Citation(id.into()))
+            } else {
+                self.search.root().and_then(|root| root.focus()).map(|focus| {
+                    let control = focus
+                        .ancestor(gtk::Popover::static_type())
+                        .and_then(|popover| popover.parent())
+                        .unwrap_or(focus);
+                    DetailOrigin::Control(control.downgrade())
+                })
+            };
+            self.detail_origin.replace(origin);
+        }
+    }
+
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
         let beside = scene.peek.is_some();
-        let empty = scene.sections.iter().all(|s| s.rows.is_empty()) && scene.empty.is_some();
-        let replacing = panel.is_some() || empty;
-        self.list.set_visible(!replacing);
+        let has_rows = scene.sections.iter().any(|s| !s.rows.is_empty());
+        let replacing = panel.is_some() || !has_rows && scene.empty.is_some();
+        let results = !replacing && (has_rows || scene.searching || scene.citation.is_none());
+        self.list.set_visible(results);
         self.panel.set_visible(replacing);
         self.paper.set_visible(beside);
+        if let Some(page) = self.list.parent() {
+            page.set_visible(replacing || beside || results);
+        }
         let previous = old.and_then(|s| s.panel.as_ref());
         if beside {
             self.draw_paper(scene, old);
         } else if self.paper.child().is_some() {
             self.paper.set_child(gtk::Widget::NONE);
         }
-        if matches!(previous, Some(PickerPanel::Details { .. }))
-            && !matches!(panel, Some(PickerPanel::Details { .. }))
-            && !self.composing.get()
+        if matches!(previous, Some(PickerPanel::Details { .. })) && !matches!(panel, Some(PickerPanel::Details { .. }))
         {
-            self.search.grab_focus_without_selecting();
+            let origin = self.detail_origin.take();
+            if !self.composing.get() {
+                let control = match (panel, origin) {
+                    (None, Some(DetailOrigin::Citation(id))) => scene
+                        .citation
+                        .as_ref()
+                        .and_then(|line| line.references.iter().position(|item| item.id == id))
+                        .and_then(|index| self.citation_chip(index)),
+                    (None, Some(DetailOrigin::Control(control))) => control.upgrade(),
+                    _ => None,
+                };
+                if !control.is_some_and(|control| control.is_mapped() && control.grab_focus()) {
+                    self.search.grab_focus_without_selecting();
+                }
+            }
         }
         if !replacing {
             if self.panel.child().is_some() {
@@ -197,6 +241,9 @@ impl Picker {
                     let locator = self.details(&body, item, forms, locators);
                     self.close_button(&body, scene, close, None);
                     self.panel.set_child(Some(&body));
+                    if let Some(viewport) = self.panel.child().and_downcast::<gtk::Viewport>() {
+                        viewport.set_scroll_to_focus(true);
+                    }
                     if !self.composing.get() {
                         locator.grab_focus();
                     }

@@ -80,6 +80,7 @@ class ReferencesView extends ItemView {
       if (this.plugin.note === note && note.file === file && note.editor === editor && editor.getValue() === read)
         return editor;
       new Notice(word("noteChanged"));
+      this.refresh();
     };
     let answer;
     try {
@@ -104,19 +105,19 @@ class ReferencesView extends ItemView {
     // Obsidian's own pane header: icon buttons with tooltips, as Backlinks and Outline have.
     const head = el.createDiv({ cls: "nav-header ibis-panel-head" });
     const buttons = head.createDiv({ cls: "nav-buttons-container" });
-    const button = (icon, label, act) => iconButton(buttons, "clickable-icon nav-action-button", icon, label, act);
+    const button = (icon, label, act) => iconButton(buttons, "clickable-icon nav-action-button", icon, label, () => current() && act());
     if (entries.length) {
       const text = entries.map((entry) => markdown(entry.runs)).join("\n\n");
       button("copy", word("copyList"), async () => {
         await navigator.clipboard.writeText(text);
         new Notice(word("listCopied"));
       });
-      button("list-plus", word("insertListText"), () => current()?.replaceSelection(`${text}\n`));
+      button("list-plus", word("insertListText"), () => editor.replaceSelection(`${text}\n`));
     }
-    if (note.file) button("palette", word("chooseStyle"), () => this.plugin.note?.file && chooseNoteStyle(this.plugin, this.plugin.note.file, this.plugin.note.editor.getValue()));
-    if (entries.length) button("clipboard-check", word("copyNote"), () => this.plugin.note && copyFinished(this.plugin, this.plugin.note));
-    if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
-      button("list-restart", word("insertLiveList"), () => current()?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
+    if (file) button("palette", word("chooseStyle"), () => chooseNoteStyle(this.plugin, file, read));
+    if (entries.length) button("clipboard-check", word("copyNote"), () => copyFinished(this.plugin, note));
+    if (!read.includes(`\`\`\`${BLOCK}`)) {
+      button("list-restart", word("insertLiveList"), () => editor.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
     }
     // A reference note that cites nothing shows only who cites it.
     const reference = note.file && this.app.metadataCache.getFileCache(note.file)?.frontmatter?.citekey;
@@ -124,32 +125,33 @@ class ReferencesView extends ItemView {
     // Marks and keys no library has come first: they are what needs doing.
     for (const mark of openMarks(note.editor)) {
       const row = el.createDiv({ cls: "ibis-reference is-missing" });
-      const button = row.createEl("button", { text: mark.words || word("fillMark"), attr: { type: "button", "aria-label": word("fillMark") } });
+      const where = word("onLines", { count: 1, lines: String(mark.from.line + 1) });
+      const label = [mark.words, word("fillMark"), where].filter(Boolean).join(" · ");
+      const button = row.createEl("button", { text: mark.words || word("fillMark"), attr: { type: "button", "aria-label": label } });
       button.addEventListener("click", () => {
         if (current()) fillMark(this.plugin, editor, note, mark);
-        else this.refresh();
       });
-      row.createEl("small", { text: word("onLines", { count: 1, lines: String(mark.from.line + 1) }) });
+      row.createEl("small", { text: where });
     }
     for (const row of answer.rows) {
       if (row.status !== "not-found") continue;
       const item = el.createDiv({ cls: "ibis-reference is-missing" });
       card(item, row.key, null);
       this.suggestions(item, row.key, suggestedKeys(help[row.key]), current);
-      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
+      this.links(item, row, current);
     }
     const listed = new Set(answer.rows.filter((row) => row.status === "not-found"));
     for (const entry of entries) {
       listed.add(entry.row);
       const item = el.createDiv({ cls: "ibis-reference ibis-entry" });
       runsInto(item.createDiv({ cls: "ibis-entry-text" }), entry.runs);
-      this.links(item.createEl("small", { cls: "ibis-links" }), entry.row, zotero.has(entry.row.record.id.library));
+      this.links(item, entry.row, current, zotero.has(entry.row.record.id.library));
     }
     for (const row of answer.rows) {
       if (listed.has(row)) continue;
       const item = el.createDiv({ cls: "ibis-reference" });
       card(item, row.key, row.record, word(row.status === "ambiguous" ? "ambiguous" : "missing"));
-      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
+      this.links(item, row, current);
     }
     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
     await this.citedIn(el, note.file, asked);
@@ -195,45 +197,37 @@ class ReferencesView extends ItemView {
   }
 
   /** A reference's note, Zotero and the lines citing it, as links. */
-  links(el, row, inZotero) {
-    const parts = [];
-    if (row.key && row.record) {
-      const open = createEl("a", { text: word("noteLink"), href: "#" });
-      open.addEventListener("click", (event) => {
+  links(item, row, current, inZotero = false) {
+    const el = item.createEl("small", { cls: "ibis-links" });
+    const link = (text, action, label = text) => {
+      const a = el.createEl("a", { text, href: "#", attr: { "aria-label": `${label} · @${row.key}` } });
+      a.addEventListener("click", (event) => {
         event.preventDefault();
-        openNote(this.plugin, row.key, row.record.csl || {});
+        const editor = current();
+        if (editor) action(editor);
       });
-      parts.push(open);
+    };
+    if (row.key && row.record) {
+      link(word("noteLink"), () => openNote(this.plugin, row.key, row.record.csl || {}));
+      el.appendText(" · ");
     }
     if (inZotero) {
-      const zotero = createEl("a", { text: "Zotero", href: "#" });
-      zotero.addEventListener("click", (event) => {
-        event.preventDefault();
-        openInZotero(this.plugin, { id: row.record.id, key: row.key, locator: row.locator });
-      });
-      parts.push(zotero);
+      link("Zotero", () => openInZotero(this.plugin, { id: row.record.id, key: row.key, locator: row.locator }));
+      el.appendText(" · ");
     }
     // The words around the numbers, as the language puts them.
     const [before, after = ""] = word("onLines", { count: row.lines.length, lines: "\u0000" }).split("\u0000");
-    const lines = createSpan({ text: before });
+    el.appendText(before);
     row.lines.forEach((number, index) => {
-      if (index) lines.appendText(", ");
-      const link = lines.createEl("a", { text: String(number), href: "#" });
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        const editor = this.plugin.note?.editor;
-        if (!editor) return;
-        editor.setCursor({ line: number - 1, ch: 0 });
-        editor.scrollIntoView({ from: { line: number - 1, ch: 0 }, to: { line: number - 1, ch: 0 } }, true);
+      if (index) el.appendText(", ");
+      link(String(number), (editor) => {
+        const point = { line: number - 1, ch: 0 };
+        editor.setCursor(point);
+        editor.scrollIntoView({ from: point, to: point }, true);
         this.app.workspace.setActiveLeaf(this.plugin.note.leaf, { focus: true });
-      });
+      }, word("onLines", { count: 1, lines: String(number) }));
     });
-    lines.appendText(after);
-    parts.push(lines);
-    parts.forEach((part, index) => {
-      if (index) el.appendText(" · ");
-      el.appendChild(part);
-    });
+    el.appendText(after);
   }
 }
 

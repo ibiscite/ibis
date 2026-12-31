@@ -95,7 +95,7 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
         return unchanged();
     };
     let records = records(bib, text);
-    let names = names(text);
+    let names = names(text, &tools::attached_paths(&file).unwrap_or_default());
     let mut claimed = BTreeSet::new();
     let mut pdfs = Vec::new();
     for (key, access) in found {
@@ -120,12 +120,11 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
 /// `text` to look for file names in: an entry may name one that is missing now.
 /// After it, each attached file's path as it is read, since a `file:` link
 /// writes a space as `%20`.
-pub(super) fn names(text: &str) -> String {
+pub(super) fn names(text: &str, attached: &[String]) -> String {
     let mut names = text.replace('\\', "");
-    let attached = BibFile::read(text).ok().and_then(|file| tools::attached_paths(&file));
-    for path in attached.into_iter().flatten() {
+    for path in attached {
         names.push('\n');
-        names.push_str(&path);
+        names.push_str(path);
     }
     name_key(&names)
 }
@@ -318,7 +317,8 @@ impl Copies {
         let directory = joined(&base, &folder)
             .or_else(|| folder.is_empty().then(|| base.clone()))
             .ok_or(WriteProblem::Invalid)?;
-        let owners = tools::attached_paths(file).map(|paths| {
+        let attached = tools::attached_paths(file);
+        let owners = attached.as_ref().map(|paths| {
             paths
                 .iter()
                 .filter_map(|path| found(&base, path))
@@ -329,7 +329,7 @@ impl Copies {
             base,
             folder,
             directory,
-            names: names(text),
+            names: names(text, attached.as_deref().unwrap_or_default()),
             claimed: BTreeSet::new(),
             owners,
             checked: BTreeMap::new(),

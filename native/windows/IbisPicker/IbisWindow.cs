@@ -389,8 +389,7 @@ public sealed partial class IbisWindow : Window
             is TextBox or RichEditBox or PasswordBox;
         Action? run = shortcut.Command switch
         {
-            HomeCommand.FindReferences when ReferenceEquals(Navigation.SelectedItem, LibraryItem) =>
-                () => LibrarySearch.Focus(FocusState.Keyboard),
+            HomeCommand.FindReferences when model is not null => FindInLibrary,
             HomeCommand.SelectAll when library && !editing => () => _ = SelectAllLibraryAsync(),
             HomeCommand.UndoChange when library && !editing && libraryView?.Undo is { } undo =>
                 () => _ = ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)),
@@ -408,6 +407,23 @@ public sealed partial class IbisWindow : Window
         args.Handled = true;
         if (!args.KeyStatus.WasKeyDown)
             run();
+    }
+
+    private void FindInLibrary()
+    {
+        if (!ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+        {
+            if (busy || Saving || Unsaved || OpenForms.Hold(this)) return;
+            Navigation.SelectedItem = LibraryItem;
+        }
+        // Compact navigation covers the search until its pane closes.
+        if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded)
+            Navigation.IsPaneOpen = false;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!closing.IsCancellationRequested && ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+                LibrarySearch.Focus(FocusState.Keyboard);
+        });
     }
 
     private void ShowPage(int index)
@@ -661,7 +677,10 @@ public sealed partial class IbisWindow : Window
                 HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
                 HomeTargetReveal => new SymbolIcon(Symbol.Folder),
                 _ => null,
-            }, DynamicOverflowOrder = 1 };
+            },
+                // Keep Check available when the other file actions move into More.
+                DynamicOverflowOrder = action.Target is HomeTargetCheckDocument ? 2 : 1
+            };
             BindAction(button, action);
             DocumentActions.PrimaryCommands.Add(button);
         }
@@ -756,11 +775,12 @@ public sealed partial class IbisWindow : Window
         var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
         if (closing.IsCancellationRequested) return;
-        if (query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false)
+        if (source != libraryGeneration)
         {
-            if (source != libraryGeneration) ShowProblem(SettingsDeclaration.Text("home-library-switched"));
+            ShowProblem(SettingsDeclaration.Text("home-library-switched"));
             return;
         }
+        if (query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false) return;
         if (wholeList && libraryView?.Limit is { } limit)
         {
             ShowProblem(limit);
@@ -976,13 +996,6 @@ public sealed partial class IbisWindow : Window
 
     private int noticeVersion;
     private bool readingNotice;
-
-    private void NoticesChanged(object sender, SizeChangedEventArgs args)
-    {
-        if (ListClearance is null || ReportFooter is null || LibraryDocuments is null) return;
-        ListClearance.Height = args.NewSize.Height;
-        ReportFooter.Padding = LibraryDocuments.Padding = new Thickness(0, 0, 0, args.NewSize.Height);
-    }
 
     private bool WarningOpen => LibraryStatus.IsOpen && LibraryStatus.Severity == InfoBarSeverity.Warning
         || SaveReceipt.IsOpen && SaveReceipt.Severity != InfoBarSeverity.Success;

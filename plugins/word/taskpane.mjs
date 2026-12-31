@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { referenceDetails, bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { afterRepair, zoomPage, excelSelection, citationValues, copyText, reviewCitations, paneRequest } from "./session.mjs";
+import { paneCommands, afterRepair, zoomPage, excelSelection, citationValues, copyText, reviewCitations, paneRequest } from "./session.mjs";
 import { sameItem, NothingAdded, pickerSession as engineSession, sceneControls, sceneView } from "./scene.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
@@ -281,10 +281,10 @@ export function mountPane(page, office, word, host, platform) {
     }).catch(() => {});
     return { before: "", keep: "", settle };
   };
-  const around = host === office.HostType.Excel
-    ? () => excelSelection(office, words.nowhere)
-    : slide;
-  const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
+  const cell = host === office.HostType.Excel
+    ? (bibliography) => excelSelection(office, words.nowhere, bibliography)
+    : undefined;
+  const plain = { cell, nowhere: words.nowhere, unsaved: words.unsaved, around: slide };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
     : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request), steps)));
   const fields = (params) => rpc("fields", params);
@@ -316,7 +316,7 @@ export function mountPane(page, office, word, host, platform) {
   const tablist = get("tabs");
   const views = get("views");
   let activeTab;
-  let busy = false;
+  const commands = paneCommands(tell, showError);
   // A click that brings the pane forward can start a refresh. Redrawing under
   // the pointer would swap the pressed button for a new one and lose the
   // click, so a redraw waits until the press ends.
@@ -343,7 +343,7 @@ export function mountPane(page, office, word, host, platform) {
 
   const controlsForScene = sceneControls(page, words, servedTerms, true);
   const { element, button, icon, locatorControl } = controlsForScene;
-  const pickerView = sceneView({ ...controlsForScene, get, busy: () => busy, perform, showError });
+  const pickerView = sceneView({ ...controlsForScene, get, busy: () => commands.busy, perform, showError });
 
   rpc("styles", { limit: 100 }).then(({ styles, locales = [], installed = [], defaultStyle: saved }) => {
     defaultStyle = saved ?? defaultStyle;
@@ -401,36 +401,27 @@ export function mountPane(page, office, word, host, platform) {
     tell(errorMessage(error), "error");
   }
 
-  async function perform(trigger, action, fallback) {
-    if (busy) return;
-    const focused = page.activeElement;
-    busy = true;
-    tablist.inert = views.inert = true;
-    trigger.dataset.busy = "";
-    trigger.setAttribute("aria-busy", "true");
-    const spinner = element("fluent-spinner");
-    spinner.setAttribute("size", "tiny");
-    spinner.setAttribute("slot", "start");
-    spinner.setAttribute("aria-hidden", "true");
-    if (trigger.getAttribute("appearance") === "primary") spinner.setAttribute("appearance", "inverted");
-    trigger.prepend(spinner);
-    tell("");
-    try {
-      await action();
-    } catch (error) {
-      showError(error);
-    } finally {
-      busy = false;
-      tablist.inert = views.inert = false;
-      spinner.remove();
-      delete trigger.dataset.busy;
-      trigger.removeAttribute("aria-busy");
-      if (page.activeElement === page.body) {
-        const target = focused?.isConnected && !focused.disabled && !focused.closest("[hidden]")
-          && focused !== page.body ? focused : fallback?.();
-        target?.focus({ preventScroll: true });
+  function perform(trigger, action, fallback) {
+    return commands.run(trigger, async () => {
+      const focused = page.activeElement;
+      const spinner = element("fluent-spinner");
+      spinner.setAttribute("size", "tiny");
+      spinner.setAttribute("slot", "start");
+      spinner.setAttribute("aria-hidden", "true");
+      if (trigger.getAttribute("appearance") === "primary") spinner.setAttribute("appearance", "inverted");
+      trigger.prepend(spinner);
+      tablist.inert = views.inert = true;
+      try { await action(); }
+      finally {
+        tablist.inert = views.inert = false;
+        spinner.remove();
+        if (page.activeElement === page.body) {
+          const target = focused?.isConnected && !focused.disabled && !focused.closest("[hidden]")
+            && focused !== page.body ? focused : fallback?.();
+          target?.focus({ preventScroll: true });
+        }
       }
-    }
+    });
   }
 
   // A work the document cites, or a placeholder's match: its title, then its people and year.
@@ -546,7 +537,7 @@ export function mountPane(page, office, word, host, platform) {
   style.addEventListener("change", () => {
     const chosen = newStyle();
     if (!shownStyle) formatIn(chosen);
-    if (!shownStyle || chosen === shownStyle || busy) return;
+    if (!shownStyle || chosen === shownStyle || commands.busy) return;
     void perform(style, async () => {
       try {
         const result = await timed("restyle", () => withWord((doc) => {
@@ -618,8 +609,7 @@ export function mountPane(page, office, word, host, platform) {
   }
   let styleOpening;
   function showCitation(scene, highlighted) {
-    const panel = scene.panel;
-    offerPdf(panel ? undefined : highlighted);
+    offerPdf(pdfReady(scene) ? highlighted : undefined);
     if (styleOpening!==scene.opening) {
       styleOpening=scene.opening;
       formatIn(shownStyle ?? newStyle());
@@ -662,12 +652,20 @@ export function mountPane(page, office, word, host, platform) {
   let pdf = null;
   let pdfCheck;
   let pdfSearch;
+  function pdfReady(scene) {
+    return scene && !scene.panel && !scene.searching && scene.field.typed === cite.typed();
+  }
+  function hidePdf() {
+    clearTimeout(pdfSearch);
+    pdfSearch = undefined;
+    pdfPanel.hidden = true;
+  }
   function offerPdf(row) {
     clearTimeout(pdfCheck);
     // The passages belong to one paper, so they close when the search moves to another.
     if (!sameItem(pdf?.item, row?.id) || pdf?.cite !== row?.cite) {
       pdf = null;
-      pdfPanel.hidden = true;
+      hidePdf();
     }
     findPdf.hidden = !pdf;
     if (!row || pdf) return;
@@ -675,7 +673,8 @@ export function mountPane(page, office, word, host, platform) {
       try {
         const { attachments } = await rpc("attachments", { item: { by: "id", value: row.id } });
         const found = attachments.find((file) => file.media_type === "application/pdf" && file.text === "available");
-        if (found && sameItem(library.highlighted()?.id, row.id) && library.highlighted()?.cite === row.cite) {
+        const marked = library.highlighted();
+        if (found && pdfReady(library.state()) && sameItem(marked?.id, row.id) && marked?.cite === row.cite) {
           pdf = { item: row.id, cite: row.cite, title: row.title, attachment: found.id };
           findPdf.hidden = false;
         }
@@ -685,11 +684,15 @@ export function mountPane(page, office, word, host, platform) {
     }, searchDelay);
   }
   function closePdf() {
-    pdfPanel.hidden = true;
+    hidePdf();
     query.control.focus({ preventScroll: true });
   }
+  // The old result can still be drawn before the new typing reaches Ibis.
+  query.control.addEventListener("input", event => {
+    if (!event.isComposing) offerPdf(undefined);
+  });
   findPdf.addEventListener("click", () => {
-    if (!pdf) return;
+    if (!pdf || !pdfReady(library.state())) return;
     get("pdf-reference").textContent = pdf.title || words.untitled;
     pdfQuery.value = "";
     passages.replaceChildren();
@@ -787,12 +790,12 @@ export function mountPane(page, office, word, host, platform) {
     for (const [label, quoting] of [[words.quote, true], [words.cite, false]]) {
       const review = button("subtle", label, () => {
         const current = library.highlighted();
-        if (!sameItem(current?.id, item) || current?.cite !== work || pdf?.attachment !== attachment) {
+        const drawn = library.state();
+        if (!pdfReady(drawn) || !sameItem(current?.id, item) || current?.cite !== work || pdf?.attachment !== attachment) {
           showError(new Error(words.passageMoved));
           return;
         }
         const excerpt = quoting ? shown.replace(/^…|…$/g, "") : quote;
-        const drawn = library.state();
         closePdf();
         void perform(insert, async () => {
           const checked = await cite.act(drawn, {
@@ -813,20 +816,21 @@ export function mountPane(page, office, word, host, platform) {
   }
   pdfQuery.addEventListener("input", () => {
     clearTimeout(pdfSearch);
+    pdfSearch = undefined;
     const words_ = (pdfQuery.value ?? "").trim();
     const attachment = pdf?.attachment;
     passages.replaceChildren();
     get("pdf-empty").hidden = true;
     if (!words_ || !attachment) return;
-    pdfSearch = setTimeout(async () => {
+    const search = pdfSearch = setTimeout(async () => {
       try {
         const answer = await rpc("find", { attachment, query: words_ });
-        if ((pdfQuery.value ?? "").trim() !== words_ || pdf?.attachment !== attachment) return;
+        if (pdfSearch !== search) return;
         passages.replaceChildren(...answer.passages.map(passageRow));
         get("pdf-empty").textContent = words.pdfNothing;
         get("pdf-empty").hidden = Boolean(answer.passages.length);
       } catch (error) {
-        showError(error);
+        if (pdfSearch === search) showError(error);
       }
     }, searchDelay);
   });
@@ -885,11 +889,7 @@ export function mountPane(page, office, word, host, platform) {
   function referenceEditor(original, from, chosen) {
     const node = element("div", "reference");
     const title = element("span", "row-title", chosen?.title || original?.title || (original?.missing ? words.missing : words.untitled));
-    const was = {
-      locator: original?.locator
-        ? { term: original.label in words.terms ? original.label : "page", value: String(original.locator).trim() } : null,
-      prefix: original?.prefix || null, suffix: original?.suffix || null, form: original?.suppressAuthor ? "year-only" : null,
-    };
+    const was = referenceDetails(original, words.terms);
     const locator = locatorControl(was.locator);
     const swap = button("subtle", words.swap);
     swap.prepend(icon("link", "start"));
@@ -1002,7 +1002,7 @@ export function mountPane(page, office, word, host, platform) {
       event.preventDefault();
       // Return in a replacement search belongs to that picker. Fluent also
       // submits its enclosing form before the chosen work arrives.
-      if (busy || closeSearch && !event.submitter) return;
+      if (commands.busy || closeSearch && !event.submitter) return;
       const revised = references.map(({ read }) => read());
       if (revised.includes(null)) return showError(Error(words.refusals["unreadable-field"]));
       if (revised.length === citation.items.length && revised.every(({ kept }) => kept && JSON.stringify(kept.now) === JSON.stringify(kept.was))) {
@@ -1176,7 +1176,7 @@ export function mountPane(page, office, word, host, platform) {
   }
   language.addEventListener("change", () => {
     const locale = language.value ?? "";
-    if (locale === shownLanguage || busy) return;
+    if (locale === shownLanguage || commands.busy) return;
     void perform(language, async () => {
       try {
         report(await withWord((doc) => run("language", { style: newStyle(), defaultStyle: true, locale: locale || null }, doc, steps)));
@@ -1201,7 +1201,7 @@ export function mountPane(page, office, word, host, platform) {
       const checked = checkbox.checked;
       const saved = shownOptions[option] ?? false;
       if (checked === saved) return;
-      if (busy) {
+      if (commands.busy) {
         checkbox.checked = saved;
         return;
       }
@@ -1286,7 +1286,7 @@ export function mountPane(page, office, word, host, platform) {
     clearTimeout(following);
     following = setTimeout(() => {
       // Not under someone working in the pane, such as editing a citation.
-      if (busy || closeEditor || page.hasFocus() || activeTab?.id !== "tab-document" || page.hidden) return;
+      if (commands.busy || closeEditor || page.hasFocus() || activeTab?.id !== "tab-document" || page.hidden) return;
       void listCitations(true).catch(() => {});
     }, 2000);
   }
@@ -1541,7 +1541,7 @@ export function mountPane(page, office, word, host, platform) {
   }, () => find));
 
   function open(tab) {
-    if (busy || !tab || tab === activeTab) return;
+    if (commands.busy || !tab || tab === activeTab) return;
     activeTab = tab;
     rememberView(page, tab.id);
     // A note on what just happened belongs to the tab it happened on; a warning stays.

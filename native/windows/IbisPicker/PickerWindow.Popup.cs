@@ -42,6 +42,7 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
+        WindowChrome.ApplyBackdrop(this, transient: true);
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;
@@ -473,10 +474,12 @@ public sealed partial class PickerWindow
         if (!forDelivery)
             CancelDelivery();
         pendingDrop = null;
+        CancelMenuInput();
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
         openFlyout?.Hide();
         HidePeek();
+        referenceChoice = null;
         referencesOpen = false;
         if (shown && !forDelivery)
             SayLeft();

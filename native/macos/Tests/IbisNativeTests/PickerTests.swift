@@ -253,11 +253,18 @@ final class PickerTests: XCTestCase {
         try await eventually { panel.field.currentEditor() != nil }
         final class FooterButton: NSButton {
             override var acceptsFirstResponder: Bool { true }
+            var receivedReturn = false
+            override func keyDown(with event: NSEvent) {
+                if event.keyCode == 36 { receivedReturn = true }
+                else { super.keyDown(with: event) }
+            }
         }
         let button = FooterButton(title: "Actions", target: nil, action: nil)
         panel.contentView?.addSubview(button)
         XCTAssertTrue(panel.makeFirstResponder(button))
         XCTAssertTrue(panel.firstResponder === button)
+        try send("\r", key: 36, to: panel)
+        XCTAssertTrue(button.receivedReturn)
         try send("s", key: 1, to: panel)
         try await eventually {
             panel.field.currentEditor() != nil && panel.firstResponder === panel.field.currentEditor()

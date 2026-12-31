@@ -9,24 +9,25 @@ pub use welcome::Welcome;
 
 use crate::Compositor;
 use crate::engine::{Process, Stream, absolute_filename};
-use crate::layout_tokens::design;
+use crate::layout_tokens::{SETTINGS_SIDEBAR, SETTINGS_WIDTH, design};
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsAct as Act, SettingsChangeRequest as Change, SettingsDetailAction as Effect,
-    SettingsDetailTarget, SettingsFileKind, SettingsFilePicker, SettingsFileRequest, SettingsLibrarySourceId,
-    SettingsLibrarySources, SettingsLine, SettingsManagerLine, SettingsPart as Part, SettingsReadRequest,
-    SettingsResult, SettingsScreen, SettingsSlot, SettingsTab, SettingsTextKind,
+    PickerSize, Preference, PreferenceValue, SettingsAct as Act, SettingsChangeRequest as Change,
+    SettingsDetailAction as Effect, SettingsDetailTarget, SettingsFileKind, SettingsFilePicker, SettingsFileRequest,
+    SettingsLibrarySourceId, SettingsLibrarySources, SettingsLine, SettingsManagerLine, SettingsPart as Part,
+    SettingsReadRequest, SettingsResult, SettingsScreen, SettingsSlot, SettingsTab, SettingsTextKind,
 };
 use ibis_core::contract::system_actions::{
     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
     MaintenanceResult,
 };
 use ibis_engine::catalogue;
+use ibis_engine::picker::layout::picker_frame;
 use ibis_engine::settings::declaration::{
-    Action, Binding, Capability, Condition, Control, Declaration, Native, PageId, Row, RowId, WritingApp,
+    Action, Binding, Capability, Condition, Control, Declaration, Native, PageId, Platform, Row, RowId, WritingApp,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -51,9 +52,11 @@ impl Focus {
 
     fn current(&self, rows: &impl IsA<gtk::Widget>) -> Option<(String, usize)> {
         let focus = rows.root()?.focus()?;
-        self.controls.borrow().iter().find_map(|(id, index, weak)| {
-            let widget = weak.upgrade()?;
-            (focus == widget || focus.is_ancestor(&widget)).then(|| (id.clone(), *index))
+        let controls = self.controls.borrow();
+        std::iter::successors(Some(focus), gtk::Widget::parent).find_map(|widget| {
+            controls.iter().find_map(|(id, index, weak)| {
+                (weak.upgrade().as_ref() == Some(&widget)).then(|| (id.clone(), *index))
+            })
         })
     }
 
@@ -133,6 +136,7 @@ pub struct Settings {
     pub library: LibraryRow,
     search_grants: Rc<crate::system_search::Grants>,
     sample: gtk::ListBox,
+    sample_frame: adw::Clamp,
     paste_access: Option<PasteAccess>,
     recording: Cell<Option<RowId>>,
     pressed: gtk::EventControllerKey,
@@ -297,6 +301,7 @@ impl Settings {
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["ibis-results"])
             .build();
+        let sample_frame = adw::Clamp::builder().child(&sample).build();
         let mut paste_access = None;
         let allow_paste = Rc::new(allow_paste);
         let mut portal = None;
@@ -349,10 +354,7 @@ impl Settings {
             native.insert(row.id, rendered);
         }
         let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_SECTION);
-        body.set_margin_top(design::GAP_GROUP);
-        body.set_margin_bottom(design::GAP_GROUP);
-        body.set_margin_start(design::GAP_GROUP);
-        body.set_margin_end(design::GAP_GROUP);
+        body.add_css_class("ibis-page");
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&adw::Clamp::builder().child(&body).build())
@@ -399,6 +401,7 @@ impl Settings {
             declaration,
             search_grants,
             sample,
+            sample_frame,
             paste_access,
             library: library.expect("Linux declares a library"),
             location: Default::default(),
@@ -559,11 +562,18 @@ impl Settings {
             .preferences
             .show_item_type
             .then(|| crate::icons::type_icon(row.kind, row.item_type.as_deref()));
-        let (view, _) = crate::picker::rows::reference_row(row, None, icon, false);
+        let (view, _) = crate::picker::rows::reference_row(row, None, icon, false, state.preferences.density);
         view.set_activatable(false);
         view.set_focusable(false);
         self.sample.remove_all();
         self.sample.append(&view);
+        // Preview the relative frame width within the Settings page at reading size.
+        let frame = picker_frame(Platform::Linux, state.preferences.picker_size);
+        let largest = picker_frame(Platform::Linux, PickerSize::Large);
+        let page_width = SETTINGS_WIDTH - SETTINGS_SIDEBAR - 2 * design::GAP_SECTION as u32;
+        let width = (page_width * frame.width / largest.width) as i32;
+        self.sample_frame.set_maximum_size(width);
+        self.sample_frame.set_tightening_threshold(width);
         crate::picker::rows::apply_result_style(
             &self.sample,
             &self.window,
@@ -1055,13 +1065,11 @@ impl Settings {
                 }
                 Some(old.list.clone())
             } else if section.rows.iter().any(|line| editor(line).is_some()) {
-                let list = gtk::ListBox::builder()
-                    .selection_mode(gtk::SelectionMode::None)
-                    .css_classes(["boxed-list"])
-                    .build();
+                let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
                 if let Some(fold) = &fold {
                     fold.add_row(&list);
                 } else {
+                    list.add_css_class("boxed-list");
                     group.add(&list);
                 }
                 Some(list)
@@ -1138,7 +1146,7 @@ impl Settings {
                             .build();
                         (image.upcast(), false)
                     }
-                    Some(SettingsSlot::Sample) => (self.sample.clone().upcast(), true),
+                    Some(SettingsSlot::Sample) => (self.sample_frame.clone().upcast(), true),
                     Some(SettingsSlot::Additions) => (self.additions.clone().upcast(), true),
                     Some(SettingsSlot::Shortcut) if desktop.is_none() => (build(line, &mut kept), false),
                     Some(_) => {
@@ -1162,7 +1170,11 @@ impl Settings {
                         if let Some(fold) = &fold {
                             fold.set_expanded(true);
                         }
-                        target = Some(grant.clone().map_or(widget, |row| row.upcast()));
+                        let switch = widget
+                            .downcast_ref::<adw::ActionRow>()
+                            .and_then(|row| row.activatable_widget())
+                            .filter(|control| control.is::<gtk::Switch>() && control.is_sensitive());
+                        target = Some(grant.clone().map(|row| row.upcast()).or(switch).unwrap_or(widget));
                     }
                 }
             }
@@ -2251,6 +2263,50 @@ mod tests {
         settings.sidebar.focus_search();
         settle(&|| settings.placing.get().is_none());
         assert_eq!(place.value(), 300.0);
+        parent.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn refreshing_expanded_settings_keeps_focus_on_the_switch() {
+        let (parent, settings) = window("org.ibiscite.Test.SettingsSwitch");
+        let screen = |number, on| SettingsScreen {
+            number,
+            title: "Ibis Picker".into(),
+            pages: vec![],
+            open: PageId::Picker,
+            detail: None,
+            back: false,
+            search: None,
+            effect: None,
+            working: false,
+            reset: None,
+            body: vec![SettingsSection {
+                symbol: None,
+                caption: None,
+                title: Some("Result details".into()),
+                footer: None,
+                collapsed: true,
+                rows: vec![SettingsLine {
+                    origin: Some(RowId::RowAuthors),
+                    label: "Show authors".into(),
+                    parts: vec![Part::Switch {
+                        id: "row_authors".into(),
+                        on,
+                        enabled: true,
+                    }],
+                    ..Default::default()
+                }],
+            }],
+        };
+        settings.draw(screen(1, true), true, Some((RowId::RowAuthors, None)));
+        settings.window.present();
+        let switch = settings.focus.widget("row_authors", 0).unwrap();
+        assert!(switch.grab_focus());
+        settings.draw(screen(2, false), false, None);
+        let next = settings.focus.widget("row_authors", 0).unwrap();
+        assert_ne!(switch, next);
+        assert_eq!(settings.window.root().unwrap().focus(), Some(next));
         parent.destroy();
     }
 

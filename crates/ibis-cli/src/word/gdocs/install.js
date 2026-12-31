@@ -1,10 +1,24 @@
 // SPDX-License-Identifier: MIT
-// Puts each of the add-on's files on the clipboard when its button is pressed.
-"use strict";
-for (const button of document.querySelectorAll("button")) {
-  const file = fetch(button.dataset.file).then(answer => answer.text());
-  button.addEventListener("click", async () => {
-    await navigator.clipboard.writeText(await file);
-    for (const other of document.querySelectorAll("button + span")) other.hidden = other !== button.nextElementSibling;
-  });
+// Read before the click so browsers that require a user gesture can copy immediately.
+const buttons = document.querySelectorAll("[data-file]");
+for (const button of buttons) {
+  const copied = button.nextElementSibling, failed = copied.nextElementSibling;
+  button.disabled = true;
+  fetch(button.dataset.file).then(response => {
+    if (!response.ok) throw Error();
+    return response.text();
+  }).then(text => {
+    if (!text) throw Error();
+    button.disabled = false;
+    button.onclick = async () => {
+      for (const status of document.querySelectorAll(".file [role=status]")) status.hidden = true;
+      failed.hidden = true;
+      try {
+        await navigator.clipboard.writeText(text);
+        copied.hidden = false;
+      } catch {
+        failed.hidden = false;
+      }
+    };
+  }).catch(() => { failed.hidden = false; });
 }

@@ -6,6 +6,12 @@ import XCTest
 @testable import IbisNative
 
 final class HomeWindowTests: XCTestCase {
+    func testLibraryToolbarLabelsAreInTheGeneratedCatalogue() {
+        for key in ["home-local-filter", "home-local-sort", "home-local-cite", "home-export-references", "session-copy"] {
+            XCTAssertNotEqual(SettingsDeclaration.text(key, in: .enUS), key)
+        }
+    }
+
     @MainActor
     func testSettingsReviewFollowsWaitingAdditionsAndIgnoresStalePresses() async throws {
         let fixture = try Fixture()
@@ -64,10 +70,35 @@ final class HomeWindowTests: XCTestCase {
         }
         let toolbar = try XCTUnwrap(window.toolbar)
         let visible = try XCTUnwrap(toolbar.visibleItems)
-        // AppKit can hide the divider when the sidebar is collapsed.
+        // Only the report's Back button and a collapsed sidebar divider may be hidden.
         let hidden = toolbar.items.filter { !visible.contains($0) && !($0 is NSTrackingSeparatorToolbarItem) }
-        XCTAssertTrue(hidden.isEmpty, "Hidden controls: \(hidden)")
+        XCTAssertEqual(hidden.map(\.itemIdentifier.rawValue), ["ibis.check-back"])
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.librarySearch).frame.width, 110)
+        // AppKit can rebuild the bridged toolbar or move an item into overflow.
+        // Read the window's current item settings independently of that layout.
+        func shownIDs() -> Set<String> {
+            Set((window.toolbar?.items ?? [])
+                .filter { !$0.isHidden }
+                .map(\.itemIdentifier.rawValue)
+                .filter { $0.hasPrefix("ibis.") })
+        }
+        func toolbarState() -> String {
+            let visible = window.toolbar?.visibleItems?.map(\.itemIdentifier.rawValue) ?? []
+            return "\(window.title), shown: \(shownIDs().sorted()), visible: \(visible)"
+        }
+        let browsing = shownIDs()
+        XCTAssertTrue(browsing.contains("ibis.filter"))
+        XCTAssertFalse(browsing.contains("ibis.check-back"))
+        store.showLibraryCheck()
+        try await eventually(details: "Check Library should show only Back in its app toolbar.",
+                             observed: toolbarState()) {
+            window.title == SettingsDeclaration.text("home-check-library") && shownIDs() == ["ibis.check-back"]
+        }
+        store.leaveLibraryCheck(restoreFocus: true)
+        try await eventually(details: "Back should restore the Library toolbar and search.",
+                             observed: toolbarState()) {
+            window.title == store.overview?.name && shownIDs() == browsing && store.librarySearch != nil
+        }
         let sections = try XCTUnwrap(store.model?.sections)
         XCTAssertEqual(sections.first?.section, .library)
         let library = try XCTUnwrap(store.overview?.name)
@@ -224,8 +255,8 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
         XCTAssertEqual(store.libraryRows.count, 320)
         XCTAssertEqual(store.chosen, Set(store.libraryRows.map(\.item)))
-        // A row that moves onto the next page while the library grows is shown once.
-        XCTAssertEqual(HomeStore.appending(Array(store.libraryRows.suffix(2)), to: store.libraryRows).count, 320)
+        XCTAssertEqual(Set(store.libraryRows.map(\.item)).count, 320)
+        let order = try XCTUnwrap(store.library?.query.revision)
 
         store.selectAllLibraryItems()
         let clicked = try XCTUnwrap(store.libraryRows.first?.item)
@@ -237,8 +268,16 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && store.chosen.count == 320 }
         XCTAssertEqual(Set(store.libraryRows.map(\.item)), store.chosen)
 
+        let last = try XCTUnwrap(store.libraryRows.last?.item)
+        store.selectLibraryItems([last])
+        try await eventually { !store.libraryLoading && store.library?.selected?.item == last }
+        XCTAssertEqual(store.libraryRows.count, 320)
+        XCTAssertEqual(store.library?.rows.count, 0)
+        XCTAssertEqual(store.library?.query.revision, order)
+
         store.setLibraryFilter(\.query, to: "parcel 319")
         try await eventually { !store.libraryLoading && store.library?.total == 1 }
+        XCTAssertNotEqual(store.library?.query.revision, order)
         store.selectAllLibraryItems()
         try await eventually { !store.libraryLoading && store.chosen.count == 1 }
         store.toggleReferencePane()
@@ -866,6 +905,10 @@ final class HomeWindowTests: XCTestCase {
         try await eventually(details: "The Library's menu should offer Check Library.") {
             checkLibrary() != nil && !store.busy
         }
+        store.setLibraryFilter(\.query, to: "fen")
+        try await eventually { !store.libraryLoading && store.libraryRows.count == 1 }
+        let selected = try XCTUnwrap(store.libraryRows.first?.item)
+        store.selectLibraryItems([selected])
         store.perform(try XCTUnwrap(checkLibrary()))
         try await eventually(details: "The library check should preview one DOI correction inline.",
                              observed: store.messages[.library]) {
@@ -874,11 +917,17 @@ final class HomeWindowTests: XCTestCase {
 
         let fixes = try XCTUnwrap(store.reports[.library]?.fixes)
         XCTAssertNil(controller.window?.attachedSheet)
-        XCTAssertEqual(store.libraryPane, .check)
+        XCTAssertTrue(store.showingLibraryCheck)
         let cancelled = try XCTUnwrap(store.inlineReview())
         XCTAssertEqual(cancelled.changes.presentation, .inline)
-        store.cancelReview(cancelled)
+        store.leaveLibraryCheck(restoreFocus: true)
+        XCTAssertFalse(store.showingLibraryCheck)
         XCTAssertNil(store.reviewing)
+        XCTAssertEqual(store.libraryFilters.query, "fen")
+        XCTAssertEqual(store.librarySelection, selected)
+        store.applyReview(cancelled)
+        XCTAssertFalse(store.busy)
+        store.setLibraryFilter(\.query, to: "")
         store.perform(try XCTUnwrap(checkLibrary()))
         try await eventually { !store.busy && store.inlineReview() != nil }
         let review = try XCTUnwrap(store.inlineReview())
@@ -937,6 +986,14 @@ final class HomeWindowTests: XCTestCase {
         try corrected.write(to: library)
         store.libraryUndo()
         try await eventually { store.library?.undo == nil && !store.busy }
+
+        let manuscript = fixture.root.appendingPathComponent("Invented.md")
+        try Data("An invented chapter.\n".utf8).write(to: manuscript)
+        XCTAssertTrue(store.open(manuscript))
+        try await eventually { store.section == .thisDocument && !store.busy }
+        XCTAssertTrue(window.performKeyEquivalent(with: find))
+        try await eventually { store.section == .library && store.librarySearch?.hasFocus == true }
+        XCTAssertEqual(store.document?.path, manuscript.path)
     }
 
     func testCitedListsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {

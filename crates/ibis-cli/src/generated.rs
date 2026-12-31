@@ -18,9 +18,11 @@ fn reference(root: &Command) -> String {
             .map_or_else(|| "—".to_owned(), |tool| format!("`{tool}`"));
         let _ = writeln!(out, "| `{name}` | {tool} |");
     }
-    let global: Vec<&Arg> = root.get_arguments().filter(|arg| arg.is_global_set()).collect();
+    let global = root
+        .get_arguments()
+        .filter(|arg| arg.is_global_set() || arg.get_help_heading() == Some(super::LIBRARIES));
     out.push_str("\n**Every command** also takes:\n\n");
-    table(&mut out, global.iter().copied());
+    table(&mut out, global);
     for command in root.get_subcommands().filter(|command| !command.is_hide_set()) {
         section(&mut out, &format!("ibis {}", command.get_name()), command);
         for nested in command.get_subcommands().filter(|nested| !nested.is_hide_set()) {

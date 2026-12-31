@@ -5,8 +5,9 @@ use serde_json::Value;
 
 use crate::citable::{CitableFields, ExportName};
 
-/// The template's columns, each a CSL variable. `type` and `title` are required.
-pub const COLUMNS: [&str; 19] = [
+/// The template's CSL variables and an optional marker for Ibis-encoded rows.
+/// Only `type` and `title` are required on import.
+pub const COLUMNS: [&str; 20] = [
     "type",
     "title",
     "author",
@@ -26,6 +27,7 @@ pub const COLUMNS: [&str; 19] = [
     "ISSN",
     "URL",
     "accessed",
+    "ibis",
 ];
 
 /// One RFC 4180 row, ending in CRLF.
@@ -51,6 +53,7 @@ pub fn record(fields: &CitableFields) -> Option<String> {
     let mut cells = Vec::with_capacity(COLUMNS.len());
     for column in COLUMNS {
         cells.push(match column {
+            "ibis" => "1".to_owned(),
             "author" | "editor" => fields.names(column).iter().map(person).collect::<Vec<_>>().join("; "),
             "issued" | "accessed" => csl.get(column).map(date).unwrap_or_default(),
             _ => match csl.get(column) {

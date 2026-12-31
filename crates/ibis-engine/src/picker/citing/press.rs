@@ -177,6 +177,7 @@ impl Session {
             | Press::ChooseBib(_)
             | Press::SaveAndCite(..)
             | Press::Cancel
+            | Press::Rejected
             | Press::Explain(_) => (),
             Press::SendList(draft, front, format) => self.send_list(screen, &draft, &front, &format, out),
             Press::Open(item, cite, page) => out.push(Out::Open(item, cite, page)),
@@ -344,7 +345,7 @@ impl Session {
             self.notice = Some(why);
             return None;
         }
-        if matches!(press, Press::Cancel) {
+        if matches!(press, Press::Cancel | Press::Rejected) {
             return None;
         }
         if matches!(press, Press::Move(_) | Press::Choose(_)) {

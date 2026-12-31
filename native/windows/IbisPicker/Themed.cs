@@ -1,6 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace IbisPicker;
@@ -11,20 +9,19 @@ namespace IbisPicker;
 /// </summary>
 internal static class Themed
 {
-    internal static TextBlock Heading(string text)
-    {
-        var heading = new TextBlock
+    internal static TextBlock Heading(string text) =>
+        new()
         {
             Text = text,
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
+            Style = (Style)Application.Current.Resources["SectionHeadingStyle"],
+            Margin = new Thickness(0, DesignTokens.GapSection, 0, DesignTokens.GapTight),
         };
-        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        return heading;
-    }
 
     internal static TextBlock SecondaryText(string style = "BodyTextBlockStyle") =>
         new() { Style = (Style)Application.Current.Resources["Secondary" + style] };
+
+    internal static TextBlock Note(string text) =>
+        new() { Text = text, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"] };
 
     internal static CornerRadius FullRadius(double diameter) => new(diameter / 2);
 }

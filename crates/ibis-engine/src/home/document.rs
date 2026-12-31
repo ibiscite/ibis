@@ -457,20 +457,24 @@ impl Work {
         }
     }
 
-    /// The files this check reads: the document, and its own bibliography or
-    /// else the library's file.
+    /// Keep watching literal bibliography names even when a file is missing.
+    /// Restoring it changes the report without a save to the manuscript.
     fn sources(&self, document: &HomeDocument) -> super::live::Sources {
-        let own = crate::bibliography_files(Path::new(&document.path), &self.cancel)
-            .map(|(files, _)| files)
-            .unwrap_or_default();
-        let files = if own.is_empty() {
-            (self.engine.libraries().map(|found| found.libraries).unwrap_or_default())
-                .iter()
-                .filter_map(|library| self.engine.file_path(&library.id).ok().flatten())
-                .collect()
+        let (mut files, failed) =
+            crate::bibliography_files(Path::new(&document.path), &self.cancel).unwrap_or_default();
+        if files.is_empty()
+            && failed.is_empty()
+            && let Ok(found) = self.engine.libraries()
+        {
+            files.extend(
+                found
+                    .libraries
+                    .iter()
+                    .filter_map(|library| self.engine.file_path(&library.id).ok().flatten()),
+            );
         } else {
-            own
-        };
+            files.extend(failed.into_iter().flatten());
+        }
         super::live::Sources::new(std::iter::once(PathBuf::from(&document.path)).chain(files))
     }
 
@@ -674,6 +678,7 @@ pub(crate) fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
     use DocumentProblem::*;
     match problem {
         TooLong
+        | UncertainBranch
         | Unclosed
         | WithoutKey
         | TwoKeys
@@ -711,6 +716,7 @@ impl Words {
             PageOutOfRange => "home-check-page-range",
             DamagedField => "home-check-field",
             TooLong => "home-incomplete-check",
+            UncertainBranch => "document-tex-branch",
             Missing => "home-check-missing",
             Ambiguous | Duplicate => "home-check-ambiguous",
             Damaged | CutShort => "home-check-damaged",

@@ -69,15 +69,6 @@ fn undo_action(undo: &UndoOffer) -> Run {
     Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() }))
 }
 
-/// Add a page to the rows before it, and say whether it had any new ones. The library can
-/// change between two pages, which moves a row to the next page: it stays in the list once.
-fn add_rows(rows: &mut Vec<HomeLibraryRow>, page: Vec<HomeLibraryRow>) -> bool {
-    let before = rows.len();
-    let known: std::collections::BTreeSet<_> = rows.iter().map(|row| row.item.clone()).collect();
-    rows.extend(page.into_iter().filter(|row| !known.contains(&row.item)));
-    rows.len() > before
-}
-
 /// One row as it is drawn. A row that did not change keeps its widgets.
 #[derive(Clone, PartialEq)]
 struct Line {
@@ -204,10 +195,12 @@ impl Home {
             .source_generation
             .set(self.library.source_generation.get() + 1);
         self.library.basis.take();
-        let ended = self.saving()
+        // Files can be waiting behind any of the dialogs we are about to close.
+        let had_files = !self.library.pending.take().is_empty();
+        let ended = had_files
+            || self.saving()
             || self.library.card.borrow().is_some()
-            || self.library.intake.borrow().is_some()
-            || !self.library.pending.take().is_empty();
+            || self.library.intake.borrow().is_some();
         self.dismiss_card();
         if let Some(dialog) = self.library.intake.take() {
             dialog.force_close();
@@ -257,14 +250,16 @@ impl Home {
     }
 
     /// The same file or choice can hold another library, as when Settings names another one.
-    fn show_overview(&self, overview: Option<HomeLibraryOverview>) {
-        let basis = overview.as_ref().map(|overview| overview.basis.clone());
-        let before = self.library.basis.borrow().clone();
-        if before.is_some() && basis != before {
+    fn show_overview(self: &Rc<Self>, overview: HomeLibraryOverview) {
+        let before = self.library.basis.take();
+        if before.is_some_and(|old| old.library != overview.basis.library) {
             self.forget_library();
         }
-        self.library.basis.replace(basis);
-        self.overview.replace(overview);
+        if let Some(wait) = overview.read_again_ms {
+            self.read_library_again(wait);
+        }
+        self.library.basis.replace(Some(overview.basis.clone()));
+        self.overview.replace(Some(overview));
     }
 
     pub(super) fn accept_files(self: &Rc<Self>) {
@@ -503,9 +498,10 @@ impl Home {
                         if page.query.revision != view.query.revision {
                             return Err(io::Error::other(word("home-report-changed")));
                         }
-                        if !add_rows(&mut view.rows, page.rows) {
+                        if page.rows.is_empty() {
                             break;
                         }
+                        view.rows.extend(page.rows);
                     }
                     if !more
                         && view
@@ -524,30 +520,28 @@ impl Home {
             }
             home.library.reading.set(false);
             let destination = HomeSection::Library;
-            if let Ok((_, Some(overview), _)) = &result
-                && let Some(wait) = overview.read_again_ms
-            {
-                home.read_library_again(wait);
-            }
-            if query == *home.library.query.borrow()
-                && source_generation == home.library.source_generation.get()
-                && asked == *home.library_file.borrow()
-                && (more || home.library.ids() == chosen)
-            {
+            // The overview may itself switch libraries. Retire the old query and selection
+            // before deciding whether this page still belongs on screen.
+            let current =
+                || source_generation == home.library.source_generation.get() && asked == *home.library_file.borrow();
+            let result = result.map(|(view, overview, additions)| {
+                if current()
+                    && let Some(overview) = overview
+                {
+                    home.show_overview(overview);
+                }
+                (view, additions)
+            });
+            if current() && query == *home.library.query.borrow() && (more || home.library.ids() == chosen) {
                 match result {
-                    Ok((None, overview, _)) => {
-                        home.show_overview(overview);
-                    }
-                    Ok((Some(view), _, _)) if more && view.query.revision != query.revision => {
+                    Ok((None, _)) => {}
+                    Ok((Some(view), _)) if more && view.query.revision != query.revision => {
                         home.library.stale.set(true);
                     }
-                    Ok((Some(mut view), overview, additions)) => {
-                        if overview.is_some() {
-                            home.show_overview(overview);
-                        }
+                    Ok((Some(mut view), additions)) => {
                         if more && let Some(old) = home.library.view.take() {
                             let page = std::mem::replace(&mut view.rows, old.rows);
-                            add_rows(&mut view.rows, page);
+                            view.rows.extend(page);
                             view.query.offset = 0;
                         }
                         home.library.choosing_all.set(false);
@@ -605,11 +599,7 @@ impl Home {
             if let Some(h) = weak.upgrade()
                 && !h.library.updating_search.get()
             {
-                if entry.text().is_empty() {
-                    h.clear_filters();
-                } else {
-                    h.filter_library(|q| q.query = entry.text().into());
-                }
+                h.filter_library(|q| q.query = entry.text().into());
             }
         });
         let filter = gtk::MenuButton::builder().icon_name("ibis-filter-symbolic").build();

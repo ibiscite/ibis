@@ -112,9 +112,12 @@ impl Engine {
     /// Where one of several places with the same name is: the collection around it or
     /// its library, and a file's folder. The whole way there when that is alike too.
     fn scope_place(&self, state: &State, prefix: &str, value: &str, whole: bool) -> Option<String> {
-        let sources = self.shared.sources.recover_lock();
         if prefix == "lib:" {
-            let path = sources.file_path(&LibraryId::new(value).ok()?)?;
+            let path = self
+                .shared
+                .sources
+                .recover_lock()
+                .file_path(&LibraryId::new(value).ok()?)?;
             let folder = path.parent()?;
             return Some(if whole {
                 folder.display().to_string()
@@ -122,12 +125,15 @@ impl Engine {
                 folder.file_name()?.to_string_lossy().into_owned()
             });
         }
+        self.collection_place(state, collections(state, value, None).first()?, whole)
+    }
+
+    fn collection_place(&self, state: &State, collection: &Collection, whole: bool) -> Option<String> {
         let snapshot = state.index.snapshot();
         let around = |collection: &'_ Collection| match &snapshot.get(collection.parent.as_ref()?)?.object {
             LibraryObject::Collection(parent) => Some(parent),
             _ => None,
         };
-        let collection = *collections(state, value, None).first()?;
         let mut way: Vec<_> = std::iter::successors(around(collection), |parent| around(parent))
             .take(if whole { 32 } else { 1 })
             .map(|parent| parent.name.clone())
@@ -135,7 +141,10 @@ impl Engine {
         if whole || way.is_empty() {
             let library = &collection.id.library;
             let info = state.libraries.get(library)?;
-            way.push(library_name(info, sources.file_path(library).as_deref()));
+            way.push(library_name(
+                info,
+                self.shared.sources.recover_lock().file_path(library).as_deref(),
+            ));
         }
         way.reverse();
         Some(way.join(" / "))
@@ -181,48 +190,53 @@ impl Engine {
                 FilterName::AsTyped
             };
         };
-        let name = collection.name.trim();
         let id = qualified_id(&collection.id);
-        if id.eq_ignore_ascii_case(value)
-            && unambiguous_name(&state, name, &id).is_none()
-            && let Some(place) = self.scope_place(&state, "in:", &id, true)
-        {
-            return FilterName::Named(format!("{name} ({place})"));
-        }
-        FilterName::Named(name.to_owned())
+        let qualify = id.eq_ignore_ascii_case(value) && unambiguous_name(&state, &collection.name, &id).is_none();
+        FilterName::Named(self.collection_label(&state, collection, qualify))
     }
 
-    /// The collection of `item` that a term of `query` names, with its place
-    /// where another has the same name.
-    pub(crate) fn collection_found(&self, item: &ItemRef, query: &QueryExplanation) -> Option<String> {
-        let state = self.state().ok()?;
+    fn collection_label(&self, state: &State, collection: &Collection, qualify: bool) -> String {
+        let name = collection.name.trim();
+        if qualify && let Some(place) = self.collection_place(state, collection, true) {
+            return format!("{name} ({place})");
+        }
+        name.to_owned()
+    }
+
+    /// Resolve all visible matches together, keeping the first matching collection
+    /// for each item and looking up its display name only once.
+    pub(crate) fn found_collections<'a>(
+        &self,
+        hits: &'a [super::SearchHit],
+        query: &QueryExplanation,
+    ) -> BTreeMap<&'a ItemRef, String> {
+        let mut wanted = hits
+            .iter()
+            .filter(|hit| hit.matched.contains(&MatchField::Collection))
+            .peekable();
+        if wanted.peek().is_none() {
+            return BTreeMap::new();
+        }
+        let Ok(state) = self.state() else {
+            return BTreeMap::new();
+        };
         let words: Vec<_> = query
             .terms
             .iter()
             .filter(|term| !term.negated && matches!(term.field.as_deref(), None | Some("collection")))
             .map(|term| normalize(&term.value))
             .collect();
-        let mut found = state
-            .index
-            .snapshot()
-            .objects()
-            .iter()
-            .filter_map(|row| match &row.object {
-                LibraryObject::Collection(collection) => {
-                    let name = normalize(&collection.name);
-                    (words.iter().any(|word| name.contains(word)) && collection.items.contains(item))
-                        .then_some(collection)
-                }
-                _ => None,
-            });
-        let collection = found.next()?;
-        let (name, id) = (collection.name.trim(), qualified_id(&collection.id));
-        if unambiguous_name(&state, name, &id).is_none()
-            && let Some(place) = self.scope_place(&state, "in:", &id, true)
-        {
-            return Some(format!("{name} ({place})"));
-        }
-        Some(name.to_owned())
+        let mut labels = BTreeMap::new();
+        wanted
+            .filter_map(|hit| {
+                let id = hit.item.object.id();
+                let (collection, qualify) = state.index.matching_collection(id, &words)?;
+                let label = labels
+                    .entry(&collection.id)
+                    .or_insert_with(|| self.collection_label(&state, collection, qualify));
+                Some((id, label.clone()))
+            })
+            .collect()
     }
 
     pub(crate) fn library_filter_name(&self, value: &str) -> FilterName {

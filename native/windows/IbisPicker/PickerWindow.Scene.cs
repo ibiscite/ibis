@@ -50,6 +50,7 @@ public sealed partial class PickerWindow
     {
         bool cited = scene?.Citation?.Text != next.Citation?.Text || scene?.Format != next.Format;
         TellOutside(next);
+        if (scene?.Field.Typed != next.Field.Typed) referenceChoice = null;
         scene = next;
         ApplyLook(density);
         demo?.Observe(next);

@@ -3745,7 +3745,7 @@ fn writer_addon_version(home: &Home) -> String {
         .output()
         .unwrap();
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-    status["version"].as_str().unwrap().to_owned()
+    status["data"]["version"].as_str().unwrap().to_owned()
 }
 
 fn unpack_writer_addon(profile: &Path, version: &str) {

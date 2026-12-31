@@ -202,7 +202,7 @@ pub(crate) fn settings(staged: StoredFile, before: Option<&Fingerprint>, written
             watch(path, None);
             Ok(())
         }
-        Replaced::No => Err(ErrorKind::AlreadyExists.into()),
+        Replaced::No | Replaced::Open => Err(ErrorKind::AlreadyExists.into()),
         Replaced::Kept(path) => Err(Error::other(write::place(&path))),
     }
 }
@@ -251,7 +251,7 @@ pub(super) fn replace_if(
     let (seen, ours) = (|file: &Path| holds(file, before), |file: &Path| holds(file, after));
     // A disk that failed can have kept an earlier try there.
     match settle_aside(&aside, path, seen, ours) {
-        Ok(Replaced::Yes | Replaced::No) => {}
+        Ok(Replaced::Yes | Replaced::No | Replaced::Open) => {}
         Ok(Replaced::Unsure) => wait(path, &aside, short(before)),
         Ok(Replaced::Kept(_)) => return Err(WriteProblem::OtherSave.into()),
         Err(error) => return Err(unwritten(path, &error).into()),
@@ -267,6 +267,7 @@ pub(super) fn replace_if(
             Ok(())
         }
         Ok(Replaced::Kept(_)) => Err(WriteProblem::OtherSave.into()),
+        Ok(Replaced::Open) => Err(WriteProblem::OpenElsewhere.into()),
         Ok(Replaced::No) => Err(held(WriteProblem::Changed)),
         Err(error) => Err(held(unwritten(path, &error))),
     }
@@ -380,7 +381,7 @@ static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// The files beside `path` that Ibis asks about now.
 #[cfg(test)]
-pub(super) fn watched(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn watched(path: &Path) -> Vec<PathBuf> {
     let asked = WATCHED.recover_lock().contains(path);
     let files = waiting(path).into_iter().flatten().map(|(file, _)| file);
     files.filter(|_| asked).collect()
@@ -517,7 +518,7 @@ pub(crate) fn settle_beside(store: &Locked, path: &Path) -> Result<(), WriteErro
                 file: write::place(path),
                 kept: write::place(&kept),
             })?,
-            Replaced::Yes | Replaced::No => {}
+            Replaced::Yes | Replaced::No | Replaced::Open => {}
         }
     }
     // A process that ends soon still finds a late save. Deleting can take longer.

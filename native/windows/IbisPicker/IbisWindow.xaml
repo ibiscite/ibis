@@ -46,11 +46,12 @@
             <NavigationViewItem x:Name="DocumentItem" Icon="Document" Visibility="Collapsed" />
             <NavigationViewItem x:Name="ChooseItem" Icon="Add" SelectsOnInvoked="False" IsEnabled="False" />
         </NavigationView.MenuItems>
-        <Grid Padding="{StaticResource IbisPageInset}" RowSpacing="{StaticResource GapGroup}">
+        <Grid Padding="{StaticResource IbisPageInset}" RowSpacing="{StaticResource GapGroup}"
+              Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <StackPanel x:Name="DocumentHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="HomeDocumentName" Style="{ThemeResource TitleTextBlockStyle}"
@@ -62,8 +63,7 @@
                     <AppBarButton x:Name="DocumentShare" Icon="Share" IsEnabled="False" Click="DocumentShareClicked" />
                 </CommandBar>
             </StackPanel>
-            <StackPanel x:Name="Notices" Grid.Row="2" Canvas.ZIndex="1" VerticalAlignment="Bottom"
-                        SizeChanged="NoticesChanged" Spacing="{StaticResource GapRelated}">
+            <StackPanel x:Name="Notices" Grid.Row="2" Spacing="{StaticResource GapRelated}">
                 <InfoBar x:Name="LibraryStatus" Visibility="{x:Bind LibraryStatus.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="SaveReceipt" Visibility="{x:Bind SaveReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ShareReceipt" Visibility="{x:Bind ShareReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
@@ -98,7 +98,7 @@
                 <StackPanel>
                     <TextBlock x:Name="LibraryTitle" TextTrimming="CharacterEllipsis" Style="{ThemeResource TitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1" />
-                    <TextBlock x:Name="LibrarySummary" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    <TextBlock x:Name="LibrarySummary" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryBodyTextBlockStyle}"
                                AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
                     <AutoSuggestBox Grid.Column="1" x:Name="LibrarySearch" MaxWidth="300" MinWidth="110" HorizontalAlignment="Stretch" QueryIcon="Find" VerticalAlignment="Center"
@@ -132,7 +132,7 @@
                     </AppBarToggleButton>
                 </CommandBar>
             </Grid>
-            <ListView x:Name="Findings" Grid.Row="2" SelectionMode="None" Visibility="Collapsed">
+            <ListView x:Name="Findings" Grid.Row="1" SelectionMode="None" Visibility="Collapsed">
                 <ListView.Header>
                     <StackPanel Spacing="{StaticResource GapTight}" Margin="{StaticResource GapGroupBottomInset}">
                         <TextBlock x:Name="ReportMessage" Style="{ThemeResource SubtitleTextBlockStyle}"
@@ -158,14 +158,13 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="AttentionTitle" VerticalAlignment="Center" TextWrapping="Wrap"
-                                       Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="AttentionTitle" VerticalAlignment="Center" Style="{StaticResource SectionHeadingStyle}" />
                             <StackPanel x:Name="ReviewControls" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" />
                         </Grid>
                     </StackPanel>
                 </ListView.Header>
                 <ListView.Footer>
-                    <StackPanel x:Name="ReportFooter" Spacing="{StaticResource GapRelated}">
+                    <StackPanel Spacing="{StaticResource GapRelated}">
                         <StackPanel x:Name="Citations" Spacing="{StaticResource GapRelated}" />
                         <StackPanel x:Name="DocumentBibliography" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
                     </StackPanel>
@@ -196,9 +195,11 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <Grid x:Name="LibraryBrowser" Grid.Row="2" Visibility="Collapsed" RowSpacing="{StaticResource GapRelated}"
+            <Grid x:Name="LibraryBrowser" Grid.Row="1" Visibility="Collapsed" RowSpacing="{StaticResource GapRelated}"
                   SizeChanged="LibrarySizeChanged">
-                <Grid x:Name="LibraryBody">
+                <Grid x:Name="LibraryBody" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                      CornerRadius="{StaticResource RadiusCard}" Padding="{StaticResource GapTightHorizontalInset}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition x:Name="LibraryPaneColumn" Width="Auto" />
@@ -206,7 +207,6 @@
                     <ListView x:Name="LibraryRows" SelectionMode="Extended" SelectionChanged="LibrarySelectionChanged"
                               ContainerContentChanging="LibraryRowChanging" DoubleTapped="LibraryRowTapped" PreviewKeyDown="LibraryKeyDown"
                               ContextRequested="LibraryMenuRequested">
-                        <ListView.Footer><Border x:Name="ListClearance" /></ListView.Footer>
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -215,10 +215,22 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="local:LibraryEntry">
-                                <StackPanel Padding="{StaticResource GapRelatedVerticalInset}" Spacing="{StaticResource GapTight}">
-                                    <TextBlock Text="{x:Bind Row.Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{x:Bind Metadata}" TextWrapping="Wrap" MaxLines="{x:Bind MetadataLines}" TextTrimming="CharacterEllipsis"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel Padding="{StaticResource GapTightVerticalInset}" Spacing="{StaticResource GapTight}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Row.Title}" ToolTipService.ToolTip="{x:Bind Row.Title}"
+                                                   Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                        <FontIcon Grid.Column="1" Glyph="&#xEA90;" FontSize="{StaticResource IconControl}"
+                                                  Visibility="{x:Bind PdfVisibility}" ToolTipService.ToolTip="{x:Bind PdfLabel}"
+                                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="{StaticResource GapTightHorizontalInset}"
+                                                  AutomationProperties.AccessibilityView="Raw" />
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind Row.Metadata}" Visibility="{x:Bind MetadataVisibility}" ToolTipService.ToolTip="{x:Bind Metadata}"
+                                               TextWrapping="Wrap" MaxLines="{x:Bind MetadataLines}" TextTrimming="CharacterEllipsis"
+                                               Style="{StaticResource SecondaryBodyTextBlockStyle}" />
                                     <StackPanel Visibility="{x:Bind ReviewVisibility}" Spacing="{StaticResource GapRelated}">
                                         <TextBlock Text="{x:Bind ReviewDetail}" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -237,7 +249,7 @@
                                 HorizontalAlignment="Center" MaxWidth="420" Visibility="Collapsed">
                         <FontIcon Glyph="&#xE8F1;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                   AutomationProperties.AccessibilityView="Raw" />
-                        <TextBlock x:Name="LibraryEmptyMessage" TextWrapping="Wrap" TextAlignment="Center"
+                        <TextBlock x:Name="LibraryEmptyMessage" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}"
                                    AutomationProperties.LiveSetting="Polite" />
                         <Button x:Name="LibraryClearFilters" HorizontalAlignment="Center" Click="LibraryClearFiltersClicked" />
                     </StackPanel>
@@ -255,7 +267,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Button x:Name="LibraryBack" Margin="{StaticResource GapRelatedRightInset}" Click="LibraryPaneClosed" Visibility="Collapsed" />
-                            <TextBlock x:Name="LibraryPaneTitle" Grid.Column="1" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                            <TextBlock x:Name="LibraryPaneTitle" Grid.Column="1" Style="{StaticResource SectionHeadingStyle}"
                                        VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                             <Button x:Name="LibraryPaneClose" Grid.Column="2" Click="LibraryPaneClosed"
                                     Style="{ThemeResource SubtleButtonStyle}">
@@ -279,12 +291,12 @@
                     </Grid>
                 </Grid>
             </Grid>
-            <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="LibraryScroll" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
                 <StackPanel Spacing="{StaticResource GapGroup}">
                     <StackPanel x:Name="LibraryDocuments" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
-                        <TextBlock x:Name="DocumentsTitle" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
-                                   AutomationProperties.HeadingLevel="Level2" />
+                        <TextBlock x:Name="DocumentsTitle" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.HeadingLevel="Level1" />
                         <ItemsControl x:Name="RecentDocuments" TabFocusNavigation="Local">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="local:RecentDocument">
@@ -299,7 +311,7 @@
                                             </Grid.ColumnDefinitions>
                                             <SymbolIcon Symbol="Document" />
                                             <StackPanel Grid.Column="1">
-                                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Text="{x:Bind Folder}" TextTrimming="CharacterEllipsis"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             </StackPanel>

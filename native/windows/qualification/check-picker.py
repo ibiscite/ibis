@@ -24,8 +24,10 @@ from native_check import TestProfile, profile_environment
 # round to search again and adds nothing; Shift+Tab from
 # search goes to the citation preview and walks back from there.
 TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
+             ("add-row:0", "the highlighted result's Add button"),
+             ("show-paper:0", "the highlighted result's Peek button"),
              ("CitationPreviewButton", "the citation preview button"),
-             ("FormatChooser", "the Format button"), ("add", "the Add Reference button"),
+             ("FormatChooser", "the Format button"),
              ("cmd-Actions", "the Actions button"),
              ("MainButton", "the main action"))
 TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
@@ -423,7 +425,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                 raise AssertionError(f"{label} from {name(control)} reached {name(landed)}, not {name(expected)}. "
                                      "If the picker's order changed on purpose, update TAB_ORDER, the "
                                      "known ids in check-picker.ps1 and the README")
-            if expected == "Results" and last.get("selected") != [TITLES[0]]:
+            if expected in ("Results", "add-row:0", "show-paper:0") and last.get("selected") != [TITLES[0]]:
                 raise AssertionError(f"Focusing the results changed the highlighted result: {last}")
         print(f"UIA observed {label}: " + " -> ".join(name(control) for control in order), flush=True)
 
@@ -493,8 +495,10 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              f"the focused page field with {value!r} and Format closed")
 
     def edit_first(value):
-        invoke("CitationPreviewButton")
-        invoke("EditFirst")
+        # The chosen works already occupy the list when Search is empty.
+        if not snapshot(action="EditFirst").get("chosen"):
+            invoke("CitationPreviewButton")
+            invoke("EditFirst")
         invoke("details")
         expect_page(value)
 
@@ -555,12 +559,11 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_selection(TITLES[0], first)
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
-        # Shift+Tab from search goes to the citation in the footer, as on the Mac, then back to
-        # the results. Tab walks on from there to search, then all the way round once more:
-        # leaving a typed search adds nothing.
-        footer = around.index("CitationPreviewButton")
-        walk([around[0]] + around[footer:0:-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
-        walk(around[1:] * 2, [(TAB, False), (TAB, True)], "Tab")
+        # Shift+Tab enters the results on the selected item. Forward Tab also
+        # visits the row actions. Neither path should add a reference.
+        walk(["Search", "CitationPreviewButton", "Results", "Search"],
+             [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
+        walk(around + around[1:], [(TAB, False), (TAB, True)], "Tab")
         expect_selection(TITLES[0], first)
 
         send_checked(lambda: press(CTRL, 0xBC), "invented")
@@ -568,14 +571,14 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                                       if driver.owner(candidate) == process.pid and
                                       driver.title(candidate) == "Ibis Settings"), None),
                         "the Settings window")
-        for page in ("General", "Libraries", "Citing"):
+        for page in ("General", "Libraries", "Ibis Picker", "Citing"):
             wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
         if not foreground(settings):
             bring_forward(settings)
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, the library, and the paste setting, "
+        print("UIA verified Settings showed the opening shortcut, library, picker size and paste setting, "
               "and returned focus to the picker search", flush=True)
 
         choose_format("Pandoc")
@@ -610,9 +613,8 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: driver.text("93"))
         expect_page("93")
         send(lambda: press(ESCAPE))
-        invoke("EditFirst")
-        invoke("details")
-        expect_page("")
+        wait(lambda: focused(snapshot(), ""), "search after cancelling a page edit")
+        edit_first("")
         send(lambda: driver.text("17"))
         expect_page("17")
         invoke("DetailsClose")
@@ -670,9 +672,9 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
         wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked in the footer")
-        wait(lambda: snapshot(action="add").get("chosen"), "Add Reference in the card footer")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Add Reference to return to search with both references")
-        print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
+        wait(lambda: focused(snapshot(), "", "order") and last.get("references") == 2 and last.get("preview") == year_only,
+             "Keep My Order to retain focus, both references and their locator")
+        print("UIA verified that Keep My Order preserved the citation and kept keyboard focus", flush=True)
 
         # Give focus to the same disposable document used by the other desktop journeys.
         from shots import DOCUMENT_TITLE, review_document, show_window
@@ -719,8 +721,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              "Reference Actions selected in Commands")
         send_checked(lambda: press(ENTER), "reference actions")
         expect_reference_menu("")
-        invoke("CitationPreviewButton")
-        expect_page("")
+        edit_first("")
         invalid = "17 [appendix]"
         send(lambda: driver.text(invalid))
         expect_page(invalid)

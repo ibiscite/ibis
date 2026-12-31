@@ -77,11 +77,15 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
         .find_map(|found| record(&found.object))
         .unwrap();
     let mut content = SearchContent::default();
-    content.add_attachment(
+    let unpaged = "shallow water ridges harbor sand rose by 3 4 cm in a week 8 percent more";
+    content.add_pdf(item.clone(), "", &[unpaged], None, Some(unpaged));
+    content.add_pdf(
         item.clone(),
-        "shallow water ridges harbor sand rose by 3 4 cm in a week 8 percent more",
+        "",
+        &["Here the shallow ridges form in winter"],
+        Some(310),
+        None,
     );
-    content.add_page(item.clone(), 310, "Here the shallow ridges form in winter");
     let index = SnapshotIndex::new(snapshot);
     let query =
         ibis_core::search::PassageQuery::new("Shallow ridges appeared here during the colder winters", false).unwrap();

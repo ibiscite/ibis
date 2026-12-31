@@ -73,11 +73,14 @@ after(async () => {
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-async function pane(officeTheme) {
+async function pane(officeTheme, host = "Word") {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
   const page = await context.newPage();
   await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({
-    contentType: "text/javascript", body: `{${standIn} Office.context.officeTheme = ${JSON.stringify(officeTheme)};}`,
+    contentType: "text/javascript", body: `{${standIn}
+      Office.context.officeTheme = ${JSON.stringify(officeTheme)};
+      Office.onReady = ready => ready({ host: ${JSON.stringify(host)}, platform: "PC" });
+    }`,
   }));
   await page.goto(`https://localhost:37477/taskpane.html?key=${key}`);
   await page.locator("#insert").waitFor();
@@ -87,7 +90,7 @@ async function pane(officeTheme) {
 const texts = (page) => page.evaluate(() => word.texts());
 const status = async (page) => (await page.locator("#status").isVisible())
   ? page.evaluate(() => `${document.querySelector("#status").getAttribute("intent")}: ${document.querySelector("#status-text").textContent}`) : "";
-const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert && !document.querySelector("[data-busy]"));
+const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert);
 
 // The list that stood there before never counts: Return on it cites nothing.
 async function search(page, query) {
@@ -131,6 +134,27 @@ test("Office colours survive a system change", { skip }, async () => {
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
 });
 
+test("Excel resets the disabled Insert Citation label after closing Commands", { skip }, async () => {
+  const page = await pane(undefined, "Excel");
+  const query = page.locator("#query input");
+  const insert = page.locator("#insert");
+  await page.waitForFunction(() => document.querySelector("#query").control?.hasAttribute("aria-expanded"));
+  const checkInsert = async () => {
+    assert.equal(await insert.locator("[data-word=insert]").textContent(), "Insert Citation");
+    assert.ok(await insert.evaluate(button => button.disabled));
+  };
+  await checkInsert();
+  await query.press("Control+k");
+  const commands = page.locator("#library-search > input.query");
+  await commands.fill("Sort by Relevance");
+  await page.waitForFunction(() => document.querySelector("#insert [data-word=insert]").textContent.includes("Relevance"));
+  await commands.press("Escape");
+  await commands.waitFor({ state: "hidden" });
+  await insert.waitFor();
+  await checkInsert();
+  await page.context().close();
+});
+
 test("one Return on a match that stands there cites it once, however early", { skip }, async () => {
   const page = await pane();
   // The pane has told Ibis the document's style by then, which would end the wait.
@@ -156,6 +180,17 @@ test("one Return on a match that stands there cites it once, however early", { s
   await page.context().close();
 });
 
+// A single match has one Add control, on the result itself.
+async function addMatch(page) {
+  const add = page.locator('#results .row-actions [data-action^="add-row:"]');
+  await add.waitFor();
+  assert.equal(await add.locator("use").getAttribute("href"), "#icon-add");
+  assert.ok(await add.getAttribute("aria-label"));
+  assert.equal(await page.locator("#add").isVisible(), false);
+  await add.click();
+  await page.locator("#basket-items .basket-item").waitFor();
+}
+
 test("the picker names the library and holds the removal receipt under the pointer or focus", { skip }, async () => {
   const page = await pane();
   const pauses = [];
@@ -166,9 +201,8 @@ test("the picker names the library and holds the removal receipt under the point
   });
   await search(page, "vale lanterns");
   assert.match(await page.locator("#cite .picker-library").textContent(), /refs/);
-  assert.equal(await page.locator("#add use").getAttribute("href"), "#icon-add");
   assert.equal(await page.locator("#insert use").getAttribute("href"), "#icon-checkmark");
-  await page.locator("#add").click();
+  await addMatch(page);
   await page.locator('#basket-items [data-action^="remove:"]').click();
   const undo = page.locator('#cite [data-action^="undo-remove-"]');
   await undo.hover();
@@ -182,13 +216,23 @@ test("the picker names the library and holds the removal receipt under the point
   assert.deepEqual(pauses.map(p => [p.say, p.paused]), [[say, true], [say, false]]);
   await undo.click();
   await page.locator("#basket-items .basket-item").waitFor();
+  await page.locator("#insert").click();
+  await page.waitForFunction(() => word.main.length > 0);
+  assert.deepEqual(await texts(page), ["(Vale, 2024)"]);
 });
 
 test("a short pane keeps insertion visible with a long citation and open preferences", { skip }, async () => {
-  const page = await pane();
-  await page.setViewportSize({ width: 220, height: 320 });
+  const page = await pane({ bodyBackgroundColor: "#222", bodyForegroundColor: "#eee" });
+  await page.setViewportSize({ width: 320, height: 1100 });
   await search(page, "vale lanterns");
-  await page.locator("#add").click();
+  await page.locator("#preview").waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  assert.ok(await page.locator("#tabs").evaluate(tabs => getComputedStyle(tabs).scrollbarColor !== "auto"));
+  const gap = await page.locator(".cite-footer").evaluate(footer =>
+    footer.getBoundingClientRect().top - document.querySelector("#preview").getBoundingClientRect().bottom);
+  assert.ok(gap >= 0 && gap < 100, `the footer should stay close to the preview, got ${gap}px`);
+  await page.setViewportSize({ width: 220, height: 320 });
+  await addMatch(page);
   await idle(page);
   await page.locator("#basket-items li").first().evaluate(item => {
     for (let i = 0; i < 20; i++) item.parentElement.append(item.cloneNode(true));
@@ -198,9 +242,10 @@ test("a short pane keeps insertion visible with a long citation and open prefere
     return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
   });
   const scrolls = (selector) => page.locator(selector).evaluate(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight);
-  assert.ok(await scrolls(".citation-fields"));
+  assert.ok(await scrolls("#cite .scroller"));
+  assert.equal(await page.locator(".citation-fields").evaluate(node => getComputedStyle(node).overflowY), "visible");
   assert.ok(await inside("#insert"));
-  assert.ok(await inside("#add"));
+  assert.equal(await page.locator("#add").isVisible(), false);
   await page.locator("#tab-document").click();
   await idle(page);
   await page.locator("summary").click();
@@ -282,10 +327,28 @@ test("a quotation is cited to its own paper, whatever the search and the citatio
   };
   await search(page, "vale lanterns");
   await passages();
-  // The search still answers behind the passages: they close with their paper.
-  await page.locator("#query input").fill("fen clouds");
-  await page.locator("#pdf").waitFor({ state: "hidden" });
-  await page.locator("#add").click();
+  await page.locator("#insert-form").evaluate(form => {
+    form.addEventListener("submit", () => { form.dataset.unexpectedSubmit = "true"; }, { once: true });
+  });
+  await page.locator("#pdf-query input").press("Enter");
+  assert.equal(await page.locator("#insert-form").getAttribute("data-unexpected-submit"), null);
+  // Typing closes the old PDF even while its paper is still the marked row.
+  let finishTyping;
+  const typing = new Promise(resolve => { finishTyping = resolve; });
+  await page.route("**/rpc", async route => {
+    const frame = route.request().postDataJSON()?.params?.frame;
+    if (frame?.method === "picker/typed" && frame.params.text === "fen clouds") await typing;
+    return route.fallback();
+  });
+  const searched = search(page, "fen clouds");
+  try {
+    await page.locator("#pdf").waitFor({ state: "hidden", timeout: 2000 });
+    assert.equal(await page.locator("#find-pdf").isHidden(), true);
+  } finally {
+    finishTyping();
+    await searched;
+  }
+  await addMatch(page);
   await idle(page);
   // Two papers fit equally well, so the first is only shown as current.
   await search(page, "moss 2020");
@@ -300,20 +363,15 @@ test("a quotation without a printed page brings its paper into a citation the se
   const page = await pane();
   await cite(page, "fen clouds");
   // After a finished search, the paper cited before is offered for the next one.
+  // Opening its PDF waits for the search that contains the separator.
   await page.locator("#query input").fill("vale;");
-  // The button may still stand there for the paper before.
-  for (let turn = 0; turn < 20; turn += 1) {
-    await page.locator("#find-pdf").click();
-    if (/Clouds/.test(await page.locator("#pdf-reference").textContent())) break;
-    await page.locator("#pdf-back").click();
-    await page.waitForTimeout(100);
-  }
+  await page.locator("#find-pdf").click();
   assert.match(await page.locator("#pdf-reference").textContent(), /Clouds/);
   await page.locator("#pdf-query input").fill("harbour");
   await page.locator(".passage-actions fluent-button").nth(1).click();
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => word.main.length > 1 || document.querySelector('#status[intent="error"]:not([hidden])'));
   await idle(page);
-  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/);
+  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/, await status(page));
 });
 
 test("a quotation never lands beside another work that took its paper's key", { skip }, async () => {

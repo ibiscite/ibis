@@ -254,6 +254,21 @@ public sealed partial class PickerWindow
         if (MenuArea.Visibility != Visibility.Visible || Results.Visibility != Visibility.Collapsed || MenuList.Items.Count != 3 ||
             MenuList.SelectedItem is not ListViewItem { Tag: "format" })
             throw new InvalidOperationException("The choices lie over the list, with the engine's mark.");
+        var commands = new PickerPanelMenu("", [new(["more", "format", "cite"])], "Actions", Marked: "more");
+        var choices = Scene(buttons: [more, off, cite], panel: commands, main: "more");
+        Draw(choices);
+        MenuFilter.Text = "c";
+        SendFilter();
+        menuSteps.Add(1);
+        AcceptMenu(commands);
+        var filtered = commands with { Filter = "c" };
+        Draw(choices with { Panel = filtered });
+        if (menuMark?.Id != "cite" || menuReturn?.Button.Id != "cite")
+            throw new InvalidOperationException("Down and Return must wait for the filtered mark, skipping disabled actions.");
+        Draw(choices with { Panel = filtered with { Marked = "cite" }, Main = "cite", Buttons = [more, off, cite with { Label = "Changed" }] });
+        if (menuMark is not null || menuReturn is not null)
+            throw new InvalidOperationException("Changing the action while its mark is pending must cancel Return.");
+
         Draw(Scene(stays: true));
         if (MenuArea.Visibility != Visibility.Collapsed || Results.Visibility != Visibility.Visible ||
             AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: true })

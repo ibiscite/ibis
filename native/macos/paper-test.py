@@ -351,7 +351,11 @@ class WordApp(App):
 
     offer, makes_notes, program, tried = "Paste", True, "Microsoft Word", "word-mac"
     bundle = Path("/Applications/Microsoft Word.app")
-    STYLES = {"apa": "apa", "ieee": "ieee", "chicago-notes-bibliography": "chicago notes"}
+    STYLES = {
+        "apa": ("apa", "APA"),
+        "ieee": ("ieee", "IEEE"),
+        "chicago-notes-bibliography": ("chicago notes", say("output-name-chicago-notes-bibliography")),
+    }
 
     def __init__(self, desk, draft):
         super().__init__(desk)
@@ -559,17 +563,44 @@ class WordApp(App):
     def restyle(self, style):
         self.front()
         self.before = self.state()
-        self.desk.summon()
-        self.desk.key("cmd+k")
-        self.hands.text(say("picker-word-restyle"))
-        wait(lambda: any(text.startswith(say("picker-word-restyle")) for text in self.hands.ibis_strings()), "the picker can't restyle the document")
-        time.sleep(.3)
-        self.desk.key("return")  # Asks for the style.
-        time.sleep(1)
-        self.hands.text(self.STYLES[style])
-        time.sleep(1)
+        commands = say("palette-actions-title")
+        restyle = say("picker-word-restyle")
+        unavailable = say("picker-document-unavailable")
+
+        def refused():
+            return unavailable in self.hands.helper("strings", self.hands.app.pid, self.hands.picker_title)["strings"]
+
+        def press_button(label):
+            return self.hands.helper("picker-press", self.hands.app.pid, label)["done"]
+
+        for attempt in range(2):
+            self.desk.summon()
+            self.desk.key("cmd+k")
+            wait(lambda: self.hands.ibis_focused("", field=commands) or refused(), "Commands did not take the keyboard")
+            if not refused():
+                self.hands.text(restyle)
+                wait(lambda: refused() or press_button(restyle),
+                     "the picker did not offer the Restyle Document button")
+            if not refused():
+                break
+            if attempt:
+                raise AssertionError(unavailable)
+            print(f"    {unavailable} Reopening the picker once.", flush=True)
+            wait(lambda: self.hands.ibis_focused() or self.hands.ibis_focused(field=commands),
+                 "the refused picker no longer has the keyboard")
+            self.desk.key(SHORTCUT)
+            wait(lambda: not self.hands.picker_onscreen(), "the refused picker stayed open")
+            self.front()
+            assert self.state() == self.before, "Word changed after refusing to open Restyle Document"
+
+        format_field = say("picker-format-label")
+        wait(lambda: self.hands.ibis_focused("", field=format_field), "the citation format search did not take the keyboard")
+        query, label = self.STYLES[style]
+        self.hands.text(query)
+        wait(lambda: self.hands.ibis_focused(query, field=format_field), "the format search did not take the style name")
         self.desk.picture(f"restyle-{style}")
-        self.desk.key("return")
+        wait(lambda: self.hands.ibis_focused(query, field=format_field) and press_button(label),
+             f"the picker did not offer the {label} format button")
         wait(lambda: not self.hands.picker_onscreen(), "the picker stayed", seconds=60)
         self.answered()
 

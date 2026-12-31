@@ -1,13 +1,21 @@
 import SwiftUI
 
-/// The Library: one list that fills the window. A reference's details, or what
-/// Check Library found, stand beside it while they are wanted.
+extension HomeStore {
+    var librarySummary: String {
+        guard let library else { return "" }
+        let count = chosen.isEmpty || libraryRows.isEmpty ? library.matches :
+            library.selectionLabel.replacingOccurrences(of: "%n", with: String(chosen.count))
+        return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// The Library: one list that fills the window, with details beside it.
 struct HomeLibraryBrowser: View {
     @ObservedObject var store: HomeStore
     @State private var removal: HomeLibraryRow?
     @FocusState private var listFocused: Bool
+    @Environment(\.appearsActive) private var active
     @Environment(\.dynamicTypeSize) private var size
-    @State private var noticeHeight: CGFloat = 0
 
     var body: some View {
         if let library = store.library {
@@ -17,10 +25,7 @@ struct HomeLibraryBrowser: View {
                     if !narrow || store.libraryPane == nil {
                         browser(library)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            .overlay(alignment: .bottom) {
-                                notices
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
-                            }
+                            .safeAreaInset(edge: .bottom, spacing: 0) { notices }
                     }
                     if store.libraryPane != nil {
                         if !narrow { Divider() }
@@ -41,10 +46,14 @@ struct HomeLibraryBrowser: View {
                                 } else if let failure = store.messages[.library] {
                                     Text(failure)
                                 } else { ProgressView() }
-                            } else if store.libraryPane == .check {
-                                HomeCheckResults(store: store)
-                            } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
+                            } else if let row = library.selected, row.item == store.librarySelection {
                                 details(row, library).id(row.item)
+                            } else if let problem = store.libraryReadError, !store.libraryLoading {
+                                ContentUnavailableView {
+                                    Label(problem, systemImage: "exclamationmark.triangle")
+                                } actions: {
+                                    Button(SettingsDeclaration.text("home-refresh"), action: store.refresh)
+                                }
                             } else { ProgressView() }
                         }
                         .frame(width: narrow ? nil : min(360, space.size.width - MacLayout.homeListMinimum - 1))
@@ -52,7 +61,7 @@ struct HomeLibraryBrowser: View {
                         .onExitCommand { store.libraryPane = nil }
                     }
                 }
-                .overlay(alignment: .bottom) {
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if narrow && store.libraryPane != nil { notices }
                 }
             }
@@ -63,7 +72,12 @@ struct HomeLibraryBrowser: View {
             }
             .onChange(of: store.libraryPane) { old, pane in
                 if old == .card, pane == nil, store.libraryCard == nil, store.busy { store.cancel() }
-                if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
+                if pane == nil, store.section == .library, !store.showingLibraryCheck, store.librarySearch?.hasFocus != true {
+                    listFocused = true
+                }
+            }
+            .onChange(of: store.libraryFocusRequest) {
+                if store.section == .library, !store.showingLibraryCheck { listFocused = true }
             }
             .confirmationDialog(PickerWords.text(.aiRemove), isPresented: Binding(
                 get: { removal != nil }, set: { if !$0 { removal = nil } }
@@ -92,12 +106,14 @@ struct HomeLibraryBrowser: View {
             if let action = store.quoteAction {
                 Button(action.label, systemImage: "quote.opening") { store.openQuote?(action.id) }
                     .id(action.id)
-                    .padding(DesignTokens.gapRelated)
-                    .background(.regularMaterial, in: .capsule)
+                    .buttonStyle(.glass)
             }
-            if store.libraryPane != .check, let review = store.inlineReview() {
+            if let review = store.inlineReview() {
                 ReviewChangesView(store: store, review: review)
-                    .id(review.id).padding().background(.regularMaterial)
+                    .id(review.id)
+                    .padding(DesignTokens.gapSection)
+                    .background(.background, in: .rect(cornerRadius: DesignTokens.radiusCard))
+                    .overlay { RoundedRectangle(cornerRadius: DesignTokens.radiusCard).strokeBorder(Color(nsColor: .separatorColor)) }
             } else {
                 LibraryNoticeView(store: store)
             }
@@ -114,17 +130,22 @@ struct HomeLibraryBrowser: View {
                 Label(list?.title ?? library.matches,
                       systemImage: searching ? "magnifyingglass" : list?.symbol ?? "books.vertical")
             } description: {
-                if list != nil { Text(library.matches) }
+                VStack(spacing: DesignTokens.gapRelated) {
+                    if list != nil { Text(library.matches) }
+                    if searching { Text(library.query.query).lineLimit(3).textSelection(.enabled) }
+                }
+                .foregroundStyle(supportingInk)
             } actions: {
                 if let list, list.count == 0 {
                     Button(SettingsDeclaration.text("home-library"), systemImage: "books.vertical") { store.visitLibrary(nil) }
                 } else if store.libraryFilters != HomeStore.LibraryFilters() {
-                    Button(SettingsDeclaration.text("home-local-clear-filters")) {
+                    Button(SettingsDeclaration.text("home-local-clear-filters"), systemImage: "xmark.circle") {
                         if let list { store.show(list.id) }
                         else { store.clearFilters() }
                     }
                 } else if library.canAdd {
-                    Button(SettingsDeclaration.text("home-add-reference")) { store.openAddReference() }
+                    Button(SettingsDeclaration.text("home-add-reference"), systemImage: "plus") { store.openAddReference() }
+                        .primaryActionStyle()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -150,28 +171,55 @@ struct HomeLibraryBrowser: View {
                 PendingAdditions(additions: additions)
             }
             ForEach(store.libraryRows, id: \.item) { row in
+                let highlighted = active && listFocused && store.chosen.contains(row.item)
+                let ink = MacLayout.selectionInk(highlighted, otherwise: supportingInk)
                 HStack(spacing: DesignTokens.gapGroup) {
-                    Image(systemName: row.hasPdf ? "doc.richtext" : "text.document")
+                    let icon = Image(systemName: row.hasPdf ? "doc.richtext.fill" : "text.document")
                         .font(.title2)
-                        .foregroundStyle(row.hasPdf ? Color.accentColor : .secondary)
-                        .frame(width: MacLayout.iconWidth)
-                        .accessibilityHidden(!row.hasPdf)
-                        .accessibilityLabel(SettingsDeclaration.text("home-local-pdf"))
+                        .foregroundStyle(row.hasPdf ? MacLayout.selectionInk(highlighted, otherwise: .accentColor) : ink)
+                        .frame(width: MacLayout.iconWidth + DesignTokens.gapRelated, height: MacLayout.iconWidth + DesignTokens.gapRelated)
+                        .background((row.hasPdf && !highlighted ? Color.accentColor : Color.primary).opacity(MacLayout.hoverOpacity),
+                                    in: RoundedRectangle(cornerRadius: DesignTokens.gapRelated))
+                    if row.hasPdf {
+                        Button { store.openPreview?(row.item) } label: { icon }
+                            .buttonStyle(.plain)
+                            .help(PickerWords.text(.previewOpen))
+                            .accessibilityLabel(SettingsDeclaration.text("home-local-pdf"))
+                            .accessibilityHint(Text(verbatim: "\(PickerWords.text(.previewOpen)) · \(row.title)"))
+                            .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
+                    } else {
+                        icon.accessibilityHidden(true)
+                    }
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                         Text(row.title).macTextStyle(.headline).lineLimit(size > .large ? 3 : 2)
                             .help(row.title)
                         if !row.metadata.isEmpty {
-                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(.secondary)
-                                .lineLimit(row.showKey ? nil : (size > .large ? 2 : 1)).help(row.metadata)
+                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(ink)
+                                .lineLimit(row.showKey ? nil : 2).help(row.metadata)
                         }
                         if let review = row.toReview {
-                            Text(review.detail).foregroundStyle(.secondary).lineLimit(1)
+                            Text(review.detail).macTextStyle(.callout).foregroundStyle(ink)
+                                .lineLimit(2).help(review.detail)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     if let review = row.toReview {
                         Button(PickerWords.text(.aiKeep)) { store.aiAdditions?.review(.keep(id: review.id)) }
                         Button(PickerWords.text(.aiRemove), role: .destructive) { removal = row }
+                    } else {
+                        let inspecting = store.libraryPane == .reference && store.librarySelection == row.item
+                        Button(SettingsDeclaration.text("home-local-details"), systemImage: "info.circle") {
+                            if inspecting { store.toggleReferencePane() }
+                            else { store.openReferencePane(row.item) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .symbolVariant(inspecting ? .fill : .none)
+                        .font(.title3)
+                        .foregroundStyle(inspecting && !highlighted ? Color.accentColor : ink)
+                        .help(SettingsDeclaration.text("home-local-details"))
+                        .accessibilityHint(row.title)
+                        .disabled(store.busy)
                     }
                 }
                 .padding(.vertical, DesignTokens.gapRelated)
@@ -182,13 +230,35 @@ struct HomeLibraryBrowser: View {
                     store.drop(urls, on: row)
                 }
                 .tag(row.item).id(row.item)
-                .onAppear {
-                    if row.item == store.libraryRows.last?.item { store.moreLibraryItems() }
-                }
+            }
+            // A click can cancel a page while the bottom of the list stays visible.
+            // Resume once the detail request finishes, without requiring another scroll.
+            if store.libraryRows.count < library.total, store.libraryReadError == nil {
+                ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .selectionDisabled()
+                    .onChange(of: store.libraryLoading, initial: true) { _, loading in
+                        if !loading { store.moreLibraryItems() }
+                    }
             }
         }
         .listStyle(.inset)
-        .contentMargins(.bottom, noticeHeight, for: .scrollContent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text(store.librarySummary).macTextStyle(.callout).monospacedDigit()
+                    .foregroundStyle(store.chosen.isEmpty ? supportingInk : Color.primary)
+                    .fontWeight(store.chosen.isEmpty ? .regular : .medium)
+                    .lineLimit(2).help(store.librarySummary)
+                Spacer()
+                if !store.filterValue.isEmpty {
+                    Button(SettingsDeclaration.text("home-local-clear-filters"), systemImage: "xmark.circle", action: store.clearFilters)
+                        .buttonStyle(.borderless).fixedSize()
+                }
+            }
+            .padding(.horizontal, DesignTokens.gapSection)
+            .padding(.vertical, DesignTokens.gapRelated)
+            .background(.bar)
+        }
         .focused($listFocused)
         .onExitCommand {
             if store.libraryPane != nil { store.libraryPane = nil }
@@ -221,9 +291,10 @@ struct HomeLibraryBrowser: View {
                     ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
                         if index != 0 || property.label != SettingsDeclaration.text("home-local-title") {
                             if index == 0 || row.details[index - 1].label != property.label {
-                                Text(property.label).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                                Text(property.label).macTextStyle(.subheadline).fontWeight(.semibold)
+                                    .foregroundStyle(supportingInk)
                                     .accessibilityAddTraits(.isHeader)
-                                    .padding(.top, index > 1 ? DesignTokens.gapRelated : 0)
+                                    .padding(.top, index > 1 ? DesignTokens.gapGroup : 0)
                             }
                             if let link = property.link, let url = URL(string: link) {
                                 Link(property.value, destination: url)
@@ -257,7 +328,7 @@ private struct HomeReferenceActions: View {
             let row = inspected ?? (items.count == 1 ? store.libraryRows.first { $0.item == items[0] } : nil)
             if inspected != nil {
                 Button(SettingsDeclaration.text("home-local-cite"), systemImage: "document.on.document") { store.copy(items, app: store.listApp) }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
             } else {
                 Button(SettingsDeclaration.text("home-local-cite")) { store.copy(items, app: store.listApp) }
             }
@@ -322,13 +393,23 @@ struct HomeLibraryActions: View {
         }
         if store.model != nil {
             Divider()
-            HomeListActions(store: store, choosingStyle: $choosingStyle)
+            let empty = store.libraryRows.isEmpty || store.libraryLoading
+            Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
+                .disabled(empty)
+            Button([SettingsDeclaration.text("home-citation-style"), store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
+                choosingStyle = true
+            }
+            Button(SettingsDeclaration.text("home-share-action"), action: store.shareShown)
+                .disabled(!store.canShareShown)
+            Menu(SettingsDeclaration.text("home-export-references")) {
+                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(store.selectedItems, choice: $0) }
+            }.disabled(empty)
         }
         if let overview = store.overview {
             Divider()
             HomeActionList(store: store, actions: overview.actions)
             if store.reports[.library] != nil {
-                Button(SettingsDeclaration.text("home-check-results")) { store.libraryPane = .check }
+                Button(SettingsDeclaration.text("home-check-results"), action: store.showLibraryCheck)
             }
             if !overview.actions.isEmpty { Text(overview.checked) }
         }
@@ -340,16 +421,27 @@ struct HomeLibraryActions: View {
 extension AbilityOffer: Identifiable {}
 
 /// What Check Library found, each with the one action that helps.
-private struct HomeCheckResults: View {
+struct HomeCheckResults: View {
     @ObservedObject var store: HomeStore
 
     var body: some View {
         Form {
+            if let message = store.messages[.library] {
+                Text(message).textSelection(.enabled)
+            }
             if let report = store.reports[.library] {
                 Section {
-                    Text(report.message).textSelection(.enabled)
-                    if let note = report.note { Text(note).foregroundStyle(supportingInk) }
-                    if let review = store.inlineReview() {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                        Text(report.message).macTextStyle(.headline).textSelection(.enabled)
+                        if let note = report.note {
+                            Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, DesignTokens.gapTight)
+                }
+                if let review = store.inlineReview() {
+                    Section {
                         ReviewChangesView(store: store, review: review).id(review.id)
                     }
                 }
@@ -360,6 +452,8 @@ private struct HomeCheckResults: View {
                         }
                     }
                 }
+            } else if store.messages[.library] == nil {
+                ProgressView()
             }
         }
         .formStyle(.grouped)
@@ -371,14 +465,25 @@ struct LibraryFiltersMenu: View {
     let library: HomeLibraryView
 
     var body: some View {
+        let sort = SettingsDeclaration.text("home-local-sort")
+        Menu(sort) {
+            Picker(sort, selection: Binding<HomeLibrarySort>(
+                get: { library.sort },
+                set: { store.setLibraryFilter(\.sort, to: $0) }
+            )) {
+                ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
+            }
+            .pickerStyle(.inline)
+        }
+        Divider()
+        // Document history, tags and collections can add hundreds of choices.
+        // Keep them in one submenu so year, PDF and reset are always in reach.
         Picker(SettingsDeclaration.text("home-local-show"), selection: filter(\.list)) {
             Text(SettingsDeclaration.text("home-local-all")).tag(nil as HomeLibraryListId?)
             ForEach(library.lists, id: \.id) { list in
                 Text("\(list.title) (\(list.count))").tag(Optional(list.id))
             }
         }
-        .pickerStyle(.inline)
-        Divider()
         if library.sources.count > 1 {
             Picker(SettingsDeclaration.text("local-origin"), selection: filter(\.source)) {
                 Text(SettingsDeclaration.text("home-local-all")).tag(nil as String?)
@@ -395,12 +500,6 @@ struct LibraryFiltersMenu: View {
                 Text(SettingsDeclaration.text("home-local-with-pdf")).tag(Optional(HomeLibraryPdf.with))
                 Text(SettingsDeclaration.text("home-local-without-pdf")).tag(Optional(HomeLibraryPdf.without))
             }
-        }
-        Picker(SettingsDeclaration.text("home-local-sort"), selection: Binding<HomeLibrarySort>(
-            get: { library.sort },
-            set: { store.setLibraryFilter(\.sort, to: $0) }
-        )) {
-            ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
         }
         Divider()
         Button(SettingsDeclaration.text("home-local-clear-filters"), action: store.clearFilters)
@@ -458,7 +557,7 @@ private struct LibraryNoticeView: View {
             }
         }
         .padding(DesignTokens.gapRelated)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.gapRelated))
+        .glassEffect(.regular, in: .rect(cornerRadius: DesignTokens.radiusCard))
         .padding(DesignTokens.gapRelated)
     }
 

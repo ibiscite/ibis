@@ -336,10 +336,7 @@ impl IbisWindow {
         let page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(design::GAP_SECTION)
-            .margin_top(design::GAP_PAGE)
-            .margin_bottom(design::GAP_PAGE)
-            .margin_start(design::GAP_PAGE)
-            .margin_end(design::GAP_PAGE)
+            .css_classes(["ibis-page"])
             .build();
         let home = Rc::new(Home {
             window,

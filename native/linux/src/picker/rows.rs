@@ -95,6 +95,7 @@ pub(crate) fn reference_row(
     note: Option<&str>,
     icon: Option<&str>,
     added: bool,
+    density: Density,
 ) -> (gtk::ListBoxRow, gtk::Box) {
     let date = row_date(row).unwrap_or_default();
     let note = note.unwrap_or_default();
@@ -105,6 +106,11 @@ pub(crate) fn reference_row(
         .sentence
         .as_ref()
         .map(|s| s.words.iter().map(|w| w.text.as_str()).collect::<String>());
+    let about = if density == Density::Large && sentence.is_none() {
+        row.about.as_deref().unwrap_or_default()
+    } else {
+        ""
+    };
     let headline = sentence.as_deref().unwrap_or(&row.title);
     let reasons = row
         .sentence
@@ -145,6 +151,9 @@ pub(crate) fn reference_row(
         text.append(&label(&row.title, &[&row.title], 1, &["dim-label", "ibis-row-byline"]));
     }
     text.append(&label(&spoken, &parts, 1, &["dim-label", "ibis-row-byline"]));
+    if !about.is_empty() {
+        text.append(&label(about, &[about], 1, &["ibis-row-byline"]));
+    }
     text.append(&label(
         &reasons,
         &[&reasons],
@@ -178,6 +187,7 @@ pub(crate) fn reference_row(
             sentence.as_deref().unwrap_or_default(),
             row.title.as_str(),
             &spoken,
+            about,
             &reasons,
             if added { &cited } else { "" },
         ],
@@ -190,6 +200,7 @@ pub(crate) fn reference_row(
             row.title.as_str(),
             flag,
             &row.full_byline,
+            about,
             &reasons,
             row.citation_key.as_deref().unwrap_or_default(),
         ],

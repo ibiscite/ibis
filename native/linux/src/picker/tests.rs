@@ -80,7 +80,12 @@ fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
     let date = "The first week of spring in the year the imaginary city opened its lantern gardens";
     let mut reference = invented_row(date);
     reference.title = "A very long title about the lantern gardens ".repeat(5);
-    let (row, trailing) = reference_row(&reference, None, None, false);
+    let about = "Paper lanterns attract moths.";
+    reference.about = Some(about.into());
+    let (large, _) = reference_row(&reference, None, None, false, Density::Large);
+    assert!(large.tooltip_text().unwrap().contains(about));
+    let (row, trailing) = reference_row(&reference, None, None, false, Density::Medium);
+    assert!(!row.tooltip_text().unwrap().contains(about));
     assert!(trailing.first_child().is_none());
     let content = row.child().unwrap();
     let byline = content
@@ -896,13 +901,25 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     window.present();
     let show = |n, ids: [&str; 2]| {
         let mut next = scene(n, 1);
-        next.citation.as_mut().unwrap().references = ids.map(occurrence).into();
+        let line = next.citation.as_mut().unwrap();
+        line.count = Some("2 chosen".into());
+        line.references = ids.map(occurrence).into();
         picker.draw(Arc::new(next));
     };
     show(1, ["a", "b"]);
     let strip = picker.citation_strip().unwrap();
-    // A part says when it gets the focus.
     let settled = |rx: &mut Sent| while rx.try_recv().is_ok() {};
+    assert!(!strip.is_visible());
+    assert!(picker.shelf_home.child_focus(gtk::DirectionType::TabForward));
+    let toggle = gtk::prelude::GtkWindowExt::focus(&window)
+        .and_downcast::<gtk::ToggleButton>()
+        .unwrap();
+    settled(&mut rx);
+    assert!(!picker.key(gdk::Key::Return, 36, gdk::ModifierType::empty()).is_stop());
+    assert!(rx.try_recv().is_err(), "Return on the disclosure must not cite");
+    toggle.emit_clicked();
+    assert!(strip.is_visible());
+    // A part says when it gets the focus.
     assert!(strip.first_child().unwrap().grab_focus());
     settled(&mut rx);
     let down = || picker.key(gdk::Key::Down, 116, gdk::ModifierType::empty());
@@ -978,6 +995,12 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
         opening:8,scene:4,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
     })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
+    show(5, ["b", "a"]);
+    assert!(strip.is_visible(), "editing must preserve the expanded shelf");
+    assert!(
+        focus().is_ancestor(&strip) && strip.focus_child() == strip.last_child(),
+        "closing Details returns to the same occurrence"
+    );
     window.destroy();
 }
 

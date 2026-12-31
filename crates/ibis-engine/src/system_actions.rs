@@ -1148,6 +1148,11 @@ fn maintenance_dialog(
                 .map_or_else(|| step.target.clone(), |name| name.to_string_lossy().into_owned()),
             _ => step.target.clone(),
         };
+        let verb = if matches!(step.kind, MaintenanceKind::Cache) {
+            "remove"
+        } else {
+            verb
+        };
         let line = say(None, &format!("maintenance-step-{kind}-{verb}"), &[("target", &name)]);
         step.line = match step.outcome {
             MaintenanceOutcome::Failed => say(
@@ -1180,7 +1185,7 @@ fn maintenance_dialog(
     } else {
         "linux"
     };
-    let (title, message, confirm) = match (action, applied) {
+    let (title, mut message, confirm) = match (action, applied) {
         (MaintenanceAction::Repair, false) if steps.is_empty() => (
             say(None, "maintenance-repair-nothing", &[]),
             say(None, "maintenance-repair-nothing-line", &[]),
@@ -1199,6 +1204,10 @@ fn maintenance_dialog(
             None,
         ),
     };
+    if action == MaintenanceAction::Uninstall {
+        message.push_str("\n\n");
+        message.push_str(&say(None, "maintenance-remove-kept", &[]));
+    }
     let dismiss = say(
         None,
         if confirm.is_some() {

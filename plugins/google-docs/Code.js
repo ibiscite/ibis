@@ -2,7 +2,7 @@
 // Apps Script V8. `ibis gdocs files` puts ibisWords_, from the Ibis catalogue, before this.
 function onInstall(e) { onOpen(e); }
 function onOpen() {
-  DocumentApp.getUi().createMenu(ibisWords_.app).addItem(ibisWords_.app, "showSidebar").addToUi();
+  DocumentApp.getUi().createMenu(ibisWords_.app).addItem(ibisWords_.open, "showSidebar").addToUi();
 }
 function showSidebar() {
   DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutputFromFile("sidebar").setTitle(ibisWords_.app));
@@ -123,6 +123,7 @@ function cursor_(doc, ctx) {
     Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
   const lead = plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index);
   const tail = plain.slice(index, Math.min(plain.indexOf("\n", index), index + 40));
+  const repeated = words => plain.indexOf(words) !== plain.lastIndexOf(words);
   return { index, segment, before: segment ? mark : ctx.main.refs.filter(r => r.startIndex < index).length,
     at: segment ? ctx.main.refs[mark].startIndex : index,
     // A bibliography between list items would become some.
@@ -132,7 +133,7 @@ function cursor_(doc, ctx) {
       outline: ctx.main.lines.map(paragraph).filter(p => p.outline_level),
       preceding: Array.from(lead_(story, index)).at(-1) || "",
       following: story.refs.some(r => r.startIndex === index) ? "\u0002" : "" },
-    lead: digest(lead), tail, twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
+    lead: digest(lead), tail, twice: repeated(lead), repeatedPassage: repeated(lead + tail),
     above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) };
 }
 
@@ -495,15 +496,17 @@ function stands_(now, before) {
   return seen(now) === seen(before);
 }
 
-// The caret is where it was if all the text on one side of it is. With the
-// text before it changed, the words right before the caret must stand nowhere
-// else: the person may have typed them again.
 function stays_(now, before) {
   if (!now || !before) return false;
   const facts = c => ordered_([c.segment, c.before, c.boundary, c.facts]);
-  return facts(now) === facts(before) &&
-    // Another paragraph can begin alike, once the one before it is gone.
-    (now.above === before.above && (now.below === before.below || !!before.tail && now.tail.startsWith(before.tail)) || now.below === before.below && now.lead === before.lead && !now.twice);
+  if (facts(now) !== facts(before)) return false;
+  const sameAbove = now.above === before.above, sameBelow = now.below === before.below;
+  if (sameAbove && sameBelow) return true;
+  // A matching passage may be the surviving copy after the original was deleted.
+  if (before.repeatedPassage) return false;
+  if (sameAbove) return !!before.tail && now.tail.startsWith(before.tail);
+  // Someone typing before the caret may have repeated its last words.
+  return sameBelow && now.lead === before.lead && !now.twice;
 }
 
 function applyEdits(before, pending, prefs, edits, moves, adopted = []) {

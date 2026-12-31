@@ -49,7 +49,7 @@
             </div>
             <section id="pdf" class="pdf" aria-labelledby="pdf-title" hidden>
               <div class="pdf-header">
-                <fluent-button id="pdf-back" appearance="subtle" size="small" icon-only data-label="backToResults" data-tip="backToResults">
+                <fluent-button id="pdf-back" type="button" appearance="subtle" size="small" icon-only data-label="backToResults" data-tip="backToResults">
                   <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>
                 </fluent-button>
                 <svg class="icon" aria-hidden="true"><use href="#icon-document-pdf"/></svg>
@@ -66,9 +66,7 @@
               <h3 id="cited-title" data-word="citedHere"></h3>
               <ul id="cited-items" class="rows"></ul>
             </section>
-          </div>
-          <form class="shelf" id="insert-form">
-            <div class="citation-fields">
+            <form id="insert-form" class="citation-fields">
               <section id="basket" class="basket" aria-labelledby="basket-title" hidden>
                 <h3 id="basket-title" data-word="inCitation"></h3>
                 <ul id="basket-items" class="rows"></ul>
@@ -81,7 +79,9 @@
                 <fluent-text-input id="suffix" control-size="small" autocomplete="off" data-word="suffix"></fluent-text-input>
                 <select id="citation-form"></select>
               </div>
-            </div>
+            </form>
+          </div>
+          <div class="shelf cite-footer">
             <div class="cite-actions">
               <fluent-button type="button" id="find-pdf" appearance="subtle" size="small" hidden>
                 <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-document-search"/></svg>
@@ -91,11 +91,11 @@
                 <span data-word="add"></span>
               </fluent-button>
             </div>
-            <fluent-button type="submit" id="insert" appearance="primary" disabled>
+            <fluent-button type="submit" form="insert-form" id="insert" appearance="primary" disabled>
               <span data-word="insert"></span>
             </fluent-button>
             <fluent-button type="button" id="reference-list" data-word="referenceList" hidden></fluent-button>
-          </form>
+          </div>
         </section>
         <section id="document" class="view" role="tabpanel" aria-labelledby="tab-document" hidden>
           <div class="view-header">

@@ -3,7 +3,6 @@ import SwiftUI
 
 @MainActor
 final class WelcomeWindow: NSWindowController, NSWindowDelegate {
-    private let engine: EngineClient
     private let model: SettingsModel
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
@@ -22,7 +21,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys)
             applied(saved)
         }
-        self.engine = engine
         self.model = model
         self.shortcuts = shortcuts
         self.loginItem = loginItem
@@ -35,7 +33,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         let host = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             useSource: { [weak window] source in if let window { useSource(window, source) } },
-            formatSheet: { [weak self] in await self?.formatSheet() },
             advance: { [weak self] in self?.advance(practice: tryPractice) },
             close: { [weak self] in self?.close() }
         ).frame(minWidth: min(760, size.width), minHeight: min(540, size.height)))
@@ -87,21 +84,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     private func finished() {
         close()
         setup.reset()
-    }
-
-    /// The whole page in every style the place offers, so that a change is at once.
-    private func formatSheet() async {
-        guard !setup.cited.isEmpty, let place = setup.place else { return }
-        let cited = setup.cited
-        for style in place.styles where setup.papers[style.output]?.citations.count != cited.count {
-            guard let paper = await paper(cited, output: style.output) else { continue }
-            guard !Task.isCancelled, setup.cited == cited else { return }
-            setup.papers[style.output] = paper
-        }
-    }
-
-    private func paper(_ cited: [WelcomeCitation], output: String) async -> PickerPracticePaper? {
-        try? await engine.requestPickerPracticePaper(PickerPracticePaperRequest(citations: cited.map(\.items), output: output))
     }
 
     var answersShortcut: Bool {
@@ -200,7 +182,8 @@ final class WelcomeSetup: ObservableObject {
     /// The opening is drawn locally and paused while the window is closed.
     @Published var sceneTime: Double?
     @Published private(set) var sceneStart = Date.now
-    @Published var papers: [String: PickerPracticePaper] = [:]
+    @Published private(set) var papers: [String: PickerPracticePaper] = [:]
+    @Published private(set) var paperProblem: String?
     @Published private(set) var dips = 0
     var reviewAnchors: [ReviewAnchor: CGRect] = [:]
     var sampleReady = false
@@ -256,6 +239,26 @@ final class WelcomeSetup: ObservableObject {
     }
 
     func settle() async { await pending?.value }
+
+    /// Keep working previews available. A retry asks only for the missing styles.
+    func formatSheet() async {
+        paperProblem = nil
+        let citations = cited
+        guard !citations.isEmpty, let place else { return }
+        var failure: String?
+        for style in place.styles where papers[style.output] == nil {
+            let request = PickerPracticePaperRequest(citations: citations.map(\.items), output: style.output)
+            do {
+                let paper = try await engine.requestPickerPracticePaper(request)
+                guard !Task.isCancelled, cited == citations, self.place?.id == place.id else { return }
+                papers[style.output] = paper
+            } catch {
+                guard !Task.isCancelled, cited == citations, self.place?.id == place.id else { return }
+                failure = pickerError(error)
+            }
+        }
+        paperProblem = failure
+    }
 
     func start(firstRun: Bool) {
         guard state == nil, pending == nil || problem != nil else { return }
@@ -318,13 +321,13 @@ private struct WelcomeView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let useSource: (SettingsLibrarySourceId) -> Void
-    let formatSheet: () async -> Void
     let advance: () -> Void
     let close: () -> Void
     @FocusState private var focusedRow: SettingsRowId?
     @FocusState private var choosesStyle: Bool
     @FocusState private var focusedPlace: OnboardingPlaceId?
     @State private var showsMore = false
+    @State private var formatAttempt = 0
     @State private var lastFocus: OnboardingPlaceId?
     @State private var dockHeight = WelcomeLayout.dockItemHeight + 2 * WelcomeLayout.dockInset
     @State private var stageSize = MacLayout.welcomeSize
@@ -352,9 +355,8 @@ private struct WelcomeView: View {
     var body: some View {
         stage
             .background { wash.ignoresSafeArea() }
-            .disabled(setup.state == nil)
             .overlay(alignment: .top) {
-                if let problem = setup.problem ?? (setup.state == nil ? model.problem : nil) {
+                if setup.state != nil, let problem = setup.problem {
                     SettingsWarning(message: problem)
                 }
             }
@@ -367,7 +369,9 @@ private struct WelcomeView: View {
             .onChange(of: setup.opening) { _, opening in
                 if !opening { lastFocus = nil }
             }
-            .task(id: [String(setup.dips), setup.place?.id.rawValue ?? ""]) { await formatSheet() }
+            .task(id: [String(setup.dips), setup.place?.id.rawValue ?? "", String(formatAttempt)]) {
+                await setup.formatSheet()
+            }
     }
 
     // MARK: The stage
@@ -376,7 +380,12 @@ private struct WelcomeView: View {
         ZStack(alignment: .bottom) {
             if setup.state == nil {
                 // The engine decides whether this is a first launch or a replay.
-                Color.clear
+                if let problem = setup.problem ?? model.problem {
+                    SettingsRecovery(model: model, loginItem: loginItem, problem: problem)
+                        .padding(.top, WelcomeLayout.titleTop)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else if setup.opening {
                 TimelineView(.animation(paused: choosing || setup.sceneTime != nil)) { context in
                     let run = min(WelcomeStage.end, context.date.timeIntervalSince(setup.sceneStart))
@@ -551,7 +560,13 @@ private struct WelcomeView: View {
         .accessibilityLabel(text(declaration.back))
         let words = hasWords
         HStack(spacing: WelcomeLayout.barGap) {
-            if setup.step == .style { styles }
+            if setup.step == .style {
+                styles
+                if let problem = setup.paperProblem {
+                    Button(PickerWords.text(.tryAgain), systemImage: "exclamationmark.circle") { formatAttempt += 1 }
+                        .help(problem).accessibilityHint(problem)
+                }
+            }
             else if setup.landed { if let line = setup.moment.landed?.line { Text(text(line)) } }
             else if let instruction = setup.instruction { say(instruction) }
             Group {

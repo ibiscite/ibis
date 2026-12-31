@@ -236,6 +236,7 @@ fn return_sends_the_citation_its_screen_offered_once() {
     assert!(screen.shown.offer.as_ref().unwrap().arrives.is_none());
     desk.press(Press::Cite(Way::Main));
     assert_eq!(desk.orders.len(), 1, "one is on its way");
+    assert!(desk.session.notice.is_none());
     let done = receipt(&mut desk, Outcome::Arrived);
     assert!(done.text.is_empty() && done.citation.is_empty());
 }
@@ -302,6 +303,7 @@ fn return_right_after_the_last_digit_cites_the_page_that_was_typed() {
     desk.press_on(screen.shown.number, Press::Cite(Way::Main));
     desk.settle();
     assert!(desk.orders.is_empty());
+    assert_eq!(desk.session.notice, Some(desk.session.say("picker-offer-changed")));
 }
 
 #[test]

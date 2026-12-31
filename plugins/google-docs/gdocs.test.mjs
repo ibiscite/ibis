@@ -335,6 +335,8 @@ test("an empty note left behind is named, and the picked citation can still go i
   const doc = new Doc("Lanterns light the way");
   const { elements, words } = await openedSidebar(doc, picks());
   elements.style.value = "chicago-notes-bibliography";
+  await elements.style.onchange();
+  assert.equal(documentStyle(await doc.adapter().read()), "chicago-notes-bibliography");
   doc.batch = (...args) => { FakeDoc.prototype.batch.apply(doc, args); throw Error("disconnected"); };
   await elements.cite.onclick();
   assert.equal(elements.status.textContent, words.blankNotes);
@@ -682,6 +684,27 @@ test("a cursor inside a citation says so, and the pick waits", async () => {
   assert.equal(elements.again.hidden, false);
 });
 
+test("a picked citation can be retried only in the tab it was picked for", async () => {
+  const doc = new Doc("First.", 5);
+  const { elements, words } = await openedSidebar(doc, picks());
+  const { tab, offset } = doc;
+  doc.offset = null;
+  await elements.cite.onclick();
+  assert.equal(elements.again.hidden, false);
+
+  doc.tab = "copy-of-first";
+  doc.offset = offset;
+  await elements.again.onclick();
+  assert.equal(doc.line.value, "First.");
+  assert.equal(elements.status.textContent, words.actionDocumentChanged);
+  assert.equal(elements.again.hidden, false);
+
+  doc.tab = tab;
+  await elements.again.onclick();
+  assert.equal(doc.line.value, "First (Vale, 2024).");
+  assert.equal(elements.again.hidden, true);
+});
+
 test("a pick stays when Google refuses the change, and goes when nobody knows", async () => {
   const doc = new Doc("First.", 5);
   const { elements, words } = await openedSidebar(doc, picks());
@@ -876,6 +899,20 @@ test("a co-author typing elsewhere does not refuse a citation", async () => {
   assert.equal(doc.line.value, "First (Vale, 2024). Second. Third.");
 });
 
+test("a citation cannot move to the surviving copy of a repeated paragraph", async () => {
+  const intro = "Introduction.\n", line = "Marshes retain carbon.";
+  for (const start of [intro.length, intro.length + line.length + 1]) {
+    const doc = new Doc(intro + line + "\n" + line, start + line.length - 1);
+    doc.beforeWrite = () => {
+      doc.data.text = doc.data.text.replace(line + "\n" + line, line);
+      doc.offset = intro.length + line.length - 1;
+      doc.revision++;
+    };
+    await assert.rejects(doc.insert(), /changed/);
+    assert.equal(doc.batches.length, 0);
+  }
+});
+
 test("a citation never lands in another place that looks the same", async () => {
   const doc = new Doc("Marshes retain carbon. Rivers release carbon.", 21);
   const typing = () => { doc.data.text = doc.data.text.replace("Marshes", "Salt marshes"); doc.revision++; };
@@ -1016,6 +1053,36 @@ test("the sidebar can choose a style outside the first hundred", async () => {
   const { total } = await call(binary, [], "styles", { limit: 1 });
   assert.ok(styles.some(s => s.id === "elsevier-harvard"));
   assert.ok(style.options.some(o => o.value === "elsevier-harvard"), `${style.options.length} of ${total} styles can be chosen, up to ${style.options.at(-1).value}`);
+});
+
+test("a pending style is not used for a first citation or applied to another tab", async () => {
+  const doc = new Doc();
+  const { elements, words } = await openedSidebar(doc, picks());
+  const { style, "use-style": useStyle } = elements;
+  const chooseStyle = () => {
+    style.onkeydown({ key: "ArrowDown" });
+    style.value = "ieee";
+    style.onchange();
+    assert.equal(useStyle.hidden, false);
+  };
+  chooseStyle();
+  await elements.cite.onclick();
+  assert.equal(doc.line.value, "(Vale, 2024)", elements.status.textContent);
+  assert.equal(style.value, "apa");
+
+  chooseStyle();
+  const { tab, writes } = doc;
+  doc.tab = "copy-of-first";
+  await useStyle.onclick();
+  assert.equal(doc.writes, writes);
+  assert.equal(doc.line.value, "(Vale, 2024)");
+  assert.equal(elements.status.textContent, words.actionDocumentChanged);
+
+  doc.tab = tab;
+  chooseStyle();
+  await useStyle.onclick();
+  assert.equal(doc.line.value, "[1]", elements.status.textContent);
+  assert.equal(useStyle.hidden, true);
 });
 
 test("a document with too much citation data for one request says so", async () => {
@@ -1340,13 +1407,25 @@ test("a repair is refused when the words moved since the person saw them", async
 test("the list follows what a person changed in the text, but keeps a page being typed", async () => {
   const doc = await Doc.cited("Maps");
   const { elements, document } = await openedSidebar(doc);
-  const page = () => elements.citations.children[0].children[1].children[1].children[0];
-  const said = doc.line.value;
+  const [page, save] = pageRow(elements).children;
   assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
-  page().oninput();
-  doc.edit(1, 1 + said.length, "My own words");
+  doc.offset = doc.line.value.length;
+  await doc.insert("fen2023");
+  // The list starts checking for edits as the pointer enters the sidebar.
+  const checking = document.documentElement.onmouseenter();
+  elements.citations.children[0].open = true;
+  page.value = "27";
+  page.focus();
+  await checking;
   await document.documentElement.onmouseenter();
-  assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
+  assert.equal(elements.citations.children.length, 2, "the other person's citation appears before Save");
+  assert.equal(pageRow(elements).children[0], page);
+  assert.equal(document.activeElement, page);
+  assert.equal(page.value, "27");
+  assert.equal(elements.citations.children[0].open, true);
+  await save.onclick();
+  assert.match(doc.line.value, /\(Vale, 2024, p\. 27\).*\(Fen, 2023\)/);
+  assert.equal(elements.citations.children.length, 2);
   const again = await openedSidebar(await Doc.cited("Maps"));
   const other = again.elements.citations;
   assert.equal(other.children.length, 1);
@@ -1361,6 +1440,22 @@ test("a citation replaced by hand leaves the list when the person comes back to 
   await document.documentElement.onmouseenter();
   assert.equal(elements.citations.children[0].textContent, words.nothingCited);
   assert.equal(elements.status.textContent, "");
+});
+
+test("an edited locator holds its changed citation until the draft is cleared", async () => {
+  const doc = await Doc.cited("Maps");
+  const { elements, document, words } = await openedSidebar(doc);
+  const [page] = pageRow(elements).children;
+  const initial = page.value;
+  page.value = "27";
+  doc.edit(1, 1 + doc.line.value.length, "My own words");
+  await document.documentElement.onmouseenter();
+  assert.equal(pageRow(elements).children[0], page);
+  assert.equal(page.value, "27");
+
+  page.value = initial;
+  await document.documentElement.onmouseenter();
+  assert.equal(elements.citations.children[0].textContent, words.nothingCited);
 });
 
 test("the sidebar repairs, leaves and unlinks", async () => {

@@ -82,13 +82,29 @@ final class SettingsSearchTests: XCTestCase {
         model.choose(.libraries)
         try await eventually { !model.busy && model.screen?.open == .libraries }
         let row = try XCTUnwrap(model.screen?.body.flatMap(\.rows).first { $0.origin == .unpaywallEmail })
-        guard case let .field(id, _, _, _, _) = row.parts.first else { return XCTFail("Missing email field") }
-        model.turn(.enter(id: id, text: "invented address"))
+        guard case let .field(id, _, nil, _, original) = row.parts.first else { return XCTFail("Missing email field") }
+        model.editField(id, text: "invented address", saved: original)
+        model.choose(.general)
+        try await eventually { !model.busy && model.pane == .general }
+        model.choose(.libraries)
+        try await eventually { !model.busy && model.pane == .libraries }
+        XCTAssertEqual(model.drafts[id], "invented address")
+        XCTAssertNotNil(model.draftErrors[id])
+        model.submitDraft(id)
         try await eventually { !model.busy && model.problem != nil }
         XCTAssertEqual(model.screen?.working, false)
-        model.turn(.enter(id: id, text: "earlier@example.org"))
-        model.turn(.enter(id: id, text: "latest@example.org"))
+        XCTAssertEqual(model.drafts[id], "invented address")
+        model.editField(id, text: "earlier@example.org", saved: original)
+        model.submitDraft(id)
+        model.editField(id, text: "middle@example.org", saved: original)
         try await eventually { !model.busy }
+        XCTAssertEqual(model.drafts[id], "middle@example.org")
+        model.submitDraft(id)
+        model.editField(id, text: "latest@example.org", saved: "earlier@example.org")
+        model.submitDraft(id)
+        try await eventually { !model.busy }
+        XCTAssertNil(model.drafts[id])
+        XCTAssertNil(model.draftErrors[id])
         XCTAssertEqual(model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text, "latest@example.org")
     }
 
@@ -97,14 +113,25 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let model = SettingsModel(engine: fixture.client()) { _ in }
         model.query = "paste"
+        XCTAssertTrue(model.revealHighlighted())
         model.query = "density"
+        XCTAssertFalse(model.acceptWhenReady)
+        XCTAssertTrue(model.revealHighlighted())
         try await eventually { !model.searching }
         XCTAssertEqual(model.matches.first?.id, .density)
-        model.revealHighlighted()
         try await eventually { !model.busy && model.screen != nil }
         XCTAssertEqual(model.pane, model.matches.first?.pane)
+        XCTAssertEqual(model.pane, .picker)
+        XCTAssertEqual(model.screen?.body.first?.rows.first?.parts.first, .native(slot: .sample))
         XCTAssertEqual(model.revealed?.row, .density)
         XCTAssertEqual(model.query, "density")
+
+        let rows = try XCTUnwrap(model.screen?.body.flatMap(\.rows))
+        let key = try XCTUnwrap(rows.first { $0.origin == .rowCitekey })
+        guard case let .switch(_, id, on) = key.parts.first else { return XCTFail("Missing key switch") }
+        model.turn(.set(id: id, on: !on))
+        try await eventually { !model.busy && model.saved?.preferences.rowCitekey == !on }
+        XCTAssertEqual(model.saved?.appearanceSample.fullByline.contains("okafor2019"), !on)
     }
 
     func testTheCopyReceiptReplyControlsCopiedTextAvailability() async throws {
@@ -131,7 +158,7 @@ final class SettingsSearchTests: XCTestCase {
         _ = try await engine.setPreference(.density, .string("small"))
         var changes = 0
         let model = SettingsModel(engine: engine) { _ in changes += 1 }
-        model.choose(.general)
+        model.choose(.picker)
         try await eventually { !model.busy }
         let screen = try XCTUnwrap(model.screen)
         let line = try XCTUnwrap(screen.body.flatMap(\.rows).first { $0.origin == .density })

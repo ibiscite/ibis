@@ -328,6 +328,12 @@ fn read(
         }
         TextKind::Latex => {
             if let Some(tex) = Tex::read(text, &mut work) {
+                if let Some(at) = tex.uncertain {
+                    out.problems.push(ScanFinding {
+                        place: places.at(at),
+                        kind: ScanProblem::UncertainBranch,
+                    });
+                }
                 walk_tex(text, &tex, &mut work, &mut places, &mut out, &mut keys, &mut facts);
                 left_marks(&tex.text, &[], &mut work, &mut out);
             }
@@ -1066,15 +1072,68 @@ struct Tex {
     text: String,
     /// Where each command's backslash is.
     commands: Vec<usize>,
+    uncertain: Option<usize>,
 }
 
 fn command_name(rest: &str) -> &str {
     &rest[..rest.bytes().take_while(u8::is_ascii_alphabetic).count()]
 }
 
+/// Read one unexpanded token. Only a control word absorbs following spaces.
+fn tex_operand<'a>(rest: &'a str, skip_space: bool, work: &mut Work<'_>) -> Option<(&'a str, &'a str)> {
+    let rest = if skip_space || rest.starts_with('%') {
+        skip_comments(rest, work)
+    } else {
+        rest
+    };
+    let (length, word) = if let Some(control) = rest.strip_prefix('\\') {
+        let name = command_name(control);
+        (1 + name.len().max(control.chars().next()?.len_utf8()), name)
+    } else {
+        (rest.chars().next()?.len_utf8(), "")
+    };
+    work.spend(length);
+    Some((&rest[length..], word))
+}
+
+/// These operands are tokens, not commands to execute. Track aliases as
+/// tests without assuming their value survives macro expansion or grouping.
+fn tex_operands<'a>(
+    command: &str,
+    rest: &'a str,
+    declared: &mut HashSet<&'a str>,
+    work: &mut Work<'_>,
+) -> Option<&'a str> {
+    if !matches!(command, "ifdefined" | "ifx" | "newif" | "let") {
+        return None;
+    }
+    let (tail, name) = tex_operand(rest, true, work)?;
+    match command {
+        "ifx" => return Some(tex_operand(tail, !name.is_empty(), work)?.0),
+        "newif" if !name.is_empty() => {
+            declared.insert(name);
+        }
+        "let" => {
+            let value = skip_comments(tail, work);
+            let (after, source) = tex_operand(value.strip_prefix('=').unwrap_or(value), true, work)?;
+            if !name.is_empty() && (TEX_CONDITIONS.contains(&source) || declared.contains(source)) {
+                declared.insert(name);
+            }
+            return Some(after);
+        }
+        _ => {}
+    }
+    Some(tail)
+}
+
 impl Tex {
     fn read(text: &str, work: &mut Work<'_>) -> Option<Self> {
         let mut commands = Vec::new();
+        let mut conditions = Vec::new();
+        let mut inverted = None;
+        let mut declared = HashSet::new();
+        let mut uncertain = 0;
+        let mut uncertain_at = None;
         let mut bytes = text.as_bytes().to_vec();
         let mut at = 0;
         while at < text.len() {
@@ -1090,6 +1149,61 @@ impl Tex {
                 continue;
             }
             let rest = &text[i + 1..];
+            let command = command_name(rest);
+            let body = i + 1 + command.len();
+            // Only a literal test can make a branch inactive.
+            let skip = match command {
+                "unless" => {
+                    let next = skip_comments(&text[body..], work);
+                    inverted = next.starts_with('\\').then(|| text.len() - next.len());
+                    false
+                }
+                "else" => conditions.len() > uncertain && conditions.last() == Some(&Some(true)),
+                "fi" => {
+                    conditions.pop();
+                    uncertain = uncertain.min(conditions.len());
+                    false
+                }
+                name if TEX_CONDITIONS.contains(&name) || declared.contains(name) => {
+                    let literal = match name {
+                        "iftrue" => Some(true),
+                        "iffalse" => Some(false),
+                        _ => None,
+                    };
+                    let active = literal.map(|value| value ^ (inverted == Some(i)));
+                    conditions.push(active);
+                    active == Some(false)
+                }
+                // Packages can provide tests or ordinary commands with this prefix.
+                // Keep the surrounding branches visible where their boundaries are uncertain.
+                name if unknown_tex_test(name) => {
+                    uncertain = conditions.len();
+                    if uncertain > 0 {
+                        uncertain_at.get_or_insert(i);
+                    }
+                    false
+                }
+                _ => false,
+            };
+            if skip {
+                match inactive_branch(&text[body..], &declared, work) {
+                    Ok(Some(end)) => {
+                        at = body + end;
+                        blank(&mut bytes, i..at);
+                        continue;
+                    }
+                    Err(unknown) => {
+                        uncertain = conditions.len();
+                        uncertain_at.get_or_insert(body + unknown);
+                    }
+                    Ok(None) => {}
+                }
+            }
+            if let Some(tail) = tex_operands(command, &text[body..], &mut declared, work) {
+                at = text.len() - tail.len();
+                blank(&mut bytes, body..at);
+                continue;
+            }
             if let Some(argument) = rest.strip_prefix("begin")
                 && let Some(after) = skip_comments(argument, work).strip_prefix('{')
                 && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
@@ -1120,19 +1234,16 @@ impl Tex {
                 work.spend(end - i);
                 blank(&mut bytes, i..end);
                 at = end;
-            } else if rest
-                .strip_prefix("end")
-                .is_some_and(|after| skip_comments(after, work).starts_with("{document}"))
-            {
-                let len = bytes.len();
-                blank(&mut bytes, i..len);
-                break;
-            } else if command_name(rest) == "iffalse"
-                && let Some(end) = never_true(&rest["iffalse".len()..], work)
-            {
-                let end = i + 1 + "iffalse".len() + end;
-                blank(&mut bytes, i..end);
-                at = end;
+            } else if command == "end" && skip_comments(&text[body..], work).starts_with("{document}") {
+                work.spend(conditions.len());
+                if uncertain == 0 && !conditions.contains(&None) {
+                    let len = bytes.len();
+                    blank(&mut bytes, i..len);
+                    break;
+                }
+                // An unevaluated branch cannot terminate the whole scan.
+                uncertain_at.get_or_insert(i);
+                at = body;
             } else if let Some(end) = tex_address(rest, work) {
                 blank(&mut bytes, i..i + 1 + end);
                 at = i + 1 + end;
@@ -1148,60 +1259,77 @@ impl Tex {
         Some(Tex {
             text: into_text(bytes),
             commands,
+            uncertain: uncertain_at,
         })
     }
 }
 
-/// Where the text after `\iffalse` that TeX skips ends: its `\else`, or past its `\fi`.
-/// None when a condition this doesn't know leaves that unclear.
-fn never_true(rest: &str, work: &mut Work<'_>) -> Option<usize> {
-    const OPENS: [&str; 16] = [
-        "if",
-        "ifx",
-        "ifnum",
-        "ifdim",
-        "ifodd",
-        "ifcase",
-        "iftrue",
-        "iffalse",
-        "ifcat",
-        "ifmmode",
-        "ifhmode",
-        "ifvmode",
-        "ifdefined",
-        "ifcsname",
-        "ifpdf",
-        "ifdraft",
-    ];
+const TEX_CONDITIONS: &[&str] = &[
+    "if",
+    "ifx",
+    "ifnum",
+    "ifdim",
+    "ifodd",
+    "ifcase",
+    "iftrue",
+    "iffalse",
+    "ifcat",
+    "ifmmode",
+    "ifhmode",
+    "ifvmode",
+    "ifinner",
+    "ifvoid",
+    "ifhbox",
+    "ifvbox",
+    "ifeof",
+    "ifdefined",
+    "ifcsname",
+    "iffontchar",
+    "ifpdf",
+    "ifdraft",
+];
+
+fn unknown_tex_test(name: &str) -> bool {
+    // These package macros take their branches as arguments, with no matching \fi.
+    name.starts_with("if") && !matches!(name, "ifthenelse" | "ifbool" | "iftoggle")
+}
+
+/// Stop before the matching `\else` or `\fi` so the lexer handles the delimiter.
+/// An undeclared possible test makes the delimiter uncertain at its offset.
+fn inactive_branch(rest: &str, declared: &HashSet<&str>, work: &mut Work<'_>) -> Result<Option<usize>, usize> {
     let (mut at, mut depth) = (0, 0);
-    loop {
-        at += work.find(&rest[at..], |c| c == '%' || c == '\\')?;
+    while let Some(next) = work.find(&rest[at..], |c| c == '%' || c == '\\') {
+        at += next;
         if rest.as_bytes()[at] == b'%' {
-            at += rest[at..].find('\n')?;
+            let Some(end) = rest[at..].find('\n') else {
+                break;
+            };
+            at += end;
             continue;
         }
         let name = command_name(&rest[at + 1..]);
         match name {
-            "else" if depth == 0 => return Some(at),
-            "fi" if depth == 0 => return Some(at + 3),
+            "else" | "fi" if depth == 0 => return Ok(Some(at)),
             "fi" => depth -= 1,
-            _ if OPENS.contains(&name) => depth += 1,
+            _ if TEX_CONDITIONS.contains(&name) || declared.contains(name) => depth += 1,
+            _ if unknown_tex_test(name) => return Err(at),
             _ => {}
         }
         at += 1 + rest[at + 1..].chars().next().map_or(0, char::len_utf8).max(name.len());
     }
+    Ok(None)
 }
 
 /// Commands that take one `{keys}` argument after up to two `[notes]`.
 const TEX_SINGLE: &str = "cite Cite citep Citep citet Citet citealp Citealp citealt Citealt \
-    citeauthor Citeauthor citeyear citeyearpar citenum parencite Parencite footcite footcitetext \
+    citeauthor Citeauthor citeyear citeyearpar citenum citetalias citepalias parencite Parencite footcite footcitetext \
     textcite Textcite smartcite Smartcite autocite Autocite supercite citetitle Citetitle citedate \
     citeurl fullcite footfullcite nocite notecite Notecite pnotecite Pnotecite fnotecite citeyearnp citelist";
 /// BibLaTeX multicites can take two parenthesised notes before their groups.
 const TEX_MULTI: &str = "cites Cites parencites Parencites footcites footcitetexts smartcites \
     Smartcites textcites Textcites supercites autocites Autocites";
 const TEX_VOLUME: &str = "volcite Volcite pvolcite Pvolcite fvolcite tvolcite avolcite";
-const TEX_NARRATIVE: &str = "citet Citet textcite Textcite textcites Textcites citeauthor";
+const TEX_NARRATIVE: &str = "citet Citet citetalias textcite Textcite textcites Textcites citeauthor Citeauthor";
 /// Commands that pull in another file.
 const TEX_INCLUDE: [&str; 3] = ["input", "include", "subfile"];
 
@@ -1226,6 +1354,17 @@ fn literal_key(key: &str) -> bool {
 struct TexCitation<'a> {
     rest: &'a str,
     keys: Vec<(&'a str, Option<Locator>)>,
+}
+
+/// A comment can split one key across lines. Never replace the intervening prose.
+fn tex_key(raw: &str, masked: &str, key: &str) -> (String, Option<Range<usize>>) {
+    let range = marker::place(masked, key);
+    let original = &raw[range.clone()];
+    if original != key && original.contains('%') && !original.contains(r"\%") {
+        (without_comments(original), None)
+    } else {
+        (key.to_owned(), Some(range))
+    }
 }
 
 fn tex_citation<'a>(text: &'a str, name: &str, work: &mut Work<'_>) -> Result<Option<TexCitation<'a>>, ()> {
@@ -1285,6 +1424,16 @@ pub(super) fn pasted_tex<'a>(text: &'a str, work: &mut Work<'_>) -> Option<super
             ));
         }
     };
+    if read.keys.iter().any(|(key, _)| key.contains('%')) {
+        // Ignore commas and braces inside the comment just as in the manuscript.
+        let masked = Tex::read(text, work)?.text;
+        let read = tex_citation(&masked, name, work).ok()??;
+        let keys = read.keys.into_iter().map(|(key, _)| tex_key(text, &masked, key).0);
+        return Some(super::read::explicit(
+            keys.filter(|key| literal_key(key)).map(Cow::Owned),
+            &text[text.len() - read.rest.len()..],
+        ));
+    }
     Some(super::read::explicit(
         read.keys
             .into_iter()
@@ -1379,22 +1528,20 @@ fn walk_tex(
             });
             return;
         };
-        if keys.iter().any(|(key, _)| *key == "*") {
-            out.cites_everything = true;
-        }
         let cites: Vec<Cite> = keys
             .into_iter()
-            .filter(|(key, _)| literal_key(key))
-            .inspect(|(key, _)| {
-                written.push(Written {
-                    range: Some(marker::place(text, key)),
-                    wiki: false,
+            .filter_map(|(key, locator)| {
+                let (key, range) = tex_key(raw, text, key);
+                out.cites_everything |= key == "*";
+                if !literal_key(&key) {
+                    return None;
+                }
+                written.push(Written { range, wiki: false });
+                Some(Cite {
+                    key,
+                    locator,
+                    ..Cite::default()
                 })
-            })
-            .map(|(key, locator)| Cite {
-                key: key.to_owned(),
-                locator,
-                ..Cite::default()
             })
             .collect();
         if !cites.is_empty() {

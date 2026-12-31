@@ -111,8 +111,8 @@ struct PreviewLinkSheet: View {
                             let row = dialog.rows[index]
                             VStack(alignment: .leading) {
                                 Text(row.title).font(.headline)
-                                Text(row.byline).foregroundStyle(.secondary)
-                                Text(row.source)
+                                Text(row.byline).font(.subheadline).foregroundStyle(supportingInk)
+                                Text(row.source).font(.subheadline)
                                 if let reason = row.reason { Text(reason).italic() }
                             }
                             .accessibilityElement(children: .combine)
@@ -143,7 +143,7 @@ struct PreviewLinkSheet: View {
             }
         }
         .padding()
-        .frame(minWidth: 420, idealWidth: 540, minHeight: 360, idealHeight: 480)
+        .frame(minWidth: 420, idealWidth: 540, minHeight: 260, idealHeight: 320)
         .onExitCommand { state.cancel() }
         .onDisappear { state.cancel() }
     }

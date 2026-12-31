@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.Collections.ObjectModel;
@@ -72,10 +73,13 @@ public sealed partial class IbisWindow
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         void Answer(CardAct act)
         {
-            var revision = card.Revision;
+            var inputBase = card.Base;
             _ = WhenFreeAsync(() => RunAsync(async client =>
             {
-                var answer = await JobAsync(client, new HomeWorkCard(act, card.Base, []));
+                // An earlier edit can redraw the same card or replace its rows entirely.
+                if (inputBase != card.Base) return;
+                var revision = card.Revision;
+                var answer = await JobAsync(client, new HomeWorkCard(act, inputBase, []));
                 if (answer is HomeResultCard next && shownReport?.Card?.Revision == revision)
                 {
                     card = next.Card;
@@ -196,6 +200,7 @@ public sealed partial class IbisWindow
         }
         var typed = new Dictionary<string, string>();
         var focus = card.Focus;
+        string? detailFocus = null;
         void StartIn(CardRow row, Control control)
         {
             if (row.Id != focus) return;
@@ -214,7 +219,31 @@ public sealed partial class IbisWindow
             {
                 var check = CardCheck(row, tick, Edit);
                 if (tick.Enabled && row.Input is null) StartIn(row, check);
-                panel.Children.Add(check);
+                if (row.More is { } more)
+                {
+                    // Import and merge rows keep the disclosure separate from the decision to include a record.
+                    bool open = more.Lines is not null;
+                    var toggle = new ToggleButton { Content = more.Label, IsChecked = open, Tag = row.Id };
+                    AutomationProperties.SetName(toggle, $"{more.Label} {row.Title}");
+                    toggle.Click += (_, _) =>
+                    {
+                        toggle.IsChecked = open;
+                        Edit(new CardActOpen(!open, row.Id));
+                    };
+                    if (row.Id == detailFocus)
+                    {
+                        detailFocus = null;
+                        toggle.Loaded += (_, _) => toggle.Focus(FocusState.Keyboard);
+                    }
+                    var line = new Grid { ColumnSpacing = DesignTokens.GapRelated };
+                    line.ColumnDefinitions.Add(new ColumnDefinition());
+                    line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    line.Children.Add(check);
+                    Grid.SetColumn(toggle, 1);
+                    line.Children.Add(toggle);
+                    panel.Children.Add(line);
+                }
+                else panel.Children.Add(check);
             }
             else if (row.Choice is { } choice)
             {
@@ -270,17 +299,7 @@ public sealed partial class IbisWindow
                 StartIn(row, box);
                 panel.Children.Add(box);
             }
-            if (row.More is { } more)
-            {
-                var lines = new StackPanel { Spacing = DesignTokens.GapRelated };
-                foreach (string text in more.Lines ?? []) lines.Children.Add(ReviewText(text));
-                bool open = more.Lines is not null;
-                var disclosure = new Expander { Header = more.Label, Content = lines, IsExpanded = open };
-                AutomationProperties.SetName(disclosure, $"{more.Label} {row.Title}");
-                disclosure.Expanding += (_, _) => { if (!open) Edit(new CardActOpen(true, row.Id)); };
-                disclosure.Collapsed += (_, _) => { if (open) Edit(new CardActOpen(false, row.Id)); };
-                panel.Children.Add(disclosure);
-            }
+            foreach (string line in row.More?.Lines ?? []) panel.Children.Add(ReviewText(line));
             if (row.Action is { } action)
                 AddLibraryButton(panel, action.Label, () => source == libraryGeneration ? ActAsync(client, action) : Task.CompletedTask);
         }
@@ -469,6 +488,9 @@ public sealed partial class IbisWindow
                         rows.Clear();
                     }
                     focus = card.Focus;
+                    detailFocus = !replaced && focus is null && act is CardActOpen opened &&
+                        FocusManager.GetFocusedElement(dialog.XamlRoot) is ToggleButton { Tag: string id } && id == opened.Row
+                        ? id : null;
                     foreach (var field in sent)
                         if (typed.GetValueOrDefault(field.Row) == field.Text) typed.Remove(field.Row);
                     DrawRows();

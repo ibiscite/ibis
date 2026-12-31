@@ -63,8 +63,21 @@ pub trait Document {
             result => result?,
         }
         let reply = self.write(Some(&pref_pieces(&back.prefs)), &back.edits);
-        let now = self.read()?;
-        let seen = super::record::read(app, &now, None)?;
+        let moved = app != FieldsApp::GoogleDocs && back.moves_citations();
+        let after_move = |problem: Problem| {
+            if moved && !problem.tracking_off() {
+                Problem::Halfway
+            } else {
+                problem
+            }
+        };
+        // A refused refill cannot leave the paper untouched once its notes
+        // moved. Keep that reversal open until another read can reconcile it.
+        if moved && let Err(problem) = &reply {
+            return Err(after_move(problem.clone()));
+        }
+        let now = self.read().map_err(after_move)?;
+        let seen = super::record::read(app, &now, None).map_err(after_move)?;
         let claims = pending.finish(&seen).map_err(|_| Problem::ChangeUnconfirmed)?;
         reply?;
         if now.fields.len() + back.edits.iter().filter(|e| e.code.is_empty()).count() != snapshot.fields.len() {

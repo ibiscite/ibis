@@ -23,22 +23,27 @@
                     SelectionChanged="PageSelected" Background="Transparent">
         <NavigationView.AutoSuggestBox>
             <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
-                            SuggestionChosen="SearchChosen" QuerySubmitted="SearchSubmitted" />
+                            UpdateTextOnSelect="False" QuerySubmitted="SearchSubmitted" />
         </NavigationView.AutoSuggestBox>
-        <Grid>
+        <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <!-- One leading edge and a 600 DIP reading column inside the page insets. -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="648" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <TextBlock x:Name="PageTitle" AutomationProperties.AutomationId="PageTitle"
-                       Margin="{StaticResource SettingsHeadingInset}" MaxWidth="600" HorizontalAlignment="Left"
+                       Margin="{StaticResource SettingsHeadingInset}"
                        Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level1" />
-            <InfoBar x:Name="Status" Grid.Row="1" Margin="{StaticResource SettingsStatusInset}" MaxWidth="600" HorizontalAlignment="Left" IsClosable="False" Severity="Error"
+            <InfoBar x:Name="Status" Grid.Row="1" Margin="{StaticResource SettingsStatusInset}" IsClosable="False" Severity="Error"
                      AutomationProperties.LiveSetting="Polite" />
             <ScrollViewer x:Name="Layout" Grid.Row="2"
-                          HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" />
+                          HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" />
         </Grid>
     </NavigationView>
     </Grid>

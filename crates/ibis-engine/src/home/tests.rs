@@ -1216,7 +1216,13 @@ fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
     assert!(report.note.as_ref().unwrap().contains("chapter.bib"));
     assert!(!report.note.as_ref().unwrap().contains("open library"));
 
+    let mut sources = fixture.jobs.state.recover_lock().memory.sources.clone().unwrap();
+    assert!(!sources.saved_again());
     fs::write(fixture.path("chapter.bib"), own).unwrap();
+    assert!(
+        sources.saved_again(),
+        "restoring the missing bibliography must refresh the report"
+    );
     fixture.report(HomeWork::OpenDocument { path });
     let job = fixture.run(share);
     let Some(HomeResult::Share { share: pack }) = job.result else {

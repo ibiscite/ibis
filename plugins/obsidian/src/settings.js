@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, addIcon, normalizePath, setIcon } = require("obsidian");
 // On a phone or tablet there is no ibis to run: citations show from what a
 // computer wrote into the synced data.json, and nothing else runs.
 const DESKTOP = require("obsidian").Platform?.isDesktopApp !== false;

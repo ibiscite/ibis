@@ -113,28 +113,52 @@ def twice(lab):
 
 
 def held(lab):
-    """Another program has the file open. Only Windows lets it keep others out; everywhere the file stays whole."""
+    """macOS counts a reader as a possible writer. Windows can deny replacement outright."""
     path = lab.folder() / "refs.bib"
-    path.write_text(entry("fen2020"), encoding="utf-8")
+    before = entry("fen2020").encode()
+    path.write_bytes(before)
     added = lab.done("add", entry("x", "Bells"), "--bib", path, "--yes")
     now = path.read_bytes()
-    for writes in [False, True]:  # What the other program allows: nothing, or reading.
-        with holding(path, reads=writes):
-            for args in [["add", entry("y", "Wells"), "--bib", path, "--yes"], ["bib", "fix", path, "--protect-capitals", "--yes"]]:
-                code, said = lab.run(*args)
-                if WINDOWS:
-                    assert code and path_bytes(path, now, writes), said
-                    assert "Another program" in said, said
-                else:
-                    assert code == 0, said
-                    code, said = lab.undo(said)
-                    assert code == 0, said
-            if WINDOWS:
-                code, said = lab.undo(added)
-                assert code, said
+    changes = [["add", entry("y", "Wells"), "--bib", path, "--yes"],
+               ["bib", "fix", path, "--protect-capitals", "--yes"]]
+    for readable in ([False, True] if WINDOWS else [True]):
+        for args in [*changes, None]:
+            with holding(path, reads=readable) as handle:
+                code, said = lab.run(*args) if args else lab.undo(added)
+                if code:
+                    assert SYSTEM != "linux" and path_bytes(path, now, readable), said
+                    assert not args or "Another program" in said, said
+                    continue
+                assert not WINDOWS and path.read_bytes() != now, said
+                if SYSTEM == "mac":
+                    original = late_edit(path, handle, now)
+            if args:
+                code, said = lab.undo(said)
+                assert code == 0 and path.read_bytes() == now, said
+            else:
+                assert path.read_bytes() == before, said
+            if SYSTEM == "mac":
+                native_check.until(lambda: any(os.path.samestat(original, f.stat()) and f.read_bytes() == now + LATE
+                                               for f in path.parent.glob("refs (other save *).bib")),
+                                   "the open file with its late edit to reappear beside the library")
+            if not args:
+                return
     assert path.read_bytes() == now
     code, said = lab.undo(added)
-    assert code == 0 and "Bells" not in path.read_text(encoding="utf-8"), said
+    assert code == 0 and path.read_bytes() == before, said
+
+
+LATE = b"\n% late edit\n"
+
+
+def late_edit(path, handle, now):
+    """A slow Mac scan may allow a save only if it leaves the exact original file recoverable."""
+    original = os.fstat(handle.fileno())
+    assert any(os.path.samestat(original, f.stat()) and f.read_bytes() == now
+               for f in path.parent.glob(".ibis-*-waiting-*")), "lost the open file"
+    handle.write(LATE)
+    handle.flush()
+    return original
 
 
 def path_bytes(path, wanted, readable):
@@ -142,15 +166,15 @@ def path_bytes(path, wanted, readable):
 
 
 class holding:
-    """The file, open in a program that shares it for reading at most."""
+    """A potential writer on Mac, a handle sharing at most reads on Windows."""
 
     def __init__(self, path, *, reads):
         self.path, self.reads = path, reads
 
     def __enter__(self):
         if not WINDOWS:
-            self.file = self.path.open("rb")
-            return
+            self.file = self.path.open("ab" if SYSTEM == "mac" else "rb")
+            return self.file
         import ctypes
         from ctypes import wintypes
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -264,6 +288,10 @@ def history_off(lab):
         lab.rest()
         code, said = lab.run("undo")
         assert code and "ibis undo" not in said and path.read_bytes() == now, said
+        # Asking for Undo reopened the engine. Windows gives it exclusive access
+        # to its lock file, so wait for shutdown before checking every file.
+        if WINDOWS:
+            lab.rest()
         told = [str(file.relative_to(lab.settings)) for file in lab.settings.rglob("*")
                 if file.is_file() and b"Zanzibarite" in file.read_bytes()]
         assert not told, f"the words are in {told}"

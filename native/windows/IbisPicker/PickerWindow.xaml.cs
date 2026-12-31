@@ -71,6 +71,7 @@ public sealed partial class PickerWindow : Window
     {
         this.demo = demo;
         InitializeComponent();
+        Preview.IsTextTrimmedChanged += (_, _) => UpdateExpandedCitation();
         SettingsDeclaration.Mirror(this);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         Title = SettingsDeclaration.Text("pickerWindow");
@@ -111,7 +112,11 @@ public sealed partial class PickerWindow : Window
     {
         if (activated && !active) wordReader?.Baseline();
         active = activated;
-        if (!active) ShowNumbers(false);
+        if (!active)
+        {
+            ClearMenuChoice();
+            ShowNumbers(false);
+        }
         // ReturnFocus can deactivate synchronously or after Hide. A pinned picker may never hide.
         if (active)
         {
@@ -537,6 +542,7 @@ public sealed partial class PickerWindow : Window
     private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
     {
         composing = true;
+        ClearMenuChoice();
         CancelDelivery();
         Press(new PickerTouchComposing());
     }
@@ -731,9 +737,7 @@ public sealed partial class PickerWindow : Window
         if (engine is { } client)
             foreach (var task in early.OfType<EventTask>()) Carry(client, task.Task);
         early.Clear();
-        heldForMenu = earlyMenu = null;
-        holding++;
-        menuReturn = null;
+        CancelMenuInput();
         fieldText = "";
         appliedText = null;
         remark = null;

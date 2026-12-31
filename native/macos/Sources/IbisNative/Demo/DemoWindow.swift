@@ -145,7 +145,7 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
     private func chooseLibrary() {
         guard let window else { return }
         let sheet = NSOpenPanel()
-        sheet.allowedContentTypes = [.json] + ["bib", "csljson"].compactMap { UTType(filenameExtension: $0) }
+        sheet.allowedContentTypes = UTType.fileTypes(for: ["json", "bib", "csljson"])
         sheet.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, let file = sheet.url else { return }
             self.replace(self, file)

@@ -158,8 +158,10 @@ struct Picker {
     above: gtk::Box,
     list: gtk::ScrolledWindow,
     panel: gtk::ScrolledWindow,
+    detail_origin: RefCell<Option<panels::DetailOrigin>>,
     paper: gtk::ScrolledWindow,
     shelf_home: gtk::Box,
+    shelf_expanded: Cell<bool>,
     notice: gtk::Box,
     footer: gtk::Box,
     status: gtk::Label,
@@ -173,7 +175,7 @@ struct Picker {
     search_icon: Cell<SearchIcon>,
     picker_size: Cell<PickerSize>,
     placement: placement::Placement,
-    show_item_type: Cell<bool>,
+    row_style: Cell<(bool, Density)>,
     outside: Cell<u32>,
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,
@@ -231,16 +233,24 @@ impl Picker {
         self.process.take();
     }
 
+    fn cancel_menu_input(&self) {
+        self.commands_on_open.take();
+        self.menu_return.take();
+        // Retire the timeout that would otherwise insert this menu's text into a later search.
+        if self.menu_coming.take().is_some() {
+            self.fields.set_visible_child(&self.search);
+        }
+    }
+
     fn hide(&self) {
         self.screen_on_open.set(false);
-        self.commands_on_open.take();
+        self.cancel_menu_input();
         self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
         self.cancel_clue();
         self.placement.cancel();
         self.cancel_speech();
-        self.menu_return.take();
         self.held.borrow_mut().clear();
         self.hold_numbers(false);
         self.offering_sources.set(false);

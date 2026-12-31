@@ -1,9 +1,9 @@
 //! Terminal presentation for the engine's Obsidian plugin operations.
 use crate::Failure;
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::{ErrorCode, ExitCode};
-use ibis_engine::obsidian::{self, State as VaultState, Vault};
-use std::{io::Write, path::PathBuf};
+use ibis_core::contract::ErrorCode;
+use ibis_engine::obsidian::{self, State as VaultState};
+use std::path::PathBuf;
 
 impl From<obsidian::Error> for Failure {
     fn from(error: obsidian::Error) -> Self {
@@ -47,57 +47,86 @@ pub(super) fn command() -> Command {
         .subcommand(Command::new("update").about("Bring the Ibis plugin up to date in the vaults set up from Ibis"))
 }
 
-pub(super) fn run(matches: &ArgMatches, args: &ArgMatches, output: &mut impl Write) -> Result<ExitCode, Failure> {
-    let json = matches.get_flag("json");
+pub(super) fn run(args: &ArgMatches) -> Result<ibis_engine::DispatchResult, Failure> {
     let profile = args.get_one::<PathBuf>("profile").cloned().or_else(obsidian::profile);
     let (name, action) = args
         .subcommand()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, "Name what to do."))?;
-    let vaults = match name {
-        "status" => obsidian::status(profile.as_deref()),
-        "update" => obsidian::update(profile.as_deref())?,
-        "setup" | "remove" => action
-            .get_many::<PathBuf>("vault")
-            .into_iter()
-            .flatten()
-            .map(|folder| obsidian::change(profile.as_deref(), folder, name == "setup"))
-            .collect::<Result<Vec<_>, _>>()?,
+    let json = args.get_flag("json");
+    let invalid = || Failure::new(ErrorCode::BadInput, "A vault's folder name isn’t valid text.");
+    let mut vaults = Vec::new();
+    let result = match name {
+        "status" => {
+            vaults = obsidian::status(profile.as_deref());
+            Ok(())
+        }
+        "update" => obsidian::update(profile.as_deref(), &mut vaults),
+        "setup" | "remove" => {
+            let mut folders = action.get_many::<PathBuf>("vault").into_iter().flatten();
+            // A JSON report needs every absolute path as text. Check the whole batch before changing one vault.
+            if json
+                && folders
+                    .clone()
+                    .any(|path| !std::path::absolute(path).is_ok_and(|path| path.to_str().is_some()))
+            {
+                return Err(invalid());
+            }
+            folders.try_for_each(|folder| {
+                vaults.push(obsidian::change(profile.as_deref(), folder, name == "setup")?);
+                Ok(())
+            })
+        }
         _ => return Err(Failure::new(ErrorCode::Usage, "Name what to do.")),
     };
-    report(name, &vaults, json, output)?;
-    Ok(ExitCode::Ok)
-}
-
-fn report(name: &str, vaults: &[Vault], json: bool, output: &mut impl Write) -> Result<(), Failure> {
-    let written = if json {
-        writeln!(output, "{}", serde_json::json!({ "vaults": vaults }))
-    } else {
-        let mut text = String::new();
-        if vaults.is_empty() {
-            text.push_str(match name {
-                "status" => "Obsidian lists no vaults on this computer.\n",
-                "update" => "No vault has the Ibis plugin from this Ibis: run ibis obsidian setup --vault FOLDER.\n",
-                _ => "",
-            });
+    let mut lines = Vec::new();
+    let failure = match result {
+        Ok(()) if json => {
+            let vaults = serde_json::to_value(vaults).map_err(|_| invalid())?;
+            return Ok(crate::success(serde_json::json!({"vaults": vaults}), None));
         }
-        for vault in vaults {
-            let state = match vault.state() {
-                VaultState::Absent => "Ibis plugin not set up",
-                VaultState::Outdated => "Ibis plugin out of date: run ibis obsidian update",
-                VaultState::Disabled => "Ibis plugin up to date, turned off",
-                VaultState::Enabled => "Ibis plugin up to date and on",
-            };
-            text.push_str(&format!("{}  {state}\n", vault.path.display()));
+        Ok(()) => None,
+        Err(error) if vaults.is_empty() => return Err(error.into()),
+        Err(error) => {
+            lines.push(error.message);
+            lines.push("Ibis already processed these vaults.".to_owned());
+            Some(error.code)
         }
-        if name == "setup" {
-            text.push_str(
-                "Reopen the vault in Obsidian, or turn Ibis on under Settings > Community plugins. \
-                 If Obsidian asks, turn on community plugins.\n",
-            );
-        }
-        write!(output, "{text}")
     };
-    written
-        .and_then(|()| output.flush())
-        .map_err(|_| Failure::new(ErrorCode::SourceUnavailable, "Ibis could not write to the terminal."))
+    if vaults.is_empty() {
+        lines.push(
+            match name {
+                "status" => "Obsidian lists no vaults on this computer.",
+                "update" => "No vault has the Ibis plugin from this Ibis: run ibis obsidian setup --vault FOLDER.",
+                _ => "",
+            }
+            .to_owned(),
+        );
+    }
+    for vault in &vaults {
+        let state = match vault.state() {
+            VaultState::Absent => "Ibis plugin not set up",
+            VaultState::Outdated => "Ibis plugin out of date: run ibis obsidian update",
+            VaultState::Disabled => "Ibis plugin up to date, turned off",
+            VaultState::Enabled => "Ibis plugin up to date and on",
+        };
+        lines.push(format!("{}  {state}", vault.path.display()));
+    }
+    if name == "setup" {
+        lines.push(
+            "Reopen the vault in Obsidian, or turn Ibis on under Settings > Community plugins. \
+             If Obsidian asks, turn on community plugins."
+                .to_owned(),
+        );
+    }
+    let text = lines.join("\n");
+    match failure {
+        None => Ok(crate::success(serde_json::Value::Null, Some(text))),
+        Some(code) => {
+            let mut failure = Failure::new(code, text);
+            if json {
+                failure.recovery = serde_json::to_value(vaults).ok().map(crate::Recovery::CompletedVaults);
+            }
+            Err(failure)
+        }
+    }
 }

@@ -34,6 +34,7 @@ const notices = [];
 const obsidian = {
   Plugin: class {
     constructor() {
+      this.manifest = { name: "Ibis" };
       this.commands = [];
       this.app = {
         workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {}, onLayoutReady() {} },
@@ -45,6 +46,7 @@ const obsidian = {
       };
     }
     addCommand(c) { this.commands.push(c); }
+    addRibbonIcon(icon, title, click) { this.ribbon = { icon, title, click }; }
     addSettingTab(tab) { this.settingsTab = tab; }
     registerView() {}
     registerEditorExtension() {}
@@ -74,6 +76,7 @@ const obsidian = {
     setInstructions(instructions) { this.instructions = instructions; }
   },
   TFile: class {},
+  addIcon(id, svg) { obsidian.icons ??= new Map(); obsidian.icons.set(id, svg); },
   setIcon(element, icon) { element.icon = icon; },
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
@@ -786,6 +789,43 @@ test("a citation is edited in one Obsidian transaction, keeping its pages and su
   }
 });
 
+test("Obsidian refuses to edit a citation when the picker did not restore all of its words", async (t) => {
+  const { plugin } = await modal({ command: "" });
+  const text = "See [compare @dale2025].";
+  const item = { library: "invented", key: "dale2025" };
+  const fingerprint = "invented citation fingerprint";
+  const record = { id: item, citation_keys: [{ value: "dale2025" }], csl: { title: "Invented paper" } };
+  plugin.engine.call = async method => {
+    if (method === "show") return { object: { data: record }, fingerprints: { cite: fingerprint } };
+    assert.equal(method, "check");
+    return { outcome: "checked", cited: [{
+      place: { line: 1, column: 5 }, end: { line: 1, column: text.length },
+      cites: [{ key: "dale2025", prefix: "compare" }],
+    }] };
+  };
+  const editor = editorWith(text, { line: 0, ch: text.indexOf("@dale") + 1 });
+  let opened;
+  t.mock.method(Modal.prototype, "open", function () { opened = this; });
+  await IbisPlugin.editCitation(plugin, editor);
+  assert.ok(opened, notices.at(-1));
+  assert.equal(opened.originals[0].prefix, "compare");
+  const found = { field: { typed: 1 }, sections: [{ rows: [{ id: item, cite: fingerprint }] }], marked: 0 };
+  const shelf = { citation: { references: [{ item, added: true, details: {} }] } };
+  opened.session = {
+    type: async () => {}, typed: () => 1,
+    waitFor: async check => { assert.ok(check(found)); return found; },
+    async act(scene, what) {
+      if (what.id === "add" || what.id === "escape") return shelf;
+      if (what.id === "details") return { ...shelf, panel: { panel: "details", reference: 0 } };
+      assert.equal(what.control, "prefix");
+      return scene; // A settled drawing that kept the older field.
+    },
+  };
+  await assert.rejects(opened.restore(), /no citation/);
+  assert.equal(editor.value, text);
+  assert.equal(editor.transactions.length, 0);
+});
+
 test("typing @ suggests references and writes the key", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
   const [suggest] = plugin.suggests;
@@ -797,12 +837,13 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.equal(suggest.onTrigger({ line: 2, ch: 4 }, note("Text", "```", "x @d")), null);
   assert.equal(suggest.onTrigger({ line: 1, ch: 11 }, note("---", "author: @me", "---")), null);
   assert.ok(suggest.onTrigger({ line: 4, ch: 4 }, note("---", "a: 1", "---", "", "x @d")));
-  const context = { ...suggest.onTrigger({ line: 0, ch: 11 }, line("See [-@synt")), editor: line("See [-@synt") };
+  let value = "See [-@synt";
+  const editor = { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {}, getLine() { return value; } };
+  const context = { ...suggest.onTrigger({ line: 0, ch: 11 }, editor), editor };
   assert.deepEqual([context.start.ch, context.query], [6, "synt"]);
   const [found] = await suggest.getSuggestions(context);
   assert.equal(found.key, "taylor2026");
-  let value = "See [-@synt";
-  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {}, getLine() { return value; } } };
+  suggest.context = context;
   suggest.selectSuggestion(found);
   assert.equal(value, "See [-@taylor2026");
   // The key just chosen does not open the list again; typing on does.
@@ -812,6 +853,30 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   const second = line("[@dale2025, p. 4; @]");
   const others = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 19 }, second), editor: second });
   assert.ok(others.every(item => item.key !== "dale2025"));
+});
+
+test("an old @ suggestion cannot replace a new query or a moved selection", async () => {
+  const { plugin } = await modal({});
+  const [suggest] = plugin.suggests;
+  const editor = editorWith("@v", { line: 0, ch: 2 });
+  editor.getLine = () => editor.value;
+  editor.replaceRange = (text, from, to) => editor.apply([{ text, from, to }]);
+  editor.setCursor = at => { editor.selection = at; };
+  suggest.find = async ({query}) => [{ key: query === "v" ? "vale" : "reed" }];
+  const ask = () => suggest.getSuggestions(suggest.context = { ...suggest.onTrigger(editor.selection, editor), editor });
+  const [old] = await ask();
+  editor.value = "@r";
+  const pending = ask();
+  suggest.selectSuggestion(old);
+  assert.equal(editor.value, "@r");
+  const [fresh] = await pending;
+  suggest.selectSuggestion(old);
+  editor.selection = { line: 0, ch: 0 };
+  suggest.selectSuggestion(fresh);
+  assert.equal(editor.value, "@r");
+  editor.selection = { line: 0, ch: 2 };
+  suggest.selectSuggestion(fresh);
+  assert.equal(editor.value, "@reed");
 });
 
 test("Enter and its three partners after @", async () => {
@@ -983,6 +1048,7 @@ test("on a phone, citations show as a computer last read them, found again after
   reader.data = JSON.parse(JSON.stringify({ shown: plugin.shown }));
   await reader.onload();
   assert.equal(reader.engine, undefined);
+  assert.equal(reader.ribbon, undefined);
   const read = await Phone.written(reader, "# A\n\n🏮 A line written on the phone.\n\nAs [@dale2025] says; [@missing2020] and [@new2027].", "A.md");
   assert.deepEqual(
     read.citations.map((one) => [one.source, one.cited.place.line, one.cited.place.column, one.runs && one.runs.map((run) => run.text).join("")]),
@@ -1443,6 +1509,43 @@ test("Ibis with no library chosen says what to do, not how it failed", { skip: !
   notices.length = 0;
   await ready.onUserEnable();
   assert.deepEqual(notices, ["Ibis is ready. Type @ in a note to cite."]);
+});
+
+test("the desktop Ibis ribbon opens the active editor and leaves reading view alone", async (t) => {
+  const { plugin, editor } = await modal({ command: "" });
+  const view = { editor, getMode: () => "preview" };
+  plugin.app.workspace.getActiveViewOfType = () => view;
+  let opened;
+  t.mock.method(Modal.prototype, "open", function () { opened = this; });
+  assert.equal(plugin.ribbon.icon, "ibis-citation");
+  assert.equal(plugin.ribbon.title, "Ibis: Insert citation");
+  assert.match(obsidian.icons.get(plugin.ribbon.icon), /fill="currentColor"/);
+  assert.ok(plugin.commands.some(({ id }) => id === "insert-citation"));
+  plugin.ribbon.click();
+  assert.equal(opened, undefined);
+  assert.match(notices.at(-1), /open a note in editing view/i);
+  view.getMode = () => "source";
+  plugin.ribbon.click();
+  assert.equal(opened.editor, editor);
+  assert.equal(editor.transactions.length, 0);
+});
+
+test("enable notices reflect the library choice and the vault's citation trigger", async () => {
+  const { plugin } = await modal({ command: "" });
+  let libraries = [];
+  plugin.engine.call = async (method, params) => {
+    assert.equal(method, "libraries");
+    assert.deepEqual(params, { action: "list" });
+    return { libraries };
+  };
+  await plugin.onUserEnable();
+  assert.match(notices.at(-1), /no library is chosen yet/);
+  libraries = [{ name: "Invented library" }];
+  await plugin.onUserEnable();
+  assert.match(notices.at(-1), /type @ in a note/i);
+  plugin.settings.suggest = false;
+  await plugin.onUserEnable();
+  assert.match(notices.at(-1), /use Ibis: Insert citation in a note/i);
 });
 
 test("a reference note made before, here or by another plugin, is opened instead of a new one", () => {

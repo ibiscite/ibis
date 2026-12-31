@@ -2,14 +2,11 @@
    Gaps and corners come from tokens.css (the engine's GNOME scale) as var(--ibis-…); typed numbers
    off that scale fail crates/ibis-engine/tests/design_scale.rs.
    GNOME 50 (GTK 4.22, libadwaita 1.9) reads this file, so libadwaita's CSS variables work.
-   icons.rs adds the sizes that scale with the text size, the dark mark, dimming and the accent. */
+   icons.rs adds the sizes that scale with the text size, the mark colour, dimming and the accent. */
 
-/* The flat bird takes the brand scarlet: Scarlet 600 on light (Scarlet 400 on dark in icons.rs). */
-.ibis-mark, .ibis-quote, .ibis-search-bird > image.left { color: #C23A1C; }
 .ibis-search-bird > image.left { -gtk-icon-size: var(--ibis-gap-page); }
 
-/* The citation shelf: a clickable libadwaita card inset like the rows, its text read as text, not a label. */
-.ibis-shelf label { font-weight: normal; }
+/* Let Adwaita set the preview title and menu text weights. */
 .ibis-shelf .ibis-count { border-radius: 999px; font-weight: 600; font-feature-settings: "tnum";
   background: alpha(currentColor, 0.1); }
 
@@ -23,12 +20,16 @@
 /* A row's buttons fade in on it, in the space kept for them. */
 .ibis-row-actions { opacity: 0; transition: opacity 150ms; }
 .ibis-results > row:hover .ibis-row-actions,
+.ibis-results > row:focus-within .ibis-row-actions,
 .ibis-results > row:selected .ibis-row-actions,
 .ibis-results.ibis-touched .ibis-row-actions { opacity: 1; }
 .ibis-match-reason { font-style: italic; }
 .ibis-results-heading { margin: var(--ibis-gap-related) var(--ibis-gap-group); }
 
-/* Inline picker notices use the same card surface as the citation. */
+/* Home and Settings share the same inset inside their adaptive clamps. */
+.ibis-page { padding: var(--ibis-gap-page) var(--ibis-gap-section); }
+
+/* Inline reviews, notices and welcome cards. */
 .ibis-state-card { padding: var(--ibis-gap-group); }
 .ibis-action-row { padding: var(--ibis-gap-related) 0; }
 .ibis-format-mark { margin-left: var(--ibis-gap-related); font-weight: 600; }

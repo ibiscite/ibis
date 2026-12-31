@@ -4,8 +4,7 @@
     IBIS_PDFIUM=... python3 scripts/document_reports.py target/debug/ibis WORKFOLDER   (needs pandoc)
 
 A document's list holds (kind of problem, key or part of the quoted text). A finding that isn't in it is a false
-alarm, one that is missing was overlooked. One is overlooked on purpose, in 25-input-wrong.tex: Ibis says there that it
-didn't read the chapter."""
+alarm, one that is missing was overlooked. Checks cover the selected file and report included chapters as unread."""
 import json, os, pathlib, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -66,7 +65,7 @@ doc("21-comment.tex", tex("Text \\cite{vale2024}. % \\cite{todo2020}\n100\\% sur
 doc("22-verbatim.tex", tex("\\verb|\\cite{nokey}| and\n\\begin{verbatim}\n\\cite{nokey2}\n\\end{verbatim}\n\\begin{lstlisting}\n@decor \\cite{nokey3}\n\\end{lstlisting}\n\\cite{vale2024}", r"\usepackage{listings}"))
 doc("23-macro.tex", tex(r"\seealso{vale2024} \cite{orr:2019}", "\\newcommand{\\seealso}[1]{(see also \\cite{#1})}"))
 doc("24-input.tex", tex("\\input{chapter}\n\\cite{vale2024}"), extra={"chapter.tex": r"A chapter \cite{lind-2020a}."})
-doc("25-input-wrong.tex", tex("\\input{chapter2}\n\\cite{vale2024}"), [(M,"lost2011")], {"chapter2.tex": r"A chapter \cite{lost2011}."})
+doc("25-input-wrong.tex", tex("\\input{chapter2}\n\\cite{vale2024}"), extra={"chapter2.tex": r"A chapter \cite{lost2011}."})
 doc("26-nocite.tex", tex(r"\nocite{who2022,lampact} Text \cite{vale2024}."))
 doc("27-bibitem.tex", tex(r"Text \cite{handmade}.", "", "\\begin{thebibliography}{9}\n\\bibitem{handmade} A. Hand, \\emph{Made}, 2000.\n\\end{thebibliography}"))
 doc("28-iffalse.tex", tex("\\iffalse\nOld \\cite{gone2001}\n\\fi\nText \\cite{vale2024}."))
@@ -75,6 +74,7 @@ doc("30-wrong.tex", tex(r"Text \cite{vale2024,valle2024} and \citet{Orr:2019x}."
 doc("31-refs.tex", tex(r"\label{sec:lamps} See \ref{sec:lamps}, \cref{fig:x}, \href{mailto:mira@example.org}{mail}, \citeyear{vale2024}, \citealt{o'neil2023}."))
 doc("32-beamer.tex", "\\documentclass{beamer}\n"+BL+"\n\\begin{document}\n\\begin{frame}{Lamps}\n\\footfullcite{vale2024}\n\\only<2>{\\cite<2>{orr:2019}}\n\\end{frame}\n\\end{document}\n")
 doc("33-twice.tex", tex(r"\cite{twice}"), [("duplicate|ambiguous","twice")])
+EXPECTED_UNREAD = {"24-input.tex": ["chapter"], "25-input-wrong.tex": ["chapter2"]}
 # --- Typst (7)
 def typ(body): return body+'\n\n#bibliography("refs.bib")\n'
 doc("34-plain.typ", typ("Lanterns @vale2024[p. 12] and #cite(<orr:2019>, form: \"prose\")."))
@@ -131,13 +131,18 @@ def run(name):
     own = [] if "bibitem" not in name and path.suffix in (".md",".qmd",".Rmd",".tex",".typ") else ["--file", docs/"refs.bib"]
     out = subprocess.run([ibis,"check",path,"--quotes","--json",*own],env=env,capture_output=True,text=True)
     return name, right, out
-false, missed, failed = [], [], []
+false, missed, failed, coverage = [], [], [], []
 with ThreadPoolExecutor(4) as pool:
     for name, right, out in pool.map(run, sorted(D)):
         try: answer = json.loads(out.stdout)
         except ValueError: failed.append((name, out.stderr[-300:])); continue
         if "data" not in answer: failed.append((name, out.stdout[:300])); continue
-        found = answer["data"].get("findings", answer["data"].get("problems"))
+        data = answer["data"]
+        unread = data.get("unread_files", [])
+        expected_unread = EXPECTED_UNREAD.get(name, [])
+        if unread != expected_unread:
+            coverage.append((name, "expected unread", expected_unread, "reported", unread))
+        found = data.get("findings", data.get("problems"))
         left = list(right)
         for f in found:
             kind, words = f.get("problem"), json.dumps(f, ensure_ascii=False)
@@ -145,8 +150,10 @@ with ThreadPoolExecutor(4) as pool:
             if hit: left.remove(hit)
             else: false.append((name, words))
         missed += [(name, r) for r in left]
-        print(name, len(found), "found,", len(right), "expected", "" if not left else "OVERLOOKED")
+        note = "OVERLOOKED" if left else "INCLUDE NOT READ" if expected_unread else ""
+        print(name, len(found), "found,", len(right), "expected", note)
 print("\nFALSE ALARMS", len(false)); [print(*x) for x in false]
 print("OVERLOOKED", len(missed)); [print(*x) for x in missed]
 print("NOT READ", len(failed)); [print(*x) for x in failed]
-sys.exit(bool(false or failed or len(missed) > 1))
+print("UNREAD FILES MISMATCH", len(coverage)); [print(*x) for x in coverage]
+sys.exit(bool(false or failed or missed or coverage))

@@ -117,8 +117,7 @@ final class HomeKeyWindow: NSWindow {
 }
 
 /// The Ibis window: the sidebar, the selected document or list, and the
-/// toolbar. The window title names what is shown, once; the subtitle says
-/// how it stands.
+/// toolbar. Each list shows its own count and filters beside the rows.
 private struct HomeRoot: View {
     @State private var choosingStyle = false
     @State private var addingRecord = false
@@ -134,17 +133,24 @@ private struct HomeRoot: View {
         } detail: {
             HomeContent(store: store)
                 .navigationTitle(title)
-                .navigationSubtitle(subtitle)
         }
         .foldsSidebar($columns, below: MacLayout.homeSidebarWidth.lowerBound + MacLayout.homeListMinimum
-            + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
+            + (browsingLibrary && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
         .dynamicTypeSize(store.readingSize.dynamicTypeSize)
         .toolbar { toolbar }
-        .onChange(of: resultAnnouncement) {
-            if !resultAnnouncement.isEmpty { NoticeHUD.announce(resultAnnouncement) }
+        .onChange(of: store.librarySummary) { _, summary in
+            if store.section == .library, !summary.isEmpty { NoticeHUD.announce(summary) }
         }
         .onChange(of: store.libraryAnnouncement) {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
+        }
+        .onChange(of: store.librarySearchRequest) {
+            // The toolbar field is enabled when the Library page is drawn.
+            DispatchQueue.main.async {
+                if store.section == .library, store.window?.attachedSheet == nil {
+                    store.librarySearch?.focus()
+                }
+            }
         }
         .sheet(isPresented: $addingRecord) {
             if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")).saysWhenHeld() }
@@ -155,32 +161,27 @@ private struct HomeRoot: View {
         if store.section == .thisDocument {
             return store.document?.name ?? PickerWords.text(.app)
         }
+        if store.showingLibraryCheck { return SettingsDeclaration.text("home-check-library") }
         if let name = store.overview?.name, store.overview?.kind.isEmpty == false { return name }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
-    /// Empty results are shown in the body, but focus stays in the search field.
-    private var resultAnnouncement: String {
-        guard store.section == .library, let library = store.library else { return "" }
-        return store.libraryRows.isEmpty ? library.matches : subtitle
-    }
-
-    private var subtitle: String {
-        if store.section == .library, let library = store.library {
-            let count = store.chosen.isEmpty ? (store.libraryRows.isEmpty ? "" : library.matches) :
-                library.selectionLabel.replacingOccurrences(of: "%n", with: String(store.chosen.count))
-            return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-        }
-        guard store.section == .thisDocument, store.document != nil else { return "" }
-        return store.reports[.thisDocument]?.message ?? ""
-    }
-
     private var document: HomeDocument? { store.section == .thisDocument ? store.document : nil }
+    private var browsingLibrary: Bool { store.section == .library && !store.showingLibraryCheck }
 
     /// The same items on every page from the first moment, and only their state changes. Items that come and go
     /// while the window is on screen can send AppKit's layout round in circles until it stops Ibis.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // A bridged searchable field has no independent disabled state in Documents.
+        ToolbarItem(id: "ibis.check-back", placement: .navigation) {
+            let back = SettingsDeclaration.text("home-local-back")
+            Button(back, systemImage: "chevron.backward") { store.leaveLibraryCheck(restoreFocus: true) }
+                .labelStyle(.iconOnly)
+                .help(back)
+                .keyboardShortcut(.cancelAction)
+                .disabled(!store.showingLibraryCheck)
+        }
+        .hidden(!store.showingLibraryCheck)
+        // Keep the search field mounted so returning to the Library preserves its query and focus target.
         ToolbarItem(placement: .principal) {
             NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
                             register: { store.librarySearch = $0 }, command: { selector in
@@ -189,72 +190,114 @@ private struct HomeRoot: View {
                 else { store.setLibraryFilter(\.query, to: "") }
                 return true
             }, change: { query in
-                if store.section == .library, query != store.libraryFilters.query {
+                if browsingLibrary, query != store.libraryFilters.query {
                     store.setLibraryFilter(\.query, to: query)
                 }
             })
-            .frame(minWidth: 110, idealWidth: 220, maxWidth: 300)
-            .disabled(store.section != .library)
+            .frame(minWidth: 110, idealWidth: 190, maxWidth: 300)
+            .disabled(!browsingLibrary)
+            .opacity(browsingLibrary ? 1 : 0)
+            .accessibilityHidden(!browsingLibrary)
+            .overlay {
+                if document != nil {
+                    let label = SettingsDeclaration.text("home-citation-style")
+                    Button { choosingStyle = true } label: {
+                        HStack(spacing: DesignTokens.gapRelated) {
+                            Image(systemName: "textformat")
+                            Text(store.style?.label ?? label).lineLimit(1).truncationMode(.middle)
+                            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(supportingInk)
+                        }
+                    }
+                    .help(label)
+                    .accessibilityLabel(label)
+                    .accessibilityValue(store.style?.label ?? SettingsDeclaration.text("settings-format-default"))
+                    .disabled(store.busy || store.model == nil)
+                }
+            }
+            .popover(isPresented: $choosingStyle) {
+                CitationStyleSearch(prompt: SettingsDeclaration.text("palette-search-formats"),
+                                    defaultLabel: SettingsDeclaration.text("settings-format-default"),
+                                    selection: $store.style, search: store.citationStyles, choosing: $choosingStyle)
+            }
         }
         .visibilityPriority(.high)
-        ToolbarItem(placement: .primaryAction) {
-            let filter = SettingsDeclaration.text("home-local-filter")
+        .hidden(store.showingLibraryCheck)
+        ToolbarItem(id: "ibis.filter", placement: .primaryAction) {
+            let filtering = store.section == .library
+            let label = filtering ? SettingsDeclaration.text("home-local-filter") : SettingsDeclaration.text("home-export-references")
+            let tools = store.reports[.thisDocument]?.tools
             Menu {
-                if let library = store.library { LibraryFiltersMenu(store: store, library: library) }
-            } label: {
-                Label(filter, systemImage: store.filterValue.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-            }
-            .help(filter)
-            .accessibilityValue(Text(store.filterValue))
-            .menuIndicator(.hidden)
-            .disabled(store.section != .library || store.library == nil)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                if let library = store.library, store.model != nil {
-                    Button(SettingsDeclaration.text("home-add-reference")) { addingRecord = true }.disabled(!library.canAdd)
-                    Button(SettingsDeclaration.text("home-start-references")) { store.startReferences?(NSApp.keyWindow) }
-                    Button(SettingsDeclaration.text("home-paste-to-add")) { store.openAddReference() }.disabled(!library.canAdd)
-                    Button(SettingsDeclaration.text("home-local-import")) { store.chooseLibraryFiles() }.disabled(!library.canAdd)
-                    Button(SettingsDeclaration.text("intake-folder")) { store.chooseLibraryFiles(folder: true) }.disabled(!library.canAdd)
+                if filtering, let library = store.library {
+                    LibraryFiltersMenu(store: store, library: library)
+                } else if let tools {
+                    Text(tools.summary)
+                    HomeExportOptions(choices: tools.exports, export: store.exportDocument)
                 }
             } label: {
-                Label(PickerWords.text(.verifyAdd), systemImage: "plus")
+                let filter = store.filterValue.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
+                Label(label, systemImage: filtering ? filter : "arrow.up.doc")
             }
-            .help(PickerWords.text(.verifyAdd))
-            .disabled(store.section != .library || store.library == nil || store.busy
-                      || store.libraryLoading || store.libraryReadError != nil)
+            .help(label)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(Text(label))
+            .accessibilityValue(Text(filtering ? store.filterValue : ""))
+            .disabled(filtering ? store.library == nil : store.busy || tools?.exports.isEmpty != false)
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
+        ToolbarItem(id: "ibis.add", placement: .primaryAction) {
+            ZStack {
+                if store.section == .thisDocument {
+                    Button(SettingsDeclaration.text("home-choose-document"), systemImage: "doc.badge.plus", action: store.chooseDocument)
+                        .help(SettingsDeclaration.text("home-choose-document"))
+                        .disabled(store.busy)
+                } else {
+                    libraryAdd
+                }
+            }
+            .labelStyle(.iconOnly)
+        }
+        .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
         ToolbarSpacer(.fixed, placement: .primaryAction)
+            .hidden(store.showingLibraryCheck)
         ToolbarItem(placement: .primaryAction) {
             Button(SettingsDeclaration.text("home-share-action"), systemImage: "square.and.arrow.up", action: store.shareShown)
                 .help(SettingsDeclaration.text("home-share-action"))
-                .disabled(store.section != .library || store.libraryRows.isEmpty || store.libraryLoading
-                          || store.busy || store.libraryReadError != nil)
+                .disabled(!store.canShareShown)
         }
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(placement: .primaryAction) {
-            let cite = SettingsDeclaration.text("home-local-cite")
-            Button(cite, systemImage: "document.on.document") { store.copy(store.selectedItems, app: store.listApp) }
-                .help(cite)
-                .disabled(store.section != .library || store.chosen.isEmpty || store.busy || store.libraryLoading)
+            let library = store.section == .library
+            let label = library ? SettingsDeclaration.text("home-local-cite") : SettingsDeclaration.text("session-copy")
+            Button(label, systemImage: "document.on.document") {
+                if library { store.copy(store.selectedItems, app: store.listApp) }
+                else { store.copyBibliography() }
+            }
+            .help(label)
+            .disabled(store.busy || (library ? store.chosen.isEmpty || store.libraryLoading
+                || store.libraryReadError != nil : store.bibliography == nil))
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
-                .symbolVariant(store.libraryPane == nil ? .none : .fill)
-                .help(SettingsDeclaration.text("home-local-details"))
-                .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
+        .hidden(store.showingLibraryCheck)
+        ToolbarItem(id: "ibis.inspect", placement: .primaryAction) {
+            ZStack {
+                if let check = document?.checkAction {
+                    HomeActionButton(store: store, action: check, symbol: "checklist")
+                } else {
+                    Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
+                        .symbolVariant(store.libraryPane == nil ? .none : .fill)
+                        .help(SettingsDeclaration.text("home-local-details"))
+                        .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
+                }
+            }
+            .labelStyle(.iconOnly)
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let document, store.model != nil {
-                    HomeListActions(store: store, choosingStyle: $choosingStyle)
                     HomeDocumentActions(store: store, document: document)
-                    if let check = document.checkAction {
-                        Divider()
-                        HomeActionButton(store: store, action: check)
-                    }
                 } else if store.section == .library, let library = store.library {
                     HomeLibraryActions(store: store, library: library, choosingStyle: $choosingStyle)
                 }
@@ -262,38 +305,29 @@ private struct HomeRoot: View {
                 Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
             }
             .menuIndicator(.hidden)
-            .popover(isPresented: $choosingStyle) {
-                if store.model != nil {
-                    CitationStyleSearch(prompt: SettingsDeclaration.text("palette-search-formats"), defaultLabel: SettingsDeclaration.text("settings-format-default"),
-                                        selection: $store.style, search: store.citationStyles, choosing: $choosingStyle)
-                }
-            }
+            .accessibilityLabel(Text(PickerWords.text(.actionsTitle)))
             .help(PickerWords.text(.actionsTitle))
             .disabled(store.busy || (document == nil && (store.section != .library || store.library == nil)))
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
     }
-}
 
-struct HomeListActions: View {
-    @ObservedObject var store: HomeStore
-    @Binding var choosingStyle: Bool
-
-    var body: some View {
-        let library = store.section == .library
-        let empty = library ? store.libraryRows.isEmpty || store.libraryLoading : store.shownItems.isEmpty
-        Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
-            .disabled(empty || (!library && store.bibliography == nil))
-        Button([SettingsDeclaration.text("home-citation-style"), store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
-            choosingStyle = true
+    private var libraryAdd: some View {
+        Menu {
+            if let library = store.library, store.model != nil {
+                Button(SettingsDeclaration.text("home-add-reference")) { addingRecord = true }.disabled(!library.canAdd)
+                Button(SettingsDeclaration.text("home-start-references")) { store.startReferences?(NSApp.keyWindow) }
+                Button(SettingsDeclaration.text("home-paste-to-add")) { store.openAddReference() }.disabled(!library.canAdd)
+                Button(SettingsDeclaration.text("home-local-import")) { store.chooseLibraryFiles() }.disabled(!library.canAdd)
+                Button(SettingsDeclaration.text("intake-folder")) { store.chooseLibraryFiles(folder: true) }.disabled(!library.canAdd)
+            }
+        } label: {
+            Label(PickerWords.text(.verifyAdd), systemImage: "plus")
         }
-        Button(SettingsDeclaration.text("home-share-action"), action: store.shareShown)
-            .disabled(library ? empty || store.libraryReadError != nil : store.reports[.thisDocument]?.tools?.pack == nil)
-        if library {
-            Menu(SettingsDeclaration.text("home-export-references")) {
-                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(store.selectedItems, choice: $0) }
-            }.disabled(empty)
-        }
+        .help(PickerWords.text(.verifyAdd))
+        .disabled(store.library == nil || store.busy
+                  || store.libraryLoading || store.libraryReadError != nil)
     }
 }
 
@@ -302,14 +336,10 @@ private struct HomeDocumentActions: View {
     let document: HomeDocument
 
     var body: some View {
-        if let tools = store.reports[.thisDocument]?.tools, !tools.exports.isEmpty {
-            Menu(SettingsDeclaration.text("home-export-references")) {
-                Text(tools.summary)
-                HomeExportOptions(choices: tools.exports, export: store.exportDocument)
-            }
-            if let finish = tools.finish {
-                Button(SettingsDeclaration.text("home-finish-document")) { store.finishDocument(finish) }
-            }
+        Button(SettingsDeclaration.text("home-save-bibliography"), action: store.saveBibliography)
+            .disabled(!store.canShareShown)
+        if let finish = store.reports[.thisDocument]?.tools?.finish {
+            Button(SettingsDeclaration.text("home-finish-document")) { store.finishDocument(finish) }
         }
         let actions = document.actions.filter { $0 != document.checkAction }
         if !actions.isEmpty {

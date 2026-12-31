@@ -18,8 +18,7 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
     if text.trim().is_empty() {
         return Ok(records.finish());
     }
-    let ibis = text.starts_with(&ibis_core::csv::header());
-    let first = text.lines().next().unwrap_or_default();
+    let first = text.split(['\r', '\n']).next().unwrap_or_default();
     // A spreadsheet set to a comma decimal separates cells with semicolons.
     let separator = if first.matches(';').count() > first.matches(',').count() {
         ';'
@@ -49,6 +48,9 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
     if !columns.contains(&"type") || !columns.contains(&"title") {
         return Err(SourceError::CsvTemplate);
     }
+    // Column order and spelling can change in a spreadsheet. Only marked
+    // rows use Ibis's encoded names, dates and formula guards.
+    let marker = columns.iter().position(|name| *name == "ibis");
     for (line, row) in rows {
         if row
             .as_ref()
@@ -63,6 +65,11 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
             if cells.len() != columns.len() {
                 return Err((WarningCause::WrongCells, None));
             }
+            let ibis = match marker.map(|i| cells[i].trim()) {
+                Some("1") => true,
+                None | Some("") => false,
+                _ => return Err((WarningCause::Value, Some("ibis"))),
+            };
             csl(&columns, &cells, ibis)
         });
         match parsed {
@@ -105,16 +112,19 @@ fn csl(columns: &[&str], cells: &[String], ibis: bool) -> Result<(BTreeMap<Strin
     let mut csl = BTreeMap::new();
     let mut dropped = false;
     for (&column, cell) in columns.iter().zip(cells) {
+        // The writer guards only at the start of a cell. Trimming first can
+        // turn an actual apostrophe after a space into a supposed guard.
         let cell = if ibis {
-            ibis_core::csv::unguard(cell.trim())
+            ibis_core::csv::unguard(cell)
         } else {
             cell.trim()
         };
-        if cell.is_empty() {
+        if cell.trim().is_empty() {
             continue;
         }
         let value = match column {
-            "type" if crate::csl_json::valid_type(cell) => Value::String(cell.into()),
+            "ibis" => continue,
+            "type" if crate::csl_json::valid_type(cell.trim()) => Value::String(cell.trim().into()),
             "type" => return Err((WarningCause::UnknownType, None)),
             "author" | "editor" => Value::Array(
                 cell.split(';')
@@ -126,7 +136,7 @@ fn csl(columns: &[&str], cells: &[String], ibis: bool) -> Result<(BTreeMap<Strin
                     })
                     .collect(),
             ),
-            "issued" | "accessed" => date(cell, ibis).unwrap_or_else(|| serde_json::json!({"literal":cell})),
+            "issued" | "accessed" => date(cell.trim(), ibis).unwrap_or_else(|| serde_json::json!({"literal":cell})),
             "ISBN" | "ISSN" => {
                 let kind = if column == "ISBN" { Serial::Isbn } else { Serial::Issn };
                 match serials(kind, &[cell]) {

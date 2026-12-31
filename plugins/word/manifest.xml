@@ -112,7 +112,7 @@
                   <Label resid="Ibis.Label"/>
                   <Supertip>
                     <Title resid="Ibis.Label"/>
-                    <Description resid="Ibis.Tooltip"/>
+                    <Description resid="Ibis.Tooltip.Slide"/>
                   </Supertip>
                   <Icon>
                     <bt:Image size="16" resid="Ibis.Icon16"/>
@@ -150,7 +150,7 @@
                   <Label resid="Ibis.Label"/>
                   <Supertip>
                     <Title resid="Ibis.Label"/>
-                    <Description resid="Ibis.Tooltip"/>
+                    <Description resid="Ibis.Tooltip.Cell"/>
                   </Supertip>
                   <Icon>
                     <bt:Image size="16" resid="Ibis.Icon16"/>
@@ -187,6 +187,8 @@
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="Ibis.Tooltip" DefaultValue="Search your library and cite here"/>
+        <bt:String id="Ibis.Tooltip.Slide" DefaultValue="Search your library and insert citation text on the current slide"/>
+        <bt:String id="Ibis.Tooltip.Cell" DefaultValue="Search your library and insert citation text in the current cell"/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

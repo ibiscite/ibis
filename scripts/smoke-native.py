@@ -117,8 +117,6 @@ class MacOS:
 
     @staticmethod
     def preflight(shortcut):
-        if running("TextEdit"):
-            raise Unavailable("Quit TextEdit before the journey; it opens its own invented document")
         if running("IbisNative") and shortcut == DEFAULT_SHORTCUT:
             raise Unavailable(ANOTHER_IBIS)
 
@@ -136,7 +134,7 @@ class MacOS:
             raise Unavailable("The macOS journey helper could not be built") from None
         if not self.helper("trusted")["accessibility"]:
             raise Unavailable("Give this terminal Accessibility access in System Settings > Privacy & Security")
-        self.kept_clipboard = kept_clipboard()
+        self.kept_clipboard = kept_clipboard(wait=30)
         try:
             self.kept_clipboard.__enter__()
         except TimeoutError as error:
@@ -226,13 +224,24 @@ class MacOS:
         return self.helper("front")
 
     def open_document(self, document):
-        subprocess.run(["open", "-a", "TextEdit", str(document)], check=True, timeout=30)
+        # A previous run can leave TextEdit running without windows. Open a
+        # separate instance and accept only its exact disposable document.
+        before = subprocess.run(["pgrep", "-x", "TextEdit"], capture_output=True, text=True, timeout=10)
+        if before.returncode not in (0, 1):
+            raise Unavailable("Cannot identify existing TextEdit processes")
+        existing = set(before.stdout.split())
+        subprocess.run(["open", "-n", "-a", "TextEdit", str(document)], check=True, timeout=30)
+
         def textedit():
             front = self.front()
-            return front if front["bundle"] == "com.apple.TextEdit" else None
-        wait_for(textedit, "TextEdit in front with the invented document")
-        self.editor = textedit()["pid"]
+            pid = front["pid"]
+            if (front["bundle"] == "com.apple.TextEdit" and str(pid) not in existing
+                    and self.helper("document", pid, document).get("available")):
+                return pid
+            return None
+        self.editor = wait_for(textedit, "TextEdit in front with the invented document")
         self.document_path = document
+        os.environ["IBIS_TRY_DOCUMENT"] = str(document)
         wait_for(lambda: self.document().get("text") == JOURNEY_DOCUMENT, "TextEdit shows the invented document")
         def writing():
             return (self.helper("focus").get("pid") == self.editor
@@ -246,7 +255,7 @@ class MacOS:
         self.helper("select", self.editor, self.document_path, start, length)
 
     def document_in_front(self):
-        return self.front()["bundle"] == "com.apple.TextEdit"
+        return self.front()["pid"] == self.editor
 
     def open_collector(self, folder, received):
         title = f"{COLLECTOR_TITLE}-{folder.name}"
@@ -297,6 +306,7 @@ class MacOS:
         self.kept_clipboard.__exit__(None, None, None)
         # A person can open another window while the journey is running.
         if self.editor:
+            os.environ.pop("IBIS_TRY_DOCUMENT", None)
             self.helper("close-document", self.editor, self.document_path)
         if self.collector:
             if self.collector_pid and self.collector_pid > 1:
@@ -323,12 +333,12 @@ class LibraryPage:
         wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", say("verify-add"))["found"], "the Library opens")
 
     def command(self, words):
-        if words == say("picker-choose-library-menu"):
-            words = say("picker-switch-library")  # What the Mac calls it once a library is chosen.
         self.native.helper("key", "k", "cmd")
+        wait_for(lambda: self.native.ibis_focused(field=say("palette-actions-title")), "Commands takes the keyboard")
         self.native.helper("type", words)
-        wait_for(lambda: words in self.native.ibis_strings(), f"the picker offers {words}")
-        self.native.helper("key", "return")
+        # The search field echoes the query before the command has arrived.
+        wait_for(lambda: self.native.helper("picker-press", self.native.app.pid, words)["done"],
+                 f"the picker offers {words}")
 
     def control(self, roles, name, nth=0, *action):
         return self.native.helper("control", self.native.app.pid, roles, name, nth, *action)
@@ -341,6 +351,9 @@ class LibraryPage:
     def press(self, name):
         if name == say("home-attach-pdf"):  # What can be done with the chosen reference is in the menu.
             return self.act(name)
+        if name == say("picker-undo"):
+            # A refusal replaces the receipt. Commands still offers Undo for the same file.
+            return self.act(say("home-local-undo-file", file=self.library_file))
         wait_for(lambda: self.control("AXButton", name, 0, "press").get("done"), f"{name} is available")
 
     def menu(self, button, *entries):
@@ -375,6 +388,7 @@ class LibraryPage:
 
     def choose_library(self, file):
         self.go_to(file)
+        self.library_file = file.name
 
     def go_to(self, file):
         dialog = lambda *press: self.native.helper("file-dialog", self.native.app.pid, *press)
@@ -454,10 +468,15 @@ class LibraryPage:
         self.open()
 
     def library_again(self):
-        if self.native.picker_onscreen():
+        # Closing the file panel and returning the keyboard are separate AppKit events.
+        wait_for(lambda: self.native.ibis_focused() or not self.native.last_picker["onscreen"],
+                 "the picker takes the keyboard after the file panel")
+        if self.native.last_picker["onscreen"]:
             self.native.key("Escape")
             wait_for(lambda: not self.native.picker_onscreen(), "Escape hides the picker")
         wait_for(lambda: self.native.helper("raise", self.native.app.pid)["done"], "the Library comes forward")
+        wait_for(lambda: self.control(self.fields, say("picker-search-label")).get("value") == "",
+                 "the new library clears the previous search")
 
     def leave_library(self):
         pass  # The steps after it read the clipboard.
@@ -472,6 +491,14 @@ class LibraryPage:
 
     def tool(self, name):
         self.act(name)
+
+    def preview_share(self, look):
+        self.press(say("home-share-action"))
+        wait_for(lambda: self.control("AXSheet", "")["found"]
+                 and any("Paper coast" in line for line in self.native.ibis_strings()), "the bibliography preview")
+        look(self.picture)
+        self.keys("key", "escape")
+        wait_for(lambda: not self.control("AXSheet", "")["found"], "Escape closes Share")
 
     def page_text(self, title, words):
         self.choose(title)
@@ -515,7 +542,8 @@ class LibraryPage:
 
     def typed(self, text):
         # With the list of commands open, the same field searches that.
-        assert self.native.ibis_focused() or self.native.ibis_focused(field="Search commands"), "the picker lost the keyboard"
+        wait_for(lambda: self.native.ibis_focused() or self.native.ibis_focused(field=say("palette-actions-title")),
+                 "the picker has the keyboard before typing")
         self.native.helper("type", text)
 
     def rub_out(self):
@@ -656,7 +684,8 @@ def journey_main(args):
         app = MacApp(args.app, profile)
         native.app = app
         # Ibis shows its picker once it starts; wait for the library, then hide it.
-        wait_for(native.ibis_focused, "the first picker has the keyboard", timeout=60)
+        wait_for(lambda: native.ibis_focused() and shows(native.ibis_strings(), JOURNEY_TITLE),
+                 "the first picker has the keyboard and shows the library", timeout=60)
         native.key("Escape")
         wait_for(lambda: not native.picker_onscreen(), "Escape hides the first picker")
         passed("the app starts and Escape hides its first picker")

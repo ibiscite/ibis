@@ -145,9 +145,13 @@ impl Destination for Module {
         let language = request.language;
         let read = || {
             let bytes = run("status")?;
+            use ibis_core::contract::Envelope;
+            let Envelope::Success(report) = serde_json::from_slice::<Envelope<WordReport>>(&bytes).ok()? else {
+                return None;
+            };
             let WordReport {
                 mut details, copies, ..
-            } = serde_json::from_slice(&bytes).ok()?;
+            } = report.data;
             details.serving |= request.server_ready == Some(true);
             if copies.is_some() && request.placement_blocked == Some(false) {
                 details.unreadable = false;

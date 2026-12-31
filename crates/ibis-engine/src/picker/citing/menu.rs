@@ -195,7 +195,7 @@ impl Session {
 
     /// Whether the picker shows the style of a Word document. Citations keep
     /// it, so choosing another one restyles the document.
-    pub(super) fn restyles(&self) -> bool {
+    pub(in crate::picker) fn restyles(&self) -> bool {
         let front = &self.known.front;
         self.fixed_style && !front.writer && !front.pane && !front.editor && self.word_format(Id::WordRestyle).is_some()
     }
@@ -351,6 +351,11 @@ impl Session {
             }
             .map(str::to_owned);
             if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == key) {
+                // A document undo changes Word, not the draft. Display the same
+                // specific action that was matched by the command search.
+                if id == Undo {
+                    button.label.clone_from(&label);
+                }
                 // Add's key moves to its waiting twin while there is nothing to add.
                 if id != Toggle || button.off.is_none() {
                     button.keys = keys;
@@ -537,7 +542,13 @@ impl Session {
                 let language = self.language;
                 let w = |id, args: &[(&str, &str)]| crate::catalogue::say(language, id, args);
                 let mut controls = vec![];
-                if let Some(scope) = &self.scope {
+                if self.restyles() {
+                    about = Some(format!(
+                        "{} · {}",
+                        say("picker-word-restyle"),
+                        w("picker-native-format-value", &[("format", &scene.format)])
+                    ));
+                } else if let Some(scope) = &self.scope {
                     let current = self.current_style().unwrap_or_default();
                     let once = |id: &str| (Some(id) != scope.format.as_deref()).then(|| id.to_owned());
                     let choice = formats

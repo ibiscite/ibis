@@ -136,6 +136,13 @@ struct PreviewOptions {
     find: Option<String>,
 }
 
+fn preview_launch(args: &[std::ffi::OsString]) -> bool {
+    matches!(
+        args.first().and_then(|flag| flag.to_str()),
+        Some("--preview" | "--preview-key")
+    )
+}
+
 fn preview_options(args: &[std::ffi::OsString]) -> Option<PreviewOptions> {
     let mut options = PreviewOptions::default();
     let (switches, remainder) = args.as_chunks::<2>();
@@ -229,7 +236,7 @@ fn main() -> ExitCode {
     }
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let writer = matches!(arguments.as_slice(), [flag, token] if flag == "--writer" && token.len() == 32);
-    let preview = arguments.first().is_some_and(|argument| argument == "--preview");
+    let preview = preview_launch(&arguments);
     let evidence = matches!(arguments.as_slice(), [flag, _] if flag == "--evidence");
     let file = match arguments.as_slice() {
         [] => None,
@@ -316,28 +323,20 @@ fn main() -> ExitCode {
                 picker.open_preview_target(app.upcast_ref(), target, None, None, None);
             } else if args.len() == 1 && args[0] == "--walker" {
                 system_search::walker(app.upcast_ref());
-            } else if args.first().is_some_and(|argument| argument == "--preview") {
+            } else if preview_launch(args) {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
                     return glib::ExitCode::FAILURE;
                 };
                 let Some(PreviewOptions { library, page, find }) = preview_options(&args[2..]) else {
                     return glib::ExitCode::FAILURE;
                 };
-                let path = std::path::Path::new(target);
-                let path = command
-                    .cwd()
-                    .map(|cwd| cwd.join(path))
-                    .unwrap_or_else(|| path.to_path_buf());
-                let target = if path.is_file()
-                    || target.starts_with(['.', '/'])
-                    || target.to_ascii_lowercase().ends_with(".pdf")
-                {
-                    ibis_engine::preview::contract::PreviewTargetRequest::File {
-                        path: path.to_string_lossy().into_owned(),
-                    }
+                use ibis_engine::preview::contract::PreviewTargetRequest;
+                let target = if args[0] == "--preview-key" {
+                    PreviewTargetRequest::Key { key: target.to_owned() }
                 } else {
-                    ibis_engine::preview::contract::PreviewTargetRequest::Key {
-                        key: target.to_string(),
+                    let path = command.cwd().unwrap_or_default().join(target);
+                    PreviewTargetRequest::File {
+                        path: path.to_string_lossy().into_owned(),
                     }
                 };
                 picker.open_preview_target(app.upcast_ref(), target, library, page, find);

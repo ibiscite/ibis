@@ -25,8 +25,8 @@ struct ReviewChangesView: View {
         switch changes.presentation {
         case .batch:
             VStack(alignment: .leading, spacing: DesignTokens.gapSection) {
-                Text(SettingsDeclaration.text("home-review-changes")).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
                 header
+                Divider()
                 if showsDiff {
                     UnifiedDiffView(diff: changes.diff)
                         .frame(idealHeight: MacLayout.sheetSize.height)
@@ -40,13 +40,14 @@ struct ReviewChangesView: View {
                 }
                 actions
             }
-            .padding()
-            .frame(width: MacLayout.sheetSize.width)
+            .padding(DesignTokens.gapSection)
+            .frame(width: min(MacLayout.sheetSize.width, (store.window?.contentLayoutRect.width ?? MacLayout.homeSize.width) - 2 * DesignTokens.gapSection))
             .frame(maxHeight: MacLayout.sheetSize.height)
             .interactiveDismissDisabled(store.busy)
         case .inline, .diff:
-            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                 header
+                Divider()
                 if showsDiff || changes.presentation == .diff {
                     UnifiedDiffView(diff: changes.diff)
                         .frame(height: MacLayout.sheetSize.height / 2)
@@ -61,27 +62,31 @@ struct ReviewChangesView: View {
     }
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                // The end of a path names the file, so a long one loses its middle.
-                Text(changes.file)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(changes.file)
-                Text(changes.summary).foregroundStyle(supportingInk)
+        HStack(spacing: DesignTokens.gapGroup) {
+            if changes.presentation == .batch {
+                Image(systemName: changes.destructive ? "exclamationmark.triangle.fill" : "doc.text.magnifyingglass")
+                    .font(.title)
+                    .foregroundStyle(changes.destructive ? Color.orange : Color.accentColor)
+                    .accessibilityHidden(true)
             }
-            Spacer()
-            if changes.presentation != .diff && !changes.diff.isEmpty {
-                // A form would spread a labelled switch across the row.
-                Text(SettingsDeclaration.text("home-show-diff")).accessibilityHidden(true)
-                BareSwitch(SettingsDeclaration.text("home-show-diff"), isOn: $showsDiff).controlSize(.small)
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                if changes.presentation == .batch {
+                    Text(SettingsDeclaration.text("home-review-changes"))
+                        .macTextStyle(.title2).fontWeight(.semibold)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(changes.summary).macTextStyle(.headline)
+                Text(verbatim: (changes.file as NSString).abbreviatingWithTildeInPath)
+                    .macTextStyle(.callout).foregroundStyle(supportingInk)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(changes.file).textSelection(.enabled)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var entries: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+        SteadyStack(count: changes.entries.count, spacing: DesignTokens.gapGroup) {
             ForEach(Array(changes.entries.enumerated()), id: \.offset) { index, entry in
                 if index > 0 { Divider() }
                 EntryChangeRow(entry: entry)
@@ -91,18 +96,38 @@ struct ReviewChangesView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: DesignTokens.gapRelated) {
-            Spacer()
-            if store.busy { ProgressView().controlSize(.small) }
-            Button(SettingsDeclaration.text("home-cancel")) { store.cancelReview(review) }
-                .keyboardShortcut(.cancelAction)
-                .focused($cancelFocused)
-                .onAppear { cancelFocused = true }
-            Button(changes.apply) { store.applyReview(review) }
-                .buttonStyle(.borderedProminent)
-                .anchor(.systemButton, if: ReviewState.requested != nil)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DesignTokens.gapRelated) {
+                diffToggle
+                Spacer()
+                buttons
+            }
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                diffToggle
+                HStack {
+                    Spacer()
+                    buttons
+                }
+            }
         }
         .disabled(store.busy)
+    }
+
+    @ViewBuilder private var diffToggle: some View {
+        if changes.presentation != .diff && !changes.diff.isEmpty {
+            Toggle(SettingsDeclaration.text("home-show-diff"), isOn: $showsDiff).toggleStyle(.checkbox)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if store.busy { ProgressView().controlSize(.small) }
+        Button(SettingsDeclaration.text("home-cancel")) { store.cancelReview(review) }
+            .keyboardShortcut(.cancelAction)
+            .focused($cancelFocused)
+            .onAppear { cancelFocused = true }
+        let apply = Button(changes.apply, role: changes.destructive ? .destructive : nil) { store.applyReview(review) }
+            .anchor(.systemButton, if: ReviewState.requested != nil)
+        if changes.destructive { apply } else { apply.primaryActionStyle() }
     }
 }
 
@@ -112,29 +137,62 @@ struct EntryChangeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-            HStack(spacing: DesignTokens.gapRelated) {
-                ChangeBadge(kind: entry.change, label: label(entry.change))
-                Text(entry.displayKey).macTextStyle(.body, monospaced: true)
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
+                Text(entry.title ?? entry.displayKey).macTextStyle(.headline).textSelection(.enabled)
+                Spacer(minLength: 0)
+                ChangeBadge(kind: entry.change, label: label(entry.change)).fixedSize()
             }
-            if let title = entry.title {
-                Text(title).foregroundStyle(supportingInk)
+            if entry.title != nil {
+                Text(entry.displayKey).macTextStyle(.callout, monospaced: true)
+                    .foregroundStyle(supportingInk).textSelection(.enabled)
             }
             if !entry.fields.isEmpty {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: DesignTokens.gapRelated,
                      verticalSpacing: DesignTokens.gapTight) {
                     ForEach(entry.fields, id: \.self) { field in
                         GridRow {
-                            Text(field.field).foregroundStyle(.primary)
+                            Text(field.field).foregroundStyle(supportingInk)
                                 .gridColumnAlignment(.trailing)
-                            Text(field.comparison)
+                            if let before = field.before, let after = field.after {
+                                FieldComparison(before: before, after: after)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(field.comparison)
+                            } else {
+                                Text(field.comparison)
+                            }
                         }
-                        .macTextStyle(.subheadline)
+                        .macTextStyle(.callout)
                         .textSelection(.enabled)
                     }
                 }
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The same reading order for a proposed key rename and a library edit.
+struct FieldComparison: View {
+    let before: String
+    let after: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            line("−", before, .red)
+            line("+", after, .green)
+        }
+        .textSelection(.enabled)
+    }
+
+    private func line(_ sign: String, _ value: String, _ tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
+            Text(verbatim: sign).fontWeight(.semibold).monospaced()
+            Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DesignTokens.gapRelated)
+        .padding(.vertical, DesignTokens.gapTight)
+        .background(tint.opacity(MacLayout.tintOpacity), in: .rect(cornerRadius: DesignTokens.radiusSmall))
     }
 }
 
@@ -163,9 +221,8 @@ struct ChangeBadge: View {
 struct UnifiedDiffView: View {
     let diff: String
 
-    private var lines: [Substring] { diff.split(separator: "\n", omittingEmptySubsequences: false) }
-
     var body: some View {
+        let lines = diff.split(separator: "\n", omittingEmptySubsequences: false)
         ScrollView([.vertical, .horizontal]) {
             SteadyStack(count: lines.count, spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in

@@ -133,7 +133,7 @@ struct ResultRow: View {
             }
         }
         .padding(.vertical, size == .small ? scale.tightSpacing : scale.spacing)
-        .padding(.horizontal, scale.inset)
+        .padding(.horizontal, scale.rowPadding)
         .background(fill, in: scale.cardShape)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }

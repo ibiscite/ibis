@@ -18,8 +18,15 @@ public sealed partial class PickerWindow
     {
         var panel = shown?.Panel;
         var references = shown?.Citation?.References ?? [];
-        referencesOpen &= panel is null && references.Length > 0;
+        // Use the vacant results area after Add. A disclosure choice lasts
+        // until the next query, even when the preview finishes rendering.
+        if (panel is not null || references.Length == 0) referenceChoice = null;
+        referencesOpen = panel is null && references.Length > 0 && (referenceChoice ??
+            (shown is { Searching: false, Empty: null, Clue: null, Peek: null } && Search.Text.Length == 0 &&
+             shown.Sections.All(section => section.Rows.Length == 0) && references.All(reference => reference.Added)));
         ShelfChevron.Glyph = referencesOpen ? "\uE70E" : "\uE70D";
+        UpdateExpandedCitation();
+        CitationProblems.Visibility = Shown(!referencesOpen && CitationProblems.Text.Length > 0);
         ShowPaper(shown?.Peek);
         ShowMenu(panel as PickerPanelMenu);
 
@@ -50,6 +57,8 @@ public sealed partial class PickerWindow
                 break;
         }
         PanelArea.Visibility = Shown(PanelContent.Children.Count > 0);
+        if (!wasOpen && referencesOpen)
+            PanelArea.ChangeView(null, 0, null, true);
         if (wasOpen && PanelArea.Visibility == Visibility.Collapsed && active)
             FocusPicker();
         ApplyFrame();
@@ -172,14 +181,22 @@ public sealed partial class PickerWindow
     private bool settingField;
     // The buttons of Commands and formats as last shown, and the one whose key came before this opening's first scene.
     private PickerButton[] menuKeys = [];
-    private string? earlyMenu;
+    private (string Id, string Key)? earlyMenu;
+
+    private void CancelMenuInput()
+    {
+        ReleaseLetters();
+        holding++;
+        ClearMenuChoice();
+        menuClick = null;
+    }
 
     private static bool OpensMenu(PickerButton button) => button.Id is "cmd-Actions" or "cmd-Format";
 
     private bool HoldEarlyMenu(string pressed)
     {
         if (Array.Find(menuKeys, button => PickerKeys.Has(button.Keys, pressed)) is not { } button) return false;
-        earlyMenu = button.Id;
+        earlyMenu = (button.Id, pressed);
         HoldLetters();
         return true;
     }
@@ -187,9 +204,10 @@ public sealed partial class PickerWindow
     private void PressEarlyMenu(PickerScene shown)
     {
         if (shown.Buttons.Any(OpensMenu)) menuKeys = shown.Buttons.Where(OpensMenu).ToArray();
-        if (earlyMenu is not { } id || shown.Panel is not null || Named(id) is not { Off: null }) return;
+        if (earlyMenu is not { } request || shown.Panel is not null || Named(request.Id) is not { Off: null } button) return;
         earlyMenu = null;
-        PressButton(id);
+        if (PickerKeys.Has(button.Keys, request.Key)) PressButton(button.Id);
+        else RestoreLetters();
     }
 
     private async void HoldLetters()
@@ -199,14 +217,18 @@ public sealed partial class PickerWindow
         int mine = ++holding;
         await Task.Delay(4000);
         // No menu came: the letters are typed text after all.
-        if (mine != holding) return;
-        earlyMenu = null;
+        if (mine == holding) RestoreLetters();
+    }
+
+    private void RestoreLetters()
+    {
         if (ReleaseLetters() is { Length: > 0 } letters)
-            Search.Text += letters;
+            Search.SelectedText = letters;
     }
 
     private string? ReleaseLetters()
     {
+        earlyMenu = null;
         var letters = heldForMenu;
         heldForMenu = null;
         return letters;
@@ -238,21 +260,70 @@ public sealed partial class PickerWindow
         args.Cancel = true;
     }
 
-    // Return on a marked command whose list still belongs to the letters before the last one. It is pressed once the list
-    // for all the letters is drawn, and only if the same command is still marked.
+    // Resolve navigation against the filtered list. Return can follow a mark
+    // only when the same enabled choice was visible at the time of the key.
+    private readonly List<int> menuSteps = [];
+    private PickerButton? menuMark;
     private (Gesture At, PickerButton Button, string Filter)? menuReturn;
 
-    private void FinishMenuReturn(PickerPanelMenu? menu)
+    private void ClearMenuChoice()
     {
-        if (menuReturn is not { } pressed) return;
-        if (menu is null || composing || pressed.At.Opening != session || MenuFilter.Text != pressed.Filter)
-            menuReturn = null;
-        else if (menu.Filter == pressed.Filter)
+        menuSteps.Clear();
+        menuMark = null;
+        menuReturn = null;
+    }
+
+    private PickerButton? MenuDestination(PickerPanelMenu menu)
+    {
+        var choices = Named(menu.Groups.SelectMany(group => group.Buttons)).Where(button => button.Off is null).ToArray();
+        if (choices.Length == 0) return null;
+        int at = Array.FindIndex(choices, button => button.Id == (menuMark?.Id ?? menu.Marked));
+        foreach (int step in menuSteps) at = Math.Clamp(at + step, 0, choices.Length - 1);
+        return at < 0 ? null : choices[at];
+    }
+
+    private void MoveMenu(PickerPanelMenu menu)
+    {
+        menuMark = MenuDestination(menu);
+        menuSteps.Clear();
+        if (menuMark is { } mark) Press(new PickerTouchMark(mark.Id));
+    }
+
+    private void AcceptMenu(PickerPanelMenu menu)
+    {
+        bool moving = menuSteps.Count > 0 || menuMark is not null;
+        if (!moving && (MenuList.SelectedItem is not ListViewItem { Tag: string selected } || selected != menu.Marked))
+            return;
+        if (moving || filterWaiting)
         {
-            menuReturn = null;
-            if (menu.Marked == pressed.Button.Id && Named(pressed.Button.Id) is { Off: null } now && now.Label == pressed.Button.Label)
-                Press(pressed.At with { Scene = scene!.Number }, new PickerTouchButton(now.Id));
+            if (MenuDestination(menu) is { } target && Drawn() is { } at)
+                menuReturn = (at, target, MenuFilter.Text);
         }
+        else if (menu.Marked is { } choice && Named(choice) is { Off: null })
+            PressButton(choice);
+    }
+
+    private void FinishMenuInput(PickerPanelMenu menu)
+    {
+        if (filterWaiting || composing) return;
+        if (menuSteps.Count > 0) MoveMenu(menu);
+        if (menuMark is { } mark)
+        {
+            if (Named(mark.Id) is not { Off: null } now || !Same(mark, now))
+            {
+                ClearMenuChoice();
+                return;
+            }
+            if (menuReturn is { } held && !Same(held.Button, mark)) menuReturn = null;
+            if (menu.Marked != mark.Id) return;
+            menuMark = null;
+        }
+        if (menuReturn is not { } pressed) return;
+        menuReturn = null;
+        if (pressed.At.Opening == session && menu.Filter == pressed.Filter &&
+            menu.Marked == pressed.Button.Id && scene is { } current && current.Main == pressed.Button.Id &&
+            Named(pressed.Button.Id) is { Off: null } button && Same(pressed.Button, button))
+            Press(pressed.At with { Scene = current.Number }, new PickerTouchButton(button.Id));
     }
 
     private void FilterChanged(TextBox sender, TextBoxTextChangingEventArgs args) => SendFilter();
@@ -262,7 +333,7 @@ public sealed partial class PickerWindow
         if (composing || scene?.Panel is not PickerPanelMenu || MenuFilter.Text == filter) return;
         filter = MenuFilter.Text;
         filterWaiting = true;
-        menuReturn = null;
+        ClearMenuChoice();
         Press(new PickerTouchFilter(filter));
     }
 
@@ -275,7 +346,7 @@ public sealed partial class PickerWindow
         {
             shownMenu = "";
             menuClick = null;
-            FinishMenuReturn(null);
+            ClearMenuChoice();
             ShowSample(null);
             if (MenuList.Items.Count > 0) MenuList.Items.Clear();
             if (wasOpen)
@@ -288,6 +359,7 @@ public sealed partial class PickerWindow
         }
         if (!wasOpen || MenuTitle.Text != menu.Title)
         {
+            ClearMenuChoice();
             filter = menu.Filter;
             MenuFilter.Text = filter;
             if (active) MenuFilter.Focus(FocusState.Programmatic);
@@ -334,7 +406,7 @@ public sealed partial class PickerWindow
             if (marked is not null)
                 MenuList.ScrollIntoView(marked);
         }
-        FinishMenuReturn(menu);
+        FinishMenuInput(menu);
     }
 
     private ListViewItem MenuRow(PickerButton button)
@@ -363,7 +435,10 @@ public sealed partial class PickerWindow
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
         item.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) =>
-            menuClick = (button.Id, Drawn())), true);
+        {
+            ClearMenuChoice();
+            menuClick = (button.Id, Drawn());
+        }), true);
         item.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) =>
         {
             var held = menuClick;
@@ -382,6 +457,7 @@ public sealed partial class PickerWindow
     private void MenuClicked(object sender, ItemClickEventArgs args)
     {
         var hit = menuClick;
+        ClearMenuChoice();
         menuClick = null;
         if (!filterWaiting && args.ClickedItem is FrameworkElement { Tag: string id } && (hit is null || hit.Value.Id == id))
             Press(hit is { } click ? click.At : Drawn(), new PickerTouchButton(id));

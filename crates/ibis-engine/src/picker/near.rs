@@ -107,22 +107,18 @@ impl Request {
                 .ok_or(ErrorCode::Cancelled)?
                 .explanation();
             let term = normalize(word);
-            let rows = hits
-                .iter()
-                .filter_map(|hit| {
-                    let mut row = search_row(
-                        engine,
-                        &query,
-                        hit,
-                        flags.as_deref(),
-                        zotero.as_ref(),
-                        language,
-                        details,
-                    )?;
-                    mark(&mut row, &term);
-                    Some(row)
-                })
-                .collect();
+            let mut rows = search_rows(
+                engine,
+                &query,
+                hits,
+                flags.as_deref(),
+                zotero.as_ref(),
+                language,
+                details,
+            );
+            for row in &mut rows {
+                mark(row, &term);
+            }
             sample.sections.push(PickerSection {
                 kind: PickerSectionKind::Closest,
                 heading: true,

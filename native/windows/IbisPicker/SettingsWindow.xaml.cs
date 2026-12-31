@@ -24,10 +24,11 @@ public sealed partial class SettingsWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Dictionary<string, string> drafts = [], unsubmitted = [];
     private readonly TextBox filter = new();
-    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight, HorizontalAlignment = HorizontalAlignment.Left,
+    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight,
         Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
     private PickerEngine? engine;
     private SettingsScreen? screen;
+    private SettingsRowId? returnRow;
     private bool drawing, active, closePending;
     private string? filterQuery;
     private long searchRevision;
@@ -48,7 +49,7 @@ public sealed partial class SettingsWindow : Window
         this.confirmSaved = confirmSaved;
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
-        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWindowsWidth;
+        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWidth;
         SearchBox.PlaceholderText = Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         additions = new PressCard { Content = Text("reviewAdditions"), Press = reviewAiAdditions, Visibility = Visibility.Collapsed };
@@ -57,8 +58,6 @@ public sealed partial class SettingsWindow : Window
         Rows.ZoteroWeb = () => ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
         Rows.OnSaved = () => { if (!active && Rows.Saved != null) Turn(new SettingsActRefresh()); };
         Layout.Content = content;
-        // One width on every page. Stretched up to a largest width, it would stand in the middle.
-        Layout.SizeChanged += (_, args) => content.Width = Math.Min(648, args.NewSize.Width);
         filter.TextChanged += async (_, _) =>
         {
             if (drawing || filter.Text == filterQuery || filter.Parent == null) return;
@@ -127,6 +126,13 @@ public sealed partial class SettingsWindow : Window
                 if (!ok) closePending = false;
             }
             if (Rows.IsClosed) return;
+            // Returning from a detail should put the keyboard back at the row that opened it.
+            if (input is SettingsActShow) returnRow = null;
+            else if (input is SettingsActPress press && screen is { Back: false } page && next.Back)
+                returnRow = page.Body.SelectMany(group => group.Rows)
+                    .FirstOrDefault(row => row.Parts.OfType<SettingsPartButton>().Any(button => button.Id == press.Id))?.Origin;
+            else if (screen is { Back: true } detail && !next.Back && next.Open == detail.Open)
+                reveal ??= returnRow;
             Draw(next, reveal, input is not (SettingsActShow or SettingsActBack) && next.Open == screen?.Open && next.Title == screen.Title);
         }
         catch (Exception error) when (PickerWindow.IsShellError(error))
@@ -203,7 +209,7 @@ public sealed partial class SettingsWindow : Window
                     : Render(panel, row, next.Number, restore);
                 if (control != null && (reveal != null && row.Origin == reveal || restore != null && Equals(control.Tag, restore))) target = control;
             }
-            if (group.Footer != null) panel.Children.Add(new TextBlock { Text = group.Footer, TextWrapping = TextWrapping.Wrap });
+            if (group.Footer is { } note) panel.Children.Add(Themed.Note(note));
         }
         drawing = false;
         if (before != null && before.Open != next.Open) Rows.LeavePage();
@@ -224,6 +230,9 @@ public sealed partial class SettingsWindow : Window
             target!.Loaded -= Reach;
             if (Rows.IsClosed || next != screen) return;
             revealing = null;
+            // A late save can finish loading the old editor after Tab has
+            // already moved into the next search. Keep typing in Search.
+            if (keep && reveal == null && SearchHasFocus()) return;
             Show();
             if (!target.Focus(FocusState.Keyboard)) return;
             // A group that is still unfolding moves the setting out of sight, so follow it.
@@ -265,12 +274,25 @@ public sealed partial class SettingsWindow : Window
                 var look = saved.Preferences;
                 var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
                 double scale = PickerWindow.ScaleFor(look.TextSize);
+                string summary = look.Density == Density.Large && result.Row.About is { Length: > 0 } about
+                    ? $"{result.Byline}\n{about}" : result.Byline;
+                var byline = Themed.Note(summary);
+                byline.FontSize = DesignTokens.BylineText * scale;
                 var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
-                    Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale, TextWrapping = TextWrapping.Wrap },
-                    Description = new TextBlock { Text = result.Byline, FontSize = DesignTokens.BylineText * scale, TextWrapping = TextWrapping.Wrap } };
-                AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
-                parent.Children.Add(sample);
-                return sample;
+                    Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale,
+                        FontWeight = result.TitleWeight, TextWrapping = TextWrapping.Wrap },
+                    Description = byline, IsTabStop = false };
+                AutomationProperties.SetName(sample, $"{result.Row.Title} {summary}");
+                // Use the relative opening width while keeping the text at reading size.
+                double width = LayoutTokens.PickerFrame(look.PickerSize).Width;
+                double inset = (LayoutTokens.PickerFrame(PickerSize.Large).Width - width) / 2;
+                var frame = new Grid();
+                foreach (double weight in new[] { inset, width, inset })
+                    frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+                Grid.SetColumn(sample, 1);
+                frame.Children.Add(sample);
+                parent.Children.Add(frame);
+                return null;
             default:
                 var control = Rows.Add(Declared(line.Origin!.Value), parent, updates);
                 if (control != null) control.Tag = line.Origin.ToString();
@@ -286,10 +308,7 @@ public sealed partial class SettingsWindow : Window
         if (line.Origin == SettingsRowId.AiApps && line.Parts.Length == 0)
         {
             parent.Children.Add(Themed.Heading(label));
-            var about = Themed.SecondaryText();
-            about.Text = description;
-            about.TextWrapping = TextWrapping.Wrap;
-            parent.Children.Add(about);
+            parent.Children.Add(Themed.Note(description));
             return null;
         }
         if (line.Timestamp is { } time) description += "\n" + DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture);
@@ -300,9 +319,20 @@ public sealed partial class SettingsWindow : Window
         {
             card.Press = () => Turn(new SettingsActPress(link.Id, number));
             card.Tag = link.Id;
-            card.Content = new TextBlock { Text = line.Trailing, MaxWidth = 180, TextWrapping = TextWrapping.Wrap };
-            AutomationProperties.SetItemStatus(card, line.Trailing);
-            AutomationProperties.SetAutomationId(card, $"SettingsLink{line.Origin}");
+            // A format is chosen here. Only links lead to another page.
+            if (line.Selected is bool selected)
+            {
+                card.IsActionIconVisible = selected;
+                if (selected) card.ActionIcon = new SymbolIcon(Symbol.Accept);
+            }
+            if (line.Trailing.Length > 0)
+            {
+                var value = Themed.Note(line.Trailing);
+                value.MaxWidth = 180;
+                card.Content = value;
+            }
+            AutomationProperties.SetItemStatus(card, line.Selected == true ? description : line.Trailing);
+            AutomationProperties.SetAutomationId(card, line.Origin == null ? $"SettingsDetail/{line.Id}" : $"SettingsLink{line.Origin}");
             return card;
         }
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
@@ -317,8 +347,6 @@ public sealed partial class SettingsWindow : Window
         {
             switch (part)
             {
-                // The card already says that it is the chosen one.
-                case SettingsPartButton when line.Selected == true: break;
                 case SettingsPartButton press:
                     var button = SettingsRows.Button(press.Label, () => Turn(new SettingsActPress(press.Id, number)));
                     if (press.Main) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -349,12 +377,16 @@ public sealed partial class SettingsWindow : Window
                     Add(menu, choice.Id);
                     break;
                 case SettingsPartField field:
+                    // Constrain long paths and addresses to the card, with Save below the editor.
+                    controls.Orientation = Orientation.Vertical;
+                    card.ContentAlignment = ContentAlignment.Vertical;
+                    card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                     Button? send = field.Submit == null ? null : new Button { Content = field.Submit, IsEnabled = false };
                     Control input;
                     Action save;
                     if (field.Typed == SettingsTextKind.Secret)
                     {
-                        var password = new PasswordBox { PlaceholderText = field.Placeholder, MinWidth = 200 };
+                        var password = new PasswordBox { PlaceholderText = field.Placeholder };
                         password.Unloaded += (_, _) => password.Password = "";
                         password.PasswordChanged += (_, _) => send!.IsEnabled = !string.IsNullOrWhiteSpace(password.Password);
                         save = () => { var secret = password.Password; password.Password = ""; Turn(new SettingsActEnter(field.Id, ""), secret: secret); };
@@ -363,7 +395,7 @@ public sealed partial class SettingsWindow : Window
                     else
                     {
                         var edits = send == null ? drafts : unsubmitted;
-                        var box = new TextBox { Text = edits.GetValueOrDefault(field.Id, field.Value), MinWidth = 180, PlaceholderText = field.Placeholder,
+                        var box = new TextBox { Text = edits.GetValueOrDefault(field.Id, field.Value), PlaceholderText = field.Placeholder,
                             InputScope = new InputScope { Names = { new InputScopeName(field.Typed switch {
                                 SettingsTextKind.Email => InputScopeNameValue.EmailSmtpAddress, SettingsTextKind.Address => InputScopeNameValue.Url,
                                 _ => InputScopeNameValue.Default }) } } };
@@ -465,34 +497,64 @@ public sealed partial class SettingsWindow : Window
     internal void ShowPageWhenReady(SettingsPageId page) => Turn(new SettingsActShow(page));
     internal void ShowDetailWhenReady(SettingsPageId page, SettingsDetailTarget target) => Turn(new SettingsActShow(page, target));
 
-    private sealed record Hit(SettingsHit Target, string Label)
+    private sealed record Hit(SettingsHit Target)
     {
-        public override string ToString() => Label;
+        public override string ToString() => Target.Title;
     }
 
     private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Suggest(sender, typing: true);
+    }
+
+    private bool SearchHasFocus()
+    {
+        if (SearchBox.XamlRoot is not { } root) return false;
+        for (var node = FocusManager.GetFocusedElement(root) as DependencyObject; node != null;
+             node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            if (node == SearchBox) return true;
+        return false;
+    }
+
+    private async Task<SettingsHit?> Suggest(AutoSuggestBox sender, bool typing = false)
+    {
         long revision = ++searchRevision;
         string query = sender.Text.Trim();
-        if (query.Length == 0) { sender.Header = sender.ItemsSource = null; return; }
-        var hits = await search(query) ?? [];
-        if (Rows.IsClosed || revision != searchRevision) return;
+        // Don't let Down and Return choose a result from the previous query.
+        sender.Header = sender.ItemsSource = null;
+        if (query.Length == 0) return null;
+        var hits = await search(query);
+        if (Rows.IsClosed || revision != searchRevision) return null;
         sender.Header = SettingsDeclaration.Text("settings-matching", query);
-        sender.ItemsSource = hits.Length > 0 ? hits.Select(h => new Hit(h, Text(Declared(h.Row).Label))).ToArray()
-            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") };
+        sender.ItemsSource = hits switch
+        {
+            null => new[] { Text("requestFailed") },
+            [] => new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") },
+            _ => hits.Select(h => new Hit(h)).ToArray(),
+        };
+        // Compact navigation can close the popup while the engine answers.
+        // Open it only for the current edit, never after Enter or a move elsewhere.
+        if (typing && !sender.IsSuggestionListOpen && SearchHasFocus()) sender.IsSuggestionListOpen = true;
+        return hits?.FirstOrDefault();
     }
-    private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is not Hit) sender.Text = "";
-    }
+
     private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        long revision = ++searchRevision;
-        var hit = (args.ChosenSuggestion as Hit)?.Target ?? (await search(args.QueryText))?.FirstOrDefault();
-        if (hit == null || revision != searchRevision || Rows.IsClosed) return;
         sender.IsSuggestionListOpen = false;
-        sender.Header = null;
+        if (args.ChosenSuggestion is string action && action == Text("settings-clear-query"))
+        {
+            ++searchRevision;
+            sender.Text = "";
+            sender.Header = sender.ItemsSource = null;
+            return;
+        }
+        if (sender.ItemsSource is string[]) return;
+        var hit = (args.ChosenSuggestion as Hit)?.Target ?? (sender.ItemsSource as Hit[])?.FirstOrDefault()?.Target
+            ?? await Suggest(sender);
+        if (hit == null || Rows.IsClosed) return;
+        ++searchRevision;
+        sender.Header = sender.ItemsSource = null;
+        if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded) Navigation.IsPaneOpen = false;
         Turn(new SettingsActShow(hit.Page, hit.Detail), hit.Row);
     }
     // Refresh on opening the menu so a changed library never inherits another's checkmark.
@@ -545,7 +607,7 @@ public sealed partial class SettingsWindow : Window
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWidth * scale), work.Width),
             Math.Min((int)Math.Ceiling((LayoutTokens.SettingsHeight + WindowTitleBar.ActualHeight) * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)

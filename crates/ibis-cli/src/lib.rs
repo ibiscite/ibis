@@ -56,6 +56,7 @@ mod accounts;
 mod libreoffice;
 mod look;
 mod obsidian;
+mod preview;
 mod proposals;
 /// JSON-RPC messages, for `ibis serve` and the daemon.
 pub mod rpc;
@@ -305,6 +306,23 @@ fn tree() -> Command {
         .help_heading(LIBRARIES)
         .display_order(1003)
         .help("Which Zotero profile to read while Zotero is closed, when there are several");
+    let web = Arg::new("zotero-web")
+            .long("zotero-web")
+            .value_name("LIBRARY")
+            .value_parser(|text: &str| text.parse::<ibis_engine::settings::WebLibrary>())
+            .action(ArgAction::Append)
+            .help_heading(LIBRARIES)
+            .display_order(1006)
+            .help(
+                "Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several",
+            );
+    let shared = Arg::new("shared-bib")
+        .long("shared-bib")
+        .value_name("URL")
+        .value_parser(|text: &str| text.parse::<ibis_engine::settings::SharedBib>())
+        .help_heading(LIBRARIES)
+        .display_order(1007)
+        .help("Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online");
     let mut root = Command::new("ibis")
         .version(ibis_core::VERSION)
         .about("Find references and cite them anywhere.")
@@ -352,8 +370,7 @@ fn tree() -> Command {
                 .value_name("VERSION")
                 .value_parser([ibis_core::contract::CONTRACT_VERSION.to_string()])
                 .help("The JSON contract version your client expects; one this Ibis doesn’t speak is refused"),
-        )
-        .arg(file.clone());
+        );
     root = root.arg(
         Arg::new("zotero")
             .long("zotero")
@@ -364,29 +381,6 @@ fn tree() -> Command {
             .help("Read the personal library of Zotero 10 or newer on this computer, open or closed"),
     );
     root = root.arg(
-        Arg::new("zotero-web")
-            .long("zotero-web")
-            .global(true)
-            .value_name("LIBRARY")
-            .value_parser(|text: &str| text.parse::<ibis_engine::settings::WebLibrary>())
-            .action(ArgAction::Append)
-            .help_heading(LIBRARIES)
-            .display_order(1006)
-            .help(
-                "Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several",
-            ),
-    );
-    root = root.arg(
-        Arg::new("shared-bib")
-            .long("shared-bib")
-            .global(true)
-            .value_name("URL")
-            .value_parser(|text: &str| text.parse::<ibis_engine::settings::SharedBib>())
-            .help_heading(LIBRARIES)
-            .display_order(1007)
-            .help("Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online"),
-    );
-    root = root.arg(group.clone()).arg(source.clone()).arg(profile.clone()).arg(
         Arg::new("app-libraries")
             .long("app-libraries")
             .global(true)
@@ -437,20 +431,7 @@ fn tree() -> Command {
                         .value_parser(ibis_engine::agent_apps::ids().collect::<Vec<_>>()),
                 ),
         )
-        .subcommand(
-            Command::new("preview")
-                .about("Open a PDF or library reference in the desktop Preview window")
-                .arg(Arg::new("target").required_unless_present("evidence").value_name("TARGET").help("PDF path, citation key, or DOI"))
-                .arg(Arg::new("page").long("page").value_name("LABEL").help("Go to a printed page"))
-                .arg(Arg::new("find").long("find").value_name("QUERY").help("Find text or a caption in the PDF"))
-                .arg(Arg::new("evidence").long("evidence").value_name("FILE")
-                    .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["target", "page", "find"])
-                    .help("Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin"))
-                .arg(Arg::new("row").long("row").value_name("N").requires("evidence").conflicts_with("target")
-                    .value_parser(clap::value_parser!(u32)).help("The row to open, by its number in the table"))
-                .arg(Arg::new("app").long("app").value_name("PATH")
-                    .value_parser(clap::value_parser!(PathBuf)).help("Use a specific Ibis app")),
-        )
+        .subcommand(preview::declaration())
         .subcommand(
             Command::new("toggle").about("Show or hide the desktop picker").arg(
                 Arg::new("app")
@@ -496,10 +477,8 @@ fn tree() -> Command {
         .subcommand(shared_bib::command())
         .subcommand(accounts::command())
         // The sidebar's build and tests use it while people are not offered it.
-        .subcommand(
-            word::gdocs::command([&file, &group, &source, &profile]),
-        )
-        .subcommand(word::command([&file, &group, &source, &profile]))
+        .subcommand(word::gdocs::command())
+        .subcommand(word::command())
         .subcommand(obsidian::command())
         .subcommand(libreoffice::command())
         .subcommands(uninstall::commands())
@@ -518,7 +497,7 @@ fn tree() -> Command {
         .map(|command| command.get_name().to_owned())
         .collect();
     targets.push("help".to_owned());
-    root.subcommand(
+    let root = root.subcommand(
         Command::new("help")
             .about("Print this message or the help of the given command")
             .arg(
@@ -528,25 +507,13 @@ fn tree() -> Command {
                     .hide_possible_values(true)
                     .help("The command to explain, such as cite"),
             ),
-    )
-    .mut_subcommands(|subcommand| {
-        let subcommand = subcommand
-            .arg(file.clone())
-            .arg(group.clone())
-            .arg(source.clone())
-            .arg(profile.clone());
-        // `bib export` reads the open libraries, so each `bib` action takes the library options too.
-        if subcommand.get_name() == "bib" {
-            return subcommand.mut_subcommands(|action| {
-                action
-                    .arg(file.clone())
-                    .arg(group.clone())
-                    .arg(source.clone())
-                    .arg(profile.clone())
-            });
-        }
-        subcommand
-    })
+    );
+    fn with_libraries(command: Command, libraries: &[Arg]) -> Command {
+        command
+            .args(libraries.iter().cloned())
+            .mut_subcommands(|child| with_libraries(child, libraries))
+    }
+    with_libraries(root, &[file, group, source, profile, web, shared])
 }
 
 /// A method's catalogue line as a command's help line: sentence case, no leading space or full stop.
@@ -710,56 +677,45 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     }
     let libraries = library_options(&matches);
     let done = execute(supplied, &matches, defaults, &mut input, &mut output, &mut errors, mode);
-    match done.map_err(|failure| missing_document(&matches, failure)) {
-        Ok(Execution::Stdio(code)) => code.value(),
-        Ok(Execution::Noted(result, notes)) => emit(
-            json,
-            Ok(result),
-            None,
-            Presentation {
-                look,
-                libraries: &libraries,
-                terminal_summary: true,
-                notes: &notes,
-                keys_only: matches
-                    .subcommand_matches("search")
-                    .is_some_and(|args| args.get_flag("keys")),
-            },
-            &mut output,
-            &mut errors,
-            mode,
-        ),
+    let listing_libraries = matches.subcommand_name() == Some("libraries");
+    let (result, citing, notes) = match done.map_err(|failure| missing_document(&matches, failure)) {
+        Ok(Execution::Stdio(code)) => return code.value(),
+        Ok(Execution::Noted(result, notes)) => (result, None, Some(notes)),
         Ok(Execution::Result(mut result, citing)) => {
             // `ibis libraries` lists the warnings itself; no note to run it.
-            result.source_findings &= matches.subcommand_name() != Some("libraries");
-            emit(
-                json,
-                Ok(result),
-                citing.as_ref(),
-                Presentation {
-                    look,
-                    libraries: &libraries,
-                    terminal_summary: matches.subcommand_name() == Some("libraries"),
-                    notes: &[],
-                    keys_only: false,
-                },
-                &mut output,
-                &mut errors,
-                mode,
-            )
+            result.source_findings &= !listing_libraries;
+            (result, citing, None)
         }
         Err(Failure {
             error: Diagnostic::Engine(error),
             ..
         }) if matches.subcommand_name() == Some("serve") => {
-            if protocol::write_frame(&mut output, &crate::rpc::failure(None, error)).is_err() {
+            return if protocol::write_frame(&mut output, &crate::rpc::failure(None, error)).is_err() {
                 ExitCode::Internal.value()
             } else {
                 error.code.exit_code().value()
-            }
+            };
         }
-        Err(failure) => emit_plain(json, Err(failure), &mut output, &mut errors, mode, look),
-    }
+        Err(failure) => return emit_plain(json, Err(failure), &mut output, &mut errors, mode, look),
+    };
+    emit(
+        json,
+        Ok(result),
+        citing.as_ref(),
+        Presentation {
+            look,
+            libraries: &libraries,
+            terminal_summary: notes.is_some() || listing_libraries,
+            notes: notes.as_deref().unwrap_or_default(),
+            keys_only: notes.is_some()
+                && matches
+                    .subcommand_matches("search")
+                    .is_some_and(|args| args.get_flag("keys")),
+        },
+        &mut output,
+        &mut errors,
+        mode,
+    )
 }
 
 /// Fits a fresh engine to the command: what it watches, reads and adapts.
@@ -787,42 +743,80 @@ fn library_options(matches: &ArgMatches) -> String {
 }
 
 fn library_arguments(matches: &ArgMatches) -> Vec<String> {
-    let mut options = source_arguments(matches);
-    if matches.get_flag("app-libraries") {
-        options.push("--app-libraries".into());
-    }
-    options
+    LibraryInputs::read(matches).arguments()
 }
 
-/// The shared bibliography a command names; one at a time.
-fn named_shared_bib(matches: &ArgMatches) -> Option<ibis_engine::settings::SharedBib> {
-    source_values(matches, "shared-bib").pop()
+/// Explicit library arguments collected across command scopes.
+struct LibraryInputs {
+    files: Vec<PathBuf>,
+    groups: Vec<u64>,
+    personal: bool,
+    adapters: Vec<String>,
+    web: Vec<ibis_engine::settings::WebLibrary>,
+    shared: Vec<ibis_engine::settings::SharedBib>,
+    profiles: Vec<String>,
+    app: bool,
 }
 
-fn source_arguments(matches: &ArgMatches) -> Vec<String> {
-    let mut options = Vec::new();
-    for path in source_values::<PathBuf>(matches, "file") {
-        options.extend(["--file".into(), path.display().to_string()]);
+impl LibraryInputs {
+    fn read(matches: &ArgMatches) -> Self {
+        Self {
+            files: source_values(matches, "file"),
+            groups: source_values(matches, "zotero-group"),
+            personal: matches.get_flag("zotero"),
+            adapters: source_values(matches, "source"),
+            web: source_values(matches, "zotero-web"),
+            shared: source_values(matches, "shared-bib"),
+            profiles: source_values(matches, "zotero-profile"),
+            app: matches.get_flag("app-libraries"),
+        }
     }
-    if matches.get_flag("zotero") {
-        options.push("--zotero".into());
+
+    fn names_non_file_library(&self) -> bool {
+        self.personal
+            || !self.groups.is_empty()
+            || !self.adapters.is_empty()
+            || !self.web.is_empty()
+            || !self.shared.is_empty()
     }
-    for group in source_values::<u64>(matches, "zotero-group") {
-        options.extend(["--zotero-group".into(), group.to_string()]);
+
+    fn names_library(&self) -> bool {
+        !self.files.is_empty() || self.names_non_file_library()
     }
-    for web in source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web") {
-        options.extend(["--zotero-web".into(), web.to_string()]);
+
+    fn validate_app_selection(&self, defaults: Defaults) -> Result<(), Failure> {
+        // A preloaded engine never reads the app's settings.
+        if self.app && defaults == Defaults::None {
+            return Err(Failure::new(
+                ErrorCode::Usage,
+                cli("cli-app-libraries-unavailable", &[]),
+            ));
+        }
+        // Both flags choose the primary library.
+        if self.app && !self.shared.is_empty() {
+            return Err(Failure::new(ErrorCode::Usage, cli("cli-shared-bib-with-app", &[])));
+        }
+        Ok(())
     }
-    if let Some(bib) = named_shared_bib(matches) {
-        options.extend(["--shared-bib".into(), bib.to_string()]);
+
+    fn arguments(&self) -> Vec<String> {
+        fn pairs<T: ToString>(options: &mut Vec<String>, flag: &str, values: impl IntoIterator<Item = T>) {
+            for value in values {
+                options.extend([flag.into(), value.to_string()]);
+            }
+        }
+
+        let mut options = Vec::new();
+        pairs(&mut options, "--file", self.files.iter().map(|path| path.display()));
+        options.extend(self.personal.then(|| "--zotero".to_owned()));
+        pairs(&mut options, "--zotero-group", &self.groups);
+        pairs(&mut options, "--zotero-web", &self.web);
+        pairs(&mut options, "--shared-bib", self.shared.last());
+        pairs(&mut options, "--source", &self.adapters);
+        pairs(&mut options, "--zotero-profile", self.profiles.last());
+        options.extend(self.app.then(|| "--app-libraries".to_owned()));
+        options
     }
-    for source in source_values::<String>(matches, "source") {
-        options.extend(["--source".into(), source]);
-    }
-    if let Some(profile) = source_values::<String>(matches, "zotero-profile").last() {
-        options.extend(["--zotero-profile".into(), profile.clone()]);
-    }
-    options
 }
 
 /// The name this program was started as, such as `ibis.exe`; `ibis` when that name is
@@ -948,6 +942,12 @@ enum Execution {
     Stdio(ExitCode),
 }
 
+impl Execution {
+    fn local(result: ibis_engine::DispatchResult) -> Self {
+        Self::Result(local(result), None)
+    }
+}
+
 /// Names for the refusal, read only once a read has been refused.
 fn zotero_profiles(engine: &Backend<'_>, cancel: &Cancellation) -> Vec<String> {
     let request = json!({"action":"zotero-profiles"});
@@ -984,72 +984,13 @@ fn source_values<T: Clone + Eq + Send + Sync + 'static>(matches: &ArgMatches, id
     // Nested commands such as `word serve` take library options too.
     let scopes = std::iter::successors(Some(matches), |scope| scope.subcommand().map(|(_, args)| args));
     for scope in scopes {
-        // A nested command without library options has none to give.
-        for value in scope.try_get_many::<T>(id).ok().flatten().into_iter().flatten() {
+        for value in scope.get_many::<T>(id).into_iter().flatten() {
             if !values.contains(value) {
                 values.push(value.clone());
             }
         }
     }
     values
-}
-
-fn preview_library(matches: &ArgMatches) -> Result<Option<String>, Failure> {
-    let files = source_values::<PathBuf>(matches, "file");
-    let Some(path) = files.first() else {
-        // The app opens the reference, and it is told a file or nothing.
-        if word::names_source(matches) {
-            return Err(Failure::explained(
-                EngineError::new(ErrorCode::Usage),
-                cli("cli-preview-library", &[]),
-            ));
-        }
-        return Ok(None);
-    };
-    let file = std::path::absolute(path)
-        .ok()
-        .and_then(|file| file.into_os_string().into_string().ok());
-    Ok(Some(file.ok_or(EngineError::new(ErrorCode::BadInput))?))
-}
-
-/// Hands a row of a saved evidence table to the desktop app, which checks it
-/// against the library and the PDF. The app is told a name, never the words.
-fn open_evidence(
-    saved: &Path,
-    args: &ArgMatches,
-    library_file: Option<String>,
-    input: &mut impl BufRead,
-) -> Result<(), Failure> {
-    let row = evidence_row(saved, args.get_one("row").copied(), input)?;
-    let (_, settings) = settings_backup::settings_file()?;
-    let ticket = ibis_engine::preview::EvidenceTicket::issue(&settings, row, library_file)?;
-    let app = args.get_one::<PathBuf>("app").map(PathBuf::as_path);
-    #[cfg(target_os = "macos")]
-    toggle::preview(app, &json!({"target":{"kind":"quote","offer":ticket.offer()}}))?;
-    #[cfg(not(target_os = "macos"))]
-    toggle::launch_with(app, &["--evidence", ticket.offer()])?;
-    if !ticket.claimed_within(Duration::from_secs(30)) {
-        return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAnswer).into());
-    }
-    Ok(())
-}
-
-fn evidence_row(
-    saved: &Path,
-    row: Option<u32>,
-    input: &mut impl BufRead,
-) -> Result<ibis_engine::preview::EvidenceRow, Failure> {
-    let saved = if saved == Path::new("-") {
-        stdin_json(input)
-    } else {
-        let file = std::fs::File::open(commands::real(saved)?).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-        stdin_json(&mut std::io::BufReader::new(file))
-    };
-    let chosen = saved.and_then(|saved| ibis_engine::preview::EvidenceRow::choose(&saved, row));
-    explain(chosen, |error| match error.code {
-        ErrorCode::NotFound => cli("cli-evidence-row", &[]),
-        _ => cli("cli-evidence-help", &[]),
-    })
 }
 
 /// Runs a filesystem wait on its own thread for at most the two seconds that
@@ -1071,7 +1012,13 @@ fn bounded_for<T: Send + 'static>(timeout: Duration, operation: impl FnOnce() ->
 struct Failure {
     error: Diagnostic,
     message: Option<String>,
-    recovery: Option<(Vec<String>, Vec<String>)>,
+    recovery: Option<Recovery>,
+}
+
+#[derive(Clone)]
+enum Recovery {
+    Keys(Vec<String>, Vec<String>),
+    CompletedVaults(Value),
 }
 
 #[derive(Clone)]
@@ -1222,7 +1169,7 @@ fn key_failure(
                 ("route", &route),
             ],
         );
-        failure.recovery = Some((suggestions, next));
+        failure.recovery = Some(Recovery::Keys(suggestions, next));
     }
     failure
 }
@@ -1301,6 +1248,20 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     mode: OutputMode,
 ) -> Result<Execution, Failure> {
     let (name, args) = matches.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    // Unlike files and groups, each of these chooses a single source for the whole command.
+    let inputs = LibraryInputs::read(matches);
+    if inputs.shared.len() > 1 {
+        return Err(Failure::new(
+            ErrorCode::Usage,
+            "Choose only one shared bibliography with --shared-bib.",
+        ));
+    }
+    if inputs.profiles.len() > 1 {
+        return Err(Failure::new(
+            ErrorCode::Usage,
+            "Choose only one Zotero profile with --zotero-profile.",
+        ));
+    }
     // Most commands, including a connected MCP session, never need a second engine.
     let local_engine = std::sync::LazyLock::new(|| {
         supplied
@@ -1316,7 +1277,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         _ => (name, args),
     };
     // Read only the two chosen files, even if the first one names a library.
-    if name == Method::Check.as_str() {
+    let name = if name == Method::Check.as_str() {
         for ability in ibis_engine::abilities::file_checks() {
             let Some(file) = args.get_one::<PathBuf>(ability.id) else {
                 continue;
@@ -1333,171 +1294,87 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             )?;
             let mut result = success(data, Some(text));
             result.exit_code = ExitCode::from_check(settled);
-            return Ok(Execution::Result(local(result), None));
+            return Ok(Execution::local(result));
         }
-    }
-    if name == Method::Check.as_str()
-        && let Some(ability) = ibis_engine::abilities::for_quotation()
-        && let Some(doi) = args.get_one::<String>(ability.id)
-    {
-        return commands::documents::check_quotation(engine()?, ability.id, doi, args, input);
-    }
-    // `check --online WHAT` is one of the engine's online checks.
-    let name = if name == Method::Check.as_str() {
+        if let Some(ability) = ibis_engine::abilities::for_quotation()
+            && let Some(doi) = args.get_one::<String>(ability.id)
+        {
+            return commands::documents::check_quotation(engine()?, ability.id, doi, args, input);
+        }
+        // `check --online WHAT` is one of the engine's online checks.
         args.get_one::<Method>("online").map_or(name, |method| method.as_str())
     } else {
         name
     };
-    if name == "gdocs" {
-        return word::gdocs::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio);
-    }
-    if name == "word" {
-        return word::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio);
-    }
-    if name == "obsidian" {
-        return obsidian::run(matches, args, output).map(Execution::Stdio);
-    }
-    if name == "libreoffice" {
-        return libreoffice::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio);
-    }
-    let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
-    // The yes to sending something belongs to this process, never to the engine others share.
-    let sends = sends_a_pack(name);
-    let shared = !sends && command_method(name).is_ok()
-        || name == "mcp"
-        || keep_folder
-        || name == "settings"
-            && args
-                .subcommand_matches("import")
-                .is_some_and(|args| !args.get_flag("dry-run"))
-        || name == "projects" && matches!(args.subcommand_name(), Some("create" | "rename" | "remove" | "update"));
-    let backend = if defaults == Defaults::App
-        && shared
-        && let Some(backend) = Backend::shared({
-            let saved = matches.clone();
-            move || headless::engine().ok().map(|local| set_up(local, &saved, defaults))
-        }) {
-        backend
-    } else {
-        Backend::Local(engine()?)
+    // Select the backend where the command runs. A supplied engine is always local.
+    let backend = |shared: bool| {
+        if shared
+            && defaults == Defaults::App
+            && let Some(remote) = Backend::shared({
+                let saved = matches.clone();
+                move || headless::engine().ok().map(|local| set_up(local, &saved, defaults))
+            })
+        {
+            Ok(remote)
+        } else {
+            engine().map(Backend::Local)
+        }
     };
-    if name == "doctor" {
-        return Ok(Execution::Result(
-            local(doctor::run(engine()?, matches, mode, defaults)?),
-            None,
-        ));
-    }
-    if name == "feedback" {
-        return Ok(Execution::Result(local(feedback(args)), None));
-    }
-    if name == "settings" {
-        return Ok(Execution::Result(local(settings_backup::run(args, &backend)?), None));
-    }
-    if name == "uninstall" || name == "repair" {
-        return Ok(Execution::Result(
-            local(uninstall::run(name, args, input, errors, mode.stdin_terminal())?),
-            None,
-        ));
-    }
-    if name == "agents" {
-        return Ok(Execution::Result(
-            local(agents::run(args, input, errors, mode.stdin_terminal())?),
-            None,
-        ));
-    }
-    if name == "projects" {
-        return Ok(Execution::Result(
-            local(writings::run(engine()?, args, &backend)?),
-            None,
-        ));
-    }
-    if name == "zotero-web" {
-        return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
-    }
-    if name == "accounts" {
-        return Ok(Execution::Result(
-            local(accounts::run(args, input, mode.stdin_terminal())?),
-            None,
-        ));
-    }
-    if name == "shared-bib" {
-        return Ok(Execution::Result(local(shared_bib::run(args)?), None));
-    }
-    if name == "proposals" {
-        return Ok(Execution::Result(local(proposals::run(args)?), None));
-    }
-    if name == "completions" {
-        let shell = args
-            .get_one::<clap_complete::Shell>("shell")
-            .ok_or(EngineError::new(ErrorCode::Usage))?;
-        let script = completions::generate(command(), *shell);
-        return Ok(Execution::Result(
-            local(success(
+    match name {
+        "gdocs" => return word::gdocs::run(engine()?, matches, args, defaults, input, output).map(Execution::Stdio),
+        "word" => return word::run(engine()?, matches, args, defaults, input, output),
+        "libreoffice" => return libreoffice::run(engine()?, matches, args, defaults, input, output),
+        "obsidian" => return obsidian::run(args).map(Execution::local),
+        "doctor" => return doctor::run(engine()?, matches, mode, defaults).map(Execution::local),
+        "feedback" => return Ok(Execution::local(feedback(args))),
+        "uninstall" | "repair" => {
+            return uninstall::run(name, args, input, errors, mode.stdin_terminal()).map(Execution::local);
+        }
+        "agents" => return agents::run(args, input, errors, mode.stdin_terminal()).map(Execution::local),
+        "accounts" => return accounts::run(args, input, mode.stdin_terminal()).map(Execution::local),
+        "shared-bib" => return shared_bib::run(args).map(Execution::local),
+        "proposals" => return proposals::run(args).map(Execution::local),
+        "completions" => {
+            let shell = args
+                .get_one::<clap_complete::Shell>("shell")
+                .ok_or(EngineError::new(ErrorCode::Usage))?;
+            let script = completions::generate(command(), *shell);
+            return Ok(Execution::local(success(
                 json!({"shell":shell.to_string(), "script":script}),
                 Some(script),
-            )),
-            None,
-        ));
-    }
-    if name == "preview" {
-        if let Some(saved) = args.get_one::<PathBuf>("evidence") {
-            open_evidence(saved, args, preview_library(matches)?, input)?;
-            return Ok(Execution::Result(local(success(json!({"opened":true}), None)), None));
+            )));
         }
-        let target = args
-            .get_one::<String>("target")
-            .ok_or(EngineError::new(ErrorCode::Usage))?;
-        let path = Path::new(target);
-        let is_file = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) || path.is_file();
-        let target = if is_file {
-            commands::real(path)?
-                .into_os_string()
-                .into_string()
-                .map_err(|_| EngineError::new(ErrorCode::BadInput))?
-        } else {
-            target.clone()
-        };
-        let printed = args.get_one::<String>("page");
-        let find = args.get_one::<String>("find");
-        let app = args.get_one::<PathBuf>("app").map(PathBuf::as_path);
-        let library_file = preview_library(matches)?;
-        #[cfg(target_os = "macos")]
-        toggle::preview(
-            app,
-            &json!({
-                "target":if is_file { json!({"kind":"file","path":target}) } else { json!({"kind":"key","key":target}) },
-                "printed":printed, "find":find,
-                "library_file":library_file
-            }),
-        )?;
-        #[cfg(not(target_os = "macos"))]
-        {
-            let mut arguments = vec!["--preview", target.as_str()];
-            if let Some(file) = &library_file {
-                arguments.extend(["--file", file]);
-            }
-            if let Some(printed) = printed {
-                arguments.extend(["--page", printed]);
-            }
-            if let Some(find) = find {
-                arguments.extend(["--find", find]);
-            }
-            toggle::launch_with(app, &arguments)?;
+        "toggle" => {
+            explain(
+                toggle::run(args.get_one::<PathBuf>("app").map(PathBuf::as_path)),
+                |_| cli("cli-toggle-unprepared", &[]),
+            )?;
+            return Ok(Execution::local(success(json!({"toggled":true}), None)));
         }
-        return Ok(Execution::Result(local(success(json!({"opened":true}), None)), None));
-    }
-    if name == "toggle" {
-        explain(
-            toggle::run(args.get_one::<PathBuf>("app").map(PathBuf::as_path)),
-            |_| cli("cli-toggle-unprepared", &[]),
-        )?;
-        return Ok(Execution::Result(local(success(json!({"toggled":true}), None)), None));
-    }
-    // A folder is kept before any library opens: until then it has none.
-    if keep_folder {
-        return Ok(Execution::Result(local(sources::keep(&backend, matches)?), None));
+        "preview" => {
+            preview::open(matches, args, input)?;
+            return Ok(Execution::local(success(json!({"opened":true}), None)));
+        }
+        "serve" => return serve(engine()?, matches, args, defaults, input, output),
+        "zotero-web" => return zotero_web::run(&Backend::Local(engine()?), args, input).map(Execution::local),
+        "settings" => {
+            let import = args
+                .subcommand_matches("import")
+                .is_some_and(|args| !args.get_flag("dry-run"));
+            return settings_backup::run(args, &backend(import)?).map(Execution::local);
+        }
+        "projects" => {
+            let write = matches!(args.subcommand_name(), Some("create" | "rename" | "remove" | "update"));
+            return writings::run(engine()?, args, &backend(write)?).map(Execution::local);
+        }
+        // A folder is kept before any library opens: until then it has none.
+        "sources" if args.get_one::<String>("action").is_some_and(|action| action == "keep") => {
+            return sources::keep(&backend(true)?, matches).map(Execution::local);
+        }
+        _ => {}
     }
     if name == "mcp" {
+        let backend = backend(true)?;
         let started = mcp::operation_start();
         if let Backend::Remote(remote) = &backend {
             // A lost relay falls back with a fresh selection in Resume.
@@ -1554,8 +1431,18 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             Err(_) => ExitCode::Internal,
         }));
     }
-    if name == "serve" {
-        return serve(engine()?, matches, args, defaults, input, output);
+    // Consent to sending a pack belongs to this process, never the shared engine.
+    let sends = sends_a_pack(name);
+    let backend = backend(!sends && command_method(name).is_ok())?;
+    // Keep stdout machine-readable and tell the person before any lookup, even with --json.
+    if !sends
+        && let Some(ability) = ibis_engine::abilities::find(name)
+        && ability.mode.is_none()
+        && matches!(ability.online, ibis_engine::abilities::Online::Asks(_))
+    {
+        let notice = cli(&format!("{}-sends", ability.id), &[]);
+        write_stream(errors, format!("{notice}\n").as_bytes())
+            .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
     }
     let opened = open_libraries(&backend, matches, name, defaults)?;
     if let Some(file) = &opened.beside {
@@ -1564,10 +1451,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
     }
     if name == "sources" {
-        return Ok(Execution::Result(
-            local(sources::run(engine()?, matches, args, &opened.names, &opened.tokens)?),
-            None,
-        ));
+        return sources::run(engine()?, matches, args, &opened.names, &opened.tokens).map(Execution::local);
     }
     if name == "cite"
         && args
@@ -1707,7 +1591,10 @@ fn bib_beside(unchosen: Failure) -> Result<(String, PathBuf), Failure> {
         let names: Vec<_> = found.iter().map(|(name, _)| human::field(name)).collect();
         return Err(Failure::explained(
             unchosen.engine_error(),
-            cli("cli-bibs-beside", &[("names", &names.join(", ")), ("first", &names[0])]),
+            cli(
+                "cli-bibs-beside",
+                &[("names", &names.join(", ")), ("first", &human::quoted(&found[0].0))],
+            ),
         ));
     }
     found.pop().ok_or(unchosen)
@@ -1744,25 +1631,27 @@ fn open_libraries_using(
     let cancel = Cancellation::default();
     let mut names = std::collections::BTreeMap::new();
     let mut tokens = std::collections::BTreeMap::new();
-    let mut files = source_values::<PathBuf>(matches, "file");
-    let named_groups = source_values::<u64>(matches, "zotero-group");
-    let named_personal = matches.get_flag("zotero");
-    let sources = source_values::<String>(matches, "source");
-    let web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
-    let shared = named_shared_bib(matches);
-    let mut named = !files.is_empty()
-        || !named_groups.is_empty()
-        || named_personal
-        || !sources.is_empty()
-        || !web.is_empty()
-        || shared.is_some();
+    let inputs = LibraryInputs::read(matches);
+    inputs.validate_app_selection(defaults)?;
+    let mut named = inputs.names_library();
+    let LibraryInputs {
+        mut files,
+        groups: named_groups,
+        personal: named_personal,
+        adapters: sources,
+        web,
+        shared,
+        profiles,
+        app: asked,
+    } = inputs;
+    let shared = shared.into_iter().last();
     let mut allow_partial = false;
     let mut unread_bibliography = Vec::new();
     // A manuscript checked or packed with no library named goes by the .bib
     // it names itself, as LaTeX, Pandoc or Typst would build it. A check can do
     // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
-        && !matches.get_flag("app-libraries")
+        && !asked
         && let Some((verb, args)) = matches.subcommand()
         && (sends_a_pack(verb)
             || matches!(verb, "check" | "pack" | "carry" | "correct-pages")
@@ -1798,19 +1687,6 @@ fn open_libraries_using(
             ));
         }
         named = !files.is_empty();
-    }
-    // Named libraries replace the app's; servers read the app's only when asked. A
-    // preloaded engine never reads the app's settings, and says so if asked to.
-    let asked = matches.get_flag("app-libraries");
-    if asked && defaults == Defaults::None {
-        return Err(Failure::new(
-            ErrorCode::Usage,
-            cli("cli-app-libraries-unavailable", &[]),
-        ));
-    }
-    // Both would be the one chosen library: never read one in place of the other.
-    if asked && shared.is_some() {
-        return Err(Failure::new(ErrorCode::Usage, cli("cli-shared-bib-with-app", &[])));
     }
     // Records sent on stdin are cited with no library: none is opened.
     if matches
@@ -1877,9 +1753,7 @@ fn open_libraries_using(
             .into_iter()
             .chain(named_groups.iter().copied().map(ZoteroLibrary::Group))
             .collect(),
-        zotero_profile: source_values::<String>(matches, "zotero-profile")
-            .pop()
-            .or_else(|| app.as_ref()?.profile.clone()),
+        zotero_profile: profiles.into_iter().last().or_else(|| app.as_ref()?.profile.clone()),
         kept_web: name == "verify"
             && !online_only
             && (!web.is_empty() || app.as_ref().is_some_and(|app| matches!(app.choice, ZoteroWeb(_)))),
@@ -2111,20 +1985,22 @@ fn run_method<R: BufRead>(
 }
 
 fn parse_json(bytes: &[u8]) -> Result<Value, EngineError> {
-    protocol::parse_json(bytes).map_err(|_| EngineError::new(ErrorCode::BadInput))
+    protocol::parse_json(bytes).map_err(|error| {
+        EngineError::new(match error {
+            protocol::FrameError::TooLarge => ErrorCode::ResourceLimit,
+            _ => ErrorCode::BadInput,
+        })
+    })
 }
-/// Records on stdin: more than a request may hold is a resource limit (#1539).
-fn stdin_records(input: &mut impl BufRead) -> Result<Value, EngineError> {
-    let mut bytes = vec![];
-    input
-        .take(protocol::MAX_REQUEST_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-    if bytes.len() > protocol::MAX_REQUEST_BYTES {
-        return Err(EngineError::new(ErrorCode::ResourceLimit));
+
+fn json_help(error: EngineError, invalid: impl FnOnce() -> String) -> String {
+    match error.code {
+        ErrorCode::BadInput => invalid(),
+        ErrorCode::ResourceLimit => cli("error-resource-limit", &[]),
+        code => human::code_sentence(code),
     }
-    parse_json(&bytes)
 }
+
 fn stdin_json(input: &mut impl BufRead) -> Result<Value, EngineError> {
     let mut bytes = vec![];
     input
@@ -2282,9 +2158,13 @@ fn emit(
                     Diagnostic::Engine(error) => json!(Envelope::<Value>::failure(error)),
                     Diagnostic::Proposal(error) => json!(Envelope::<Value, _>::failure_with(Problem::from(error))),
                 };
-                if let Some((suggestions, next)) = failure.recovery {
-                    envelope["error"]["suggestions"] = json!(suggestions);
-                    envelope["error"]["next"] = json!(next);
+                match failure.recovery {
+                    Some(Recovery::Keys(suggestions, next)) => {
+                        envelope["error"]["suggestions"] = json!(suggestions);
+                        envelope["error"]["next"] = json!(next);
+                    }
+                    Some(Recovery::CompletedVaults(vaults)) => envelope["error"]["completed_vaults"] = vaults,
+                    None => (),
                 }
                 (code, envelope, None)
             }
@@ -2513,43 +2393,6 @@ mod tests {
                 assert!(read.is_ok(), "{line}: {}", read.unwrap_err());
             }
         }
-    }
-
-    #[test]
-    fn a_saved_evidence_row_is_read_from_a_file_or_stdin() {
-        for args in [
-            &["ibis", "preview"][..],
-            &["ibis", "preview", "atlas", "--evidence", "rows.json"],
-            &["ibis", "preview", "--evidence", "rows.json", "--page", "417"],
-            &["ibis", "preview", "--evidence", "rows.json", "--find", "30"],
-            &["ibis", "preview", "atlas", "--row", "2"],
-        ] {
-            assert!(command().try_get_matches_from(args).is_err(), "{args:?}");
-        }
-        let rows = json!([
-            {"row":1,"value":"30","unit":"litres","attachment":"att:a.0.0","pdf_page":2,"cite_page":"417","quote":"30 litres"},
-            {"row":2,"value":"30","unit":"percent","attachment":"att:a.0.0","pdf_page":3,"cite_page":null,"quote":"30 percent"},
-        ])
-        .to_string();
-        let choose = |saved: &str, row| evidence_row(Path::new(saved), row, &mut rows.as_bytes());
-        let piped = choose("-", Some(2)).unwrap_or_else(|_| panic!());
-        assert_eq!(
-            json!(piped),
-            json!({"attachment":"att:a.0.0","pdf_page":3,"quote":"30 percent"})
-        );
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("rows.json");
-        std::fs::write(&file, &rows).unwrap();
-        assert!(choose(file.to_str().unwrap(), Some(2)).is_ok_and(|kept| kept == piped));
-        assert_eq!(
-            choose("-", None).err().unwrap().sentence(),
-            cli("cli-evidence-row", &[])
-        );
-        std::fs::write(&file, "| 30 | litres |").unwrap();
-        assert_eq!(
-            choose(file.to_str().unwrap(), None).err().unwrap().sentence(),
-            cli("cli-evidence-help", &[])
-        );
     }
 
     /// With no library chosen, the agent learns that and what the person does,

@@ -52,7 +52,8 @@ struct SettingsReveal: Equatable {
 extension SettingsModel {
     func search() {
         searchTask?.cancel()
-        matches = []
+        matchGroups = []
+        acceptWhenReady = false
         highlighted = nil
         searchProblem = nil
         searching = !query.allSatisfy(\.isWhitespace)
@@ -61,9 +62,20 @@ extension SettingsModel {
             do {
                 let hits = try await engine.searchSettings(query)
                 guard let self, !Task.isCancelled else { return }
-                matches = hits.compactMap { SettingsMatch($0, capabilities: self.capabilities) }
-                highlighted = matches.first?.id
+                // Keep keyboard navigation in the same order as the grouped sidebar.
+                let rows = hits.compactMap { SettingsMatch($0, capabilities: self.capabilities) }
+                let groups = Dictionary(grouping: rows, by: \.pane)
+                var seen = Set<SettingsPane>()
+                matchGroups = rows.compactMap { row in
+                    guard seen.insert(row.pane).inserted else { return nil }
+                    return (row.pane, groups[row.pane] ?? [])
+                }
+                highlighted = rows.first?.id
                 searching = false
+                if acceptWhenReady {
+                    acceptWhenReady = false
+                    revealHighlighted()
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 searchProblem = pickerError(error)
@@ -83,6 +95,11 @@ extension SettingsModel {
 
     @discardableResult
     func revealHighlighted() -> Bool {
+        if searching {
+            acceptWhenReady = true
+            return true
+        }
+        let matches = matches
         guard let match = matches.first(where: { $0.id == highlighted }) ?? matches.first else { return false }
         reveal(match)
         return true

@@ -182,27 +182,19 @@ class Helper:
         self.process.wait(timeout=20)
 
 
-def blank(file, version):
-    """An empty Word document that opens with the Ibis pane, as Word saves one where the pane was open."""
+def blank(file):
+    """An empty Word document. Open the installed pane from Word's ribbon."""
     package, office = "http://schemas.openxmlformats.org/package/2006", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    main, web = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://schemas.microsoft.com/office"
+    main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     kind = "application/vnd.openxmlformats-officedocument.wordprocessingml"
     parts = {
         "[Content_Types].xml": f'<Types xmlns="{package}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            f'<Override PartName="/word/document.xml" ContentType="{kind}.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="{kind}.settings+xml"/>'
-            '<Override PartName="/word/webextensions/taskpanes.xml" ContentType="application/vnd.ms-office.webextensiontaskpanes+xml"/>'
-            '<Override PartName="/word/webextensions/webextension.xml" ContentType="application/vnd.ms-office.webextension+xml"/></Types>',
-        "_rels/.rels": f'<Relationships xmlns="{package}/relationships"><Relationship Id="rId1" Type="{office}/officeDocument" Target="word/document.xml"/>'
-            f'<Relationship Id="rId2" Type="{web}/2011/relationships/webextensiontaskpanes" Target="word/webextensions/taskpanes.xml"/></Relationships>',
+            f'<Override PartName="/word/document.xml" ContentType="{kind}.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="{kind}.settings+xml"/></Types>',
+        "_rels/.rels": f'<Relationships xmlns="{package}/relationships"><Relationship Id="rId1" Type="{office}/officeDocument" Target="word/document.xml"/></Relationships>',
         "word/document.xml": f'<w:document xmlns:w="{main}"><w:body><w:p/><w:sectPr/></w:body></w:document>',
         "word/_rels/document.xml.rels": f'<Relationships xmlns="{package}/relationships"><Relationship Id="rId1" Type="{office}/settings" Target="settings.xml"/></Relationships>',
-        "word/settings.xml": f'<w:settings xmlns:w="{main}"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="{web}/word" w:val="15"/></w:compat></w:settings>',
-        "word/webextensions/taskpanes.xml": f'<wetp:taskpanes xmlns:wetp="{web}/webextensions/taskpanes/2010/11"><wetp:taskpane dockstate="right" visibility="1" width="350" row="0">'
-            f'<wetp:webextensionref xmlns:r="{office}" r:id="rId1"/></wetp:taskpane></wetp:taskpanes>',
-        "word/webextensions/_rels/taskpanes.xml.rels": f'<Relationships xmlns="{package}/relationships"><Relationship Id="rId1" Type="{web}/2011/relationships/webextension" Target="webextension.xml"/></Relationships>',
-        "word/webextensions/webextension.xml": f'<we:webextension xmlns:we="{web}/webextensions/webextension/2010/11" id="{{635BF0CD-42CC-4174-B8D2-6D375C9A759E}}">'
-            f'<we:reference id="{ADD_IN}" version="{version}" store="developer" storeType="Registry"/><we:alternateReferences/>'
-            '<we:properties><we:property name="Office.AutoShowTaskpaneWithDocument" value="true"/></we:properties><we:bindings/></we:webextension>'}
+        "word/settings.xml": f'<w:settings xmlns:w="{main}"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>',
+    }
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, text in parts.items():
             archive.writestr(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + text)
@@ -221,8 +213,7 @@ class WordApp:
         if draft:
             shutil.copy(draft, self.file)
         else:
-            manifest = (Path(os.environ["IBIS_PAPER_WORD"]) / "manifest.xml").read_text(encoding="utf-8")
-            blank(self.file, manifest.split("<Version>")[1].split("<")[0])
+            blank(self.file)
 
     # Word itself
 
@@ -249,14 +240,13 @@ class WordApp:
         assert self.driver.owner(self.window) == self.word_pid, "the paper is in another Word"
         self.front()
         self.pane = Pane(port)
-        time.sleep(5)
-        if not self.pane_ready():
-            self.press_ibis()
+        self.trouble = "the pane controls are not ready"
+        until(lambda: self.pane_ready() or self.press_ibis(), "Word did not show the pane or its Ibis button on Home", 30, .5)
         until(self.pane_ready, lambda: f"the pane did not open: {self.trouble}", 60, 1)
         self.front()
 
     def pane_ready(self):
-        """The document asks for its pane, and the pane's page comes from the server that Ibis started."""
+        """The installed pane's page comes from the server that Ibis started."""
         try:
             return self.pane("!!document.getElementById('controls') && !document.getElementById('controls').hidden")
         except RuntimeError as error:
@@ -264,11 +254,12 @@ class WordApp:
             return False
 
     def press_ibis(self):
-        """The add-in's button on Home, for a Word that leaves the document's pane closed."""
-        assert self.ask(f"""$pressed = $false; $use = $null
+        """Open the installed add-in from Home once Word can invoke its command."""
+        return self.ask(f"""$pressed = $false; $use = $null
             foreach ($e in $a::FromHandle([IntPtr]{self.window}).FindAll($down, [Windows.Automation.PropertyCondition]::new($a::NameProperty, 'Ibis'))) {{
-              if (-not $pressed -and $e.Current.ClassName -ceq 'NetUIRibbonButton' -and $e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$use)) {{
-                $use.Invoke(); $pressed = $true }} }}; $pressed"""), "Word has no Ibis button on Home"
+              if (-not $pressed -and $e.Current.ClassName -ceq 'NetUIRibbonButton' -and $e.Current.IsEnabled -and
+                  -not $e.Current.IsOffscreen -and $e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$use)) {{
+                $use.Invoke(); $pressed = $true }} }}; $pressed""")
 
     def front(self):
         """Word in front, with the keyboard in the text and not in the pane."""
@@ -543,15 +534,14 @@ def set_up_word(cli, environment, certificate):
     shutil.copytree(certificate, folder)
     run = lambda *words, **more: json.loads(subprocess.run([str(cli), "--json", "word", *words], cwd=cli.parent, env=dict(environment, **more), check=True,
                                                           capture_output=True, text=True, timeout=60, **QUIET).stdout)
-    status = json.dumps(run("status")).replace(" ", "")
-    if '"trusted":true' not in status or '"renew":true' in status:
+    status = run("status")["data"]
+    if not status["trusted"] or status.get("renew"):
         raise check.Refused("The certificate is not trusted, or it is due for a new one")
     before = (folder / "localhost.pem").read_bytes()
     # The one change to the person's own Word a test may make: which pane it opens. It is put back at the end.
     run("setup", IBIS_OWN_LIBRARY="1")
     if (folder / "localhost.pem").read_bytes() != before:
         raise check.Refused("Setup made another certificate")
-    return folder
 
 
 @contextmanager
@@ -623,7 +613,7 @@ def main():
         shutil.copy(papers.BIB, home / "Invented.bib")
         for key, value in (("interface_language", "en-US"), ("output", "apa"), ("paste", "true")):
             subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment, check=True, capture_output=True, timeout=30, **QUIET)
-        os.environ["IBIS_PAPER_WORD"] = str(set_up_word(cli, environment, args.certificate))
+        set_up_word(cli, environment, args.certificate)
         with zotero(environment, args.zotero) if args.source == "zotero" else nullcontext():
             if args.source == "zotero":
                 check.change_settings(cli, environment, operation="choose-zotero")

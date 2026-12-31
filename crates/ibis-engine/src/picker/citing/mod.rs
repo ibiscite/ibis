@@ -290,6 +290,8 @@ pub(super) enum Press {
     Sort(PickerSort),
     ClearSearch,
     Explain(String),
+    /// Obsolete input ends a pending delivery without dismissing Undo.
+    Rejected,
     Cancel,
     Escape,
     QuickAdd,
@@ -511,7 +513,10 @@ impl Session {
                 }
             }
             Input::Press { opening, screen, what } => {
-                if !matches!(what, Press::Focus(_) | Press::Cancel | Press::Explain(_)) {
+                if !matches!(
+                    what,
+                    Press::Focus(_) | Press::Rejected | Press::Cancel | Press::Explain(_)
+                ) {
                     self.removed = None;
                     self.dismiss();
                 }
@@ -750,12 +755,11 @@ impl Session {
             return;
         }
         if let Some(offer) = offer {
-            let stands = self.stands(&press, &offer);
-            if stands {
-                self.cite(&press, out);
+            if self.take_offer(&press, &offer, out) {
                 self.ask(out);
+                return;
             }
-            if stands || press != Press::QuickAdd {
+            if press != Press::QuickAdd {
                 return;
             }
         }
@@ -807,16 +811,23 @@ impl Session {
         }
         if self.waits(&press) {
             self.hold(press, offer.clone());
-        } else if self.stands(&press, offer) {
-            self.cite(&press, out);
+        } else {
+            self.take_offer(&press, offer, out);
         }
     }
 
-    fn cite(&mut self, press: &Press, out: &mut Vec<Out>) {
+    fn take_offer(&mut self, press: &Press, offer: &Offer, out: &mut Vec<Out>) -> bool {
+        if !self.stands(press, offer) {
+            if matches!(press, Press::Cite(_)) {
+                self.notice = Some(self.say("picker-offer-changed"));
+            }
+            return false;
+        }
         match press {
             Press::Cite(way) => self.send(*way, out),
             _ => self.add(out),
         }
+        true
     }
 
     pub(in crate::picker) fn restrict_repeats(

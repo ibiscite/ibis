@@ -1,5 +1,6 @@
 //! The ordered side of a picker connection. Workers only answer questions.
 //! Only this thread changes the session, publishes scenes and hands out tasks.
+mod entries;
 mod files;
 mod notices;
 mod questions;
@@ -259,7 +260,7 @@ impl Runner {
             if !matches!(
                 input,
                 Input::Press {
-                    what: Press::Cancel,
+                    what: Press::Cancel | Press::Rejected,
                     ..
                 }
             ) {
@@ -500,6 +501,7 @@ impl Runner {
                             cx.format_choices(saved),
                             &self.scope,
                             current,
+                            self.session.restyles(),
                         );
                         let effects = self.session.show_formats(menu, query);
                         self.run(cx, effects);
@@ -607,116 +609,10 @@ impl Runner {
                         }
                         Err(e) => self.session.notice = Some(cx.refused(e.into())),
                     }
-                    self.step(
-                        cx,
-                        Input::Library(Some(known::Library {
-                            reading: crate::picker::next_offer(),
-                        })),
-                    );
+                    self.library_changed(cx);
                 }
                 Out::SaveEntry(record, confirm, pdf, send, file) => {
-                    use crate::online::{AddRequest, Added, Destination, add_checked};
-                    let destination = if let Some(path) = &file {
-                        Destination::Bibtex { path: path.clone() }
-                    } else {
-                        match cx.source() {
-                            Some(settings::LibrarySetting::Bibtex(path)) => Destination::Bibtex { path: path.clone() },
-                            Some(settings::LibrarySetting::Zotero(_)) if self.session.zotero => {
-                                Destination::Library { library: None }
-                            }
-                            _ => continue,
-                        }
-                    };
-                    let zotero = matches!(destination, Destination::Library { .. });
-                    let request = AddRequest {
-                        record: (*record).clone(),
-                        confirm,
-                        create: false,
-                        pdf: pdf.as_ref().map(|file| PathBuf::from(&file.path)),
-                        destination,
-                    };
-                    match add_checked(
-                        &cx.engine,
-                        request,
-                        pdf.as_ref().map(|file| &file.hash),
-                        &Cancellation::default(),
-                    )
-                    .map(|r| r.data)
-                    {
-                        Ok(Added::Preview { preview }) => {
-                            self.session.review = Some(citing::Review {
-                                record,
-                                preview: *preview,
-                                pdf,
-                                file,
-                            })
-                        }
-                        Ok(result) => {
-                            self.session.entry_undo = match &result {
-                                Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } => undo.clone(),
-                                _ => None,
-                            };
-                            let mut receipt =
-                                crate::catalogue::addition(Some(cx.language), &result).unwrap_or_else(|| {
-                                    crate::catalogue::say(cx.language, "picker-online-held-unnamed", &[])
-                                });
-                            if pdf.is_some() && matches!(result, Added::Existing { .. }) {
-                                let place = if zotero { "zotero" } else { "file" };
-                                receipt.push(' ');
-                                receipt.push_str(&crate::catalogue::say(
-                                    cx.language,
-                                    "picker-online-pdf-held",
-                                    &[("where", place)],
-                                ));
-                            }
-                            self.session.confirmation = Some(receipt);
-                            self.step(
-                                cx,
-                                Input::Library(Some(known::Library {
-                                    reading: crate::picker::next_offer(),
-                                })),
-                            );
-                            if send {
-                                let saved = match &result {
-                                    Added::Existing { record }
-                                    | Added::Bibtex { record, .. }
-                                    | Added::Zotero {
-                                        record: Some(record), ..
-                                    } => Some(record),
-                                    _ => None,
-                                };
-                                let row = saved.and_then(|record| {
-                                    let snapshot = cx.engine.snapshot().ok()?;
-                                    let object = snapshot.get(&record.id)?;
-                                    if object.object.as_record()?.csl != record.csl {
-                                        return None;
-                                    }
-                                    crate::picker::row(object, cx.language, Default::default())
-                                });
-                                if let Some(row) = row {
-                                    let mut effects = vec![];
-                                    let draft = crate::picker::draft::PickerDraft {
-                                        items: vec![crate::picker::draft::KeptItem::new(
-                                            &row,
-                                            &PickerDetails::default(),
-                                            false,
-                                        )],
-                                        ..Default::default()
-                                    };
-                                    self.session.prepare(draft, &mut effects);
-                                    self.session.ask(&mut effects);
-                                    self.run(cx, effects);
-                                } else {
-                                    self.session.notice = Some(crate::catalogue::say(
-                                        cx.language,
-                                        "picker-native-citation-unavailable",
-                                        &[],
-                                    ));
-                                }
-                            }
-                        }
-                        Err(e) => self.session.notice = Some(cx.refused(e)),
-                    }
+                    self.save_entry(cx, record, confirm, pdf, send, file);
                 }
                 Out::Save(_) if self.session.correction.is_some() || self.session.refused.is_some() => (),
                 Out::Save(draft) => {
@@ -877,12 +773,7 @@ impl Runner {
                         let pdfs: Vec<_> = answer.data.pdf.into_iter().collect();
                         self.session.confirmation =
                             crate::catalogue::left(Some(cx.language), &pdfs, &answer.data.claims);
-                        self.step(
-                            cx,
-                            Input::Library(Some(known::Library {
-                                reading: crate::picker::next_offer(),
-                            })),
-                        );
+                        self.library_changed(cx);
                     }
                     Err(error) => self.session.notice = Some(cx.refused(error)),
                 }
@@ -2177,13 +2068,12 @@ impl Connection<'_> {
                 r.step(self, Input::Front(front));
             }
             let leave = matches!(press.what, PickerTouch::Leave {});
-            let cancel = matches!(
-                press.what,
-                PickerTouch::Leave {}
-                    | PickerTouch::Composing {}
-                    | PickerTouch::Front { .. }
-                    | PickerTouch::DocumentStyle { .. }
-            );
+            let dismiss = leave || matches!(press.what, PickerTouch::Composing {});
+            let cancel = dismiss
+                || matches!(
+                    press.what,
+                    PickerTouch::Front { .. } | PickerTouch::DocumentStyle { .. }
+                );
             let what = if r.session.practice_words.is_some()
                 && matches!(
                     &press.what,
@@ -2214,7 +2104,14 @@ impl Connection<'_> {
             if leave && self.editor.is_some() {
                 self.leave_editor();
             }
-            if !matches!(what, Press::Recover(citing::Recovery::Addition(_))) {
+            // A stale button or an observation about the destination is not a
+            // dismissal of the saved entry. Leaving or composing still cancels.
+            if dismiss
+                || !matches!(
+                    what,
+                    Press::Cancel | Press::Rejected | Press::Recover(citing::Recovery::Addition(_))
+                )
+            {
                 r.session.entry_undo = None;
             }
             let escape = matches!(what, Press::Escape);
@@ -2420,8 +2317,9 @@ impl Connection<'_> {
             let (text, fix) = delivery::receipt(
                 effect,
                 self.language,
+                sent.delivered.target.as_ref(),
                 sent.delivered.name.as_deref(),
-                sent.action == DeliveryAction::Paste,
+                sent.action,
                 word,
             );
             let outcome = if record.is_err() {

@@ -13,6 +13,7 @@
     { "id": "filters", "library": "ready", "query": "shore type:article-journal y:>2018 " },
     { "id": "filtered-out", "library": "ready", "query": "shore type:book " },
     { "id": "settings-general", "library": "ready" },
+    { "id": "settings-picker", "library": "ready" },
     { "id": "settings-citing", "library": "ready" },
     { "id": "settings-shortcuts", "library": "ready" },
     { "id": "settings-ai", "library": "ready" },

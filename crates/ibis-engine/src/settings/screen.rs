@@ -428,8 +428,8 @@ impl Window {
                         rows.push(native(SettingsSlot::Palette));
                     }
                 }
-                if group.id == "appearance" {
-                    rows.push(native(SettingsSlot::Sample));
+                if group.id == "picker-size" {
+                    rows.insert(0, native(SettingsSlot::Sample));
                 }
                 if !rows.is_empty() {
                     screen.body.push(SettingsSection {

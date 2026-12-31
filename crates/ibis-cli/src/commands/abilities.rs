@@ -2,7 +2,7 @@
 //! knows which ability it is.
 use super::*;
 use ibis_core::contract::ability::AbilityAnswer;
-use ibis_engine::abilities::{Ability, Online, Takes};
+use ibis_engine::abilities::{Ability, Takes};
 
 pub(crate) fn declare(ability: &'static Ability) -> Command {
     let mut command = Command::new(ability.id).about(ability.docs.trim_end_matches('.'));
@@ -104,10 +104,6 @@ pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         if let Some(value) = run.args.get_one::<String>(asked.name) {
             params["answers"][asked.name] = json!(value);
         }
-    }
-    // Said before it goes, and never among a program's lines.
-    if !json && ability.sends().is_none() && matches!(ability.online, Online::Asks(_)) {
-        eprintln!("{}", cli(&format!("{}-sends", ability.id), &[]));
     }
     if !ability.takes.contains(&Takes::Works) {
         return Ok(Step::Ask(params));

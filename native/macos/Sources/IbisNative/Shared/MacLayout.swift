@@ -43,7 +43,7 @@ enum MacLayout {
     static func needsBack(_ width: CGFloat, large: Bool) -> Bool {
         width < (homeListMinimum + homeDetailsMinimum) * (large ? 1.25 : 1)
     }
-    static let homeSidebarWidth = CGFloat(196)...CGFloat(LayoutTokens.settingsMacSidebar)
+    static let homeSidebarWidth = CGFloat(196)...CGFloat(240)
 
     static func selection(_ emphasized: Bool) -> Color {
         Color(nsColor: emphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor)
@@ -57,6 +57,12 @@ enum MacLayout {
 /// Secondary text that keeps the system's hierarchy yet stays legible on pale
 /// grouped forms and on glass: bylines, help lines and captions.
 let supportingInk = Color.secondary.mix(with: .primary, by: 0.26)
+
+extension View {
+    func primaryActionStyle() -> some View {
+        buttonStyle(.borderedProminent).tint(MacLayout.selection(true))
+    }
+}
 
 extension Color {
     /// Ibis red (`--ibis` in tokens.css, from brand/settings.json): the one place it is named.

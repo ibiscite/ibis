@@ -106,6 +106,12 @@ public sealed partial class IbisWindow
             var loaded = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
             if (sourceGeneration != libraryGeneration) return;
+            // Settings can name another library before its change notification arrives.
+            if (libraryBasis is { } old && old.Library != loaded.Basis.Library)
+            {
+                LibrarySourcesChanged();
+                return;
+            }
             overview = loaded;
             libraryBasis = loaded.Basis;
         }

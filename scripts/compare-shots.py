@@ -6,7 +6,7 @@
 SHOTS_ROOT (default .local/shots) holds mac/, windows/ and linux/, each as
 `scripts/dev.sh shots` wrote it: {light,dark}-ID.png on Mac and
 {light,dark}/ID.png on Windows and Linux. A system with no shot for a screen
-gets an empty cell, so gaps show. The page links the images where they are;
+gets a missing marker. The page links the images where they are;
 copy the folder with it to share.
 
 Beside SHOTS_ROOT, try/ holds what `scripts/dev.sh try` left on each system:
@@ -21,10 +21,17 @@ import os
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEMS = ("mac", "windows", "linux")
 LOOKS = ("light", "dark")
+
+
+def image_link(image, page, label):
+    path = quote(Path(os.path.relpath(image, page.parent)).as_posix())
+    return (f'<a href="{path}"><img loading="lazy" src="{path}" '
+            f'alt="Open full-size {html.escape(label)}"></a>')
 
 
 def tries(folder, page):
@@ -67,22 +74,65 @@ def tries(folder, page):
         for system in SYSTEMS:
             answer = answers.get((row, system))
             if not answer:
-                cells.append("<td class=gap>untried</td>")
+                cells.append(f"<td data-system={system} class=gap>untried</td>")
                 words.append("untried")
                 continue
             revisions.add(answer["revision"])
             about = answer["revision"] + (f": {answer['reason']}" if answer.get("reason") else "")
             words.append(f"{answer['result']} {about}".replace("|", "/"))
-            images = "".join(f'<br><img src="{html.escape(os.path.relpath(picture, page.parent))}" alt="{system} {html.escape(picture.stem)}">'
+            images = "".join(image_link(picture, page, f"{system} {picture.stem}")
                              for picture in pictures.get((row, system), []) if picture.is_file())
-            cells.append(f"<td><b class={'pass' if answer['result'] == 'pass' else 'gap'}>{answer['result']}</b> "
+            cells.append(f"<td data-system={system}><b class={'pass' if answer['result'] == 'pass' else 'gap'}>"
+                         f"{html.escape(answer['result'])}</b> "
                          f"{html.escape(about)}{images}</td>")
-        rows.append(f"<tr><th>{html.escape(row)}</th>{''.join(cells)}</tr>")
+        rows.append(f"<tr><th scope=row>{html.escape(row)}</th>{''.join(cells)}</tr>")
         notes.append(f"| {row.replace('|', '/')} | {' | '.join(words)} |")
-    heads = "".join(f"<th>{system}<br><small>{seconds.get(system, 'no try here')}</small></th>" for system in SYSTEMS)
+    heads = "".join(f"<th scope=col>{system}<br><small>{html.escape(seconds.get(system, 'no try here'))}</small></th>"
+                    for system in SYSTEMS)
     warning = "" if len(revisions) < 2 else "<p class=gap>Not every check ran on the same code.</p>"
-    return (f"<h1>What each app did</h1>{warning}<table><tr><th>Check</th>{heads}</tr>{''.join(rows)}</table><h1>Screens</h1>",
+    return (f'<a href="#screens">Jump to screens</a><h1>What each app did</h1>{warning}'
+            f"<table><thead><tr><th scope=col>Check</th>{heads}</tr></thead>{''.join(rows)}</table>",
             "\n".join(notes))
+
+
+STYLE = """
+<style>
+:root{color-scheme:light dark;font:15px/1.5 system-ui;--line:#8886}
+body{margin:clamp(10px,2vw,32px)} h1{font-size:1.4rem}
+table{width:100%;table-layout:fixed;border-spacing:0;overflow-wrap:anywhere}
+th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line)}
+thead th{position:sticky;top:0;background:Canvas;text-transform:capitalize;box-shadow:0 1px var(--line)}
+thead th:first-child{width:14%} small{display:block;font-weight:400;text-transform:none}
+img{display:block;max-width:100%;margin:auto} td a{display:block;margin-top:4px}
+.gap{color:light-dark(#973b14,#ffbe92)} .pass{color:light-dark(#17682e,#97e7ab)}
+div{display:flex;align-items:center;gap:12px;flex-wrap:wrap} input,select{font:inherit}
+@media(max-width:760px){
+  table,tbody,tr:not([hidden]),th,td{display:block}
+  thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  tbody th{position:sticky;top:0;background:Canvas} small{display:inline;margin-left:1em}
+  td:before{content:attr(data-system) " ";font-weight:600;text-transform:capitalize;color:CanvasText}
+}
+</style>"""
+
+FILTER = """
+<script>
+const filters = document.querySelector('#filters'), summary = document.querySelector('#summary');
+function filter() {
+  const query = filters.querySelector('input').value.trim().toLowerCase().replaceAll(' ', '-');
+  const theme = filters.querySelector('select').value;
+  const gaps = filters.querySelector('[type=checkbox]').checked;
+  let shown = 0, missing = 0;
+  for (const row of document.querySelectorAll('#views tr')) {
+    const count = row.querySelectorAll('.gap').length;
+    row.hidden = !row.cells[0].firstChild.textContent.toLowerCase().includes(query)
+      || (theme && row.dataset.theme !== theme) || (gaps && !count);
+    if (!row.hidden) { shown++; missing += count; }
+  }
+  summary.textContent = shown ? `Views shown: ${shown} · Missing screenshots: ${missing}` : 'No matching screens.';
+}
+filters.addEventListener('input', filter);
+filter();
+</script>"""
 
 
 def main():
@@ -111,21 +161,21 @@ def main():
             cells = []
             for system in SYSTEMS:
                 image = images.get((system, look, screen))
-                cells.append(
-                    f'<td><img src="{html.escape(os.path.relpath(image, out.parent))}" '
-                    f'alt="{system} {html.escape(screen)} {look}"></td>'
-                    if image is not None else "<td class=gap>none</td>"
-                )
-            rows.append(f"<tr><th>{html.escape(screen)}<br><small>{look}</small></th>{''.join(cells)}</tr>")
+                cells.append(f'<td data-system={system}>{image_link(image, out, f"{system} {screen} {look}")}</td>'
+                             if image else f"<td data-system={system} class=gap>Missing</td>")
+            rows.append(f"<tr data-theme={look}><th scope=row>{html.escape(screen)}<small>{look}</small></th>"
+                        f"{''.join(cells)}</tr>")
     table, notes = tries(shots.parent / "try", out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
-        "<!DOCTYPE html><meta charset=utf-8><title>Ibis screens side by side</title>"
-        "<style>body{font:14px system-ui;margin:16px}table{border-collapse:collapse}"
-        "th,td{border:1px solid #ccc;padding:6px;vertical-align:top}img{max-width:520px}"
-        "h1{font-size:18px}.gap{color:#a00}td.gap{text-align:center}.pass{color:#060}</style>"
-        f"{table}"
-        f"<table><tr><th>Screen</th>{''.join(f'<th>{s}</th>' for s in SYSTEMS)}</tr>{''.join(rows)}</table>",
+        '<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">'
+        f"<title>Ibis screens side by side</title>{STYLE}{table}<h1 id=screens>Screens</h1>"
+        '<div id=filters><label>Screen <input type=search placeholder="Filter by name"></label>'
+        '<label>Theme <select><option value="">Both</option><option value=light>Light</option>'
+        '<option value=dark>Dark</option></select></label><label><input type=checkbox> Missing only</label></div>'
+        f'<p id=summary role=status>Missing screenshots: {len(rows) * len(SYSTEMS) - len(images)}</p>'
+        f"<table><thead><tr><th scope=col>Screen</th>{''.join(f'<th scope=col>{s}</th>' for s in SYSTEMS)}</tr></thead>"
+        f"<tbody id=views>{''.join(rows)}</tbody></table>{FILTER}</html>",
         encoding="utf-8",
     )
     print(*filter(None, (notes, out)), sep="\n\n")

@@ -80,7 +80,7 @@ final class AiAdditions: ObservableObject {
             catch {
                 try? await Task.sleep(for: .seconds(1))
                 if !Task.isCancelled, firstPage?.receipt?.id == receipt.id {
-                    try? await engine.changeReference(request)
+                    _ = try? await engine.changeReference(request)
                 }
             }
         }

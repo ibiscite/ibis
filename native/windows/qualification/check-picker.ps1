@@ -55,14 +55,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($found.Count -gt $position) { $found[$position] }
         }
 
-        if ($Action -ceq 'OpenReaderLink') {
-            $link = Find-Id 'PreviewLink'
-            if ($link -and $link.Current.IsEnabled -and -not $link.Current.IsOffscreen) {
-                $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                return @{ ready = $true }
-            }
-            return @{ ready = $false }
-        }
         if ($Action -ceq 'SearchReaderLink') {
             $search = Find-PopupId 'PreviewLinkSearch'
             if ($search -and $search.Current.HasKeyboardFocus) {
@@ -109,7 +101,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $value.Current.Value
             }
             # Fluent puts marks around a name in a sentence.
-            return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
+            return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; help = $element.Current.HelpText
+                      focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
         }
 
         if ($Action -ceq 'WelcomeReferences' -and $root.Current.Name -ceq 'Welcome to Ibis') {
@@ -223,15 +216,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ focused = $false }
             }
             $document = Find-Id 'HomeDocumentName'
-            $actions = @()
             $citations = @()
             $finding = $false
             foreach ($item in $root.FindAll($descendants, $any)) {
                 $id = $item.Current.AutomationId
-                if ($id -clike 'home-*' -and -not $item.Current.IsOffscreen) {
-                    $actions += @{ id = $id; name = $item.Current.Name; enabled = $item.Current.IsEnabled
-                                   focus = $item.Current.HasKeyboardFocus; help = $item.Current.HelpText }
-                }
                 if ($id -ceq 'HomeCitation') { $citations += $item.Current.Name }
                 if (-not $item.Current.IsOffscreen -and $item.Current.Name -cmatch '\bclouds2052\b') {
                     $finding = $true
@@ -239,7 +227,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
             $problem = Find-Id 'Problem'
             $name = if ($document -and -not $document.Current.IsOffscreen) { $document.Current.Name }
-            return @{ document = $name; finding = $finding; actions = $actions; citations = $citations
+            return @{ document = $name; finding = $finding; citations = $citations
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen) }
         }
 
@@ -301,8 +289,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ backFocused = $back.Current.HasKeyboardFocus }
             }
             if ($ReviewQuery.detailChoice) {
-                $name = "Select $([char]0xB7) $($ReviewQuery.detailChoice)"
-                $choice = Find-Named $name ([System.Windows.Automation.ControlType]::Button)
+                # Format choices are whole, invokable Settings cards.
+                $choice = Find-Named $ReviewQuery.detailChoice
+                if ($choice -and -not $choice.GetCurrentPropertyValue($a::IsInvokePatternAvailableProperty)) {
+                    return @{ detailChoiceVisible = $false; reason = 'Choice is not invokable' }
+                }
                 $layout = Find-Id 'Layout'
                 if (-not $choice -or -not $layout) { return @{ detailChoiceVisible = $false } }
                 $bounds = $choice.Current.BoundingRectangle
@@ -352,7 +343,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    { $_ -in 'add', 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details' } {
+                    { $_ -in 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {
                             $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -440,15 +431,16 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($SettingsPage) {
             $found = $false
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
+                $pageId = $SettingsPage
                 $label = switch ($SettingsPage) {
                     'General' { 'Open Ibis' }
                     'Libraries' { 'Library details' }
+                    'Ibis Picker' { $pageId = 'Picker'; 'Picker size' }
                     'Citing' { 'Paste into the app you came from' }
                     'Shortcuts' { 'Edit Page or Locator' }
-                    'AI Apps' { 'Pause All AI Access' }
+                    'AI Apps' { $pageId = 'Ai'; 'Pause All AI Access' }
                     'About' { 'Copy Version ' + [char]0x00B7 + ' Ibis' }
                 }
-                $pageId = if ($SettingsPage -ceq 'AI Apps') { 'Ai' } else { $SettingsPage }
                 $title = Find-Id 'PageTitle'
                 if ($title -and $title.Current.Name -ceq $SettingsPage) {
                     $controls = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $label)
@@ -506,8 +498,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         # Any other owned control reports only its AutomationId and control type.
         if ($ownsFocus) {
             $evidence.focus = 'other'
-            $known = @('Search', 'cmd-Actions', 'add', 'MenuFilter', 'MenuList', 'Results', 'FormatChooser', 'EmptyPrimary',
-                'CitationPreviewButton', 'MainButton')
+            $known = @('Search', 'cmd-Actions', 'add-row:0', 'show-paper:0', 'order', 'MenuFilter', 'MenuList', 'Results', 'FormatChooser', 'EmptyPrimary',
+                'CitationPreviewButton', 'MainButton', 'DetailsClose')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
             for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {

@@ -101,9 +101,9 @@ enum ReviewState: String, CaseIterable {
     case settingsObsidian = "settings-obsidian"
     case settingsShortcutConflict = "settings-shortcut-conflict"
     case previewLink = "preview-link"
+    case settingsPicker = "settings-picker"
 
     private struct ScenarioList: Decodable {
-        var format: String
         var scenarios: [Scenario]
     }
 
@@ -208,6 +208,7 @@ enum ReviewState: String, CaseIterable {
 
     var capturesKeyWindow: Bool {
         settingsPane != nil || showsWelcome || surface == .home || self == .previewLink
+            || [.keyHelp, .citationVerification, .citationVerificationFixed, .peekPdf, .peekPdfFind].contains(self)
             || (surface == .demo && self != .demoPicker && self != .demoReveal)
     }
     private var capture: Capture { capturesKeyWindow ? .window : .rect }
@@ -236,7 +237,8 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
              .settingsSearch, .settingsShortcutConflict: .general
-        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .general
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsPicker: .picker
+        case .settingsIncreaseContrast, .settingsRightToLeft: .general
         case .settingsCiting: .citing
         case .settingsObsidian: .editors
         case .settingsShortcuts: .shortcuts
@@ -389,7 +391,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
-                    reportSheetRegions(sheet, parent: window, store: store)
+                    reportSheetRegions(sheet, parent: window, button: store.reviewSheet[.systemButton])
                     report("\(sheet.windowNumber)")
                 }
                 return
@@ -439,7 +441,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
-                    reportSheetRegions(sheet, parent: window, store: store)
+                    reportSheetRegions(sheet, parent: window, button: store.reviewSheet[.systemButton])
                     report("\(sheet.windowNumber)")
                 }
                 return
@@ -575,9 +577,13 @@ enum ReviewState: String, CaseIterable {
                 await readyKeyWindow(window)
             }
             if self == .settingsObsidian {
-                // Obsidian sits low on the pane: page down until its first and last vaults are in view.
-                await scrollSettings(window, untilVisible: { settings.reviewSidebar })
+                await scrollSettings(window, from: "obsidian-first", through: "obsidian-last") { settings.reviewSidebar }
                 await readyKeyWindow(window)
+            }
+            if settingsPane == .picker {
+                await waitFor("the live picker sample") {
+                    settings.pane == .picker && settings.reviewSidebar[.measure("appearance-preview")] != nil
+                }
             }
             reportSidebarRegions(settings.reviewSidebar, in: window)
             report("\(window.windowNumber)")
@@ -591,36 +597,158 @@ enum ReviewState: String, CaseIterable {
         let scenario = Self.scenarioList?.scenarios.first { $0.id == scenarioID }
         panel.pinned = ("example.review", "Review", screen)
         panel.choosingLibrary = true
+        if self == .referenceAddition {
+            guard let file = Self.inventedFile("Invented References.bib", "@book{reed,title={Marshes}}") else { exit(1) }
+            store.file = file
+        }
         panel.summon()
         await settle(store)
-        for query in scenario?.add ?? [] {
+        let additions = (scenario?.add ?? []).prefix(self == .chosenOne ? 1 : .max)
+        for (index, query) in additions.enumerated() {
             store.type(query)
             await settle(store)
             await press("add", in: store)
+            // An unmatched query suspends formatting. Let Add finish first.
+            await waitFor("the chosen citation") {
+                store.settled && store.citation.filter(\.added).count == index + 1
+                    && store.scene?.citation?.text?.isEmpty == false && !store.isDelivering
+            }
         }
-        for query in scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap({ $0 }) {
+        let queries = scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap { $0 }
+        for query in self == .chosenNoMatches ? ["zzqxv"] : queries where query != panel.field.stringValue {
             store.type(query)
             await settle(store)
         }
-        if self == .citationDetails { await press("cmd-CitationDetails", in: store) }
+        switch self {
+        case .citationDetails, .details:
+            await press("cmd-CitationDetails", in: store)
+            guard case .details = store.scene?.panel else { exit(1) }
+        case .peek:
+            await press("cmd-Peek", in: store)
+            guard store.scene?.peek != nil else { exit(1) }
+        case .keyHints:
+            guard store.scene?.marked != nil else { exit(1) }
+            store.numbering = true
+        case .referenceAddition:
+            await press("save-entry", in: store)
+            guard store.scene?.buttons.contains(where: { $0.id == "confirm-save" && $0.off == nil }) == true else { exit(1) }
+        case .keyHelp, .citationVerification, .citationVerificationFixed:
+            if self == .keyHelp {
+                guard panel.showShortcuts() else { exit(1) }
+            } else {
+                guard let actions = try? MacSystemActions.running() else { exit(1) }
+                let text = "See (Iwata, 2016) and (Miro, 2024).\nVale, M. (2020). Reading the tide line."
+                let model = CitationVerification(text: text, file: store.file?.path, actions: actions)
+                panel.showCitationVerification(model)
+                await waitFor("citation verification rows") { model.review?.rows.count == 3 }
+                if self == .citationVerificationFixed {
+                    guard let index = model.review?.rows.firstIndex(where: { !$0.fix.isEmpty }) else { exit(1) }
+                    await model.fix(index)
+                    guard model.review?.rows[index].fixed == true else { exit(1) }
+                }
+            }
+            await captureSheet(on: panel)
+            return
+        case .peekPdf, .peekPdfFind:
+            guard let scene = store.scene, let row = scene.marked else { exit(1) }
+            store.press(.button(id: "read-paper", on: .row(row: row)), on: scene)
+            await waitFor("the PDF reader") { panel.companion?.isReady == true && panel.companion?.window?.isVisible == true }
+            guard let reader = panel.companion, let window = reader.window else { exit(1) }
+            if self == .peekPdfFind {
+                reader.showFind = true
+                reader.query = "harbour"
+                reader.find("harbour", moveToFirst: true)
+                await waitFor("the first search match") { reader.currentMatch != nil }
+            }
+            await waitFor("the PDF page") { reader.pageInfo[reader.current.page] != nil }
+            await waitFor("the page citation") { reader.canSubmit && reader.citation != nil }
+            await readyKeyWindow(window)
+            reportSubtitleRegion(in: window)
+            reportFieldRegions(in: window, capture: window.frame)
+            report("\(window.windowNumber)")
+            return
+        case .previewLink:
+            guard let file = store.file,
+                  let library = Self.inventedFile("Unlinked.bib", "@book{tidal,title={The Tidal Notebook},author={Lee, Ada},year={2026}}")
+            else { exit(1) }
+            let pdf = file.deletingLastPathComponent().appendingPathComponent("tidal-notebook.pdf")
+            let reader = PreviewReader(client: PreviewClient(engine: engine),
+                request: PreviewOpenRequest(target: .file(pdf), libraryFile: library.path))
+            let controller = PreviewWindow(reader: reader, closed: {})
+            controller.showWindow(nil)
+            await waitFor("the loose PDF") { reader.isReady }
+            await waitFor("the reference sheet") {
+                if reader.linking == nil { reader.act(.linkReference) }
+                return reader.linking != nil
+            }
+            reader.linking?.send(.search(query: "tidal"))
+            await waitFor("the invented reference") {
+                reader.linking?.dialog.query == "tidal" && reader.linking?.dialog.rows.isEmpty == false
+            }
+            guard let window = controller.window else { exit(1) }
+            await captureSheet(on: window)
+            return
+        default: break
+        }
         if let filter = scenario?.formatQuery ?? scenario?.actionQuery {
             await press(scenario?.formatQuery == nil ? "cmd-Actions" : "cmd-Format", in: store)
-            if let scene = store.scene { store.press(.filter(text: filter), on: scene) }
+            if !filter.isEmpty {
+                panel.focusSearch()
+                guard let editor = panel.firstResponder as? NSTextView, let search = editor.delegate as? NSSearchField
+                else { trace("no menu search editor"); exit(1) }
+                search.stringValue = filter
+                panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
+                await waitFor("the filtered menu and sample") {
+                    guard case let .menu(_, shown, _, _, preview, _) = store.scene?.panel else { return false }
+                    return shown == filter && (scenario?.formatQuery == nil || preview?.citation != nil)
+                }
+            }
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
-        report(area(captureFrame(of: [panel])))
+        if !additions.isEmpty && self != .citationDetails {
+            await waitFor("the chosen citation") {
+                store.reviewAnchors[.citationText] != nil
+                    && (self != .chosenNoMatches || store.reviewAnchors[.delivery] != nil)
+            }
+        }
+        if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
+        let capture = captureFrame(of: [panel])
+        for (anchor, rect) in store.reviewAnchors {
+            switch anchor {
+            case .citationQuote:
+                let padding = DesignTokens.gapTight
+                reportContrastRegion("symbol", rect.insetBy(dx: -padding, dy: -padding), in: panel, capture: capture)
+            case .symbol: reportContrastRegion("symbol", rect, in: panel, capture: capture)
+            case .delivery:
+                reportContrastRegion("disabled-button", rect, in: panel, capture: capture)
+            default: break
+            }
+        }
+        report(area(capture))
     }
 
     /// The search of a state that the list shared by the three systems doesn't name.
     private var reviewSearch: String? {
         switch self {
         case .search, .draft, .details, .resultsRightToLeft: "shore"
+        case .keyHints, .keyHelp, .larger: "invented"
+        case .peekPdf, .peekPdfFind: "tidal notebook"
+        case .referenceAddition: "@book{invented,title={The Lanternmaker's Atlas},author={Vale, Ada},year={2026},publisher={Invented Press}}"
         case .resultsOne: "tide line"
         case .resultsMany: "the"
         case .resultsLongTitle: "cartographies"
         default: nil
         }
+    }
+
+    private func captureSheet(on window: NSWindow) async {
+        await waitFor("the review sheet") { window.attachedSheet?.isVisible == true }
+        guard let sheet = window.attachedSheet else { exit(1) }
+        _ = await readyWindows { [sheet] }
+        reportSheetRegions(sheet, parent: window)
+        reportFieldRegions(in: sheet, capture: window.frame)
+        report("\(sheet.windowNumber)")
     }
 
     private func press(_ button: String, in store: SceneDriver) async {
@@ -729,13 +857,16 @@ enum ReviewState: String, CaseIterable {
             switch anchor {
             case .systemSelection: reportContrastRegion("sidebar-selection", region, in: window, capture: window.frame)
             case .sidebarIcon: reportContrastRegion("symbol", region, in: window, capture: window.frame)
+            case .symbol:
+                // The miniature's magnifier is smaller than Vision's smallest letter box.
+                let padding = DesignTokens.gapTight
+                reportContrastRegion("symbol", region.insetBy(dx: -padding, dy: -padding), in: window, capture: window.frame)
             default: break
             }
         }
     }
 
     /// The window subtitle, which macOS draws in its own secondary ink.
-    /// The picker's native buttons and symbols, which the contrast check judges by their own rules.
     private func reportSubtitleRegion(in window: NSWindow, capture: CGRect? = nil) {
         guard !window.subtitle.isEmpty, let frame = window.contentView?.superview else { return }
         func find(_ view: NSView) -> NSTextField? {
@@ -753,13 +884,13 @@ enum ReviewState: String, CaseIterable {
     }
 
     /// WindowServer includes the dimmed parent in a native sheet capture.
-    private func reportSheetRegions(_ sheet: NSWindow, parent: NSWindow, store: HomeStore) {
+    private func reportSheetRegions(_ sheet: NSWindow, parent: NSWindow, button: CGRect? = nil) {
         let capture = parent.frame
         let frame = sheet.frame
         let local = CGRect(x: frame.minX - capture.minX, y: capture.maxY - frame.maxY,
                            width: frame.width, height: frame.height)
         reportContrastRegion("active-sheet", local, in: parent, capture: capture)
-        if let button = store.reviewSheet[.systemButton] {
+        if let button {
             reportContrastRegion("default-button", button, in: sheet, capture: capture)
         }
     }
@@ -799,7 +930,7 @@ enum ReviewState: String, CaseIterable {
         await waitFor("the picker scene") { store.settled }
     }
 
-    private func scrollSettings(_ window: NSWindow, untilVisible anchors: () -> [ReviewAnchor: CGRect]) async {
+    private func scrollSettings(_ window: NSWindow, from start: String, through end: String, anchors: () -> [ReviewAnchor: CGRect]) async {
         func scrollViews(_ view: NSView) -> [NSScrollView] {
             if let scroll = view as? NSScrollView { return [scroll] }
             return view.subviews.flatMap(scrollViews)
@@ -815,10 +946,10 @@ enum ReviewState: String, CaseIterable {
             let found = anchors()
             let clip = form.contentView
             var origin = clip.bounds.origin
-            if let first = found[.measure("obsidian-first")], let last = found[.measure("obsidian-last")] {
+            if let first = found[.measure(start)], let last = found[.measure(end)] {
                 if first.minY >= top + margin, last.maxY <= height - margin { return }
-                // Laid out: put the header just under the toolbar.
-                origin.y += first.minY - (top + margin * 2)
+                // Leave the controls above a sample visible. A long list starts at its header.
+                origin.y += start == end ? last.maxY - (height - margin * 2) : first.minY - (top + margin * 2)
             } else {
                 origin.y += clip.bounds.height / 3
             }
@@ -826,7 +957,7 @@ enum ReviewState: String, CaseIterable {
             form.reflectScrolledClipView(clip)
             try? await Task.sleep(for: .milliseconds(150))
         }
-        trace("timeout waiting for the Obsidian section in view")
+        trace("timeout waiting for \(start) through \(end) in view")
         exit(1)
     }
 

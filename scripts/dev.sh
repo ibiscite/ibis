@@ -3,12 +3,13 @@
 # invented library, or capture the shared review screens in light and dark.
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
-#   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
+#   scripts/dev.sh shots [--built] [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
 #   scripts/dev.sh try files [STEP...]    only what the command line does to files here: held open, killed, several at once
-#   scripts/dev.sh try --built    run the same checks on the app already built (Windows only)
+#   scripts/dev.sh try --built    run the same checks on the app already built
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|pull NUMBER|real [--record]|release [zotero|quick-copy|lookups]]
+#   scripts/dev.sh check plugin google-docs|obsidian|word [NAME_PATTERN]   rerun against the built debug CLI
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
 #     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
 #     CI splits rust into replies and after-replies to upload the Mac replies early.
@@ -65,14 +66,17 @@ fi
 
 # What the tests need and a new checkout or a cloud machine may lack.
 test_tools() {
+  # Plugin tests need a current Node. The cloud has one beside an older default.
+  if [[ -d /opt/node24/bin && $(node -v 2>/dev/null) == v2[0-3].* ]]; then PATH=/opt/node24/bin:$PATH; fi
   if [[ ! ${IBIS_PDFIUM:-} ]]; then
     local folder library build
     build=$(sed -n 's/.*"build": "\(.*\)".*/\1/p' scripts/pdfium.json)
     folder=${CARGO_TARGET_DIR:-$PWD/target}/pdfium-$build
-    mkdir -p "$folder"
     find_library() { find "$folder" -maxdepth 1 -name '*pdfium.*' -type f; }
+    if [[ ${1:-} == plugin && ! -d $folder ]]; then return; fi
+    mkdir -p "$folder"
     library=$(find_library)
-    if [[ ! $library ]] && "${PYTHON:-python3}" scripts/pdfium.py --output "$folder" >&2; then library=$(find_library); fi
+    if [[ ! $library && ${1:-} != plugin ]] && "${PYTHON:-python3}" scripts/pdfium.py --output "$folder" >&2; then library=$(find_library); fi
     if [[ $library && $system == windows ]]; then library=$(cygpath -w "$library"); fi
     if [[ $library ]]; then export IBIS_PDFIUM=$library; fi
   fi
@@ -80,8 +84,6 @@ test_tools() {
     export XDG_RUNTIME_DIR=/tmp/ibis-run-$UID
     mkdir -p -m 700 "$XDG_RUNTIME_DIR"
   fi
-  # Plugin tests need a current Node. The cloud has one beside an older default.
-  if [[ -d /opt/node24/bin && $(node -v 2>/dev/null) == v2[0-3].* ]]; then PATH=/opt/node24/bin:$PATH; fi
 }
 
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
@@ -93,12 +95,8 @@ if [[ $command == verify ]]; then
   esac
   exec "${PYTHON:-python3}" scripts/verify.py "$@"
 fi
-if [[ $command == check ]]; then test_tools; fi
+if [[ $command == check ]]; then test_tools "${1:-}"; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
-if [[ $command == try && ${1:-} == --built && ( $system != windows || $# != 1 ) ]]; then
-  echo "Usage: scripts/dev.sh try --built (Windows only)" >&2
-  exit 2
-fi
 if [[ $command == try && ${2:-} =~ ^(pass|fail)$ ]]; then exec "${PYTHON:-python3}" scripts/native_check.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
@@ -110,6 +108,7 @@ if [[ $command == check ]]; then
   suite=${1:-rust}
   shift || true
   case "$suite" in
+    plugin) exec "${PYTHON:-python3}" scripts/native_check.py plugin "$@" ;;
     rust|replies|after-replies|tests)
       replies='(binary_id(=ibis::daemon) and test(=shell_replies_are_captured_for_the_shells))'
       if [[ $suite == rust || $suite == replies ]]; then
@@ -210,7 +209,19 @@ print(paths[0])
 
 build_gtk() {
   # GTK starts the CLI next to itself.
-  serial cargo build --locked -p ibis >&2 || return
+  if [[ $built == true ]]; then
+    local target
+    target=$(cargo metadata --locked --offline --no-deps --format-version 1 --manifest-path native/linux/Cargo.toml |
+      "${PYTHON:-python3}" -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])') || return
+    if [[ ! -x $target/debug/ibis-gtk || ! -x $target/debug/ibis ]]; then
+      echo "Missing GNOME app. Run scripts/dev.sh build first." >&2; return 1
+    fi
+    printf '%s\n' "$target/debug/ibis-gtk"
+    return
+  fi
+  local packages=(-p ibis)
+  if [[ $command == build || $command == try ]]; then packages+=(-p ibis-gen); fi
+  serial cargo build --locked "${packages[@]}" >&2 || return
   cargo_executable ibis-gtk --manifest-path native/linux/Cargo.toml
 }
 
@@ -271,14 +282,27 @@ bundle=target/winui-picker
 # With ./ in front, or Windows does not find a path with forward slashes.
 windows_app=./$bundle/IbisPicker.exe
 
+# Parse after container dispatch so the same flag reaches GNOME inside Docker.
+built=false
+if [[ $command =~ ^(try|shots)$ && ${1:-} == --built ]]; then
+  shift
+  built=true
+  if [[ $command == try && $# != 0 ]]; then echo 'Usage: scripts/dev.sh try --built' >&2; exit 2; fi
+fi
+
 case "$system:$command" in
   mac:build) exec bash scripts/native-macos.sh build ;;
   mac:check) exec bash scripts/native-macos.sh test "$@" ;;
   mac:run) exec bash scripts/native-macos.sh run --file "${1:-$library}" --show ;;
   mac:shots) out=${1:-.local/shots/mac}; shift || true
-    only=(); for id in "$@"; do only+=(--only "$id"); done
+    only=(); if [[ $built == true ]]; then only+=(--built); fi
+    for id in "$@"; do only+=(--only "$id"); done
     exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
-  mac:try) bash scripts/native-macos.sh build
+  mac:try)
+    if [[ $built == false ]]; then bash scripts/native-macos.sh build; fi
+    if [[ ! -x target/native-macos/Ibis.app/Contents/MacOS/IbisNative ]]; then
+      echo "Missing Mac app. Run scripts/dev.sh build first." >&2; exit 1
+    fi
     and_files target/native-macos/Ibis.app/Contents/MacOS/ibis \
       python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/try/mac.json "$@" ;;
 
@@ -312,7 +336,9 @@ case "$system:$command" in
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
     app=(off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk")
     if [[ $command == check ]]; then "${app[@]}"; exit; fi
-    app+=(--gen "$(cargo_executable ibis-gen -p ibis -p ibis-gen)")
+    gen="$(dirname "$gtk")/ibis-gen"
+    [[ -x $gen ]] || { echo "Missing ibis-gen. Run scripts/dev.sh build first." >&2; exit 1; }
+    app+=(--gen "$gen")
     if [[ -n ${1:-} ]]; then "${app[@]}" --only "$1"; exit; fi
     and_files "$(dirname "$gtk")/ibis" "${app[@]}" ;;
 
@@ -329,8 +355,7 @@ case "$system:$command" in
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
   windows:try)
-    if [[ ${1:-} == --built ]]; then
-      shift
+    if [[ $built == true ]]; then
       if [[ ! -f $windows_app ]]; then
         echo "Missing $windows_app. Run scripts/dev.sh build first." >&2
         exit 1

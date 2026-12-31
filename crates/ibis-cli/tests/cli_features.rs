@@ -43,6 +43,34 @@ fn run(file: &str, args: &[&str], input: &[u8], mode: ibis::OutputMode) -> Resul
 }
 
 #[test]
+fn oversized_json_input_reports_the_limit_in_both_output_modes() -> Result {
+    let (_dir, file) = library()?;
+    let limit = ibis_engine::protocol::MAX_REQUEST_BYTES;
+    let mut oversized = b"{}".to_vec();
+    oversized.resize(limit + 1, b' ');
+    for command in [
+        &["cite", "--request"][..],
+        &["call", "cite", "--stdin"],
+        &["preview", "--evidence", "-"],
+    ] {
+        let (code, out, errors) = run(&file, command, &oversized, ibis::OutputMode::Plain)?;
+        assert_eq!((code, out.as_str()), (5, ""), "{command:?}");
+        assert!(errors.contains("too large"), "{command:?}: {errors}");
+
+        let mut machine = command.to_vec();
+        machine.push("--json");
+        let (code, out, _) = run(&file, &machine, &oversized, ibis::OutputMode::Plain)?;
+        assert_eq!(code, 5, "{command:?}");
+        assert_eq!(serde_json::from_str::<Value>(&out)?["error"]["code"], "resource-limit");
+
+        let (code, out, _) = run(&file, &machine, b"{", ibis::OutputMode::Plain)?;
+        assert_eq!(code, 3, "{command:?}");
+        assert_eq!(serde_json::from_str::<Value>(&out)?["error"]["code"], "bad-input");
+    }
+    Ok(())
+}
+
+#[test]
 fn duplicate_suggested_keys_offer_an_executable_id_route_and_keys_explain_omissions() -> Result {
     let dir = tempfile::tempdir()?;
     let a = dir.path().join("a.bib");

@@ -342,9 +342,10 @@ const paths = {
   "document-search": "M5 1a2 2 0 0 0-2 2v2.26q.48-.18 1-.23V3a1 1 0 0 1 1-1h3v2.5C8 5.33 8.67 6 9.5 6H12v7a1 1 0 0 1-1 1h-.09q.18.5 0 1H11a2 2 0 0 0 2-2V5.41c0-.4-.16-.78-.44-1.06L9.65 1.44A1.5 1.5 0 0 0 8.59 1zm6.8 4H9.5a.5.5 0 0 1-.5-.5V2.2zm-5.2 7.3a3.5 3.5 0 1 1 .7-.7l2.55 2.55a.5.5 0 0 1-.7.7zM7 9.5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0",
   "checkmark": "M13.86 3.66a.5.5 0 0 1-.02.7l-7.93 7.48a.6.6 0 0 1-.84-.02L2.4 9.1a.5.5 0 0 1 .72-.7l2.4 2.44 7.65-7.2a.5.5 0 0 1 .7.02",
   "more-horizontal": "M5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0m4 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m3 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2",
+  "edit": "M14.24 1.76a2.6 2.6 0 0 0-3.71 0L2.66 9.64q-.57.57-.78 1.35l-.86 3.39a.5.5 0 0 0 .6.6l3.39-.86q.78-.21 1.35-.78l7.88-7.87a2.6 2.6 0 0 0 0-3.7m-3 .71a1.62 1.62 0 1 1 2.29 2.3l-.78.77-2.3-2.29zM9.75 3.96l2.3 2.29-6.4 6.39q-.37.37-.89.5l-2.57.67.66-2.57q.14-.52.51-.9z",
   "add": "M8 2c.28 0 .5.22.5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5c0-.28.22-.5.5-.5",
   "copy": "M5 6H3.5C2.67 6 2 6.67 2 7.5v5c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5V12h1v.5A2.5 2.5 0 0 1 7.5 15h-4A2.5 2.5 0 0 1 1 12.5v-5A2.5 2.5 0 0 1 3.5 5H5zm7.5-5A2.5 2.5 0 0 1 15 3.5v5a2.5 2.5 0 0 1-2.5 2.5h-4A2.5 2.5 0 0 1 6 8.5v-5A2.5 2.5 0 0 1 8.5 1zm-4 1C7.67 2 7 2.67 7 3.5v5c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5v-5c0-.83-.67-1.5-1.5-1.5z",
-  "document-pdf": "M2.5 10a1.5 1.5 0 0 1 0 3H2v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM2 12h.5a.5.5 0 0 0 0-1H2zm4-2c.83 0 1.5.67 1.5 1.5v2c0 .83-.67 1.5-1.5 1.5H5a.5.5 0 0 1-.5-.5v-4c0-.28.22-.5.5-.5zm-.5 4H6a.5.5 0 0 0 .5-.5v-2A.5.5 0 0 0 6 11h-.5zm5.5-4a.5.5 0 0 1 0 1H9.5v1h1a.5.5 0 0 1 0 1h-1v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM9.59 1c.39 0 .78.16 1.06.44l2.91 2.91c.28.28.44.67.44 1.06V13a2 2 0 0 1-2 2h-1.59q.09-.24.09-.5V14H12a1 1 0 0 0 1-1V6h-2.5A1.5 1.5 0 0 1 9 4.5V2H6a1 1 0 0 0-1 1v6q-.58.02-1 .38V3c0-1.1.9-2 2-2zM10 4.5c0 .28.22.5.5.5h2.29L10 2.21z"
+  "document-pdf": "M2.5 10a1.5 1.5 0 0 1 0 3H2v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM2 12h.5a.5.5 0 0 0 0-1H2zm4-2c.83 0 1.5.67 1.5 1.5v2c0 .83-.67 1.5-1.5 1.5H5a.5.5 0 0 1-.5-.5v-4c0-.28.22-.5.5-.5zm-.5 4H6a.5.5 0 0 0 .5-.5v-2A.5.5 0 0 0 6 11h-.5zm5.5-4a.5.5 0 0 1 0 1H9.5v1h1a.5.5 0 0 1 0 1h-1v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM9.59 1c.39 0 .78.16 1.06.44l2.91 2.91c.28.28.44.67.44 1.06V13a2 2 0 0 1-2 2h-1.59q.09-.24.09-.5V14H12a1 1 0 0 0 1-1V6h-2.5A1.5 1.5 0 0 1 9 4.5V2H6a1 1 0 0 0-1 1v6q-.58.02-1 .38V3c0-1.1.9-2 2-2zM10 4.5c0 .28.22.5.5.5h2.29L10 2.21z",
 };
 const svgNamespace = "http://www.w3.org/2000/svg";
 
@@ -360,41 +361,39 @@ export function sceneControls(page, words, servedTerms, fluent = false) {
 
   function button(appearance, text, action) {
     const node = element("fluent-button", null, text);
+    node.setAttribute("type", "button");
     if (appearance) node.setAttribute("appearance", appearance);
     node.addEventListener("click", action);
     return node;
   }
 
+  const vector = tag => page.createElementNS(svgNamespace, tag);
+  function drawGlyph(node, name) {
+    node.setAttribute("viewBox", "0 0 16 16");
+    const path = vector("path");
+    path.setAttribute("d", paths[name] ?? "");
+    node.append(path);
+  }
   function icon(name, slot) {
-    const namespace = svgNamespace;
-    const svg = page.createElementNS(namespace, "svg");
-    const use = page.createElementNS(namespace, "use");
+    const svg = vector("svg");
     svg.setAttribute("class", "icon");
     svg.setAttribute("aria-hidden", "true");
     if (slot) svg.setAttribute("slot", slot);
-    if (!fluent) {
-      svg.setAttribute("viewBox", "0 0 16 16");
-      const path = page.createElementNS(namespace, "path");
-      path.setAttribute("d", paths[name] ?? "");
-      svg.append(path);
-      return svg;
-    }
-    use.setAttribute("href", `#icon-${name}`);
-    svg.append(use);
+    if (fluent) {
+      const use = vector("use");
+      use.setAttribute("href", "#icon-" + name);
+      svg.append(use);
+    } else drawGlyph(svg, name);
     return svg;
   }
-
   if (fluent) {
-    const symbols = page.createElementNS(svgNamespace, "svg");
+    const symbols = vector("svg");
     symbols.setAttribute("class", "symbols");
     symbols.setAttribute("aria-hidden", "true");
-    for (const [name, d] of Object.entries(paths)) {
-      const symbol = page.createElementNS(svgNamespace, "symbol");
+    for (const name of Object.keys(paths)) {
+      const symbol = vector("symbol");
       symbol.id = "icon-" + name;
-      symbol.setAttribute("viewBox", "0 0 16 16");
-      const path = page.createElementNS(svgNamespace, "path");
-      path.setAttribute("d", d);
-      symbol.append(path);
+      drawGlyph(symbol, name);
       symbols.append(symbol);
     }
     page.body.prepend(symbols);
@@ -553,14 +552,21 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
       if (!spec) return [];
       // Beside its work a button needs only the verb. Speech still hears which work.
       const text = label ?? (on && spec.short) ?? spec.label;
-      const node = button(id === drawn.main ? "primary" : "subtle", text || spec.label, event => {
+      // A row toggle belongs to the work beside it, even in a narrow pane.
+      const glyph = on?.at === "row" && id.startsWith("add-row:") ? "add"
+        : on?.at === "row" && id.startsWith("take-row:") ? "dismiss"
+        : on?.at === "reference" && id.startsWith("remove:") ? "dismiss"
+        : on?.at === "reference" && id === "details" ? "edit" : null;
+      const node = button(id === drawn.main ? "primary" : "subtle", glyph ? null : text || spec.label, event => {
         event.stopPropagation();
         void click(id, on, drawn);
       });
-      node.type = "button";
       node.dataset.action = id;
-      if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
-      if (!label && text && text !== spec.label) node.setAttribute("aria-label", spec.label);
+      if (glyph) {
+        node.setAttribute("icon-only", "");
+        node.append(icon(glyph));
+      } else if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
+      if (glyph || (!label && text && text !== spec.label)) node.setAttribute("aria-label", spec.label);
       node.disabled = !!spec.off;
       node.title = [spec.off ?? spec.description ?? spec.label,
         ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
@@ -593,7 +599,9 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
       context.replaceChildren();
       const line = text => { if (text) context.append(element("div", "row-meta", text)); };
       const actions = ids => context.append(...ids.flatMap(id => control(next,id)));
-      source.textContent = scene.library ?? "";
+      const namesLibrary = !scene.panel && scene.sections.some(section =>
+        section.kind === "recently-added" && section.heading && section.title);
+      source.textContent = namesLibrary ? "" : scene.library ?? "";
       list.closest("#cite, .swap-picker, .ibis-scene").dataset.textSize = scene.text_size;
       const active = notice.contains(page.activeElement) && page.activeElement.dataset.action;
       for (const id of paused) if (!scene.says.some(s => s.id === id)) paused.delete(id);
@@ -729,9 +737,11 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         empty.append(...buttons.flatMap(id => control(next,id)));
       }
       const marked = rows()[scene.marked];
-      shelf?.(scene, marked, catalog);
+      shelf?.(scene);
       shown?.(scene, marked, catalog);
-      if (!fluent && !list.hidden) list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
+      if (!list.hidden && scene.marked != null) {
+        list.querySelectorAll(".choice")[scene.marked]?.scrollIntoView({block:"nearest", inline:"nearest"});
+      }
       if (numbering) drawNumbers();
 
     }
@@ -753,7 +763,7 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
     viewport.addEventListener("scroll", () => { if (numbering) drawNumbers(); });
     input.addEventListener("keyup", event => { if (["Alt","Meta"].includes(event.key)) clearNumbers(); });
     input.addEventListener("blur", clearNumbers);
-    const shelf = choose ? null : citationShelf(input, insert, addButton);
+    const shelf = choose ? null : citationShelf();
     session.watch({
       draw, write, written, task, query: () => queryText(), close, failed:showError,
       opened: result => {
@@ -809,11 +819,10 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         }
       }
     });
-    return {context, state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,control,
+    return {context, state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,
       search(text) { box.value = text; search(); input.focus(); }};
 
-    function citationShelf(query, insert, addButton) {
-      const library = {state:()=>scene, click, press, control};
+    function citationShelf() {
       const options = get("options");
       const form = get("citation-form");
       const citeLocator = locatorControl(null);
@@ -837,10 +846,10 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
           return span;
         });
       }
-      function showCitation(scene, highlighted, catalog) {
+      function showCitation(scene) {
         const line = scene.citation;
         const refs = line?.references ?? [];
-        const action = (id, on, label) => library.control(scene,id,on,label);
+        const action = (id, on, label) => control(scene,id,on,label);
         const focus = page.activeElement?.dataset?.reference;
         const basket = get("basket-items");
         basket.replaceChildren(...refs.map((ref,reference) => {
@@ -855,7 +864,7 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
             if (ref.added) title.addEventListener("keydown", event => {
               if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
               event.preventDefault();
-              void library.press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
+              void press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
             });
           }
           item.append(title ?? label, ...ref.menu.flatMap(group => group.buttons.flatMap(id => action(id,spot))));
@@ -907,40 +916,40 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         if (ref && edited !== ref.id) citeLocator.value.focus();
         if (edited && !ref) {
           citeLocator.value.value = "";
-          query.focus();
+          input.focus();
         }
         edited = ref?.id;
         notes.hidden = !notes.childElementCount;
-        function footerButton(node, id, hidden) {
+        function footerButton(node, id, hidden, label) {
           const spec = scene.buttons.find(b => b.id === id);
           node.disabled = !spec || !!spec.off || !!panel;
           node.hidden = !!panel || hidden;
           node.querySelector("svg")?.remove();
           if (spec?.symbol) node.prepend(icon(spec.symbol, "start"));
-          if (spec) node.querySelector("span").textContent = spec.short ?? spec.label;
+          node.querySelector("span").textContent = spec?.short ?? spec?.label ?? label;
         }
-        footerButton(insert, scene.main, false);
-        footerButton(addButton, "add", !scene.footer.includes("add"));
+        footerButton(insert, scene.main, false, words.insert);
+        footerButton(addButton, "add", !scene.footer.includes("add"), words.add);
       }
       get("insert-form").addEventListener("keydown", event => {
-        const scene = library.state();
         if (scene?.panel?.panel !== "details" || event.target === form || event.isComposing || event.keyCode === 229) return;
+        if (event.target.closest("button, select, a[href], fluent-button, fluent-dropdown")) return;
         if (handlers.key?.(event,scene)) { event.preventDefault(); return; }
         const spec = sceneKey(event, scene.buttons);
-        if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void library.click(spec.id); }
+        if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void click(spec.id); }
       });
       for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
         [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[form,"show-as","change"]]){
         field.addEventListener(event,()=>{
-          const panel=library.state()?.panel;
-          if(panel?.panel==="details") void library.press({touch:"details",reference:panel.reference,control,
+          const panel=scene?.panel;
+          if(panel?.panel==="details") void press({touch:"details",reference:panel.reference,control,
             locator_kind:citeLocator.term.value||"page",details:chosenDetails()});
         });
       }
-      addButton.addEventListener("click",()=>library.click("add"));
+      addButton.addEventListener("click",()=>click("add"));
       get("insert-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        if (!insert.disabled) void library.click(library.state()?.main);
+        if (!insert.disabled) void click(scene?.main);
       });
       return showCitation;
     }
@@ -1078,8 +1087,9 @@ const sceneStyle = `
 .ibis-scene .row-title { font-weight:500 }
 .ibis-scene .choice .row-copy > :is(.row-title,.row-line) { overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
 .ibis-scene .row-year { font-variant-numeric:tabular-nums }
-.ibis-scene .row-actions { display:flex; flex-wrap:wrap; flex:1 0 100%; margin-inline-start:-.8em }
-.ibis-scene .choice:not([aria-selected=true]):not(:hover):not(:focus-within) .row-actions { display:none }
+.ibis-scene .row-actions { display:flex; align-self:center; gap:.2em }
+.ibis-scene button[icon-only] { padding:0; width:2.2em; min-height:2.2em; flex:none }
+.ibis-scene .row-actions button[icon-only] { color:inherit }
 .ibis-scene .row-flag { display:flex; gap:.4em; flex:1 0 100%; padding-top:.25em; font-size:.88em }
 .ibis-scene .row-menu { flex:1 0 100%; display:flex; flex-direction:column; align-items:flex-start; padding-top:.3em }
 .ibis-scene mark { background:none; color:inherit; font-weight:700 }
@@ -1093,7 +1103,7 @@ const sceneStyle = `
 .ibis-scene li { display:flex; flex-wrap:wrap; align-items:center; border-radius:var(--corner) }
 .ibis-scene li + li { border-top:1px solid var(--line); border-radius:0 }
 .ibis-scene li button { min-height:2em; padding-inline:.5em }
-.ibis-scene li button.row-copy { flex:1 1 9em; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
+.ibis-scene li button.row-copy { flex:1 1 0; min-width:0; overflow-wrap:anywhere; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
 .ibis-scene .locator { display:flex; gap:.4em }
 .ibis-scene .locator > :first-child { flex:0 1 45% }
 .ibis-scene .options { display:flex; flex-wrap:wrap; gap:.4em }

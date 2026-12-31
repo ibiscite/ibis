@@ -16,6 +16,7 @@ spec.loader.exec_module(check)
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))
 SETTINGS_PAGES = {
     "settings-general": "General",
+    "settings-picker": "Ibis Picker",
     "settings-citing": "Citing",
     "settings-shortcuts": "Shortcuts",
     "settings-ai": "AI Apps",
@@ -39,10 +40,11 @@ def wait(process, condition, description, *, interval=.2):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
-def show_window(driver, process, title):
+def show_window(driver, process, title, *, matches=None):
     def visible():
         return next((item for item in driver.windows()
-                     if driver.owner(item) == process.pid and driver.title(item) == title), None)
+                     if driver.owner(item) == process.pid and
+                     (matches(item) if matches else driver.title(item) == title)), None)
 
     window = wait(process, visible, title)
 
@@ -227,14 +229,29 @@ def capture(executable, scenario, theme, output, module, driver, document):
                            check=True, capture_output=True, timeout=20,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         if identifier == "preview-link":
-            folder = check.ROOT / "fixtures/native-macos"
-            check.save_fixture(cli, folder / "Tidal Notebook.bib", environment)
-            with check.open_picker(executable, environment, module, driver,
-                                   "--preview", str(folder / "tidal-notebook.pdf")) as (process, automation):
+            # The gallery's usual Tidal Notebook.bib already attaches the PDF.
+            library = Path(profile) / "Unlinked.bib"
+            library.write_text("@book{tidal,title={The Tidal Notebook},author={Lee, Ada},year={2026}}", encoding="utf-8")
+            check.save_fixture(cli, library, environment)
+            pdf = check.ROOT / "fixtures/native-macos/tidal-notebook.pdf"
+            with check.open_picker(executable, environment, module, driver, "--preview", str(pdf)) as (process, automation):
                 read = check.picker_snapshot(process, automation)
-                window = show_window(driver, process, "Preview")
-                wait(process, lambda: read(window, action="OpenReaderLink").get("ready"), "Reader link button")
-                wait(process, lambda: read(window, action="SearchReaderLink").get("ready"), "Tidal Notebook proposal")
+                require, press, act, _ = controls(driver, process, read)
+
+                # The title changes as the document loads. Bring the owned Reader
+                # forward before expecting its viewport to have keyboard focus.
+                def viewport(handle):
+                    return read(handle, action="HomeReviewControl", reviewQuery={"id": "Viewport", "windowOnly": True})
+
+                window = show_window(driver, process, "Preview", matches=lambda handle: "focused" in viewport(handle))
+                wait(process, lambda: driver.foreground() == window and viewport(window).get("focused"),
+                     "keyboard focus on the PDF in the foreground Reader")
+                for button in ("MoreButton", "PreviewLink"):
+                    wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                        "id": button, "focus": True, "windowOnly": button == "MoreButton"}).get("focused"), button)
+                    press(window, check.ENTER)
+                wait(process, lambda: act(window, "SearchReaderLink"), "Tidal Notebook proposal")
+                require(window)
                 capture_window(window, process.pid, output / theme / "preview-link.png")
             return
         if scenario["library"] == "ready":
@@ -320,10 +337,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         wait(process, lambda: search_is(term, ready=not no_matches, empty=no_matches),
                              f"search results for {term}")
                 if scenario.get("openCitation"):
-                    # Shift+Tab reaches the citation shelf; Return opens it under Search with its list.
-                    press(check.SHIFT, check.TAB)
-                    press(check.ENTER)
-                    wait(process, lambda: read(window).get("details"), "the open citation card")
+                    # The shelf button expands the list. Ctrl+L opens the citation editor directly.
+                    if not search_is(scenario["query"], ready=True):
+                        raise check.Refused("Search lost focus before opening Citation Details")
+                    press(check.CTRL, 0x4C)
+                    wait(process, lambda: read(window).get("details"), "Citation Details")
                 if "formatQuery" in scenario:
                     press(check.CTRL, check.SHIFT, 0x46)
 

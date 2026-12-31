@@ -476,6 +476,8 @@ class Word {
             assert.equal(where, "End");
             const space = this.type(text);
             return {
+              load() {},
+              get text() { return space.text; },
               insertOoxml: (xml, after) => {
                 assert.equal(after, "After");
                 return selection.insertOoxml(xml, "End");
@@ -1416,6 +1418,14 @@ test("a quotation goes again when Ibis refuses its citation", async () => {
   assert.equal(word.texts().join(""), "As the survey says,");
 });
 
+test("removing a refused quotation never deletes a subsequent edit to its range", async () => {
+  const word = new Word();
+  const typed = await document(word.context).type("“The harbour was charted.”");
+  word.main[0].text += " My own words.";
+  await assert.rejects(typed.remove(), { word: "actionDocumentChanged" });
+  assert.equal(word.texts().join(""), "“The harbour was charted.” My own words.");
+});
+
 test("a citation is shown in the text: its field, or its note's reference mark", async () => {
   const word = new Word();
   const doc = document(word.context);
@@ -2348,28 +2358,28 @@ test("moving the selection during the style check leaves Word untouched", async 
   assert.deepEqual(word.properties, []);
 });
 
-// PowerPoint's and Excel's common API, as far as textDocument uses it: text
-// put at the selection, and the file's add-in settings.
+// PowerPoint writes at the selection. Both hosts keep the file's add-in settings.
 class Slides {
   constructor() {
     this.put = [];
     this.values = {};
     this.refuse = false;
+    this.refuseSave = false;
     const done = (callback, value) => callback({ status: "succeeded", value });
     this.office = {
       AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
-      CoercionType: { Text: "text", Matrix: "matrix" },
+      CoercionType: { Text: "text" },
       context: {
         document: {
-          setSelectedDataAsync: (data, { coercionType }, callback) => {
+          setSelectedDataAsync: (data, _options, callback) => {
             if (this.refuse) return callback({ status: "failed", error: { message: "No selection" } });
-            this.put.push(coercionType === "matrix" ? data : String(data));
+            this.put.push(String(data));
             return done(callback);
           },
           settings: {
             get: (name) => this.values[name] ?? null,
             set: (name, value) => { this.values[name] = JSON.parse(JSON.stringify(value)); },
-            saveAsync: (callback) => done(callback),
+            saveAsync: (callback) => this.refuseSave ? callback({ status: "failed" }) : done(callback),
           },
         },
       },
@@ -2377,9 +2387,9 @@ class Slides {
   }
 
   // `before` is the text before the cursor; `keep`, a cell's own text.
-  doc(rows = false, before = "", keep = "") {
+  doc(before = "", keep = "") {
     return textDocument(this.office, {
-      rows, nowhere: "Click where the citation goes.", unsaved: "Not noted.", around: async () => ({ before, keep }),
+      nowhere: "Click where the citation goes.", unsaved: "Not noted.", around: async () => ({ before, keep }),
     });
   }
 }
@@ -2387,7 +2397,7 @@ class Slides {
 test("a plain-text grant is written once even without a field or ledger", async () => {
   const sheet = new Slides();
   let starts = 0;
-  await sheet.doc(true, "See", "See").type("(Vale, 2024)", () => starts++);
+  await sheet.doc("See", "See").type("(Vale, 2024)", () => starts++);
   assert.deepEqual(sheet.put, ["See (Vale, 2024)"]);
   assert.equal(starts, 1);
   assert.deepEqual(sheet.values, {});
@@ -2464,7 +2474,7 @@ test("Undo reads back the citation it removes and keeps words added since", asyn
 test("PowerPoint takes citations as text, numbered on across the file, and their reference list", async () => {
   const slides = new Slides();
   const ieee = (command, values, doc = slides.doc()) => run(command, { style: "ieee", defaultStyle: true, ...values }, doc, edit);
-  await ieee("insert", { key: "fen2023", page: "3" }, slides.doc(false, "Mapped"));
+  await ieee("insert", { key: "fen2023", page: "3" }, slides.doc("Mapped"));
   await ieee("insert", { key: "vale2024" });
   await ieee("insert", { key: "fen2023" });
   // PowerPoint leaves what went in selected, so each insert settles past it.
@@ -2480,15 +2490,23 @@ test("PowerPoint takes citations as text, numbered on across the file, and their
 
 test("Excel puts a reference list one entry to a cell, and a quotation with its citation in one", async () => {
   const sheet = new Slides();
-  const doc = sheet.doc(true);
+  const inCell = (keep = "") => textDocument(sheet.office, { cell: async () => ({
+    before: keep,
+    keep,
+    write(lines, beginWrite) {
+      beginWrite?.();
+      sheet.put.push(lines);
+    },
+  }) });
+  const doc = inCell();
   await doc.quote("“The harbour was charted.”");
   await run("insert", { style: "apa", key: "vale2024", page: "1" }, doc, edit);
-  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, sheet.doc(true, "Charted in", "Charted in"), edit);
-  await run("bibliography", { style: "apa", defaultStyle: true }, sheet.doc(true), edit);
-  assert.equal(sheet.put[0], "“The harbour was charted.” (Vale, 2024, p. 1)");
-  assert.equal(sheet.put[1], "Charted in (Fen, 2023)");
-  assert.deepEqual(sheet.put[2].map((row) => row.length), [1, 1]);
-  assert.match(sheet.put[2][0][0], /^Fen, R\. \(2023\)/);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, inCell("Charted in"), edit);
+  await run("bibliography", { style: "apa", defaultStyle: true }, inCell(), edit);
+  assert.deepEqual(sheet.put[0], ["“The harbour was charted.” (Vale, 2024, p. 1)"]);
+  assert.deepEqual(sheet.put[1], ["Charted in (Fen, 2023)"]);
+  assert.equal(sheet.put[2].length, 2);
+  assert.match(sheet.put[2][0], /^Fen, R\. \(2023\)/);
 });
 
 test("PowerPoint keeps no record of a citation it could not place", async () => {
@@ -2496,6 +2514,17 @@ test("PowerPoint keeps no record of a citation it could not place", async () => 
   slides.refuse = true;
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), edit), /Click where the citation goes/);
   assert.equal(slides.values["ibis-fields"], undefined);
+});
+
+test("PowerPoint confirms inserted text when saving its citation history fails", async () => {
+  const slides = new Slides();
+  slides.refuseSave = true;
+  const doc = slides.doc();
+  const result = await run("insert", { style: "apa", key: "vale2024" }, doc, edit);
+  assert.equal(result.written, 1);
+  assert.equal(result.warning, "Not noted.");
+  assert.deepEqual(slides.put, ["(Vale, 2024)"]);
+  assert.equal((await doc.read()).fields.length, 1);
 });
 
 test("other reference managers' citations are counted by app and left alone", () => {

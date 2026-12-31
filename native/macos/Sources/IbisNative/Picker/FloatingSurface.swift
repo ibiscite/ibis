@@ -45,7 +45,7 @@ final class FloatingSurface: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let sheet = workspace.accessibilityDisplayShouldReduceTransparency ? NSColor.windowBackgroundColor
-                : NSColor(white: dark ? 0.12 : 1, alpha: 0.6)
+                : NSColor(white: dark ? 0.12 : 1, alpha: workspace.accessibilityDisplayShouldIncreaseContrast ? 0.85 : 0.54)
             frost.layer?.backgroundColor = sheet.cgColor
             frost.layer?.borderWidth = workspace.accessibilityDisplayShouldIncreaseContrast ? 1 : 0
             frost.layer?.borderColor = NSColor.separatorColor.cgColor

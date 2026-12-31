@@ -10,13 +10,34 @@ final class PickerScreenTests: XCTestCase {
                                   off: nil, repeats: false, short: nil, symbol: nil)
         let group = PickerButtonGroup(buttons: [marked], label: nil)
         return PickerScene(announcement: nil, buttons: [button], citation: nil, clue: nil, count: nil,
-                           empty: nil, field: .init(prompt: "", set: nil, typed: 0), filters: [], footer: [],
+                           empty: nil, field: .init(prompt: "Search references", set: nil, typed: 0), filters: [], footer: [],
                            format: "", formatButton: nil, hint: nil, library: nil, main: marked, marked: nil,
                            number: number, opening: opening, pane: nil,
                            panel: .menu(about: nil, filter: filter, groups: [group], marked: marked,
                                         preview: nil, title: "Commands"), peek: nil,
                            rowMenus: [], says: [], searchTools: [], searching: false, sections: [],
                            shortcuts: nil, size: .standard, stays: false, textSize: .default, tourStep: nil)
+    }
+
+    func testRefreshingSearchPromptsKeepsTheNewerMenuFilterAndOriginalQuery() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library)
+        let panel = CitationWindow(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.assign("lanterns", selected: false)
+        panel.draw(menu(1, "send"))
+
+        // An older filter arrives while the native fields change text size.
+        store.textSize = .larger
+        panel.draw(menu(2, "se"))
+        XCTAssertFalse(panel.acceptsMenuChoice(menu(2, "se")))
+        XCTAssertTrue(panel.acceptsMenuChoice(menu(3, "send")))
+        XCTAssertEqual(panel.field.stringValue, "lanterns")
+        let prompt = try XCTUnwrap(panel.field.placeholderAttributedString)
+        guard prompt.string == "Search references" else { return XCTFail("The search prompt was lost") }
+        let font = try XCTUnwrap(prompt.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(font.pointSize, PickerScale(.larger).searchFont.pointSize)
     }
 
     func testMenuReturnWaitsForTheExactFilterAndUsesItsDrawingOnce() {
@@ -106,6 +127,44 @@ final class PickerScreenTests: XCTestCase {
         let back = try await engine.draw(in: opened.revision, after: details.number)
         XCTAssertEqual(first.citation, back.citation)
         XCTAssertNil(back.field.set)
+    }
+
+    func testRapidDetailEditsAndBackspacesReachTheShelf() async throws {
+        let (fixture, panel) = try await pickerWindow(needsKeyboard: false)
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let store = panel.store
+        store.type("north, p. 12")
+        try await eventually { store.settled && store.citation.first?.details.locator?.value == "12" }
+        store.pressButton("details", on: .reference(reference: 0))
+        try await eventually { store.scene?.panel != nil }
+        let drawing = try XCTUnwrap(store.scene)
+        guard case let .details(close, _, _, _, index, _) = drawing.panel else { return XCTFail("Expected Details") }
+        let original = try XCTUnwrap(store.citation.first?.details)
+        func edit(_ control: PickerDetailControl, _ text: String) {
+            let details = PickerDetails(form: original.form,
+                locator: control == .locatorValue ? Locator(term: .page, value: text) : original.locator,
+                prefix: control == .prefix ? text : original.prefix, suffix: control == .suffix ? text : original.suffix)
+            store.press(.details(control: control, details: details, locatorKind: .page, reference: index), on: drawing)
+        }
+        // Hold down Backspace and switch fields before the first reply.
+        for length in (0...80).reversed() { edit(.prefix, String(repeating: "x", count: length)) }
+        edit(.prefix, "see")
+        edit(.locatorValue, "1")
+        edit(.locatorValue, "17")
+        edit(.suffix, "alsoo")
+        edit(.suffix, "also")
+        await store.dismissal?.value
+        // Add must name the updated citation the person sees.
+        try await eventually {
+            let value = store.citation.first?.details
+            return value?.locator?.value == "17" && value?.prefix == "see" && value?.suffix == "also"
+        }
+        store.pressButton(close)
+        try await eventually { store.scene?.panel == nil && store.citation.first?.added == true }
+        let details = try XCTUnwrap(store.citation.first?.details)
+        XCTAssertEqual(details.prefix, "see")
+        XCTAssertEqual(details.locator?.value, "17")
+        XCTAssertEqual(details.suffix, "also")
     }
 
     func testCitationDetailsStayWithTheReferenceOnTheShelf() async throws {

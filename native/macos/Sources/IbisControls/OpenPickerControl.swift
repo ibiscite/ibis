@@ -3,10 +3,6 @@ import IbisPickerAction
 import SwiftUI
 import WidgetKit
 
-struct IbisControlIntents: AppIntentsPackage {
-    static let includedPackages: [any AppIntentsPackage.Type] = [IbisPickerActionPackage.self]
-}
-
 @main
 struct IbisControls: WidgetBundle {
     var body: some Widget { OpenPickerControl() }

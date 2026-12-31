@@ -8,6 +8,29 @@
   max-width: none;
 }
 
+.modal-content.ibis-scene {
+  --ibis-accent: var(--interactive-accent);
+  --ibis-on-accent: var(--text-on-accent);
+  --ibis-quiet: var(--text-muted);
+  --ibis-line: var(--background-modifier-border);
+  --ibis-raised: var(--background-modifier-hover);
+  --ibis-corner: var(--radius-m);
+  --ibis-button-corner: var(--button-radius, var(--radius-s));
+}
+
+.ibis-scene .ibis-key-help {
+  color: var(--text-muted);
+  margin-top: var(--size-4-2);
+}
+
+@media (forced-colors: active) {
+  .modal-content.ibis-scene {
+    --ibis-accent: Highlight;
+    --ibis-on-accent: HighlightText;
+    --ibis-quiet: CanvasText;
+  }
+}
+
 .suggestion-item.ibis-row {
   display: flex;
   align-items: flex-start;
@@ -93,11 +116,38 @@
 
 .ibis-reference {
   margin-bottom: var(--size-4-3);
+  overflow-wrap: anywhere;
 }
 
 /* The references panel: its reference list in the chosen style. */
 .ibis-panel-head {
   margin-bottom: var(--size-4-2);
+}
+
+.ibis-panel-head .nav-buttons-container {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+/* Long reference keys and paths must still fit a narrow split pane. */
+.ibis-reference button,
+.ibis-cited-in .ibis-cited-in-note {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.ibis-reference.is-missing > small {
+  display: block;
+  margin-top: var(--size-2-2);
+}
+
+:is(.ibis-reference, .ibis-panel-head, .ibis-cited-in) :is(button, a):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
 }
 
 .ibis-panel-summary {

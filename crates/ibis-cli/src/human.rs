@@ -1042,6 +1042,7 @@ fn check_finding(finding: &Finding, show_revision: bool, person: bool) -> String
         DocumentProblem::Locator => cli("cli-check-locator", &[]),
         DocumentProblem::PageOutOfRange => cli("verify-page", &[]),
         DocumentProblem::InvalidScan => cli("cli-check-scan", &[]),
+        DocumentProblem::UncertainBranch => cli("document-tex-branch", &[]),
         DocumentProblem::DamagedField => cli("cli-check-field", &[]),
         DocumentProblem::TooLong => cli("cli-check-too-long", &[]),
         DocumentProblem::Missing => cli("cli-check-missing", &[]),

@@ -33,6 +33,7 @@ async function recentRows(plugin) {
 // each Add, then address Details by occurrence.
 async function restoreCitation(session, originals, focus) {
   let scene;
+  const form = item => item.suppress ? "year-only" : item.narrative ? "narrative" : null;
   const button = async (id, index) => {
     scene = await session.act(scene, onReference(id, index));
   };
@@ -51,7 +52,7 @@ async function restoreCitation(session, originals, focus) {
       await button("details",index);
       if (scene.panel?.reference !== index) throw refuse();
       const details = {locator:item.locator, prefix:item.prefix, suffix:item.suffix,
-        form:item.suppress ? "year-only" : item.narrative ? "narrative" : null};
+        form:form(item)};
       // Each Details press only changes the one named field.
       for (const [control, value] of [["locator-kind",item.locator], ["locator-value",item.locator],
         ["prefix",item.prefix], ["suffix",item.suffix], ["show-as",details.form]]) {
@@ -64,6 +65,21 @@ async function restoreCitation(session, originals, focus) {
   }
   const index = originals.findIndex(item => item.key === focus);
   if (index >= 0) await button("details",index);
+
+  // A command can settle without applying an edit. Never let a later change
+  // replace the original citation until every occurrence has been restored.
+  const refs = scene.citation?.references;
+  if (refs?.length !== originals.length || originals.some((item, i) => {
+    const ref = refs[i], details = ref.details;
+    return !ref.added || !sameItem(ref.item,item.id)
+      || (details.locator?.term ?? null) !== (item.locator?.term ?? null)
+      || (details.locator?.value ?? null) !== (item.locator?.value ?? null)
+      || (details.prefix || "") !== item.prefix || (details.suffix || "") !== item.suffix
+      || (details.form === "normal" ? null : details.form ?? null) !== form(item);
+  }) || index >= 0 && (scene.panel?.panel !== "details" || scene.panel.reference !== index)) {
+    throw Error(word("noCitation"));
+  }
+  return scene;
 }
 
 class CitationWindow extends Modal {
@@ -83,8 +99,7 @@ class CitationWindow extends Modal {
   connect() { return noteSession(this.plugin); }
   async restore() {
     if (!this.originals.length) return;
-    await restoreCitation(this.session, this.originals, this.focusKey);
-    this.initial = this.signature();
+    this.initial = this.signature(await restoreCitation(this.session, this.originals, this.focusKey));
   }
 
   signature(scene = this.scene) {
@@ -100,6 +115,7 @@ class CitationWindow extends Modal {
       this.view = mountScene(this.contentEl, this.session, catalogue, handlers);
       if (!handlers.choose) {
         this.instructions = this.contentEl.ownerDocument.createElement("small");
+        this.instructions.className = "ibis-key-help";
         this.contentEl.append(this.instructions);
       }
       await this.session.open();
@@ -220,19 +236,27 @@ class CitationWindow extends Modal {
         "Esc " + word(open ? "keyBack" : "keyCancel"),
       ].filter(Boolean).join(" · ");
     }
-    for (const node of actions.querySelectorAll(".note-action")) node.remove();
-    const button = (label, action) => {
-      const node = actions.ownerDocument.createElement("button");
-      node.className = "note-action";
-      node.type = "button";
+    // Keep native button focus while the engine sends another drawing.
+    const buttons = this.noteActions ??= new Map();
+    const used = new Set();
+    const button = (id, label, action) => {
+      used.add(id);
+      let node = buttons.get(id);
+      if (!node) {
+        node = actions.ownerDocument.createElement("button");
+        node.className = "note-action";
+        node.type = "button";
+        buttons.set(id, node);
+        actions.append(node);
+      }
       node.textContent = label;
       node.onclick = action;
-      actions.append(node);
       return node;
     };
     this.identifier = !scene.panel && !scene.searching && scene.empty && identifierIn(input.value);
     if (this.identifier) {
-      const lookup = button(word("lookUp",{id:this.identifier}), () => this.lookUp(this.identifier));
+      const identifier = this.identifier;
+      const lookup = button("lookup:" + identifier, word("lookUp",{id:identifier}), () => this.lookUp(identifier));
       lookup.title = word("lookUpAbout");
     }
     const refs = scene.citation?.references || [];
@@ -244,8 +268,18 @@ class CitationWindow extends Modal {
     this.paper = key && {id,key,locator:ref?.details.locator};
     if (this.paper && (!scene.panel || scene.panel.panel === "details")) {
       const paper = this.paper;
-      button(word("keyOpen"), () => openPaper(this.plugin, paper));
-      if (refs.length <= 1) button(word("linkNote"), () => this.link(paper));
+      const identity = JSON.stringify(paper.id);
+      button("open:" + identity, word("keyOpen"), () => openPaper(this.plugin, paper));
+      if (refs.length <= 1) button("link:" + identity, word("linkNote"), () => this.link(paper));
+    }
+    for (const [id, node] of buttons) {
+      if (used.has(id)) continue;
+      if (node === node.ownerDocument.activeElement) {
+        const locator = scene.panel?.panel === "details" && this.contentEl.querySelector(".locator-value");
+        (locator || input).focus();
+      }
+      node.remove();
+      buttons.delete(id);
     }
   }
 

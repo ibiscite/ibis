@@ -19,7 +19,7 @@ permission for what it needs. The script uses only the document it is in, and a
 changed one need not. So use it only in documents whose editors you trust. A
 published add-on would not have this problem.
 
-Then choose **Ibis › Ibis** in the document's menu bar and **Connect**.
+Save the project and reload the document. Choose **Ibis › Open Citation Sidebar**, then **Connect**.
 Ibis asks whether to allow it. Allow it if both show the same number.
 
 In the style list, letters and arrow keys only pick a style. Return or **Use This
@@ -119,9 +119,13 @@ account](https://myaccount.google.com/permissions) ends the last.
 ## Test
 
 ```sh
-cargo build --locked -p ibis
-IBIS=$PWD/target/debug/ibis node --test plugins/google-docs/*.test.mjs
+scripts/dev.sh check tests -E 'test(=plugins::google_docs)'
 ```
+
+To rerun against the existing debug CLI, use `scripts/dev.sh check plugin google-docs`.
+An optional test name pattern narrows the run, for example
+`scripts/dev.sh check plugin google-docs 'a co-author'`. Rebuild after editing
+the bundled sidebar or the CLI.
 
 The tests run the real files against an in-memory document that behaves as a
 real one did, and need port 37478 free. They use invented references and

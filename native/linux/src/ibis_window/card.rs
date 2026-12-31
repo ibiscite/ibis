@@ -35,6 +35,13 @@ pub(super) struct Sheet {
     typed: RefCell<std::collections::BTreeMap<String, String>>,
 }
 
+fn card_heading(text: &str, style: &str) -> gtk::Label {
+    let heading = label(text);
+    heading.set_accessible_role(gtk::AccessibleRole::Heading);
+    heading.add_css_class(style);
+    heading
+}
+
 fn check(row: &CardRow, tick: CardTick, live: bool, answer: impl Fn(CardAct) + 'static) -> gtk::CheckButton {
     let check = gtk::CheckButton::new();
     let mut text = row.title.clone().unwrap_or_default();
@@ -147,9 +154,8 @@ impl Home {
 
     pub(super) fn inline_card(self: &Rc<Self>, card: &HomeCard) -> gtk::Box {
         let part = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
-        let heading = label(&card.heading);
-        heading.add_css_class("heading");
-        part.append(&heading);
+        part.set_css_classes(&["card", "ibis-state-card"]);
+        part.append(&card_heading(&card.heading, "title-3"));
         let revision = card.base;
         if let Some(message) = &card.message {
             part.append(&dim(message));
@@ -185,7 +191,7 @@ impl Home {
                 part.append(&menu);
             }
             if let Some(heading) = &row.heading {
-                part.append(&label(heading));
+                part.append(&card_heading(heading, "heading"));
             }
             if let Some(action) = &row.action {
                 let title = label(&action.label);
@@ -354,8 +360,7 @@ impl Sheet {
             .line_spacing(design::GAP_RELATED)
             .build();
         actions.set_halign(gtk::Align::Start);
-        let heading = label("");
-        heading.add_css_class("heading");
+        let heading = card_heading("", "title-3");
         let error = label("");
         error.add_css_class("error");
         error.set_visible(false);
@@ -573,10 +578,14 @@ impl Sheet {
         part.set_margin_top(design::GAP_RELATED);
         part.set_margin_bottom(design::GAP_RELATED);
         if let Some(heading) = &row.heading {
-            let heading = label(heading);
-            heading.add_css_class("heading");
-            part.append(&heading);
+            part.append(&card_heading(heading, "heading"));
         }
+        let decisions = row.more.as_ref().map(|_| {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+            part.append(&line);
+            line
+        });
+        let title_row = decisions.as_ref().unwrap_or(&part);
         if let Some(tick) = row.tick {
             let (weak, owner) = (Rc::downgrade(self), Rc::downgrade(home));
             let check = check(row, tick, self.sharing, move |act| {
@@ -587,7 +596,8 @@ impl Sheet {
             if tick.enabled && row.input.is_none() {
                 self.focus_row(&row.id, &check);
             }
-            part.append(&check);
+            check.set_hexpand(true);
+            title_row.append(&check);
         } else if let Some(choice) = &row.choice {
             let names: Vec<_> = choice.options.iter().map(String::as_str).collect();
             let title = row.title.as_deref().unwrap_or_default();
@@ -620,7 +630,7 @@ impl Sheet {
                 }
             });
         } else if let Some(title) = &row.title {
-            part.append(&label(title));
+            title_row.append(&label(title));
         }
         if row.line.is_none() {
             for text in &row.details {
@@ -670,27 +680,27 @@ impl Sheet {
         }
         if let Some(more) = &row.more {
             let name = format!("{} {}", more.label, row.title.as_deref().unwrap_or_default());
-            let disclosure = gtk::Expander::new(Some(&more.label));
+            let disclosure = gtk::ToggleButton::with_label(&more.label);
+            disclosure.add_css_class("flat");
+            disclosure.set_valign(gtk::Align::Center);
             disclosure.update_property(&[gtk::accessible::Property::Label(&name)]);
-            let contents = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+            disclosure.set_active(more.lines.is_some());
+            title_row.append(&disclosure);
             for line in more.lines.iter().flatten() {
-                contents.append(&dim(line));
+                part.append(&dim(line));
             }
-            disclosure.set_child(Some(&contents));
-            disclosure.set_expanded(more.lines.is_some());
             let (weak, owner, id) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone());
-            disclosure.connect_expanded_notify(move |widget| {
+            disclosure.connect_toggled(move |widget| {
                 if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade()) {
                     sheet.answer(
                         &home,
                         CardAct::Open {
                             row: id.clone(),
-                            open: widget.is_expanded(),
+                            open: widget.is_active(),
                         },
                     );
                 }
             });
-            part.append(&disclosure);
         }
         if let Some(action) = row.action.clone() {
             let press = button(&action.label, false);
@@ -1248,9 +1258,13 @@ mod tests {
         assert_eq!(sheet.rows.n_items(), 5002);
         let row = |i| sheet.rows.item(i).and_downcast::<glib::BoxedAnyObject>().unwrap();
         let last = row(5000);
-        let check = sheet.row(&home, &last.borrow::<CardRow>()).first_child().unwrap();
-        let check = check.downcast::<gtk::CheckButton>().unwrap();
+        let part = sheet.row(&home, &last.borrow::<CardRow>());
+        let line = part.first_child().and_downcast::<gtk::Box>().unwrap();
+        let check = line.first_child().and_downcast::<gtk::CheckButton>().unwrap();
         assert!(check.is_active() && check.is_sensitive());
+        let disclosure = line.last_child().and_downcast::<gtk::ToggleButton>().unwrap();
+        assert!(!disclosure.is_active());
+        assert_eq!(disclosure.label().as_deref(), Some("What this adds"));
         // Opened, a row keeps the others and shows its lines.
         card.revision = 2;
         card.rows[1] = CardRow {
@@ -1263,8 +1277,24 @@ mod tests {
         home.show_card(card.clone(), false);
         assert_eq!(last, row(5000));
         let part = sheet.row(&home, &row(1).borrow::<CardRow>());
-        let disclosure = part.last_child().unwrap().downcast::<gtk::Expander>().unwrap();
-        assert!(disclosure.is_expanded());
+        let line = part.first_child().and_downcast::<gtk::Box>().unwrap();
+        assert!(
+            !line
+                .first_child()
+                .and_downcast::<gtk::CheckButton>()
+                .unwrap()
+                .is_active()
+        );
+        assert!(
+            line.last_child()
+                .and_downcast::<gtk::ToggleButton>()
+                .unwrap()
+                .is_active()
+        );
+        assert_eq!(
+            part.last_child().and_downcast::<gtk::Label>().unwrap().text(),
+            "Publisher: Fen"
+        );
         // Another page of the same card, with a field to type in.
         card.revision = 3;
         card.rows.truncate(1);
@@ -1309,10 +1339,15 @@ mod tests {
         assert_ne!(original, row(1));
         entry.set_text("A late edit for the previous scan");
         assert!(sheet.typed.borrow().is_empty());
+        home.queue_files(ibis_core::contract::home::HomeLibraryChange::DropFiles {
+            paths: vec!["invented.bib".into()],
+        });
+        assert_eq!(home.library.pending.borrow().len(), 1);
         let source = home.library.source_generation.get();
         home.forget_library();
         assert_ne!(source, home.library.source_generation.get());
         assert!(home.library.card.borrow().is_none());
+        assert!(home.next_files().is_none());
         home.window.destroy();
     }
 }

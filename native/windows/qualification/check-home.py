@@ -261,13 +261,20 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
 
             def checked(home, page=14):
                 result = read(home, action="HomeReport")
-                actions = result.get("actions", [])
                 citations = result.get("citations", [])
                 return (result.get("document") == document.name and result.get("finding")
-                        and [a["id"] for a in actions] == ["home-check-document", "home-open-document",
-                                                          "home-reveal-file", "reply-title", "repair-key-fix-rename"]
-                        and all(a["enabled"] and a["name"] and a["help"] for a in actions)
                         and [row.splitlines()[0] for row in citations] == ["atlas2026, 12", "clouds2025, 12", f"clouds2052, {page}"])
+
+            def report_control(action, focus=False):
+                return read(home, action="HomeReviewControl", reviewQuery={"id": action, "focus": focus})
+
+            def described(action):
+                item = report_control(action)
+                return item.get("name") and item.get("help")
+
+            def more():
+                wait(process, lambda: report_control("MoreButton", True).get("focused"), "More document actions")
+                press(home, check.ENTER)
 
             def refused(home):
                 result = read(home, action="HomeReport")
@@ -291,6 +298,15 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
                 if pictures is not None:
                     capture_window(home, process.pid, pictures / "home-document-missing.png")
                 raise
+            wait(process, lambda: described("repair-key-fix-rename"), "the suggested correction and its help")
+            # WinUI can move a group of actions into the command bar overflow.
+            toolbar = ("home-check-document", "home-open-document", "home-reveal-file", "reply-title")
+            hidden = [action for action in toolbar if not described(action)]
+            if hidden:
+                more()
+                for action in hidden:
+                    wait(process, lambda: described(action), f"{action} and its help in More")
+                press(home, check.ESCAPE)
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-document.png")
             wait(process, lambda: read(home, action="HomeReviewControl",
@@ -322,10 +338,21 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
             document.write_bytes(original.replace(b"Its final map", prose + b"Its final map", 1)
                                  .replace(b"[@clouds2052, p. 14]", b"[@clouds2052, p. 17]", 1))
             assert document.read_bytes() != original
-            wait(process, lambda: read(home, action="HomeReport", reviewQuery={"focus": "home-check-document"}).get("focused"),
+            if not described("home-check-document"):
+                more()
+            wait(process, lambda: report_control("home-check-document", True).get("focused"),
                  "the check action after an external prose edit")
             press(home, check.ENTER)
             wait(process, lambda: checked(home, page=17), "the report after the prose edit")
+
+            press(home, check.CTRL, 0x46)  # Ctrl+F from This Document
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "LibrarySearch"}).get("name"),
+                 "the Library search after Ctrl+F")
+            require_foreground(home)
+            driver.text("Invented Atlas")
+            wait(process, lambda: read(home, action="HomeLibraryRow", reviewQuery={"title": "An Invented Atlas"}).get("found")
+                 and read(home, action="HomeLibraryRow", reviewQuery={"title": "An Invented Cloud Survey"}).get("found") is False,
+                 "the Library filtered by the keys typed after Ctrl+F")
 
 
 def journey(app, env, step):
@@ -343,14 +370,14 @@ def journey(app, env, step):
     shortcut = (check.CTRL, check.SHIFT, 0x59)
     library = Path(env["HOME"]) / "Lanterns.bib"
 
-    def window(title):
+    def window(title, after=None):
         def front():
             w = driver.foreground()
             return w if w and driver.owner(w) == process.pid and driver.title(w) == title else None
-        return wait(process, front, title)
+        return wait(process, front, f"{title} in front after {after}" if after else title)
 
-    def search(*, library_ready=False):
-        picker = window("Ibis Picker")
+    def search(*, library_ready=False, after=None):
+        picker = window("Ibis Picker", after)
         # During a reopen Search accepts typing before the command bindings arrive.
         def ready():
             state = read(picker)
@@ -498,26 +525,6 @@ def journey(app, env, step):
                 wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
                      "Add in My Library")
                 look(picture(home))
-                # Share is reachable without More. The first answer already has a bibliography.
-                def share_focus():
-                    return read(home, action="HomeReviewControl", reviewQuery={"id": "LibraryShare", "focus": True}).get("focused")
-
-                try:
-                    wait(process, share_focus, "Share beside the Library commands")
-                except AssertionError:
-                    if process.poll() is None:
-                        for control in ("LibraryCommands", "LibraryShare", "LibrarySummary"):
-                            state = read(home, action="HomeReviewControl", reviewQuery={"id": control})
-                            print(control, "missing or offscreen" if not state else "disabled" if state.get("disabled")
-                                  else "focused" if state.get("focused") else "enabled", state.get("name", ""))
-                    raise
-                press(home, check.ENTER)
-                wait(process, lambda: read(home, action="HomeReviewControl",
-                                           reviewQuery={"id": "SharePreview", "scrolled": True}).get("name"),
-                     "the bibliography preview without a Review step")
-                press(home, check.ESCAPE)
-                wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
-                     "Escape to return to the Library")
                 press(home, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
                 wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Settings to be ready for keys")
@@ -557,14 +564,38 @@ def journey(app, env, step):
                     else:
                         super().picture(path)
 
+                def preview_share(self, look):
+                    home = self.home
+                    # Share is reachable without More. The first answer already has a bibliography.
+                    def share_focus():
+                        return read(home, action="HomeReviewControl", reviewQuery={"id": "LibraryShare", "focus": True}).get("focused")
+
+                    try:
+                        wait(process, share_focus, "Share beside the Library commands")
+                    except AssertionError:
+                        if process.poll() is None:
+                            for control in ("LibraryCommands", "LibraryShare", "LibrarySummary"):
+                                state = read(home, action="HomeReviewControl", reviewQuery={"id": control})
+                                print(control, "missing or offscreen" if not state else "disabled" if state.get("disabled")
+                                      else "focused" if state.get("focused") else "enabled", state.get("name", ""))
+                        raise
+                    press(home, check.ENTER)
+                    wait(process, lambda: read(home, action="HomeReviewControl",
+                                               reviewQuery={"id": "SharePreview", "scrolled": True}).get("name"),
+                         "the bibliography preview without a Review step")
+                    look(self.picture)
+                    press(home, check.ESCAPE)
+                    wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
+                         "Escape to return to the Library")
+
                 def picker(self):
-                    if self.open not in driver.windows():
-                        if driver.foreground() == self.home:
-                            press(self.home, *shortcut)
-                        else:
-                            wait(process, editor.matches, "the editor in front")
-                            editor.press(*shortcut)
-                    self.open = search(library_ready=True)
+                    # Ibis can leave its picker visible behind its own Library.
+                    if driver.foreground() == self.home:
+                        press(self.home, *shortcut)
+                    elif self.open not in driver.windows():
+                        wait(process, editor.matches, "the editor in front")
+                        editor.press(*shortcut)
+                    self.open = search(library_ready=True, after="returning to the picker")
                     press(self.open, check.CTRL, 0x41)
                     press(self.open, 0x08)  # Backspace
                     wait(process, lambda: read(self.open).get("query") == "", "an empty Search")
@@ -581,7 +612,7 @@ def journey(app, env, step):
 
                 def choose_library(self, file):
                     self.pick(file)
-                    self.open = search()
+                    self.open = search(after="choosing the library file")
                     self.library_file = file.name
 
                 def offered(self, *names):

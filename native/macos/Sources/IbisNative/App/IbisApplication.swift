@@ -9,6 +9,9 @@ import UserNotifications
 @main
 struct IbisApplication {
     @MainActor
+    static func showDemo() { (NSApp.delegate as? PickerApp)?.showDemo() }
+
+    @MainActor
     static func main() {
         if Bundle.main.bundleURL.path.hasPrefix("/Volumes/") {
             let install = Process()
@@ -183,7 +186,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var demoWindow: DemoWindow?
 
     /// The Demo: its own settings, the sample library and a pretend document. Never forced.
-    @objc private func showDemo() {
+    fileprivate func showDemo() {
         guard !updates.restarting else { return }
         if panel.pickerIsOpen { panel.dismiss() }
         if demoWindow == nil {
@@ -635,20 +638,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if quitting { return .terminateLater }
         // Once an update restarts Ibis, it has already looked at the forms.
         if !updates.restarting, FormHold.shared.hold() { return .terminateCancel }
-        guard homeWindow?.store.saving == true || Save.underWay else {
+        guard homeWindow?.store.saving == true || Save.underWay || settingsWindow?.hasDrafts == true else {
             return updates.canTerminate ? .terminateNow : .terminateCancel
         }
         // What is being saved in any window is nowhere else yet. If it can't be saved, it stays on screen and so does Ibis.
         quitting = true
         Task {
-            var form = false
+            var form = homeWindow?.store.saving == true
             let failed = Save.failed
+            let settingsReady = await settingsWindow?.finishEditing() ?? true
             while homeWindow?.store.saving == true || Save.underWay {
                 form = form || homeWindow?.store.saving == true
                 try? await Task.sleep(for: .milliseconds(100))
             }
             quitting = false
-            let kept = form && homeWindow?.store.unsaved == true || failed != Save.failed
+            let kept = !settingsReady || settingsWindow?.hasDrafts == true
+                || form && homeWindow?.store.unsaved == true || failed != Save.failed
             sender.reply(toApplicationShouldTerminate: !kept && !FormHold.shared.hold() && updates.canTerminate)
         }
         return .terminateLater
@@ -1223,7 +1228,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let windowExtensions = window != nil && window === welcomeWindow?.window
             ? welcomeWindow?.libraryExtensions : settingsWindow?.libraryExtensions
         let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions : windowExtensions) ?? []
-        chooser.allowedContentTypes = supported.compactMap { UTType(filenameExtension: $0) }
+        chooser.allowedContentTypes = UTType.fileTypes(for: supported)
         if window == nil { activateTitledWindow() }
         let fromSettings = window != nil
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -1242,7 +1247,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func startLibraryFile(in window: NSWindow?) {
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
-        Task {
+        Task { [self] in
             guard let name = try? await engine.discoverZotero().librarySources?.newFile,
                   window?.isVisible != false else {
                 panel.choosingLibrary = false

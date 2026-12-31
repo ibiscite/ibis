@@ -94,11 +94,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private(set) var target: NSRunningApplication?
     let field = NSSearchField()
     private let menuSearch = NSSearchField()
+    private let libraryButton = NSButton()
     private var menuReturn = MenuReturn()
     private let search = NSStackView()
     private let glyph = NSHostingView(rootView: SearchGlyph())
     private var glyphBaseline: NSLayoutConstraint?
     private let bodyView: NSHostingView<SceneBody>
+
     override var canBecomeKey: Bool { true }
     private var interpreting: NSEvent?
     var composing: Bool {
@@ -133,6 +135,15 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         minSize = NSSize(width: 480, height: 320)
         search.addArrangedSubview(field)
         search.addArrangedSubview(menuSearch)
+        libraryButton.isBordered = false
+        libraryButton.imagePosition = .imageOnly
+        libraryButton.target = self
+        libraryButton.action = #selector(openLibraryChooser)
+        libraryButton.isHidden = true
+        // Keep Search and its clear button still when the chooser disappears as you type.
+        let slot = NSStackView(views: [libraryButton])
+        slot.widthAnchor.constraint(equalToConstant: DesignTokens.control).isActive = true
+        search.addArrangedSubview(slot)
         search.alignment = .centerY
         search.addSubview(glyph)
         glyph.translatesAutoresizingMaskIntoConstraints = false
@@ -431,6 +442,12 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         if selected { field.selectText(nil) }
     }
 
+    @objc private func openLibraryChooser() {
+        guard let scene = store.scene, scene.panel == nil, field.stringValue.isEmpty,
+              let button = scene.buttons.first(where: { $0.id == "cmd-ChooseLibrary" && $0.off == nil }) else { return }
+        store.click(button.id, in: scene)
+    }
+
     func acceptsMenuChoice(_ scene: PickerScene) -> Bool {
         guard case let .menu(_, filter, _, _, _, _) = scene.panel else { return true }
         return !composing && menuSearch.stringValue.utf8.elementsEqual(filter.utf8)
@@ -449,7 +466,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         let font = scale.searchFont
         field.font = font
         menuSearch.font = font
-        field.placeholderString = scene.field.prompt
+        field.setSearchPrompt(scene.field.prompt)
         if case .details = scene.panel {
             showingDetails = true
         } else if showingDetails {
@@ -457,13 +474,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             focusSearch()
         }
         if case let .menu(_, filter, _, _, _, title) = scene.panel {
-            if menuSearch.isHidden || menuSearch.placeholderString != title {
+            if menuSearch.isHidden || menuSearch.placeholderAttributedString?.string != title {
                 menuSearch.stringValue = filter
                 field.isHidden = true
                 menuSearch.isHidden = false
                 focusSearch()
             }
-            menuSearch.placeholderString = title
+            menuSearch.setSearchPrompt(title)
             menuSearch.setAccessibilityLabel(title)
         } else if !menuSearch.isHidden {
             field.isHidden = false
@@ -471,8 +488,17 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             focusSearch()
         }
         let active = menuSearch.isHidden ? field : menuSearch
+        if scene.panel == nil, field.stringValue.isEmpty,
+           let button = scene.buttons.first(where: { $0.id == "cmd-ChooseLibrary" }), let symbol = button.symbol {
+            libraryButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.label)
+            libraryButton.setAccessibilityLabel(button.label)
+            libraryButton.toolTip = [button.off ?? button.label, PickerActionKey(button.keys.first)?.glyph]
+                .compactMap { $0 }.joined(separator: "  ")
+            libraryButton.isEnabled = button.off == nil
+            libraryButton.isHidden = false
+        } else { libraryButton.isHidden = true }
         let icon = store.catalog?.searchIcon ?? .bird
-        search.edgeInsets = NSEdgeInsets(top: 0, left: scale.titleInset, bottom: 0, right: scale.inset)
+        search.edgeInsets = NSEdgeInsets(top: 0, left: scale.titleInset, bottom: 0, right: scale.rowPadding)
         glyph.rootView = SearchGlyph(icon: icon, scale: scale)
         if glyphBaseline?.secondItem !== active {
             glyphBaseline?.isActive = false
@@ -489,6 +515,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         menuReturn.cancel()
+        if !field.stringValue.isEmpty { libraryButton.isHidden = true }
         if composing {
             if let scene = store.scene { store.press(.composing, on: scene) }
         } else if notification.object as? NSSearchField === menuSearch {
@@ -543,8 +570,19 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         let flags = event.modifierFlags.intersection([.control, .command, .shift, .option])
         let key = event.keyCode == 76 ? "\r" : event.shortcutCharacter?.lowercased()
         var touch: PickerTouch?
+        // A focused control owns Return. Only the active search editor may
+        // accept the selected command or deliver a citation.
+        if flags.isEmpty, [36, 76].contains(event.keyCode) {
+            let active = menuSearch.isHidden ? field : menuSearch
+            guard let editor = active.currentEditor(), editor === firstResponder else { return false }
+        }
         if event.keyCode == 53 {
             guard !event.isARepeat else { return true }
+            if store.referencesExpanded, scene.panel == nil, scene.peek == nil {
+                store.referencesExpanded = false
+                focusSearch()
+                return true
+            }
             touch = .button(id: "escape", on: nil)
         } else if case let .menu(_, _, groups, marked, _, _) = scene.panel {
             guard acceptsMenuChoice(scene) else {
@@ -606,7 +644,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     func showCitationVerification(_ model: CitationVerification) {
         if !pickerIsOpen { summon() }
         let sheet = NSWindow(contentViewController: NSHostingController(rootView:
-            CitationVerificationView(model: model, maxHeight: 460) { [weak self] in
+            CitationVerificationView(model: model, size: CGSize(width: min(frame.width, 580), height: 460)) { [weak self] in
                 if let self, let sheet = attachedSheet { endSheet(sheet) }
             }))
         beginSheet(sheet)
@@ -662,7 +700,7 @@ private struct SearchGlyph: View {
             }
         }
         .frame(width: scale.iconWidth, height: scale.searchFont.pointSize * 1.4)
-        .padding(.leading, scale.inset)
+        .padding(.leading, scale.rowPadding)
         .accessibilityHidden(true)
     }
 }

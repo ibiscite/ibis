@@ -400,6 +400,8 @@ pub enum Replaced {
     /// The new text has the name. The old file is still under `aside`: the system
     /// didn't say in time whether a program has it open and could save into it.
     Unsure,
+    /// The trade was reversed because another program still has the original open.
+    Open,
     /// Someone saved the file, and it is as they left it.
     No,
     /// Two saves came at once. One has the name, and the other this one.
@@ -599,13 +601,18 @@ pub fn open_elsewhere(path: &Path) -> InUse {
 /// macOS counts a reader as a possible writer too, so a brief read gets time to end.
 fn let_go(path: &Path) -> InUse {
     let until = Instant::now() + Duration::from_millis(300);
-    loop {
-        let answer = open_elsewhere(path);
-        if !cfg!(target_os = "macos") || answer != InUse::Yes || Instant::now() >= until {
-            return answer;
-        }
+    let mut answer = open_elsewhere(path);
+    while cfg!(target_os = "macos") && answer == InUse::Yes && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
+        // Once a handle is known to be open, only an explicit all-clear
+        // can supersede that answer. A timed-out retry proves nothing.
+        let next = open_elsewhere(path);
+        if next == InUse::Unknown {
+            break;
+        }
+        answer = next;
     }
+    answer
 }
 
 /// `ibis` started with this and a path answers for that file, and ends.
@@ -764,7 +771,11 @@ fn end_trade(
         }
         if back && ours(out) && named(out) {
             fs::remove_file(out)?;
-            Replaced::No
+            if open == InUse::Yes {
+                Replaced::Open
+            } else {
+                Replaced::No
+            }
         } else {
             Replaced::Kept(keep_beside(out, path)?)
         }
@@ -2327,7 +2338,7 @@ mod tests {
         for (open, old, stays, replaced) in [
             (InUse::Unknown, "seen", "ours", Replaced::Unsure),
             (InUse::Unknown, "a late save", "a late save", Replaced::No),
-            (InUse::Yes, "seen", "seen", Replaced::No),
+            (InUse::Yes, "seen", "seen", Replaced::Open),
             (InUse::No, "seen", "ours", Replaced::Yes),
         ] {
             fs::write(&aside, old)?;

@@ -20,25 +20,25 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <TitleBar x:Name="Chrome" />
-        <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}" Margin="{StaticResource PickerFormatsInset}">
-            <TextBlock x:Name="ReferenceTitle" Style="{ThemeResource SubtitleTextBlockStyle}"
-                       AutomationProperties.HeadingLevel="Level1" TextTrimming="CharacterEllipsis" />
-            <Grid x:Name="ReferenceByline" HorizontalAlignment="Left" ColumnSpacing="{StaticResource GapTight}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="ReferenceAuthors" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock x:Name="ReferenceYear" Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </Grid>
-            <InfoBar x:Name="Notice" IsClosable="True" />
-            <StackPanel x:Name="PageField" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
+        <TitleBar x:Name="Chrome" IsPaneToggleButtonVisible="True" AutomationProperties.HeadingLevel="Level1">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/Window.ico" />
+            </TitleBar.IconSource>
+        </TitleBar>
+        <StackPanel Grid.Row="1" Margin="{StaticResource GapRelatedHorizontalInset}">
             <CommandBar x:Name="Toolbar" IsDynamicOverflowEnabled="True" DefaultLabelPosition="Right" OverflowButtonVisibility="Auto"
                         HorizontalAlignment="Stretch" Background="Transparent" ClosedDisplayMode="Compact" />
+            <InfoBar x:Name="Notice" IsClosable="True" Visibility="{x:Bind Notice.IsOpen, Mode=OneWay}"
+                     Margin="{StaticResource GapRelatedBottomInset}" />
+            <StackPanel x:Name="PageField" Spacing="{StaticResource GapRelated}" Margin="{StaticResource GapRelatedBottomInset}"
+                        Visibility="Collapsed" />
         </StackPanel>
         <Grid Grid.Row="2" x:Name="FindBar" Visibility="Collapsed"
               Padding="{StaticResource PreviewFindInset}" ColumnSpacing="{StaticResource GapRelated}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -49,14 +49,21 @@
             <TextBox x:Name="FindField" MinWidth="0" TextChanged="FindChanged" />
             <Button Grid.Column="1" x:Name="PreviousMatch" Click="PreviousMatchClicked"><FontIcon Glyph="&#xE70E;" /></Button>
             <Button Grid.Column="2" x:Name="NextMatch" Click="NextMatchClicked"><FontIcon Glyph="&#xE70D;" /></Button>
-            <StackPanel Grid.Column="3" Orientation="Horizontal">
-                <ProgressRing x:Name="FindProgress" IsActive="False" Width="20" Height="20" />
-                <Button x:Name="ScanPages" Click="ScanClicked" Visibility="Collapsed" />
-                <TextBlock x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-            </StackPanel>
+            <Grid x:Name="FindStatus" Grid.Column="3" ColumnSpacing="{StaticResource GapRelated}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ProgressRing x:Name="FindProgress" IsActive="False" Width="20" Height="20"
+                              Visibility="{x:Bind FindProgress.IsActive, Mode=OneWay}" />
+                <Button Grid.Column="1" x:Name="ScanPages" Click="ScanClicked" Visibility="Collapsed" />
+                <TextBlock Grid.Column="2" x:Name="MatchCount" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Style="{ThemeResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
             <Button Grid.Column="4" x:Name="CloseFind" Click="CloseFindClicked"><SymbolIcon Symbol="Cancel" /></Button>
         </Grid>
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="3" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -65,7 +72,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Grid.RowSpan="2" x:Name="Sidebar" Width="220" Padding="{StaticResource GapRelatedHorizontalInset}" RowSpacing="{StaticResource GapTight}">
+            <Grid Grid.RowSpan="2" x:Name="Sidebar" Width="192" Padding="{StaticResource GapRelatedHorizontalInset}" RowSpacing="{StaticResource GapTight}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -73,7 +80,7 @@
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="2" x:Name="Inferred" TextWrapping="Wrap" Margin="{StaticResource PreviewHintInset}"
                            Style="{ThemeResource CaptionTextBlockStyle}" Visibility="Collapsed" />
-                <ComboBox x:Name="SidebarMode" HorizontalAlignment="Left" SelectionChanged="SidebarModeChanged" />
+                <ComboBox x:Name="SidebarMode" HorizontalAlignment="Stretch" SelectionChanged="SidebarModeChanged" />
                 <ListView x:Name="SidebarItems" Grid.Row="1" IsItemClickEnabled="True" ItemClick="SidebarItemClicked"
                           SelectionMode="None" ItemTemplate="{StaticResource PreviewNavigationTemplate}"
                           ContainerContentChanging="SidebarRowChanging" />

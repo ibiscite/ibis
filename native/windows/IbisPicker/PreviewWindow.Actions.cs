@@ -309,8 +309,11 @@ public sealed partial class PreviewWindow
         }
     }
 
-    private void ToggleSidebar() => Sidebar.Visibility =
-        Sidebar.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void ToggleSidebar()
+    {
+        sidebarFolded = false;
+        Sidebar.Visibility = Sidebar.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private async Task ShowShortcuts()
     {
@@ -1125,7 +1128,7 @@ public sealed partial class PreviewWindow
             PrimaryButtonText = Word("preview-share"), SecondaryButtonText = Word("preview-copy"),
             CloseButtonText = Word("cancel"),
         };
-        if (await ReviewShare(dialog, ReferenceTitle.Text, data => data.SetText(text), review) == ContentDialogResult.Secondary)
+        if (await ReviewShare(dialog, Title, data => data.SetText(text), review) == ContentDialogResult.Secondary)
             if (!Copying.Put(text)) ShowProblem(Word("requestFailed"));
     }
 

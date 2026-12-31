@@ -7,7 +7,7 @@ import SwiftUI
         case recoveryAction(String)
         case addedMark(ItemRef), systemSelection, sidebarIcon(String)
         /// A part the review shots measure against the picker's columns.
-        case measure(String)
+        case measure(String), symbol(String)
     }
 
 enum PickerArt {

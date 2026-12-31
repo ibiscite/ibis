@@ -33,7 +33,7 @@ struct NativeTextField: NSViewRepresentable {
         context.coordinator.parent = self
         if field.isEnabled != context.environment.isEnabled { field.isEnabled = context.environment.isEnabled }
         if field.font != font { field.font = font }
-        field.placeholderString = placeholder
+        field.setSearchPrompt(placeholder)
         field.setAccessibilityLabel(label.isEmpty ? placeholder : label)
         if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             field.stringValue = text
@@ -97,5 +97,15 @@ extension NSTextField {
         if !hasFocus { window.makeFirstResponder(self) }
         guard caretAtEnd, let editor = currentEditor() else { return }
         editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0)
+    }
+}
+
+extension NSTextField {
+    func setSearchPrompt(_ prompt: String) {
+        var style: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor(supportingInk)]
+        style[.font] = font
+        let value = NSAttributedString(string: prompt, attributes: style)
+        guard placeholderAttributedString != value else { return }
+        placeholderAttributedString = value
     }
 }

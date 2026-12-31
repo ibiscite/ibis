@@ -10,10 +10,17 @@ class IbisPlugin extends Plugin {
     this.engine = vaultLibraries(this);
     // For other plugins and scripts: app.plugins.plugins.ibis.api.v1.
     this.api = { v1: api(this) };
+    const insert = (editor, view) => new CitationWindow(this, editor, view).open();
     this.addCommand({
       id: "insert-citation",
       name: word("insertCitation"),
-      editorCallback: (editor, view) => new CitationWindow(this, editor, view).open(),
+      editorCallback: insert,
+    });
+    addIcon("ibis-citation", IBIS_RIBBON_ICON);
+    this.addRibbonIcon("ibis-citation", `${this.manifest.name}: ${word("insertCitation")}`, () => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (view?.getMode() !== "source") return new Notice(word("openNoteToCite"));
+      insert(view.editor, view);
     });
     this.addCommand({
       id: "fill-next-mark",
@@ -193,8 +200,9 @@ class IbisPlugin extends Plugin {
   async onUserEnable() {
     if (!DESKTOP) return;
     try {
-      await this.engine.call("libraries", { action: "list" });
-      new Notice(word("ready"));
+      const { libraries } = await this.engine.call("libraries", { action: "list" });
+      if (!libraries.length) return new Notice(NO_LIBRARY_CHOSEN, 15_000);
+      new Notice(word(this.settings.suggest && this.settings.trigger === "@" ? "ready" : "readyInsert"));
     } catch (error) {
       new Notice(error.message, 15_000);
     }

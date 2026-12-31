@@ -241,6 +241,7 @@ impl Picker {
         self.reader_page.take();
         self.opening.set(None);
         self.scene.take();
+        self.cancel_menu_input();
         self.cancel_speech();
         if let Some(first) = self.first_open.take() {
             first(false);
@@ -343,7 +344,7 @@ impl Picker {
             self.cancel_clue();
             self.opening.set(None);
             self.fields.set_sensitive(true);
-            self.commands_on_open.take();
+            self.cancel_menu_input();
             self.cancel_speech();
             self.typed.set(0);
             self.assigned.borrow_mut().clear();
@@ -476,7 +477,7 @@ impl Picker {
         self.placement.preference.set(Some(opened.picker_placement));
         self.apply_picker_preferences(opened.picker_size, opened.search_icon);
         self.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
-        self.item_icons(opened.show_item_type);
+        self.row_style(opened.show_item_type, opened.density);
         if !opened
             .libraries
             .first()

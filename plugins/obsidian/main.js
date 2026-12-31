@@ -267,6 +267,7 @@ const WORDS = {
     "openBase": "افتح القاعدة",
     "openNoteFor": "افتح ملاحظة \u2068{key}\u2069",
     "openNotePlaceholder": "افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "افتح ملاحظة المرجع",
@@ -287,6 +288,7 @@ const WORDS = {
     "quoted": "«\u2068{quote}\u2069»",
     "readOnComputer": "افتح هذه الملاحظة مرةً على حاسوب عليه Ibis لتظهر مراجعها هنا أيضًا.",
     "ready": "\u200fIbis جاهز. اكتب @ في ملاحظة لإدراج استشهاد.",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "ملاحظات المراجع",
     "referencesBase": "قاعدة المراجع",
     "referencesBaseAbout": "قاعدة في المجلد أعلاه تسرد ملاحظات مراجعك حسب السنة، مع عرض مجمّع حسب النوع. تُنشأ أول مرة تفتحها.",
@@ -564,6 +566,7 @@ const WORDS = {
     "openBase": "Open base",
     "openNoteFor": "Open note for \u2068{key}\u2069",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "Open reference note",
@@ -584,6 +587,7 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
     "ready": "Ibis is ready. Type @ in a note to cite.",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "Reference notes",
     "referencesBase": "References base",
     "referencesBaseAbout": "A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.",
@@ -861,6 +865,7 @@ const WORDS = {
     "openBase": "Abrir base",
     "openNoteFor": "Abrir la nota de \u2068{key}\u2069",
     "openNotePlaceholder": "Busca por autor, título, año o clave de cita para abrir la nota de una referencia",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "Abrir nota de referencia",
@@ -881,6 +886,7 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Abre esta nota una vez en un ordenador con Ibis para ver aquí sus referencias.",
     "ready": "Ibis está listo. Escribe @ en una nota para citar.",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "Notas de referencia",
     "referencesBase": "Base de referencias",
     "referencesBaseAbout": "Se crea al abrirla por primera vez en la carpeta indicada arriba. Muestra tus notas de referencia por año y ofrece una vista agrupada por tipo.",
@@ -1155,6 +1161,7 @@ const WORDS = {
     "openBase": "ベースを開く",
     "openNoteFor": "\u2068{key}\u2069 のノートを開く",
     "openNotePlaceholder": "著者、タイトル、年、キーで検索して参考文献のノートを開く",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "参考文献ノートを開く",
@@ -1175,6 +1182,7 @@ const WORDS = {
     "quoted": "「\u2068{quote}\u2069」",
     "readOnComputer": "Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。",
     "ready": "Ibisの準備ができました。ノートに @ を入力すると引用できます。",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "参考文献ノート",
     "referencesBase": "参考文献ベース",
     "referencesBaseAbout": "上のフォルダにあるベースです。参考文献ノートを年順に並べ、種類別のビューも用意します。初めて開いたときに作成します。",
@@ -1449,6 +1457,7 @@ const WORDS = {
     "openBase": "打开数据库",
     "openNoteFor": "打开 \u2068{key}\u2069 的笔记",
     "openNotePlaceholder": "打开参考文献的笔记：按作者、标题、年份或键搜索",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "打开参考文献笔记",
@@ -1469,6 +1478,7 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "在安装了 Ibis 的电脑上打开一次此笔记，此处也会显示参考文献。",
     "ready": "Ibis 已就绪。在笔记中输入 @ 即可引用。",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "参考文献笔记",
     "referencesBase": "参考文献数据库",
     "referencesBaseAbout": "上述文件夹中的一个数据库，按年份列出你的参考文献笔记，并有一个按类型分组的视图。首次打开时创建。",
@@ -1631,6 +1641,8 @@ const SCENES = {
   }
 };
 // End of generated words.
+
+const IBIS_RIBBON_ICON = "<svg width=\"100\" height=\"100\" viewBox=\"23 21 66 66\" fill=\"currentColor\">\n  <!-- Derived from brand/exports/ibis-mark-flat.svg. The eye is a cutout. -->\n  <path d=\"M31.8 80.4C30.8 70.6 25.7 62.5 27.8 51.2C29.5 43.5 33.1 37.8 38.9 34.3A4.25 4.25 0 0 1 43.1 41.7C39.8 43.6 37.5 47.1 36.2 52.9C34.4 61.7 39.2 69.4 40.2 79.6A4.25 4.25 0 0 1 31.8 80.4Z\"/>\n  <path fill-rule=\"evenodd\" d=\"M41 25C62 25.5 77 39 84.5 69C75 50 63 41.5 45.4 42.9A9.5 9.5 0 1 1 41 25ZM45.6 32.5A2.1 2.1 0 1 0 41.4 32.5A2.1 2.1 0 1 0 45.6 32.5Z\"/>\n</svg>";
 
 // Generated by node scripts/gen.mjs from the engine method rows.
 const deadlineMs = {
@@ -2133,9 +2145,10 @@ const paths = {
   "document-search": "M5 1a2 2 0 0 0-2 2v2.26q.48-.18 1-.23V3a1 1 0 0 1 1-1h3v2.5C8 5.33 8.67 6 9.5 6H12v7a1 1 0 0 1-1 1h-.09q.18.5 0 1H11a2 2 0 0 0 2-2V5.41c0-.4-.16-.78-.44-1.06L9.65 1.44A1.5 1.5 0 0 0 8.59 1zm6.8 4H9.5a.5.5 0 0 1-.5-.5V2.2zm-5.2 7.3a3.5 3.5 0 1 1 .7-.7l2.55 2.55a.5.5 0 0 1-.7.7zM7 9.5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0",
   "checkmark": "M13.86 3.66a.5.5 0 0 1-.02.7l-7.93 7.48a.6.6 0 0 1-.84-.02L2.4 9.1a.5.5 0 0 1 .72-.7l2.4 2.44 7.65-7.2a.5.5 0 0 1 .7.02",
   "more-horizontal": "M5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0m4 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m3 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2",
+  "edit": "M14.24 1.76a2.6 2.6 0 0 0-3.71 0L2.66 9.64q-.57.57-.78 1.35l-.86 3.39a.5.5 0 0 0 .6.6l3.39-.86q.78-.21 1.35-.78l7.88-7.87a2.6 2.6 0 0 0 0-3.7m-3 .71a1.62 1.62 0 1 1 2.29 2.3l-.78.77-2.3-2.29zM9.75 3.96l2.3 2.29-6.4 6.39q-.37.37-.89.5l-2.57.67.66-2.57q.14-.52.51-.9z",
   "add": "M8 2c.28 0 .5.22.5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5c0-.28.22-.5.5-.5",
   "copy": "M5 6H3.5C2.67 6 2 6.67 2 7.5v5c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5V12h1v.5A2.5 2.5 0 0 1 7.5 15h-4A2.5 2.5 0 0 1 1 12.5v-5A2.5 2.5 0 0 1 3.5 5H5zm7.5-5A2.5 2.5 0 0 1 15 3.5v5a2.5 2.5 0 0 1-2.5 2.5h-4A2.5 2.5 0 0 1 6 8.5v-5A2.5 2.5 0 0 1 8.5 1zm-4 1C7.67 2 7 2.67 7 3.5v5c0 .83.67 1.5 1.5 1.5h4c.83 0 1.5-.67 1.5-1.5v-5c0-.83-.67-1.5-1.5-1.5z",
-  "document-pdf": "M2.5 10a1.5 1.5 0 0 1 0 3H2v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM2 12h.5a.5.5 0 0 0 0-1H2zm4-2c.83 0 1.5.67 1.5 1.5v2c0 .83-.67 1.5-1.5 1.5H5a.5.5 0 0 1-.5-.5v-4c0-.28.22-.5.5-.5zm-.5 4H6a.5.5 0 0 0 .5-.5v-2A.5.5 0 0 0 6 11h-.5zm5.5-4a.5.5 0 0 1 0 1H9.5v1h1a.5.5 0 0 1 0 1h-1v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM9.59 1c.39 0 .78.16 1.06.44l2.91 2.91c.28.28.44.67.44 1.06V13a2 2 0 0 1-2 2h-1.59q.09-.24.09-.5V14H12a1 1 0 0 0 1-1V6h-2.5A1.5 1.5 0 0 1 9 4.5V2H6a1 1 0 0 0-1 1v6q-.58.02-1 .38V3c0-1.1.9-2 2-2zM10 4.5c0 .28.22.5.5.5h2.29L10 2.21z"
+  "document-pdf": "M2.5 10a1.5 1.5 0 0 1 0 3H2v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM2 12h.5a.5.5 0 0 0 0-1H2zm4-2c.83 0 1.5.67 1.5 1.5v2c0 .83-.67 1.5-1.5 1.5H5a.5.5 0 0 1-.5-.5v-4c0-.28.22-.5.5-.5zm-.5 4H6a.5.5 0 0 0 .5-.5v-2A.5.5 0 0 0 6 11h-.5zm5.5-4a.5.5 0 0 1 0 1H9.5v1h1a.5.5 0 0 1 0 1h-1v1.5a.5.5 0 0 1-1 0v-4c0-.28.22-.5.5-.5zM9.59 1c.39 0 .78.16 1.06.44l2.91 2.91c.28.28.44.67.44 1.06V13a2 2 0 0 1-2 2h-1.59q.09-.24.09-.5V14H12a1 1 0 0 0 1-1V6h-2.5A1.5 1.5 0 0 1 9 4.5V2H6a1 1 0 0 0-1 1v6q-.58.02-1 .38V3c0-1.1.9-2 2-2zM10 4.5c0 .28.22.5.5.5h2.29L10 2.21z",
 };
 const svgNamespace = "http://www.w3.org/2000/svg";
 
@@ -2151,41 +2164,39 @@ function sceneControls(page, words, servedTerms, fluent = false) {
 
   function button(appearance, text, action) {
     const node = element("fluent-button", null, text);
+    node.setAttribute("type", "button");
     if (appearance) node.setAttribute("appearance", appearance);
     node.addEventListener("click", action);
     return node;
   }
 
+  const vector = tag => page.createElementNS(svgNamespace, tag);
+  function drawGlyph(node, name) {
+    node.setAttribute("viewBox", "0 0 16 16");
+    const path = vector("path");
+    path.setAttribute("d", paths[name] ?? "");
+    node.append(path);
+  }
   function icon(name, slot) {
-    const namespace = svgNamespace;
-    const svg = page.createElementNS(namespace, "svg");
-    const use = page.createElementNS(namespace, "use");
+    const svg = vector("svg");
     svg.setAttribute("class", "icon");
     svg.setAttribute("aria-hidden", "true");
     if (slot) svg.setAttribute("slot", slot);
-    if (!fluent) {
-      svg.setAttribute("viewBox", "0 0 16 16");
-      const path = page.createElementNS(namespace, "path");
-      path.setAttribute("d", paths[name] ?? "");
-      svg.append(path);
-      return svg;
-    }
-    use.setAttribute("href", `#icon-${name}`);
-    svg.append(use);
+    if (fluent) {
+      const use = vector("use");
+      use.setAttribute("href", "#icon-" + name);
+      svg.append(use);
+    } else drawGlyph(svg, name);
     return svg;
   }
-
   if (fluent) {
-    const symbols = page.createElementNS(svgNamespace, "svg");
+    const symbols = vector("svg");
     symbols.setAttribute("class", "symbols");
     symbols.setAttribute("aria-hidden", "true");
-    for (const [name, d] of Object.entries(paths)) {
-      const symbol = page.createElementNS(svgNamespace, "symbol");
+    for (const name of Object.keys(paths)) {
+      const symbol = vector("symbol");
       symbol.id = "icon-" + name;
-      symbol.setAttribute("viewBox", "0 0 16 16");
-      const path = page.createElementNS(svgNamespace, "path");
-      path.setAttribute("d", d);
-      symbol.append(path);
+      drawGlyph(symbol, name);
       symbols.append(symbol);
     }
     page.body.prepend(symbols);
@@ -2344,14 +2355,21 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
       if (!spec) return [];
       // Beside its work a button needs only the verb. Speech still hears which work.
       const text = label ?? (on && spec.short) ?? spec.label;
-      const node = button(id === drawn.main ? "primary" : "subtle", text || spec.label, event => {
+      // A row toggle belongs to the work beside it, even in a narrow pane.
+      const glyph = on?.at === "row" && id.startsWith("add-row:") ? "add"
+        : on?.at === "row" && id.startsWith("take-row:") ? "dismiss"
+        : on?.at === "reference" && id.startsWith("remove:") ? "dismiss"
+        : on?.at === "reference" && id === "details" ? "edit" : null;
+      const node = button(id === drawn.main ? "primary" : "subtle", glyph ? null : text || spec.label, event => {
         event.stopPropagation();
         void click(id, on, drawn);
       });
-      node.type = "button";
       node.dataset.action = id;
-      if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
-      if (!label && text && text !== spec.label) node.setAttribute("aria-label", spec.label);
+      if (glyph) {
+        node.setAttribute("icon-only", "");
+        node.append(icon(glyph));
+      } else if (spec.symbol) node.prepend(icon(spec.symbol, "start"));
+      if (glyph || (!label && text && text !== spec.label)) node.setAttribute("aria-label", spec.label);
       node.disabled = !!spec.off;
       node.title = [spec.off ?? spec.description ?? spec.label,
         ...spec.keys.map(k => [...k.modifiers, k.key].join("+"))].join(" · ");
@@ -2384,7 +2402,9 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
       context.replaceChildren();
       const line = text => { if (text) context.append(element("div", "row-meta", text)); };
       const actions = ids => context.append(...ids.flatMap(id => control(next,id)));
-      source.textContent = scene.library ?? "";
+      const namesLibrary = !scene.panel && scene.sections.some(section =>
+        section.kind === "recently-added" && section.heading && section.title);
+      source.textContent = namesLibrary ? "" : scene.library ?? "";
       list.closest("#cite, .swap-picker, .ibis-scene").dataset.textSize = scene.text_size;
       const active = notice.contains(page.activeElement) && page.activeElement.dataset.action;
       for (const id of paused) if (!scene.says.some(s => s.id === id)) paused.delete(id);
@@ -2520,9 +2540,11 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
         empty.append(...buttons.flatMap(id => control(next,id)));
       }
       const marked = rows()[scene.marked];
-      shelf?.(scene, marked, catalog);
+      shelf?.(scene);
       shown?.(scene, marked, catalog);
-      if (!fluent && !list.hidden) list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
+      if (!list.hidden && scene.marked != null) {
+        list.querySelectorAll(".choice")[scene.marked]?.scrollIntoView({block:"nearest", inline:"nearest"});
+      }
       if (numbering) drawNumbers();
 
     }
@@ -2544,7 +2566,7 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
     viewport.addEventListener("scroll", () => { if (numbering) drawNumbers(); });
     input.addEventListener("keyup", event => { if (["Alt","Meta"].includes(event.key)) clearNumbers(); });
     input.addEventListener("blur", clearNumbers);
-    const shelf = choose ? null : citationShelf(input, insert, addButton);
+    const shelf = choose ? null : citationShelf();
     session.watch({
       draw, write, written, task, query: () => queryText(), close, failed:showError,
       opened: result => {
@@ -2600,11 +2622,10 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
         }
       }
     });
-    return {context, state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,control,
+    return {context, state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,
       search(text) { box.value = text; search(); input.focus(); }};
 
-    function citationShelf(query, insert, addButton) {
-      const library = {state:()=>scene, click, press, control};
+    function citationShelf() {
       const options = get("options");
       const form = get("citation-form");
       const citeLocator = locatorControl(null);
@@ -2628,10 +2649,10 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
           return span;
         });
       }
-      function showCitation(scene, highlighted, catalog) {
+      function showCitation(scene) {
         const line = scene.citation;
         const refs = line?.references ?? [];
-        const action = (id, on, label) => library.control(scene,id,on,label);
+        const action = (id, on, label) => control(scene,id,on,label);
         const focus = page.activeElement?.dataset?.reference;
         const basket = get("basket-items");
         basket.replaceChildren(...refs.map((ref,reference) => {
@@ -2646,7 +2667,7 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
             if (ref.added) title.addEventListener("keydown", event => {
               if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
               event.preventDefault();
-              void library.press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
+              void press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
             });
           }
           item.append(title ?? label, ...ref.menu.flatMap(group => group.buttons.flatMap(id => action(id,spot))));
@@ -2698,40 +2719,40 @@ function sceneView({page, words, element, button, icon, locatorControl, fluent, 
         if (ref && edited !== ref.id) citeLocator.value.focus();
         if (edited && !ref) {
           citeLocator.value.value = "";
-          query.focus();
+          input.focus();
         }
         edited = ref?.id;
         notes.hidden = !notes.childElementCount;
-        function footerButton(node, id, hidden) {
+        function footerButton(node, id, hidden, label) {
           const spec = scene.buttons.find(b => b.id === id);
           node.disabled = !spec || !!spec.off || !!panel;
           node.hidden = !!panel || hidden;
           node.querySelector("svg")?.remove();
           if (spec?.symbol) node.prepend(icon(spec.symbol, "start"));
-          if (spec) node.querySelector("span").textContent = spec.short ?? spec.label;
+          node.querySelector("span").textContent = spec?.short ?? spec?.label ?? label;
         }
-        footerButton(insert, scene.main, false);
-        footerButton(addButton, "add", !scene.footer.includes("add"));
+        footerButton(insert, scene.main, false, words.insert);
+        footerButton(addButton, "add", !scene.footer.includes("add"), words.add);
       }
       get("insert-form").addEventListener("keydown", event => {
-        const scene = library.state();
         if (scene?.panel?.panel !== "details" || event.target === form || event.isComposing || event.keyCode === 229) return;
+        if (event.target.closest("button, select, a[href], fluent-button, fluent-dropdown")) return;
         if (handlers.key?.(event,scene)) { event.preventDefault(); return; }
         const spec = sceneKey(event, scene.buttons);
-        if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void library.click(spec.id); }
+        if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void click(spec.id); }
       });
       for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
         [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[form,"show-as","change"]]){
         field.addEventListener(event,()=>{
-          const panel=library.state()?.panel;
-          if(panel?.panel==="details") void library.press({touch:"details",reference:panel.reference,control,
+          const panel=scene?.panel;
+          if(panel?.panel==="details") void press({touch:"details",reference:panel.reference,control,
             locator_kind:citeLocator.term.value||"page",details:chosenDetails()});
         });
       }
-      addButton.addEventListener("click",()=>library.click("add"));
+      addButton.addEventListener("click",()=>click("add"));
       get("insert-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        if (!insert.disabled) void library.click(library.state()?.main);
+        if (!insert.disabled) void click(scene?.main);
       });
       return showCitation;
     }
@@ -2869,8 +2890,9 @@ const sceneStyle = `
 .ibis-scene .row-title { font-weight:500 }
 .ibis-scene .choice .row-copy > :is(.row-title,.row-line) { overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
 .ibis-scene .row-year { font-variant-numeric:tabular-nums }
-.ibis-scene .row-actions { display:flex; flex-wrap:wrap; flex:1 0 100%; margin-inline-start:-.8em }
-.ibis-scene .choice:not([aria-selected=true]):not(:hover):not(:focus-within) .row-actions { display:none }
+.ibis-scene .row-actions { display:flex; align-self:center; gap:.2em }
+.ibis-scene button[icon-only] { padding:0; width:2.2em; min-height:2.2em; flex:none }
+.ibis-scene .row-actions button[icon-only] { color:inherit }
 .ibis-scene .row-flag { display:flex; gap:.4em; flex:1 0 100%; padding-top:.25em; font-size:.88em }
 .ibis-scene .row-menu { flex:1 0 100%; display:flex; flex-direction:column; align-items:flex-start; padding-top:.3em }
 .ibis-scene mark { background:none; color:inherit; font-weight:700 }
@@ -2884,7 +2906,7 @@ const sceneStyle = `
 .ibis-scene li { display:flex; flex-wrap:wrap; align-items:center; border-radius:var(--corner) }
 .ibis-scene li + li { border-top:1px solid var(--line); border-radius:0 }
 .ibis-scene li button { min-height:2em; padding-inline:.5em }
-.ibis-scene li button.row-copy { flex:1 1 9em; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
+.ibis-scene li button.row-copy { flex:1 1 0; min-width:0; overflow-wrap:anywhere; justify-content:flex-start; padding-inline:0; color:inherit; font-weight:400; text-align:start }
 .ibis-scene .locator { display:flex; gap:.4em }
 .ibis-scene .locator > :first-child { flex:0 1 45% }
 .ibis-scene .options { display:flex; flex-wrap:wrap; gap:.4em }
@@ -2897,7 +2919,7 @@ const sceneStyle = `
 
 // src/settings.js
 // SPDX-License-Identifier: MIT
-const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, addIcon, normalizePath, setIcon } = require("obsidian");
 // On a phone or tablet there is no ibis to run: citations show from what a
 // computer wrote into the synced data.json, and nothing else runs.
 const DESKTOP = require("obsidian").Platform?.isDesktopApp !== false;
@@ -3612,6 +3634,7 @@ async function recentRows(plugin) {
 // each Add, then address Details by occurrence.
 async function restoreCitation(session, originals, focus) {
   let scene;
+  const form = item => item.suppress ? "year-only" : item.narrative ? "narrative" : null;
   const button = async (id, index) => {
     scene = await session.act(scene, onReference(id, index));
   };
@@ -3630,7 +3653,7 @@ async function restoreCitation(session, originals, focus) {
       await button("details",index);
       if (scene.panel?.reference !== index) throw refuse();
       const details = {locator:item.locator, prefix:item.prefix, suffix:item.suffix,
-        form:item.suppress ? "year-only" : item.narrative ? "narrative" : null};
+        form:form(item)};
       // Each Details press only changes the one named field.
       for (const [control, value] of [["locator-kind",item.locator], ["locator-value",item.locator],
         ["prefix",item.prefix], ["suffix",item.suffix], ["show-as",details.form]]) {
@@ -3643,6 +3666,21 @@ async function restoreCitation(session, originals, focus) {
   }
   const index = originals.findIndex(item => item.key === focus);
   if (index >= 0) await button("details",index);
+
+  // A command can settle without applying an edit. Never let a later change
+  // replace the original citation until every occurrence has been restored.
+  const refs = scene.citation?.references;
+  if (refs?.length !== originals.length || originals.some((item, i) => {
+    const ref = refs[i], details = ref.details;
+    return !ref.added || !sameItem(ref.item,item.id)
+      || (details.locator?.term ?? null) !== (item.locator?.term ?? null)
+      || (details.locator?.value ?? null) !== (item.locator?.value ?? null)
+      || (details.prefix || "") !== item.prefix || (details.suffix || "") !== item.suffix
+      || (details.form === "normal" ? null : details.form ?? null) !== form(item);
+  }) || index >= 0 && (scene.panel?.panel !== "details" || scene.panel.reference !== index)) {
+    throw Error(word("noCitation"));
+  }
+  return scene;
 }
 
 class CitationWindow extends Modal {
@@ -3662,8 +3700,7 @@ class CitationWindow extends Modal {
   connect() { return noteSession(this.plugin); }
   async restore() {
     if (!this.originals.length) return;
-    await restoreCitation(this.session, this.originals, this.focusKey);
-    this.initial = this.signature();
+    this.initial = this.signature(await restoreCitation(this.session, this.originals, this.focusKey));
   }
 
   signature(scene = this.scene) {
@@ -3679,6 +3716,7 @@ class CitationWindow extends Modal {
       this.view = mountScene(this.contentEl, this.session, catalogue, handlers);
       if (!handlers.choose) {
         this.instructions = this.contentEl.ownerDocument.createElement("small");
+        this.instructions.className = "ibis-key-help";
         this.contentEl.append(this.instructions);
       }
       await this.session.open();
@@ -3799,19 +3837,27 @@ class CitationWindow extends Modal {
         "Esc " + word(open ? "keyBack" : "keyCancel"),
       ].filter(Boolean).join(" · ");
     }
-    for (const node of actions.querySelectorAll(".note-action")) node.remove();
-    const button = (label, action) => {
-      const node = actions.ownerDocument.createElement("button");
-      node.className = "note-action";
-      node.type = "button";
+    // Keep native button focus while the engine sends another drawing.
+    const buttons = this.noteActions ??= new Map();
+    const used = new Set();
+    const button = (id, label, action) => {
+      used.add(id);
+      let node = buttons.get(id);
+      if (!node) {
+        node = actions.ownerDocument.createElement("button");
+        node.className = "note-action";
+        node.type = "button";
+        buttons.set(id, node);
+        actions.append(node);
+      }
       node.textContent = label;
       node.onclick = action;
-      actions.append(node);
       return node;
     };
     this.identifier = !scene.panel && !scene.searching && scene.empty && identifierIn(input.value);
     if (this.identifier) {
-      const lookup = button(word("lookUp",{id:this.identifier}), () => this.lookUp(this.identifier));
+      const identifier = this.identifier;
+      const lookup = button("lookup:" + identifier, word("lookUp",{id:identifier}), () => this.lookUp(identifier));
       lookup.title = word("lookUpAbout");
     }
     const refs = scene.citation?.references || [];
@@ -3823,8 +3869,18 @@ class CitationWindow extends Modal {
     this.paper = key && {id,key,locator:ref?.details.locator};
     if (this.paper && (!scene.panel || scene.panel.panel === "details")) {
       const paper = this.paper;
-      button(word("keyOpen"), () => openPaper(this.plugin, paper));
-      if (refs.length <= 1) button(word("linkNote"), () => this.link(paper));
+      const identity = JSON.stringify(paper.id);
+      button("open:" + identity, word("keyOpen"), () => openPaper(this.plugin, paper));
+      if (refs.length <= 1) button("link:" + identity, word("linkNote"), () => this.link(paper));
+    }
+    for (const [id, node] of buttons) {
+      if (used.has(id)) continue;
+      if (node === node.ownerDocument.activeElement) {
+        const locator = scene.panel?.panel === "details" && this.contentEl.querySelector(".locator-value");
+        (locator || input).focus();
+      }
+      node.remove();
+      buttons.delete(id);
     }
   }
 
@@ -3979,7 +4035,6 @@ class KeySuggest extends EditorSuggest {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
-    this.asked = 0;
     this.limit = 12;
     // Obsidian handles Enter alone.
     for (const modifier of ["Shift", "Mod", "Alt"]) {
@@ -4019,17 +4074,20 @@ class KeySuggest extends EditorSuggest {
   getSuggestions(context) {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
-    this.offered = {context, file:this.app.workspace.getActiveFile?.(),
-      buffer:context.editor.cm?.state.doc, text:context.editor.getValue?.()};
-    const asked = ++this.asked;
-    const open = openCitation(context.editor.getLine(context.start.line), context.start.ch, context.end.ch);
+    const { editor, start, end } = context;
+    const offered = this.offered = { editor, file: this.app.workspace.getActiveFile?.(),
+      doc: editor.cm?.state.doc ?? editor.getValue?.() };
+    const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
     // A replaced answer waits for its replacement's, which may itself wait for a newer one.
-    const answer = this.find(context, asked, open).then((found) => (asked === this.asked ? found : this.newest));
-    this.newest = answer;
-    return answer;
+    offered.answer = this.find(context, offered, open).then(items => {
+      if (offered !== this.offered) return this.offered.answer;
+      offered.items = items;
+      return items;
+    });
+    return offered.answer;
   }
 
-  async find({ query, editor }, asked, open) {
+  async find({ query, editor }, offered, open) {
     try {
       if (!query) {
         const keys = keysIn(editor.getValue?.() || "").filter(key => !open?.keys.includes(key));
@@ -4039,7 +4097,7 @@ class KeySuggest extends EditorSuggest {
           ...recent.filter(item => item.key && !keys.includes(item.key) && !open?.keys.includes(item.key))].slice(0, this.limit);
       }
       await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
-      if (asked !== this.asked) return [];
+      if (offered !== this.offered) return [];
       return (await this.plugin.api.v1.search(query, {limit:this.limit})).filter(item => item.key);
     } catch {
       return [];
@@ -4063,15 +4121,17 @@ class KeySuggest extends EditorSuggest {
    */
   selectSuggestion(item, event) {
     const context = this.context;
-    if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
-    if (this.pressed === "Mod") return void openPaper(this.plugin, item);
-    const { editor, start } = context;
+    if (!context || !item.key || context.editor.cm?.composing || compositionKey(event) || event?.repeat) return;
+    const { editor, start, file } = context;
     const offered = this.offered;
-    if (context.file && context.file !== this.app.workspace.getActiveFile?.()) return;
-    if (context === offered?.context && (offered.file !== this.app.workspace.getActiveFile?.()
-        || offered.buffer !== editor.cm?.state.doc
-        || offered.text !== editor.getValue?.())) return;
-    if (this.used === context || event?.repeat) return;
+    const active = this.app.workspace.getActiveFile?.();
+    if (this.used === context || (file && file !== active)) return;
+    // Obsidian can leave the last list visible until a new query resolves.
+    if (offered && (!offered.items?.includes(item) || offered.editor !== editor || offered.file !== active
+        || offered.doc !== (editor.cm?.state.doc ?? editor.getValue?.()))) return;
+    const cursor = editor.getCursor?.();
+    if (offered && cursor && (cursor.line !== context.end.line || cursor.ch !== context.end.ch || editor.somethingSelected?.())) return;
+    if (this.pressed === "Mod") return void openPaper(this.plugin, item);
     this.used = context;
     const adding = this.pressed === "Shift";
     const differently = this.pressed === "Alt";
@@ -4086,9 +4146,9 @@ class KeySuggest extends EditorSuggest {
     }
     // Details are read from a whole citation, so one still open is closed.
     editor.replaceRange(adding || (differently && open && !open.closed) ? `${text}]` : text, start, end);
-    const cursor = { line: start.line, ch: start.ch + text.length };
-    editor.setCursor(cursor);
-    this.chosen = adding ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
+    const after = { line: start.line, ch: start.ch + text.length };
+    editor.setCursor(after);
+    this.chosen = adding ? null : { ...after, text: editor.getLine(after.line).slice(0, after.ch) };
     this.plugin.glow?.(editor, start, [[adding && !open ? 1 : 0, key]]);
     if (differently) editCitation(this.plugin, editor, this.plugin.app.workspace.getActiveViewOfType(MarkdownView), item.key);
   }
@@ -5197,6 +5257,7 @@ class ReferencesView extends ItemView {
       if (this.plugin.note === note && note.file === file && note.editor === editor && editor.getValue() === read)
         return editor;
       new Notice(word("noteChanged"));
+      this.refresh();
     };
     let answer;
     try {
@@ -5221,19 +5282,19 @@ class ReferencesView extends ItemView {
     // Obsidian's own pane header: icon buttons with tooltips, as Backlinks and Outline have.
     const head = el.createDiv({ cls: "nav-header ibis-panel-head" });
     const buttons = head.createDiv({ cls: "nav-buttons-container" });
-    const button = (icon, label, act) => iconButton(buttons, "clickable-icon nav-action-button", icon, label, act);
+    const button = (icon, label, act) => iconButton(buttons, "clickable-icon nav-action-button", icon, label, () => current() && act());
     if (entries.length) {
       const text = entries.map((entry) => markdown(entry.runs)).join("\n\n");
       button("copy", word("copyList"), async () => {
         await navigator.clipboard.writeText(text);
         new Notice(word("listCopied"));
       });
-      button("list-plus", word("insertListText"), () => current()?.replaceSelection(`${text}\n`));
+      button("list-plus", word("insertListText"), () => editor.replaceSelection(`${text}\n`));
     }
-    if (note.file) button("palette", word("chooseStyle"), () => this.plugin.note?.file && chooseNoteStyle(this.plugin, this.plugin.note.file, this.plugin.note.editor.getValue()));
-    if (entries.length) button("clipboard-check", word("copyNote"), () => this.plugin.note && copyFinished(this.plugin, this.plugin.note));
-    if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
-      button("list-restart", word("insertLiveList"), () => current()?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
+    if (file) button("palette", word("chooseStyle"), () => chooseNoteStyle(this.plugin, file, read));
+    if (entries.length) button("clipboard-check", word("copyNote"), () => copyFinished(this.plugin, note));
+    if (!read.includes(`\`\`\`${BLOCK}`)) {
+      button("list-restart", word("insertLiveList"), () => editor.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
     }
     // A reference note that cites nothing shows only who cites it.
     const reference = note.file && this.app.metadataCache.getFileCache(note.file)?.frontmatter?.citekey;
@@ -5241,32 +5302,33 @@ class ReferencesView extends ItemView {
     // Marks and keys no library has come first: they are what needs doing.
     for (const mark of openMarks(note.editor)) {
       const row = el.createDiv({ cls: "ibis-reference is-missing" });
-      const button = row.createEl("button", { text: mark.words || word("fillMark"), attr: { type: "button", "aria-label": word("fillMark") } });
+      const where = word("onLines", { count: 1, lines: String(mark.from.line + 1) });
+      const label = [mark.words, word("fillMark"), where].filter(Boolean).join(" · ");
+      const button = row.createEl("button", { text: mark.words || word("fillMark"), attr: { type: "button", "aria-label": label } });
       button.addEventListener("click", () => {
         if (current()) fillMark(this.plugin, editor, note, mark);
-        else this.refresh();
       });
-      row.createEl("small", { text: word("onLines", { count: 1, lines: String(mark.from.line + 1) }) });
+      row.createEl("small", { text: where });
     }
     for (const row of answer.rows) {
       if (row.status !== "not-found") continue;
       const item = el.createDiv({ cls: "ibis-reference is-missing" });
       card(item, row.key, null);
       this.suggestions(item, row.key, suggestedKeys(help[row.key]), current);
-      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
+      this.links(item, row, current);
     }
     const listed = new Set(answer.rows.filter((row) => row.status === "not-found"));
     for (const entry of entries) {
       listed.add(entry.row);
       const item = el.createDiv({ cls: "ibis-reference ibis-entry" });
       runsInto(item.createDiv({ cls: "ibis-entry-text" }), entry.runs);
-      this.links(item.createEl("small", { cls: "ibis-links" }), entry.row, zotero.has(entry.row.record.id.library));
+      this.links(item, entry.row, current, zotero.has(entry.row.record.id.library));
     }
     for (const row of answer.rows) {
       if (listed.has(row)) continue;
       const item = el.createDiv({ cls: "ibis-reference" });
       card(item, row.key, row.record, word(row.status === "ambiguous" ? "ambiguous" : "missing"));
-      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
+      this.links(item, row, current);
     }
     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
     await this.citedIn(el, note.file, asked);
@@ -5312,45 +5374,37 @@ class ReferencesView extends ItemView {
   }
 
   /** A reference's note, Zotero and the lines citing it, as links. */
-  links(el, row, inZotero) {
-    const parts = [];
-    if (row.key && row.record) {
-      const open = createEl("a", { text: word("noteLink"), href: "#" });
-      open.addEventListener("click", (event) => {
+  links(item, row, current, inZotero = false) {
+    const el = item.createEl("small", { cls: "ibis-links" });
+    const link = (text, action, label = text) => {
+      const a = el.createEl("a", { text, href: "#", attr: { "aria-label": `${label} · @${row.key}` } });
+      a.addEventListener("click", (event) => {
         event.preventDefault();
-        openNote(this.plugin, row.key, row.record.csl || {});
+        const editor = current();
+        if (editor) action(editor);
       });
-      parts.push(open);
+    };
+    if (row.key && row.record) {
+      link(word("noteLink"), () => openNote(this.plugin, row.key, row.record.csl || {}));
+      el.appendText(" · ");
     }
     if (inZotero) {
-      const zotero = createEl("a", { text: "Zotero", href: "#" });
-      zotero.addEventListener("click", (event) => {
-        event.preventDefault();
-        openInZotero(this.plugin, { id: row.record.id, key: row.key, locator: row.locator });
-      });
-      parts.push(zotero);
+      link("Zotero", () => openInZotero(this.plugin, { id: row.record.id, key: row.key, locator: row.locator }));
+      el.appendText(" · ");
     }
     // The words around the numbers, as the language puts them.
     const [before, after = ""] = word("onLines", { count: row.lines.length, lines: "\u0000" }).split("\u0000");
-    const lines = createSpan({ text: before });
+    el.appendText(before);
     row.lines.forEach((number, index) => {
-      if (index) lines.appendText(", ");
-      const link = lines.createEl("a", { text: String(number), href: "#" });
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        const editor = this.plugin.note?.editor;
-        if (!editor) return;
-        editor.setCursor({ line: number - 1, ch: 0 });
-        editor.scrollIntoView({ from: { line: number - 1, ch: 0 }, to: { line: number - 1, ch: 0 } }, true);
+      if (index) el.appendText(", ");
+      link(String(number), (editor) => {
+        const point = { line: number - 1, ch: 0 };
+        editor.setCursor(point);
+        editor.scrollIntoView({ from: point, to: point }, true);
         this.app.workspace.setActiveLeaf(this.plugin.note.leaf, { focus: true });
-      });
+      }, word("onLines", { count: 1, lines: String(number) }));
     });
-    lines.appendText(after);
-    parts.push(lines);
-    parts.forEach((part, index) => {
-      if (index) el.appendText(" · ");
-      el.appendChild(part);
-    });
+    el.appendText(after);
   }
 }
 
@@ -6198,10 +6252,17 @@ class IbisPlugin extends Plugin {
     this.engine = vaultLibraries(this);
     // For other plugins and scripts: app.plugins.plugins.ibis.api.v1.
     this.api = { v1: api(this) };
+    const insert = (editor, view) => new CitationWindow(this, editor, view).open();
     this.addCommand({
       id: "insert-citation",
       name: word("insertCitation"),
-      editorCallback: (editor, view) => new CitationWindow(this, editor, view).open(),
+      editorCallback: insert,
+    });
+    addIcon("ibis-citation", IBIS_RIBBON_ICON);
+    this.addRibbonIcon("ibis-citation", `${this.manifest.name}: ${word("insertCitation")}`, () => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (view?.getMode() !== "source") return new Notice(word("openNoteToCite"));
+      insert(view.editor, view);
     });
     this.addCommand({
       id: "fill-next-mark",
@@ -6381,8 +6442,9 @@ class IbisPlugin extends Plugin {
   async onUserEnable() {
     if (!DESKTOP) return;
     try {
-      await this.engine.call("libraries", { action: "list" });
-      new Notice(word("ready"));
+      const { libraries } = await this.engine.call("libraries", { action: "list" });
+      if (!libraries.length) return new Notice(NO_LIBRARY_CHOSEN, 15_000);
+      new Notice(word(this.settings.suggest && this.settings.trigger === "@" ? "ready" : "readyInsert"));
     } catch (error) {
       new Notice(error.message, 15_000);
     }

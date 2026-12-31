@@ -4,6 +4,10 @@ use std::path::Path;
 fn keys(kind: TextKind, text: &str) -> Vec<(usize, usize, Vec<String>)> {
     let read = scan(kind, text, &|| false);
     assert!(read.problems.is_empty(), "{:?}", read.problems);
+    cited(read)
+}
+
+fn cited(read: Manuscript) -> Vec<(usize, usize, Vec<String>)> {
     read.citations
         .into_iter()
         .map(|cited| {
@@ -260,6 +264,211 @@ and \\parencite[see][p.~4]{fen2023, okafor2031}, also \\autocites(all)[p.~1]{val
     assert!(read.citations[0].narrative);
     // A volume citation's pages are its locator.
     assert_eq!(read.citations[3].cites[0].locator.as_ref().unwrap().value, "45");
+}
+
+#[test]
+fn latex_reads_natbib_aliases_only_in_active_branches() {
+    let text = r"\defcitealias{tide}{Paper I}
+\iftrue
+\citetalias{tide}
+\iffalse\cite{draft}\else\citepalias{reef}\fi
+\else
+\input{old}\nocite{*}\bibliography{draft}\end{document}
+\fi
+\cite{shore}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(3, 1, &["tide"]), (4, 26, &["reef"]), (8, 1, &["shore"])])
+    );
+    assert!(read.citations[0].narrative);
+    assert!(!read.citations[1].narrative);
+    assert!(!read.cites_everything && read.unread_files.is_empty());
+    assert!(latex(text).bibliography.is_empty());
+}
+
+#[test]
+fn latex_unless_inverts_only_literal_tests() {
+    let text = r"\unless\iftrue
+\cite{hidden}
+\else
+\cite{reef}
+\fi
+\unless % the next control sequence is still the test
+\iffalse
+\cite{tide}
+\else
+\cite{hidden}
+\fi
+\unless\ifvoid0
+\cite{uncertain}
+\else
+\cite{also_uncertain}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[
+            (4, 1, &["reef"]),
+            (8, 1, &["tide"]),
+            (13, 1, &["uncertain"]),
+            (15, 1, &["also_uncertain"]),
+            (17, 1, &["shore"]),
+        ])
+    );
+}
+
+#[test]
+fn latex_skips_both_branches_of_a_nested_box_test_in_inactive_text() {
+    let text = r"\iffalse
+\ifvoid0
+\cite{empty_box}
+\else
+\cite{full_box}\input{draft}\end{document}
+\fi
+\cite{still_hidden}
+\else
+\cite{reef}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(9, 1, &["reef"]), (11, 1, &["shore"])])
+    );
+    assert!(scan(TextKind::Latex, text, &|| false).unread_files.is_empty());
+}
+
+#[test]
+fn latex_aliases_and_possible_document_ends_do_not_hide_later_citations() {
+    let text = r"\let\ifanon = \iffalse
+\ifanon\cite{first}\else\cite{second}\fi
+\let\citealias\cite
+\cite{last}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert!(read.complete());
+    assert_eq!(
+        cited(read),
+        of(&[(2, 8, &["first"]), (2, 25, &["second"]), (4, 1, &["last"])])
+    );
+    let text = r"\ifdefined\NeverDefined\end{document}\fi
+\cite{live}
+\end{document}
+\cite{past}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert!(!read.complete());
+    assert_eq!(read.problems[0].kind, ScanProblem::UncertainBranch);
+    assert_eq!(cited(read), of(&[(2, 1, &["live"])]));
+    assert!(super::keys(TextKind::Latex, text, &|| false).is_none());
+}
+
+#[test]
+fn latex_conditional_operands_do_not_open_tests_or_citations() {
+    let text = r"\ifdefined % this command is the operand
+\iffalse
+\cite{live}
+\fi
+\newif\ifanon
+\ifx\ifanon\iftrue
+\cite{first}
+\else
+\cite{second}
+\fi
+\ifdefined\cite{operand}\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[
+            (3, 1, &["live"]),
+            (7, 1, &["first"]),
+            (9, 1, &["second"]),
+            (12, 1, &["shore"])
+        ])
+    );
+    assert!(scan(TextKind::Latex, text, &|| false).complete());
+}
+
+#[test]
+fn latex_skips_raw_conditional_tokens_and_argument_macros_in_inactive_text() {
+    let text = r"\iffalse
+\ifx\iffalse\fi\fi
+\ifthenelse{\boolean{draft}}{\cite{draft}\end{document}}{}
+\ifbool{draft}{\cite{draft}}{}
+\iftoggle{draft}{\cite{draft}}{}
+\else
+\cite{reef}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(7, 1, &["reef"]), (9, 1, &["shore"])])
+    );
+    assert!(scan(TextKind::Latex, text, &|| false).complete());
+}
+
+#[test]
+fn latex_reports_uncertain_coverage_when_an_inactive_branch_may_contain_an_unknown_test() {
+    let text = r"\iffalse
+\end{document}
+\ifmyflag\cite{unknown}\fi
+\else
+\cite{live}
+\fi";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert!(!read.complete());
+    assert_eq!(read.problems[0].kind, ScanProblem::UncertainBranch);
+    assert_eq!(read.problems[0].place.line, 3);
+    assert_eq!(cited(read), of(&[(3, 10, &["unknown"]), (5, 1, &["live"])]));
+    assert!(super::keys(TextKind::Latex, text, &|| false).is_none());
+}
+
+#[test]
+fn latex_keeps_an_else_when_an_undeclared_test_may_own_it() {
+    let text = r"\iftrue\ifmyflag
+\cite{first}
+\else
+\cite{second}
+\fi\fi
+\iffalse\cite{hidden}\fi
+\cite{shore}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert!(!read.complete());
+    assert_eq!(read.problems[0].kind, ScanProblem::UncertainBranch);
+    assert_eq!(
+        cited(read),
+        of(&[(2, 1, &["first"]), (4, 1, &["second"]), (7, 1, &["shore"])])
+    );
+}
+
+#[test]
+fn latex_tracks_newif_tests_without_opening_a_test_at_the_declaration() {
+    let text = r"\newif % a declaration, not a test
+\ifnotes
+\iftrue\ifnotes
+\cite{first}
+\else
+\cite{second}
+\fi\else\cite{hidden}\fi
+\iffalse\ifnotes\else\cite{hidden}\fi\cite{hidden}\else
+\cite{shore}
+\fi";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(4, 1, &["first"]), (6, 1, &["second"]), (9, 1, &["shore"])])
+    );
+}
+
+#[test]
+fn latex_does_not_open_a_test_for_an_argument_style_macro() {
+    let text = r"\iftrue
+\ifbool{draft}{\cite{reef}}{}
+\else
+\cite{hidden}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(2, 16, &["reef"]), (6, 1, &["shore"])])
+    );
 }
 
 #[test]
@@ -910,9 +1119,24 @@ fn latex_dialect_resources_and_style_use_active_commands_only() {
 }
 
 #[test]
+fn a_comment_can_split_a_latex_key_but_a_rename_must_not_erase_it() {
+    let text = "\\cite{val% manuscript note, not another key\n  e2024,reef}";
+    let read = super::keys(TextKind::Latex, text, &|| false).unwrap();
+    assert_eq!(read.cited.len(), 2);
+    assert_eq!(read.cited[0].value, "vale2024");
+    assert!(read.cited[0].range.is_none());
+    assert_eq!(&text[read.cited[1].range.clone().unwrap()], "reef");
+    let mut work = Work::new(2048, &|| false);
+    let pasted = super::super::read::citation(text, &mut work).unwrap().unwrap();
+    assert_eq!(pasted.keys, ["vale2024", "reef"]);
+}
+
+#[test]
 fn pasted_latex_and_manuscript_keys_agree() {
     for text in [
         r"\citep*[see][p.~3]{one,two}",
+        r"\citetalias{one}",
+        r"\citepalias{two}",
         r"\autocites(pre)(post){a}[p. 3]{b}",
         r"\volcite{3}[4]{c}",
         r"\cite{#1,*}",

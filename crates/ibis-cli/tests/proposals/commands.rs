@@ -6,14 +6,23 @@ use ibis_engine::Method;
 use std::collections::BTreeMap;
 use std::fs;
 
-// docs/cli.md already checks help. Include hidden commands here and list globals once.
-fn options(cmd: &clap::Command, path: &str, out: &mut BTreeMap<String, Vec<String>>) {
+// Include hidden commands. Record common options once, checking the local copies
+// against the root declaration. clap's Arg equality compares just the id.
+fn options(cmd: &clap::Command, path: &str, out: &mut BTreeMap<String, Vec<String>>, libraries: Option<&[String]>) {
+    let mut local = Vec::new();
     let lines = out.entry(path.to_owned()).or_default();
     if cmd.is_subcommand_required_set() {
         lines.push("subcommand required".into());
     }
     lines.extend(cmd.get_groups().map(|g| format!("{g:?}")));
-    for arg in cmd.get_arguments().filter(|a| path == "ibis" || !a.is_global_set()) {
+    for arg in cmd.get_arguments() {
+        let library = arg.get_help_heading() == Some("Libraries");
+        if library && !arg.is_global_set() {
+            local.push(format!("{arg:?}"));
+        }
+        if libraries.is_some() && (arg.is_global_set() || library) {
+            continue;
+        }
         let global = if arg.is_global_set() { " global" } else { "" };
         let required = if arg.is_required_set() { " required" } else { "" };
         let mut line = format!("{arg} {:?}{global}{required}", arg.get_action());
@@ -31,8 +40,11 @@ fn options(cmd: &clap::Command, path: &str, out: &mut BTreeMap<String, Vec<Strin
         }
         lines.push(line);
     }
+    if let Some(expected) = libraries {
+        assert_eq!(local, expected, "library options differ for {path}");
+    }
     for sub in cmd.get_subcommands() {
-        options(sub, &format!("{path} {}", sub.get_name()), out);
+        options(sub, &format!("{path} {}", sub.get_name()), out, Some(&local));
     }
 }
 
@@ -217,7 +229,7 @@ fn command_record() {
     let mut root = ibis::command();
     root.build();
     let mut commands = BTreeMap::new();
-    options(&root, "ibis", &mut commands);
+    options(&root, "ibis", &mut commands, None);
     for args in [
         "correct-pages paper.md --apply example",
         "correct-pages paper.md --to new.md",

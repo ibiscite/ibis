@@ -13,8 +13,12 @@ public sealed partial class PickerWindow
 
     internal void OpenPreviewArgument(PickerLaunch request)
     {
-        var target = request.Kind == LaunchKind.Evidence
-            ? WinPreviewTarget.Evidence(request.Target) : WinPreviewTarget.Argument(request.Target);
+        var target = request.Kind switch
+        {
+            LaunchKind.Evidence => WinPreviewTarget.Evidence(request.Target),
+            LaunchKind.PreviewKey => new WinPreviewTarget("key", Key: request.Target),
+            _ => new WinPreviewTarget("file", Path: request.Target),
+        };
         void Open() => OpenPreviewWindow(target, request.Page, request.Find, request.LibraryFile);
         if (savedSettings is not null || !EnsureEngine())
         {
@@ -149,7 +153,7 @@ public sealed partial class PickerWindow
         try
         {
             if (LibraryFilePicker.Pick(this, ["pdf"], null, button: SettingsDeclaration.Text("preview-open")) is { } file)
-                OpenPreviewWindow(WinPreviewTarget.Argument(file));
+                OpenPreviewWindow(new WinPreviewTarget("file", Path: file));
         }
         catch (Exception error) when (IsShellError(error))
         {

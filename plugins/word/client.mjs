@@ -280,11 +280,21 @@ export function workKey({ reference, uri, csl }) {
   return csl ? JSON.stringify(csl) : null;
 }
 
+/** Keep the original wording around a citation. A numeric page, even zero, is a locator. */
+export function referenceDetails(item, terms) {
+  const value = String(item?.locator ?? "").trim();
+  const term = item?.label && (!terms || Object.hasOwn(terms, item.label)) ? item.label : "page";
+  return {
+    locator: value ? { term, value } : null,
+    prefix: item?.prefix || null, suffix: item?.suffix || null, form: item?.suppressAuthor ? "year-only" : null,
+  };
+}
+
 /** A citation's references as they are, with this place in the source for one of them. */
 export function located({ items }, index, locator) {
-  const { locator: value, label: term } = items[index];
+  const was = referenceDetails(items[index]);
   return items.map((_, at) => ({ kept: at === index
-    ? { index: at, was: value ? { locator: { term, value } } : {}, now: locator ? { locator } : {} }
+    ? { index: at, was, now: { ...was, locator } }
     : { index: at, was: {}, now: {} } }));
 }
 
@@ -506,7 +516,7 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
   let original = values.original;
   if (command === "edit" && !original) original = (await doc.read()).fields.find(({ id }) => id === values.field);
   const start = { app: doc.app ?? "word", ...asked(command, values, original) };
-  let last, inFlight = false;
+  let last, writeWarning, inFlight = false;
   const carryOut = {
     async read() {
       last = await doc.read();
@@ -525,7 +535,7 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
         if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
       };
       check();
-      await doc.apply(last, { prefs, edits, own: original?.id }, () => { check(); return beginWrite(); });
+      writeWarning = await doc.apply(last, { prefs, edits, own: original?.id }, () => { check(); return beginWrite(); });
     },
     places: ({ notes, ids }) => doc.places(notes, ids, last),
     async convert({ steps, until }) {
@@ -542,7 +552,11 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
       throw error;
     });
     const { turn, step, done, entries } = answer;
-    if (done) return outcome(done);
+    if (done) {
+      const result = outcome(done);
+      if (writeWarning) result.warning = [result.warning, writeWarning].filter(Boolean).join(" ");
+      return result;
+    }
     if (entries) return { original: entries.list, entries: entries.entries };
     if (!step) {
       const { reason } = answer.stopped;

@@ -335,12 +335,17 @@ static async Task<PickerLaunch> CheckActivation()
     var preview = PickerLaunch.Parse(["--preview", pdf, "--page", "3", "--file", "atlas.bib"]);
     if (preview != new PickerLaunch(pdf, "3", LibraryFile: "atlas.bib"))
         throw new Exception("Lost the Reader's explicit library.");
+    var key = PickerLaunch.Parse(["--preview-key", pdf, "--page", "3", "--file", "atlas.bib"]);
+    if (key != new PickerLaunch(pdf, "3", Kind: LaunchKind.PreviewKey, LibraryFile: "atlas.bib") ||
+        PickerLaunch.Parse(["--preview-key", pdf, "--page"]) is not null ||
+        PickerLaunch.Parse(["--preview-key", pdf, "--file", "one", "--file", "two"]) is not null)
+        throw new Exception("An explicit key must keep its library and cannot turn into a file.");
     var ticket = "evidence-" + token;
     var evidence = PickerLaunch.Parse(["--evidence", ticket]);
     if (evidence != new PickerLaunch(ticket, Kind: LaunchKind.Evidence) ||
         PickerLaunch.Parse(["--evidence", ticket, "--page", "3"]) is not null)
         throw new Exception("Only an evidence ticket by itself can open a saved row.");
-    PickerLaunch?[] requests = [null, reader, document, cold, launch, preview, evidence, writer];
+    PickerLaunch?[] requests = [null, reader, document, cold, launch, preview, key, evidence, writer];
     foreach (bool accept in new[] { false, true })
     {
         string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");

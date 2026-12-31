@@ -58,7 +58,9 @@ public sealed partial class PickerWindow
     private List<ulong> NumberRows()
     {
         List<ulong> rows = [];
-        PickerKeyChord[] keys = scene is { Searching: false, Panel: null } shown && shown.Field.Typed == typed &&
+        // The reference list can cover results without changing the engine's search scene.
+        PickerKeyChord[] keys = Results.Visibility == Visibility.Visible &&
+            scene is { Searching: false, Panel: null } shown && shown.Field.Typed == typed &&
             Search.Text == fieldText && !composing && Named("cite-row") is { Off: null } command ? command.Keys : [];
         foreach (var container in (Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
             .OrderBy(Results.IndexFromContainer))
@@ -121,14 +123,15 @@ public sealed partial class PickerWindow
         if (pressed == "Control+c" && (focused is TextBlock { SelectedText.Length: > 0 } ||
             focused is TextBox { SelectionLength: > 0 } box && !(searchSelectionIsSeeded && box == Search)))
             return false;
-        // The window opened the list of references, so Escape folds it away first.
-        if (pressed == "Escape" && referencesOpen)
+        // Automatic rows are ordinary content. Only an explicitly opened
+        // disclosure consumes Escape and blocks Return from Search.
+        if (pressed == "Escape" && referenceChoice is true)
         {
             if (!repeat)
                 ToggleReferences();
             return true;
         }
-        if (referencesOpen && pressed == "Return") return true;
+        if (referenceChoice is true && pressed == "Return") return true;
         if (focused is Button part && PanelContent.Children.IndexOf(part) is >= 0 and var place && MovePart(place, pressed, repeat))
             return true;
         // The menu is on its way. Return must not cite from the list it covers.
@@ -140,24 +143,18 @@ public sealed partial class PickerWindow
             if (!repeat && !PickerKeys.IsModifier(args.Key)) menuReturn = null;
             if (pressed == "Return")
             {
-                if (!repeat && menu.Marked is { } choice && Named(choice) is { Off: null } button &&
-                    MenuList.SelectedItem is ListViewItem { Tag: string selected } && selected == choice)
-                {
-                    if (!filterWaiting) PressButton(choice);
-                    else if (Drawn() is { } drawn) menuReturn = (drawn, button, MenuFilter.Text);
-                }
+                if (!repeat) AcceptMenu(menu);
                 return true;
             }
             if (pressed is "Up" or "Down" or "PageUp" or "PageDown")
             {
-                string[] ids = menu.Groups.SelectMany(group => group.Buttons).Where(id => Named(id) is { Off: null }).ToArray();
-                int at = Array.IndexOf(ids, menu.Marked);
                 int step = pressed is "PageUp" or "PageDown" ? (int)PageRows : 1;
-                if (pressed is "Up" or "PageUp") step = -step;
-                if (ids.Length > 0)
-                    Press(new PickerTouchMark(ids[Math.Clamp(at + step, 0, ids.Length - 1)]));
+                menuReturn = null;
+                menuSteps.Add(pressed is "Up" or "PageUp" ? -step : step);
+                if (!filterWaiting) MoveMenu(menu);
                 return true;
             }
+            if (!PickerKeys.IsModifier(args.Key)) ClearMenuChoice();
         }
         if (shown.Buttons.FirstOrDefault(button => button.Off is null && PickerKeys.Has(button.Keys, pressed)) is { } match)
         {
@@ -165,12 +162,15 @@ public sealed partial class PickerWindow
             if (match.Id == "focus-footer")
             {
                 if (!inSearch) return false;
+                if (shown.Panel is null && CitationPreviewButton.Visibility == Visibility.Visible)
+                    return CitationPreviewButton.Focus(FocusState.Keyboard);
                 if (MainButton.Visibility != Visibility.Visible || !MainButton.Focus(FocusState.Keyboard))
                     FooterButtons.Children.OfType<Button>().LastOrDefault()?.Focus(FocusState.Keyboard);
                 return true;
             }
             if (match.Id == "row-menu")
             {
+                if (Results.Visibility != Visibility.Visible) return false;
                 if (Results.SelectedItem is PickerResult marked) ShowRowMenu(marked);
                 return true;
             }
@@ -211,7 +211,7 @@ public sealed partial class PickerWindow
                 if (!repeat)
                     Press(new PickerTouchBackspace());
                 return true;
-            case "Application":
+            case "Application" when Results.Visibility == Visibility.Visible:
                 if (!repeat && Results.SelectedItem is PickerResult marked)
                     ShowRowMenu(marked);
                 return true;
