@@ -258,6 +258,7 @@ pub(crate) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
             .collect(),
         damaged_keys: loaded.damaged_keys.clone(),
         cut_short: loaded.cut_short,
+        last: loaded.last.clone(),
         zotero_read: None,
     }
 }

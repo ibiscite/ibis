@@ -141,6 +141,10 @@ pub struct LibraryInfo {
     #[serde(skip)]
     #[schemars(skip)]
     pub cut_short: bool,
+    /// The last references of a file, in its order.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub last: Vec<ItemRef>,
     /// How Zotero was read, set when the read was published; diagnostics only.
     #[serde(skip)]
     #[schemars(skip)]
@@ -207,6 +211,7 @@ impl LibraryInfo {
             repeats: Vec::new(),
             damaged_keys: Default::default(),
             cut_short: false,
+            last: vec![],
             zotero_read: None,
         }
     }

@@ -1702,6 +1702,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         repeats: Vec::new(),
         damaged_keys: Default::default(),
         cut_short: false,
+        last: Vec::new(),
         zotero_read: None,
     }
 }

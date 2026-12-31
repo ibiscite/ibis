@@ -312,6 +312,8 @@ pub struct LoadedLibrary {
     /// What each `.bib` entry says in all of its fields, also those Ibis does
     /// not use, but not its key. By the key of its record's ID.
     pub entries: HashMap<String, Fingerprint>,
+    /// The last references of a file whose order is the person's own, in that order.
+    pub last: Vec<ibis_core::contract::ItemRef>,
 }
 impl LoadedLibrary {
     /// A library read in full with nothing to report, such as one built in memory.
@@ -332,6 +334,7 @@ impl LoadedLibrary {
             damaged_keys: BTreeMap::new(),
             repeats: vec![],
             entries: HashMap::new(),
+            last: vec![],
         }
     }
 }
