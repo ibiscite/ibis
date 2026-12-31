@@ -14,6 +14,7 @@ final class SceneDriver: ObservableObject {
     @Published var textSize: TextSize = .default
     @Published var homeShortcuts: [HomeShortcut] = []
     var pickerPlacement: OpeningPlacement = .sentence
+    var pickerSize: PickerSize = .standard
     var file: URL?
     var historyEnabled = false
     var smallSurprises = false
@@ -104,6 +105,9 @@ final class SceneDriver: ObservableObject {
                     // The demo has its own presentation magnification.
                     if self.writeCitation == nil, self.textSize != next.textSize { self.textSize = next.textSize }
                     self.scene = next
+                    if self.referencesExpanded, next.panel == nil, self.citation.isEmpty {
+                        self.referencesExpanded = false
+                    }
                     self.window?.draw(next)
                     if let offer = next.says.first, offer.kind == .offer, self.window?.isVisible == true {
                         self.press(.shown(say: offer.id), on: next)
@@ -135,6 +139,7 @@ final class SceneDriver: ObservableObject {
         smallSurprises = settings.preferences.smallSurprises
         appearance = settings.preferences.appearance
         pickerPlacement = settings.preferences.pickerPlacement
+        pickerSize = settings.preferences.pickerSize
         textSize = settings.preferences.textSize
         homeShortcuts = settings.homeShortcuts
     }
@@ -249,7 +254,8 @@ final class SceneDriver: ObservableObject {
                 language: PickerWords.language, practice: practice, presentation: practice == nil && editor == nil ? presentation : nil,
                 reload: reload, resume: editor == nil && practice == nil && choose == nil, site: site, summoned: !reload, vault: nil, writerToken: writer)
             request = ask
-            window?.present()
+            await window?.present()
+            guard generation == openingGeneration else { return }
             do {
                 let result = try await engine.open(ask)
                 guard generation == openingGeneration else { return }

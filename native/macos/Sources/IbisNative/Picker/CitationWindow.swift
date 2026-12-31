@@ -86,7 +86,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     var changedTarget: Bool { focus.changed }
     var suspended: Bool { focus.suspended }
     private var lastSize: PickerSize?
-    private var showingDetails = false
+    private var resultsHeight: CGFloat?
     private var closing: AnyCancellable?
     private var screens: AnyCancellable?
     var pickerIsOpen: Bool { isVisible || opening }
@@ -94,7 +94,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private(set) var target: NSRunningApplication?
     let field = NSSearchField()
     private let menuSearch = NSSearchField()
-    private let libraryButton = NSButton()
+    let libraryButton = NSButton()
     private var menuReturn = MenuReturn()
     private let search = NSStackView()
     private let glyph = NSHostingView(rootView: SearchGlyph())
@@ -113,7 +113,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         self.store = store
         self.chooseLibrary = chooseLibrary
         bodyView = NSHostingView(rootView: SceneBody(driver: store))
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
+        super.init(contentRect: NSRect(origin: .zero, size: LayoutTokens.pickerFrame(store.pickerSize)),
                    styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
         store.window = self
         delegate = self
@@ -132,7 +132,6 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isExcludedFromWindowsMenu = true
         isMovableByWindowBackground = true
-        minSize = NSSize(width: 480, height: 320)
         search.addArrangedSubview(field)
         search.addArrangedSubview(menuSearch)
         libraryButton.isBordered = false
@@ -173,7 +172,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         // Results and the citation scroll inside the space left by the search fields.
         // Their changing ideal size must not resize the hosting view.
         bodyView.sizingOptions = []
-        bodyView.widthAnchor.constraint(equalTo: search.widthAnchor).isActive = true
+        // Search leaves the stack while editing. Keep the shelf pinned to the window.
+        bodyView.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * DesignTokens.gapRelated).isActive = true
         bodyView.setContentHuggingPriority(.defaultLow, for: .vertical)
         bodyView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         contentView = FloatingSurface(content: stack)
@@ -208,6 +208,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         opening = true
         focus = TargetFocus()
         lastSize = nil
+        minSize = NSSize(width: 480, height: 320)
+        resultsHeight = nil
         target = NSWorkspace.shared.frontmostApplication.flatMap { app in
             guard editor == nil, practice == nil, pinned == nil, choose == nil,
                   app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
@@ -265,8 +267,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
     }
 
-    func present() {
+    func present() async {
         guard opening else { return }
+        // Apply the saved display and size before the first visible frame.
+        let generation = store.openingGeneration
+        place(reset: false)
+        await placeTask?.value
+        guard opening, generation == store.openingGeneration else { return }
         opening = false
         if target == nil { NSApp.activate(ignoringOtherApps: true) }
         makeKeyAndOrderFront(nil)
@@ -290,13 +297,28 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func settle() {
-        guard let request = placement.request(size: store.scene?.size ?? .standard) else { return }
+        guard let request = placement.request(size: store.scene?.size ?? store.pickerSize) else { return }
         placeTask?.cancel()
         placeTask = Task { [weak self] in
             guard let result = try? await self?.store.engine.requestPickerPlace(request),
                   !Task.isCancelled, let self else { return }
             setFrame(result.frame.rect, display: true)
         }
+    }
+
+    // Shrink only after Add clears the results. A new query restores the user's
+    // working height without moving Search or resizing for each keystroke.
+    func fitShelf(_ bodyHeight: CGFloat?) {
+        guard !inLiveResize, bodyHeight != nil || resultsHeight != nil else { return }
+        let full = resultsHeight ?? frame.height
+        let chrome = search.frame.height + DesignTokens.gapSection + 2 * DesignTokens.gapGroup
+        let height = bodyHeight.map { min(full, ceil($0 + chrome)) } ?? full
+        resultsHeight = bodyHeight == nil ? nil : full
+        minSize.height = min(height, 320)
+        guard frame.height != height else { return }
+        let top = min(frame.maxY, screen?.visibleFrame.maxY ?? frame.maxY)
+        let bottom = max(top - height, screen?.visibleFrame.minY ?? top - height)
+        setFrame(NSRect(x: frame.minX, y: bottom, width: frame.width, height: height), display: true)
     }
 
     func windowWillMove(_ notification: Notification) {
@@ -313,7 +335,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     func windowWillStartLiveResize(_ notification: Notification) { placeTask?.cancel() }
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let screen else { return }
-        placement.saveSize(frame.size, on: .init(screen, visible: screen.visibleFrame))
+        let size = CGSize(width: frame.width, height: resultsHeight ?? frame.height)
+        placement.saveSize(size, on: .init(screen, visible: screen.visibleFrame))
     }
 
     struct WordFocus {
@@ -435,7 +458,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
            store.scene?.stays != true, attachedSheet == nil { dismiss() }
     }
 
-    func focusSearch() { makeFirstResponder(menuSearch.isHidden ? field : menuSearch) }
+    private var activeSearch: NSSearchField { menuSearch.isHidden ? field : menuSearch }
+
+    func focusSearch() {
+        if !search.isHidden { makeFirstResponder(activeSearch) }
+    }
     func refuse(_ text: String) { NoticeHUD.shared.show(text) }
     func assign(_ text: String, selected: Bool) {
         field.stringValue = text
@@ -455,10 +482,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
 
     func draw(_ scene: PickerScene) {
         if lastSize == nil && (changedTarget || suspended) { updateTarget(scene) }
-        if lastSize != scene.size {
-            lastSize = scene.size
-            place(reset: false)
-        }
+        if (lastSize ?? store.pickerSize) != scene.size { place(reset: false) }
+        lastSize = scene.size
         announcer.update(scene.announcement, query: field.stringValue, fieldIsCurrent: store.fieldIsCurrent) {
             [weak store] in $0.post(in: store)
         }
@@ -467,13 +492,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         field.font = font
         menuSearch.font = font
         field.setSearchPrompt(scene.field.prompt)
-        if case .details = scene.panel {
-            showingDetails = true
-        } else if showingDetails {
-            showingDetails = false
-            focusSearch()
-        }
-        if case let .menu(_, filter, _, _, _, title) = scene.panel {
+        let wasEditing = search.isHidden
+        if case .details = scene.panel { search.isHidden = true }
+        else { search.isHidden = false }
+        if search.isHidden {
+            field.isHidden = true
+            menuSearch.isHidden = true
+        } else if case let .menu(_, filter, _, _, _, title) = scene.panel {
             if menuSearch.isHidden || menuSearch.placeholderAttributedString?.string != title {
                 menuSearch.stringValue = filter
                 field.isHidden = true
@@ -482,17 +507,17 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             }
             menuSearch.setSearchPrompt(title)
             menuSearch.setAccessibilityLabel(title)
-        } else if !menuSearch.isHidden {
+        } else if !menuSearch.isHidden || wasEditing {
             field.isHidden = false
             menuSearch.isHidden = true
-            focusSearch()
+            if !wasEditing || !store.referencesExpanded { focusSearch() }
         }
-        let active = menuSearch.isHidden ? field : menuSearch
+        let active = activeSearch
         if scene.panel == nil, field.stringValue.isEmpty,
            let button = scene.buttons.first(where: { $0.id == "cmd-ChooseLibrary" }), let symbol = button.symbol {
             libraryButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.label)
             libraryButton.setAccessibilityLabel(button.label)
-            libraryButton.toolTip = [button.off ?? button.label, PickerActionKey(button.keys.first)?.glyph]
+            libraryButton.toolTip = [scene.library, button.off ?? button.label, PickerActionKey(button.keys.first)?.glyph]
                 .compactMap { $0 }.joined(separator: "  ")
             libraryButton.isEnabled = button.off == nil
             libraryButton.isHidden = false
@@ -573,8 +598,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         // A focused control owns Return. Only the active search editor may
         // accept the selected command or deliver a citation.
         if flags.isEmpty, [36, 76].contains(event.keyCode) {
-            let active = menuSearch.isHidden ? field : menuSearch
-            guard let editor = active.currentEditor(), editor === firstResponder else { return false }
+            guard !search.isHidden, let editor = activeSearch.currentEditor(), editor === firstResponder else { return false }
         }
         if event.keyCode == 53 {
             guard !event.isARepeat else { return true }

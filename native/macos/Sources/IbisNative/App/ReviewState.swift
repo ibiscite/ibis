@@ -101,6 +101,7 @@ enum ReviewState: String, CaseIterable {
     case settingsShortcutConflict = "settings-shortcut-conflict"
     case previewLink = "preview-link"
     case settingsPicker = "settings-picker"
+    case chosenExpanded = "chosen-expanded"
 
     private struct ScenarioList: Decodable {
         var scenarios: [Scenario]
@@ -590,7 +591,7 @@ enum ReviewState: String, CaseIterable {
         }
         let store = panel.store
         let scenarioID = switch self {
-        case .citationDetails, .chosenOne, .chosenNoMatches, .chosenReduceTransparency: "chosen"
+        case .citationDetails, .chosenExpanded, .chosenOne, .chosenNoMatches, .chosenReduceTransparency: "chosen"
         default: rawValue
         }
         let scenario = Self.scenarioList?.scenarios.first { $0.id == scenarioID }
@@ -619,6 +620,8 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
         }
         switch self {
+        case .chosenExpanded:
+            store.referencesExpanded = true
         case .citationDetails, .details:
             await press("cmd-CitationDetails", in: store)
             guard case .details = store.scene?.panel else { exit(1) }
@@ -713,10 +716,18 @@ enum ReviewState: String, CaseIterable {
         }
         if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
         let capture = captureFrame(of: [panel])
+        // Vision sometimes reads the books and the quotation mark as short
+        // words. Include their clear space, stopping before adjacent text.
+        if !panel.libraryButton.isHiddenOrHasHiddenAncestor {
+            let gap = DesignTokens.gapTight
+            let icon = panel.libraryButton.convert(panel.libraryButton.bounds, to: nil).insetBy(dx: -gap, dy: -gap)
+            reportContrastRegion("symbol", CGRect(x: icon.minX, y: panel.frame.height - icon.maxY,
+                                                   width: icon.width, height: icon.height), in: panel, capture: capture)
+        }
         for (anchor, rect) in store.reviewAnchors {
             switch anchor {
             case .citationQuote:
-                let padding = DesignTokens.gapTight
+                let padding = DesignTokens.gapRelated
                 reportContrastRegion("symbol", rect.insetBy(dx: -padding, dy: -padding), in: panel, capture: capture)
             case .symbol: reportContrastRegion("symbol", rect, in: panel, capture: capture)
             case .delivery:

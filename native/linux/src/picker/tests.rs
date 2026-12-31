@@ -895,21 +895,31 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         // Only a part with a menu, as every real one has, takes the focus.
         menu: vec![PickerButtonGroup {
             label: None,
-            buttons: vec!["remove".into()],
+            buttons: vec!["details".into(), "remove".into()],
         }],
     };
     window.present();
-    let show = |n, ids: [&str; 2]| {
+    let show = |n, ids: [&str; 2], text: Option<&str>| {
         let mut next = scene(n, 1);
+        let mut details = next.buttons[0].clone();
+        details.id = "details".into();
+        details.label = word("picker-details");
+        details.keys.clear();
+        next.buttons.push(details);
         let line = next.citation.as_mut().unwrap();
         line.count = Some("2 chosen".into());
         line.references = ids.map(occurrence).into();
+        line.text = text.map(str::to_owned);
+        line.writing = text.is_none();
         picker.draw(Arc::new(next));
     };
-    show(1, ["a", "b"]);
+    show(1, ["a", "b"], None);
     let strip = picker.citation_strip().unwrap();
     let settled = |rx: &mut Sent| while rx.try_recv().is_ok() {};
-    assert!(!strip.is_visible());
+    assert!(
+        !strip.is_visible(),
+        "formatting chosen references must leave the shelf folded"
+    );
     assert!(picker.shelf_home.child_focus(gtk::DirectionType::TabForward));
     let toggle = gtk::prelude::GtkWindowExt::focus(&window)
         .and_downcast::<gtk::ToggleButton>()
@@ -919,8 +929,25 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert!(rx.try_recv().is_err(), "Return on the disclosure must not cite");
     toggle.emit_clicked();
     assert!(strip.is_visible());
+    let title = picker.citation_chip(0).and_downcast::<gtk::Button>().unwrap();
+    let commands = strip
+        .first_child()
+        .unwrap()
+        .last_child()
+        .and_downcast::<gtk::MenuButton>()
+        .unwrap();
+    assert_eq!(commands.icon_name().as_deref(), Some("view-more-symbolic"));
+    settled(&mut rx);
+    title.emit_clicked();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Press(PickerPress {
+            what: PickerTouch::Button { id, on: Some(PickerSpot::Reference { reference: 0 }) },
+            ..
+        })) if id == "details"
+    ));
     // A part says when it gets the focus.
-    assert!(strip.first_child().unwrap().grab_focus());
+    assert!(title.grab_focus());
     settled(&mut rx);
     let down = || picker.key(gdk::Key::Down, 116, gdk::ModifierType::empty());
     let right = || picker.key(gdk::Key::Right, 114, gdk::ModifierType::empty());
@@ -938,7 +965,7 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         }))
     ));
     let before = picker.scene.borrow().clone().unwrap();
-    show(2, ["b", "a"]);
+    show(2, ["b", "a"], Some("(Vale 2026; Vale 2026)"));
     assert_eq!(strip.focus_child(), strip.last_child());
     settled(&mut rx);
     let after = picker.scene.borrow().clone().unwrap();
@@ -976,6 +1003,11 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
         picker.draw(Arc::new(next));
     };
     draw(3, 0, vec![occurrence("a"), occurrence("b")]);
+    assert!(
+        !picker.fields.is_visible(),
+        "Search must be hidden while editing the citation"
+    );
+    assert_eq!(picker.panel.parent(), picker.shelf_home.first_child());
     let focus = || gtk::prelude::GtkWindowExt::focus(&window).unwrap();
     let field = focus();
     let entry = field
@@ -995,7 +1027,9 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     assert!(matches!(rx.try_recv(),Ok(Message::Press(PickerPress{
         opening:8,scene:4,what:PickerTouch::Details{reference:1,details,control:PickerDetailControl::LocatorValue,locator_kind:LocatorTerm::Page},..
     })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
-    show(5, ["b", "a"]);
+    show(5, ["b", "a"], Some("(Vale 2026; Vale 2026)"));
+    assert!(picker.fields.is_visible(), "closing Details must restore Search");
+    assert_eq!(picker.panel.parent(), picker.list.parent());
     assert!(strip.is_visible(), "editing must preserve the expanded shelf");
     assert!(
         focus().is_ancestor(&strip) && strip.focus_child() == strip.last_child(),

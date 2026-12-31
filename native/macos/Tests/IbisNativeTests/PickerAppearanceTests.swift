@@ -107,8 +107,12 @@ final class PickerAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerKeepsTheOpeningFrameThroughSearchAndStartOver() async throws {
-        let (fixture, panel) = try await pickerWindow()
+    func testPickerKeepsSearchAnchoredAndRestoresTheOpeningFrameAfterAdd() async throws {
+        // A date-added would leave a Recently Added section to show after Add.
+        let (fixture, panel) = try await pickerWindow(records: """
+            [{"id":"invented-lanterns","citation-key":"vale2024lanterns","type":"book",
+              "title":"Invented lanterns","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}}]
+            """)
         defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
         let store = panel.store
         let frame = panel.frame
@@ -119,9 +123,17 @@ final class PickerAppearanceTests: XCTestCase {
         XCTAssertEqual(panel.field.frame, query)
         store.pressButton("add")
         try await eventually { store.citation.first?.added == true && store.settled }
-        XCTAssertEqual(panel.frame, frame)
+        XCTAssertFalse(store.referencesExpanded)
+        try await eventually(observed: "frame=\(panel.frame), rows=\(store.references.count)") {
+            panel.frame.height < frame.height
+        }
+        XCTAssertEqual(panel.frame.maxY, frame.maxY)
+        XCTAssertEqual(panel.frame.width, frame.width)
+        store.referencesExpanded = true
+        try await eventually { panel.frame == frame }
         store.pressButton("cmd-StartOver")
         try await eventually { store.citation.isEmpty && panel.field.stringValue.isEmpty }
+        XCTAssertFalse(store.referencesExpanded)
         XCTAssertEqual(panel.frame, frame)
     }
 
@@ -137,9 +149,18 @@ final class PickerAppearanceTests: XCTestCase {
         store.pressButton("details", on: .reference(reference: 0))
         try await eventually { store.scene?.panel != nil }
         XCTAssertEqual(panel.frame, frame)
-        XCTAssertEqual(panel.field.frame, query)
+        XCTAssertTrue(panel.field.isHidden, "Search is hidden while the paper is open for editing.")
         store.pressButton("escape")
         try await eventually { store.scene?.panel == nil }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(panel.frame, frame)
+        XCTAssertFalse(panel.field.isHidden)
+        XCTAssertEqual(panel.field.frame, query)
+        XCTAssertEqual(panel.field.stringValue, "invented")
+        store.pressButton("add")
+        try await eventually { store.settled && store.citation.first?.added == true
+            && store.scene?.sections.first?.kind == .recentlyAdded }
+        XCTAssertFalse(store.referencesExpanded)
         XCTAssertEqual(panel.frame, frame)
     }
 }

@@ -740,17 +740,21 @@ def capture(binary, scenario, appearance, out):
                                                and node.getState().contains(pyatspi.STATE_SELECTED)
                                                for node in check.walk(frame)), f"no selection for {term}")
                         check.key("shift+Return")
-                        check.wait(lambda: check.query(frame) == "" and sum(
-                            node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON for node in check.walk(frame)) == count,
-                            f"did not add {term} to the citation")
+                        label = check.say("picker-chosen-count", count=count)
+                        shelf = check.wait(lambda: check.query(frame) == "" and check.named(
+                            frame, label, pyatspi.ROLE_TOGGLE_BUTTON), f"did not add {term} to the citation")
+                        assert not shelf.getState().contains(pyatspi.STATE_EXPANDED), "Add opened the citation shelf"
                     for text in scenario.get("queries", [scenario.get("query", "")]):
                         if text:
                             replace_query(text)
                             check.wait(lambda: check.query(frame) == text, "Search lost the query")
                             settle()
                     if scenario.get("openCitation"):
-                        check.command(frame, check.say("picker-citation-details"))
+                        check.click(frame, check.say("picker-chosen-count", count=len(scenario["add"])))
+                        check.click(frame, "Shorelines in motion: sediment, memory and the invented coast")
                         check.wait(lambda: check.focused_field(frame, "locator-page"), "Citation Details did not open")
+                        search = check.named(frame, check.say("picker-try-search"), pyatspi.ROLE_ENTRY)
+                        assert search is None or not search.getState().contains(pyatspi.STATE_SHOWING), "Search remained visible while editing"
                     if "formatQuery" in scenario:
                         check.choose_format(frame, scenario["formatQuery"], check.say("output-name-chicago-author-date"))
                     if "actionQuery" in scenario:
