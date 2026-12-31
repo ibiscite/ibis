@@ -40,8 +40,8 @@ struct ReviewChangesView: View {
                 }
                 actions
             }
-            .padding()
-            .frame(width: MacLayout.sheetSize.width)
+            .padding(DesignTokens.gapSection)
+            .frame(width: min(MacLayout.sheetSize.width, (store.window?.contentLayoutRect.width ?? MacLayout.homeSize.width) - 2 * DesignTokens.gapSection))
             .frame(maxHeight: MacLayout.sheetSize.height)
             .interactiveDismissDisabled(store.busy)
         case .inline, .diff:
@@ -62,18 +62,25 @@ struct ReviewChangesView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+        HStack(spacing: DesignTokens.gapGroup) {
             if changes.presentation == .batch {
-                Text(SettingsDeclaration.text("home-review-changes"))
-                    .macTextStyle(.title2).fontWeight(.semibold)
-                    .accessibilityAddTraits(.isHeader)
+                Image(systemName: changes.destructive ? "exclamationmark.triangle.fill" : "doc.text.magnifyingglass")
+                    .font(.title)
+                    .foregroundStyle(changes.destructive ? Color.orange : Color.accentColor)
+                    .accessibilityHidden(true)
             }
-            Text(changes.summary).macTextStyle(.headline)
-            // Keep the full destination available even when the middle of the path is clipped.
-            Text(verbatim: changes.file)
-                .macTextStyle(.callout).foregroundStyle(supportingInk)
-                .lineLimit(1).truncationMode(.middle)
-                .help(changes.file).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                if changes.presentation == .batch {
+                    Text(SettingsDeclaration.text("home-review-changes"))
+                        .macTextStyle(.title2).fontWeight(.semibold)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(changes.summary).macTextStyle(.headline)
+                Text(verbatim: (changes.file as NSString).abbreviatingWithTildeInPath)
+                    .macTextStyle(.callout).foregroundStyle(supportingInk)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(changes.file).textSelection(.enabled)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -147,12 +154,9 @@ struct EntryChangeRow: View {
                             Text(field.field).foregroundStyle(supportingInk)
                                 .gridColumnAlignment(.trailing)
                             if let before = field.before, let after = field.after {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(verbatim: "− \(before)").foregroundStyle(supportingInk)
-                                    Text(verbatim: "+ \(after)")
-                                }
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(field.comparison)
+                                FieldComparison(before: before, after: after)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(field.comparison)
                             } else {
                                 Text(field.comparison)
                             }
@@ -164,6 +168,31 @@ struct EntryChangeRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The same reading order for a proposed key rename and a library edit.
+struct FieldComparison: View {
+    let before: String
+    let after: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            line("−", before, .red)
+            line("+", after, .green)
+        }
+        .textSelection(.enabled)
+    }
+
+    private func line(_ sign: String, _ value: String, _ tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
+            Text(verbatim: sign).fontWeight(.semibold).monospaced()
+            Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DesignTokens.gapRelated)
+        .padding(.vertical, DesignTokens.gapTight)
+        .background(tint.opacity(MacLayout.tintOpacity), in: .rect(cornerRadius: DesignTokens.radiusSmall))
     }
 }
 

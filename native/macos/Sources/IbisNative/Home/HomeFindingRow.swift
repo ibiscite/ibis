@@ -29,12 +29,8 @@ struct HomeFindingRow: View {
             VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(finding.text).textSelection(.enabled)
                 if let line = finding.action?.line {
-                    VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                        Text("− " + line.before).foregroundStyle(supportingInk)
-                        Text("+ " + line.after).fontWeight(.medium)
-                    }
-                    .font(.callout.monospaced())
-                    .textSelection(.enabled)
+                    FieldComparison(before: line.before, after: line.after)
+                        .macTextStyle(.callout, monospaced: true)
                 }
                 if let location = finding.location {
                     Text(location).macTextStyle(.callout).foregroundStyle(supportingInk)
