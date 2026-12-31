@@ -99,9 +99,9 @@ struct AppearanceChoices: View {
                             }
                         }
                         .frame(width: 72, height: 46)
-                        .clipShape(.rect(cornerRadius: 8))
+                        .clipShape(.rect(cornerRadius: DesignTokens.radiusControl))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 8)
+                            RoundedRectangle(cornerRadius: DesignTokens.radiusControl)
                                 .strokeBorder(selected ? Color.accentColor : Color(nsColor: .separatorColor),
                                               lineWidth: selected ? 3 : 1)
                         }
@@ -117,8 +117,8 @@ struct AppearanceChoices: View {
     }
 
     private var miniature: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            HStack(spacing: DesignTokens.gapTight) {
                 Image(systemName: "magnifyingglass").font(.system(size: 7, weight: .bold))
                 Capsule().frame(width: 18, height: 2)
             }
@@ -126,9 +126,9 @@ struct AppearanceChoices: View {
             Capsule().frame(width: 30, height: 2)
         }
         .foregroundStyle(.secondary)
-        .padding(5)
-        .background(.background, in: .rect(cornerRadius: 5))
-        .padding(8)
+        .padding(DesignTokens.gapTight)
+        .background(.background, in: .rect(cornerRadius: DesignTokens.radiusSmall))
+        .padding(DesignTokens.gapRelated)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.secondary.opacity(MacLayout.tintOpacity).gradient)
     }

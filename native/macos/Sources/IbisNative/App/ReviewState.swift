@@ -698,7 +698,7 @@ enum ReviewState: String, CaseIterable {
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
-        if self == .peek && store.scene?.peek == nil { trace("Peek closed before capture"); exit(1) }
+        if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
         report(area(captureFrame(of: [panel])))
     }
 

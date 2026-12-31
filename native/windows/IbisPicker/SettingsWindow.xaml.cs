@@ -281,10 +281,18 @@ public sealed partial class SettingsWindow : Window
                 var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
                     Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale,
                         FontWeight = result.TitleWeight, TextWrapping = TextWrapping.Wrap },
-                    Description = byline };
+                    Description = byline, IsTabStop = false };
                 AutomationProperties.SetName(sample, $"{result.Row.Title} {summary}");
-                parent.Children.Add(sample);
-                return sample;
+                // Use the relative opening width while keeping the text at reading size.
+                double width = LayoutTokens.PickerFrame(look.PickerSize).Width;
+                double inset = (LayoutTokens.PickerFrame(PickerSize.Large).Width - width) / 2;
+                var frame = new Grid();
+                foreach (double weight in new[] { inset, width, inset })
+                    frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+                Grid.SetColumn(sample, 1);
+                frame.Children.Add(sample);
+                parent.Children.Add(frame);
+                return null;
             default:
                 var control = Rows.Add(Declared(line.Origin!.Value), parent, updates);
                 if (control != null) control.Tag = line.Origin.ToString();
