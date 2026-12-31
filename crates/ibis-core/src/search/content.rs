@@ -327,14 +327,6 @@ impl SearchContent {
         self.add(parent, Input::Attachment(key.into()), text)
     }
 
-    pub fn add_attachment(&mut self, parent: ItemRef, text: &str) -> bool {
-        self.add_pdf(parent, "", &[text], None, Some(text))
-    }
-
-    pub fn add_page(&mut self, parent: ItemRef, page: u32, text: &str) -> bool {
-        self.add_pdf(parent, "", &[text], Some(page), None)
-    }
-
     /// Ordinary search uses Zotero's continuous text or each joined file page.
     pub fn add_pdf(
         &mut self,

@@ -747,6 +747,8 @@ struct TermMatches {
     starts_only: bool,
     whole_only: bool,
     scores: Vec<u16>,
+    // A small set of records containing the literal prefix, before field and word rules.
+    prefix: Option<Arc<[usize]>>,
     count: usize,
 }
 
@@ -760,31 +762,36 @@ impl TermMatches {
         if let Some(exact) = previous.iter().filter(compatible).find(|hit| hit.text == term.text) {
             return Some(exact.clone());
         }
-        // A literal extension can only occur in records that matched the
-        // shorter term. Script readings may change the beginning of a word.
-        let shorter = (!term.whole_only && term.text.is_ascii() && term.reading.is_none())
-            .then(|| {
-                previous
-                    .iter()
-                    .filter(compatible)
-                    .filter(|hit| term.text.starts_with(&hit.text) && hit.count * 8 <= texts.records.len())
-                    .max_by_key(|hit| hit.text.len())
-            })
-            .flatten();
-        let mut scores = Vec::new();
-        if let Some(shorter) = shorter {
-            scores.resize(texts.records.len(), 0);
-            for (n, &was) in shorter.scores.iter().enumerate() {
-                if n % STOP_CHECK_INTERVAL == 0 && stop() {
+        // A partial date or a one-letter item type scores zero but can become
+        // a match on the next keystroke. Narrow by occurrences, never by score.
+        let mut scores = vec![0; texts.records.len()];
+        let shorter = previous
+            .iter()
+            .filter(|hit| term.text.starts_with(&hit.text))
+            .filter_map(|hit| hit.prefix.as_ref())
+            .min_by_key(|records| records.len());
+        let prefix = if let Some(reading) = &term.reading {
+            scan_into(term, texts, false, &mut scores, stop, |_| {})?;
+            scan_into(reading, texts, false, &mut scores, stop, |_| {})?;
+            None
+        } else if let Some(records) = shorter {
+            for (i, &n) in records.iter().enumerate() {
+                if i % STOP_CHECK_INTERVAL == 0 && stop() {
                     return None;
                 }
-                if was != 0 {
-                    scores[n] = best_in(term, texts, n, false, stop)?;
-                }
+                scores[n] = best_alone(term, texts, n, false, stop)?;
             }
+            Some(records.clone())
         } else {
-            scan(term, texts, false, &mut scores, stop)?;
-        }
+            let limit = texts.records.len() / 8;
+            let mut records = Vec::new();
+            scan_into(term, texts, false, &mut scores, stop, |n| {
+                if records.len() <= limit && records.last() != Some(&n) {
+                    records.push(n);
+                }
+            })?;
+            (records.len() <= limit).then(|| Arc::from(records))
+        };
         let count = scores.iter().filter(|&&best| best != 0).count();
         Some(Arc::new(Self {
             text: term.text.clone(),
@@ -793,6 +800,7 @@ impl TermMatches {
             whole_only: term.whole_only,
             count,
             scores,
+            prefix,
         }))
     }
 
@@ -839,10 +847,15 @@ impl ScanCache {
         if stop() {
             return None;
         }
-        if !secondary && let Some(matches) = self.meta.get(term) {
-            return Some(&matches.scores);
+        if let Some(matches) = self.meta.get(term) {
+            if !secondary {
+                return Some(&matches.scores);
+            }
+            self.scratch.clone_from(&matches.scores);
+            scan_into(&query.terms[term], texts, true, &mut self.scratch, stop, |_| {})?;
+        } else {
+            scan(&query.terms[term], texts, secondary, &mut self.scratch, stop)?;
         }
-        scan(&query.terms[term], texts, secondary, &mut self.scratch, stop)?;
         Some(&self.scratch)
     }
 }
@@ -1930,31 +1943,37 @@ fn unpack(packed: u16) -> (u32, usize) {
 fn scan(term: &Term, texts: &Texts, abstracts: bool, packed: &mut Vec<u16>, stop: &dyn Fn() -> bool) -> Option<()> {
     packed.clear();
     packed.resize(texts.records.len(), 0);
-    scan_into(term, texts, abstracts, packed, stop)?;
-    match &term.reading {
-        Some(reading) => scan_into(reading, texts, false, packed, stop),
-        None => Some(()),
+    scan_into(term, texts, false, packed, stop, |_| {})?;
+    if let Some(reading) = &term.reading {
+        scan_into(reading, texts, false, packed, stop, |_| {})?;
     }
+    if abstracts {
+        scan_into(term, texts, true, packed, stop, |_| {})?;
+    }
+    Some(())
 }
 
-/// Raise `packed[n]` to the best match of `term` alone in record `n`.
-fn scan_into(term: &Term, texts: &Texts, abstracts: bool, packed: &mut [u16], stop: &dyn Fn() -> bool) -> Option<()> {
-    for (secondary, buffer) in [(false, &texts.meta), (true, &texts.secondary)]
-        .into_iter()
-        .take(1 + usize::from(abstracts))
-    {
-        let bytes = buffer.as_bytes();
-        let mut n = 0;
-        for (count, at) in occurrences(&term.finder, bytes).enumerate() {
-            if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
-                return None;
-            }
-            while texts.end(n, secondary) <= at {
-                n += 1;
-            }
-            let rated = rate(term, texts, n, secondary, bytes, at);
-            packed[n] = packed[n].max(rated);
+/// Raise each record's score from one buffer, reporting literal occurrences before ranking.
+fn scan_into(
+    term: &Term,
+    texts: &Texts,
+    secondary: bool,
+    packed: &mut [u16],
+    stop: &dyn Fn() -> bool,
+    mut observe: impl FnMut(usize),
+) -> Option<()> {
+    let bytes = if secondary { &texts.secondary } else { &texts.meta }.as_bytes();
+    let mut n = 0;
+    for (count, at) in occurrences(&term.finder, bytes).enumerate() {
+        if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
+            return None;
         }
+        while texts.end(n, secondary) <= at {
+            n += 1;
+        }
+        observe(n);
+        let rated = rate(term, texts, n, secondary, bytes, at);
+        packed[n] = packed[n].max(rated);
     }
     Some(())
 }
@@ -2328,6 +2347,20 @@ mod tests {
     }
 
     #[test]
+    fn typing_a_year_or_item_type_finds_the_same_records_as_pasting_it() {
+        for (prefix, query) in [("202", "2024"), ("j", "jo")] {
+            let index = build_index(vec![reference("vale", "Red Moon", "Vale", 2024)]);
+            let search = |text| index.search(text, 10, None, &|| false).unwrap();
+            let pasted = search(query);
+            assert_eq!(pasted.len(), 1, "{query}");
+            assert!(search(prefix).is_empty());
+            let typed = search(query);
+            assert_eq!(typed.len(), 1, "{query}");
+            assert_eq!(typed[0].score, pasted[0].score);
+        }
+    }
+
+    #[test]
     fn short_title_words_need_the_whole_marked_phrase_to_propose_a_page() {
         let book = reference("vale", "Red Moon", "Vale", 2024);
         let item = book.id.clone();
@@ -2416,7 +2449,8 @@ mod tests {
             Some(1),
             None,
         );
-        pdf.add_attachment(other.id.clone(), &format!("Gulls. {} Winter.", "Fish. ".repeat(180)));
+        let distant = format!("Gulls. {} Winter.", "Fish. ".repeat(180));
+        pdf.add_pdf(other.id.clone(), "", &[&distant], None, Some(&distant));
         let index = build_index(vec![paper, other]);
         let find = |words: &str, access: TextAccess<'_>| {
             let query = PassageQuery::new(words, false).unwrap();
