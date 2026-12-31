@@ -102,7 +102,7 @@ const words = {
   writeResult: (count) => count ? fill("updatesMade", { count }) : served.noUpdates,
   kept: (count) => fill("keptEdited", { count }),
   keptHeld: (count, cause) => fill({
-    revision: "keptRevision", comment: "keptComment", note: "keptNote", picture: "keptPicture",
+    revision: "keptRevision", comment: "keptComment", link: "keptLink", note: "keptNote", picture: "keptPicture",
   }[cause] ?? "keptHeld", { count }),
 };
 

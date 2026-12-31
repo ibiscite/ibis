@@ -1,7 +1,7 @@
 //! Word's four-byte names come from its scripting dictionary.
 use super::apple_events::*;
 use super::{DocField, Document, Offer, Problem, Snapshot, Word, revision_state};
-use ibis_engine::word::{HeldBy, WordCursor};
+use ibis_engine::word::{HeldBy, WordCursor, is_citation};
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -309,6 +309,9 @@ struct Field {
     at: i32,
 }
 impl Field {
+    fn beside(&self, other: &Self) -> bool {
+        (self.story, self.note) == (other.story, other.note)
+    }
     fn object(self, d: &Desc) -> Result<Desc> {
         if self.story == 0 {
             return item(FIELD, self.index, d);
@@ -385,7 +388,7 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
         let c = prop(b"2469", &f)?;
         let code = s.content(&c)?;
         if !code.to_ascii_uppercase().contains("ZOTERO_") {
-            return Ok(None);
+            return Ok((code, None));
         }
         let r = prop(b"2475", &f)?;
         let mut begin = None;
@@ -408,24 +411,19 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
             }
         };
         if deleted {
-            return Ok(None);
+            return Ok((code, None));
         }
         let comments = &facts.comments[job.story];
         let text = s.content(&r)?;
-        let cause = if comments.contains(&(0, i32::MAX)) {
-            Some(HeldBy::Unplaced)
-        } else if !comments.is_empty() && {
+        let commented = !comments.is_empty() && {
             let lo = s.position(START, &r)?;
             let hi = s.position(END, &r)?;
             comments.iter().any(|&(from, to)| from < hi && to > lo)
-        } {
-            Some(HeldBy::Comment)
-        } else if text.contains('\u{1}') {
-            Some(HeldBy::Picture)
-        } else if text.contains('\u{2}') {
-            Some(HeldBy::Note)
+        };
+        let cause = if comments.contains(&(0, i32::MAX)) {
+            Some(HeldBy::Unplaced)
         } else {
-            held.then_some(HeldBy::Revision)
+            seen(commented, &text, held)
         };
         let at = match (job.story, begin) {
             // In a single story field order already is document order. The
@@ -435,19 +433,87 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey, ordinal: bool) -> Result<Vec<Do
             (0, None) => s.position(START, &c)?,
             _ => job.at,
         };
-        Ok(Some(DocField {
+        let row = DocField {
             id: job.id(),
             at: at.into(),
             new_note: false,
             note: job.note as u32,
-            code,
+            code: code.clone(),
             text,
             fixed: false,
             held: unreadable || cause.is_some(),
             cause,
-        }))
+        };
+        Ok((code, Some(row)))
     })?;
+    let codes: Vec<_> = rows.iter().map(|(code, _)| code.as_str()).collect();
+    let asked = before_others(&jobs, &codes);
+    let inside = s.many(asked.len(), |s, i| {
+        let at = asked[i];
+        if rows[at].1.as_ref().is_none_or(|row| row.held) {
+            return Ok(None);
+        }
+        let holds = || {
+            let end = s.position(END, &prop(b"2475", &jobs[at].object(&b.doc()?)?)?)?;
+            held_inside(&jobs, &codes, at, |other| {
+                let code = prop(b"2469", &jobs[other].object(&b.doc()?)?)?;
+                Ok(s.position(START, &code)? < end)
+            })
+        };
+        // A citation Word cannot look into must not be overwritten.
+        optional(holds(), Some(None))
+    })?;
+    let mut rows: Vec<_> = rows.into_iter().map(|(_, row)| row).collect();
+    for (at, found) in asked.into_iter().zip(inside) {
+        if let (Some(cause), Some(row)) = (found, &mut rows[at]) {
+            row.held = true;
+            row.cause = cause;
+        }
+    }
     Ok(rows.into_iter().flatten().collect())
+}
+
+/// What Word's answers about a citation's own text say it holds.
+fn seen(commented: bool, text: &str, revised: bool) -> Option<HeldBy> {
+    if commented {
+        Some(HeldBy::Comment)
+    } else if text.contains('\u{1}') {
+        Some(HeldBy::Picture)
+    } else if text.contains('\u{2}') {
+        Some(HeldBy::Note)
+    } else {
+        revised.then_some(HeldBy::Revision)
+    }
+}
+
+/// Word lists a field inside a citation right after it, and a link is such a
+/// field. So only a citation followed by another kind of field can hold one.
+fn before_others(jobs: &[Field], codes: &[&str]) -> Vec<usize> {
+    (1..codes.len())
+        .filter(|&i| is_citation(codes[i - 1]) && !is_citation(codes[i]) && jobs[i - 1].beside(&jobs[i]))
+        .map(|i| i - 1)
+        .collect()
+}
+
+/// Whether the citation at `at` has a field of the person's inside, which new
+/// text would take away, and what it is.
+fn held_inside(
+    jobs: &[Field],
+    codes: &[&str],
+    at: usize,
+    within: impl Fn(usize) -> Result<bool>,
+) -> Result<Option<Option<HeldBy>>> {
+    let mut found = None;
+    for other in at + 1..codes.len() {
+        if is_citation(codes[other]) || !jobs[at].beside(&jobs[other]) || !within(other)? {
+            break;
+        }
+        if codes[other].trim_start().to_ascii_uppercase().starts_with("HYPERLINK") {
+            return Ok(Some(Some(HeldBy::Link)));
+        }
+        found = Some(None);
+    }
+    Ok(found)
 }
 
 pub(super) struct Reading {
@@ -837,6 +903,65 @@ mod tests {
         // The same single tracked insertion can cover all or part of the result.
         assert_eq!(revision_state(&[(1, 16, 22)], 9, 16, 22), (false, false));
         assert_eq!(revision_state(&[(1, 17, 22)], 9, 16, 22), (false, true));
+    }
+
+    #[test]
+    fn everything_on_the_shared_list_holds_a_citation() {
+        let mut list: std::collections::BTreeMap<String, serde_json::Value> =
+            serde_json::from_str(include_str!("../../../../../../fixtures/held.json")).unwrap();
+        list.remove("about").unwrap();
+        for (name, _) in list {
+            let cause: HeldBy = serde_json::from_value(name.as_str().into()).unwrap();
+            let found = match cause {
+                HeldBy::Comment => seen(true, "(Vale)", false),
+                HeldBy::Picture => seen(false, "(\u{1}Vale)", false),
+                HeldBy::Note => seen(false, "(Vale\u{2})", false),
+                HeldBy::Revision => seen(false, "(Vale)", true),
+                HeldBy::Link => {
+                    let field = |index| Field {
+                        story: 0,
+                        note: 0,
+                        index,
+                        at: 0,
+                    };
+                    let codes = [
+                        " ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY ",
+                        " HYPERLINK \"https://example.org\" ",
+                    ];
+                    held_inside(&[field(1), field(2)], &codes, 0, |_| Ok(true))
+                        .unwrap()
+                        .unwrap()
+                }
+                HeldBy::Unplaced => panic!("no person puts that there"),
+            };
+            assert_eq!(found, Some(cause), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_field_inside_a_citation_holds_it_and_a_link_says_so() {
+        let cite = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
+        let link = " HYPERLINK \"https://example.org\" ";
+        let place = |note, index| Field {
+            story: note as usize,
+            note,
+            index,
+            at: 0,
+        };
+        let jobs: Vec<_> = (1..=5).map(|i| place(0, i)).chain([place(1, 1)]).collect();
+        // The first holds a page number and a link, the second stands before a link of the text.
+        let codes = [cite, " PAGE ", link, cite, link, link];
+        assert_eq!(before_others(&jobs, &codes), [0, 3]);
+        assert_eq!(
+            held_inside(&jobs, &codes, 0, |_| Ok(true)),
+            Ok(Some(Some(HeldBy::Link)))
+        );
+        assert_eq!(held_inside(&jobs, &codes, 0, |i| Ok(i == 1)), Ok(Some(None)));
+        assert_eq!(held_inside(&jobs, &codes, 3, |_| Ok(false)), Ok(None));
+        // A link to a citation's bookmark is no citation. One in a note is not in the text before it.
+        let named = " HYPERLINK \\l \"ZOTERO_BREF_invented\" ";
+        assert_eq!(before_others(&jobs[4..], &[cite, named]), Vec::<usize>::new());
+        assert_eq!(before_others(&jobs[..2], &[cite, named]), [0]);
     }
 
     #[test]

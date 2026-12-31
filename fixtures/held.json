@@ -1,0 +1,13 @@
+{
+  "about": "What a person can put in a citation or a bibliography that Ibis can't write again. Each writing app's tests put every one of these in both places, change the style, and expect it still there and named. Name an app under except, with the reason, only when it cannot lose the thing.",
+  "link": {},
+  "picture": {},
+  "note": {},
+  "revision": {},
+  "comment": {
+    "except": {
+      "writer": "Ibis keeps comments in place itself.",
+      "google-docs": "Google gives no positions for comments, so the style choice warns first."
+    }
+  }
+}

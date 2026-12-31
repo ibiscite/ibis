@@ -266,7 +266,7 @@ document.documentElement.onmouseenter = lookAgain;
 
 // What stands in the way of writing a citation again, by its id.
 const held = fields => id => ({
-  suggestion: words.heldSuggestion, break: words.heldBreak, object: words.heldObject, split: words.heldSplit,
+  suggestion: words.heldSuggestion, link: words.heldLink, break: words.heldBreak, object: words.heldObject, split: words.heldSplit,
 })[fields.find(f => f.id === id)?.held] ?? words.heldSplit;
 
 async function listDocument(result, doc = googleDocument(), late = () => false) {

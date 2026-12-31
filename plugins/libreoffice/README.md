@@ -76,7 +76,7 @@ In Writer:
 A citation or bibliography the person changed by hand stays as they left it, and
 Ibis says so. **Update Citations** then offers to write it again.
 One that holds more than Ibis can write again, such as a part marked as deleted, a
-note or a picture, is never rewritten or moved.
+link, a note or a picture, is never rewritten or moved.
 Writer pastes a copied citation as plain text, and the same words may be typed.
 Ibis leaves both as they are and says once that they aren't live. Cite the
 reference again instead of copying a citation.

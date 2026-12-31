@@ -251,6 +251,8 @@ class Survey:
                         sizes[name] += length(text)
                     if listed and changes:
                         self.held.setdefault(listed, "revision")
+                    if listed and kind == "Text" and portion.HyperLinkURL:
+                        self.held.setdefault(listed, "link")
                     own_text = kind == "Text" and not (inside or in_field or "Delete" in changes.values())
                     words += text if own_text else "\0"
             # A bibliography or a table of contents is written anew by itself.

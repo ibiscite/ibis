@@ -203,10 +203,22 @@ function Test-Commented($range) {
 function Read-Fields($fields, $prefix, $note, $at, $entries, $owner) {
   $revised = $null -eq $changes -or $changes.Count
   $count = $fields.Count
+  $last = $null
   for ($i = 1; $i -le $count; $i++) {
     $field = $fields.Item($i)
     $range = $field.Code
     $code = [string]$range.Text
+    # Word lists a field inside a citation right after it. A link is such a
+    # field. Ibis writes none, so it is the person's and new text would lose it.
+    $cites = $code -cmatch '^\s*(?:ADDIN )?ZOTERO_(?:ITEM|BIBL) '
+    if ($cites) { $last = $null }
+    elseif ($last) {
+      if ($null -eq $last.end) { $last.end = $last.result.End }
+      if ($range.Start -lt $last.end) {
+        if (!$last.item.held -and $code -match '^\s*HYPERLINK\b') { $last.item.cause = 'link' }
+        $last.item.held = $true
+      } else { $last = $null }
+    }
     # A citation the person deleted is gone, though Word still counts it.
     if ($null -ne $entries -and $code -match '^\s*(?:NOTEREF|REF|PAGEREF)\s+"?([\w]+)') {
       $entries.links += @($Matches[1])
@@ -218,13 +230,15 @@ function Read-Fields($fields, $prefix, $note, $at, $entries, $owner) {
       $id = "$prefix$i"
       $text = [string]$result.Text
       $cause = if (Test-Commented $result) { 'comment' }
-        elseif ($text.Contains([char]1)) { 'picture' }
+        # Word shows a picture as either mark. The slash can also be a person's.
+        elseif ($text.Contains([char]1) -or ($text.Contains('/') -and $result.InlineShapes.Count)) { 'picture' }
         elseif ($text.Contains([char]2)) { 'note' }
         elseif (Test-Held $result) { 'revision' }
       $item = @{ id = $id; at = $position; note = $note; code = $code; text = $text; held = [bool]$cause; cause = $cause }
       if ($null -ne $entries) {
         $entries[$id] = @{ field = $field; owner = $owner; count = $count; item = $item; code = $range; result = $result }
       }
+      if ($cites) { $last = @{ item = $item; result = $result; end = $null } }
       $item
     }
   }

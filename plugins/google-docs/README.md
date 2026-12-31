@@ -48,8 +48,8 @@ There is no Google Workspace Marketplace listing yet. See [Publish](#publish).
   when you choose **Repair**. **Disconnect** forgets the list. After Disconnect
   in Ibis's Settings, the sidebar forgets it the next time it is opened.
 - A citation you edited by hand is kept and named. **Restore** takes the edit
-  back. One with a suggestion or a line break in it is left as it is and still
-  counted.
+  back. One with a suggestion, a link or a line break in it is left as it is and
+  still counted.
 - When a citation's data is damaged, Ibis says which one and changes nothing
   that depends on it.
 - A note you wrote keeps your words when the style changes to one in the text.

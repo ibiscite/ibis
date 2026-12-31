@@ -103,16 +103,7 @@ test("spaces, neighbours and hand-edited wording come through a note style and b
   const edited = text.replace("Vale", "Reed");
   doc.data.text = doc.data.text.replace(text, edited);
   const to = (style) => doc.command("refresh", { style, defaultStyle: false });
-  doc.get = () => {
-    const data = Doc.prototype.get.call(doc);
-    for (const { textRun } of data.tabs[0].documentTab.body.content[1].paragraph.elements) {
-      if (textRun) textRun.textStyle = { link: { url: "https://example.org/reed" } };
-    }
-    return data;
-  };
   await to("chicago-notes-bibliography");
-  delete doc.get;
-  assert.ok(doc.batches.at(-1).some(r => r.updateTextStyle?.range.segmentId && r.updateTextStyle.textStyle.link));
   assert.equal(doc.line.value, "Lanterns light the way\ufffc\ufffc");
   assert.deepEqual((await citations(doc.adapter())).map(c => c.note), [1, 2]);
   assert.ok(Object.values(doc.data.notes).includes(" (Reed, 2024)\n"));
@@ -1173,6 +1164,48 @@ test("a citation with a line break or a suggestion in it is left alone and the o
     assert.ok(doc.data.text.includes("(Fen 2023)"), kind);
     assert.equal((await citations(doc.adapter())).length, 2);
     assert.deepEqual((await doc.adapter().held()).fields.map(f => f.held ?? null), [kind, null]);
+  }
+});
+
+test("what a person put in a citation or bibliography stays while the style changes, and is named", async () => {
+  const { about, ...list } = JSON.parse(readFileSync(new URL("../../fixtures/held.json", import.meta.url)));
+  assert.ok(about);
+  // What stands there in Google Docs, and what the sidebar calls it.
+  const link = { link: { url: "https://example.org/" } };
+  const planted = {
+    link: ["link", run => { run.textRun.textStyle = link; }],
+    revision: ["suggestion", run => { run.textRun.suggestedInsertionIds = ["invented"]; }],
+    picture: ["object", run => { delete run.textRun; run.inlineObjectElement = {}; }],
+    note: ["object", run => { delete run.textRun; run.inlineObjectElement = {}; }],
+  };
+  const { words } = await openedSidebar(new Doc("Maps"));
+  for (const [cause, { except }] of Object.entries(list)) {
+    if (except?.["google-docs"]) continue;
+    const [named, plant] = planted[cause];
+    assert.ok(words[`held${named[0].toUpperCase()}${named.slice(1)}`], named);
+    for (const place of ["body", "list"]) {
+      const doc = await Doc.cited("Maps");
+      await doc.insert("fen2023");
+      doc.data.text = doc.data.text.replace(/\n$/, "\n\n");
+      doc.offset = doc.data.text.length - 2;
+      await doc.command("bibliography", {});
+      const all = (await doc.adapter().held()).fields;
+      const [one, other] = place === "list" ? [all.at(-1), all[0]] : [all[0], all.at(-1)];
+      const inside = one.from + 3;
+      doc.get = () => {
+        const data = Doc.prototype.get.call(doc);
+        const runs = data.tabs[0].documentTab.body.content.flatMap(l => l.paragraph?.elements ?? []);
+        plant(runs.find(e => e.startIndex === inside));
+        return data;
+      };
+      assert.equal((await doc.adapter().held()).fields.find(f => f.id === one.id).held, named);
+      const { kept } = await doc.command("refresh", { style: "modern-language-association", defaultStyle: false });
+      assert.deepEqual(kept.map(({ id, reason }) => [id, reason]), [[one.id, "held"]], `${cause} in ${place}`);
+      delete doc.get;
+      const after = (await doc.adapter().held()).fields;
+      assert.equal(after.find(f => f.id === one.id).text, one.text, `${cause} in ${place}`);
+      assert.notEqual(after.find(f => f.id === other.id).text, other.text, "the rest changes");
+    }
   }
 });
 

@@ -2017,22 +2017,47 @@ class WriterLiveTest(unittest.TestCase):
         path = self.folder / "noted.docx"
         self.assertEqual(ZipFile(path).read("word/document.xml").count(b"<w:footnoteReference"), 2)
 
-    def test_a_link_or_a_picture_in_a_citation_stays_and_is_named(self):
-        for reason in ("link", "picture"):
-            with self.subTest(reason=reason):
-                self.tearDown()
-                self.setUp()
-                self.type("Claim.")
-                self.cite(VALE)
-                if reason == "link":
-                    self.within(self.mark(), 1, 4).HyperLinkURL = "https://example.org/"
-                else:
-                    picture = self.document.createInstance("com.sun.star.text.TextGraphicObject")
-                    picture.AnchorType = AS_CHARACTER
-                    self.body.insertTextContent(self.within(self.mark(), 5), picture, False)
-                before = self.shown()
-                self.assertEqual(self.restyle("MLA"), [self.words["kept-held-" + reason]])
-                self.assertEqual(self.shown(), before)
+    def test_what_a_person_put_in_a_citation_or_bibliography_stays_and_is_named(self):
+        def content(place, service):
+            made = self.document.createInstance("com.sun.star.text." + service)
+            if service == "TextGraphicObject":
+                made.AnchorType = AS_CHARACTER
+            place.getText().insertTextContent(place, made, False)
+
+        def deletion(place):
+            self.document.RecordChanges = True
+            place.goRight(4, True)
+            place.setString("")
+            self.document.RecordChanges = False
+
+        def link(place):
+            place.goRight(4, True)
+            place.HyperLinkURL = "https://example.org/"
+
+        planted = {"link": link, "revision": deletion,
+                   "picture": lambda place: content(place, "TextGraphicObject"),
+                   "note": lambda place: content(place, "Footnote")}
+        links = lambda: [portion.HyperLinkURL for portion in self.writer.everything(self.document)
+                         if portion.TextPortionType == "Text" and portion.HyperLinkURL]
+        causes = json.loads((HERE.parents[1] / "fixtures/held.json").read_text())
+        del causes["about"]
+        for cause, rule in causes.items():
+            if "writer" in rule.get("except", {}):
+                continue
+            for listed in (False, True):
+                with self.subTest(cause=cause, listed=listed):
+                    self.tearDown()
+                    self.setUp()
+                    self.type("Claim.")
+                    self.cite(VALE)
+                    self.command("add_bibliography")
+                    section = self.document.getTextSections().getByIndex(0)
+                    planted[cause](self.within(section.getAnchor() if listed else self.mark(), 5))
+                    held = section.getAnchor() if listed else self.mark()
+                    before, linked = held.getString(), links()
+                    self.assertEqual(self.restyle("MLA"), [self.words["kept-held-" + cause]])
+                    held = section.getAnchor() if listed else self.mark()
+                    self.assertEqual((held.getString(), links()), (before, linked))
 
     def test_a_note_with_a_long_number_keeps_the_mark_to_its_citation(self):
         """Its number is one place in the text, however many digits it shows."""
