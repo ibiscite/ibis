@@ -49,7 +49,7 @@ impl Picker {
             || !previous.is_some_and(|c| same_preview(c, citation))
             || old.is_some_and(|old| !reply::same_buttons(old, scene, citation.add_page.iter().map(|p| &p.button)))
         {
-            let preview = card.first_child().and_downcast::<gtk::Box>().unwrap();
+            let preview = scroll.prev_sibling().and_downcast::<gtk::Box>().unwrap();
             clear(&preview);
             // Counted references stay folded until their disclosure is opened,
             // even while their citation is being formatted.
@@ -108,17 +108,52 @@ impl Picker {
                 locator.set_valign(gtk::Align::Center);
                 content.append(&locator);
             }
-            let chip = if item.menu.is_empty() {
-                content.set_focusable(item.added);
-                content.upcast::<gtk::Widget>()
+            let text = joined([&item.label, item.note.as_deref().unwrap_or_default()], " · ");
+            let row = bar();
+            row.set_spacing(design::GAP_TIGHT);
+            let spot = PickerSpot::Reference { reference };
+            let chip: gtk::Widget = if item
+                .menu
+                .iter()
+                .any(|group| group.buttons.iter().any(|id| id == "details"))
+                && let Some(button) = self.button(scene, "details", Some(spot))
+            {
+                button.set_child(Some(&content));
+                button.set_hexpand(true);
+                button.set_has_frame(item.added);
+                button.set_focus_on_click(true);
+                button.upcast()
             } else {
+                content.set_focusable(item.added);
+                content.upcast()
+            };
+            chip.set_tooltip_text(Some(&text));
+            chip.update_property(&[gtk::accessible::Property::Label(&text)]);
+            if item.added {
+                chip.update_property(&[gtk::accessible::Property::Description(&word("picker-native-cited"))]);
+            }
+            if item.problem.is_some() {
+                chip.add_css_class("error");
+            }
+            row.append(&chip);
+            let mut commands = item.menu.clone();
+            for group in &mut commands {
+                group.buttons.retain(|id| id != "details");
+            }
+            commands.retain(|group| !group.buttons.is_empty());
+            if !commands.is_empty() {
+                let name = joined([word("picker-commands").as_str(), &text], " · ");
                 let options = gtk::MenuButton::builder()
-                    .child(&content)
+                    .icon_name("view-more-symbolic")
                     .has_frame(item.added)
-                    .always_show_arrow(true)
+                    .tooltip_text(&name)
                     .build();
-                let pop = self.menu(scene, &item.menu, PickerSpot::Reference { reference });
+                options.update_property(&[gtk::accessible::Property::Label(&name)]);
+                let pop = self.menu(scene, &commands, spot);
                 options.set_popover(Some(&pop));
+                row.append(&options);
+            }
+            if !item.menu.is_empty() {
                 let focus = gtk::EventControllerFocus::new();
                 let weak = Rc::downgrade(self);
                 let id = item.id.clone();
@@ -141,20 +176,10 @@ impl Picker {
                         );
                     }
                 });
-                options.add_controller(focus);
-                options.upcast()
-            };
-            let text = joined([&item.label, item.note.as_deref().unwrap_or_default()], " · ");
-            chip.set_tooltip_text(Some(&text));
-            chip.update_property(&[gtk::accessible::Property::Label(&text)]);
-            if item.added {
-                chip.update_property(&[gtk::accessible::Property::Description(&word("picker-native-cited"))]);
+                row.add_controller(focus);
             }
-            if item.problem.is_some() {
-                chip.add_css_class("error");
-            }
-            refs.insert_child_after(&chip, last.as_ref());
-            last = Some(chip);
+            refs.insert_child_after(&row, last.as_ref());
+            last = Some(row.upcast());
         }
         while let Some(extra) = next {
             next = extra.next_sibling();
@@ -166,7 +191,7 @@ impl Picker {
             && let Some(id) = focused
             && let Some(index) = citation.references.iter().position(|r| r.id == *id)
             && focused_index(&refs) != Some(index)
-            && let Some(chip) = std::iter::successors(refs.first_child(), gtk::Widget::next_sibling).nth(index)
+            && let Some(chip) = self.citation_chip(index)
         {
             chip.grab_focus();
         }
@@ -188,7 +213,9 @@ impl Picker {
     }
 
     pub(super) fn citation_chip(&self, index: usize) -> Option<gtk::Widget> {
-        std::iter::successors(self.citation_strip()?.first_child(), gtk::Widget::next_sibling).nth(index)
+        std::iter::successors(self.citation_strip()?.first_child(), gtk::Widget::next_sibling)
+            .nth(index)?
+            .first_child()
     }
 
     /// Up and Down reorder the focused part. Tab moves between parts.

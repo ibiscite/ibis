@@ -41,6 +41,29 @@ impl Picker {
 
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
+        let page = self.list.parent().and_downcast::<gtk::Box>().unwrap();
+        let card = self.shelf_home.first_child().and_downcast::<gtk::Box>();
+        let editor = card
+            .as_ref()
+            .filter(|_| matches!(panel, Some(PickerPanel::Details { .. })));
+        let host = editor.unwrap_or(&page);
+        let parent = self.panel.parent().and_downcast::<gtk::Box>();
+        if parent.as_ref() != Some(host) {
+            if let Some(parent) = parent {
+                parent.remove(&self.panel);
+            }
+            if editor.is_some() {
+                host.prepend(&self.panel);
+            } else {
+                host.insert_child_after(&self.panel, Some(&self.list));
+            }
+        }
+        // The chosen shelf becomes the editor, with the live quotation below it.
+        self.fields.set_visible(editor.is_none());
+        self.shelf_home.set_vexpand(editor.is_some());
+        if let Some(card) = card.as_ref() {
+            card.set_vexpand(editor.is_some());
+        }
         let beside = scene.peek.is_some();
         let has_rows = scene.sections.iter().any(|s| !s.rows.is_empty());
         let replacing = panel.is_some() || !has_rows && scene.empty.is_some();
@@ -48,9 +71,7 @@ impl Picker {
         self.list.set_visible(results);
         self.panel.set_visible(replacing);
         self.paper.set_visible(beside);
-        if let Some(page) = self.list.parent() {
-            page.set_visible(replacing || beside || results);
-        }
+        page.set_visible(editor.is_none() && (replacing || beside || results));
         let previous = old.and_then(|s| s.panel.as_ref());
         if beside {
             self.draw_paper(scene, old);
@@ -671,11 +692,8 @@ impl Picker {
                 };
                 while let Some(row) = next() {
                     if row.upcast_ref::<gtk::Widget>() == &current {
-                        if let Some(target) = next() {
-                            target.grab_focus();
-                        } else {
-                            picker.search.grab_focus_without_selecting();
-                        }
+                        let Some(target) = next() else { return Proceed };
+                        target.grab_focus();
                         return Stop;
                     }
                 }
