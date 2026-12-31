@@ -423,6 +423,7 @@ final class WordReader: @unchecked Sendable {
 
     private struct Offer: Decodable {
         let unavailable: Bool?
+        let outside: Bool?
         let undo: String?
         let style: String?
         let citation: String?
@@ -455,10 +456,10 @@ final class WordReader: @unchecked Sendable {
                     }
                     timeout.cancel()
                     queue.async { [self, data] in
-                        guard !ended, data.last == 10, let offer = try? JSONDecoder().decode(Offer.self, from: data),
-                              offer.unavailable != true else {
+                        let offer = data.last == 10 ? try? JSONDecoder().decode(Offer.self, from: data) : nil
+                        guard !ended, let offer, offer.unavailable != true else {
                             stop()
-                            reply.resume(returning: .unavailable)
+                            reply.resume(returning: offer?.outside == true ? .outside : .unavailable)
                             return
                         }
                         offered = true

@@ -435,11 +435,11 @@ picker-word-refused =
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
         [protected] 未插入。此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
         [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，在副本中从 Word 的“开始”选项卡打开 Ibis，并在那里选择“更新引用”。你的引用仍在选取器中。
-        [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
+        [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。请从 Word 的“开始”选项卡打开 Ibis，检查其中列出的引用，然后重试。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
         [another-work] 未插入。{ word-pane-refusal-another-work }
-        [citation] 未插入。文稿的引用样式无法格式化此引用。
-        [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
+        [citation] 未插入。文稿的引用样式无法格式化此引用。请检查参考文献的信息或选择其他样式，然后重试。
+        [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。请将其删除或选择其他样式，然后重试。
         [style] 未插入。 请在“设置”›“引用”中添加 .csl 文件，或选择其他样式。
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -2321,7 +2321,7 @@ libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重�
 libreoffice-addon-not-in-citation = 请将光标放在引用中，然后重试。
 libreoffice-addon-kept-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要让 Ibis 重新写入，请选择“更新引用”。
 libreoffice-addon-restore-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要用 Ibis 写入的内容替换你的修改吗？
-libreoffice-addon-kept-held = 某条引用或参考文献表的文字中有待接受或拒绝的修订、脚注或图片，因此 Ibis 将其保留原样。请先处理，再选择“更新引用”。
+libreoffice-addon-kept-held = 某条引用或参考文献表的文字中有待接受或拒绝的修订、链接、脚注或图片，因此 Ibis 将其保留原样。请先接受、拒绝或移除，再选择“更新引用”。
 libreoffice-addon-copied = 有些文字看起来像引用，但不可更新，因此 Ibis 将其保留原样。LibreOffice 会把复制的引用粘贴为纯文本。需要可更新的引用时，请在该处重新引用这条文献。
 libreoffice-addon-typed-protected = 此引用位于文档的受保护部分，因此保留为文本。
 libreoffice-addon-file-kept = Ibis 未能让此文件中的引用在 Writer 中可更新。请在存为其他格式之前选择“更新引用”。

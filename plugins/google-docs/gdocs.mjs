@@ -31,7 +31,7 @@ export function googleDocument(call = script, rpc, adopted = [], shown) {
       const fields = ordered.map(({ id, code, text, note, before, held, segment }) => {
         const number = note ? before + added + 1 : 0;
         if (note && id === pending?.id && !segment) added++;
-        return { id, code, text, note: number, ...(held && { held }) };
+        return { id, code, text, note: number, ...(held && { held: true }) };
       });
       const key = new TextEncoder().encode(JSON.stringify([base.id, base.tab]));
       const digest = await crypto.subtle.digest("SHA-256", key);

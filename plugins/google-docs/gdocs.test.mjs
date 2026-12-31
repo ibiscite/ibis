@@ -1161,6 +1161,7 @@ test("a citation with a line break or a suggestion in it is left alone and the o
     assert.ok(doc.data.text.includes(vale), kind);
     assert.ok(doc.data.text.includes("(Fen 2023)"), kind);
     assert.equal((await citations(doc.adapter())).length, 2);
+    assert.deepEqual((await doc.adapter().held()).fields.map(f => f.held), [kind, null]);
   }
 });
 

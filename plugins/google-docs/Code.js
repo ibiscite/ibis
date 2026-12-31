@@ -168,7 +168,7 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
 // Each range carries its own code and preferences, and marks only the citation
 // itself, in the text or in its note. A copy may have a new document, tab,
 // range and footnote ID. Never use any of those as storage keys.
-// A citation Ibis can't write again is `held`: it stays, and so does the rest.
+// A citation Ibis can't write again is `held`, with what stands in the way: it stays, and so does the rest.
 function snapshot_(ctx) {
   const { id, tab, revision, cursor, body, main, notes, names } = ctx;
   const grouped = new Map();
@@ -182,10 +182,9 @@ function snapshot_(ctx) {
       const [first] = named.ranges, last = named.ranges.at(-1);
       const segment = first.segmentId || null;
       const from = first.startIndex ?? 0, to = last.endIndex;
-      const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: false };
+      const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: null };
       // Docs can split a range when somebody edits inside it.
-      entry.held = entry.held || named.ranges.length !== 1 || entry.from !== from || entry.to !== to ||
-        entry.segment !== segment;
+      if (named.ranges.length !== 1 || entry.from !== from || entry.to !== to || entry.segment !== segment) entry.held = "split";
       entry.parts.set(+n, chunk);
       grouped.set(key, entry);
     }
@@ -216,15 +215,15 @@ function snapshot_(ctx) {
       lead: lead_(story, from),
       code: data?.code || (bibl ? " ADDIN ZOTERO_BIBL {" : " ADDIN ZOTERO_ITEM CSL_CITATION {"),
       broken: !data?.code,
-      held: held || text.includes("\ufffc") || (!bibl && text.includes("\n")) ||
-        story.suggested.some(e => e.startIndex < to && from < e.endIndex),
+      held: story.suggested.some(e => e.startIndex < to && from < e.endIndex) ? "suggestion"
+        : text.includes("\ufffc") ? "object" : !bibl && text.includes("\n") ? "break" : held,
       text: text.replaceAll("\n", "\r"),
       around: [story.plain.slice(Math.max(0, from - 24), from), story.plain.slice(to, to + 24)] });
   }
   sort_(fields);
   fields.forEach((f, i) => {
     const last = fields[i - 1];
-    if (last && last.segment === f.segment && f.from < last.to) f.held = last.held = true;
+    if (last && last.segment === f.segment && f.from < last.to) for (const each of [f, last]) each.held = each.held || "split";
   });
   // What a note says decides whether its citations can leave it.
   const said = Object.fromEntries(main.refs.map(r => {

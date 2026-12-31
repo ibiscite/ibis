@@ -1238,11 +1238,11 @@ picker-word-refused =
         [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
         [protected] No se insertó. Este documento está protegido o es de solo lectura. Permite la edición en Word y vuelve a intentarlo.
         [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento. En la copia, abre Ibis en la pestaña Inicio de Word y elige allí Actualizar citas. Tu cita sigue en el selector.
-        [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
+        [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento. Abre Ibis en la pestaña Inicio de Word, revisa las citas que aparecen allí y vuelve a intentarlo.
         [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
         [another-work] No se insertó. { word-pane-refusal-another-work }
-        [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
-        [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
+        [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita. Revisa los datos de la referencia o elige otro estilo y vuelve a intentarlo.
+        [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido. Quítala o elige otro estilo y vuelve a intentarlo.
         [style] No se insertó. Añade el archivo .csl en Ajustes › Citas o elige otro estilo.
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -2578,7 +2578,7 @@ libreoffice-addon-selection = Coloca el cursor en el texto principal o en una no
 libreoffice-addon-not-in-citation = Coloca el cursor en una cita y vuelve a intentarlo.
 libreoffice-addon-kept-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. Para que Ibis vuelva a escribirla, elige Actualizar citas.
 libreoffice-addon-restore-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. ¿Quieres reemplazar tus cambios por lo que escribe Ibis?
-libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, una nota o una imagen. Resuélvelo primero y después elige Actualizar citas.
+libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, un enlace, una nota o una imagen. Acéptalo, recházalo o quítalo primero y después elige Actualizar citas.
 libreoffice-addon-copied = Hay texto que parece una cita pero no es actualizable, así que Ibis lo dejó como está. LibreOffice pega una cita copiada como texto sin formato. Donde quieras una actualizable, vuelve a citar la referencia.
 libreoffice-addon-typed-protected = Esta cita está en una parte protegida del documento, así que se queda como texto.
 libreoffice-addon-file-kept = Ibis no pudo activar en Writer las citas de este archivo. Elige Actualizar citas antes de guardarlo en otro formato.

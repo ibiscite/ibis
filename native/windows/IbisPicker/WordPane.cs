@@ -222,6 +222,7 @@ internal static class WordPane
         {
             using var reply = JsonDocument.Parse(output);
             var root = reply.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("outside", out _)) return new PickerDocumentOutside();
             if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("unavailable", out _))
                 return new PickerDocumentWord(root.TryGetProperty("citation", out var citation) ? citation.GetString() : null,
                     root.TryGetProperty("style", out var style) ? style.GetString() : null,

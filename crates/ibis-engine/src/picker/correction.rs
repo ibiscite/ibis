@@ -153,6 +153,7 @@ impl Session {
             }
             PickerDocument::Unavailable {} => return Err(UNAVAILABLE),
             PickerDocument::NeedsAutomation {} => return Err(NEEDS_AUTOMATION),
+            PickerDocument::Outside {} => return Err("word-pane-action-selection"),
             PickerDocument::Word { style, citation, undo } => {
                 if !writer
                     && !front

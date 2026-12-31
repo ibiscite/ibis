@@ -1814,11 +1814,11 @@ picker-word-refused =
         [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
         [protected] Not inserted. This document is protected or read-only. Allow editing in Word and try again.
         [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document. In the copy, open Ibis on Word’s Home tab and choose Update Citations there. Your citation is still in the picker.
-        [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
+        [unreadable] Not inserted. Ibis couldn’t read the citations already in this document. Open Ibis on Word’s Home tab, check the citations it lists, then try again.
         [reference] Not inserted. Ibis couldn’t find a reference in your library.
         [another-work] Not inserted. { word-pane-refusal-another-work }
-        [citation] Not inserted. The document’s citation style can’t format this citation.
-        [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
+        [citation] Not inserted. The document’s citation style can’t format this citation. Check the reference’s details or choose another style, then try again.
+        [locator] Not inserted. The document’s citation style can’t show the page or section you entered. Remove it or choose another style, then try again.
         [style] Not inserted. Add the document’s .csl file in Settings › Citing or choose another citation style.
         [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -3646,7 +3646,10 @@ google-docs-unreachable = Open Ibis on this computer, then try again. If it’s 
 google-docs-bridge = Connect in a Small Window
 google-docs-bridge-open = Keep this window open while you cite in Google Docs. Ibis reaches your document through it.
 google-docs-bridge-alone = Open this window from the Ibis sidebar in Google Docs.
-google-docs-held = Holds a suggestion, a line break or something else Ibis can’t replace
+google-docs-held-suggestion = Holds a suggestion. Accept or reject it, then refresh.
+google-docs-held-break = Holds a line break. Delete the line break, then refresh.
+google-docs-held-object = Holds a picture, a chip or an equation. Move it out of the citation, then refresh.
+google-docs-held-split = Something was added inside it. Delete it, cite the paper there again, then refresh.
 google-docs-broken = Its data is damaged, so Ibis leaves it as it is
 google-docs-damaged = Ibis couldn’t read citation { $position } “{ $text }”. Delete it, cite the paper there again, then try this again.
 google-docs-plain = Citations that became plain text
@@ -3728,7 +3731,7 @@ libreoffice-addon-selection = Put the cursor in the main text or a footnote, the
 libreoffice-addon-not-in-citation = Put the cursor in a citation, then try again.
 libreoffice-addon-kept-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. To have Ibis write it again, choose Update Citations.
 libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
-libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.
+libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a link, a note or a picture. Accept, reject or remove that first, then choose Update Citations.
 libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
 libreoffice-addon-save-hidden = A citation is hidden or marked for deletion. Ibis left the citations and bibliography unchanged. Show the hidden text or accept or reject the deletion, then choose Update Citations.
 libreoffice-addon-save-stale = Ibis couldn’t update the citations and bibliography when you saved. The numbers may be out of date. Choose Update Citations to check them.
@@ -4449,7 +4452,7 @@ word-pane-refusal-another-work = This document already cites another work that h
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-kept-edited = You changed this citation’s text by hand, so Ibis can’t put another paper under it. Restore the citation first, then try again.
-word-pane-refusal-kept-held = This citation contains a comment, a tracked change, a note or a picture. Deal with that first, then try again.
+word-pane-refusal-kept-held = This citation contains a comment, a tracked change, a link, a note or a picture. Accept, reject or remove that first, then try again.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
 word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
 word-pane-refusal-nothing-to-undo = { picker-native-nothing-to-undo }
@@ -4970,7 +4973,7 @@ picker-cited-days =
 picker-manuscript-offer = Use { $library } for { $document } and remember this choice?
 picker-manuscript-again = Use { $library } again for { $document }?
 picker-manuscript-draft = Your unfinished citation is in { $library }. Choose { $document } again to resume it.
-picker-manuscript-unavailable = Ibis couldn’t open this bibliography. Your library hasn’t changed.
+picker-manuscript-unavailable = Ibis couldn’t open this bibliography, so your library hasn’t changed. Check that its file is still there, then choose the document again.
 picker-why-manuscript = { $format } matches the document you chose.
 picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
 picker-key-origin = { $key } · { $sources }
@@ -5073,9 +5076,9 @@ picker-reading-previous = Previous Part
 picker-reading-next = Next Part
 picker-reading-open = Open Original
 picker-reading-changed = This file moved or changed. Choose it again from Attachments.
-picker-reading-empty = Ibis found no text in this file.
-picker-reading-too-large = This file is too large to read here.
-picker-reading-unavailable = Ibis couldn’t read the text of this file.
+picker-reading-empty = Ibis found no text in this file. Choose Open to see it in its own app.
+picker-reading-too-large = This file is too large to read here. Choose Open to see it in its own app.
+picker-reading-unavailable = Ibis couldn’t read the text of this file. Choose Open to see it in its own app.
 picker-row-highlights = Highlights
 picker-highlights-empty = This reference has no saved highlights in Zotero.
 picker-highlights-unavailable = Ibis couldn’t read this reference’s highlights from Zotero.

@@ -864,6 +864,10 @@ fn word_without_a_mac_permission_says_so_and_offers_it() {
     let scene = serde_json::to_string(&desk.session.scene(None, false, "APA", &[])).unwrap();
     assert!(scene.contains("allow-word"), "{scene}");
 
+    // In a header or a text box, opening the picker again there would say the same.
+    let (desk, _) = opened(None, PickerDocument::Outside {});
+    assert_eq!(desk.session.refused, Some("word-pane-action-selection"));
+
     // Any other unreadable document stays refused.
     let (desk, _) = opened(None, PickerDocument::Unavailable {});
     assert_eq!(desk.session.refused, Some("picker-document-unavailable"));

@@ -33,7 +33,7 @@ export default {
   "format": "The file isn’t a Writer text document.",
   "format-plain": "This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.",
   "kept-edited": "You changed a citation or the bibliography by hand, so Ibis left it as it is. To have Ibis write it again, choose Update Citations.",
-  "kept-held": "Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.",
+  "kept-held": "Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a link, a note or a picture. Accept, reject or remove that first, then choose Update Citations.",
   "left-out": "Left out: {entry}",
   "no-citation": "The citation from the Ibis picker didn’t arrive in time. Choose it again.",
   "no-entries": "This document has no bibliography with entries yet. Cite a reference, then choose Add Bibliography.",

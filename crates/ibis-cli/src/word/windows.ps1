@@ -316,7 +316,7 @@ function At-Point($doc, $story, $at) {
 }
 
 function Selection-Snapshot($doc, $range, $outline) {
-  if ($range.StoryType -notin 1,2,3 -or ($outline -and $range.StoryType -ne 1)) { throw 'Unsupported story.' }
+  if ($range.StoryType -notin 1,2,3 -or ($outline -and $range.StoryType -ne 1)) { throw 'Place the selection in the main text.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
   $points = @{ start = $range.Start; end = $range.End; enclosing = 0; field = $null; story = ""; fieldsBefore = 0 }
   $range.Collapse(0)
