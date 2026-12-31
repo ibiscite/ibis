@@ -677,56 +677,45 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     }
     let libraries = library_options(&matches);
     let done = execute(supplied, &matches, defaults, &mut input, &mut output, &mut errors, mode);
-    match done.map_err(|failure| missing_document(&matches, failure)) {
-        Ok(Execution::Stdio(code)) => code.value(),
-        Ok(Execution::Noted(result, notes)) => emit(
-            json,
-            Ok(result),
-            None,
-            Presentation {
-                look,
-                libraries: &libraries,
-                terminal_summary: true,
-                notes: &notes,
-                keys_only: matches
-                    .subcommand_matches("search")
-                    .is_some_and(|args| args.get_flag("keys")),
-            },
-            &mut output,
-            &mut errors,
-            mode,
-        ),
+    let listing_libraries = matches.subcommand_name() == Some("libraries");
+    let (result, citing, notes) = match done.map_err(|failure| missing_document(&matches, failure)) {
+        Ok(Execution::Stdio(code)) => return code.value(),
+        Ok(Execution::Noted(result, notes)) => (result, None, Some(notes)),
         Ok(Execution::Result(mut result, citing)) => {
             // `ibis libraries` lists the warnings itself; no note to run it.
-            result.source_findings &= matches.subcommand_name() != Some("libraries");
-            emit(
-                json,
-                Ok(result),
-                citing.as_ref(),
-                Presentation {
-                    look,
-                    libraries: &libraries,
-                    terminal_summary: matches.subcommand_name() == Some("libraries"),
-                    notes: &[],
-                    keys_only: false,
-                },
-                &mut output,
-                &mut errors,
-                mode,
-            )
+            result.source_findings &= !listing_libraries;
+            (result, citing, None)
         }
         Err(Failure {
             error: Diagnostic::Engine(error),
             ..
         }) if matches.subcommand_name() == Some("serve") => {
-            if protocol::write_frame(&mut output, &crate::rpc::failure(None, error)).is_err() {
+            return if protocol::write_frame(&mut output, &crate::rpc::failure(None, error)).is_err() {
                 ExitCode::Internal.value()
             } else {
                 error.code.exit_code().value()
-            }
+            };
         }
-        Err(failure) => emit_plain(json, Err(failure), &mut output, &mut errors, mode, look),
-    }
+        Err(failure) => return emit_plain(json, Err(failure), &mut output, &mut errors, mode, look),
+    };
+    emit(
+        json,
+        Ok(result),
+        citing.as_ref(),
+        Presentation {
+            look,
+            libraries: &libraries,
+            terminal_summary: notes.is_some() || listing_libraries,
+            notes: notes.as_deref().unwrap_or_default(),
+            keys_only: notes.is_some()
+                && matches
+                    .subcommand_matches("search")
+                    .is_some_and(|args| args.get_flag("keys")),
+        },
+        &mut output,
+        &mut errors,
+        mode,
+    )
 }
 
 /// Fits a fresh engine to the command: what it watches, reads and adapts.
