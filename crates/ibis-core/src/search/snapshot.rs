@@ -75,6 +75,7 @@ struct PreparedRecord {
 struct Related {
     tags: String,
     collections: String,
+    memberships: Vec<usize>,
     notes: String,
 }
 
@@ -159,6 +160,12 @@ fn dates(record: &Record, year: Option<i32>) -> String {
     dates
 }
 
+struct IndexedCollection {
+    position: usize,
+    name: String,
+    ambiguous: bool,
+}
+
 pub struct SnapshotIndex {
     snapshot: Arc<Snapshot>,
     pub(super) entries: Vec<Entry>,
@@ -166,6 +173,7 @@ pub struct SnapshotIndex {
     exact_keys: Vec<(Box<str>, usize)>,
     scans: Mutex<Vec<Arc<TermMatches>>>,
     pdfs: Vec<usize>,
+    collections: Vec<IndexedCollection>,
 }
 
 fn fold_key(key: &str) -> String {
@@ -190,6 +198,8 @@ impl SnapshotIndex {
             .peekable();
         let mut related = BTreeMap::<&ItemRef, Related>::new();
         let mut pdfs = Vec::new();
+        let mut collections = Vec::<IndexedCollection>::new();
+        let mut names = BTreeMap::new();
         for (position, item) in snapshot.objects().iter().enumerate() {
             match &item.object {
                 LibraryObject::Attachment(a) if a.media_type.eq_ignore_ascii_case("application/pdf") => {
@@ -203,9 +213,21 @@ impl SnapshotIndex {
                 }
                 LibraryObject::Collection(collection) => {
                     let name = normalize(&collection.name);
+                    let index = collections.len();
                     for id in &collection.items {
-                        push_apart(&mut related.entry(id).or_default().collections, &name);
+                        let record = related.entry(id).or_default();
+                        push_apart(&mut record.collections, &name);
+                        record.memberships.push(index);
                     }
+                    let previous = names.insert(name.clone(), index);
+                    if let Some(other) = previous {
+                        collections[other].ambiguous = true;
+                    }
+                    collections.push(IndexedCollection {
+                        position,
+                        name,
+                        ambiguous: previous.is_some(),
+                    });
                 }
                 LibraryObject::Note(note) => {
                     if let Some(parent) = &note.parent {
@@ -218,6 +240,7 @@ impl SnapshotIndex {
                 _ => {}
             }
         }
+        drop(names);
         let entries: Vec<Entry> = snapshot
             .objects()
             .iter()
@@ -368,8 +391,25 @@ impl SnapshotIndex {
             exact_keys,
             scans: Mutex::default(),
             pdfs,
+            collections,
         }
     }
+
+    /// The first matching membership in snapshot order, and whether its name needs qualification.
+    pub fn matching_collection(&self, id: &ItemRef, words: &[String]) -> Option<(&Collection, bool)> {
+        let at = self.entries.binary_search_by(|row| row.identity().cmp(id)).ok()?;
+        let related = self.entries[at].record.related.as_ref()?;
+        let hit = related
+            .memberships
+            .iter()
+            .map(|&n| &self.collections[n])
+            .find(|entry| words.iter().any(|word| entry.name.contains(word)))?;
+        let LibraryObject::Collection(collection) = &self.snapshot.objects()[hit.position].object else {
+            return None;
+        };
+        Some((collection, hit.ambiguous))
+    }
+
     /// PDF positions are collected with the other child objects so starting
     /// a search never walks every reference to discover there are none.
     pub fn pdfs(&self) -> impl Iterator<Item = &Attachment> {

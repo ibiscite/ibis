@@ -10,7 +10,7 @@ use ibis_core::{
 };
 use ibis_os::sync::MutexExt;
 use ibis_sources::zotero_source::ChildKind;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 impl Engine {
     /// Complete the last scope token against the same snapshot the search uses.
@@ -210,46 +210,33 @@ impl Engine {
         hits: &'a [super::SearchHit],
         query: &QueryExplanation,
     ) -> BTreeMap<&'a ItemRef, String> {
-        let mut wanted: HashSet<_> = hits
+        let mut wanted = hits
             .iter()
             .filter(|hit| hit.matched.contains(&MatchField::Collection))
-            .map(|hit| hit.item.object.id())
-            .collect();
-        let mut found = BTreeMap::new();
-        if wanted.is_empty() {
-            return found;
+            .peekable();
+        if wanted.peek().is_none() {
+            return BTreeMap::new();
         }
-        let Ok(state) = self.state() else { return found };
+        let Ok(state) = self.state() else {
+            return BTreeMap::new();
+        };
         let words: Vec<_> = query
             .terms
             .iter()
             .filter(|term| !term.negated && matches!(term.field.as_deref(), None | Some("collection")))
             .map(|term| normalize(&term.value))
             .collect();
-        // Count namesakes even when none of their papers made this page of results.
-        let mut counts = HashMap::new();
-        let mut visible = Vec::new();
-        for row in state.index.snapshot().objects() {
-            let LibraryObject::Collection(collection) = &row.object else {
-                continue;
-            };
-            let name = normalize(&collection.name);
-            if !words.iter().any(|word| name.contains(word)) {
-                continue;
-            }
-            if !wanted.is_empty() {
-                let rows: Vec<_> = collection.items.iter().filter_map(|item| wanted.take(item)).collect();
-                if !rows.is_empty() {
-                    visible.push((collection, name.clone(), rows));
-                }
-            }
-            *counts.entry(name).or_insert(0usize) += 1;
-        }
-        for (collection, name, rows) in visible {
-            let label = self.collection_label(&state, collection, counts[&name] > 1);
-            found.extend(rows.into_iter().map(|id| (id, label.clone())));
-        }
-        found
+        let mut labels = BTreeMap::new();
+        wanted
+            .filter_map(|hit| {
+                let id = hit.item.object.id();
+                let (collection, qualify) = state.index.matching_collection(id, &words)?;
+                let label = labels
+                    .entry(&collection.id)
+                    .or_insert_with(|| self.collection_label(&state, collection, qualify));
+                Some((id, label.clone()))
+            })
+            .collect()
     }
 
     pub(crate) fn library_filter_name(&self, value: &str) -> FilterName {
