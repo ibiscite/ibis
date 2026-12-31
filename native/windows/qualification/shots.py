@@ -40,10 +40,11 @@ def wait(process, condition, description, *, interval=.2):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
-def show_window(driver, process, title):
+def show_window(driver, process, title, *, matches=None):
     def visible():
         return next((item for item in driver.windows()
-                     if driver.owner(item) == process.pid and driver.title(item) == title), None)
+                     if driver.owner(item) == process.pid and
+                     (matches(item) if matches else driver.title(item) == title)), None)
 
     window = wait(process, visible, title)
 
@@ -237,14 +238,13 @@ def capture(executable, scenario, theme, output, module, driver, document):
                 read = check.picker_snapshot(process, automation)
                 require, press, act, _ = controls(driver, process, read)
 
-                def ready():
-                    # The caption changes to the document title once the Reader opens.
-                    front = driver.foreground()
-                    if front and driver.owner(front) == process.pid and read(
-                            front, action="HomeReviewControl", reviewQuery={"id": "Viewport", "windowOnly": True}).get("focused"):
-                        return front
+                # The title changes as the document loads. Bring the owned Reader
+                # forward before expecting its viewport to have keyboard focus.
+                def viewport(handle):
+                    return read(handle, action="HomeReviewControl", reviewQuery={"id": "Viewport", "windowOnly": True})
 
-                window = wait(process, ready, "the Reader with keyboard focus on the PDF")
+                window = show_window(driver, process, "Preview", matches=lambda handle: "focused" in viewport(handle))
+                wait(process, lambda: viewport(window).get("focused"), "keyboard focus on the PDF")
                 for button in ("MoreButton", "PreviewLink"):
                     wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
                         "id": button, "focus": True, "windowOnly": button == "MoreButton"}).get("focused"), button)
