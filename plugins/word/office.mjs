@@ -1450,6 +1450,7 @@ export function textDocument(office, { cell, nowhere, unsaved, around = async ()
         const edit = edits.get(field.id);
         return edit ? { ...field, code: edit.code, text: edit.code_only ? field.text : editText(edit) } : field;
       });
+      let inserted = false;
       for (const field of pending) {
         const edit = edits.get(field.id);
         if (!edit) continue;
@@ -1464,15 +1465,24 @@ export function textDocument(office, { cell, nowhere, unsaved, around = async ()
           }
           savedList = field.id;
           ledger.list = { id: savedList, code: edit.code, text: lines.join("\n"), note: 0 };
+          inserted = true;
           continue;
         }
         const text = lines.join("\n");
         await type(before ? `${before} ${text}` : text, beginWrite);
         ledger.fields.push({ id: field.id, code: edit.code, text, note: 0 });
+        inserted = true;
       }
       pending.length = 0;
       settings.set(LEDGER, ledger);
-      await call(unsaved, settings.saveAsync.bind(settings));
+      try {
+        await call(unsaved, settings.saveAsync.bind(settings));
+      } catch (error) {
+        if (!inserted) throw error;
+        // The host has already inserted the text. Keep the in-memory ledger
+        // for verification and warn that it could not be saved with the file.
+        return unsaved;
+      }
     },
     // A quotation goes in with its citation, in one piece.
     async quote(text) {

@@ -506,7 +506,7 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
   let original = values.original;
   if (command === "edit" && !original) original = (await doc.read()).fields.find(({ id }) => id === values.field);
   const start = { app: doc.app ?? "word", ...asked(command, values, original) };
-  let last, inFlight = false;
+  let last, writeWarning, inFlight = false;
   const carryOut = {
     async read() {
       last = await doc.read();
@@ -525,7 +525,7 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
         if (!Number.isSafeInteger(until) || Date.now() >= until) throw new WordActionError("actionDocumentChanged");
       };
       check();
-      await doc.apply(last, { prefs, edits, own: original?.id }, () => { check(); return beginWrite(); });
+      writeWarning = await doc.apply(last, { prefs, edits, own: original?.id }, () => { check(); return beginWrite(); });
     },
     places: ({ notes, ids }) => doc.places(notes, ids, last),
     async convert({ steps, until }) {
@@ -542,7 +542,11 @@ export async function run(command, values, doc, engine, beginWrite = () => {}) {
       throw error;
     });
     const { turn, step, done, entries } = answer;
-    if (done) return outcome(done);
+    if (done) {
+      const result = outcome(done);
+      if (writeWarning) result.warning = [result.warning, writeWarning].filter(Boolean).join(" ");
+      return result;
+    }
     if (entries) return { original: entries.list, entries: entries.entries };
     if (!step) {
       const { reason } = answer.stopped;

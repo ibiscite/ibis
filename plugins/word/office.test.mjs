@@ -2364,6 +2364,7 @@ class Slides {
     this.put = [];
     this.values = {};
     this.refuse = false;
+    this.refuseSave = false;
     const done = (callback, value) => callback({ status: "succeeded", value });
     this.office = {
       AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
@@ -2378,7 +2379,7 @@ class Slides {
           settings: {
             get: (name) => this.values[name] ?? null,
             set: (name, value) => { this.values[name] = JSON.parse(JSON.stringify(value)); },
-            saveAsync: (callback) => done(callback),
+            saveAsync: (callback) => this.refuseSave ? callback({ status: "failed" }) : done(callback),
           },
         },
       },
@@ -2513,6 +2514,17 @@ test("PowerPoint keeps no record of a citation it could not place", async () => 
   slides.refuse = true;
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), edit), /Click where the citation goes/);
   assert.equal(slides.values["ibis-fields"], undefined);
+});
+
+test("PowerPoint confirms inserted text when saving its citation history fails", async () => {
+  const slides = new Slides();
+  slides.refuseSave = true;
+  const doc = slides.doc();
+  const result = await run("insert", { style: "apa", key: "vale2024" }, doc, edit);
+  assert.equal(result.written, 1);
+  assert.equal(result.warning, "Not noted.");
+  assert.deepEqual(slides.put, ["(Vale, 2024)"]);
+  assert.equal((await doc.read()).fields.length, 1);
 });
 
 test("other reference managers' citations are counted by app and left alone", () => {
