@@ -10,13 +10,34 @@ final class PickerScreenTests: XCTestCase {
                                   off: nil, repeats: false, short: nil, symbol: nil)
         let group = PickerButtonGroup(buttons: [marked], label: nil)
         return PickerScene(announcement: nil, buttons: [button], citation: nil, clue: nil, count: nil,
-                           empty: nil, field: .init(prompt: "", set: nil, typed: 0), filters: [], footer: [],
+                           empty: nil, field: .init(prompt: "Search references", set: nil, typed: 0), filters: [], footer: [],
                            format: "", formatButton: nil, hint: nil, library: nil, main: marked, marked: nil,
                            number: number, opening: opening, pane: nil,
                            panel: .menu(about: nil, filter: filter, groups: [group], marked: marked,
                                         preview: nil, title: "Commands"), peek: nil,
                            rowMenus: [], says: [], searchTools: [], searching: false, sections: [],
                            shortcuts: nil, size: .standard, stays: false, textSize: .default, tourStep: nil)
+    }
+
+    func testRefreshingSearchPromptsKeepsTheNewerMenuFilterAndOriginalQuery() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let store = SceneDriver(engine: fixture.client(), file: fixture.library)
+        let panel = CitationWindow(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.assign("lanterns", selected: false)
+        panel.draw(menu(1, "send"))
+
+        // An older filter arrives while the native fields change text size.
+        store.textSize = .larger
+        panel.draw(menu(2, "se"))
+        XCTAssertFalse(panel.acceptsMenuChoice(menu(2, "se")))
+        XCTAssertTrue(panel.acceptsMenuChoice(menu(3, "send")))
+        XCTAssertEqual(panel.field.stringValue, "lanterns")
+        let prompt = try XCTUnwrap(panel.field.placeholderAttributedString)
+        guard prompt.string == "Search references" else { return XCTFail("The search prompt was lost") }
+        let font = try XCTUnwrap(prompt.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(font.pointSize, PickerScale(.larger).searchFont.pointSize)
     }
 
     func testMenuReturnWaitsForTheExactFilterAndUsesItsDrawingOnce() {
