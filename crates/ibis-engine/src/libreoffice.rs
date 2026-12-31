@@ -215,8 +215,11 @@ const FILE: &str = "ibis.oxt";
 const IDENTIFIER: &str = "org.ibiscite.ibis";
 /// No citation waits for Writer longer than this, whatever its request says.
 const LONGEST: Duration = Duration::from_secs(5);
+/// A citation Writer took is on its way in. A long paper on a busy computer needs
+/// more than [`LONGEST`], so Ibis waits this much longer while the add-on works on it.
+const AT_WORK: Duration = Duration::from_secs(30);
 /// Files of older deliveries are removed.
-const OLD: Duration = Duration::from_secs(60);
+const OLD: Duration = Duration::from_secs(120);
 
 const FILES: [(&str, &str); 9] = [
     (
@@ -800,6 +803,13 @@ struct Handoff {
     taken: PathBuf,
 }
 
+/// The claim this process has, locked while it works on the citation.
+static HELD: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+
+fn let_go() {
+    HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+}
+
 /// Who has a citation after one side tried to take it.
 #[derive(Debug, PartialEq, Eq)]
 enum Taking {
@@ -823,10 +833,21 @@ impl Handoff {
     /// on Windows two renames of a file that is already open can both succeed.
     fn take(&self) -> Taking {
         match create_private(&self.taken) {
-            Ok(_) => Taking::Mine,
+            Ok(claim) => {
+                // Held until the answer, or until this process ends: Ibis waits no longer.
+                let _ = claim.try_lock();
+                *HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(claim);
+                Taking::Mine
+            }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Taking::Theirs,
             Err(_) => Taking::Unknown,
         }
+    }
+
+    /// Whether the process that took the citation still works on it.
+    fn at_work(&self) -> bool {
+        std::fs::File::open(&self.taken)
+            .is_ok_and(|claim| matches!(claim.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)))
     }
 
     fn is_taken(&self) -> bool {
@@ -917,6 +938,7 @@ pub fn answer(token: &str, result: Answer) {
         && handoff.is_taken()
     {
         let _ = leave(&handoff.request, &result);
+        let_go();
     }
 }
 
@@ -998,19 +1020,26 @@ fn send(
     }
     if handoff.take() == Taking::Mine {
         // Taken back: a paste may follow, and Writer can no longer get it.
+        let_go();
         let _ = std::fs::remove_file(&handoff.request);
         return None;
     }
     // The request was removed on claim. Its replacement is a final answer.
     // An interrupted command might already have written, so never retry it.
-    while let Some(left) = until.checked_duration_since(Instant::now()) {
+    let last = until + AT_WORK;
+    loop {
+        // Asked first: an answer left just before the claim was let go still counts.
+        let now = Instant::now();
+        let over = now >= last || now >= until && !handoff.at_work();
         if let Ok(result) = read::<Answer>(&handoff.request) {
             let _ = std::fs::remove_file(&handoff.request);
             return Some(result);
         }
-        std::thread::sleep(left.min(Duration::from_millis(15)));
+        if over {
+            return Some(Answer::Unknown);
+        }
+        std::thread::sleep(Duration::from_millis(15));
     }
-    Some(Answer::Unknown)
 }
 
 /// Hands `arguments` to LibreOffice's command line, which passes them to the
@@ -1200,6 +1229,35 @@ mod tests {
             },
         );
         assert_eq!(sent, Some(refusal));
+    }
+
+    #[test]
+    fn a_slow_writer_is_waited_for_while_it_works() {
+        let folder = tempfile::tempdir().unwrap();
+        for (answers, end) in [(true, Answer::Arrived), (false, Answer::Unknown)] {
+            let sent = std::thread::scope(|threads| {
+                send(
+                    folder.path(),
+                    (&invented(), None),
+                    within(100),
+                    || true,
+                    |token| {
+                        let handoff = Handoff::new(folder.path(), token).unwrap();
+                        assert_eq!(handoff.take(), Taking::Mine);
+                        let claim = HELD.lock().unwrap().take();
+                        threads.spawn(move || {
+                            std::thread::sleep(Duration::from_millis(600));
+                            if answers {
+                                leave(&handoff.request, &Answer::Arrived).unwrap();
+                            }
+                            drop(claim);
+                        });
+                        true
+                    },
+                )
+            });
+            assert_eq!(sent, Some(end));
+        }
     }
 
     #[test]
