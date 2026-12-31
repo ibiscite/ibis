@@ -108,12 +108,14 @@ struct HomeLibraryBrowser: View {
             if let action = store.quoteAction {
                 Button(action.label, systemImage: "quote.opening") { store.openQuote?(action.id) }
                     .id(action.id)
-                    .padding(DesignTokens.gapRelated)
-                    .background(.regularMaterial, in: .capsule)
+                    .buttonStyle(.glass)
             }
             if store.libraryPane != .check, let review = store.inlineReview() {
                 ReviewChangesView(store: store, review: review)
-                    .id(review.id).padding().background(.regularMaterial)
+                    .id(review.id)
+                    .padding(DesignTokens.gapSection)
+                    .background(.background, in: .rect(cornerRadius: DesignTokens.radiusCard))
+                    .overlay { RoundedRectangle(cornerRadius: DesignTokens.radiusCard).strokeBorder(Color(nsColor: .separatorColor)) }
             } else {
                 LibraryNoticeView(store: store)
             }
@@ -530,7 +532,7 @@ private struct LibraryNoticeView: View {
             }
         }
         .padding(DesignTokens.gapRelated)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.gapRelated))
+        .glassEffect(.regular, in: .rect(cornerRadius: DesignTokens.radiusCard))
         .padding(DesignTokens.gapRelated)
     }
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The one pill: a count or a short tag in a capsule. A tint says what kind of
-/// change it marks, and the words say it too; without one it sits on material.
+/// change it marks. The words say it too.
 struct Pill: View {
     let text: String
     var tint: Color?
@@ -18,6 +18,6 @@ struct Pill: View {
     }
 
     private var fill: AnyShapeStyle {
-        tint.map { AnyShapeStyle($0.opacity(MacLayout.tintOpacity)) } ?? AnyShapeStyle(.regularMaterial)
+        tint.map { AnyShapeStyle($0.opacity(MacLayout.tintOpacity)) } ?? AnyShapeStyle(.fill.tertiary)
     }
 }
