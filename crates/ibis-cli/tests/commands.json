@@ -96,7 +96,7 @@
   "ibis outputs": ["--help Help -h"],
   "ibis pack": ["[KEY]... Append conflicts=keys-from conflicts=document","--keys-from <FILE> Set conflicts=document","--document <MANUSCRIPT> Set","--to <PATH> Set","--folder SetTrue default=false","--pdfs SetTrue --attachments default=false","--numbered SetTrue default=false","--sources SetTrue default=false","--style <STYLE_ID> Set","--locale <LOCALE> Set","--bibtex SetTrue default=false conflicts=biblatex","--biblatex SetTrue default=false","--help Help -h"],
   "ibis page-image": ["<ATTACHMENT> Set required","<PAGE> Set required","--width <PIXELS> Set","--help Help -h"],
-  "ibis preview": ["[TARGET] Set","--page <LABEL> Set","--find <QUERY> Set","--evidence <FILE> Set conflicts=target conflicts=page conflicts=find","--row <N> Set conflicts=target","--app <PATH> Set","--help Help -h"],
+  "ibis preview": ["[TARGET] Set","--key <KEY> Set conflicts=target conflicts=evidence","--page <LABEL> Set","--find <QUERY> Set","--evidence <FILE> Set conflicts=target conflicts=page conflicts=find","--row <N> Set conflicts=target","--app <PATH> Set","--help Help -h"],
   "ibis project": ["<BIB_FILE> Set required","<KEY>... Append required","--help Help -h"],
   "ibis projects": ["subcommand required","--help Help -h"],
   "ibis projects create": ["<NAME> Set required","--format <FORMAT> Set conflicts=style","--style <STYLE_ID> Set","--bibliography <FILE> Set","--help Help -h"],
