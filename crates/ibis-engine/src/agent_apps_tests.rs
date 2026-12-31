@@ -894,6 +894,7 @@ fn settings_says_when_ibis_cannot_record_a_change_and_never_hides_one_it_made() 
     }
     let say = |id| crate::catalogue::say(None, id, &[("app", "Cursor")]);
 
+    assert!(!home.any_connected());
     let request = cursor(&settings(&home)).action.as_ref().unwrap().request.clone();
     assert!(request.operation == SettingsAiOperation::Connect);
     let connected = change_settings(&home, &settings_path, request).expect("the connection was made");
@@ -902,6 +903,7 @@ fn settings_says_when_ibis_cannot_record_a_change_and_never_hides_one_it_made() 
         Some(say("ai-apps-connected-unrecorded").as_str())
     );
     assert!(cursor(&connected).connected);
+    assert!(home.any_connected());
     let written = fs::read_to_string(&config).unwrap();
     assert!(written.contains("\"cursor\""), "{written}");
 

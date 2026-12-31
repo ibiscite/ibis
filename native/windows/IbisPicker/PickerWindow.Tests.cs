@@ -126,8 +126,8 @@ public sealed partial class PickerWindow
             double edge = picker.SearchArea.Padding.Left + picker.SearchMarkSlot.Width +
                 picker.SearchMarkSlot.Margin.Right + picker.Search.Padding.Left;
             if (picker.SearchArea.BorderThickness.Bottom != 0 || edge != picker.EmptySearchKeys.Margin.Left ||
-                edge != picker.PreviewStrip.Padding.Left || edge != picker.CitationFooter.Padding.Left)
-                throw new InvalidOperationException("Search, paper and citation must share a leading edge without a search divider.");
+                edge != picker.PreviewStrip.Padding.Left || picker.CitationFooter.Padding.Left != picker.CitationFooter.Padding.Right)
+                throw new InvalidOperationException("Align Search and citation text. Keep the actions inset equally on both sides.");
             picker.CheckPaperRows(edge);
             var sentence = new TextBlock();
             PreviewWireWords[] words = [new(false, new string('x', 72)), new(true, "lantern")];
@@ -219,7 +219,7 @@ public sealed partial class PickerWindow
             off = new("format", [], "Format", false, Off: "Nothing to format");
         Draw(Scene(buttons: [cite, more, off], main: "cite", footer: ["more", "format"],
             citation: new([], false, Text: "(Vale, 2026)"), count: "3 results") with { TextSize = TextSize.Larger, Library = "Invented Papers" });
-        if (ReferenceHeight <= height || !Equals(ToolTipService.GetToolTip(MainButton), cite.Description))
+        if (ReferenceHeight != height || TextFactor <= 1 || !Equals(ToolTipService.GetToolTip(MainButton), cite.Description))
             throw new InvalidOperationException("Use the scene's text size and complete delivery hint.");
         if (MainButton.Visibility != Visibility.Visible || MainCap.Visibility != Visibility.Visible || FooterButtons.Children.Count != 2 ||
             FooterButtons.Children[1] is not Button { IsEnabled: true } format || AutomationProperties.GetHelpText(format) != "Nothing to format" ||
@@ -256,7 +256,16 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("The choices lie over the list, with the engine's mark.");
         var commands = new PickerPanelMenu("", [new(["more", "format", "cite"])], "Actions", Marked: "more");
         var choices = Scene(buttons: [more, off, cite], panel: commands, main: "more");
+        foreach (var size in new[] { TextSize.Smaller, TextSize.Default, TextSize.Larger })
+        {
+            Draw(choices with { TextSize = size, Panel = commands with { Preview = new(null, null, null) } });
+            if (Grid.GetColumnSpan(MenuList) != 1 || Grid.GetColumn(SampleViewport) != 1 ||
+                Grid.GetRow(SampleViewport) != Grid.GetRow(MenuList))
+                throw new InvalidOperationException("Keep the sample beside the choices at every text size.");
+        }
         Draw(choices);
+        if (Grid.GetColumnSpan(MenuList) != 2)
+            throw new InvalidOperationException("Menus without a sample use the whole width.");
         MenuFilter.Text = "c";
         SendFilter();
         menuSteps.Add(1);
@@ -268,6 +277,21 @@ public sealed partial class PickerWindow
         Draw(choices with { Panel = filtered with { Marked = "cite" }, Main = "cite", Buttons = [more, off, cite with { Label = "Changed" }] });
         if (menuMark is not null || menuReturn is not null)
             throw new InvalidOperationException("Changing the action while its mark is pending must cancel Return.");
+
+        var work = new PickerReference(true, new(), "first", new("vale", "test"), "Shore", LocatorTerm.Page, []);
+        var shelf = Scene(citation: new([work], false, Text: "(Vale, 2026)"));
+        Search.Text = "";
+        Draw(shelf);
+        if (referencesOpen || PanelArea.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Adding a reference must leave the shelf folded.");
+        ToggleReferences();
+        if (!referencesOpen || Grid.GetRow(PreviewStrip) >= Grid.GetRow(PanelArea) ||
+            SuggestionArea.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("The shelf must head its references.");
+        ToggleReferences();
+        Draw(shelf);
+        if (referencesOpen || Grid.GetRow(PreviewStrip) <= Grid.GetRow(Results))
+            throw new InvalidOperationException("A refreshed preview must stay below the results after collapse.");
 
         Draw(Scene(stays: true));
         if (MenuArea.Visibility != Visibility.Collapsed || Results.Visibility != Visibility.Visible ||
@@ -357,8 +381,8 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("Trim the keys between the heading and the Paste edge without announcing them twice.");
 
         foreach (var (size, height) in new[] { (Density.Small, 56), (Density.Medium, 64), (Density.Large, 92) })
-            if (RowHeight(size, 1) != height || RowHeight(size, 2.25) != height * 2.25)
-                throw new InvalidOperationException("Scale the entire reference row with the text.");
+            if (RowHeight(size) != height)
+                throw new InvalidOperationException("Density sets a minimum independent of text scaling.");
 
         var title = (TextBlock)row.FindName("RowTitle");
         var line = (TextBlock)row.FindName("RowSentence");
@@ -379,7 +403,7 @@ public sealed partial class PickerWindow
         ShowDensity(paper, hit);
         ShowRowWords(row, hit);
         if (paper.MinHeight != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
-            title.MaxLines != (ReadingScale > 1 ? 2 : 1) || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } words || !words.Children.Contains(title) ||
+            title.MaxLines != PickerResult.TitleLines(density, ReadingScale) || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } ||
             !hit.ToString().Contains(source.KindLabel))
             throw new InvalidOperationException("Centre a three-line match and keep the type in the spoken label.");
         var plain = new PickerResult(source);
@@ -397,15 +421,28 @@ public sealed partial class PickerWindow
         if (plain.Byline != original || original.Contains("Book") || data.Byline != "\u2068Dataset\u2069 · " + original)
             throw new InvalidOperationException("Switching the type off must restore the byline, and datasets get one type.");
         var previous = density;
+        density = Density.Small;
+        ShowRowWords(row, plain);
+        var metadata = (Grid)row.FindName("RowMetadata");
+        if (Grid.GetRow(metadata) != 0 || Grid.GetColumn(metadata) != 1 || title.MaxLines != 1)
+            throw new InvalidOperationException("Small rows keep the byline alongside the title.");
         density = Density.Large;
         ShowDensity(paper, plain);
         ShowRowWords(row, plain);
-        if (paper.MinHeight != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
+        if (Grid.GetRow(metadata) != 1 || Grid.GetColumn(metadata) != 0 ||
+            paper.MinHeight != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
             about.MaxLines != 2 || about.TextWrapping != TextWrapping.Wrap)
             throw new InvalidOperationException("A large row must leave two lines for its abstract.");
         ShowRowWords(row, hit);
         if (about.Visibility != Visibility.Collapsed || line.Visibility != Visibility.Visible)
             throw new InvalidOperationException("A matching sentence replaces the abstract.");
+        var highlight = line.Inlines.Last();
+        ShowRowWords(row, hit);
+        if (!ReferenceEquals(line.Inlines.Last(), highlight))
+            throw new InvalidOperationException("Moving the selection must keep an unchanged match's formatted runs.");
+        ShowRowWords(row, new PickerResult(source with { Sentence = new("In the PDF", [new(true, "shore")]) }));
+        if (line.Inlines.Last() is not Run { Text: "shore" })
+            throw new InvalidOperationException("A recycled match must show the new search hit.");
         density = previous;
         ShowDensity(paper, plain);
         ShowRowWords(row, plain);

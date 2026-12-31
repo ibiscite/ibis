@@ -738,6 +738,49 @@ fn focus_follows_one_occurrence_and_backspace_follows_the_style() {
 }
 
 #[test]
+fn switching_details_keeps_other_citation_actions_out_of_the_editor() {
+    use ibis_core::contract::picking::{PickerPanel, PickerSpot, PickerTouch};
+    let button = |id: &str, reference: usize| PickerTouch::Button {
+        id: id.into(),
+        on: Some(PickerSpot::Reference { reference }),
+    };
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("census; atlas, p. 12");
+    let shelf = desk.press(Press::Add);
+    let before = desk.session.scene(None, false, "APA", &[]);
+    let open = desk.session.resolve(before.number, button("details", 0));
+    desk.press_on(before.number, open);
+    let first = desk.session.scene(None, false, "APA", &[]);
+    assert!(matches!(first.panel, Some(PickerPanel::Details { reference: 0, .. })));
+    assert!(first.buttons.iter().any(|b| b.id == "details"));
+    assert!(!first.buttons.iter().any(|b| b.id == "cite"));
+    for number in [before.number, first.number] {
+        let remove = desk.session.resolve(number, button("remove:1", 1));
+        assert!(matches!(remove, Press::Rejected));
+        assert!(matches!(
+            desk.session.resolve(number, PickerTouch::Backspace {}),
+            Press::Rejected
+        ));
+        let drag = PickerTouch::Reorder {
+            reference: 1,
+            steps: -1,
+        };
+        assert!(matches!(desk.session.resolve(number, drag), Press::Rejected));
+    }
+    let switch = desk.session.resolve(first.number, button("details", 1));
+    desk.press_on(first.number, switch);
+    let second = desk.session.scene(None, false, "APA", &[]);
+    assert!(matches!(second.panel, Some(PickerPanel::Details { reference: 1, .. })));
+    let late = desk.session.resolve(first.number, button("details", 0));
+    assert!(matches!(late, Press::Rejected));
+    desk.press_on(second.number, Press::Escape);
+    let closed = desk.settle();
+    assert_eq!(closed.shown.added, shelf.shown.added);
+    assert_eq!(page(&closed.citation[1]), Some("12"));
+    assert!(closed.shown.panel.is_none() && desk.orders.is_empty());
+}
+
+#[test]
 fn a_page_typed_alone_says_why_return_does_nothing() {
     let mut desk = Desk::new(LIBRARY);
     desk.search("atlas");

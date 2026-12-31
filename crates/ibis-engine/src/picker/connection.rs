@@ -699,15 +699,17 @@ impl<'a> Connection<'a> {
                 Ok(saved)
             }),
             ShellMethod::SettingsSearch => answer::<shell_methods::SettingsSearch>(params, |request| {
-                use ibis_core::contract::settings::SettingsReadRequest;
-                self.settings_window.search(&request.query, |request| {
-                    self.settings_detail(request, &self.read_settings(SettingsReadRequest::Read {})?)
+                // Visibility needs live permissions, not a fresh library health and editor report.
+                self.settings_window.search(&request.query, || {
+                    let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                    if !home.any_connected() {
+                        return Ok(false);
+                    }
+                    let apps = self.ai_settings(crate::agent_apps::settings(&home))?;
+                    Ok(settings::detail::assistant_grants(apps, &self.engine).has_grants())
                 })
             }),
-            ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| {
-                let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-                self.ai_settings(crate::agent_apps::settings(&home))
-            }),
+            ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| self.read_ai_settings()),
             ShellMethod::SettingsAiChange => answer::<shell_methods::SettingsAiChange>(params, |request| {
                 let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
                 self.ai_settings(crate::agent_apps::change_settings(&home, &self.settings, request)?)
@@ -1175,10 +1177,12 @@ impl<'a> Connection<'a> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        settings::detail::read(request, saved, &recent, &self.engine, || {
-            let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-            self.ai_settings(crate::agent_apps::settings(&home))
-        })
+        settings::detail::read(request, saved, &recent, &self.engine, || self.read_ai_settings())
+    }
+
+    fn read_ai_settings(&self) -> Result<ibis_core::contract::settings::SettingsAiResult, EngineError> {
+        let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+        self.ai_settings(crate::agent_apps::settings(&home))
     }
 
     fn ai_settings(

@@ -82,8 +82,8 @@ or a change made without mouse or keyboard, can still redirect a paste.
 ## Reference actions and drag
 
 On Windows 11 and Windows 10 22H2, search for `lanterns` in the matrix library.
-Open Reference Actions by right-click, Shift+F10 and Ctrl+K followed by
-Reference Actions. Each time, Copy Citation Key should copy `vale2024`.
+Right-click the result, then try Tab from Search and Shift+F10 on the result.
+Each time, Copy Citation Key should copy `vale2024`.
 Press Shift+Enter. With no result selected, open Peek, then Commands. Peek should
 still show Vale. Run Reference Actions again and check the same key.
 
@@ -213,7 +213,7 @@ request that asked for them.
    If a menu opens, choose **Choose a Library File…** first.
    Reopen Ibis in the signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
-   to the highlighted result, the citation, Format, Actions and Copy Citation,
+   to the highlighted result, Add, Peek, the citation, Format, Commands and Copy Citation,
    then back to search. Shift+Tab from search should
    go to the citation and walk back from there. Type `vale` and select **APA**
    if the Format control shows another output.

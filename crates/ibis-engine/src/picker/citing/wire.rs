@@ -240,7 +240,8 @@ impl Session {
         };
         let chooses = matches!(&touch, PickerTouch::Button { id, .. } if id != "escape")
             || matches!(touch, PickerTouch::Mark { .. });
-        if chooses && s.filter.as_deref() != self.menu.as_ref().map(Menu::filter) {
+        // A late press must not act on the shelf behind an editor or switch a different editor.
+        if s.panel != self.panel || chooses && s.filter.as_deref() != self.menu.as_ref().map(Menu::filter) {
             return Press::Rejected;
         }
         match touch {
@@ -307,7 +308,7 @@ impl Session {
                 .map(|at| Press::Choose(s.picks[at].row.id.clone()))
                 .unwrap_or(Press::Rejected),
             PickerTouch::Backspace {} if s.panel.is_none() => Press::Backspace,
-            PickerTouch::Reorder { reference, steps } => match s.tokens.get(reference) {
+            PickerTouch::Reorder { reference, steps } if self.unobstructed() => match s.tokens.get(reference) {
                 Some(Token::Added(id)) => Press::Reorder(*id, steps),
                 _ => Press::Rejected,
             },
@@ -2000,7 +2001,8 @@ impl Session {
                 id == escape
                     || matches!(&scene.panel, Some(PickerPanel::Ask { buttons, .. }) if buttons.iter().any(|b| b == id))
                     || scene.peek.as_ref().is_some_and(|p| p.buttons.iter().any(|b| b == id))
-                    || id == "finish-details"
+                    // Other titles stay visible beside the editor. Only switch editors or finish this one.
+                    || matches!(scene.panel, Some(PickerPanel::Details { .. })) && matches!(id, "details" | "finish-details")
             };
             scene.buttons.retain(|button| allowed(&button.id));
             bindings.retain(|binding| allowed(&binding.0));

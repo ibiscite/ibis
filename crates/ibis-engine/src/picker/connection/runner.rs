@@ -533,7 +533,7 @@ impl Runner {
                         cx.text,
                     ) {
                         Ok(_) if pin => {
-                            self.run(cx, vec![Out::Formats(String::new())]);
+                            self.run(cx, self.session.refresh_formats());
                         }
                         Ok(scope) => {
                             self.scope = scope.clone();

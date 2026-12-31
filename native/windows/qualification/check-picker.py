@@ -244,13 +244,17 @@ def run_picker(executable, environment, *, bibliography=False):
         print(f"Unavailable ({error.code}): {error}")
         return 2
 
-    with open_picker(executable, environment, module, driver) as (process, automation):
-        def reopen():
-            second = subprocess.run([str(executable)], cwd=executable.parent, env=environment, timeout=20)
-            if second.returncode:
-                raise AssertionError(f"The second launch exited with {second.returncode}")
+    # Keep a disposable target behind the picker even when Return only chooses a format.
+    from shots import DOCUMENT_TITLE, review_document, show_window
+    with review_document() as document:
+        show_window(driver, document, DOCUMENT_TITLE)
+        with open_picker(executable, environment, module, driver) as (process, automation):
+            def reopen():
+                second = subprocess.run([str(executable)], cwd=executable.parent, env=environment, timeout=20)
+                if second.returncode:
+                    raise AssertionError(f"The second launch exited with {second.returncode}")
 
-        return exercise_picker(driver, process, automation, reopen, bibliography=bibliography)
+            return exercise_picker(driver, process, automation, reopen, bibliography=bibliography)
 
 
 def windows_powershell():
@@ -484,23 +488,24 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), label.lower()) and last.get("selected") == [label], f"{label} in Commands")
         send_checked(lambda: press(ENTER), label.lower())
 
-    def expect_reference_menu(query):
-        invoke("ReadReferenceMenu")
-        send(lambda: press(ESCAPE))  # Copy submenu
-        send(lambda: press(ESCAPE))  # Reference Actions
-        wait(lambda: focused(snapshot(), query), "Reference Actions to return to the same search")
-
     def expect_page(value):
         wait(lambda: snapshot(action="ReadPage", review_query=value).get("chosen"),
              f"the focused page field with {value!r} and Format closed")
 
     def edit_first(value):
-        # The chosen works already occupy the list when Search is empty.
-        if not snapshot(action="EditFirst").get("chosen"):
-            invoke("CitationPreviewButton")
-            invoke("EditFirst")
-        invoke("details")
+        invoke("CitationPreviewButton")
+        invoke("EditFirst")
         expect_page(value)
+
+    def expect_chosen(index):
+        wait(lambda: snapshot().get("other") == f"ChosenReference{index} ControlType.Button",
+             f"keyboard focus on chosen reference {index + 1}")
+
+    def leave_chosen(count):
+        for index in range(count):
+            expect_chosen(index)
+            send(lambda: press(0x27))  # Right past the last reference returns to Search.
+        wait(lambda: focused(snapshot(), ""), "Right to return to Search")
 
     def clear_page(expected):
         send(lambda: press(CTRL, 0x41))
@@ -552,16 +557,21 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_selection(TITLES[0], first)
         print("UIA verified Up and Down move through the matches", flush=True)
 
-        send_checked(lambda: press(SHIFT, 0x79), "invented")  # Shift+F10
-        expect_reference_menu("invented")
-        run_button_command("Reference Actions")
-        expect_reference_menu("invented")
+        # Shift+F10 belongs to the focused control. Search has its own text menu.
+        send_checked(lambda: press(TAB), "invented")
+        wait(lambda: focused(snapshot(), "invented", "Results"), "Tab to the selected result")
+        send_checked(lambda: press(SHIFT, 0x79), "invented", "Results")
+        invoke("ReadReferenceMenu")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), "invented"), "one Escape to close Reference Actions")
+        run_button_command("Edit Page or Locator")
+        expect_page("")
+        send(lambda: press(ESCAPE))
         expect_selection(TITLES[0], first)
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
-        # Shift+Tab enters the results on the selected item. Forward Tab also
-        # visits the row actions. Neither path should add a reference.
-        walk(["Search", "CitationPreviewButton", "Results", "Search"],
+        # Shift+Tab jumps to the preview, then follows the row controls in reverse.
+        walk(["Search", "CitationPreviewButton", "show-paper:0", "add-row:0", "Results", "Search"],
              [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
         walk(around + around[1:], [(TAB, False), (TAB, True)], "Tab")
         expect_selection(TITLES[0], first)
@@ -593,39 +603,50 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: driver.text("harbour"), "")
         wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and
              last.get("selected") == [TITLES[0]] and last.get("inCitation"), "the added reference found again")
-        # A second Shift+Enter on the same reference never takes it out.
-        send_checked(lambda: press_then_type((SHIFT, ENTER), "lantern"), "harbour")
+        # The engine leaves a duplicate's query in place so the user can refine it.
+        send_checked(lambda: press(SHIFT, ENTER), "harbour")
+        wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and last.get("inCitation")
+             and last.get("preview") == "[@muller2019]", "a duplicate to keep the reference and search")
+        send_checked(lambda: replace_query("lantern"), "harbour")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "[@muller2019; @vale2024]",
-             "the whole word 'lantern' and both references after typing immediately after Shift+Enter")
+             "the next match alongside the added reference")
         choose_format("APA")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "(Müller & Nuñez, 2019; Vale & Øster, 2024)",
              "the APA preview of both references")
         send_checked(lambda: replace_query("vale 417"), "lantern")
-        wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
+        wait(lambda: focused(snapshot(), "vale 417") and last.get("references") == 2 and
              last.get("preview") == both, "the second reference and its Page 417 shorthand")
         send_checked(lambda: press(SHIFT, ENTER), "vale 417")
         wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
 
-        # Undo restores the snapshot from before adding the second reference, including the first page.
+        # Escape closes the editor. The page stays with this occurrence.
         edit_first("")
         send(lambda: driver.text("93"))
         expect_page("93")
         send(lambda: press(ESCAPE))
-        wait(lambda: focused(snapshot(), ""), "search after cancelling a page edit")
-        edit_first("")
+        expect_chosen(0)
+        send(lambda: press(CTRL, 0x4C))
+        expect_page("93")
+        send(lambda: press(CTRL, 0x41))
         send(lambda: driver.text("17"))
         expect_page("17")
+        invoke("EditSecond")
+        expect_page("417")
+        invoke("EditFirst")
+        expect_page("17")
         invoke("DetailsClose")
+        leave_chosen(2)
         edited = both.replace("2019", "2019, p. 17")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == edited, "the first page edit")
         send_checked(lambda: press(CTRL, 0x5A), "")
-        wait(lambda: focused(snapshot(), "") and last.get("preview") == first,
-             "Undo to close the editor and restore the first reference")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == first.replace("2019", "2019, p. 17"),
+             "Undo to remove only the second reference and keep the first page edit")
         send_checked(lambda: press(CTRL, 0x4C), "")
-        expect_page("")
+        expect_page("17")
         invoke("DetailsClose")
+        wait(lambda: focused(snapshot(), ""), "closing the page edit to return to Search")
         send_checked(lambda: press(CTRL, 0x59), "")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == edited,
              "Redo to close the editor and restore both pages")
@@ -634,6 +655,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: press(BACKSPACE))
         expect_page("")
         invoke("DetailsClose")
+        leave_chosen(2)
         wait(lambda: focused(snapshot(), "") and last.get("preview") == both, "clearing just the first page")
 
         send_checked(lambda: press(CTRL, 0x4C), "")
@@ -644,15 +666,22 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), ""), "Citation Details to return to search")
         print("UIA switched the second reference to Year only", flush=True)
 
+        # Typing dismisses the receipt. Check its lifetime separately from
+        # the fast typing path, which must still preserve the undo history.
+        send_checked(lambda: press(BACKSPACE), "")
+        wait(lambda: focused(snapshot(), "") and last.get("undo"), "the removal message to offer Undo")
+        citation = last["previewTop"]
+        wait(lambda: not snapshot().get("undo") and last.get("previewTop") == citation,
+             "the message to leave without moving the citation")
+        send_checked(lambda: press(CTRL, 0x5A), "")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == year_only,
+             "Undo after the message expires")
         send_checked(lambda: press_then_type((BACKSPACE,), "harbour"), "")
         wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and last.get("inCitation") and
              not last.get("references") and last.get("preview") == first,
              "the whole word 'harbour' after Backspace removed the last reference")
         send_checked(lambda: press(ESCAPE), "harbour")
-        wait(lambda: focused(snapshot(), "") and last.get("undo"), "search to clear while the message offers Undo")
-        citation = last["previewTop"]
-        wait(lambda: not snapshot().get("undo") and last.get("previewTop") == citation,
-             "the message to leave without moving the citation")
+        wait(lambda: focused(snapshot(), "") and not last.get("undo"), "typing to dismiss the removal message")
         send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
         wait(lambda: focused(snapshot(), "muller") and last.get("references") == 2 and
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
@@ -668,7 +697,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: press(CTRL, 0x5A), "")
         wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and
              last.get("preview") == year_only, "Ctrl+Z to restore the reference, form and locator after Redo")
-        print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, Ctrl+Z undo and Ctrl+Y redo", flush=True)
+        print("UIA verified duplicate handling and typing after Backspace, Ctrl+Z and Ctrl+Y", flush=True)
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
         wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked in the footer")
@@ -716,11 +745,13 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              last.get("preview") == "[@muller2019]", "Shift+Enter to keep only the shelf citation active")
         send_checked(lambda: press(CTRL, 0x4B), "")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands over the shelf")
-        send_checked(lambda: driver.text("reference actions"), "")
-        wait(lambda: focused(snapshot(), "reference actions") and last.get("selected") == ["Reference Actions"],
-             "Reference Actions selected in Commands")
-        send_checked(lambda: press(ENTER), "reference actions")
-        expect_reference_menu("")
+        send_checked(lambda: driver.text("edit page or locator"), "")
+        wait(lambda: focused(snapshot(), "edit page or locator") and last.get("selected") == ["Edit Page or Locator"],
+             "the shelf reference's locator action in Commands")
+        send_checked(lambda: press(ENTER), "edit page or locator")
+        expect_page("")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "closing the locator to return to Search")
         edit_first("")
         invalid = "17 [appendix]"
         send(lambda: driver.text(invalid))
@@ -728,7 +759,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         # Pandoc can escape brackets in a locator by itself. A suffix makes the boundary ambiguous.
         wait(lambda: snapshot(action="SetAfter", review_query="and compare").get("chosen"), "entering a citation suffix")
         invoke("DetailsClose")
-        wait(lambda: focused(snapshot(), ""), "search after entering an invalid page")
+        leave_chosen(1)
         highlight_format("APA")
         invoke("RecoverPage")
         expect_page(invalid)

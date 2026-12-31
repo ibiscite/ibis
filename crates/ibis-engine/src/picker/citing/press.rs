@@ -433,6 +433,11 @@ impl Session {
             }
             return None;
         }
+        // Pinning changes the list, not the format or the filter we are browsing.
+        if matches!(&press, Press::ChangeFormat(request) if matches!(**request, PickerChangeFormatRequest::Pin { .. }))
+        {
+            return Some(press);
+        }
         if !matches!(
             press,
             Press::Filter(_)

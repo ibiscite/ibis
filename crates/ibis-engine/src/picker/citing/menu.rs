@@ -74,7 +74,22 @@ impl Session {
         self.held_style().or(self.known.front.format.as_deref())
     }
 
-    pub(in crate::picker) fn show_formats(&mut self, menu: PickerFormatMenu, query: String) -> Vec<Out> {
+    pub(in crate::picker) fn refresh_formats(&self) -> Vec<Out> {
+        match &self.menu {
+            Some(Menu::Formats(_, query, _)) => vec![Out::Formats(query.clone())],
+            _ => vec![],
+        }
+    }
+
+    pub(in crate::picker) fn show_formats(&mut self, mut menu: PickerFormatMenu, query: String) -> Vec<Out> {
+        // A pin can move a style to another group. Follow the style, not its old position.
+        if let Some(Menu::Formats(previous, filter, _)) = &self.menu
+            && *filter == query
+            && let Some(id) = &previous.preferred_selection
+            && menu.groups.iter().flat_map(|g| &g.formats).any(|f| &f.id == id)
+        {
+            menu.preferred_selection = Some(id.clone());
+        }
         self.menu = Some(Menu::Formats(Box::new(menu), query, None));
         let mut out = vec![];
         self.ask_panels(&mut out);
@@ -561,7 +576,7 @@ impl Session {
                         } else {
                             "picker-format-pin"
                         });
-                        controls.push(option(
+                        let pin = option(
                             "pin".into(),
                             format!("{title} · {}", f.name),
                             Press::ChangeFormat(Box::new(Pin {
@@ -569,7 +584,29 @@ impl Session {
                                 pinned: !f.pinned,
                             })),
                             None,
-                        ));
+                        );
+                        // The current format has its own group, even when pinned.
+                        // Keep the action near the pins, before the long catalogue.
+                        if let Some(at) = formats
+                            .groups
+                            .iter()
+                            .position(|g| g.formats.iter().any(|f| f.pinned && f.id != current))
+                        {
+                            groups[at].buttons.push(pin);
+                        } else {
+                            let current_first = formats
+                                .groups
+                                .first()
+                                .and_then(|g| g.formats.first())
+                                .is_some_and(|f| f.id == current);
+                            groups.insert(
+                                usize::from(current_first),
+                                PickerButtonGroup {
+                                    label: Some(say("settings-pinned-styles")),
+                                    buttons: vec![pin],
+                                },
+                            );
+                        }
                         if scope.project.is_none()
                             && let Some(output) = crate::outputs::find(&f.id)
                             && crate::picker::format_scope::can_remember(&output)
@@ -656,7 +693,7 @@ impl Session {
                     if let Some(q) = self.sample_asked().filter(|_| !self.blocked()) {
                         if !self.known.sampling(&q) && self.known.sample(&q).is_none() {
                             lines.push(say("picker-native-format-preview-unavailable"));
-                        } else {
+                        } else if self.known.sampling(&q) {
                             lines.push(say("picker-native-format-preview"));
                         }
                     }
@@ -690,8 +727,20 @@ impl Session {
         }
         // A menu owns Return. No row or citation behind it can be pressed. The key of the commands closes them again.
         let closes = matches!(menu, Menu::Commands(..)).then(|| command(Actions).button_id());
+        // The visible error can still open its own editor. Never expose other
+        // actions behind the menu, especially delivery or permission prompts.
+        let repair = scene.says.first().and_then(|notice| {
+            notice.buttons.iter().find(|id| {
+                bindings.iter().any(|Binding(key, row, press)| {
+                    key == *id && row.is_none() && matches!(press, Press::OpenDetails(_))
+                })
+            })
+        });
         let visible = |id: &str| {
-            id == "escape" || closes.as_deref() == Some(id) || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
+            id == "escape"
+                || closes.as_deref() == Some(id)
+                || repair.is_some_and(|button| button == id)
+                || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
         };
         scene.buttons.retain(|button| visible(&button.id));
         bindings.retain(|binding| binding.1.is_none() && visible(&binding.0));

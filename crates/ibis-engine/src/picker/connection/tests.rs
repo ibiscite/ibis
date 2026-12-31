@@ -3008,6 +3008,42 @@ fn placeholder_only_takes_one_unfiltered_literal_search_and_never_a_newer_one() 
 }
 
 #[test]
+fn pinning_a_browsed_format_keeps_its_filter_selection_and_sample() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    let atlas = p.start("atlas, p. 7");
+    let menu = p.touch(&atlas, button("cmd-WhyFormat"), 0);
+    let pins = |scene: &PickerScene| {
+        let panel = json!(scene.panel);
+        let groups = panel["groups"].as_array().unwrap();
+        let mut pinned = groups.iter().filter(|g| g["label"] == "Pinned formats");
+        let items = pinned.next().unwrap()["buttons"].clone();
+        assert!(pinned.next().is_none());
+        items
+    };
+    assert_eq!(pins(&menu), json!(["pin"]));
+    assert_ne!(menu.main.as_deref(), Some("pin"));
+    let filtered = p.touch(&menu, json!({"touch":"filter","text":"IEEE"}), 0);
+    let selected = p.touch(&filtered, json!({"touch":"mark","id":"style-ieee"}), 0);
+    let preview = json!(selected.panel)["preview"].clone();
+    assert!(!preview.is_null());
+    let pinned = p.touch(&selected, button("pin"), 0);
+    assert_eq!(pins(&pinned), json!(["style-ieee", "pin"]));
+    let unpinned = p.touch(&pinned, button("pin"), 0);
+    assert_eq!(pins(&unpinned), json!(["pin"]));
+    for scene in [&pinned, &unpinned] {
+        let panel = json!(scene.panel);
+        assert_eq!(panel["filter"], "IEEE");
+        assert_eq!(panel["marked"], "style-ieee");
+        assert_eq!(scene.main.as_deref(), Some("style-ieee"));
+        assert_eq!(panel["preview"], preview);
+        assert_eq!(scene.format, atlas.format);
+    }
+    let none = p.touch(&unpinned, json!({"touch":"filter","text":"zzzznotastyle"}), 0);
+    assert!(!none.buttons.iter().any(|b| b.id == "pin"));
+}
+
+#[test]
 fn why_format_offers_a_reversible_pin_and_a_way_back_to_references() {
     let rig = Switching::new();
     let mut p = books(&rig);

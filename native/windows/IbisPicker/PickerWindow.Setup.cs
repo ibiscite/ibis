@@ -440,7 +440,7 @@ public sealed partial class PickerWindow
         }
     }
 
-    private async Task<SettingsHit[]?> SearchSettings(string query)
+    private async Task<SettingsHit[]?> SearchSettings(string query, Func<bool> current)
     {
         if (engine is null || closing.IsCancellationRequested)
             return null;
@@ -450,7 +450,8 @@ public sealed partial class PickerWindow
         {
             try
             {
-                found.TrySetResult((await client.SettingsSearchAsync(new(query), closing.Token)).Hits);
+                // Skip superseded reads waiting behind a save. Once sent, always consume the reply.
+                if (current()) found.TrySetResult((await client.SettingsSearchAsync(new(query), closing.Token)).Hits);
             }
             catch (PickerRequestException)
             {

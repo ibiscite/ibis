@@ -25,17 +25,18 @@
             <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
                             UpdateTextOnSelect="False" QuerySubmitted="SearchSubmitted" />
         </NavigationView.AutoSuggestBox>
-        <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
-            <!-- One leading edge and a 600 DIP reading column inside the page insets. -->
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MaxWidth="648" />
-            </Grid.ColumnDefinitions>
+        <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
+            <!-- Cap the reading column, keeping the scrollbar at the edge of the window. -->
+            <Grid.Resources>
+                <x:Double x:Key="SettingsColumnWidth">1048</x:Double>
+            </Grid.Resources>
             <TextBlock x:Name="PageTitle" AutomationProperties.AutomationId="PageTitle"
+                       HorizontalAlignment="Left" MaxWidth="{StaticResource SettingsColumnWidth}"
                        Margin="{StaticResource SettingsHeadingInset}"
                        Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level1" />
@@ -43,7 +44,14 @@
                      AutomationProperties.LiveSetting="Polite" />
             <ScrollViewer x:Name="Layout" Grid.Row="2"
                           HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled"
-                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" />
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="{StaticResource SettingsColumnWidth}" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel x:Name="content" GotFocus="RowFocused" />
+                </Grid>
+            </ScrollViewer>
         </Grid>
     </NavigationView>
     </Grid>

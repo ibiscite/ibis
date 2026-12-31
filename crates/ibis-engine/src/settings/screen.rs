@@ -4,8 +4,24 @@ use super::{declaration as d, detail};
 use SettingsChangeRequest as Change;
 use SettingsDetailAction as Effect;
 use SettingsPart as Part;
-use ibis_core::contract::{EngineError, ErrorCode, settings::*};
+use ibis_core::contract::{EngineError, ErrorCode, Language, settings::*};
 use std::collections::HashMap;
+use std::sync::OnceLock;
+
+// Only the localized declarations are fixed. Permissions and update availability
+// belong to the current window and can change between two keystrokes.
+fn search_declaration(language: Language) -> Result<&'static d::Declaration, EngineError> {
+    static DECLARATIONS: [OnceLock<Result<d::Declaration, d::DeclarationError>>; Language::ALL.len()] =
+        [const { OnceLock::new() }; Language::ALL.len()];
+    let index = Language::ALL
+        .iter()
+        .position(|&item| item == language)
+        .ok_or_else(bad)?;
+    DECLARATIONS[index]
+        .get_or_init(|| d::compile(d::Platform::HERE, language))
+        .as_ref()
+        .map_err(|_| bad())
+}
 
 #[derive(Default)]
 pub(crate) struct Window {
@@ -199,22 +215,10 @@ impl Window {
     }
 
     /// Rows the page leaves out for now, so a search never leads to them.
-    fn hides(
-        &self,
-        row: &d::Row,
-        read: &mut impl FnMut(SettingsDetailRequest) -> Result<detail::SettingsDetailResult, EngineError>,
-    ) -> Result<bool, EngineError> {
+    fn hides(&self, row: &d::Row, has_grants: impl FnOnce() -> Result<bool, EngineError>) -> Result<bool, EngineError> {
         // Nothing to allow before an app is connected.
         if row.id == SettingsRowId::AiPermission {
-            let grants = read(SettingsDetailRequest {
-                target: SettingsDetailTarget::AssistantGrants {},
-                query: None,
-            })?;
-            return Ok(grants
-                .groups
-                .iter()
-                .flat_map(|group| &group.rows)
-                .all(|row| row.id == "empty"));
+            return Ok(!has_grants()?);
         }
         Ok(row.capability == d::Capability::Updates
             && self.updates.as_ref().is_some_and(|updates| {
@@ -227,14 +231,17 @@ impl Window {
     pub(crate) fn search(
         &self,
         query: &str,
-        mut read: impl FnMut(SettingsDetailRequest) -> Result<detail::SettingsDetailResult, EngineError>,
+        mut grants: impl FnMut() -> Result<bool, EngineError>,
     ) -> Result<d::SearchResult, EngineError> {
-        let declaration = d::compile(d::Platform::HERE, crate::catalogue::language()).map_err(|_| bad())?;
+        if query.trim().is_empty() {
+            return Ok(d::SearchResult { hits: Vec::new() });
+        }
+        let declaration = search_declaration(crate::catalogue::language())?;
         let rows = || declaration.pages.iter().flat_map(|p| &p.groups).flat_map(|g| &g.rows);
         let mut hits = Vec::new();
         for hit in declaration.search(query) {
             let row = rows().find(|row| row.id == hit.row).ok_or_else(bad)?;
-            if !self.hides(row, &mut read)? {
+            if !self.hides(row, &mut grants)? {
                 hits.push(hit);
             }
         }
@@ -339,7 +346,13 @@ impl Window {
             for (index, group) in pane.groups.iter().enumerate() {
                 let (mut rows, mut own) = (vec![], vec![]);
                 for (i, row) in group.rows.iter().enumerate() {
-                    if self.hides(row, read)? {
+                    if self.hides(row, || {
+                        Ok(read(SettingsDetailRequest {
+                            target: SettingsDetailTarget::AssistantGrants {},
+                            query: None,
+                        })?
+                        .has_grants())
+                    })? {
                         continue;
                     }
                     if let d::Control::Detail {
@@ -903,6 +916,21 @@ mod tests {
     use crate::settings::{Owner, backup, native};
 
     #[test]
+    fn settings_search_reuses_only_the_current_languages_words() {
+        let window = Window::default();
+        for language in Language::ALL.into_iter().chain([Language::English]) {
+            let _language = crate::catalogue::speak(language);
+            let declaration = search_declaration(language).unwrap();
+            let fresh = d::compile(d::Platform::HERE, language).unwrap();
+            let query = &fresh.words["settings-row-year"];
+            let results = window.search(query, || unreachable!()).unwrap();
+            assert!(!results.hits.is_empty());
+            assert_eq!(results.hits, fresh.search(query));
+            assert!(std::ptr::eq(declaration, search_declaration(language).unwrap()));
+        }
+    }
+
+    #[test]
     fn lab_address_is_an_editable_field_even_offline() {
         let dir = tempfile::tempdir().unwrap();
         let owner = Owner::open(dir.path().join("settings.json"));
@@ -1040,10 +1068,12 @@ mod tests {
                 page: SettingsPageId::Ai,
                 detail: None,
             };
-            let rows = || vec![detail::SettingsDetailRow::new(id, "Example")];
-            let read = |_| Ok(detail::SettingsDetailResult::new("settings-ai-apps", rows()));
+            let grants = || {
+                let rows = vec![detail::SettingsDetailRow::new(id, "Example")];
+                Ok(detail::SettingsDetailResult::new("settings-ai-apps", rows))
+            };
             let mut window = Window::default();
-            let screen = window.act(show, &saved, read).unwrap();
+            let screen = window.act(show, &saved, |_| grants()).unwrap();
             let mut lines = screen.body.iter().flat_map(|section| &section.rows);
             let shown = lines.any(|line| line.origin == Some(SettingsRowId::AiPermission));
             let rows = d::platform_pages(d::Platform::HERE)
@@ -1055,7 +1085,10 @@ mod tests {
                 .find(|row| row.id == SettingsRowId::AiPermission)
                 .unwrap()
                 .label;
-            let found = window.search(&words(label), read).unwrap().hits;
+            let found = window
+                .search(&words(label), || Ok(grants()?.has_grants()))
+                .unwrap()
+                .hits;
             assert_eq!(found.iter().any(|hit| hit.row == SettingsRowId::AiPermission), shown);
             shown
         };

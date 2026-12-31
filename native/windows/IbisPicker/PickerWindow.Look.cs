@@ -20,7 +20,7 @@ public sealed partial class PickerWindow
     private double TextFactor => ScaleFor(textSize);
     private double ReadingScale => TextFactor * appearance.TextScaleFactor;
     private const double TextEdge = DesignTokens.GapSection + DesignTokens.GapPage + DesignTokens.GapRelated;
-    private const double CitationTextLine = 22;
+
 
     internal static double ScaleFor(TextSize size) => size switch
     {
@@ -42,13 +42,33 @@ public sealed partial class PickerWindow
         if (Results.Visibility != Visibility.Visible)
             bands += NoticeBar.DesiredSize.Height;
         if (MenuArea.Visibility == Visibility.Visible)
-            bands += MenuHeading.DesiredSize.Height + SampleViewport.DesiredSize.Height;
-        double minimum = bands + (Results.Visibility == Visibility.Visible
-            ? ReferenceHeight : LayoutTokens.PickerRowMedium);
-        double height = Math.Max(BodyViewport.ActualHeight, minimum);
-        if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
+            bands += MenuHeading.DesiredSize.Height;
+
+        // Empty Search and citation panels fit the controls WinUI measured.
+        // Keep a stable viewport for results, independent of the match count.
+        bool fit = scene is { Peek: null, Panel: null or PickerPanelDetails } shown &&
+            (referencesOpen || shown.Panel is PickerPanelDetails ||
+             (Search.Text.Length == 0 && shown.Empty == null && shown.Sections.All(section => section.Rows.Length == 0)));
+        double content = PanelArea.Visibility == Visibility.Visible
+            ? PanelContent.ActualHeight + PanelArea.Padding.Top + PanelArea.Padding.Bottom
+            : NoticeBar.DesiredSize.Height;
+        double header = SearchArea.Visibility == Visibility.Visible ? SearchArea.ActualHeight : 0;
+        double minimum = bands + (fit ? content :
+            Results.Visibility == Visibility.Visible ? ReferenceHeight : LayoutTokens.PickerRowMedium);
+        double height = fit ? Math.Min(minimum, Math.Max(bands + ReferenceHeight, DesiredFrame.Height - header))
+            : Math.Max(BodyViewport.ActualHeight, minimum);
+        if (height > 0 && (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1))
             PickerBody.Height = height;
+        int? measured = fit && minimum > 0 ? (int)Math.Ceiling(header + minimum) : null;
+        if (measured == contentHeight) return;
+        contentHeight = measured;
+        dispatcher.TryEnqueue(() =>
+        {
+            if (!closing.IsCancellationRequested && AppWindow.IsVisible) Resize();
+        });
     }
+
+    private int? contentHeight;
 
     private void ApplyFrame()
     {
@@ -68,24 +88,22 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
-        // The quote occupies the search mark's gutter. The citation starts at the result titles.
         CitationLine.Margin = new Thickness(SearchArea.Padding.Left - PreviewStrip.Padding.Left, 0, 0, 0);
-        LibraryLine.Margin = FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
+        FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
         CitationFooter.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width != args.PreviousSize.Width)
                 FitCitation();
         };
-        ReferencesBadge.SizeChanged += (_, args) =>
-            ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
         foreach (var body in new FrameworkElement[] { Results, PanelArea, MenuArea })
             Grid.SetRow(body, 1);
         Grid.SetRow(ClueArea, FooterRow(PickerFooterBand.Notice));
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
         Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
+        PanelContent.SizeChanged += FitBody;
+        SearchArea.SizeChanged += FitBody;
         MenuHeading.SizeChanged += FitBody;
-        SampleViewport.SizeChanged += FitBody;
         foreach (var band in PickerBody.Children.OfType<FrameworkElement>())
             band.SizeChanged += FitBody;
         Results.ContainerContentChanging += (_, args) =>
@@ -100,23 +118,22 @@ public sealed partial class PickerWindow
         };
     }
 
-    // Reserve both lines even for a short citation. A long format name leaves room for the main
+    // A long format name leaves room for the main
     // button, which takes the width it needs and moves to its own row when there is none.
     private void FitCitation()
     {
         double width = CitationFooter.ActualWidth - CitationFooter.Padding.Left - CitationFooter.Padding.Right;
         if (width <= 0)
             return;
-        FormatAction.MaxWidth = FormatLabel.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
+        FormatChooser.MaxWidth = FormatLabel.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
         MainButton.MaxWidth = width;
-        CitationPreviewButton.MinHeight = CitationTextLine * 2 * ReadingScale + DesignTokens.GapRelated;
-        CitationLine.MinHeight = CitationPreviewButton.MinHeight;
     }
 
-    private double ReferenceHeight => RowHeight(density, ReadingScale);
+    private double ReferenceHeight => RowHeight(density);
 
     private void ReflowRows()
     {
+        editor?.Reflow(appearance.TextScaleFactor);
         foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
         {
             ShowDensity(container, container.Content);
@@ -147,13 +164,14 @@ public sealed partial class PickerWindow
         container.Height = double.NaN;
     }
 
-    // Large rows also have room for two lines of abstract.
-    internal static double RowHeight(Density density, double scale) => Math.Ceiling(scale * (density switch
+    // Density sets a floor in effective pixels. WinUI measures the actual
+    // scaled lines, leaving padding and pointer targets independent of text.
+    internal static double RowHeight(Density density) => density switch
     {
         Density.Small => 56,
         Density.Large => 92,
         _ => 64,
-    }));
+    };
 
     private readonly Dictionary<FrameworkElement, double> pickerText = [];
 
@@ -220,7 +238,10 @@ public sealed partial class PickerWindow
         double scale = DisplayScale;
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
-        var size = FittedSize(DesiredFrame, scale, work.Width, work.Height);
+        var frame = DesiredFrame;
+        if (contentHeight is int measured && scene?.Panel is not PickerPanelAsk)
+            frame.Height = Math.Min(frame.Height, measured);
+        var size = FittedSize(frame, scale, work.Width, work.Height);
         var before = AppWindow.Position;
         var old = AppWindow.Size;
         // The client area is the whole window (no Win32 frame), so the window takes the size itself.

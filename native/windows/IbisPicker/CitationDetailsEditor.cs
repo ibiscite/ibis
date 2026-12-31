@@ -13,6 +13,13 @@ internal sealed class CitationDetailsEditor
     private readonly ComboBox form = new() { DisplayMemberPath = nameof(PickerForm.Name), Visibility = Visibility.Collapsed };
     private readonly TextBox before;
     private readonly TextBox after;
+    private readonly Grid pair = new()
+    {
+        ColumnSpacing = DesignTokens.GapGroup,
+        ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() },
+        RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+    };
+    private double textScale = 1;
     private readonly Action<PickerDetailControl, LocatorTerm, PickerDetails> changed;
     private PickerDetails details;
     private bool showingForms;
@@ -23,8 +30,8 @@ internal sealed class CitationDetailsEditor
     private readonly List<(PickerDetails Details, LocatorTerm Kind)> pending;
     private LocatorTerm kindTerm;
     internal bool Composing { get; private set; }
-    private readonly TextBlock example = new() { TextWrapping = TextWrapping.Wrap };
-    internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
+    private readonly TextBlock example = Themed.SecondaryText();
+    internal StackPanel Content { get; } = new() { Spacing = DesignTokens.GapRelated };
 
     internal CitationDetailsEditor(ulong place, PickerReference reference, PickerRow? row, PickerLocator[] locators,
         bool showItemType, Action<FrameworkElement> trackText, Action<PickerDetailControl, LocatorTerm, PickerDetails> changed, Action composing)
@@ -36,8 +43,11 @@ internal sealed class CitationDetailsEditor
         pending = [(details, kindTerm)];
         this.changed = changed;
 
-        var title = new TextBlock { Text = reference.Label, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
+        var title = new TextBlock { Text = reference.Label, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        ToolTipService.SetToolTip(title, reference.Label);
         Content.Children.Add(title);
         if (row is not null)
         {
@@ -67,14 +77,20 @@ internal sealed class CitationDetailsEditor
 
         before = TextField("before", "beforeExample", details.Prefix);
         after = TextField("after", "afterExample", details.Suffix);
-        Content.Children.Add(before);
-        Content.Children.Add(after);
+        Grid.SetColumn(after, 1);
+        pair.Children.Add(before);
+        pair.Children.Add(after);
+        Content.Children.Add(pair);
         form.Header = SettingsDeclaration.Text("showAs");
         AutomationProperties.SetName(form, (string)form.Header);
-        Content.Children.Add(form);
-        Content.Children.Add(example);
+        example.TextWrapping = TextWrapping.Wrap;
+        example.VerticalAlignment = VerticalAlignment.Bottom;
+        example.Margin = new Thickness(0, 0, 0, DesignTokens.GapTight);
+        Content.Children.Add(new PickerFooter { Children = { form, example } });
         foreach (var element in new FrameworkElement[] { title, locatorKind, locatorValue, before, after, form, example })
             trackText(element);
+        before.Loaded += (_, _) => Reflow(textScale);
+        pair.SizeChanged += (_, _) => Reflow(textScale);
 
         locatorKind.SelectionChanged += (_, _) =>
         {
@@ -127,7 +143,12 @@ internal sealed class CitationDetailsEditor
         return next < 0 || next >= fields.Length ? close() : fields[next].Focus(FocusState.Keyboard);
     }
 
-    internal void FocusLocator() => locatorValue.Focus(FocusState.Programmatic);
+    internal void FocusLocator()
+    {
+        // At the end of a long citation, reveal the other fields along with the caret.
+        if (locatorValue.Focus(FocusState.Programmatic))
+            Content.StartBringIntoView(new() { AnimationDesired = false });
+    }
 
     internal void ShowForms(PickerForm[] choices, FormDetails? examples)
     {
@@ -143,6 +164,22 @@ internal sealed class CitationDetailsEditor
             FocusLocator();
         form.Visibility = choices.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         showingForms = false;
+    }
+
+    internal void Reflow(double systemTextScale)
+    {
+        textScale = systemTextScale;
+        if (pair.ActualWidth <= 0) return;
+        // FontSize includes the picker preference. WinUI applies Windows text scaling at layout.
+        const double fieldWidthInEms = 14;
+        bool stack = pair.ActualWidth < 2 * fieldWidthInEms * before.FontSize * textScale + pair.ColumnSpacing;
+        if (stack == (Grid.GetRow(after) == 1)) return;
+        // Move the same editors to preserve caret, composition and engine tab order.
+        pair.RowSpacing = stack ? DesignTokens.GapRelated : 0;
+        Grid.SetColumnSpan(before, stack ? 2 : 1);
+        Grid.SetColumnSpan(after, stack ? 2 : 1);
+        Grid.SetColumn(after, stack ? 0 : 1);
+        Grid.SetRow(after, stack ? 1 : 0);
     }
 
     private static TextBox TextField(string label, string example, string? text)

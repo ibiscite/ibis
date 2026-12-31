@@ -15,7 +15,7 @@ namespace IbisPicker;
 
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Func<string, Task<SettingsHit[]?>> search;
+    private readonly Func<string, Func<bool>, Task<SettingsHit[]?>> search;
     private readonly Func<Task<bool>> copyDiagnostics;
     private readonly Action<SettingsResult> confirmSaved;
     private readonly Dictionary<SettingsPageId, NavigationViewItem> pages = [];
@@ -24,8 +24,6 @@ public sealed partial class SettingsWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Dictionary<string, string> drafts = [], unsubmitted = [];
     private readonly TextBox filter = new();
-    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight,
-        Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
     private PickerEngine? engine;
     private SettingsScreen? screen;
     private SettingsRowId? returnRow;
@@ -40,7 +38,7 @@ public sealed partial class SettingsWindow : Window
     internal bool ShowsLibrarySetup => screen?.Open == SettingsPageId.Libraries;
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Func<bool>, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved, Action reviewAiAdditions)
     {
         InitializeComponent();
@@ -57,7 +55,8 @@ public sealed partial class SettingsWindow : Window
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile);
         Rows.ZoteroWeb = () => ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
         Rows.OnSaved = () => { if (!active && Rows.Saved != null) Turn(new SettingsActRefresh()); };
-        Layout.Content = content;
+        content.Spacing = DesignTokens.GapTight;
+        content.Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage);
         filter.TextChanged += async (_, _) =>
         {
             if (drawing || filter.Text == filterQuery || filter.Parent == null) return;
@@ -197,19 +196,25 @@ public sealed partial class SettingsWindow : Window
             if (group.Collapsed)
             {
                 panel = new StackPanel { Spacing = DesignTokens.GapTight };
-                var fold = new Expander { Header = group.Title, Content = panel, HorizontalAlignment = HorizontalAlignment.Stretch,
+                var fold = new Expander { Header = group.Title is string name ? Rows.Words(name) : null, Content = panel, HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = expanded || reveal != null && group.Rows.Any(r => r.Origin == reveal) };
                 AutomationProperties.SetName(fold, group.Title);
                 content.Children.Add(fold);
             }
-            else if (group.Title != null) panel.Children.Add(Themed.Heading(group.Title));
+            else if (group.Title != null)
+            {
+                var heading = Rows.Reading(Themed.Heading(group.Title));
+                // The page title already provides the first section's top inset.
+                if (panel.Children.Count == 0) heading.Margin = new Thickness(0, 0, 0, DesignTokens.GapTight);
+                panel.Children.Add(heading);
+            }
             foreach (var row in group.Rows)
             {
                 Control? control = row.Parts is [SettingsPartNative native] ? Native(panel, row, native.Slot, updates)
                     : Render(panel, row, next.Number, restore);
                 if (control != null && (reveal != null && row.Origin == reveal || restore != null && Equals(control.Tag, restore))) target = control;
             }
-            if (group.Footer is { } note) panel.Children.Add(Themed.Note(note));
+            if (group.Footer is { } note) panel.Children.Add(Rows.Reading(Themed.Note(note)));
         }
         drawing = false;
         if (before != null && before.Open != next.Open) Rows.LeavePage();
@@ -245,8 +250,8 @@ public sealed partial class SettingsWindow : Window
 
         void Show()
         {
-            if (!Rows.IsClosed && next == screen)
-                target!.StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = .5 });
+            if (!Rows.IsClosed && next == screen && target!.IsLoaded)
+                VisibleRow(target).StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = .5 });
         }
 
         void Left(object sender, RoutedEventArgs args)
@@ -254,6 +259,23 @@ public sealed partial class SettingsWindow : Window
             content.SizeChanged -= Follow;
             target!.LostFocus -= Left;
         }
+    }
+
+    // Keep the description with the focused editor. A tall card must still let
+    // the individual fields scroll into view on a short screen.
+    private FrameworkElement VisibleRow(FrameworkElement editor)
+    {
+        for (DependencyObject? node = editor; node != null && node != content;
+             node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            if (node is SettingsCard card && card.ActualHeight <= Layout.ViewportHeight) return card;
+        return editor;
+    }
+
+    private void RowFocused(object sender, RoutedEventArgs args)
+    {
+        if (args.OriginalSource is not Control { FocusState: FocusState.Keyboard } editor) return;
+        var row = VisibleRow(editor);
+        if (row != editor) row.StartBringIntoView(new() { AnimationDesired = false });
     }
 
     private Control? Native(Panel parent, SettingsLine line, SettingsSlot slot, SettingsUpdates updates)
@@ -271,33 +293,57 @@ public sealed partial class SettingsWindow : Window
                 return palette;
             case SettingsSlot.Sample:
                 if (Rows.Saved is not { } saved) return null;
-                var look = saved.Preferences;
-                var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
-                double scale = PickerWindow.ScaleFor(look.TextSize);
-                string summary = look.Density == Density.Large && result.Row.About is { Length: > 0 } about
-                    ? $"{result.Byline}\n{about}" : result.Byline;
-                var byline = Themed.Note(summary);
-                byline.FontSize = DesignTokens.BylineText * scale;
-                var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
-                    Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale,
-                        FontWeight = result.TitleWeight, TextWrapping = TextWrapping.Wrap },
-                    Description = byline, IsTabStop = false };
-                AutomationProperties.SetName(sample, $"{result.Row.Title} {summary}");
-                // Use the relative opening width while keeping the text at reading size.
-                double width = LayoutTokens.PickerFrame(look.PickerSize).Width;
-                double inset = (LayoutTokens.PickerFrame(PickerSize.Large).Width - width) / 2;
-                var frame = new Grid();
-                foreach (double weight in new[] { inset, width, inset })
-                    frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
-                Grid.SetColumn(sample, 1);
-                frame.Children.Add(sample);
-                parent.Children.Add(frame);
+                parent.Children.Add(PickerSample(saved));
                 return null;
             default:
                 var control = Rows.Add(Declared(line.Origin!.Value), parent, updates);
                 if (control != null) control.Tag = line.Origin.ToString();
                 return control;
         }
+    }
+
+    private Grid PickerSample(SettingsResult saved)
+    {
+        var look = saved.Preferences;
+        var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
+        double reading = Rows.ReadingFactor * new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        var title = Rows.Words(result.Row.Title);
+        title.FontWeight = result.TitleWeight;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.MaxLines = PickerResult.TitleLines(look.Density, reading);
+        TextBlock Caption(string text, int lines)
+        {
+            var caption = Rows.Words(text, secondary: true);
+            caption.TextTrimming = TextTrimming.CharacterEllipsis;
+            caption.MaxLines = lines;
+            return caption;
+        }
+        var byline = Caption(result.Byline, 1);
+        var grid = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } },
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Children = { title, byline },
+        };
+        PickerResult.ArrangeText(grid, byline, look.Density);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { grid } };
+        if (result.About(look.Density) is { Length: > 0 } about) words.Children.Add(Caption(about, 2));
+        var sample = new Border
+        {
+            Style = (Style)Application.Current.Resources["SharePreviewStyle"],
+            Padding = (Thickness)Application.Current.Resources["PickerRowInset"],
+            MinHeight = PickerWindow.RowHeight(look.Density), Child = words,
+        };
+        // Keep type at reading size and stop growing at the real opening width.
+        double largest = LayoutTokens.PickerFrame(PickerSize.Large).Width;
+        double width = LayoutTokens.PickerFrame(look.PickerSize).Width;
+        double inset = (largest - width) / 2;
+        var frame = new Grid { MaxWidth = largest };
+        foreach (double weight in new[] { inset, width, inset })
+            frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+        Grid.SetColumn(sample, 1);
+        frame.Children.Add(sample);
+        return frame;
     }
 
     private Control? Render(Panel parent, SettingsLine line, ulong number, string? restore)
@@ -307,12 +353,13 @@ public sealed partial class SettingsWindow : Window
         // The apps listed below it: a name for the group, not a setting of its own.
         if (line.Origin == SettingsRowId.AiApps && line.Parts.Length == 0)
         {
-            parent.Children.Add(Themed.Heading(label));
-            parent.Children.Add(Themed.Note(description));
+            parent.Children.Add(Rows.Reading(Themed.Heading(label)));
+            parent.Children.Add(Rows.Reading(Themed.Note(description)));
             return null;
         }
         if (line.Timestamp is { } time) description += "\n" + DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture);
-        var card = new PressCard { Header = label, Description = description, IsEnabled = !line.Disabled };
+        var card = new PressCard { Header = Rows.Words(label), IsEnabled = !line.Disabled };
+        if (description.Length > 0) card.Description = Rows.Words(description, secondary: true);
         SettingsRows.Describe(card, label, line.Help ?? description, line.Key);
         parent.Children.Add(card);
         if (line.Link && line.Parts is [SettingsPartButton link])
@@ -327,7 +374,7 @@ public sealed partial class SettingsWindow : Window
             }
             if (line.Trailing.Length > 0)
             {
-                var value = Themed.Note(line.Trailing);
+                var value = Rows.Reading(Themed.Note(line.Trailing));
                 value.MaxWidth = 180;
                 card.Content = value;
             }
@@ -338,6 +385,7 @@ public sealed partial class SettingsWindow : Window
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         void Add(Control control, string id, string? name = null)
         {
+            if (control is Button or ComboBox or TextBox or PasswordBox) control.FontSize *= Rows.ReadingFactor;
             control.Tag = id;
             AutomationProperties.SetName(control, name == null ? label : $"{name} · {label}");
             AutomationProperties.SetHelpText(control, description);
@@ -362,6 +410,7 @@ public sealed partial class SettingsWindow : Window
                     foreach (var item in choice.Options)
                     {
                         ContentControl option = choice.Segmented ? new SegmentedItem() : new ComboBoxItem();
+                        option.FontSize *= Rows.ReadingFactor;
                         option.Content = item.Label;
                         option.Tag = item.Id;
                         AutomationProperties.SetName(option, $"{label} · {item.Label}");
@@ -523,8 +572,9 @@ public sealed partial class SettingsWindow : Window
         // Don't let Down and Return choose a result from the previous query.
         sender.Header = sender.ItemsSource = null;
         if (query.Length == 0) return null;
-        var hits = await search(query);
-        if (Rows.IsClosed || revision != searchRevision) return null;
+        bool Current() => !Rows.IsClosed && revision == searchRevision;
+        var hits = await search(query, Current);
+        if (!Current()) return null;
         sender.Header = SettingsDeclaration.Text("settings-matching", query);
         sender.ItemsSource = hits switch
         {

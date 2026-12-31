@@ -47,7 +47,7 @@
             <NavigationViewItem x:Name="ChooseItem" Icon="Add" SelectsOnInvoked="False" IsEnabled="False" />
         </NavigationView.MenuItems>
         <Grid Padding="{StaticResource IbisPageInset}" RowSpacing="{StaticResource GapGroup}"
-              Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+              Background="{ThemeResource LayerFillColorDefaultBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />

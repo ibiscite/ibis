@@ -336,6 +336,13 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         no_matches = identifier == "no-matches" and term == scenario["queries"][-1]
                         wait(process, lambda: search_is(term, ready=not no_matches, empty=no_matches),
                              f"search results for {term}")
+                if identifier == "chosen":
+                    if read(window).get("chosenOpen"):
+                        raise AssertionError("Adding a paper opened the citation shelf")
+                    capture_window(window, process.pid, output / theme / "folded.png")
+                    if not read(window, action="CitationPreviewButton").get("chosen"):
+                        raise check.Refused("The shelf could not be opened")
+                    wait(process, lambda: read(window).get("chosenOpen"), "the chosen references")
                 if scenario.get("openCitation"):
                     # The shelf button expands the list. Ctrl+L opens the citation editor directly.
                     if not search_is(scenario["query"], ready=True):
@@ -352,8 +359,8 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     press(check.CTRL, 0x41)
                     send(lambda: driver.text(scenario["formatQuery"]))
                     wait(process, lambda: (state := format_state()).get("query") == scenario["formatQuery"]
-                         and state.get("highlight") and state.get("preview", {}).get("Sentence"),
-                         "the Chicago sample")
+                         and state.get("highlight") and state.get("preview", {}).get("Sentence") and state.get("beside"),
+                         "the Chicago sample beside the format list")
                 if "actionQuery" in scenario:
                     press(check.CTRL, 0x4B)
                     wait(process, lambda: search_is(""), "the Commands search")

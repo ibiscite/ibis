@@ -62,6 +62,22 @@ public sealed class PickerResult(PickerRow row, string? note = null) : INotifyPr
 {
     public PickerRow Row { get; } = row;
 
+    internal static int TitleLines(Density density, double scale) => density != Density.Small && scale > 1 ? 2 : 1;
+
+    internal string About(Density density) =>
+        !IsCommand && density == Density.Large && Row.Sentence is null ? Row.About ?? "" : "";
+
+    // Settings and the live list use the same density rules. Keep the
+    // identifying byline beside the title even in the single-line layout.
+    internal static void ArrangeText(Grid grid, FrameworkElement byline, Density density)
+    {
+        bool inline = density == Density.Small && byline.Visibility == Visibility.Visible;
+        grid.ColumnDefinitions[1].Width = inline ? new GridLength(0.5, GridUnitType.Star) : new GridLength(0);
+        grid.ColumnSpacing = inline ? DesignTokens.GapRelated : 0;
+        Grid.SetColumn(byline, inline ? 1 : 0);
+        Grid.SetRow(byline, inline ? 0 : 1);
+    }
+
     /// <summary>A paper's title leads its row; a command is one plain line.</summary>
     public Windows.UI.Text.FontWeight TitleWeight => Row.IsReference ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     public Visibility BylineVisibility => IsCommand ? Visibility.Collapsed : Visibility.Visible;
@@ -174,17 +190,19 @@ public sealed class PickerResultGroup(PickerSection section, IReadOnlyDictionary
     public string? More => section.More;
     public Visibility WordVisibility => Word is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility HintVisibility { get; } = first && section.Word is null ? Visibility.Visible : Visibility.Collapsed;
-    public string SearchHint { get; private set; } = "\u00a0";
+    public string SearchHint { get; private set; } = "";
+    public Visibility CaptionVisibility => Heading || Word != null || SearchHint.Length > 0
+        ? Visibility.Visible : Visibility.Collapsed;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void ShowHint(string? hint)
     {
-        // Even without a heading, the first caption keeps its height as the keys come and go.
-        string text = string.IsNullOrEmpty(hint) ? "\u00a0" : hint;
+        string text = hint ?? "";
         if (SearchHint == text)
             return;
         SearchHint = text;
         PropertyChanged?.Invoke(this, new(nameof(SearchHint)));
+        PropertyChanged?.Invoke(this, new(nameof(CaptionVisibility)));
     }
 
     /// <summary>The engine names a group itself, or its kind does.</summary>
