@@ -32,6 +32,8 @@ let
     items=$(busctl --user --json=short get-property ${watcher} RegisteredStatusNotifierItems)
     for item in $(echo "$items" | ${pkgs.jq}/bin/jq -r '.data[]'); do
       owner="''${item%%/*}"
+      # GNOME AppIndicator separates the bus name and path with an extra @.
+      owner="''${owner%@}"
       path="/''${item#*/}"
       if busctl --user get-property "$owner" "$path" org.kde.StatusNotifierItem Id | grep -Fx 's "${id}"'; then
         exit 0
