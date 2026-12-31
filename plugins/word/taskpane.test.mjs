@@ -44,6 +44,10 @@ test("Excel joins a multiline cell and stops on a failed selection read", async 
   office.context.document.getSelectedDataAsync = (type, options, done) =>
     done({ status: "succeeded", value: type === "matrix" && options.valueFormat === "formatted" ? [[cell]] : cell });
   await doc.type("Vale");
+  for (const value of [[["First", "Second"]], [["First"], ["Second"]]]) {
+    office.context.document.getSelectedDataAsync = (type, options, done) => done({ status: "succeeded", value });
+    await assert.rejects(doc.type("Fen"), /Choose a cell/);
+  }
   office.context.document.getSelectedDataAsync = (type, options, done) => done({ status: "failed" });
   await assert.rejects(doc.type("Fen"), /Choose a cell/);
   // As text, Excel would split it at the line break and the tab into the cells beside it.

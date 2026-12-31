@@ -5,9 +5,9 @@ export async function excelSelection(office, nowhere) {
       if (result.status === office.AsyncResultStatus.Succeeded) resolve(result.value);
       else reject(new Error(nowhere));
     }));
-  const single = cells.length === 1 && cells[0].length === 1;
-  const keep = single ? String(cells[0][0] ?? "") : "";
-  return { before: keep, keep, single };
+  if (cells?.length !== 1 || cells[0]?.length !== 1) throw new Error(nowhere);
+  const keep = String(cells[0][0] ?? "");
+  return { before: keep, keep, single: true };
 }
 
 export function zoomPage(preview, picture, event, devicePixelRatio) {
