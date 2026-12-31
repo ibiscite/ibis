@@ -258,6 +258,7 @@ pub(super) fn sentence(program: &str, words: &[String], error: &clap::Error) -> 
             let near = texts(error, ContextKind::SuggestedSubcommand).pop();
             if typed == program && ibis_core::identifier::public_doi(&word).is_some() {
                 let whole = format!("{program} add {word} --bib refs.bib");
+                more.push(tail("cli-usage-search", &format!("{program} search {word}")));
                 more.push(tail("cli-usage-add", &whole));
             } else if let Some(near) = near.filter(|_| !word.contains(char::is_whitespace)) {
                 let words = words.iter().map(|one| quoted(if *one == word { &near } else { one }));

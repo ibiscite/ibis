@@ -2435,6 +2435,8 @@ mod tests {
         for (typed, told) in [
             (&["serch", "lantern"][..], "ibis search lantern"),
             (&["10.1234/lanterns"], "ibis add 10.1234/lanterns --bib"),
+            // The .bib may already have it.
+            (&["10.1234/lanterns"], "ibis search 10.1234/lanterns"),
             (&["northern caves"], "ibis search \"northern caves\""),
             (&["bib", "draft.md"], "check, fix"),
             (&["cite", "--styel", "apa", "fen2023clouds"], "Did you mean:  --style"),
