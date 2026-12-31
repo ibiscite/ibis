@@ -34,6 +34,7 @@ const notices = [];
 const obsidian = {
   Plugin: class {
     constructor() {
+      this.manifest = { name: "Ibis" };
       this.commands = [];
       this.app = {
         workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {}, onLayoutReady() {} },

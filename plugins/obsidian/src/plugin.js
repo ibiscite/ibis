@@ -17,7 +17,7 @@ class IbisPlugin extends Plugin {
       editorCallback: insert,
     });
     addIcon("ibis-citation", IBIS_RIBBON_ICON);
-    this.addRibbonIcon("ibis-citation", `Ibis: ${word("insertCitation")}`, () => {
+    this.addRibbonIcon("ibis-citation", `${this.manifest.name}: ${word("insertCitation")}`, () => {
       const view = this.app.workspace.getActiveViewOfType(MarkdownView);
       if (view?.getMode() !== "source") return new Notice(word("openNoteToCite"));
       insert(view.editor, view);
