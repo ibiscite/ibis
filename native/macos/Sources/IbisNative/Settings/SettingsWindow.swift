@@ -11,6 +11,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     private let model: SettingsModel
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
+    private var closing = false
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources? = nil,
@@ -52,6 +53,27 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    var hasDrafts: Bool { !model.drafts.isEmpty }
+
+    func finishEditing() async -> Bool {
+        guard hasDrafts else { return true }
+        guard window?.makeFirstResponder(nil) != false else { return false }
+        if await model.finishEditing() { return true }
+        window?.makeKeyAndOrderFront(nil)
+        return false
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard hasDrafts else { return true }
+        guard !closing else { return false }
+        closing = true
+        Task {
+            defer { closing = false }
+            if await finishEditing() { sender.close() }
+        }
+        return false
+    }
 
     override func showWindow(_ sender: Any?) {
         if window?.isVisible != true { window?.center() }
@@ -146,6 +168,12 @@ private final class SettingsHostWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return true }
+        // The reset receipt also offers Command-Z. Never spend it on a text edit.
+        if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
+           event.shortcutCharacter?.lowercased() == "z", let editor = firstResponder as? NSTextView {
+            editor.undoManager?.undo()
+            return true
+        }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
            event.shortcutCharacter?.lowercased() == "f",
            (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
@@ -191,7 +219,9 @@ final class SettingsModel: ObservableObject {
     private var askedZotero = false
     // Only plain fields that save on blur. A rejected edit outlives the pane that showed it.
     private(set) var drafts: [String: String] = [:]
+    @Published private(set) var draftErrors: [String: String] = [:]
     private var editing: String?
+    private var draftTargets: [String: (page: SettingsPane, row: SettingsRowId?)] = [:]
     private var sending: [String: (text: String, request: UUID)] = [:]
     var shortcutRegistered = { false }
     var reloadLibrary: () -> Void = {}
@@ -302,12 +332,35 @@ final class SettingsModel: ObservableObject {
     }
 
     func editField(_ id: String, text: String, saved: String) {
+        if draftErrors[id] != nil { draftErrors[id] = nil }
         // Typing the old value while a write is pending is another edit.
         drafts[id] = text == saved && sending[id] == nil ? nil : text
+        if drafts[id] == nil { draftTargets[id] = nil }
+        else if draftTargets[id] == nil {
+            draftTargets[id] = (pane, screen?.body.flatMap(\.rows).first { $0.id == id }?.origin)
+        }
         editing = drafts[id] == nil ? nil : id
     }
 
-    func submitDraft(_ id: String, saved: (() -> Void)? = nil) {
+    func finishEditing() async -> Bool {
+        if let editing { submitDraft(editing) }
+        while !sending.isEmpty, let tail { await tail.value }
+        guard let id = drafts.keys.first else { return true }
+        if editing == nil, let target = draftTargets[id] {
+            if target.page != pane || screen?.detail != nil { choose(target.page, reveal: target.row) }
+            else if let row = target.row { revealed = SettingsReveal(row: row) }
+        }
+        return false
+    }
+
+    func cancelDraft(_ id: String) {
+        guard sending[id] == nil else { return }
+        drafts[id] = nil
+        draftTargets[id] = nil
+        draftErrors[id] = nil
+    }
+
+    func submitDraft(_ id: String) {
         if editing == id { editing = nil }
         guard let text = drafts[id], sending[id]?.text != text else { return }
         let request = UUID()
@@ -315,21 +368,43 @@ final class SettingsModel: ObservableObject {
         turn(.enter(id: id, text: text), completed: { [self] success in
             guard sending[id]?.request == request else { return }
             sending[id] = nil
-            guard success, drafts[id] == text else { return }
+            guard drafts[id] == text else { return }
+            draftErrors[id] = success ? nil : (problem ?? PickerWords.text(.settingsSaveFailed))
+            guard success else { return }
             drafts[id] = nil
-            saved?()
+            draftTargets[id] = nil
         })
     }
 
     func turn(_ input: SettingsAct, reveal: SettingsRowId? = nil,
               secret: (() -> String?)? = nil, completed: ((Bool) -> Void)? = nil) {
-        if case .show = input, let editing { submitDraft(editing) }
+        // Saving redraws the screen. Only a still-identical detail link may
+        // follow that redraw. All other presses keep their original number.
+        let navigation: SettingsLine?
+        if case let .press(id, number) = input, let screen, screen.number == number,
+           screen.detail == nil, editing != nil || !sending.isEmpty {
+            navigation = screen.body.flatMap(\.rows).first { row in
+                guard row.link, !row.destructive, !row.disabled, row.selected == nil,
+                      case let .button(button, _, _) = row.parts.first else { return false }
+                return button == id
+            }
+        } else { navigation = nil }
+        let source = pane
+        if let editing {
+            if case .show = input { submitDraft(editing) }
+            else if navigation != nil { submitDraft(editing) }
+        }
         enqueue { [self] in
             var success = false
             defer { completed?(success) }
             if input != .refresh { problem = nil; notice = nil }
             var reply: SettingsResult
-            do { reply = try await ask(input) }
+            var action = input
+            if let navigation, case let .press(id, _) = input, let screen,
+               screen.open == source, screen.detail == nil, screen.body.flatMap(\.rows).contains(navigation) {
+                action = .press(id: id, screen: screen.number)
+            }
+            do { reply = try await ask(action) }
             catch {
                 // A failed outside refresh must leave the current editor mounted.
                 if screen == nil, (try? await engine.readSettings()) == nil {

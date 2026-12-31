@@ -89,6 +89,7 @@ final class SettingsSearchTests: XCTestCase {
         model.choose(.libraries)
         try await eventually { !model.busy && model.pane == .libraries }
         XCTAssertEqual(model.drafts[id], "invented address")
+        XCTAssertNotNil(model.draftErrors[id])
         model.submitDraft(id)
         try await eventually { !model.busy && model.problem != nil }
         XCTAssertEqual(model.screen?.working, false)
@@ -103,6 +104,7 @@ final class SettingsSearchTests: XCTestCase {
         model.submitDraft(id)
         try await eventually { !model.busy }
         XCTAssertNil(model.drafts[id])
+        XCTAssertNil(model.draftErrors[id])
         XCTAssertEqual(model.saved?.rowStates?.first { $0.row == .unpaywallEmail }?.text, "latest@example.org")
     }
 

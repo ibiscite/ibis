@@ -576,18 +576,28 @@ private struct SettingsField: View {
         .onChange(of: value) { _, new in
             if !secure { edit.refresh(new, focused: focus.wrappedValue == id) }
         }
+        .onChange(of: model.drafts[id]) { _, draft in
+            guard !secure, submit == nil, draft == nil else { return }
+            edit.dirty = false
+            edit.refresh(value, focused: focus.wrappedValue == id)
+        }
         .onSubmit(save)
         .onChange(of: focus.wrappedValue) { old, next in
             guard old == id, next != id else { return }
             if !secure && !edit.dirty { edit.refresh(value, focused: false) }
-            else if submit == nil { save() }
+            else if submit == nil, model.draftErrors[id] == nil { save() }
         }
         .onDisappear { if secure { password = "" } }
         .disabled(submitting && submit != nil)
         if let submit {
             Button(submit, action: save).disabled(submitting || !changed)
-        } else if !secure && !model.busy && changed && focus.wrappedValue != id {
-            Button(PickerWords.text(.tryAgain), action: save)
+        } else if !secure, let failure = model.draftErrors[id], !model.busy {
+            Button(PickerWords.text(.tryAgain), systemImage: "exclamationmark.circle", action: save)
+                .help(failure).accessibilityHint(failure)
+            Button(PickerWords.text(.cancel)) {
+                model.cancelDraft(id)
+                edit = SettingsFieldEdit(text: value)
+            }
         }
     }
 
@@ -600,7 +610,7 @@ private struct SettingsField: View {
     private func save() {
         guard changed, !submitting else { return }
         if !secure, submit == nil {
-            model.submitDraft(id) { edit.dirty = false }
+            model.submitDraft(id)
             return
         }
         submitting = true
