@@ -327,6 +327,15 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
             press(home, check.ENTER)
             wait(process, lambda: checked(home, page=17), "the report after the prose edit")
 
+            press(home, check.CTRL, 0x46)  # Ctrl+F from This Document
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "LibrarySearch"}).get("name"),
+                 "the Library search after Ctrl+F")
+            require_foreground(home)
+            driver.text("Invented Atlas")
+            wait(process, lambda: read(home, action="HomeLibraryRow", reviewQuery={"title": "An Invented Atlas"}).get("found")
+                 and read(home, action="HomeLibraryRow", reviewQuery={"title": "An Invented Cloud Survey"}).get("found") is False,
+                 "the Library filtered by the keys typed after Ctrl+F")
+
 
 def journey(app, env, step):
     module = check.load_driver()

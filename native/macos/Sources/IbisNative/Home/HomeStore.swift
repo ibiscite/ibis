@@ -21,6 +21,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var library: HomeLibraryView?
     @Published private(set) var libraryReadError: String?
     @Published private(set) var libraryFilters = LibraryFilters()
+    @Published private(set) var librarySearchRequest = 0
     var librarySelection: ItemRef? { chosen.count == 1 ? chosen.first : nil }
     @Published private(set) var libraryLoading = false
     /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
@@ -337,9 +338,15 @@ final class HomeStore: ObservableObject {
         let library = section == .library && !busy
         switch command {
         case .findReferences:
-            guard section == .library, let librarySearch else { return false }
-            librarySearch.focus()
-            return librarySearch.hasFocus
+            if section == .library, let librarySearch {
+                librarySearch.focus()
+                if librarySearch.hasFocus { return true }
+            }
+            guard model != nil, !busy, !saving, !unsaved, !showingSheet,
+                  let window, window.attachedSheet == nil,
+                  window.makeFirstResponder(nil) else { return false }
+            select(.library)
+            librarySearchRequest += 1
         case .newReference:
             openAddReference()
         case .showDetails:

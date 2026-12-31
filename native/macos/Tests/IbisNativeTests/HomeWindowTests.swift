@@ -951,6 +951,14 @@ final class HomeWindowTests: XCTestCase {
         try corrected.write(to: library)
         store.libraryUndo()
         try await eventually { store.library?.undo == nil && !store.busy }
+
+        let manuscript = fixture.root.appendingPathComponent("Invented.md")
+        try Data("An invented chapter.\n".utf8).write(to: manuscript)
+        XCTAssertTrue(store.open(manuscript))
+        try await eventually { store.section == .thisDocument && !store.busy }
+        XCTAssertTrue(window.performKeyEquivalent(with: find))
+        try await eventually { store.section == .library && store.librarySearch?.hasFocus == true }
+        XCTAssertEqual(store.document?.path, manuscript.path)
     }
 
     func testCitedListsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {

@@ -389,8 +389,7 @@ public sealed partial class IbisWindow : Window
             is TextBox or RichEditBox or PasswordBox;
         Action? run = shortcut.Command switch
         {
-            HomeCommand.FindReferences when ReferenceEquals(Navigation.SelectedItem, LibraryItem) =>
-                () => LibrarySearch.Focus(FocusState.Keyboard),
+            HomeCommand.FindReferences when model is not null => FindInLibrary,
             HomeCommand.SelectAll when library && !editing => () => _ = SelectAllLibraryAsync(),
             HomeCommand.UndoChange when library && !editing && libraryView?.Undo is { } undo =>
                 () => _ = ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)),
@@ -408,6 +407,23 @@ public sealed partial class IbisWindow : Window
         args.Handled = true;
         if (!args.KeyStatus.WasKeyDown)
             run();
+    }
+
+    private void FindInLibrary()
+    {
+        if (!ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+        {
+            if (busy || Saving || Unsaved || OpenForms.Hold(this)) return;
+            Navigation.SelectedItem = LibraryItem;
+        }
+        // Compact navigation covers the search until its pane closes.
+        if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded)
+            Navigation.IsPaneOpen = false;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!closing.IsCancellationRequested && ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+                LibrarySearch.Focus(FocusState.Keyboard);
+        });
     }
 
     private void ShowPage(int index)

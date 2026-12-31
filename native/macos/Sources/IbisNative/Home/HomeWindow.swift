@@ -144,6 +144,14 @@ private struct HomeRoot: View {
         .onChange(of: store.libraryAnnouncement) {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
         }
+        .onChange(of: store.librarySearchRequest) {
+            // The toolbar field is enabled when the Library page is drawn.
+            DispatchQueue.main.async {
+                if store.section == .library, store.window?.attachedSheet == nil {
+                    store.librarySearch?.focus()
+                }
+            }
+        }
         .sheet(isPresented: $addingRecord) {
             if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")).saysWhenHeld() }
         }
