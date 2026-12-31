@@ -1,10 +1,6 @@
 import AppIntents
 import IbisPickerAction
 
-struct IbisAppIntents: AppIntentsPackage {
-    static let includedPackages: [any AppIntentsPackage.Type] = [IbisPickerActionPackage.self]
-}
-
 struct IbisShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: OpenPickerIntent(), phrases: ["Open the \(.applicationName) picker"],

@@ -121,7 +121,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func startHome(_ request: HomeStartRequest) async throws -> HomeJobs {
-        try await onQueue {
+        try await onQueue { [self] in
             let link = try self.connect(restoring: false)
             try self.subscribe(on: link)
             let job = try self.exchange(HomeStartMethod.self, request, on: link)

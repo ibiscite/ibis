@@ -19,7 +19,7 @@ class FileSharingPicker: NSObject, NSSharingServicePickerDelegate, NSSharingServ
         return true
     }
 
-    func sharingServicePicker(
+    nonisolated func sharingServicePicker(
         _ sharingServicePicker: NSSharingServicePicker, delegateFor sharingService: NSSharingService
     ) -> (any NSSharingServiceDelegate)? { self }
 

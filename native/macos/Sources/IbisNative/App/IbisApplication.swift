@@ -1242,7 +1242,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func startLibraryFile(in window: NSWindow?) {
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
-        Task {
+        Task { [self] in
             guard let name = try? await engine.discoverZotero().librarySources?.newFile,
                   window?.isVisible != false else {
                 panel.choosingLibrary = false
