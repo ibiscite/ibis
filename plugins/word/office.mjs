@@ -1360,12 +1360,17 @@ export function document(context, placement, engine) {
       if (!steps) throw new WordActionError("actionDocumentChanged");
       const { range } = await captureInsertion(context, false, target);
       const prefix = steps.find((step) => step.step === "insert-text")?.text ?? "";
+      const quotation = prefix + text;
       beginWrite();
-      const typed = range.insertText(prefix + text, "End");
+      const typed = range.insertText(quotation, "End");
       typed.select("End");
       await context.sync();
       return {
         async remove() {
+          // The range can grow over the person's edits while the engine formats the citation.
+          typed.load("text");
+          await context.sync();
+          if (typed.text !== quotation) throw new WordActionError("actionDocumentChanged");
           typed.delete();
           await context.sync();
         },

@@ -476,6 +476,8 @@ class Word {
             assert.equal(where, "End");
             const space = this.type(text);
             return {
+              load() {},
+              get text() { return space.text; },
               insertOoxml: (xml, after) => {
                 assert.equal(after, "After");
                 return selection.insertOoxml(xml, "End");
@@ -1414,6 +1416,14 @@ test("a quotation goes again when Ibis refuses its citation", async () => {
   await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc, edit), /refused/);
   await typed.remove();
   assert.equal(word.texts().join(""), "As the survey says,");
+});
+
+test("removing a refused quotation never deletes a subsequent edit to its range", async () => {
+  const word = new Word();
+  const typed = await document(word.context).type("“The harbour was charted.”");
+  word.main[0].text += " My own words.";
+  await assert.rejects(typed.remove(), { word: "actionDocumentChanged" });
+  assert.equal(word.texts().join(""), "“The harbour was charted.” My own words.");
 });
 
 test("a citation is shown in the text: its field, or its note's reference mark", async () => {
