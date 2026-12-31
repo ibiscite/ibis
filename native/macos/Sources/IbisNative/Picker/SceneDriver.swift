@@ -105,6 +105,9 @@ final class SceneDriver: ObservableObject {
                     // The demo has its own presentation magnification.
                     if self.writeCitation == nil, self.textSize != next.textSize { self.textSize = next.textSize }
                     self.scene = next
+                    if self.referencesExpanded, next.panel == nil, self.citation.isEmpty {
+                        self.referencesExpanded = false
+                    }
                     self.window?.draw(next)
                     if let offer = next.says.first, offer.kind == .offer, self.window?.isVisible == true {
                         self.press(.shown(say: offer.id), on: next)

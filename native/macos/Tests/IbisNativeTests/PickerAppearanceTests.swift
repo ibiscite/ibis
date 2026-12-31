@@ -119,9 +119,12 @@ final class PickerAppearanceTests: XCTestCase {
         XCTAssertEqual(panel.field.frame, query)
         store.pressButton("add")
         try await eventually { store.citation.first?.added == true && store.settled }
+        XCTAssertFalse(store.referencesExpanded)
         XCTAssertEqual(panel.frame, frame)
+        store.referencesExpanded = true
         store.pressButton("cmd-StartOver")
         try await eventually { store.citation.isEmpty && panel.field.stringValue.isEmpty }
+        XCTAssertFalse(store.referencesExpanded)
         XCTAssertEqual(panel.frame, frame)
     }
 

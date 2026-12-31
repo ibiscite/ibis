@@ -3,19 +3,9 @@ import SwiftUI
 private extension PickerCitationLine {
     var showsPreview: Bool { addPage != nil || display != nil || text != nil }
 
-    func canDisclose(in scene: PickerScene) -> Bool {
-        // Keep chosen works visible while search is empty or a reference needs attention.
-        showsPreview && scene.hasResults && !references.contains { $0.problem != nil }
-    }
-}
-
-private extension PickerScene {
-    // A search with no matches can still have a section. Give the list back
-    // to the chosen works instead of hiding them behind an empty result.
-    var hasResults: Bool { sections.contains { !$0.rows.isEmpty } }
-
-    var showsChosenList: Bool {
-        !hasResults && peek == nil && !searching && citation?.references.isEmpty == false
+    // Never hide a reference that needs attention behind the disclosure.
+    var canDisclose: Bool {
+        showsPreview && !references.isEmpty && !references.contains { $0.problem != nil }
     }
 }
 
@@ -66,16 +56,17 @@ struct SceneBody: View {
                     }
                     if let panel = scene.panel { panelView(panel, in: scene) }
                     else {
-                        HStack(alignment: .top, spacing: scale.spacing) {
-                            results(scene)
-                            if let peek = scene.peek {
-                                Divider()
-                                peekView(peek, in: scene).id(peek.item)
+                        if !driver.referencesExpanded || scene.citation?.canDisclose != true {
+                            HStack(alignment: .top, spacing: scale.spacing) {
+                                results(scene)
+                                if let peek = scene.peek {
+                                    Divider()
+                                    peekView(peek, in: scene).id(peek.item)
+                                }
                             }
                         }
-                        if let line = scene.citation, !scene.showsChosenList {
-                            shelf(line, in: scene)
-                        } else { Divider() }
+                        if let line = scene.citation { shelf(line, in: scene) }
+                        else { Divider() }
                         let actions = HStack(spacing: DesignTokens.gapTight) {
                             if let id = scene.formatButton {
                                 button(id, in: scene, title: scene.format).focused($footer, equals: id)
@@ -106,7 +97,7 @@ struct SceneBody: View {
                         .lineLimit(1)
                         .padding(.horizontal, scale.spacing)
                         .onChange(of: driver.focusFooter) {
-                            footer = scene.citation?.canDisclose(in: scene) == true
+                            footer = scene.citation?.canDisclose == true
                                 ? "citationDisclosure" : scene.footer.last ?? scene.formatButton
                         }
                     }
@@ -259,13 +250,13 @@ struct SceneBody: View {
                     if scene.searching || driver.catalog?.libraries.first?.condition == .loading {
                         ProgressView().controlSize(.small)
                     }
-                    if scene.library != nil || scene.count != nil || scene.showsChosenList {
+                    if scene.library != nil || scene.count != nil {
                         HStack(spacing: DesignTokens.gapRelated) {
                             if let name = scene.library {
                                 Text(verbatim: name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).help(name)
                             }
                             Spacer()
-                            if let count = scene.showsChosenList ? scene.citation?.count : scene.count { Text(verbatim: count).fixedSize() }
+                            if let count = scene.count { Text(verbatim: count).fixedSize() }
                         }.pickerHeading(scale)
                     }
                     if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene).padding(.leading, scale.titleInset) }
@@ -287,13 +278,6 @@ struct SceneBody: View {
                     }
                     if let empty = scene.empty {
                         searchMessage(empty.title, detail: empty.detail, actions: empty.buttons, in: scene)
-                    }
-                    if scene.showsChosenList, let line = scene.citation {
-                        // The preview heads the works it describes. It returns to the
-                        // footer as soon as the list is needed for search results.
-                        shelf(line, in: scene)
-                        references(line, in: scene, preview: true)
-                            .padding(.horizontal, scale.rowPadding)
                     }
                     ForEach(scene.sections.indices, id: \.self) { section in
                         let group = scene.sections[section]
@@ -416,7 +400,7 @@ struct SceneBody: View {
     // off the window. Short previews keep their natural height.
     @ViewBuilder private func previewText(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         let text = citationText(line, in: scene)
-        if driver.referencesExpanded || scene.showsChosenList {
+        if driver.referencesExpanded {
             ViewThatFits(in: .vertical) {
                 text.fixedSize(horizontal: false, vertical: true)
                 ScrollView { text.frame(maxWidth: .infinity, alignment: .leading) }
@@ -430,7 +414,7 @@ struct SceneBody: View {
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         let preview = line.showsPreview
-        let disclose = line.canDisclose(in: scene)
+        let disclose = line.canDisclose
         return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(supportingInk) }
             if preview {
@@ -465,15 +449,15 @@ struct SceneBody: View {
                 }
                 .onDrag { driver.citationDrag(scene) }
             }
-            if !scene.showsChosenList, !disclose, let count = line.count {
+            if !disclose, let count = line.count {
                 Text(verbatim: count).font(scale.labelFont).fontWeight(.semibold)
                     .padding(.leading, scale.iconWidth + scale.iconGap)
             }
             if line.writing { ProgressView().controlSize(.small) }
             if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(supportingInk) }
-            if !scene.showsChosenList && (!disclose || driver.referencesExpanded) {
+            if !disclose || driver.referencesExpanded {
                 ScrollView { references(line, in: scene, preview: preview) }
-                    .frame(maxHeight: min(130, CGFloat(line.references.count) * scale.bodyPoints * 3))
+                    .frame(maxHeight: disclose ? .infinity : min(130, CGFloat(line.references.count) * scale.bodyPoints * 3))
             }
         }
         .padding(.horizontal, scale.rowPadding)

@@ -101,6 +101,7 @@ enum ReviewState: String, CaseIterable {
     case settingsShortcutConflict = "settings-shortcut-conflict"
     case previewLink = "preview-link"
     case settingsPicker = "settings-picker"
+    case chosenExpanded = "chosen-expanded"
 
     private struct ScenarioList: Decodable {
         var scenarios: [Scenario]
@@ -590,7 +591,7 @@ enum ReviewState: String, CaseIterable {
         }
         let store = panel.store
         let scenarioID = switch self {
-        case .citationDetails, .chosenOne, .chosenNoMatches, .chosenReduceTransparency: "chosen"
+        case .citationDetails, .chosenExpanded, .chosenOne, .chosenNoMatches, .chosenReduceTransparency: "chosen"
         default: rawValue
         }
         let scenario = Self.scenarioList?.scenarios.first { $0.id == scenarioID }
@@ -619,6 +620,8 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
         }
         switch self {
+        case .chosenExpanded:
+            store.referencesExpanded = true
         case .citationDetails, .details:
             await press("cmd-CitationDetails", in: store)
             guard case .details = store.scene?.panel else { exit(1) }
