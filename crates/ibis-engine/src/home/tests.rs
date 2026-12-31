@@ -3,6 +3,7 @@ use crate::request::BibRequest;
 use crate::write::bibtools::BibResult;
 use ibis_core::contract::events::Event;
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -4819,8 +4820,24 @@ fn a_checked_document_asks_for_another_look_once_per_save() {
     assert_eq!(report.findings.len(), 1);
     assert!(fixture.jobs.outdated(&changes).is_empty());
 
-    fs::write(&bib, entry("lamps") + &entry("harbour")).unwrap();
+    // A program that writes the list piece by piece: the look waits for the last one.
+    fs::write(&bib, "").unwrap();
+    let (list, done) = (bib.clone(), std::sync::Arc::new(AtomicBool::new(false)));
+    let (pieces, written) = ([entry("lamps"), entry("dunes"), entry("harbour")], done.clone());
+    let writer = std::thread::spawn(move || {
+        for piece in pieces {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut list = fs::OpenOptions::new().append(true).open(&list).unwrap();
+            std::io::Write::write_all(&mut list, piece.as_bytes()).unwrap();
+        }
+        written.store(true, Ordering::SeqCst);
+    });
     assert!(matches!(seen(&mut fixture), Some(Event::Document { path: saved }) if saved == path));
+    assert!(
+        done.load(Ordering::SeqCst),
+        "asked while the list was still being written"
+    );
+    writer.join().unwrap();
     assert!(fixture.jobs.outdated(&changes).is_empty());
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     assert!(report.findings.is_empty(), "{}", report.message);

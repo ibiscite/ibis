@@ -6,9 +6,13 @@ use crate::picker::watches::Files;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+/// How long the files are quiet before they are read again. A program that
+/// writes a large list in place would otherwise be read halfway.
+const QUIET: Duration = Duration::from_millis(250);
 
 type Stamp = (u64, Option<SystemTime>);
 
@@ -77,6 +81,38 @@ pub(super) struct Watch {
     files: Option<Files>,
     bound: Vec<PathBuf>,
     dirty: Arc<AtomicBool>,
+    writes: Arc<Writes>,
+}
+
+#[derive(Default)]
+struct Writes {
+    seen: AtomicU64,
+    waiting: AtomicBool,
+}
+
+impl Writes {
+    /// Something was written. `rested` is told once nothing more is.
+    fn one(self: &Arc<Self>, rested: impl Fn() + Send + 'static) {
+        self.seen.fetch_add(1, Ordering::AcqRel);
+        if self.waiting.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let writes = Arc::clone(self);
+        std::thread::spawn(move || {
+            let mut seen = writes.seen.load(Ordering::Acquire);
+            loop {
+                std::thread::sleep(QUIET);
+                let now = writes.seen.load(Ordering::Acquire);
+                if now == seen {
+                    break;
+                }
+                seen = now;
+            }
+            // A write from here on starts a wait of its own.
+            writes.waiting.store(false, Ordering::Release);
+            rested();
+        });
+    }
 }
 
 impl Watch {
@@ -87,20 +123,25 @@ impl Watch {
             return false;
         };
         if !sources.paths().eq(&self.bound) {
-            if self.files.is_none() {
-                let dirty = self.dirty.clone();
-                self.files = Files::libraries(move || {
+            let (dirty, writes) = (self.dirty.clone(), self.writes.clone());
+            let wake = Arc::new(wake);
+            let written = move || {
+                let (dirty, wake) = (dirty.clone(), wake.clone());
+                writes.one(move || {
                     if !dirty.swap(true, Ordering::AcqRel) {
                         wake();
                     }
                 });
+            };
+            if self.files.is_none() {
+                self.files = Files::libraries(written.clone());
             }
             self.bound = sources.paths().cloned().collect();
             if let Some(files) = &mut self.files {
                 files.bind(self.bound.iter().cloned(), false);
             }
             // A save during the check came before the watcher.
-            self.dirty.store(true, Ordering::Release);
+            written();
         }
         self.dirty.swap(false, Ordering::AcqRel)
     }
