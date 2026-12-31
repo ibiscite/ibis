@@ -128,11 +128,14 @@ def exercise(app, env, module, driver, pictures):
             wait(process, lambda: read(window).get("focus") == "Search", "picker search focus")
             press(check.CTRL, 0xBC)  # Ctrl+comma
             window = show_window(driver, process, "Ibis Settings")
+            # Navigation.Loaded sizes the window. A resize before then gets overwritten.
+            opened = wait(process, lambda: (s if (s := state()).get("page") and
+                                            s.get("searchVisible") and not s.get("paneToggle") else None),
+                          "Settings to open with expanded navigation")
             if layout == "narrow":
                 driver.resize(window, 600)
-            opened = wait(process, lambda: (s if (s := state()).get("page") and
-                                            s.get("paneToggle") == (layout == "narrow") else None),
-                          f"{layout} Settings layout")
+                wait(process, lambda: (s := state()).get("paneToggle") and not s.get("searchVisible"),
+                     "compact navigation with the search pane closed")
             if pictures:
                 capture_window(window, process.pid, pictures / f"{layout}.png")
 
@@ -188,8 +191,12 @@ def exercise(app, env, module, driver, pictures):
 
             phase = f"opening the {layout} citation key format detail"
             find_hit(KEY_FORMAT)
-            wait(process, lambda: (s := state()).get("page") == "Citing" and s.get("focusId") == "SettingsLinkDefaultKeyFormat",
-                 "Citing with the key format row focused")
+
+            def key_format_focused():
+                current = state()
+                return current.get("page") == "Citing" and current.get("focusId") == "SettingsLinkDefaultKeyFormat"
+
+            wait(process, key_format_focused, "Citing with the key format row focused")
             press(check.ENTER)
             wait(process, lambda: state().get("page") == KEY_FORMAT, KEY_FORMAT)
             detail = None
@@ -204,6 +211,11 @@ def exercise(app, env, module, driver, pictures):
             except AssertionError as error:
                 raise AssertionError(f"{error}; last row and viewport: {detail}") from error
             print(f"{layout}: the key format detail's Suggested format row is fully visible", flush=True)
+
+            phase = f"returning from the {layout} citation key format detail"
+            wait(process, lambda: state(back=True).get("backFocused"), "keyboard focus on Back")
+            press(check.ENTER)
+            wait(process, key_format_focused, "Back to return focus to the key format row on Citing")
 
             phase = f"checking {layout} Picker controls and their dependency"
             picker_switch(TIPS, "On")
