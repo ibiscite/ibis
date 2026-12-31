@@ -343,14 +343,14 @@ def journey(app, env, step):
     shortcut = (check.CTRL, check.SHIFT, 0x59)
     library = Path(env["HOME"]) / "Lanterns.bib"
 
-    def window(title):
+    def window(title, after=None):
         def front():
             w = driver.foreground()
             return w if w and driver.owner(w) == process.pid and driver.title(w) == title else None
-        return wait(process, front, title)
+        return wait(process, front, f"{title} in front after {after}" if after else title)
 
-    def search(*, library_ready=False):
-        picker = window("Ibis Picker")
+    def search(*, library_ready=False, after=None):
+        picker = window("Ibis Picker", after)
         # During a reopen Search accepts typing before the command bindings arrive.
         def ready():
             state = read(picker)
@@ -562,13 +562,13 @@ def journey(app, env, step):
                          "Escape to return to the Library")
 
                 def picker(self):
-                    if self.open not in driver.windows():
-                        if driver.foreground() == self.home:
-                            press(self.home, *shortcut)
-                        else:
-                            wait(process, editor.matches, "the editor in front")
-                            editor.press(*shortcut)
-                    self.open = search(library_ready=True)
+                    # Ibis can leave its picker visible behind its own Library.
+                    if driver.foreground() == self.home:
+                        press(self.home, *shortcut)
+                    elif self.open not in driver.windows():
+                        wait(process, editor.matches, "the editor in front")
+                        editor.press(*shortcut)
+                    self.open = search(library_ready=True, after="returning to the picker")
                     press(self.open, check.CTRL, 0x41)
                     press(self.open, 0x08)  # Backspace
                     wait(process, lambda: read(self.open).get("query") == "", "an empty Search")
@@ -585,7 +585,7 @@ def journey(app, env, step):
 
                 def choose_library(self, file):
                     self.pick(file)
-                    self.open = search()
+                    self.open = search(after="choosing the library file")
                     self.library_file = file.name
 
                 def offered(self, *names):
