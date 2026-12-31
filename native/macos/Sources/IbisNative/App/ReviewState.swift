@@ -103,7 +103,6 @@ enum ReviewState: String, CaseIterable {
     case previewLink = "preview-link"
 
     private struct ScenarioList: Decodable {
-        var format: String
         var scenarios: [Scenario]
     }
 
@@ -593,12 +592,14 @@ enum ReviewState: String, CaseIterable {
         panel.choosingLibrary = true
         panel.summon()
         await settle(store)
-        for query in scenario?.add ?? [] {
+        let additions = scenario?.add ?? []
+        for query in additions.prefix(self == .chosenOne ? 1 : additions.count) {
             store.type(query)
             await settle(store)
             await press("add", in: store)
         }
-        for query in scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap({ $0 }) {
+        let queries = scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap { $0 }
+        for query in self == .chosenNoMatches ? ["zzqxv"] : queries {
             store.type(query)
             await settle(store)
         }

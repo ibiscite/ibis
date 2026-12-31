@@ -446,7 +446,12 @@ if [[ "$mode" == shots ]]; then
         # IBIS_SHOT_LANGUAGE (such as zh-Hans or ar) shoots another language to review it.
         args=(--state "$state" --appearance "$appearance" -AppleLanguages "(${IBIS_SHOT_LANGUAGE:-en})")
         case "$fixture" in
-          library) args+=(--file "$library");;
+          library)
+            args+=(--file "$library")
+            if [[ "$_surface" == picker ]]; then
+              IBIS_CONFIG_DIR="$profile" IBIS_TEST_PROFILE=1 "$bundle/Contents/MacOS/ibis" settings set output "$review_format" >/dev/null
+            fi
+            ;;
           pdf) args+=(--file "$root/fixtures/native-macos/Tidal Notebook.bib");;
           checkLibrary)
             cp "$root/fixtures/check-library.bib" "$profile/check-library.bib"
@@ -591,10 +596,11 @@ HTML
 
   printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
   review_scenarios="$root/fixtures/review-scenarios.json"
-  node -e 'const review = require(process.argv[1]); console.log(review.fixture); for (const state of review.scenarios) console.log(state.id)' \
+  node -e 'const review = require(process.argv[1]); console.log(review.fixture); console.log(review.format); for (const state of review.scenarios) console.log(state.id)' \
     "$review_scenarios" > "$config/shared"
   review="$root/$(head -n 1 "$config/shared")"
-  tail -n +2 "$config/shared" > "$config/shared-names"
+  review_format=$(sed -n '2p' "$config/shared")
+  tail -n +3 "$config/shared" > "$config/shared-names"
   manifest "$app" "$config/states"
   select_states() {
     if [[ -n "$only" ]]; then
