@@ -458,6 +458,7 @@ impl Session {
             scene.footer.extend(found.take(3));
             return;
         };
+        scene.footer.clear();
         let mut about = None;
         let mut option = |key: String, label: String, press: Press, checked: Option<bool>| {
             scene.buttons.push(PickerButton {
@@ -699,16 +700,19 @@ impl Session {
                     }
                     about = Some(lines.join("\n"));
                 }
-                controls.push(option(
+                // Returning is navigation, never a style to mark or apply with Return.
+                scene.footer.push(option(
                     "references".into(),
                     say("picker-format-back-to-references"),
                     Press::Escape,
                     None,
                 ));
-                groups.push(PickerButtonGroup {
-                    label: Some(say("picker-format-options")),
-                    buttons: controls,
-                });
+                if !controls.is_empty() {
+                    groups.push(PickerButtonGroup {
+                        label: Some(say("picker-format-options")),
+                        buttons: controls,
+                    });
+                }
                 if let Some(control) = control
                     .as_ref()
                     .filter(|id| groups.iter().any(|g| g.buttons.contains(*id)))
@@ -738,6 +742,7 @@ impl Session {
         });
         let visible = |id: &str| {
             id == "escape"
+                || scene.footer.iter().any(|action| action == id)
                 || closes.as_deref() == Some(id)
                 || repair.is_some_and(|button| button == id)
                 || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
@@ -745,7 +750,6 @@ impl Session {
         scene.buttons.retain(|button| visible(&button.id));
         bindings.retain(|binding| binding.1.is_none() && visible(&binding.0));
         scene.row_menus.clear();
-        scene.footer.clear();
         scene.format_button = None;
         scene.main = marked.clone();
         scene.panel = Some(PickerPanel::Menu {

@@ -223,6 +223,14 @@ pub fn change_settings(
                 set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
                 return change(owner, opened, |portable| {
                     let _ = set_preference(portable, key, &value);
+                    // Apply a preset once. A later explicit row choice still wins.
+                    if key == Preference::PickerSize {
+                        portable.density = match portable.picker_size() {
+                            PickerSize::Compact => Some(Density::Small),
+                            PickerSize::Standard => None,
+                            PickerSize::Large => Some(Density::Large),
+                        };
+                    }
                 });
             }
             SettingsChangeRequest::SetAiSearch { app, enabled } => {
@@ -2712,6 +2720,26 @@ mod tests {
                 assert_eq!(saved.libraries.len(), 1);
             }
             assert_eq!(mutations.load(Ordering::Relaxed), 1);
+        }
+    }
+
+    #[test]
+    fn picker_size_sets_a_balanced_row_default_without_changing_reading_preferences() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let owner = Owner::open(path.clone());
+        set_key(&owner, "text_size", "larger".into()).unwrap();
+        for (size, rows) in [
+            ("compact", Density::Small),
+            ("large", Density::Large),
+            ("standard", Density::Medium),
+        ] {
+            set_key(&owner, "picker_size", size.into()).unwrap();
+            let saved = super::super::load(&path).settings.portable;
+            assert_eq!(saved.density(), rows);
+            assert_eq!(saved.text_size(), TextSize::Larger);
+            set_key(&owner, "density", "small".into()).unwrap();
+            assert_eq!(super::super::load(&path).settings.portable.density(), Density::Small);
         }
     }
 
