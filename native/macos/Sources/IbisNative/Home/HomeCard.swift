@@ -63,25 +63,39 @@ struct HomeCardView: View {
                 if let action = row.action, case let .openLink(url) = action.target, let link = URL(string: url) {
                     Link(destination: link) { Text(action.label) }
                 }
-                if let tick = row.tick {
-                    Toggle(isOn: Binding(get: { tick.on }, set: { on in
-                        focused = row.id
-                        answer(.set(on: on, row: row.id))
-                    })) {
-                        VStack(alignment: .leading) {
-                            Text(row.title ?? "").fixedSize(horizontal: false, vertical: true)
-                            if let line = row.line {
-                                Text("− " + line.before).font(.callout.monospaced()).foregroundStyle(.secondary)
-                                Text("+ " + line.after).font(.callout.monospaced())
-                                ForEach(row.details ?? [], id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
+                    if let tick = row.tick {
+                        Toggle(isOn: Binding(get: { tick.on }, set: { on in
+                            focused = row.id
+                            answer(.set(on: on, row: row.id))
+                        })) {
+                            VStack(alignment: .leading) {
+                                Text(row.title ?? "").fixedSize(horizontal: false, vertical: true)
+                                if let line = row.line {
+                                    Text("− " + line.before).font(.callout.monospaced()).foregroundStyle(.secondary)
+                                    Text("+ " + line.after).font(.callout.monospaced())
+                                    ForEach(row.details ?? [], id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                                }
                             }
                         }
+                        .toggleStyle(.checkbox)
+                        .modifier(TakesFocus(focused: $focused, id: row.input == nil ? row.id : nil))
+                        .disabled(!tick.enabled)
+                    } else if row.choice == nil, let title = row.title {
+                        Text(title).textSelection(.enabled)
                     }
-                    .toggleStyle(.checkbox)
-                    .modifier(TakesFocus(focused: $focused, id: row.input == nil ? row.id : nil))
-                    .disabled(!tick.enabled)
-                } else if row.choice == nil, let title = row.title {
-                    Text(title).textSelection(.enabled)
+                    if let more = row.more {
+                        Spacer(minLength: 0)
+                        let open = more.lines != nil
+                        Toggle(isOn: Binding(get: { open }, set: { answer(.open(open: $0, row: row.id)) })) {
+                            Label(more.label, systemImage: open ? "chevron.down" : "chevron.forward")
+                        }
+                        .toggleStyle(.button)
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .fixedSize()
+                        .accessibilityLabel(Text(more.label + " " + (row.title ?? "")))
+                    }
                 }
                 if let preview = row.preview {
                     let lines = SharePreview.lines(row.details ?? [], styled: preview.styled ?? [])
@@ -120,17 +134,12 @@ struct HomeCardView: View {
                 ))
                 .focused($focused, equals: row.id)
             }
-            if let more = row.more {
-                DisclosureGroup(isExpanded: Binding(get: { more.lines != nil }, set: { open in
-                    if open == (more.lines == nil) { answer(.open(open: open, row: row.id)) }
-                })) {
-                    ForEach((more.lines ?? []).indices, id: \.self) { index in
-                        Text(more.lines?[index] ?? "").textSelection(.enabled)
-                    }
-                } label: {
-                    Text(more.label).accessibilityLabel(Text(more.label + " " + (row.title ?? "")))
+            if let lines = row.more?.lines {
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                    ForEach(lines.indices, id: \.self) { Text(lines[$0]).textSelection(.enabled) }
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(supportingInk)
+                .padding(.leading, DesignTokens.gapPage)
             }
             if let action = row.action {
                 switch action.target {
@@ -167,12 +176,12 @@ struct HomeCardView: View {
 
     private var sheet: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            Text(card.heading).font(sharing ? .title3.weight(.semibold) : .headline)
+            Text(card.heading).font(.title3.weight(.semibold))
                 .accessibilityAddTraits(.isHeader).textSelection(.enabled)
             if store.preparingCard, let status = store.job?.status {
                 Text(status)
             } else if let message = store.messages[.library] ?? card.message {
-                Text(message).foregroundStyle(sharing ? supportingInk : Color.primary).textSelection(.enabled)
+                Text(message).foregroundStyle(supportingInk).textSelection(.enabled)
             }
             if let report = store.cardReport {
                 Text(report.message).textSelection(.enabled)
@@ -212,7 +221,7 @@ struct HomeCardView: View {
             }
             .disabled(store.busy && !store.preparingCard)
             .frame(minHeight: sharing ? nil : 260, idealHeight: shareHeight ?? MacLayout.sheetSize.height, maxHeight: shareHeight)
-            if sharing { Divider() }
+            Divider()
             HStack {
                 ForEach(card.buttons.filter { $0.role == .back || $0.role == .more }, id: \.self) { button in
                     Button(button.label) { press(button) }.disabled(store.busy || !button.enabled)

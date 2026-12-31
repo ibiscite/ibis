@@ -580,6 +580,12 @@ impl Sheet {
         if let Some(heading) = &row.heading {
             part.append(&card_heading(heading, "heading"));
         }
+        let decisions = row.more.as_ref().map(|_| {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+            part.append(&line);
+            line
+        });
+        let title_row = decisions.as_ref().unwrap_or(&part);
         if let Some(tick) = row.tick {
             let (weak, owner) = (Rc::downgrade(self), Rc::downgrade(home));
             let check = check(row, tick, self.sharing, move |act| {
@@ -590,7 +596,8 @@ impl Sheet {
             if tick.enabled && row.input.is_none() {
                 self.focus_row(&row.id, &check);
             }
-            part.append(&check);
+            check.set_hexpand(true);
+            title_row.append(&check);
         } else if let Some(choice) = &row.choice {
             let names: Vec<_> = choice.options.iter().map(String::as_str).collect();
             let title = row.title.as_deref().unwrap_or_default();
@@ -623,7 +630,7 @@ impl Sheet {
                 }
             });
         } else if let Some(title) = &row.title {
-            part.append(&label(title));
+            title_row.append(&label(title));
         }
         if row.line.is_none() {
             for text in &row.details {
@@ -673,27 +680,27 @@ impl Sheet {
         }
         if let Some(more) = &row.more {
             let name = format!("{} {}", more.label, row.title.as_deref().unwrap_or_default());
-            let disclosure = gtk::Expander::new(Some(&more.label));
+            let disclosure = gtk::ToggleButton::with_label(&more.label);
+            disclosure.add_css_class("flat");
+            disclosure.set_valign(gtk::Align::Center);
             disclosure.update_property(&[gtk::accessible::Property::Label(&name)]);
-            let contents = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+            disclosure.set_active(more.lines.is_some());
+            title_row.append(&disclosure);
             for line in more.lines.iter().flatten() {
-                contents.append(&dim(line));
+                part.append(&dim(line));
             }
-            disclosure.set_child(Some(&contents));
-            disclosure.set_expanded(more.lines.is_some());
             let (weak, owner, id) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone());
-            disclosure.connect_expanded_notify(move |widget| {
+            disclosure.connect_toggled(move |widget| {
                 if let (Some(sheet), Some(home)) = (weak.upgrade(), owner.upgrade()) {
                     sheet.answer(
                         &home,
                         CardAct::Open {
                             row: id.clone(),
-                            open: widget.is_expanded(),
+                            open: widget.is_active(),
                         },
                     );
                 }
             });
-            part.append(&disclosure);
         }
         if let Some(action) = row.action.clone() {
             let press = button(&action.label, false);
