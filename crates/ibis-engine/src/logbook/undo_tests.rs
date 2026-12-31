@@ -324,18 +324,24 @@ fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
     let list = p.list();
     let mut program = fs::File::options().append(true).open(&p.path).unwrap();
     let edit = format!("{list}{ELM}");
-    let edited = p.try_edit(&edit);
-    if cfg!(target_os = "macos") && edited.is_ok() {
-        // A busy Mac didn't say in time. The change stands, and the late save is kept.
+    // A busy Mac didn't say in time. The change stands, and the late save is kept.
+    let late = |mut program: fs::File, now: &str| {
         program.write_all(b"% late").unwrap();
         drop(program);
         file::settle_beside(&p.files.lock().unwrap(), &p.path).unwrap();
         let kept = fs::read_to_string(p.path.with_file_name("refs (other save 1).bib")).unwrap();
-        assert!(kept == format!("{list}% late") && p.list() == edit);
-        return;
+        assert!(kept == format!("{list}% late") && p.list() == now);
+    };
+    let edited = p.try_edit(&edit);
+    if cfg!(target_os = "macos") && edited.is_ok() {
+        return late(program, &edit);
     }
     assert_eq!(edited.unwrap_err().kind(), WriteProblem::OpenElsewhere);
-    assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    let undone = p.undo(&id);
+    if cfg!(target_os = "macos") && undone.is_ok() {
+        return late(program, "");
+    }
+    assert_eq!(undone.unwrap_err().kind(), WriteProblem::OpenElsewhere);
     assert!(!p.book.is_open() && p.list() == list);
     program.write_all(OAK.replace("oak", "yew").as_bytes()).unwrap();
     drop(program);
@@ -865,16 +871,23 @@ fn without_history_the_undo_of_an_addition_ends_with_ibis() {
 /// An entry that somebody gave another key is there still, so Undo never says that nothing is left.
 #[test]
 fn an_addition_under_another_key_is_changed_not_gone() {
-    let p = Project::new();
-    fs::remove_file(&p.path).unwrap();
-    let step = bib::step(&p.path, None, OAK).unwrap();
-    let change = Change::by_person("add", "Add".into(), vec![step]).unwrap();
-    let made = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(())).unwrap();
-    let renamed = OAK.replacen("oak", "elder", 1);
-    assert_ne!(renamed, OAK);
-    fs::write(&p.path, &renamed).unwrap();
-    assert!(!matches!(p.undo(&made.change), Ok(Became::Gone | Became::TakenBack)));
-    assert_eq!(p.list(), renamed);
+    // The first entry of a new list, and one added to a list that was there.
+    for before in [None, Some("@book{moss,title={Invented Moss}}\n")] {
+        let p = Project::new();
+        match before {
+            Some(text) => fs::write(&p.path, text).unwrap(),
+            None => fs::remove_file(&p.path).unwrap(),
+        }
+        let after = format!("{}{OAK}", before.unwrap_or_default());
+        let step = bib::step(&p.path, before, &after).unwrap();
+        let change = Change::by_person("add", "Add".into(), vec![step]).unwrap();
+        let made = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(())).unwrap();
+        let renamed = after.replacen("oak", "elder", 1);
+        assert_ne!(renamed, after);
+        fs::write(&p.path, &renamed).unwrap();
+        assert!(!matches!(p.undo(&made.change), Ok(Became::Gone | Became::TakenBack)));
+        assert_eq!(p.list(), renamed);
+    }
 }
 
 #[test]

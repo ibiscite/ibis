@@ -181,6 +181,9 @@ impl Logbook {
                         Why::Used(name)
                     })
                 });
+                let renamed = matches!((now, &step.document), (Now::Before | Now::Gone, Document::Bib { .. }))
+                    && (step.document.file()).is_some_and(|path| super::bib::renamed(path, &step.edits[place]));
+                let now = if renamed { Now::Changed } else { now };
                 record.states[at][place] = match (now, needed) {
                     (Now::Before, _) => State::Gone,
                     // An addition is over. What Ibis changed can still come back with an older copy.

@@ -721,20 +721,23 @@ impl Sending<'_, '_> {
             .append_pair("upload", upload_key)
             .finish();
         self.next(|client| {
-            let registered = client.post_form(&file, &form)?;
-            if registered.status().as_u16() != 204 || !client.pinned(&registered) {
-                return Err(client.status(&registered).into());
-            }
-            header(&registered, LAST_VERSION)
-                .and_then(|version| version.parse().ok())
-                .ok_or_else(|| WriteProblem::ZoteroWrite.into())
+            let registered = client.post_form(&file, &form).and_then(|registered| {
+                if registered.status().as_u16() != 204 || !client.pinned(&registered) {
+                    return Err(client.status(&registered).into());
+                }
+                header(&registered, LAST_VERSION)
+                    .and_then(|version| version.parse().ok())
+                    .ok_or_else(|| WriteProblem::ZoteroWrite.into())
+            });
+            // The answer can get lost after Zotero took the file, so ask what it has.
+            registered.or_else(|why| client.holds(library, key, &md5).ok_or(why))
         })
     }
 }
 
 /// Five minutes, and more for a file that a slow line can't send in that time.
 fn upload_time(size: u64) -> Duration {
-    Duration::from_secs(300 + size / (200 * 1024))
+    Duration::from_secs(300 + size / (40 * 1024))
 }
 
 /// Why nothing more may be sent: the person stopped it, or turned Online actions off.
@@ -1011,6 +1014,13 @@ impl Client {
             return Err(self.status(&response).into());
         }
         Ok(response)
+    }
+
+    /// The version of the attachment `key`, if it holds the file with this checksum.
+    fn holds(&self, library: &str, key: &str, md5: &str) -> Option<u64> {
+        let item: Value = read_json(self.get(&format!("{library}/items/{key}")).ok()?).ok()?;
+        let same = item["key"] == key && item["data"]["md5"] == md5;
+        item["version"].as_u64().filter(|_| same)
     }
 
     fn unanswered(&self, error: &ureq::Error) -> WriteError {
@@ -2322,6 +2332,16 @@ pub(super) mod tests {
 
     #[test]
     fn a_pdf_is_uploaded_to_the_same_zotero_and_trashed_with_its_item() {
+        upload_and_trash(false);
+    }
+
+    /// Zotero took the file, and only its answer got lost.
+    #[test]
+    fn a_pdf_whose_last_answer_got_lost_is_saved_and_can_be_trashed() {
+        upload_and_trash(true);
+    }
+
+    fn upload_and_trash(lost: bool) {
         let bytes = b"%PDF-1.4 invented".to_vec();
         let md5: String = {
             use md5::{Digest, Md5};
@@ -2329,7 +2349,16 @@ pub(super) mod tests {
         };
         let sent = bytes.clone();
         let (mut item_key, mut attachment_key) = (String::new(), String::new());
-        let (client, worker) = zotero(14, move |step, request, root| {
+        let (client, worker) = zotero(14 + usize::from(lost), move |step, request, root| {
+            if lost && step == 10 {
+                return (
+                    format!("GET /api/users/0/items/{attachment_key}"),
+                    "200 OK",
+                    6,
+                    json!({"key":attachment_key, "version":6, "data":{"md5":md5}}),
+                );
+            }
+            let step = if lost && step > 10 { step - 1 } else { step };
             let payload = request.json();
             let form: std::collections::BTreeMap<String, String> =
                 url::form_urlencoded::parse(&request.body).into_owned().collect();
@@ -2421,7 +2450,11 @@ pub(super) mod tests {
                     assert_eq!(form["upload"], "UPLOAD1");
                     (
                         format!("POST /api/users/0/items/{attachment_key}/file"),
-                        "204 No Content",
+                        if lost {
+                            "500 Internal Server Error"
+                        } else {
+                            "204 No Content"
+                        },
                         6,
                         Value::Null,
                     )

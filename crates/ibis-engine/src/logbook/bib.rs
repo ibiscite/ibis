@@ -120,6 +120,18 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
     Ok(step)
 }
 
+/// Whether somebody gave an added entry another key, so that it is there still.
+pub(super) fn renamed(path: &Path, edit: &Edit) -> bool {
+    let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
+    let Some(ours) = ours.filter(|_| edit.before.is_none()) else {
+        return false;
+    };
+    let Ok(text) = write::bib::read(path) else {
+        return false;
+    };
+    BibFile::for_adding(ours).is_ok_and(|ours| List::read(&text).is_ok_and(|list| list.renamed(&ours)))
+}
+
 /// A surviving key must not take over another surviving key's work.
 /// Compare only bodies that changed hands, wherever they stand in the file.
 fn swapped(old: &BibFile<'_>, new: &BibFile<'_>) -> bool {
@@ -444,6 +456,13 @@ impl<'a> List<'a> {
         Some(place)
     }
 
+    /// Whether an entry of `ours` stands here under another key.
+    fn renamed(&self, ours: &BibFile<'_>) -> bool {
+        let body = |entry: &Entry<'_>| entry.rekeyed(entry.text(), "");
+        let bodies: HashSet<_> = ours.entries().iter().map(body).collect();
+        self.file.entries().iter().any(|entry| bodies.contains(&body(entry)))
+    }
+
     fn now(&self, edit: &Edit) -> Now {
         if self.locate(edit, true).is_some() {
             Now::After
@@ -641,13 +660,10 @@ impl Carrier for Bib<'_> {
                 let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
                 let ours = ours.and_then(|text| BibFile::for_adding(text).ok());
                 let gone = ours.is_some_and(|ours| {
-                    // Under another key it is there still.
-                    let body = |entry: &Entry<'_>| entry.rekeyed(entry.text(), "");
-                    let bodies: HashSet<_> = ours.entries().iter().map(body).collect();
-                    let ours = ours.pieces();
-                    !ours.is_empty()
-                        && ours.iter().all(|piece| matches!(list.at(&spot(piece)), Ok(None)))
-                        && !list.file.entries().iter().any(|entry| bodies.contains(&body(entry)))
+                    let pieces = ours.pieces();
+                    !pieces.is_empty()
+                        && pieces.iter().all(|piece| matches!(list.at(&spot(piece)), Ok(None)))
+                        && !list.renamed(&ours)
                 });
                 return Ok(Seen {
                     now: vec![if gone { Now::Gone } else { Now::Changed }],

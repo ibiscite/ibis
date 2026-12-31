@@ -350,7 +350,7 @@ fn the_rest(item: &str, words: &str) -> String {
     let item: serde_json::Map<String, Value> = serde_json::from_str(item).unwrap_or_default();
     let named = |field: &str| {
         let titles = ["title", "publicationTitle", "bookTitle", "proceedingsTitle"];
-        titles.contains(&field) || matches!(field, "date" | "DOI")
+        titles.contains(&field) || field == "DOI"
     };
     let mut lines = Vec::new();
     for (name, value) in &item {
@@ -364,7 +364,9 @@ fn the_rest(item: &str, words: &str) -> String {
                 }
             }
             // Words that another field holds too are named for each of them.
-            Value::String(text) if text.is_empty() || named(name) && said.contains(&text.trim()) => {}
+            Value::String(text)
+                if text.is_empty()
+                    || (named(name) || name == "date" && text.len() == 4) && said.contains(&text.trim()) => {}
             Value::String(text) => {
                 lines.push(format!("{}: {text}", item_field(name)));
             }
