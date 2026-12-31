@@ -351,9 +351,9 @@ class WordApp:
         assert found == 1, f"{words!r} is there {found} times"
 
     def leave_note(self):
-        """A click behind a note's number, where Word left the cursor in the note."""
-        self.ask("""if ($word.Selection.StoryType -eq 2) { foreach ($n in $d.Footnotes) {
-            if ($n.Range.Start -le $word.Selection.Start -and $n.Range.End -ge $word.Selection.Start) { Go ($d.Range($n.Reference.End, $n.Reference.End)); break } } }""")
+        """The next letter belongs in the text, behind the number of the new note."""
+        story = self.ask("$word.Selection.StoryType")
+        assert story == 1, "the cursor stayed in the new note"
 
     def undo(self):
         self.front()

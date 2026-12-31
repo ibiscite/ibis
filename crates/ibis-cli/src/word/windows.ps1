@@ -279,9 +279,13 @@ function Test-EditsCurrent($index, $edits) {
   $true
 }
 
+# Word takes reading a paragraph's own OutlineLevel for a change of it: Undo
+# then selects the paragraph, and the next letter replaces it.
+function Outline-Level($paragraph) { [int]$paragraph.Range.ParagraphFormat.OutlineLevel }
+
 function Paragraph-Snapshot($paragraph) {
   if ($null -eq $paragraph) { return $null }
-  @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = [int]$paragraph.OutlineLevel }
+  @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = (Outline-Level $paragraph) }
 }
 
 # The text before a place, for the space a citation needs there. After a raised
@@ -340,7 +344,7 @@ function Selection-Snapshot($doc, $range, $outline) {
   $headings = @()
   if ($outline) {
     $headings = @(foreach ($item in $doc.Paragraphs) {
-      if ($item.OutlineLevel -lt 10) { Paragraph-Snapshot $item }
+      if ((Outline-Level $item) -lt 10) { Paragraph-Snapshot $item }
     })
   }
   foreach ($field in $bucket.Fields) {
@@ -382,6 +386,21 @@ function Test-CursorWaits($doc, $range, $at) {
   $live.StoryType -eq $range.StoryType -and $live.End -eq $at
 }
 
+# Word takes the cursor along into a new note, and the next letter would land
+# there. Give it back to where the person was writing, behind the new mark if
+# they waited right there.
+function Add-Note($doc, $at) {
+  $point = $at.Start
+  $place = $doc.ActiveWindow.Selection.Range
+  $here = $place.StoryType -eq 1 -and $place.Start -eq $point -and $place.End -eq $point
+  $note = $doc.Footnotes.Add($at)
+  $live = $doc.ActiveWindow.Selection
+  $taken = $live.StoryType -eq 2 -and $live.InRange($note.Range)
+  if ($here -and ($taken -or ($live.StoryType -eq 1 -and $live.End -eq $point))) { Move-Past $note }
+  elseif ($taken) { $place.Select() }
+  return $note
+}
+
 function Move-Past($note, $field) {
   $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
   if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
@@ -420,7 +439,7 @@ function Add-Citation($doc, $range, $request, $edit, $pinned) {
   $point = $range.Start
   try {
     if ($inNote) {
-      $note = $doc.Footnotes.Add($range)
+      $note = Add-Note $doc $range
       $range = $note.Range
       $range.Collapse(0)
     }
@@ -840,7 +859,7 @@ function Move-Citations($doc, $steps, $index, $survey) {
       $target = (Field-Range $entry.code $entry.result).Duplicate
       $target.Collapse(0)
       if ($timer) { $noteTimer.Start() }
-      $note = $doc.Footnotes.Add($target)
+      $note = Add-Note $doc $target
       if ($timer) { $noteTimer.Stop(); $copyTimer.Start() }
       try {
         # Adding a mark can extend a range ending there. Read both ends anew.
