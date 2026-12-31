@@ -313,7 +313,11 @@ final class SettingsModel: ObservableObject {
         } else {
             // Welcome needs the saved settings without opening a Settings page.
             enqueue { [self] in
-                do { useSaved(try await engine.readSettings()) }
+                do {
+                    let reply = try await engine.readSettings()
+                    if saved == nil { problem = nil }
+                    useSaved(reply)
+                }
                 catch { await readFailed() }
             }
         }

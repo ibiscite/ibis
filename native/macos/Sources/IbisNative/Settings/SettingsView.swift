@@ -37,25 +37,7 @@ struct SettingsRoot: View {
                         .id(screen.detail)
                         .id(screen.open)
                 } else if let problem = model.problem {
-                    Form {
-                        SettingsWarning(message: model.file?.note ?? problem)
-                        Button(PickerWords.text(.tryAgain)) { model.read() }
-                        ForEach((model.file?.recovery ?? []).compactMap { SettingsDeclaration.rows[$0] }, id: \.id) { row in
-                            if case let .action(button) = row.control {
-                                if row.binding == .action(key: .openSettingsFile) {
-                                    Button(SettingsDeclaration.text(button), action: model.openSettingsFile)
-                                } else if row.binding == .action(key: .openLanguageSettings) {
-                                    Button(SettingsDeclaration.text(button), action: model.openLanguageSettings)
-                                }
-                            } else if row.binding == .native(key: .loginItem) {
-                                Toggle(SettingsDeclaration.text(row.label), isOn: Binding(
-                                    get: { loginItem.status.isOn }, set: loginItem.setEnabled))
-                                    .disabled(!loginItem.status.canToggle)
-                                LoginItemNotice(item: loginItem)
-                            }
-                        }
-                        if let aiAdditions { AiAdditionsSettings(additions: aiAdditions) }
-                    }.formStyle(.grouped)
+                    SettingsRecovery(model: model, loginItem: loginItem, problem: problem, aiAdditions: aiAdditions)
                 } else { ProgressView() }
                 if let undo = model.resetUndo {
                     Divider()
@@ -129,7 +111,11 @@ struct SettingsRoot: View {
                 if model.searching {
                     ProgressView().controlSize(.small).selectionDisabled()
                 } else if let problem = model.searchProblem {
-                    Text(problem).foregroundStyle(.secondary)
+                    SettingsWarning(message: problem).selectionDisabled()
+                    Button(PickerWords.text(.tryAgain)) {
+                        model.search()
+                        searchFocus = true
+                    }.selectionDisabled()
                 } else if model.matches.isEmpty {
                     Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(.secondary)
                     Button(SettingsDeclaration.text("settings-clear-query")) { model.query = ""; searchFocus = true }
@@ -201,6 +187,38 @@ struct SettingsRoot: View {
         .tag(SidebarRow.pane(pane.id))
     }
 
+}
+
+/// First launch and Settings offer the same ways to repair an unreadable file.
+struct SettingsRecovery: View {
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var loginItem: LoginItem
+    let problem: String
+    var aiAdditions: AiAdditions?
+
+    var body: some View {
+        Form {
+            SettingsWarning(message: model.file?.note ?? problem)
+            Button(PickerWords.text(.tryAgain), action: model.read)
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.busy)
+            ForEach((model.file?.recovery ?? []).compactMap { SettingsDeclaration.rows[$0] }, id: \.id) { row in
+                if case let .action(button) = row.control {
+                    if row.binding == .action(key: .openSettingsFile) {
+                        Button(SettingsDeclaration.text(button), action: model.openSettingsFile)
+                    } else if row.binding == .action(key: .openLanguageSettings) {
+                        Button(SettingsDeclaration.text(button), action: model.openLanguageSettings)
+                    }
+                } else if row.binding == .native(key: .loginItem) {
+                    Toggle(SettingsDeclaration.text(row.label), isOn: Binding(
+                        get: { loginItem.status.isOn }, set: loginItem.setEnabled))
+                        .disabled(!loginItem.status.canToggle)
+                    LoginItemNotice(item: loginItem)
+                }
+            }
+            if let aiAdditions { AiAdditionsSettings(additions: aiAdditions) }
+        }.formStyle(.grouped)
+    }
 }
 
 private struct SettingsBody: View {
