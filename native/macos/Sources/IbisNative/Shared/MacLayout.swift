@@ -29,8 +29,6 @@ enum MacLayout {
     static let settingsProgressWidth = settingsFieldWidth / 2
     /// The new entry's BibTeX in the picker's addition card.
     static let codePreviewHeight: CGFloat = 128
-    /// The sample page above the picker's list of formats; a longer one scrolls.
-    static let samplePageHeight: CGFloat = 176
     /// Every Settings row is this tall at least: a title and its one help line.
     static let settingsRowHeight: CGFloat = 2 * iconWidth - DesignTokens.gapRelated
     /// The Ibis window opens at this size and shrinks to the minimum. Its
