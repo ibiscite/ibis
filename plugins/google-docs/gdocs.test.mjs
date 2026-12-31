@@ -876,6 +876,20 @@ test("a co-author typing elsewhere does not refuse a citation", async () => {
   assert.equal(doc.line.value, "First (Vale, 2024). Second. Third.");
 });
 
+test("a citation cannot move to the surviving copy of a repeated paragraph", async () => {
+  const intro = "Introduction.\n", line = "Marshes retain carbon.";
+  for (const start of [intro.length, intro.length + line.length + 1]) {
+    const doc = new Doc(intro + line + "\n" + line, start + line.length - 1);
+    doc.beforeWrite = () => {
+      doc.data.text = doc.data.text.replace(line + "\n" + line, line);
+      doc.offset = intro.length + line.length - 1;
+      doc.revision++;
+    };
+    await assert.rejects(doc.insert(), /changed/);
+    assert.equal(doc.batches.length, 0);
+  }
+});
+
 test("a citation never lands in another place that looks the same", async () => {
   const doc = new Doc("Marshes retain carbon. Rivers release carbon.", 21);
   const typing = () => { doc.data.text = doc.data.text.replace("Marshes", "Salt marshes"); doc.revision++; };
