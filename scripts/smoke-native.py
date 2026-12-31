@@ -684,7 +684,8 @@ def journey_main(args):
         app = MacApp(args.app, profile)
         native.app = app
         # Ibis shows its picker once it starts; wait for the library, then hide it.
-        wait_for(native.ibis_focused, "the first picker has the keyboard", timeout=60)
+        wait_for(lambda: native.ibis_focused() and shows(native.ibis_strings(), JOURNEY_TITLE),
+                 "the first picker has the keyboard and shows the library", timeout=60)
         native.key("Escape")
         wait_for(lambda: not native.picker_onscreen(), "Escape hides the first picker")
         passed("the app starts and Escape hides its first picker")
