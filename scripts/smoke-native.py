@@ -143,8 +143,7 @@ class MacOS:
             raise Unavailable(str(error)) from None
         self.app = None  # The Ibis process, set by the journey.
         self.last_picker = self.last_shown = None
-        self.started_terminal = not running("Terminal")
-        self.started_textedit = False
+        self.collector_pid = None
         self.collector = self.editor = None
 
     def helper(self, *arguments):
@@ -228,7 +227,6 @@ class MacOS:
 
     def open_document(self, document):
         subprocess.run(["open", "-a", "TextEdit", str(document)], check=True, timeout=30)
-        self.started_textedit = True
         def textedit():
             front = self.front()
             return front if front["bundle"] == "com.apple.TextEdit" else None
@@ -292,20 +290,22 @@ class MacOS:
         # Darwin ps escapes newlines, and framework Python can replace its launcher executable.
         code = SYNTHETIC_EDITOR_SCRIPT.replace("\n", r"\012")
         expected = " -c " + code + " " + " ".join(self.collector_arguments)
-        assert (process.returncode == 0 and len(fields) == 2 and fields[0][0] not in "TZ"
-                and fields[1].endswith(expected)), "The exact Terminal collector is no longer reading"
+        if process.returncode or len(fields) != 2 or fields[0][0] in "TZ" or not fields[1].endswith(expected):
+            raise AssertionError("The exact Terminal collector is no longer reading")
 
     def close(self):
         self.kept_clipboard.__exit__(None, None, None)
+        # A person can open another window while the journey is running.
+        if self.editor:
+            self.helper("close-document", self.editor, self.document_path)
         if self.collector:
-            subprocess.run(["pkill", "-f", self.collector.stem], capture_output=True, timeout=10)
+            if self.collector_pid and self.collector_pid > 1:
+                with suppress(AssertionError, ProcessLookupError):
+                    self.require_live_collector()
+                    os.kill(self.collector_pid, signal.SIGTERM)
             terminal = subprocess.run(["pgrep", "-x", "Terminal"], capture_output=True, text=True, timeout=10).stdout.split()
-            if self.started_terminal:
-                subprocess.run(["pkill", "-x", "Terminal"], capture_output=True, timeout=10)
-            elif terminal:
-                self.helper("close", terminal[0], self.collector.stem)
-        if self.started_textedit:
-            subprocess.run(["pkill", "-x", "TextEdit"], capture_output=True, timeout=10)
+            for pid in terminal:
+                self.helper("close", pid, self.collector.stem)
 
 
 class LibraryPage:
