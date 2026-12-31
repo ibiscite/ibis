@@ -1606,6 +1606,7 @@ home-checked =
     }
 home-local-check = 已离线检查。打开“在线操作”即可同时检查 DOI。
 home-incomplete-check = 文稿中有一部分无法检查。
+document-tex-branch = Ibis 无法确定此 LaTeX 条件语句中哪些引文会生效。
 home-check-marker = 无法读取的引用标记
 home-check-field = 引用信息已损坏。请重新插入
 home-check-missing = { $key } 不在你的文献库中

@@ -126,6 +126,8 @@ pub enum ScanProblem {
     /// A braced locator that is not one, such as `{about here}`.
     Locator,
     InvalidScan,
+    /// A TeX conditional may change which citations are active.
+    UncertainBranch,
     /// A citation Word or Writer keeps up to date, with damaged details.
     DamagedField,
     /// More text than one reading may spend; nothing after it was read.
@@ -173,8 +175,11 @@ pub struct Manuscript {
 }
 
 impl Manuscript {
-    /// Whether the whole text was read: no limit or cancellation stopped it.
+    /// Whether the scan covered the whole document without losing track of active branches.
     pub fn complete(&self) -> bool {
-        !self.problems.iter().any(|problem| problem.kind == ScanProblem::TooLong)
+        !self
+            .problems
+            .iter()
+            .any(|problem| matches!(problem.kind, ScanProblem::TooLong | ScanProblem::UncertainBranch))
     }
 }

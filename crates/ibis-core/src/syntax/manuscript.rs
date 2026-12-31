@@ -44,13 +44,7 @@ pub struct Keys {
 pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Option<Keys> {
     let mut keys = Keys::default();
     let (scan, ranges, _) = read(kind, text, stop, &mut keys.labels);
-    if !scan.complete()
-        || scan
-            .problems
-            .iter()
-            .any(|problem| problem.kind == ScanProblem::InvalidScan)
-        || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len()
-    {
+    if !scan.complete() || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len() {
         return None;
     }
     let values = scan.citations.into_iter().flat_map(|citation| {
@@ -337,7 +331,7 @@ fn read(
                 if let Some(at) = tex.uncertain {
                     out.problems.push(ScanFinding {
                         place: places.at(at),
-                        kind: ScanProblem::InvalidScan,
+                        kind: ScanProblem::UncertainBranch,
                     });
                 }
                 walk_tex(text, &tex, &mut work, &mut places, &mut out, &mut keys, &mut facts);

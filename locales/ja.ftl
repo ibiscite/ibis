@@ -1355,6 +1355,7 @@ home-checked =
     }
 home-local-check = オフラインで確認しました。DOIも確認するには、オンライン操作をオンにしてください。
 home-incomplete-check = 書類の一部を確認できませんでした。
+document-tex-branch = この LaTeX の条件分岐でどの引用が有効になるかを Ibis が判別できませんでした。
 home-check-marker = 読み取れない引用マーカー
 home-check-field = 情報が壊れた引用です。挿入し直してください
 home-check-missing = ライブラリに{ $key }がありません。

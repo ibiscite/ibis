@@ -1760,6 +1760,7 @@ home-checked =
     }
 home-local-check = تحقّق دون اتصال. فعّل الإجراءات عبر الإنترنت لفحص معرّفات DOI أيضًا.
 home-incomplete-check = تعذّر التحقق من جزء من المستند.
+document-tex-branch = تعذّر على Ibis تحديد الاستشهادات النشطة في عبارة LaTeX الشرطية هذه.
 home-check-marker = علامة استشهاد غير مقروءة
 home-check-field = استشهاد بياناته تالفة. أدرجه من جديد
 home-check-missing = { $key } ليس في مكتبتك

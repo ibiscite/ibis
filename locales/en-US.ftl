@@ -2070,6 +2070,7 @@ check-unread-files =
         [one] Included file wasn’t read: { $files }.
        *[other] Included files weren’t read: { $files }.
     }
+document-tex-branch = Ibis couldn’t tell which citations are active in this LaTeX conditional.
 home-check-marker = Unreadable citation marker
 home-check-page-range = The cited page falls outside the recorded range for { $key }.
 home-check-field = Citation with damaged details. Insert it again

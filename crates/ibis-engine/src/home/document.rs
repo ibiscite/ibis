@@ -678,6 +678,7 @@ pub(crate) fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
     use DocumentProblem::*;
     match problem {
         TooLong
+        | UncertainBranch
         | Unclosed
         | WithoutKey
         | TwoKeys
@@ -715,6 +716,7 @@ impl Words {
             PageOutOfRange => "home-check-page-range",
             DamagedField => "home-check-field",
             TooLong => "home-incomplete-check",
+            UncertainBranch => "document-tex-branch",
             Missing => "home-check-missing",
             Ambiguous | Duplicate => "home-check-ambiguous",
             Damaged | CutShort => "home-check-damaged",

@@ -1390,6 +1390,7 @@ home-checked =
     }
 home-local-check = Comprobado sin conexión. Activa «Acciones en línea» para verificar también los DOI.
 home-incomplete-check = No se pudo comprobar parte del documento.
+document-tex-branch = Ibis no pudo determinar qué citas están activas en este condicional de LaTeX.
 home-check-marker = Marcador de cita ilegible
 home-check-field = Cita con datos dañados. Vuelve a insertarla
 home-check-missing = { $key } no está en tu biblioteca

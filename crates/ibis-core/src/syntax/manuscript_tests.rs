@@ -391,7 +391,8 @@ fn latex_reports_uncertain_coverage_when_an_inactive_branch_may_contain_an_unkno
 \cite{live}
 \fi";
     let read = scan(TextKind::Latex, text, &|| false);
-    assert_eq!(read.problems[0].kind, ScanProblem::InvalidScan);
+    assert!(!read.complete());
+    assert_eq!(read.problems[0].kind, ScanProblem::UncertainBranch);
     assert_eq!(read.problems[0].place.line, 3);
     assert_eq!(cited(read), of(&[(3, 10, &["unknown"]), (5, 1, &["live"])]));
     assert!(super::keys(TextKind::Latex, text, &|| false).is_none());
@@ -407,7 +408,8 @@ fn latex_keeps_an_else_when_an_undeclared_test_may_own_it() {
 \iffalse\cite{hidden}\fi
 \cite{shore}";
     let read = scan(TextKind::Latex, text, &|| false);
-    assert_eq!(read.problems[0].kind, ScanProblem::InvalidScan);
+    assert!(!read.complete());
+    assert_eq!(read.problems[0].kind, ScanProblem::UncertainBranch);
     assert_eq!(
         cited(read),
         of(&[(2, 1, &["first"]), (4, 1, &["second"]), (7, 1, &["shore"])])

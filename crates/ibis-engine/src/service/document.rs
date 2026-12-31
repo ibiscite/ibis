@@ -387,6 +387,8 @@ pub enum Problem {
     /// A comment cites a page outside the reference's recorded range.
     PageOutOfRange,
     InvalidScan,
+    /// A TeX conditional may change which citations are active.
+    UncertainBranch,
     DamagedField,
     /// Reading stopped here: the text is too large or too tangled to read whole.
     TooLong,
@@ -456,6 +458,7 @@ impl From<ScanProblem> for Problem {
             ScanProblem::TwoKeys => Self::TwoKeys,
             ScanProblem::Locator => Self::Locator,
             ScanProblem::InvalidScan => Self::InvalidScan,
+            ScanProblem::UncertainBranch => Self::UncertainBranch,
             ScanProblem::DamagedField => Self::DamagedField,
             ScanProblem::TooLong => Self::TooLong,
         }
