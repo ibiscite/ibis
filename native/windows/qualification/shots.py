@@ -16,6 +16,7 @@ spec.loader.exec_module(check)
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))
 SETTINGS_PAGES = {
     "settings-general": "General",
+    "settings-picker": "Ibis Picker",
     "settings-citing": "Citing",
     "settings-shortcuts": "Shortcuts",
     "settings-ai": "AI Apps",

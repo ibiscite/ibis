@@ -36,6 +36,7 @@ SETTINGS_LIBRARIES = {"id": "settings-libraries", "library": "ready"}
 SETTINGS_PAGES = {
     "settings-general": "settings-general",
     "settings-libraries": "settings-libraries",
+    "settings-picker": "app-window-picker",
     "settings-citing": "settings-citing",
     "settings-ai": "settings-ai-apps",
     "settings-about": "settings-about-title",

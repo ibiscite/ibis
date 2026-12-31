@@ -101,6 +101,7 @@ enum ReviewState: String, CaseIterable {
     case settingsObsidian = "settings-obsidian"
     case settingsShortcutConflict = "settings-shortcut-conflict"
     case previewLink = "preview-link"
+    case settingsPicker = "settings-picker"
 
     private struct ScenarioList: Decodable {
         var scenarios: [Scenario]
@@ -207,6 +208,7 @@ enum ReviewState: String, CaseIterable {
 
     var capturesKeyWindow: Bool {
         settingsPane != nil || showsWelcome || surface == .home || self == .previewLink
+            || [.keyHelp, .citationVerification, .citationVerificationFixed, .peekPdf, .peekPdfFind].contains(self)
             || (surface == .demo && self != .demoPicker && self != .demoReveal)
     }
     private var capture: Capture { capturesKeyWindow ? .window : .rect }
@@ -235,7 +237,8 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
              .settingsSearch, .settingsShortcutConflict: .general
-        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .general
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsPicker: .picker
+        case .settingsIncreaseContrast, .settingsRightToLeft: .general
         case .settingsCiting: .citing
         case .settingsObsidian: .editors
         case .settingsShortcuts: .shortcuts
@@ -573,11 +576,14 @@ enum ReviewState: String, CaseIterable {
                 await showShortcutConflict(settings, in: window)
                 await readyKeyWindow(window)
             }
-            if self == .settingsObsidian || self == .settingsAppearance || self == .settingsAppearanceLarger {
-                let first = self == .settingsObsidian ? "obsidian-first" : "appearance-preview"
-                let last = self == .settingsObsidian ? "obsidian-last" : first
-                await scrollSettings(window, from: first, through: last) { settings.reviewSidebar }
+            if self == .settingsObsidian {
+                await scrollSettings(window, from: "obsidian-first", through: "obsidian-last") { settings.reviewSidebar }
                 await readyKeyWindow(window)
+            }
+            if settingsPane == .picker {
+                await waitFor("the live picker sample") {
+                    settings.pane == .picker && settings.reviewSidebar[.measure("appearance-preview")] != nil
+                }
             }
             reportSidebarRegions(settings.reviewSidebar, in: window)
             report("\(window.windowNumber)")
@@ -591,6 +597,10 @@ enum ReviewState: String, CaseIterable {
         let scenario = Self.scenarioList?.scenarios.first { $0.id == scenarioID }
         panel.pinned = ("example.review", "Review", screen)
         panel.choosingLibrary = true
+        if self == .referenceAddition {
+            guard let file = Self.inventedFile("Invented References.bib", "@book{reed,title={Marshes}}") else { exit(1) }
+            store.file = file
+        }
         panel.summon()
         await settle(store)
         let additions = scenario?.add ?? []
@@ -604,7 +614,74 @@ enum ReviewState: String, CaseIterable {
             store.type(query)
             await settle(store)
         }
-        if self == .citationDetails { await press("cmd-CitationDetails", in: store) }
+        switch self {
+        case .citationDetails, .details:
+            await press("cmd-CitationDetails", in: store)
+            guard case .details = store.scene?.panel else { exit(1) }
+        case .peek:
+            await press("cmd-Peek", in: store)
+            guard store.scene?.peek != nil else { exit(1) }
+        case .keyHints:
+            guard store.scene?.marked != nil else { exit(1) }
+            store.numbering = true
+        case .referenceAddition:
+            await press("save-entry", in: store)
+            guard store.scene?.buttons.contains(where: { $0.id == "confirm-save" && $0.off == nil }) == true else { exit(1) }
+        case .keyHelp, .citationVerification, .citationVerificationFixed:
+            if self == .keyHelp {
+                guard panel.showShortcuts() else { exit(1) }
+            } else {
+                guard let actions = try? MacSystemActions.running() else { exit(1) }
+                let text = "See (Iwata, 2016) and (Miro, 2024).\nVale, M. (2020). Reading the tide line."
+                let model = CitationVerification(text: text, file: store.file?.path, actions: actions)
+                panel.showCitationVerification(model)
+                await waitFor("citation verification rows") { model.review?.rows.count == 3 }
+                if self == .citationVerificationFixed {
+                    guard let index = model.review?.rows.firstIndex(where: { !$0.fix.isEmpty }) else { exit(1) }
+                    await model.fix(index)
+                    guard model.review?.rows[index].fixed == true else { exit(1) }
+                }
+            }
+            await captureSheet(on: panel)
+            return
+        case .peekPdf, .peekPdfFind:
+            guard let scene = store.scene, let row = scene.marked else { exit(1) }
+            store.press(.button(id: "read-paper", on: .row(row: row)), on: scene)
+            await waitFor("the PDF reader") { panel.companion?.isReady == true && panel.companion?.window?.isVisible == true }
+            guard let reader = panel.companion, let window = reader.window else { exit(1) }
+            if self == .peekPdfFind {
+                reader.showFind = true
+                reader.query = "harbour"
+                reader.find("harbour", moveToFirst: true)
+                await waitFor("the first search match") { reader.currentMatch != nil }
+            }
+            await waitFor("the PDF page") { reader.pageInfo[reader.current.page] != nil }
+            await readyKeyWindow(window)
+            report("\(window.windowNumber)")
+            return
+        case .previewLink:
+            guard let file = store.file,
+                  let library = Self.inventedFile("Unlinked.bib", "@book{tidal,title={The Tidal Notebook},author={Lee, Ada},year={2026}}")
+            else { exit(1) }
+            let pdf = file.deletingLastPathComponent().appendingPathComponent("tidal-notebook.pdf")
+            let reader = PreviewReader(client: PreviewClient(engine: engine),
+                request: PreviewOpenRequest(target: .file(pdf), libraryFile: library.path))
+            let controller = PreviewWindow(reader: reader, closed: {})
+            controller.showWindow(nil)
+            await waitFor("the loose PDF") { reader.isReady }
+            await waitFor("the reference sheet") {
+                if reader.linking == nil { reader.act(.linkReference) }
+                return reader.linking != nil
+            }
+            reader.linking?.send(.search(query: "tidal"))
+            await waitFor("the invented reference") {
+                reader.linking?.dialog.query == "tidal" && reader.linking?.dialog.rows.isEmpty == false
+            }
+            guard let window = controller.window else { exit(1) }
+            await captureSheet(on: window)
+            return
+        default: break
+        }
         if let filter = scenario?.formatQuery ?? scenario?.actionQuery {
             await press(scenario?.formatQuery == nil ? "cmd-Actions" : "cmd-Format", in: store)
             if !filter.isEmpty {
@@ -621,6 +698,7 @@ enum ReviewState: String, CaseIterable {
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
+        if self == .peek && store.scene?.peek == nil { trace("Peek closed before capture"); exit(1) }
         report(area(captureFrame(of: [panel])))
     }
 
@@ -628,11 +706,21 @@ enum ReviewState: String, CaseIterable {
     private var reviewSearch: String? {
         switch self {
         case .search, .draft, .details, .resultsRightToLeft: "shore"
+        case .keyHints, .keyHelp, .larger: "invented"
+        case .peekPdf, .peekPdfFind: "tidal notebook"
+        case .referenceAddition: "@book{invented,title={The Lanternmaker's Atlas},author={Vale, Ada},year={2026},publisher={Invented Press}}"
         case .resultsOne: "tide line"
         case .resultsMany: "the"
         case .resultsLongTitle: "cartographies"
         default: nil
         }
+    }
+
+    private func captureSheet(on window: NSWindow) async {
+        await waitFor("the review sheet") { window.attachedSheet?.isVisible == true }
+        guard let sheet = window.attachedSheet else { exit(1) }
+        _ = await readyWindows { [sheet] }
+        report("\(sheet.windowNumber)")
     }
 
     private func press(_ button: String, in store: SceneDriver) async {
