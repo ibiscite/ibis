@@ -543,6 +543,7 @@ struct SceneBody: View {
                         Divider()
                         DetailFields(driver: driver, scene: scene, ref: ref, index: reference,
                                      locators: locators, forms: forms, examples: examples, order: order)
+                            .id(ref.id)
                     }
                     .padding(scale.rowPadding)
                     .background { shelfMaterial }
@@ -619,6 +620,8 @@ private struct DetailFields: View {
     let examples: FormDetails?
     let order: [PickerDetailControl]
     @FocusState private var editing: PickerDetailControl?
+    // Keep typed text through delayed redraws, including a quick Tab away and back.
+    @State private var edits: [PickerDetailControl: String] = [:]
 
     private func change(_ control: PickerDetailControl, text: String = "", term: LocatorTerm? = nil, form: CitationForm? = nil) {
         let d = ref.details
@@ -649,7 +652,10 @@ private struct DetailFields: View {
                     let value = control == .prefix ? ref.details.prefix : control == .suffix ? ref.details.suffix : ref.details.locator?.value
                     let locator = locators.first { $0.term == ref.locatorKind }?.name ?? PickerWords.text(.page)
                     let label = control == .locatorValue ? locator : PickerWords.text(control == .prefix ? .before : .after)
-                    TextField(label, text: Binding(get: { value ?? "" }, set: { change(control, text: $0) }))
+                    TextField(label, text: Binding(get: { edits[control] ?? value ?? "" }, set: { text in
+                        edits[control] = text
+                        change(control, text: text)
+                    }))
                         .focused($editing, equals: control)
                 }
             }

@@ -129,6 +129,44 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertNil(back.field.set)
     }
 
+    func testRapidDetailEditsAndBackspacesReachTheShelf() async throws {
+        let (fixture, panel) = try await pickerWindow(needsKeyboard: false)
+        defer { panel.dismiss(); withExtendedLifetime(fixture) {} }
+        let store = panel.store
+        store.type("north, p. 12")
+        try await eventually { store.settled && store.citation.first?.details.locator?.value == "12" }
+        store.pressButton("details", on: .reference(reference: 0))
+        try await eventually { store.scene?.panel != nil }
+        let drawing = try XCTUnwrap(store.scene)
+        guard case let .details(close, _, _, _, index, _) = drawing.panel else { return XCTFail("Expected Details") }
+        let original = try XCTUnwrap(store.citation.first?.details)
+        func edit(_ control: PickerDetailControl, _ text: String) {
+            let details = PickerDetails(form: original.form,
+                locator: control == .locatorValue ? Locator(term: .page, value: text) : original.locator,
+                prefix: control == .prefix ? text : original.prefix, suffix: control == .suffix ? text : original.suffix)
+            store.press(.details(control: control, details: details, locatorKind: .page, reference: index), on: drawing)
+        }
+        // Hold down Backspace and switch fields before the first reply.
+        for length in (0...80).reversed() { edit(.prefix, String(repeating: "x", count: length)) }
+        edit(.prefix, "see")
+        edit(.locatorValue, "1")
+        edit(.locatorValue, "17")
+        edit(.suffix, "alsoo")
+        edit(.suffix, "also")
+        await store.dismissal?.value
+        // Add must name the updated citation the person sees.
+        try await eventually {
+            let value = store.citation.first?.details
+            return value?.locator?.value == "17" && value?.prefix == "see" && value?.suffix == "also"
+        }
+        store.pressButton(close)
+        try await eventually { store.scene?.panel == nil && store.citation.first?.added == true }
+        let details = try XCTUnwrap(store.citation.first?.details)
+        XCTAssertEqual(details.prefix, "see")
+        XCTAssertEqual(details.locator?.value, "17")
+        XCTAssertEqual(details.suffix, "also")
+    }
+
     func testCitationDetailsStayWithTheReferenceOnTheShelf() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

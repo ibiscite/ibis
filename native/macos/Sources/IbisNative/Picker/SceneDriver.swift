@@ -79,6 +79,7 @@ final class SceneDriver: ObservableObject {
     private var listener: Task<Void, Never>?
     private(set) var openingGeneration: UInt64 = 0
     private(set) var dismissal: Task<Void, Never>?
+    private var queuedPress: QueuedPress?
     private let writeCitation: ((PickerHandOver) -> UInt32)?
     private static let run = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 
@@ -142,6 +143,7 @@ final class SceneDriver: ObservableObject {
         let pid = destination?.processIdentifier ?? 0
         let focus = !reload && pid != 0 ? ibis_native_opening_focus(pid) : 0
         openingGeneration += 1
+        queuedPress = nil
         scene = nil
         catalog = nil
         typed = 0
@@ -272,11 +274,13 @@ final class SceneDriver: ObservableObject {
         if let message = libraries.replacementProblem { window?.refuse(message) }
     }
 
-    private func enqueue(_ input: @escaping @MainActor (UInt64) async throws -> Void) {
+    private func enqueue(_ press: QueuedPress? = nil, _ input: @escaping @MainActor (UInt64) async throws -> Void) {
+        queuedPress = press
         let generation = openingGeneration
         let previous = dismissal
         dismissal = Task {
             await previous?.value
+            if queuedPress === press { queuedPress = nil }
             guard generation == openingGeneration, let revision = catalog?.revision else { return }
             do { try await input(revision) }
             catch {
@@ -324,9 +328,30 @@ final class SceneDriver: ObservableObject {
         return await WordReader.ask(target.processIdentifier)
     }
 
+    // Each edit carries the whole field. Replaying every intermediate value can
+    // evict the scene the final edit and Done refer to from the engine's history.
+    private final class QueuedPress {
+        var value: PickerPress
+
+        init(_ value: PickerPress) { self.value = value }
+
+        func replaceText(with next: PickerPress) -> Bool {
+            guard value.opening == next.opening, value.scene == next.scene,
+                  case let .details(control, _, _, reference) = value.what,
+                  control == .locatorValue || control == .prefix || control == .suffix,
+                  case let .details(field, _, _, index) = next.what,
+                  field == control, index == reference else { return false }
+            value = next
+            return true
+        }
+    }
+
     func send(_ press: PickerPress) {
+        if queuedPress?.replaceText(with: press) == true { return }
+        let pending = QueuedPress(press)
         let save = Save()
-        enqueue { [engine] revision in
+        enqueue(pending) { [engine] revision in
+            let press = pending.value
             if press.opening == revision { try await engine.pickerInput(PickerPressMethod.self, press) }
             save.end()
         }
