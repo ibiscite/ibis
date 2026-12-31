@@ -402,11 +402,14 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
             .lines()
             .find(|line| line.starts_with("MimeType="))
             .ok_or(io::ErrorKind::InvalidData)?;
-        let entry = format!(
-            "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\" %u\n{types}\nIcon={path}/ibis.png\nCategories=Office;\n"
-        );
+        let entry = |types| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\" %u\n{types}\nIcon={path}/ibis.png\nCategories=Office;\n"
+            )
+        };
+        let current = entry(types);
         if mode == Registration::Check {
-            if !owned || !registration_matches(&desktop, &entry) {
+            if !owned || !registration_matches(&desktop, &current) {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             #[cfg(target_os = "linux")]
@@ -419,7 +422,8 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
         }
         #[cfg(target_os = "linux")]
         register_search(&data, app, mode)?;
-        install_registration(&desktop, &entry)?;
+        // Older releases generated the same launcher with only the scheme handler.
+        install_desktop_registration(&desktop, &current, &entry("MimeType=x-scheme-handler/ibis;"))?;
     } else {
         if owned {
             fs::remove_file(link)?;
@@ -468,6 +472,16 @@ fn install_registration(path: &Path, contents: &str) -> io::Result<()> {
     ibis_os::atomic_file::AtomicFile::new(path, contents.as_bytes())?
         .create()
         .map_err(|error| registration_error(path, error))
+}
+
+#[cfg(not(windows))]
+fn install_desktop_registration(path: &Path, contents: &str, previous: &str) -> io::Result<()> {
+    if contents == previous || !registration_matches(path, previous) {
+        return install_registration(path, contents);
+    }
+    let before = ibis_core::contract::Fingerprint::of_bytes(previous.as_bytes());
+    let staged = ibis_os::atomic_file::AtomicFile::new(path, contents.as_bytes())?.stored()?;
+    crate::logbook::file::settings(staged, Some(&before), contents).map_err(|error| registration_error(path, error))
 }
 
 #[cfg(target_os = "linux")]
@@ -749,6 +763,39 @@ mod tests {
         register_search(data, &app, Registration::Remove).unwrap();
         assert!(!runner.exists());
         assert_eq!(fs::read_to_string(service).unwrap(), "other");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn desktop_repair_updates_only_the_previous_generated_launcher() {
+        let root = tempfile::tempdir().unwrap();
+        let desktop = root.path().join("org.ibiscite.Ibis.desktop");
+        let previous = "[Desktop Entry]\nExec=\"/own/ibis-gtk\" %u\nMimeType=x-scheme-handler/ibis;\n";
+        let contents = previous.replace("x-scheme-handler/ibis;", "x-scheme-handler/ibis;text/markdown;");
+
+        fs::write(&desktop, previous).unwrap();
+        install_desktop_registration(&desktop, &contents, previous).unwrap();
+        assert_eq!(fs::read_to_string(&desktop).unwrap(), contents);
+        install_desktop_registration(&desktop, &contents, previous).unwrap();
+
+        for changed in [
+            previous.replace("/own/", "/other/"),
+            format!("{previous}Comment=Custom launcher\n"),
+        ] {
+            fs::write(&desktop, &changed).unwrap();
+            let error = install_desktop_registration(&desktop, &contents, previous).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(&desktop).unwrap(), changed);
+        }
+
+        fs::remove_file(&desktop).unwrap();
+        let other = root.path().join("linked.desktop");
+        fs::write(&other, previous).unwrap();
+        std::os::unix::fs::symlink(&other, &desktop).unwrap();
+        let error = install_desktop_registration(&desktop, &contents, previous).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_link(&desktop).unwrap(), other);
+        assert_eq!(fs::read_to_string(&other).unwrap(), previous);
     }
 
     #[test]
