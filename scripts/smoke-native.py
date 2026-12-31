@@ -323,12 +323,11 @@ class LibraryPage:
         wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", say("verify-add"))["found"], "the Library opens")
 
     def command(self, words):
-        if words == say("picker-choose-library-menu"):
-            words = say("picker-switch-library")  # What the Mac calls it once a library is chosen.
         self.native.helper("key", "k", "cmd")
         self.native.helper("type", words)
-        wait_for(lambda: words in self.native.ibis_strings(), f"the picker offers {words}")
-        self.native.helper("key", "return")
+        # The search field echoes the query before the command has arrived.
+        wait_for(lambda: self.native.helper("picker-press", self.native.app.pid, words)["done"],
+                 f"the picker offers {words}")
 
     def control(self, roles, name, nth=0, *action):
         return self.native.helper("control", self.native.app.pid, roles, name, nth, *action)
@@ -472,6 +471,14 @@ class LibraryPage:
 
     def tool(self, name):
         self.act(name)
+
+    def preview_share(self, look):
+        self.press(say("home-share-action"))
+        wait_for(lambda: self.control("AXSheet", "")["found"]
+                 and any("Paper coast" in line for line in self.native.ibis_strings()), "the bibliography preview")
+        look(self.picture)
+        self.keys("key", "escape")
+        wait_for(lambda: not self.control("AXSheet", "")["found"], "Escape closes Share")
 
     def page_text(self, title, words):
         self.choose(title)

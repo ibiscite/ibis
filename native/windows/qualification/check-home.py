@@ -498,26 +498,6 @@ def journey(app, env, step):
                 wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
                      "Add in My Library")
                 look(picture(home))
-                # Share is reachable without More. The first answer already has a bibliography.
-                def share_focus():
-                    return read(home, action="HomeReviewControl", reviewQuery={"id": "LibraryShare", "focus": True}).get("focused")
-
-                try:
-                    wait(process, share_focus, "Share beside the Library commands")
-                except AssertionError:
-                    if process.poll() is None:
-                        for control in ("LibraryCommands", "LibraryShare", "LibrarySummary"):
-                            state = read(home, action="HomeReviewControl", reviewQuery={"id": control})
-                            print(control, "missing or offscreen" if not state else "disabled" if state.get("disabled")
-                                  else "focused" if state.get("focused") else "enabled", state.get("name", ""))
-                    raise
-                press(home, check.ENTER)
-                wait(process, lambda: read(home, action="HomeReviewControl",
-                                           reviewQuery={"id": "SharePreview", "scrolled": True}).get("name"),
-                     "the bibliography preview without a Review step")
-                press(home, check.ESCAPE)
-                wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
-                     "Escape to return to the Library")
                 press(home, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
                 wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Settings to be ready for keys")
@@ -556,6 +536,30 @@ def journey(app, env, step):
                         capture_window(self.open, process.pid, path)
                     else:
                         super().picture(path)
+
+                def preview_share(self, look):
+                    home = self.home
+                    # Share is reachable without More. The first answer already has a bibliography.
+                    def share_focus():
+                        return read(home, action="HomeReviewControl", reviewQuery={"id": "LibraryShare", "focus": True}).get("focused")
+
+                    try:
+                        wait(process, share_focus, "Share beside the Library commands")
+                    except AssertionError:
+                        if process.poll() is None:
+                            for control in ("LibraryCommands", "LibraryShare", "LibrarySummary"):
+                                state = read(home, action="HomeReviewControl", reviewQuery={"id": control})
+                                print(control, "missing or offscreen" if not state else "disabled" if state.get("disabled")
+                                      else "focused" if state.get("focused") else "enabled", state.get("name", ""))
+                        raise
+                    press(home, check.ENTER)
+                    wait(process, lambda: read(home, action="HomeReviewControl",
+                                               reviewQuery={"id": "SharePreview", "scrolled": True}).get("name"),
+                         "the bibliography preview without a Review step")
+                    look(self.picture)
+                    press(home, check.ESCAPE)
+                    wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
+                         "Escape to return to the Library")
 
                 def picker(self):
                     if self.open not in driver.windows():

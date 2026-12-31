@@ -203,6 +203,9 @@ def library(app, step):
         refused_undo(app, look, switch_to)
     with step("library-outside", alone=True) as look:
         saved_over(app, look, switch_to)
+    with step("library-share", alone=True) as look:
+        app.choose("Paper coast and DNA")
+        app.preview_share(look)
     with step("picker-typed", alone=True) as look:
         # What is typed before the chosen library has opened is a search in that library.
         shelf = app.folder / "Invented slow shelf.bib"
