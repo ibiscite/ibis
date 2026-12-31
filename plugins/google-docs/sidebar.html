@@ -68,6 +68,7 @@
   .more > summary { display: flex; padding: 10px 0; cursor: pointer; list-style: none; font-weight: 500 }
   .more > summary::-webkit-details-marker { display: none }
   .rows { display: flex; flex-direction: column; align-items: flex-start; gap: 4px }
+  .rows a { color: var(--accent); padding-block: 8px }
   .rows > button { margin-inline-start: -8px; text-align: start }
   .rows label { display: flex; padding: 8px 0 }
   .rows > .file { display: block; padding: 8px 0 }
@@ -144,6 +145,7 @@
       <button id="return-word" data-word="returnWord" hidden></button>
       <button id="unlink" data-word="unlink"></button>
       <div id="unlink-ask" role="group"></div>
+      <a id="install" target="_blank" rel="noreferrer" data-word="anotherDocument"></a>
       <button id="disconnect" data-word="disconnect"></button>
     </div>
   </details>

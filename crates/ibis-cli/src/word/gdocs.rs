@@ -283,19 +283,27 @@ fn install() -> String {
     let step = |id: &str, file: Option<&str>| {
         let copy = file.map_or(String::new(), |file| {
             format!(
-                "<br><button data-file=\"/files/{file}\">{}</button> <span role=\"status\" hidden>{}</span>",
+                r#"<div class="file"><button data-file="/files/{file}">{}</button>
+                   <span role="status" hidden>{}</span>
+                   <span role="alert" hidden>{} <a download="{file}" href="/files/{file}">{}</a></span></div>"#,
                 ibis_engine::catalogue::say(
                     ibis_engine::catalogue::language(),
                     "google-docs-install-copy",
                     &[("file", file)]
                 ),
                 word("google-docs-install-copied"),
+                word("google-docs-copy-failed"),
+                word("google-docs-download-file"),
             )
         });
         format!("<li>{}{copy}</li>", word(id))
     };
     page(&format!(
-        "<h1>{}</h1><p>{}</p><p><strong>{}</strong></p><ol>{}{}{}{}{}{}</ol><p>{}</p><script src=\"/install.js\"></script>",
+        r#"<meta name="viewport" content="width=device-width,initial-scale=1"><style>{}</style>
+        <header><span aria-hidden="true">{}</span><h1>{}</h1></header>
+        <p>{}</p><aside>{}</aside><ol>{}{}{}{}{}{}</ol><footer>{}</footer><script src="/install.js"></script>"#,
+        include_str!("gdocs/install.css"),
+        addon::MARK,
         word("google-docs-install"),
         word("google-docs-install-line"),
         word("google-docs-install-shared"),

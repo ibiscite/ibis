@@ -5,7 +5,7 @@ use ibis_core::contract::Language;
 use serde_json::json;
 
 const SIDEBAR: &str = include_str!("../../../../../plugins/google-docs/sidebar.html");
-const MARK: &str = include_str!("../../../../../brand/exports/ibis-mark.svg");
+pub(super) const MARK: &str = include_str!("../../../../../brand/exports/ibis-mark.svg");
 const SERVER: &str = include_str!("../../../../../plugins/google-docs/Code.js");
 const MANIFEST: &str = include_str!("../../../../../plugins/google-docs/appsscript.json");
 /// In the order they use each other. Each has only named exports.
@@ -42,12 +42,12 @@ pub(super) fn files(language: Language) -> [(&'static str, String); 3] {
     for module in MODULES {
         script.push_str(&browser(module));
     }
-    let app = ibis_engine::catalogue::say(language, "picker-native-app", &[]);
+    let words = json!({
+        "app": ibis_engine::catalogue::say(language, "picker-native-app", &[]),
+        "open": ibis_engine::catalogue::say(language, "google-docs-open-sidebar", &[]),
+    });
     [
-        (
-            "Code.gs",
-            format!("const ibisWords_ = {};\n{SERVER}", inline(&json!({"app": app}))),
-        ),
+        ("Code.gs", format!("const ibisWords_ = {};\n{SERVER}", inline(&words))),
         (
             "sidebar.html",
             SIDEBAR

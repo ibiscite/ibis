@@ -2,7 +2,7 @@
 // Apps Script V8. `ibis gdocs files` puts ibisWords_, from the Ibis catalogue, before this.
 function onInstall(e) { onOpen(e); }
 function onOpen() {
-  DocumentApp.getUi().createMenu(ibisWords_.app).addItem(ibisWords_.app, "showSidebar").addToUi();
+  DocumentApp.getUi().createMenu(ibisWords_.app).addItem(ibisWords_.open, "showSidebar").addToUi();
 }
 function showSidebar() {
   DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutputFromFile("sidebar").setTitle(ibisWords_.app));

@@ -65,6 +65,7 @@ const seen = {
 // Some browsers won't let Google's page reach this computer. Ibis's own small
 // window can, and repeats what this sidebar asks.
 const ibis = "http://127.0.0.1:37478";
+get("install").href = ibis + "/install";
 let bridge;
 function openBridge() {
   const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=640");
