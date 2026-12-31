@@ -1605,7 +1605,6 @@ home-checked =
        *[other] {" · "}{ $findings } 条需要注意
     }
 home-local-check = 已离线检查。打开“在线操作”即可同时检查 DOI。
-home-local-first = 已离线检查。选择“{ home-check-document }”即可同时检查 DOI。
 home-incomplete-check = 文稿中有一部分无法检查。
 home-check-marker = 无法读取的引用标记
 home-check-field = 引用信息已损坏。请重新插入

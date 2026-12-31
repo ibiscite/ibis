@@ -1,13 +1,20 @@
-use super::{Ability, Online, Reads, Run, Takes, window::Manuscript};
+use super::{
+    Ability, Online, Reads, Run, Takes,
+    window::{Manuscript, Prepared},
+};
 use crate::home::{
     Target, Words, Work,
     document::{exports, finding_kind, report},
     references::record_title,
 };
-use crate::{CheckResult, DocumentProblem, abilities::bib, online};
+use crate::{
+    CheckResult, DocumentProblem,
+    abilities::bib,
+    online::{self, Outgoing},
+};
 use ibis_core::contract::{ErrorCode, ItemRef, LibraryObject, Place, home::*, settings::OnlineService};
 use ibis_core::identifier::{public_doi, record_doi};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 pub(super) static ABILITY: Ability = Ability {
     id: "check-document",
@@ -196,10 +203,29 @@ impl Work {
         };
         let cites_more = links.as_ref().is_some_and(|links| links.cites_more);
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
+        let mut waiting = Outgoing::default();
+        let mut asked = self.asked.take();
+        if asked.path != document.path {
+            asked = Default::default();
+            asked.path.clone_from(&document.path);
+        }
+        asked.shown = Outgoing::default();
         if read.complete
             && let Some(links) = links
         {
-            if allow_online && self.engine.online_actions_enabled() {
+            let online = self.engine.online_actions_enabled();
+            if online {
+                asked.shown =
+                    Outgoing::of(&self.engine, &links, &self.cancel).map_err(|error| self.words.error(error))?;
+            }
+            // Only what a report has named and the person then sent.
+            let send = if allow_online {
+                asked.shown.both(&asked.approved)
+            } else {
+                Outgoing::default()
+            };
+            waiting = asked.shown.without(&send);
+            if !send.is_empty() {
                 self.phase("home-checking-online")?;
                 // Where the document first cites a work.
                 let place_of = |is: &dyn Fn(&ItemRef) -> bool| {
@@ -216,7 +242,7 @@ impl Work {
                         .and_then(|record| online::public_link(record.csl.get("URL")?.as_str()?))
                         .is_some_and(|link| link == url)
                 };
-                match online::check_document_links(&self.engine, &links, &self.cancel) {
+                match online::check_document_links(&self.engine, &links, &send, &self.cancel) {
                     Ok(online::DocumentChecks {
                         cases,
                         needs_court_token,
@@ -276,21 +302,30 @@ impl Work {
                     Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
                     Err(error) => caveat = Some(self.words.error(error)),
                 }
-            } else {
-                // What was found online before still stands, so the list keeps it.
-                let dois = online::remembered_updates(&self.settings, &links, &self.cancel)
-                    .map_err(|error| self.words.error(error))?;
-                findings.extend(dois.into_iter().filter_map(|check| {
-                    let text = self.words.doi(&check)?;
-                    Some(self.finding(&document, text, None, HomeFindingKind::Retraction))
-                }));
-                caveat = Some(self.words.get(if self.engine.online_actions_enabled() {
-                    "home-local-first"
+            }
+            // What was found online before still stands, so the list keeps it.
+            let dois = online::remembered_updates(&self.settings, &links, &self.cancel)
+                .map_err(|error| self.words.error(error))?;
+            findings.extend(dois.into_iter().filter_map(|check| {
+                if send.dois.contains(&check.doi) {
+                    return None;
+                }
+                let text = self.words.doi(&check)?;
+                Some(self.finding(&document, text, None, HomeFindingKind::Retraction))
+            }));
+            if !online {
+                caveat = Some(self.words.get("home-local-check"));
+            } else if !waiting.is_empty() {
+                let id = if send.is_empty() {
+                    "home-online-first"
                 } else {
-                    "home-local-check"
-                }));
+                    "home-online-added"
+                };
+                let named = self.words.with(id, &[("what", &self.words.outgoing(&waiting))]);
+                caveat = Some(caveat.map_or(named.clone(), |said| format!("{said} {named}")));
             }
         }
+        self.asked.replace(asked);
         let mut notes = Vec::new();
         if comments {
             notes.push(self.words.get("check-comment-markers"));
@@ -417,6 +452,20 @@ impl Work {
                 .into_iter()
                 .map(|request| self.action(Target::Ability { request, shown: None })),
         );
+        if !waiting.is_empty() {
+            let path = document.path.clone();
+            report.actions.push(self.action(Target::Prepared(Prepared {
+                label_id: "home-online-list",
+                label: self.words.get("home-online-list"),
+                help: self.words.get("home-online-list-help"),
+                line: None,
+                optional: Some(path.clone()),
+                form: false,
+                writes: false,
+                cancellable: true,
+                run: Arc::new(move |work, _| Ok(work.list_outgoing(&path, &waiting))),
+            })));
+        }
         report.actions.extend(find_pdfs);
         report.actions.extend(carry.map(|target| self.action(target)));
         report
@@ -428,6 +477,20 @@ impl Work {
         report.batch = additions.batch.map(|target| Box::new(self.action(target)));
         report.undo = self.undo_offer(Path::new(&document.path));
         Ok(HomeResult::Report { report })
+    }
+
+    /// Every value an online check of this document would send.
+    fn list_outgoing(&self, path: &str, waiting: &Outgoing) -> HomeResult {
+        let mut report = crate::home::document::plain_report(
+            self.words
+                .with("home-online-first", &[("what", &self.words.outgoing(waiting))]),
+            Vec::new(),
+        );
+        let all = waiting.cases.iter().chain(&waiting.dois).chain(&waiting.urls);
+        report.note = Some(all.map(String::as_str).collect::<Vec<_>>().join("\n"));
+        let path = path.to_owned();
+        report.actions.push(self.action(Target::BackToCheck { path }));
+        HomeResult::Report { report }
     }
 
     /// One line for the cited references without a PDF: found in Zotero in one

@@ -157,7 +157,7 @@ impl Server {
         engine
     }
 
-    fn url(&self, path: &str) -> String {
+    pub(crate) fn url(&self, path: &str) -> String {
         self.url.join(path).unwrap().into()
     }
 }

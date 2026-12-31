@@ -1089,28 +1089,78 @@ pub(crate) struct DocumentChecks {
     pub later: Vec<LaterCitation>,
 }
 
+/// What a document check sends, by the service that hears it. A service that
+/// is switched off hears nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Outgoing {
+    pub dois: BTreeSet<String>,
+    pub urls: BTreeSet<String>,
+    pub cases: BTreeSet<String>,
+}
+
+impl Outgoing {
+    pub fn of(engine: &Engine, document: &crate::OnlineDocument, cancel: &Cancellation) -> Result<Self, EngineError> {
+        engine.online_permission(cancel)?;
+        let http = engine.online_http(cancel)?;
+        let mut all = Self::default();
+        if http.allows(OnlineService::Crossref) {
+            all.dois.extend(manuscript_inputs(document, Kind::Doi, cancel)?);
+        }
+        if http.allows(OnlineService::Websites) {
+            all.urls.extend(manuscript_inputs(document, Kind::Url, cancel)?);
+        }
+        if http.allows(OnlineService::CourtListener) {
+            all.cases
+                .extend(cited_cases(document).into_iter().map(|(_, case)| case.citation));
+        }
+        Ok(all)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.dois.is_empty() && self.urls.is_empty() && self.cases.is_empty()
+    }
+
+    pub fn both(&self, other: &Self) -> Self {
+        Self {
+            dois: &self.dois & &other.dois,
+            urls: &self.urls & &other.urls,
+            cases: &self.cases & &other.cases,
+        }
+    }
+
+    pub fn without(&self, other: &Self) -> Self {
+        Self {
+            dois: &self.dois - &other.dois,
+            urls: &self.urls - &other.urls,
+            cases: &self.cases - &other.cases,
+        }
+    }
+}
+
+/// Ask about `send` alone, which the person has seen.
 pub(crate) fn check_document_links(
     engine: &Engine,
     document: &crate::OnlineDocument,
+    send: &Outgoing,
     cancel: &Cancellation,
 ) -> Result<DocumentChecks, EngineError> {
     // Each check runs only while its service is switched on.
     let settings = engine.online_permission(cancel)?;
     let http = &engine.online_http(cancel)?;
     let links = if http.allows(OnlineService::Websites) {
-        link_checks(http, &manuscript_inputs(document, Kind::Url, cancel)?, cancel)?
+        link_checks(http, &send.urls.iter().cloned().collect::<Vec<_>>(), cancel)?
     } else {
         Vec::new()
     };
     let dois = if http.allows(OnlineService::Crossref) {
-        retraction_checks(http, manuscript_inputs(document, Kind::Doi, cancel)?, cancel)?
+        retraction_checks(http, send.dois.iter().cloned().collect(), cancel)?
     } else {
         Vec::new()
     };
     remember_retractions(settings, &dois);
     remember_links(settings, &links);
     let (cases, needs_court_token) = if http.allows(OnlineService::CourtListener) {
-        case_checks(http, document, cancel)?
+        case_checks(http, document, &send.cases, cancel)?
     } else {
         Default::default()
     };
@@ -1153,20 +1203,23 @@ pub(crate) fn remembered_updates(
         .collect())
 }
 
+fn cited_cases(document: &crate::OnlineDocument) -> Vec<(ItemRef, cases::Case)> {
+    (document.snapshot.objects().iter())
+        .filter_map(|item| item.object.as_record())
+        .filter(|record| document.items.contains(&record.id))
+        .filter_map(|record| Some((record.id.clone(), cases::Case::of_record(&record.csl)?)))
+        .collect()
+}
+
 /// The cases a document cites, and whether they wait for a token.
 fn case_checks(
     http: &Http,
     document: &crate::OnlineDocument,
+    send: &BTreeSet<String>,
     cancel: &Cancellation,
 ) -> Result<(Vec<CaseCheck>, bool), EngineError> {
-    let cited: Vec<_> = document
-        .snapshot
-        .objects()
-        .iter()
-        .filter_map(|item| item.object.as_record())
-        .filter(|record| document.items.contains(&record.id))
-        .filter_map(|record| Some((record.id.clone(), cases::Case::of_record(&record.csl)?)))
-        .collect();
+    let mut cited = cited_cases(document);
+    cited.retain(|(_, case)| send.contains(&case.citation));
     if cited.is_empty() {
         return Ok(Default::default());
     }

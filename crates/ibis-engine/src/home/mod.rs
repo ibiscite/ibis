@@ -402,9 +402,11 @@ impl Session {
         use HomeWork::*;
         let here = self.arrive(request.library_file.as_ref(), &settings);
         let mut state = self.state.recover_lock();
+        let again = matches!(request.work, RecheckDocument { .. });
         if let RecheckDocument { path } = &request.work {
             let path = path.clone();
-            request.work = if state.memory.online.as_ref() == Some(&path) {
+            let asked = &state.memory.online;
+            request.work = if asked.path == path && !asked.approved.is_empty() {
                 CheckDocument { path }
             } else {
                 CheckDocumentLocal { path }
@@ -446,8 +448,15 @@ impl Session {
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         match &request.work {
-            CheckDocument { path } => state.memory.online = Some(path.clone()),
-            CheckDocumentLocal { .. } | OpenDocument { .. } => state.memory.online = None,
+            CheckDocument { path } if state.memory.online.path == *path => {
+                let asked = &mut state.memory.online;
+                if !again {
+                    asked.approved = asked.shown.clone();
+                }
+            }
+            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. } => {
+                state.memory.online = Default::default();
+            }
             _ => {}
         }
         let words = Words(request.language);
@@ -566,6 +575,7 @@ impl Session {
             offers: offers::revision()?,
             targets: Default::default(),
             checked_path: Default::default(),
+            asked: std::cell::RefCell::new(state.memory.online.clone()),
             sources: Default::default(),
             // Verification and output must read one publication.
             engine: engine.without_file_watches(),
@@ -610,6 +620,7 @@ impl Session {
                 let mut offers = None;
                 let mut selected = None;
                 let mut sources = None;
+                let mut asked = offers::Asked::default();
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(doc) = reviewed {
@@ -645,6 +656,7 @@ impl Session {
                             }
                             if let HomeResult::Report { report } = result {
                                 sources = work.sources.take();
+                                asked = work.asked.take();
                                 offers = Some(work.bind(report, library_offer.is_some()));
                             }
                         })
@@ -668,6 +680,7 @@ impl Session {
                     } else if checks_document && offers.is_some() {
                         memory.document = offers;
                         memory.sources = sources;
+                        memory.online = asked;
                     }
                     if let HomeResult::Report { report } = result
                         && let Some(path) = checked_path
@@ -780,6 +793,8 @@ pub(crate) struct Work {
     /// Documents checked lately, the newest first.
     recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
+    /// What the check of a document may send, and what its report names.
+    pub(crate) asked: std::cell::RefCell<offers::Asked>,
     sources: std::cell::Cell<Option<live::Sources>>,
     revision: u64,
     /// The revision and, by number, the targets of what this work offers.
@@ -814,6 +829,7 @@ impl Work {
             offers: 0,
             targets: Default::default(),
             checked_path: Default::default(),
+            asked: Default::default(),
             sources: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
@@ -1213,6 +1229,20 @@ impl Words {
 
     pub(crate) fn counted(self, id: &str, counts: &[(&str, usize)]) -> String {
         catalogue::counted_in(self.0, id, &[], counts).unwrap_or_else(|| id.to_owned())
+    }
+
+    /// What leaves and who hears it, in a few words.
+    pub(crate) fn outgoing(self, sent: &crate::online::Outgoing) -> String {
+        [
+            ("home-online-dois", sent.dois.len()),
+            ("home-online-cases", sent.cases.len()),
+            ("home-online-urls", sent.urls.len()),
+        ]
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(id, count)| self.counted(id, &[("count", count)]))
+        .collect::<Vec<_>>()
+        .join(", ")
     }
 
     pub(crate) fn problem(self, problem: Problem) -> String {

@@ -1388,7 +1388,6 @@ home-checked =
        *[other] {" · "}{ $findings } requieren atención
     }
 home-local-check = Comprobado sin conexión. Activa «Acciones en línea» para verificar también los DOI.
-home-local-first = Comprobado sin conexión. Elige «{ home-check-document }» para verificar también los DOI.
 home-incomplete-check = No se pudo comprobar parte del documento.
 home-check-marker = Marcador de cita ilegible
 home-check-field = Cita con datos dañados. Vuelve a insertarla

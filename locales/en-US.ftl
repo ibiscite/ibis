@@ -2040,7 +2040,26 @@ home-checked =
        *[other] {" · "}{ $findings } need attention
     }
 home-local-check = Checked offline. Turn on Online actions to check DOIs and web links too.
-home-local-first = Checked offline. Choose { home-check-document } to check DOIs and web links too.
+# $what is one or more of the three below, joined with commas.
+home-online-first = Checked offline. { home-check-document } sends { $what }.
+home-online-added = Not sent yet, because you haven’t seen it before: { $what }. Choose { home-check-document } to send it too.
+home-online-dois =
+    { $count ->
+        [one] 1 DOI to Crossref
+       *[other] { $count } DOIs to Crossref
+    }
+home-online-cases =
+    { $count ->
+        [one] 1 case to CourtListener
+       *[other] { $count } cases to CourtListener
+    }
+home-online-urls =
+    { $count ->
+        [one] a request to 1 web address
+       *[other] a request to each of { $count } web addresses
+    }
+home-online-list = See What Is Sent
+home-online-list-help = Lists each DOI, case and web address that { home-check-document } sends. Nothing leaves.
 home-incomplete-check = Part of the document couldn’t be checked.
 check-nocite-left = Works that only \nocite{ "{*}" } cites were left out, because this document names no bibliography that Ibis could read.
 home-check-bibliography = Checked against { $files }.

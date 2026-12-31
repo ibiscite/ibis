@@ -1759,7 +1759,6 @@ home-checked =
        *[other] {" · "}{ $findings } تحتاج إلى انتباه
     }
 home-local-check = تحقّق دون اتصال. فعّل الإجراءات عبر الإنترنت لفحص معرّفات DOI أيضًا.
-home-local-first = تحقّق دون اتصال. اختر «{ home-check-document }» لفحص معرّفات DOI أيضًا.
 home-incomplete-check = تعذّر التحقق من جزء من المستند.
 home-check-marker = علامة استشهاد غير مقروءة
 home-check-field = استشهاد بياناته تالفة. أدرجه من جديد

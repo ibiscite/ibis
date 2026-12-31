@@ -1353,7 +1353,6 @@ home-checked =
        *[other] {" · "}要確認 { $findings } 件
     }
 home-local-check = オフラインで確認しました。DOIも確認するには、オンライン操作をオンにしてください。
-home-local-first = オフラインで確認しました。DOIも確認するには、「{ home-check-document }」を選んでください。
 home-incomplete-check = 書類の一部を確認できませんでした。
 home-check-marker = 読み取れない引用マーカー
 home-check-field = 情報が壊れた引用です。挿入し直してください
