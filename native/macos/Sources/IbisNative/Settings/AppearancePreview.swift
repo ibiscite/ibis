@@ -106,6 +106,7 @@ struct AppearanceChoices: View {
                                               lineWidth: selected ? 3 : 1)
                         }
                         Text(option.label).macTextStyle(.subheadline)
+                            .foregroundStyle(Color(nsColor: .labelColor))
                     }
                 }
                 .buttonStyle(.plain)

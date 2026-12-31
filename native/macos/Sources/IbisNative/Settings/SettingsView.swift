@@ -1082,7 +1082,9 @@ extension View {
         switch style {
         case .segmented:
             ViewThatFits(in: .horizontal) {
-                pickerStyle(.segmented).fixedSize()
+                pickerStyle(.segmented)
+                    .tint(MacLayout.selection(true).mix(with: .black, by: 0.16))
+                    .fixedSize()
                 pickerStyle(.menu)
             }
         case .menu:
