@@ -1413,11 +1413,16 @@ test("the list follows what a person changed in the text, but keeps a page being
   await doc.insert("fen2023");
   // The list starts checking for edits as the pointer enters the sidebar.
   const checking = document.documentElement.onmouseenter();
+  elements.citations.children[0].open = true;
   page.value = "27";
-  page.oninput();
+  page.focus();
   await checking;
   await document.documentElement.onmouseenter();
+  assert.equal(elements.citations.children.length, 2, "the other person's citation appears before Save");
   assert.equal(pageRow(elements).children[0], page);
+  assert.equal(document.activeElement, page);
+  assert.equal(page.value, "27");
+  assert.equal(elements.citations.children[0].open, true);
   await save.onclick();
   assert.match(doc.line.value, /\(Vale, 2024, p\. 27\).*\(Fen, 2023\)/);
   assert.equal(elements.citations.children.length, 2);
@@ -1435,6 +1440,22 @@ test("a citation replaced by hand leaves the list when the person comes back to 
   await document.documentElement.onmouseenter();
   assert.equal(elements.citations.children[0].textContent, words.nothingCited);
   assert.equal(elements.status.textContent, "");
+});
+
+test("an edited locator holds its changed citation until the draft is cleared", async () => {
+  const doc = await Doc.cited("Maps");
+  const { elements, document, words } = await openedSidebar(doc);
+  const [page] = pageRow(elements).children;
+  const initial = page.value;
+  page.value = "27";
+  doc.edit(1, 1 + doc.line.value.length, "My own words");
+  await document.documentElement.onmouseenter();
+  assert.equal(pageRow(elements).children[0], page);
+  assert.equal(page.value, "27");
+
+  page.value = initial;
+  await document.documentElement.onmouseenter();
+  assert.equal(elements.citations.children[0].textContent, words.nothingCited);
 });
 
 test("the sidebar repairs, leaves and unlinks", async () => {

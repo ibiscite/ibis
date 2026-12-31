@@ -109,6 +109,7 @@ function throughBridge(path, { headers, body, signal }) {
 
 function disconnect() {
   key = token = currentStyle = shownTab = null;
+  citationCards.clear();
   keepPicked(null);
   for (const id of ["citations", "entry-editor", "adopt", "plain", "unlink-ask", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
@@ -249,12 +250,13 @@ async function repairPlain(chosen, shown) {
 
 // Google Docs tells a sidebar nothing about what a person types. Look again
 // when they come back to the list, without a word and never during a command.
-let listed, looking = false, pageTyped = false;
+let listed, looking = false;
+let citationCards = new Map();
 const listing = ({ id, tab, prefs, fields }) => JSON.stringify([id, tab, prefs, fields.map(f => [f.id, f.code, f.text, f.held])]);
 async function lookAgain() {
   // A page, a pending style or a command can arrive while Docs is answering.
   const started = commandNumber;
-  const late = () => busy || started !== commandNumber || main.hidden || pageTyped || !get("use-style").hidden;
+  const late = () => busy || started !== commandNumber || main.hidden || !get("use-style").hidden;
   if (looking || late()) return;
   looking = true;
   try {
@@ -273,20 +275,34 @@ const held = fields => id => ({
   suggestion: words.heldSuggestion, link: words.heldLink, break: words.heldBreak, object: words.heldObject, split: words.heldSplit,
 })[fields.find(f => f.id === id)?.held] ?? words.heldSplit;
 
-async function listDocument(result, doc = googleDocument(), late = () => false) {
-  const snapshot = await doc.read(), shown = await doc.held();
+async function listDocument(result, doc = googleDocument(), late) {
+  const shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
-  const change = (name, options) => command(name, options, shown);
+  const tab = { id: shown.id, tab: shown.tab };
+  const change = (name, options) => command(name, options, tab);
   const surveyed = await survey(doc);
   const { citations, bibliography } = surveyed;
   const settings = await reviewCitations("google-docs", surveyed, rpc);
-  if (late()) return;
-  await listPlain(doc, late).catch(() => { if (!late()) get("plain-area").hidden = true; });
-  if (late()) return;
-  get("import-word").disabled = !!snapshot.prefs;
-  get("return-word").hidden = !snapshot.source;
+  const why = held(shown.fields);
+  const sameTab = shownTab?.id === tab.id && shownTab.tab === tab.tab;
+  const entries = new Map(citations.map((original, at) => {
+    const review = settings.fields[at];
+    const reason = review.issues.includes("held") ? why(original.id) : "";
+    const key = JSON.stringify([original.text, original.note, original.held, review, reason]);
+    return [original.id, { original, review, reason, key }];
+  }));
+  // A passive refresh can replace other cards while someone edits a page.
+  // If the edited field itself changed, leave the draft until they act on it.
+  const heldBack = () => late && (late() || [...citationCards].some(
+    ([id, card]) => card.hasDraft() && (!sameTab || !sameCard(card, entries.get(id))),
+  ));
+  if (heldBack()) return;
+  await listPlain(doc, heldBack).catch(() => { if (!heldBack()) get("plain-area").hidden = true; });
+  if (heldBack()) return;
+  get("import-word").disabled = !!shown.prefs;
+  get("return-word").hidden = !shown.source;
   get("style-comments").textContent = citations.length ? words.styleComments : "";
-  shownTab = { id: shown.id, tab: shown.tab };
+  shownTab = tab;
   currentStyle = documentStyle(settings) || words.defaultStyle;
   get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
@@ -294,7 +310,6 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   styleWaits(false);
   get("edit-bibliography").hidden = !bibliography;
   get("bibliography").hidden = !!bibliography;
-  const why = held(shown.fields);
   const listHeld = settings.list?.issues.includes("held");
   const edited = settings.list?.issues.length && !listHeld ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
@@ -302,49 +317,10 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
     : listHeld ? [element("small", why(bibliography))] : []));
   get("unlink").hidden = get("download").hidden = !citations.length && !bibliography;
   listed = listing(shown);
-  pageTyped = false;
-  const rows = get("citations");
-  rows.replaceChildren();
-  if (!citations.length) rows.append(element("small", words.nothingCited));
-  for (const [at, original] of citations.entries()) {
-    // Closed, the list reads like the text. One that needs a look is open.
-    const card = element("details", ""), body = element("div", "");
-    card.className = "citation";
-    body.className = "body";
-    card.append(element("summary", original.text), body);
-    rows.append(card);
-    const { issues, actions } = settings.fields[at];
-    card.open = !!(issues.length || actions.length || original.damaged);
-    if (issues.length) body.append(element("small", issues.map(id => id === "held" ? why(original.id) : words[id]).join(" · ")));
-    for (const action of actions) {
-      const choice = element("button", words[action]);
-      choice.onclick = () => perform(() => change(action, { field: original.id, original }));
-      body.append(choice);
-    }
-    if (original.damaged) body.append(element("small", words.broken));
-    if (original.damaged || original.held) continue;
-    original.items.forEach((item, index) => {
-      const pageInput = element("input", "");
-      pageInput.placeholder = terms[item.label] || terms.page;
-      pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
-      pageInput.value = item.locator;
-      pageInput.oninput = () => { pageTyped = true; };
-      const save = element("button", words.save);
-      save.onclick = () => perform(async () => {
-        await change("revise", { original, field: original.id, references: located(original, index,
-          pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null) });
-      });
-      const line = element("div", "");
-      line.className = "page";
-      const choose = element("button", words.chooseAgain);
-      choose.onclick = () => perform(() => chooseAgain(original, index, shown));
-      line.append(pageInput, save, choose);
-      body.append(element("small", item.title || words.untitled), line);
-    });
-  }
+  showCitations(entries, change, tab, sameTab);
   if (!result) return;
   const left = new Set(result.kept.map(f => f.id));
-  const texts = left.size ? (await doc.read()).fields.filter(f => left.has(f.id) && !isBibliography(f)) : [];
+  const texts = left.size ? shown.fields.filter(f => left.has(f.id) && !isBibliography(f)) : [];
   const stay = new Set(result.kept.filter(({ reason }) => reason === "held").map(f => f.id));
   const settle = leftToSettle(result, {
     edited: () => [words.kept, ...texts.filter(f => !stay.has(f.id)).map(f => f.text)].join("\n"),
@@ -354,6 +330,68 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   if (result.unresolved) settle.push(words.notUpdated);
   if (settle.length) tell([...new Set(settle)].join("\n"));
   else if (!result.written) tell(words.noUpdates);
+}
+
+const sameCard = (card, entry) => card && entry && card.code === entry.original.code && card.key === entry.key;
+
+function showCitations(entries, change, tab, sameTab) {
+  const rows = get("citations");
+  let focus;
+  const cards = new Map([...entries].map(([id, entry]) => {
+    const previous = sameTab ? citationCards.get(id) : null;
+    if (sameCard(previous, entry)) return [id, previous];
+    const card = citationCard(entry, change, tab);
+    if (previous?.node.open) card.node.open = true;
+    if (previous?.node.contains(document.activeElement)) focus = card.node.children[0];
+    return [id, card];
+  }));
+  const nodes = [...cards.values()].map(card => card.node);
+  if (!nodes.length) nodes.push(element("small", words.nothingCited));
+  const keep = new Set(nodes);
+  for (const row of [...rows.children]) if (!keep.has(row)) rows.removeChild(row);
+  nodes.forEach((row, index) => {
+    const current = rows.children[index];
+    if (current !== row) rows.insertBefore(row, current ?? null);
+  });
+  citationCards = cards;
+  focus?.focus({ preventScroll: true });
+}
+
+function citationCard({ original, review: { issues, actions }, reason, key }, change, tab) {
+  // Closed, the list reads like the text. One that needs a look is open.
+  const node = element("details", ""), body = element("div", "");
+  const inputs = [];
+  node.className = "citation";
+  body.className = "body";
+  node.append(element("summary", original.text), body);
+  node.open = !!(issues.length || actions.length || original.damaged);
+  if (issues.length) body.append(element("small", issues.map(id => id === "held" ? reason : words[id]).join(" · ")));
+  for (const action of actions) {
+    const choice = element("button", words[action]);
+    choice.onclick = () => perform(() => change(action, { field: original.id, original }));
+    body.append(choice);
+  }
+  if (original.damaged) body.append(element("small", words.broken));
+  if (!original.damaged && !original.held) original.items.forEach((item, index) => {
+    const pageInput = element("input", "");
+    pageInput.placeholder = terms[item.label] || terms.page;
+    pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
+    pageInput.value = String(item.locator);
+    inputs.push(pageInput);
+    const save = element("button", words.save);
+    save.onclick = () => perform(() => change("revise", { original, field: original.id, references: located(original, index,
+      pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null) }));
+    const line = element("div", "");
+    line.className = "page";
+    const choose = element("button", words.chooseAgain);
+    choose.onclick = () => perform(() => chooseAgain(original, index, tab));
+    line.append(pageInput, save, choose);
+    body.append(element("small", item.title || words.untitled), line);
+  });
+  return {
+    node, key, code: original.code,
+    hasDraft: () => inputs.some((input, at) => input.value.trim() !== String(original.items[at].locator).trim()),
+  };
 }
 
 // Ibis says each step of a change to the document.

@@ -272,6 +272,13 @@ export async function mountSidebar(html, doc, events, fetch, kept = new Map(), c
     get childElementCount() { return this.children.length; }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
+    contains(item) { return this === item || this.children.some(child => child.contains?.(item)); }
+    removeChild(item) { this.children.splice(this.children.indexOf(item), 1); }
+    insertBefore(item, before) {
+      if (item === before) return;
+      if (this.children.includes(item)) this.removeChild(item);
+      this.children.splice(before === null ? this.children.length : this.children.indexOf(before), 0, item);
+    }
     setAttribute(name, value) { this[name] = value; }
     removeAttribute(name) { delete this[name]; }
     focus() { document.activeElement = this; }
