@@ -12,6 +12,10 @@ struct HomeCardView: View {
     /// What was typed since the last answer.
     @State private var typed: [String: String] = [:]
     @State private var pressed = false
+    @State private var shareHeight: CGFloat?
+    private var sample: CardRow? { card.rows.first { $0.preview != nil } }
+    // While a new format is being prepared, the engine temporarily removes the sample.
+    private var sharing: Bool { shareHeight != nil || sample != nil }
 
     private func answer(_ act: CardAct) {
         left = focused
@@ -47,7 +51,7 @@ struct HomeCardView: View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 if let choice = row.choice {
-                    CardPicker(title: row.title ?? card.heading, choice: choice, selection: Binding(get: { choice.selected }, set: { option in
+                    CardPicker(title: row.title ?? card.heading, choice: choice, sharing: sharing, selection: Binding(get: { choice.selected }, set: { option in
                         focused = row.id
                         answer(.choose(option: option, row: row.id))
                     }))
@@ -81,10 +85,20 @@ struct HomeCardView: View {
                 }
                 if let preview = row.preview {
                     let lines = SharePreview.lines(row.details ?? [], styled: preview.styled ?? [])
-                    ForEach(lines.indices, id: \.self) { index in
-                        let line = Text(lines[index]).monospaced(preview.monospaced)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if preview.selectable { line.textSelection(.enabled) } else { line }
+                    if !lines.isEmpty {
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                                ForEach(lines.indices, id: \.self) { index in
+                                    let entry = (preview.first ..< preview.first + preview.entries).contains(UInt64(index))
+                                    let line = Text(lines[index]).monospaced(entry && preview.monospaced)
+                                        .foregroundStyle(entry ? Color.primary : supportingInk)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if preview.selectable { line.textSelection(.enabled) } else { line }
+                                }
+                            }
+                            .padding(DesignTokens.gapRelated)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     CardFileActions(store: store, preview: preview, revision: card.revision)
                 } else if row.line == nil {
@@ -153,11 +167,12 @@ struct HomeCardView: View {
 
     private var sheet: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            Text(card.heading).font(.headline).textSelection(.enabled)
+            Text(card.heading).font(sharing ? .title3.weight(.semibold) : .headline)
+                .accessibilityAddTraits(.isHeader).textSelection(.enabled)
             if store.preparingCard, let status = store.job?.status {
                 Text(status)
             } else if let message = store.messages[.library] ?? card.message {
-                Text(message).textSelection(.enabled)
+                Text(message).foregroundStyle(sharing ? supportingInk : Color.primary).textSelection(.enabled)
             }
             if let report = store.cardReport {
                 Text(report.message).textSelection(.enabled)
@@ -167,18 +182,17 @@ struct HomeCardView: View {
             }
             ScrollViewReader { place in
                 ScrollView {
-                    SteadyStack(count: card.rows.count, spacing: DesignTokens.gapRelated) {
+                    SteadyStack(count: card.rows.count, spacing: sharing ? DesignTokens.gapGroup : DesignTokens.gapRelated) {
                         ForEach(card.rows, id: \.id) { draw($0) }
-                        if let extra = button(.extra) {
-                            Button(extra.label, systemImage: "square.and.arrow.up") { press(extra) }
-                                .disabled(!extra.enabled || store.busy)
-                        }
                     }
                     .padding(DesignTokens.gapRelated)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if sample != nil { shareHeight = min(ceil(height), MacLayout.sheetSize.height) }
+                    }
                 }
                 .defaultFocus($focused, card.focus)
                 .onChange(of: card.revision, initial: true) {
-                    if let preview = card.rows.first(where: { $0.preview != nil }) {
+                    if let preview = sample {
                         NoticeHUD.announce(([card.message].compactMap { $0 } + (preview.details ?? [])).joined(separator: "\n"))
                     }
                     typed = typed.filter { id, text in
@@ -197,10 +211,15 @@ struct HomeCardView: View {
                 }
             }
             .disabled(store.busy && !store.preparingCard)
-            .frame(minHeight: 260, idealHeight: 440)
+            .frame(minHeight: sharing ? nil : 260, idealHeight: shareHeight ?? MacLayout.sheetSize.height, maxHeight: shareHeight)
+            if sharing { Divider() }
             HStack {
                 ForEach(card.buttons.filter { $0.role == .back || $0.role == .more }, id: \.self) { button in
                     Button(button.label) { press(button) }.disabled(store.busy || !button.enabled)
+                }
+                if let extra = button(.extra) {
+                    Button(extra.label, systemImage: "square.and.arrow.up") { press(extra) }
+                        .disabled(!extra.enabled || store.busy)
                 }
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -221,7 +240,7 @@ struct HomeCardView: View {
             }
         }
         .padding(DesignTokens.gapSection)
-        .frame(width: MacLayout.sheetSize.width)
+        .frame(width: sharing ? MacLayout.homeMinimumSize.width - 2 * DesignTokens.gapSection : MacLayout.sheetSize.width)
         .interactiveDismissDisabled(store.busy)
     }
 }
@@ -239,30 +258,47 @@ private struct TakesFocus: ViewModifier {
 private struct CardPicker: View {
     let title: String
     let choice: CardChoice
+    let sharing: Bool
     @Binding var selection: UInt64
     @State private var searching = false
 
     var body: some View {
+        if sharing {
+            HStack {
+                Text(title).frame(width: MacLayout.settingsProgressWidth, alignment: .trailing)
+                controls.labelsHidden()
+            }
+        } else {
+            controls
+        }
+    }
+
+    private var controls: some View {
         HStack {
             Picker(title, selection: $selection) {
                 ForEach(choice.options.indices, id: \.self) { index in
                     Text(choice.options[index]).tag(UInt64(index))
                 }
             }
-            Button { searching = true } label: {
-                Label(title, systemImage: "magnifyingglass").labelStyle(.iconOnly)
-            }
-            .accessibilityLabel("\(PickerWords.text(.search)) \(title)")
-            .popover(isPresented: $searching) {
-                CitationStyleSearch(prompt: title, defaultLabel: nil, selection: Binding(get: { nil }, set: {
-                    if let id = $0?.id, let index = UInt64(id) { selection = index }
-                }), search: { query in
-                    choice.options.enumerated().compactMap { index, label in
-                        query.isEmpty || label.localizedStandardContains(query)
-                            ? SettingsCatalogueOption(id: String(index), label: label) : nil
-                    }
-                }, choosing: $searching)
-            }
+            .frame(width: sharing ? MacLayout.settingsFieldWidth : nil, alignment: .leading)
+            if !sharing || choice.options.count > 12 { searchButton }
+        }
+    }
+
+    private var searchButton: some View {
+        Button { searching = true } label: {
+            Label(title, systemImage: "magnifyingglass").labelStyle(.iconOnly)
+        }
+        .accessibilityLabel("\(PickerWords.text(.search)) \(title)")
+        .popover(isPresented: $searching) {
+            CitationStyleSearch(prompt: title, defaultLabel: nil, selection: Binding(get: { nil }, set: {
+                if let id = $0?.id, let index = UInt64(id) { selection = index }
+            }), search: { query in
+                choice.options.enumerated().compactMap { index, label in
+                    query.isEmpty || label.localizedStandardContains(query)
+                        ? SettingsCatalogueOption(id: String(index), label: label) : nil
+                }
+            }, choosing: $searching)
         }
     }
 }
