@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from native_check import Try, left_library, library_edits, refused_undo, saved_over, say, say_one, say_variant, until
 import settings_try
+import welcome_try
 
 
 def plain(name):
@@ -940,7 +941,53 @@ class LibraryPage:
             return text
 
 
-class SettingsWindow:
+class PickerHands:
+    """The picker as the steps every system shares use it. It needs `binary`, `environment` and `desktop`."""
+
+    def reopened(self):
+        """The picker, opened again as a person does. Gives the words in its search."""
+        subprocess.run([self.binary], env=self.environment, check=True, timeout=5)
+
+        def on_its_search():
+            # The Library's window has the same name.
+            for window in output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").split():
+                subprocess.run(["xdotool", "windowactivate", window], stderr=subprocess.DEVNULL, timeout=5)
+                # Without a library to search the picker has no results, so it is known by its search.
+                if frame := until(lambda: next((frame for frame in walk(self.desktop)
+                                                if frame.getRole() == pyatspi.ROLE_FRAME and plain(frame.name) == "Ibis"
+                                                and search_field(frame)), None), seconds=1):
+                    return frame
+            return None
+        self.frame = wait(on_its_search, "the picker did not open on its search")
+        return query(self.frame)
+
+    def picked(self, words):
+        """What the picker shows for a search: the words of its first result, and of everything."""
+        self.reopened()
+        key("ctrl+a")
+        type_text(words)
+
+        def shown():
+            try:
+                nodes = [node for node in walk(self.frame) if node.name and node.getState().contains(pyatspi.STATE_SHOWING)]
+                first = next((plain(node.name) for node in nodes if node.getRole() == pyatspi.ROLE_LIST_ITEM), "")
+                return first, "\n".join(plain(node.name) for node in nodes)
+            except GLib.Error:
+                return None
+        last = None
+
+        def settled():
+            nonlocal last
+            before, last = last, shown() if query(self.frame) == words else None
+            GLib.usleep(300_000)
+            return last if last == before else None
+        return wait(settled, f"the picker did not settle on {words}")
+
+    def close_picker(self):
+        key("Escape", "Escape")
+
+
+class SettingsWindow(PickerHands):
     """The Settings window's hands for the steps every system shares: settings_try.run."""
 
     def __init__(self, binary, environment):
@@ -973,6 +1020,10 @@ class SettingsWindow:
     def restart(self):
         self.stop()
         self.start()
+
+    def reopened(self):
+        output("xdotool", "windowminimize", self.xid)
+        return super().reopened()
 
     def sidebar(self, name):
         """A list beside the page. The one that isn't in use is not there. A page can have a thousand parts."""
@@ -1073,42 +1124,51 @@ class SettingsWindow:
         assert on() == wanted, f"the arrow keys did not reach {wanted} in {label}"
         key(done)
 
-    def reopened(self):
-        """The picker, opened again as a person does. Gives the words in its search."""
-        output("xdotool", "windowminimize", self.xid)
-        subprocess.run([self.binary], env=self.environment, check=True, timeout=5)
-        wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Ibis$", "windowactivate"],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0, "no picker opened")
-        # Without a library to search the picker has no results, so it is known by its search.
-        self.frame = wait(lambda: next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
-                                        and plain(frame.name) == "Ibis" and search_field(frame)), None),
-                          "the picker did not open on its search")
-        return query(self.frame)
-
-    def picked(self, words):
-        """What the picker shows for a search: the words of its first result, and of everything."""
-        self.reopened()
-        key("ctrl+a")
-        type_text(words)
-
-        def shown():
-            try:
-                nodes = [node for node in walk(self.frame) if node.name and node.getState().contains(pyatspi.STATE_SHOWING)]
-                first = next((plain(node.name) for node in nodes if node.getRole() == pyatspi.ROLE_LIST_ITEM), "")
-                return first, "\n".join(plain(node.name) for node in nodes)
-            except GLib.Error:
-                return None
-        said = None
-        while query(self.frame) != words or said is None or said != (said := shown()):
-            said = said or shown()
-            GLib.usleep(400_000)
-        return said
-
-    def close_picker(self):
-        key("Escape", "Escape")
-
     def picture(self, path):
         ATTEMPT.screen(path)
+
+
+class WelcomeWindow(PickerHands):
+    """Welcome's hands for welcome_try.run: the keyboard, and never the mouse or a widget's own action."""
+
+    def __init__(self, binary, environment, folder):
+        self.binary, self.environment, self.folder = binary, environment, folder
+        self.desktop = pyatspi.Registry.getDesktop(0)
+        self.app = subprocess.Popen([binary], env=environment)
+        self.window = wait(lambda: named(self.desktop, say("onboarding-title"), pyatspi.ROLE_FRAME), "Welcome did not open")
+
+    def shows(self, words):
+        return any(words in plain(node.name) and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window))
+
+    def press(self, label):
+        button = wait(lambda: next((node for node in walk(self.window) if plain(node.name) == label
+                                    and node.getRole() in (pyatspi.ROLE_PUSH_BUTTON, pyatspi.ROLE_LIST_ITEM)
+                                    and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"Welcome has no {label}")
+        tab_to(button, label)
+        key("Return")
+
+    def practice(self, words):
+        self.frame = wait(lambda: (frame := showing_picker(self.desktop)) and search_field(frame) and frame,
+                          "Welcome did not open the picker")
+        type_text(words)
+        wait(lambda: showing(self.frame, words.split()[0]) and named(self.frame, "Return"), f"{words} had no preview")
+        key("Return")
+        wait(lambda: not showing_picker(self.desktop), "the practice picker stayed open")
+
+    def style(self, name):
+        styles = wait(lambda: next((node for node in walk(self.window) if node.getRole() == pyatspi.ROLE_COMBO_BOX
+                                    and node.getState().contains(pyatspi.STATE_SENSITIVE)), None), "no practice styles")
+        tab_to(next(node for node in walk(styles) if node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON), say("welcome-style-title"))
+        key("space")
+        wait(lambda: named(self.window, name), "the style menu did not open")
+        key("Down", "Return")
+
+    def choose_library(self, file):
+        self.press(say("choice-library-file"))
+        LibraryPage.pick(self, file, say("picker-open-library"))
+
+    def closed(self):
+        return not self.window.getState().contains(pyatspi.STATE_SHOWING)
 
 
 def check_matches(app, look):
@@ -2071,8 +2131,18 @@ def settings_steps(binary, gen):
             stop_app(app.app, environment)
 
 
+def welcome_steps(binary, _gen):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-new-") as profile, welcome_try.no_internet() as (offline, asked):
+        environment = {**isolated_environment(profile), **offline}
+        app = WelcomeWindow(binary, environment, Path(profile))
+        try:
+            welcome_try.run(app, ATTEMPT.step, asked)
+        finally:
+            stop_app(app.app, environment)
+
+
 # What `scripts/dev.sh try NAME` runs alone. Each gets the app and the program that describes Settings.
-PARTS = {"settings": settings_steps}
+PARTS = {"settings": settings_steps, "welcome": welcome_steps}
 
 
 def x11_check(build, paste, only, gen):
