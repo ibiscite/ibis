@@ -7,7 +7,7 @@
 use crate::{Failure, word};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::{ExitCode, system_actions::MaintenanceKind as Kind};
-use ibis_engine::updates::Installation;
+use ibis_engine::updates::{Installation, Problem};
 use ibis_engine::{
     DispatchResult,
     agent_apps::{self, AgentAppState, Home, Outcome},
@@ -175,19 +175,22 @@ fn apply(step: &mut Step, home: Option<&Home>, repair: bool, quit: bool) {
     let done = match step.kind {
         Kind::Installation => Installation::running()
             .filter(|install| step.path.as_ref() == Some(&install.app))
+            .ok_or(Problem::Invalid("installation changed"))
             .and_then(|install| {
                 if repair {
                     install.register(true)
                 } else {
                     install.remove(quit)
                 }
-                .ok()
             })
-            .ok_or_else(|| {
-                Failure::new(
-                    ibis_core::contract::ErrorCode::SourceUnavailable,
-                    "Ibis could not change its installation. Quit Ibis and try again.",
-                )
+            .map_err(|problem| {
+                let detail = match problem {
+                    Problem::Io(error) if repair && error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        error.to_string()
+                    }
+                    _ => "Ibis could not change its installation. Quit Ibis and try again.".to_owned(),
+                };
+                Failure::new(ibis_core::contract::ErrorCode::SourceUnavailable, detail)
             }),
         Kind::Word if repair => word::set_up_again(),
         Kind::Word => word::take_out(),

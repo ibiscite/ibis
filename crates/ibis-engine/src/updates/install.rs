@@ -241,7 +241,12 @@ impl Installation {
         } else {
             Registration::Remove
         };
-        register(&self.app, mode).map_err(Problem::from)
+        register(&self.app, mode)?;
+        #[cfg(target_os = "linux")]
+        if install {
+            register(&self.app, Registration::Check)?;
+        }
+        Ok(())
     }
 }
 
@@ -412,17 +417,13 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
             }
             return Ok(());
         }
-        if desktop.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        fs::create_dir_all(&bin)?;
-        fs::create_dir_all(desktop.parent().ok_or(io::ErrorKind::NotFound)?)?;
         if !owned {
-            symlink(cli, &link)?;
+            fs::create_dir_all(&bin)?;
+            symlink(cli, &link).map_err(|error| registration_error(&link, error))?;
         }
         #[cfg(target_os = "linux")]
         register_search(&data, app, true)?;
-        fs::write(&desktop, entry)?;
+        install_registration(&desktop, &entry)?;
     } else {
         if owned {
             fs::remove_file(link)?;
@@ -447,6 +448,30 @@ fn registration_matches(path: &Path, expected: &str) -> bool {
     path.symlink_metadata()
         .is_ok_and(|meta| meta.is_file() && meta.len() == expected.len() as u64)
         && fs::read_to_string(path).is_ok_and(|text| text == expected)
+}
+
+#[cfg(not(windows))]
+fn registration_error(path: &Path, error: io::Error) -> io::Error {
+    if error.kind() != io::ErrorKind::AlreadyExists {
+        return error;
+    }
+    let reason = crate::catalogue::say(None, "reason-destination-changed", &[]);
+    io::Error::new(error.kind(), format!("{}: {reason}", path.display()))
+}
+
+#[cfg(not(windows))]
+fn install_registration(path: &Path, contents: &str) -> io::Result<()> {
+    // A partial write would look like a foreign registration on the next repair.
+    if path.symlink_metadata().is_ok() {
+        if registration_matches(path, contents) {
+            return Ok(());
+        }
+        return Err(registration_error(path, io::ErrorKind::AlreadyExists.into()));
+    }
+    fs::create_dir_all(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
+    ibis_os::atomic_file::AtomicFile::new(path, contents.as_bytes())?
+        .create()
+        .map_err(|error| registration_error(path, error))
 }
 
 #[cfg(target_os = "linux")]
@@ -482,12 +507,7 @@ fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
     for (relative, contents) in search_entries(app) {
         let path = data.join(relative);
         if install {
-            fs::create_dir_all(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
-            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut file) => io::Write::write_all(&mut file, contents.as_bytes())?,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-                Err(error) => return Err(error),
-            }
+            install_registration(&path, &contents)?;
         } else if registration_matches(&path, &contents) {
             fs::remove_file(path)?;
         }
@@ -724,8 +744,11 @@ mod tests {
                 .unwrap()
                 .contains("My Apps/ibis-gtk\" --gapplication-service")
         );
-        fs::write(&service, "other").unwrap();
         register_search(data, &app, true).unwrap();
+        fs::write(&service, "other").unwrap();
+        let error = register_search(data, &app, true).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(error.to_string().contains("org.ibiscite.Ibis.service"));
         assert!(runner.exists());
         register_search(data, &app, false).unwrap();
         assert!(!runner.exists());
