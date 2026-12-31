@@ -1255,8 +1255,9 @@ final class HomeStore: ObservableObject {
             let earlier = reports[destination]
             if destination == .thisDocument { reportCard = nil }
             reports[destination] = report
-            // Nothing it cites is known any more, so nothing asks for a new list.
-            if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
+            // The new bibliography can fail or be cancelled. Never copy the
+            // previous report's list, even if the same keys still resolve.
+            bibliographies[destination] = nil
             if refreshing {
                 // The chosen line stays chosen while it is still there.
                 let chosen = evidence.flatMap { index in earlier?.findings.indices.contains(index) == true ? earlier?.findings[index] : nil }

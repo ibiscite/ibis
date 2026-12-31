@@ -138,23 +138,26 @@ impl Session {
             if !self.person.draft.is_empty() {
                 edit = Edit::Replace(self.person.draft.order(), Box::new(edit));
             }
-            self.edit(Edit::Recall(Box::new(edit), draft.keep_order, draft.held.clone()), out);
+            self.edit(
+                Edit::Recall(Some(Box::new(edit)), draft.keep_order, draft.held.clone()),
+                out,
+            );
         }
     }
 
     pub(super) fn start_over(&mut self, screen: &Shown, out: &mut Vec<Out>) {
-        if self.unchanged(screen) {
-            self.feedback.push(self.say("palette-started-over"));
-            for cite in self.citation() {
-                if let Some(id) = cite.occurrence() {
-                    self.person.draft.set_typed(id, &cite);
-                }
+        if !self.same_draft(screen) {
+            return;
+        }
+        self.feedback.push(self.say("palette-started-over"));
+        for cite in self.citation() {
+            if let Some(id) = cite.occurrence() {
+                self.person.draft.set_typed(id, &cite);
             }
         }
-        self.edit(Edit::Take(screen.added.clone()), out);
-        if self.unchanged(screen) {
-            self.clear_search(out);
-        }
+        let take = (!screen.added.is_empty()).then(|| Box::new(Edit::Take(screen.added.clone())));
+        self.edit(Edit::Recall(take, false, None), out);
+        self.clear_search(out);
     }
 
     pub(super) fn add_row(&mut self, screen: &Shown, at: usize, out: &mut Vec<Out>) {
@@ -264,7 +267,13 @@ impl Session {
 
     pub(super) fn style(&mut self, style: Option<String>, out: &mut Vec<Out>) {
         if !self.fixed_style {
-            self.edit(Edit::Style(style), out)
+            self.edit(
+                Edit::Style {
+                    after: self.last_order,
+                    style,
+                },
+                out,
+            )
         } else if self.restyles()
             && let Some(style) = style
             && crate::outputs::find(&style).is_some_and(|f| matches!(f.output, OutputSpec::Csl { .. }))

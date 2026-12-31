@@ -625,12 +625,14 @@ impl Sheet {
         if row.line.is_none() {
             for text in &row.details {
                 let line = dim(text);
-                let styled = row.preview.iter().flat_map(|preview| &preview.styled);
-                if let Some(runs) = styled.into_iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
-                    line.set_markup(&runs_markup(runs.iter()));
-                }
-                if row.preview.as_ref().is_some_and(|preview| preview.monospaced) {
-                    line.add_css_class("monospace");
+                if let Some(preview) = &row.preview {
+                    line.set_selectable(preview.selectable);
+                    if let Some(runs) = preview.styled.iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
+                        line.set_markup(&runs_markup(runs.iter()));
+                    }
+                    if preview.monospaced {
+                        line.add_css_class("monospace");
+                    }
                 }
                 part.append(&line);
             }
@@ -646,8 +648,9 @@ impl Sheet {
             self.focus_row(&row.id, &entry);
             crate::forms::watch(&entry);
             let (weak, owner, id, tick) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone(), row.tick);
+            let base = self.base.get();
             entry.connect_changed(move |entry| {
-                if let Some(sheet) = weak.upgrade() {
+                if let Some(sheet) = weak.upgrade().filter(|sheet| sheet.base.get() == base) {
                     sheet.typed.borrow_mut().insert(id.clone(), entry.text().into());
                     if let (Some(home), Some(tick)) = (owner.upgrade(), tick)
                         && home.preparing_card()
@@ -738,7 +741,7 @@ impl Sheet {
     }
 
     fn draw(self: &Rc<Self>, home: &Rc<Home>, card: HomeCard) {
-        self.base.set(card.base);
+        let replaced = self.base.replace(card.base) != card.base;
         self.revision.set(card.revision);
         self.typed.borrow_mut().retain(|id, text| {
             card.rows
@@ -762,10 +765,13 @@ impl Sheet {
         for shown in card.buttons {
             match shown.role {
                 CardRole::Main => {
+                    let explicit = shown.explicit;
                     let main = self.action(home, shown);
                     self.apply.set_child(Some(&main));
                     self.apply.set_visible(true);
-                    self.dialog.set_default_widget(Some(&main));
+                    if !explicit {
+                        self.dialog.set_default_widget(Some(&main));
+                    }
                 }
                 CardRole::Cancel => self.cancel.set_label(&shown.label),
                 CardRole::Back | CardRole::More | CardRole::Extra => self.actions.append(&self.action(home, shown)),
@@ -790,6 +796,13 @@ impl Sheet {
         }
         let place = card.rows.iter().position(|row| Some(&row.id) == card.focus.as_ref());
         self.drawing.set(true);
+        if replaced {
+            // Row numbers can name different scans now. Only the engine knows
+            // which titles still belong, even when two rows look identical.
+            self.typed.borrow_mut().clear();
+            self.controls.borrow_mut().clear();
+            self.rows.remove_all();
+        }
         self.controls.borrow_mut().retain(|_, weak| weak.upgrade().is_some());
         let active = self.controls.borrow().iter().find_map(|(id, weak)| {
             let widget = weak.upgrade()?;
@@ -1193,6 +1206,37 @@ mod tests {
         assert_eq!(menu.selected(), 1);
         home.show_card(card.clone(), false);
         let sheet = home.library.card.borrow().clone().unwrap();
+        // Acknowledging a PDF review must be deliberate, even on a reused dialog.
+        let mut locked = card.clone();
+        locked.buttons[1].explicit = true;
+        let mut preview = told("SharePreview", None, &["Tides"]);
+        preview.preview = Some(ibis_core::contract::home::CardPreview {
+            first: 0,
+            entries: 1,
+            selectable: false,
+            monospaced: false,
+            styled: vec![],
+            urls: false,
+            filename: None,
+            folder: false,
+            cloud: false,
+            save: None,
+        });
+        locked.rows = vec![preview.clone()];
+        home.show_card(locked, false);
+        assert!(sheet.dialog.default_widget().is_none());
+        assert!(sheet.apply.child().unwrap().is_sensitive());
+        let selectable = |row: &CardRow| {
+            sheet
+                .row(&home, row)
+                .first_child()
+                .and_downcast::<gtk::Label>()
+                .unwrap()
+                .is_selectable()
+        };
+        assert!(!selectable(&preview));
+        preview.preview.as_mut().unwrap().selectable = true;
+        assert!(selectable(&preview));
         let mut unchanged = card.clone();
         unchanged.buttons.retain(|button| button.role != CardRole::Main);
         home.show_card(unchanged, false);
@@ -1248,12 +1292,23 @@ mod tests {
             cancellable: true,
             opened_document: None,
             status: "Looking up".into(),
-            result: Some(HomeResult::Card { card: Box::new(card) }),
+            result: Some(HomeResult::Card { card: Box::new(card.clone()) }),
         });
         assert!(sheet.list.is_sensitive() && !sheet.actions.is_sensitive());
         assert_eq!(entry.text(), "Typed here");
         assert_eq!(sheet.error.text(), "Looking up");
         crate::forms::set_working(&sheet.dialog, false);
+        let original = row(1);
+        card.revision += 1;
+        home.show_card(card.clone(), false);
+        assert_eq!(sheet.typed.borrow()["1"], "Typed here");
+        assert_eq!(original, row(1));
+        card.base += 1;
+        card.revision += 1;
+        home.show_card(card, false);
+        assert_ne!(original, row(1));
+        entry.set_text("A late edit for the previous scan");
+        assert!(sheet.typed.borrow().is_empty());
         let source = home.library.source_generation.get();
         home.forget_library();
         assert_ne!(source, home.library.source_generation.get());

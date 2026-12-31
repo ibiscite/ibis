@@ -245,7 +245,7 @@ public sealed partial class IbisWindow
                     }
                 }
                 if (row.Preview is { Monospaced: true }) text.FontFamily = new FontFamily(PickerWindow.Monospace);
-                text.IsTextSelectionEnabled = true;
+                text.IsTextSelectionEnabled = row.Preview?.Selectable ?? true;
                 AutomationProperties.SetAutomationId(text, row.Id);
                 AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
                 panel.Children.Add(text);
@@ -258,10 +258,12 @@ public sealed partial class IbisWindow
                 });
             if (row.Input is { } input)
             {
+                var inputBase = card.Base;
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
                 OpenForms.Watch(box, this);
                 box.TextChanged += (_, _) =>
                 {
+                    if (card.Base != inputBase) return;
                     typed[row.Id] = box.Text;
                     if (preparing && row.Tick is { } current) Edit(new CardActSet(current.On, row.Id));
                 };
@@ -297,7 +299,6 @@ public sealed partial class IbisWindow
         content.Children.Add(extra);
         CardButton? Button(CardRole role) => card.Buttons.FirstOrDefault(button => button.Role == role);
         CardButton? Second() => Button(CardRole.Back) ?? Button(CardRole.More);
-        dialog.DefaultButton = ContentDialogButton.Primary;
         dialog.PrimaryButtonClick += (_, args) =>
         {
             args.Cancel = true;
@@ -330,8 +331,10 @@ public sealed partial class IbisWindow
             extra.IsEnabled = other?.Enabled == true;
             extra.Visibility = other == null ? Visibility.Collapsed : Visibility.Visible;
             dialog.CloseButtonText = Button(CardRole.Cancel)?.Label ?? "";
-            dialog.PrimaryButtonText = Button(CardRole.Main)?.Label ?? "";
-            dialog.IsPrimaryButtonEnabled = Button(CardRole.Main)?.Enabled == true;
+            var main = Button(CardRole.Main);
+            dialog.PrimaryButtonText = main?.Label ?? "";
+            dialog.IsPrimaryButtonEnabled = main?.Enabled == true;
+            dialog.DefaultButton = main is null || main.Explicit == true ? ContentDialogButton.None : ContentDialogButton.Primary;
             dialog.SecondaryButtonText = Second()?.Label ?? "";
             dialog.IsSecondaryButtonEnabled = Second()?.Enabled == true;
             message.Text = error ?? card.Message ?? "";
@@ -457,7 +460,14 @@ public sealed partial class IbisWindow
                 }
                 if (answer is HomeResultCard updated)
                 {
+                    var replaced = updated.Card.Base != card.Base;
                     card = updated.Card;
+                    if (replaced)
+                    {
+                        // Reused row numbers may now name different scans.
+                        typed.Clear();
+                        rows.Clear();
+                    }
                     focus = card.Focus;
                     foreach (var field in sent)
                         if (typed.GetValueOrDefault(field.Row) == field.Text) typed.Remove(field.Row);

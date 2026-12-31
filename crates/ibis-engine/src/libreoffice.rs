@@ -920,6 +920,7 @@ pub(crate) static TAKES: std::sync::Mutex<Option<fn(&str)>> = std::sync::Mutex::
 
 /// The claim on this citation, as the add-on's process holds it while it works.
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 pub(crate) fn held(token: &str) -> std::fs::File {
     let handoff = Handoff::new(&requests().unwrap(), token).unwrap();
     assert_eq!(handoff.take(), Taking::Mine);

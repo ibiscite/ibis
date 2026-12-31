@@ -19,6 +19,20 @@ final class PickerAnnouncementTests: XCTestCase {
     }
 
     @MainActor
+    func testLateResultsDoNotBorrowTheNewQueryOrSwallowANotice() {
+        let announcer = PickerAnnouncer()
+        let reply = PickerAnnouncement(citation: [], hint: nil, notice: "Copied", results: opened.results)
+        var spoken: [String] = []
+        func post(_ speech: PickerSpeech) {
+            if let text = speech.text(query: "bridge", isKey: true) { spoken.append(text) }
+        }
+        announcer.update(opened, query: "bridge", fieldIsCurrent: false, post: post)
+        announcer.update(notice, query: "bridge", post: post)
+        announcer.update(reply, query: "bridge", fieldIsCurrent: false, post: post)
+        XCTAssertEqual(spoken, ["Copied", "Copied"])
+    }
+
+    @MainActor
     func testRapidMovesKeepPendingCountAndDelayWithLatestSelection() async throws {
         let announcer = PickerAnnouncer()
         var spoken: [PickerSpeech] = []

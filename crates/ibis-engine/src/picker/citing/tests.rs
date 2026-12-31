@@ -439,6 +439,50 @@ fn a_success_takes_out_what_went_and_nothing_added_since() {
 }
 
 #[test]
+fn delivery_consumes_the_sent_format_but_keeps_a_later_choice() {
+    for later in [None, Some("pandoc")] {
+        let mut desk = Desk::new(LIBRARY);
+        over_an_app(&mut desk, |_| {});
+        desk.search("atlas; census");
+        desk.press(Press::Add);
+        desk.press(Press::Style(Some("ieee".into())));
+        desk.press(Press::KeepOrder(true));
+        desk.press(Press::Cite(Way::Main));
+        desk.search("tide");
+        desk.press(Press::Add);
+        if let Some(style) = later {
+            desk.press(Press::Style(Some(style.into())));
+        }
+        let after = receipt(&mut desk, Outcome::Arrived);
+        assert_eq!(keys(&after.citation), ["tides"]);
+        assert_eq!(desk.session.held_style(), later);
+        assert!(!after.keep_order);
+        let saved = desk.saved.as_ref().unwrap();
+        assert_eq!(saved.held.as_deref(), later);
+        assert!(!saved.keep_order);
+        if later.is_some() {
+            desk.press(Press::Undo);
+            assert_eq!(desk.session.held_style(), None);
+            assert_eq!(keys(&desk.settle().citation), ["tides"]);
+        }
+    }
+}
+
+#[test]
+fn a_success_saves_the_empty_draft_without_its_one_time_format() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    desk.press(Press::Add);
+    desk.press(Press::Style(Some("ieee".into())));
+    desk.press(Press::Cite(Way::Main));
+    let after = receipt(&mut desk, Outcome::Arrived);
+    assert!(after.shown.added.is_empty());
+    assert_eq!(desk.saved.as_ref().unwrap().held, None);
+    assert_eq!(desk.session.held_style(), None);
+    assert!(!after.can_undo);
+}
+
+#[test]
 fn nothing_written_changes_nothing_and_a_doubt_is_never_repeated_by_itself() {
     let mut desk = Desk::new(LIBRARY);
     over_an_app(&mut desk, |_| {});
@@ -562,6 +606,59 @@ fn a_second_page_stays_for_repeat_and_never_relabels_the_first() {
         [Some("12"), Some("22")]
     );
     assert!(repeated.text.is_empty());
+}
+
+#[test]
+fn an_old_screen_cannot_reset_or_reorder_the_next_draft() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas; census");
+    desk.press(Press::Add);
+    let before = desk.press(Press::KeepOrder(true));
+    assert_eq!(before.shown.added.len(), 2);
+    desk.search("tide");
+    desk.press_on(before.shown.number, Press::StartOver);
+    let still = desk.settle();
+    assert_eq!(still.shown.added, before.shown.added);
+    assert_eq!(still.text, "tide");
+
+    // Even without more typing, the order can change under a delayed press.
+    let moved = desk.press(Press::Reorder(before.shown.added[0], 1));
+    assert_ne!(moved.shown.added, before.shown.added);
+    desk.press_on(still.shown.number, Press::KeepOrder(false));
+    assert!(desk.settle().keep_order);
+    desk.press_on(still.shown.number, Press::StartOver);
+    assert_eq!(desk.shelf(), moved.shown.added);
+}
+
+#[test]
+fn start_over_clears_the_one_time_format_and_order_in_one_undo_step() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas; census");
+    desk.press(Press::Add);
+    desk.press(Press::Style(Some("ieee".into())));
+    let before = desk.press(Press::KeepOrder(true));
+    let cleared = desk.press(Press::StartOver);
+    assert!(cleared.shown.added.is_empty() && !cleared.keep_order);
+    assert_eq!(desk.session.held_style(), None);
+    let restored = desk.press(Press::Undo);
+    assert_eq!(restored.shown.added, before.shown.added);
+    assert!(restored.keep_order);
+    assert_eq!(desk.session.held_style(), Some("ieee"));
+    let cleared = desk.press(Press::Redo);
+    assert!(cleared.shown.added.is_empty() && !cleared.keep_order);
+    assert_eq!(desk.session.held_style(), None);
+}
+
+#[test]
+fn start_over_resets_the_format_even_before_the_first_add() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    desk.press(Press::Style(Some("ieee".into())));
+    let cleared = desk.press(Press::StartOver);
+    assert!(cleared.text.is_empty());
+    assert_eq!(desk.session.held_style(), None);
+    desk.press(Press::Undo);
+    assert_eq!(desk.session.held_style(), Some("ieee"));
 }
 
 #[test]

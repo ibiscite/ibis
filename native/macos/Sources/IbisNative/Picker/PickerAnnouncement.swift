@@ -28,16 +28,16 @@ final class PickerAnnouncer {
     private var task: Task<Void, Never>?
     private var pending: PickerSpeech?
 
-    func update(_ announcement: PickerAnnouncement?, query: String,
+    func update(_ announcement: PickerAnnouncement?, query: String, fieldIsCurrent: Bool = true,
                 post: @escaping (PickerSpeech) -> Void) {
         guard let announcement else { return }
         let immediate = announcement.citation + [announcement.notice, announcement.hint].compactMap { $0 }
         guard announcement.results != nil || !immediate.isEmpty else { return }
 
-        let waiting = pending?.query == query ? pending : nil
+        let waiting = fieldIsCurrent && pending?.query == query ? pending : nil
         cancel()
         let speech: PickerSpeech
-        if let results = announcement.results {
+        if fieldIsCurrent, let results = announcement.results {
             let retained = results.keepCount && waiting?.count != nil ? waiting : nil
             speech = PickerSpeech(query: query, immediate: immediate,
                                   count: retained?.count ?? results.count, selection: results.selection,

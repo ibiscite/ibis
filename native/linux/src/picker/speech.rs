@@ -9,10 +9,11 @@ impl Picker {
         Some((pending.query, pending.results))
     }
 
-    pub(super) fn announce_change(self: &Rc<Self>, query: &str, change: &PickerAnnouncement, order: Option<String>) {
+    pub(super) fn announce_change(self: &Rc<Self>, typed: u64, change: &PickerAnnouncement, order: Option<String>) {
+        let query = self.search.text();
         let pending = self
             .cancel_speech()
-            .filter(|(old, _)| old == query)
+            .filter(|(old, _)| old == query.as_str())
             .map(|(_, results)| results);
         let results = match (
             change.results.as_ref().map(|r| PickerResultAnnouncement {
@@ -34,7 +35,7 @@ impl Picker {
         parts.extend(order);
         parts.extend(change.notice.clone());
         parts.extend(change.hint.clone());
-        let results = results.filter(|r| (r.count.is_some() || r.selection.is_some()) && self.search.text() == query);
+        let results = results.filter(|r| typed == self.typed.get() && (r.count.is_some() || r.selection.is_some()));
         if !parts.is_empty() {
             self.speak(parts, results);
         } else if let Some(results) = results {
@@ -48,7 +49,7 @@ impl Picker {
                 }
             });
             self.pending_speech.replace(Some(PendingSpeech {
-                query: query.to_owned(),
+                query: query.into(),
                 results,
                 timer,
             }));
