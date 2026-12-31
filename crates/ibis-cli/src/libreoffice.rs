@@ -91,7 +91,8 @@ pub(super) fn run(
                     correction: None,
                     told: None,
                 };
-                let answer = change(engine, matches, defaults, name, token, &mut writer);
+                let (request, claim) = token.and_then(libreoffice::take).unzip();
+                let answer = change(engine, matches, defaults, name, request, &mut writer);
                 let line = match &answer {
                     Ok(outcome) => json!({
                         "done": outcome, "corrected": writer.corrects, "told": writer.told,
@@ -103,14 +104,14 @@ pub(super) fn run(
                     .map_err(|_| EngineError::new(ErrorCode::Internal));
                 let mut told = told(&answer);
                 // The add-on can still take the whole step back, so it has the last word.
-                let closed = (token.is_some() && answer.is_ok()).then(|| closed(written.is_ok(), input));
+                let closed = (claim.is_some() && answer.is_ok()).then(|| closed(written.is_ok(), input));
                 match closed {
                     Some(Some(true)) | None => {}
                     Some(Some(false)) => told = libreoffice::Answer::Refused(libreoffice::Refusal::Failed),
                     Some(None) => told = libreoffice::Answer::Unknown,
                 }
-                if let Some(token) = token {
-                    libreoffice::answer(token, told);
+                if let Some(claim) = claim {
+                    claim.answer(told);
                 }
                 written?;
                 if answer.is_err() || closed == Some(None) {
@@ -146,7 +147,7 @@ fn change(
     matches: &ArgMatches,
     defaults: Defaults,
     name: &str,
-    token: Option<&str>,
+    request: Option<libreoffice::Request>,
     writer: &mut Writer<impl BufRead, impl Write>,
 ) -> Result<document::Outcome, Problem> {
     let output = writer.output;
@@ -191,9 +192,9 @@ fn change(
     let command = match name {
         "insert" => {
             // The picker left what it chose; without it there is nothing to insert.
-            let missing = || Problem::Refused("no-citation".into());
-            let token = token.ok_or_else(missing)?;
-            let (citation, corrected) = libreoffice::take(token).ok_or_else(missing)?;
+            let libreoffice::Request {
+                citation, corrected, ..
+            } = request.ok_or_else(|| Problem::Refused("no-citation".into()))?;
             if let Some(corrected) = corrected {
                 writer.corrects = true;
                 Edit::Correct(corrected)

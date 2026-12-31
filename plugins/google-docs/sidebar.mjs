@@ -373,26 +373,35 @@ function citationCard({ original, review: { issues, actions }, reason, key }, ch
     pageInput.placeholder = terms[term];
     pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
     const saved = pageInput.value = locator?.value ?? "";
-    const changed = () => pageInput.value.trim() !== saved;
-    inputs.push(changed);
-    const save = element("button", words.save);
-    save.onclick = () => {
-      if (!changed()) return;
-      const value = pageInput.value.trim();
-      return perform(() => change("revise", { original, field: original.id,
-        references: located(original, index, value ? { term, value } : null) }));
-    };
     const line = element("div", "");
     line.className = "page";
     const choose = element("button", words.chooseAgain);
     choose.onclick = () => perform(() => chooseAgain(original, index, tab));
-    line.append(pageInput, save, choose);
+    inputs.push({ pageInput, choose, saved, term });
+    line.append(pageInput, choose);
     body.append(element("small", item.title || words.untitled), line);
   });
-  return {
-    node, key, code: original.code,
-    hasDraft: () => inputs.some(changed => changed()),
-  };
+  const hasDraft = () => inputs.some(({ pageInput, saved }) => pageInput.value.trim() !== saved);
+  if (inputs.length) {
+    const save = element("button", words.save);
+    save.disabled = true;
+    body.oninput = () => {
+      const dirty = hasDraft();
+      save.disabled = !dirty;
+      for (const { choose } of inputs) choose.disabled = dirty;
+    };
+    save.onclick = () => {
+      if (!hasDraft()) return;
+      const edits = inputs.map(({ pageInput, saved, term }) => {
+        const value = pageInput.value.trim();
+        if (value === saved) return undefined;
+        return value ? { term, value } : null;
+      });
+      return perform(() => change("revise", { original, field: original.id, references: located(original, edits) }));
+    };
+    body.append(save);
+  }
+  return { node, key, code: original.code, hasDraft };
 }
 
 // Ibis says each step of a change to the document.

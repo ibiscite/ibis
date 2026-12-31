@@ -19,7 +19,8 @@
     font: inherit; font-weight: 500; min-height: 36px; max-width: 100%; padding: 7px 16px; border: 1px solid #747775;
     border-radius: 18px; background: #fff; color: var(--accent); cursor: pointer;
   }
-  button:hover { background: var(--raised) }
+  button:disabled { color: var(--quiet); border-color: var(--line); cursor: default }
+  button:enabled:hover { background: var(--raised) }
   button.primary { width: 100%; min-height: 40px; border-color: transparent; border-radius: 20px; background: var(--accent); color: #fff }
   button.primary:hover { background: #0842a0 }
   button.plain, .page button, .rows > button { border-color: transparent; padding-inline: 8px }

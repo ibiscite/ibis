@@ -138,14 +138,14 @@ fn no_writer_history_or_bibliography_before_the_first_write_after_unlink_or_in_p
     }
 }
 
-/// The token and the claim of the citation a slow Writer works on.
-static AT_WORK: std::sync::Mutex<Option<(String, std::fs::File)>> = std::sync::Mutex::new(None);
+/// The claim of the citation a slow Writer works on.
+static AT_WORK: std::sync::Mutex<Option<crate::libreoffice::Claim>> = std::sync::Mutex::new(None);
 
 #[test]
 fn a_slow_writer_holds_up_no_window_and_still_says_how_it_ended() {
-    use crate::libreoffice::{Answer, Refusal, STAND_IN, TAKES, answer, held};
+    use crate::libreoffice::{Answer, Refusal, STAND_IN, TAKES, take};
     STAND_IN.store(true, std::sync::atomic::Ordering::Relaxed);
-    *TAKES.lock().unwrap() = Some(|token| *AT_WORK.lock().unwrap() = Some((token.to_owned(), held(token))));
+    *TAKES.lock().unwrap() = Some(|token| *AT_WORK.lock().unwrap() = Some(take(token).unwrap().1));
     let rig = Switching::new();
     let mut p = editing(&rig);
     let mut number = 0;
@@ -176,11 +176,11 @@ fn a_slow_writer_holds_up_no_window_and_still_says_how_it_ended() {
             p.open_with(json!({"language":"en-US","app":WRITER,"summoned":true,"presentation":{}}));
             p.scene();
         }
-        let (token, claim) = AT_WORK.lock().unwrap().take().unwrap();
-        if let Some(end) = &end {
-            answer(&token, end.clone());
+        let claim = AT_WORK.lock().unwrap().take().unwrap();
+        match &end {
+            Some(end) => claim.answer(end.clone()),
+            None => drop(claim),
         }
-        drop(claim);
         let news = p.picker.drain_changes();
         let tasks: Vec<_> = news
             .iter()

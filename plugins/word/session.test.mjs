@@ -9,7 +9,7 @@ test("Word and Docs keep the original citation details when changing a numeric p
   const item = { locator: 0, label: "page", prefix: "see ", suffix: " n.", suppressAuthor: true };
   const was = referenceDetails(item);
   assert.deepEqual(was.locator, { term: "page", value: "0" });
-  assert.deepEqual(located({ items: [item] }, 0, null), [
+  assert.deepEqual(located({ items: [item] }, [null]), [
     { kept: { index: 0, was, now: { locator: null, prefix: "see ", suffix: " n.", form: "year-only" } } },
   ]);
 });

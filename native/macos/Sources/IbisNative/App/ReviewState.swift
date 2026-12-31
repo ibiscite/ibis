@@ -1,5 +1,4 @@
 import AppKit
-import Carbon
 import CIbisNative
 
 /// Puts the app into one named state for a screenshot, then prints where to
@@ -298,8 +297,8 @@ enum ReviewState: String, CaseIterable {
                                    status: PickerWords.text(.settingsObsidianVaultOutdated),
                                    toggle: .removeVault(path: folder + "Lecture Notes"), update: update)
         IntegrationPane.obsidian.showForReview(IntegrationResult(
-            button: nil, copies: nil, docsServer: nil, problem: self == .settingsObsidian ? PickerWords.text(.requestFailed) : nil,
-            status: "", vaults: self == .settingsObsidian ? [on, old, disabled, off] : [on, off, disabled], wordServer: nil))
+            button: nil, copies: nil, docsServer: nil, problem: PickerWords.text(.requestFailed),
+            status: "", vaults: [on, old, disabled, off], wordServer: nil))
     }
 
     /// An invented updater for the Updates review states: builds without Sparkle have none.
@@ -992,12 +991,13 @@ enum ReviewState: String, CaseIterable {
     private func showShortcutConflict(_ settings: NativeSettingsWindow, in window: NSWindow) async {
         let other = HotKey {}
         defer { withExtendedLifetime(other) {} }
-        guard let shortcut = try? OpeningShortcut.parse("Control+Alt+Shift+Command+F18"),
-              other.register(shortcut),
-              let event = NSEvent.keyEvent(
+        guard let shortcut = try? OpeningShortcut.parse("Control+Alt+Shift+Command+F20") else { exit(1) }
+        // A shortcut already taken by another app is also a real conflict.
+        _ = other.register(shortcut)
+        guard let event = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: shortcut.modifiers, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: shortcut.menuKey,
-                charactersIgnoringModifiers: shortcut.menuKey, isARepeat: false, keyCode: UInt16(kVK_F18)
+                charactersIgnoringModifiers: shortcut.menuKey, isARepeat: false, keyCode: shortcut.resolvedCode()
               ),
               settings.recordShortcutForReview(event) else {
             trace("could not reproduce the shortcut conflict")
