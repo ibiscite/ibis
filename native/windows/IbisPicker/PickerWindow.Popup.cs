@@ -557,6 +557,12 @@ public sealed partial class PickerWindow
 
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
+            // Summoning again would cancel the delivery whose reply we still need.
+            if (waitingForWord)
+            {
+                notificationArea?.Notify(SettingsDeclaration.Text("waitingForWord"));
+                return 0;
+            }
             // Windows grants foreground activation to the registered hotkey handler.
             if (wordReader is { } reader && GetForegroundWindow() == Handle)
             {

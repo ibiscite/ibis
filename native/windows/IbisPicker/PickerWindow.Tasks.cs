@@ -68,6 +68,15 @@ public sealed partial class PickerWindow
         data.SetStorageItems([file], readOnly: true);
     }
 
+    private bool waitingForWord;
+
+    private async Task<T> RunInWord<T>(Func<Task<T>> operation)
+    {
+        waitingForWord = true;
+        try { return await operation(); }
+        finally { waitingForWord = false; }
+    }
+
     internal void CancelDelivery() => Interlocked.Increment(ref deliveryTurn);
 
     private PickerGuard? CaptureGuard() =>
@@ -205,7 +214,7 @@ public sealed partial class PickerWindow
                     notificationArea?.Notify(SettingsDeclaration.Text("picker-word-not-done"));
                     return new PickerOutcomeFailed();
                 }
-                var (ok, report) = await WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token);
+                var (ok, report) = await RunInWord(() => WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token));
                 // Windows may keep a notification to itself: a refusal is said in the picker, and so is
                 // what is left to settle, such as a citation kept in the old style. Each has its own line.
                 string[] said = report.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -521,7 +530,7 @@ public sealed partial class PickerWindow
             using var reader = wordReader;
             wordReader = null;
             HidePopup(returnFocus: true, forDelivery: true);
-            var word = await InsertInWord(citation, target, reader, Current, () => SameDocument(checkedByHelper: true));
+            var word = await RunInWord(() => InsertInWord(citation, target, reader, Current, () => SameDocument(checkedByHelper: true)));
             outcome = new(word switch
             {
                 null => new DeliveryEffectStopped(),
