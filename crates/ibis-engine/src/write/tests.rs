@@ -398,6 +398,96 @@ fn no_copy_of_a_list_stays_while_citation_history_is_off() {
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Loud signals"));
 }
 
+/// The words of an added reference are kept for its Undo, and nowhere longer.
+#[test]
+fn the_words_of_an_addition_go_away_with_its_undo() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let kept = |words: &str| {
+        let files = fs::read_dir(store.logbook().dir()).unwrap().flatten();
+        files
+            .filter(|file| fs::read_to_string(file.path()).is_ok_and(|text| text.contains(words)))
+            .count()
+    };
+    let add = |title: &str| {
+        let added = fixture.add_by_person(json!({"type":"book", "title":title}));
+        let AddOutcome::Added { proposal, .. } = added.unwrap() else {
+            panic!("added")
+        };
+        proposal
+    };
+    // Taken back at once.
+    let person = add("Hollow lanterns");
+    assert!(kept("Hollow lanterns") > 0);
+    let undo = |change: &Fingerprint| super::undo::undo(&store, &fixture.bib, change, &Cancellation::default());
+    undo(person.change().unwrap()).unwrap();
+    assert_eq!(kept("Hollow lanterns"), 0);
+    let removed = fixture.add("codex", "Quiet signals").unwrap();
+    fixture
+        .decide(AiAdditionDecision::Add { id: removed.id.clone() })
+        .unwrap();
+    fixture
+        .decide(AiAdditionDecision::Remove { id: removed.id.clone() })
+        .unwrap();
+    assert_eq!(kept("Quiet signals"), 0);
+    assert_eq!(store.get(&removed.id).unwrap().status, ReviewState::Undone);
+
+    // Kept in the library, until 20 later changes end the Undo. A request that
+    // still waits for a yes keeps its words.
+    let waits = fixture.add("codex", "Patient signals").unwrap();
+    let app = fixture.add("codex", "Loud signals").unwrap();
+    fixture.decide(AiAdditionDecision::Add { id: app.id.clone() }).unwrap();
+    add("Marsh lanterns");
+    assert!(kept("Loud signals") > 0 && kept("Marsh lanterns") > 0);
+    for at in 0..20 {
+        add(&format!("Invented volume {at}"));
+    }
+    assert_eq!((kept("Loud signals"), kept("Marsh lanterns")), (0, 0));
+    assert_eq!(store.get(&app.id).unwrap().status, ReviewState::Kept);
+    assert_eq!(store.get(&waits.id).unwrap().status, ReviewState::Pending);
+    fixture.decide(AiAdditionDecision::Add { id: waits.id }).unwrap();
+    let list = fs::read_to_string(&fixture.bib).unwrap();
+    assert!(
+        ["Loud signals", "Marsh lanterns", "Patient signals"]
+            .iter()
+            .all(|title| list.contains(title))
+    );
+}
+
+/// With Citation history off, an addition to a `.bib` that is stopped before
+/// it is written leaves nothing on disk, nor does one from before.
+#[test]
+fn without_history_an_addition_never_waits_on_disk() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let begin = || {
+        let target = fixture.engine.add_destination(&fixture.settings, None).unwrap();
+        let fields = json!({"type":"book", "title":"Hollow lanterns"});
+        let request = ReferenceRequest::by_person(target, fields.as_object().unwrap().clone());
+        store.lock().unwrap().create(request, vec![]).unwrap()
+    };
+    let before = begin();
+    assert!(store.path(&before.id).exists());
+    fs::write(&fixture.settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    store.forget_history().unwrap();
+    assert!(!store.path(&before.id).exists());
+    let after = begin();
+    assert!(!store.path(&after.id).exists());
+    let added = fixture.add_by_person(json!({"type":"book", "title":"Hollow lanterns"}));
+    let AddOutcome::Added { proposal, .. } = added.unwrap() else {
+        panic!("added")
+    };
+    assert!(!store.path(&proposal.id).exists());
+    super::undo::undo(
+        &store,
+        &fixture.bib,
+        proposal.change().unwrap(),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert!(!fs::read_to_string(&fixture.bib).unwrap().contains("Hollow"));
+}
+
 #[test]
 fn an_addition_stopped_before_it_was_written_still_waits() {
     let fixture = Fixture::new();

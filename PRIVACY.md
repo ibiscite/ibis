@@ -251,6 +251,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   The text itself, which can include citations and parts of your document, is
   kept only for the last 20 changes that Undo can take back. Ibis remembers up
   to 300 changes.
+  A request from an AI app keeps its text while it waits for your answer.
   While Citation history is off, a change to references in a `.bib` never writes
   their text to this folder, and other finished changes keep none. A change in
   Word, Writer or Google Docs has its text there only until it has ended, so

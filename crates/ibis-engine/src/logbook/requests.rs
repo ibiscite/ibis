@@ -196,7 +196,9 @@ impl Proposals {
             request.status = ReviewState::Rejected;
             return Ok(Some(request));
         }
-        if request_id(&request)? != id {
+        // Its words left with its Undo, so only the change can say what it was.
+        let bare = matches!(waiting.became, Became::Made { .. }) && !has_words(&request.fields, &request.edit);
+        if !bare && request_id(&request)? != id {
             return Ok(None);
         }
         let book = self.logbook();
@@ -392,7 +394,9 @@ impl Proposals {
         }
         super::disk::put_all(&changed).map_err(|_| WriteProblem::NotSaved)?;
         for proposal in self.list()? {
-            if !matches!(proposal.status, ReviewState::Pending | ReviewState::Writing) {
+            // The lock is ours, so nobody is still adding what a person asked for.
+            let stopped = proposal.status == ReviewState::Pending && in_memory(&proposal);
+            if stopped || !matches!(proposal.status, ReviewState::Pending | ReviewState::Writing) {
                 fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved)?;
             }
         }
@@ -551,6 +555,9 @@ impl Proposals {
         for attempt in 0..8 {
             proposal.created_ms = now + attempt;
             proposal.id = request_id(&proposal)?;
+            if in_memory(&proposal) && book.history_off() {
+                return Ok(proposal);
+            }
             let saved = AtomicFile::new(&self.path(&proposal.id), &text(&proposal, None)?).and_then(AtomicFile::create);
             match saved {
                 Ok(()) => return Ok(proposal),
@@ -574,12 +581,15 @@ impl Proposals {
         if request_id(proposal)? != proposal.id {
             return Err(WriteProblem::Changed.into());
         }
-        if !matches!(
+        let settled = !matches!(
             proposal.status,
             ReviewState::Pending | ReviewState::Writing | ReviewState::Rejected
-        ) && self.logbook().history_off()
-        {
-            return fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved.into());
+        );
+        if (settled || in_memory(proposal)) && self.logbook().history_off() {
+            return match fs::remove_file(self.path(&proposal.id)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(WriteProblem::NotSaved.into()),
+                _ => Ok(()),
+            };
         }
         let book = self.logbook();
         let _turn = book.turn()?;
@@ -603,6 +613,77 @@ impl Proposals {
     }
 }
 
+/// With Citation history off, what a person adds to a `.bib` is on disk only in
+/// that file. The change itself says how far it came.
+fn in_memory(proposal: &ReferenceRequest) -> bool {
+    proposal.source.is_none() && matches!(proposal.target, Destination::Bibtex { .. })
+}
+
+fn has_words(fields: &Map<String, Value>, edit: &Option<Edit>) -> bool {
+    !fields.is_empty() || edit.is_some()
+}
+
+impl Logbook {
+    /// The words of an added reference go away with its Undo. What became of it
+    /// can still be asked.
+    pub(super) fn let_requests_go(&self) {
+        let answers = Answers::default();
+        for entry in fs::read_dir(self.dir()).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let id = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(NAME)?.strip_suffix(".json"));
+            let Some(id) = id.filter(|id| valid_id(id)) else {
+                continue;
+            };
+            let path = entry.path();
+            if entry
+                .metadata()
+                .map_or(true, |data| data.len() > MAX_PROPOSAL_BYTES as u64)
+            {
+                continue;
+            }
+            let Some(mut waiting) = fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Waiting<Reference>>(&bytes).ok())
+            else {
+                continue;
+            };
+            let request = &mut waiting.change;
+            let change = match &waiting.became {
+                Became::Declined => continue,
+                Became::Made { change, .. } => change.clone(),
+                Became::Undecided => match answers.find(self, &Fingerprint::of_bytes(id.as_bytes())) {
+                    Some(change) => change,
+                    None => continue,
+                },
+            };
+            let spent = has_words(&request.fields, &request.edit)
+                && self.record(&change).is_some_and(|record| {
+                    let mut states = record.states.iter().flatten();
+                    !record.undoable()
+                        && !record.under_way()
+                        && !states.any(|state| matches!(state, State::Unknown | State::NotDone))
+                });
+            if !spent {
+                continue;
+            }
+            request.fields.clear();
+            request.edit = None;
+            request.preferred_key = None;
+            request.unverified = None;
+            request.question = None;
+            if waiting.became == Became::Undecided {
+                waiting.became = Became::Made { change, seen: false };
+            }
+            if let Ok(mut bytes) = serde_json::to_vec(&waiting) {
+                bytes.push(b'\n');
+                let _ = AtomicFile::new(&path, &bytes).and_then(AtomicFile::replace);
+            }
+        }
+    }
+}
+
 fn request_id(proposal: &ReferenceRequest) -> Result<String, WriteError> {
     let held = serde_json::to_vec(&(
         proposal.created_ms,
@@ -621,8 +702,10 @@ fn request_id(proposal: &ReferenceRequest) -> Result<String, WriteError> {
 fn text(proposal: &ReferenceRequest, made: Option<Fingerprint>) -> Result<Vec<u8>, WriteError> {
     let mut proposal = proposal.clone();
     if proposal.status == ReviewState::Rejected {
-        proposal.fields.clear();
         proposal.source = None;
+    }
+    if proposal.status == ReviewState::Rejected || proposal.status == ReviewState::Undone && made.is_some() {
+        proposal.fields.clear();
         proposal.edit = None;
         proposal.unverified = None;
         proposal.preferred_key = None;
