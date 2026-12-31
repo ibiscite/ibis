@@ -568,14 +568,14 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                                       if driver.owner(candidate) == process.pid and
                                       driver.title(candidate) == "Ibis Settings"), None),
                         "the Settings window")
-        for page in ("General", "Libraries", "Citing"):
+        for page in ("General", "Libraries", "Ibis Picker", "Citing"):
             wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
         if not foreground(settings):
             bring_forward(settings)
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, the library, and the paste setting, "
+        print("UIA verified Settings showed the opening shortcut, library, picker size and paste setting, "
               "and returned focus to the picker search", flush=True)
 
         choose_format("Pandoc")

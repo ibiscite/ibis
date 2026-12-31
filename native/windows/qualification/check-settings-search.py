@@ -151,9 +151,9 @@ def exercise(app, env, module, driver, pictures):
             state(suggestion=AUTHORS, target=AUTHORS)
             uia_ms = (monotonic() - before) * 1000
             results_ms, started = find_hit(AUTHORS)
-            hit = wait(process, lambda: (s if (s := state(target=AUTHORS)).get("page") == "Citing" and
+            hit = wait(process, lambda: (s if (s := state(target=AUTHORS)).get("page") == "Ibis Picker" and
                                          s.get("targetFocused") else None),
-                       "exact Show authors toggle focus on Citing", interval=.01)
+                       "exact Show authors toggle focus on Ibis Picker", interval=.01)
             focus_ms = (monotonic() - started) * 1000
             print(f"{layout}: no matches kept {opened['page']}; Show authors focused its toggle; "
                   f"typing to result {results_ms:.0f} ms, Down/Enter to focus {focus_ms:.0f} ms, "

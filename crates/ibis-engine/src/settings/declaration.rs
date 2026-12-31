@@ -613,8 +613,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         row(Preference::Appearance),
                         row(Preference::Accent),
                         row(Preference::TextSize),
-                        row(Preference::Density),
-                        row(Preference::PickerSize),
                         row(Preference::MonochromeMenuBar),
                     ],
                 ),
@@ -833,6 +831,42 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
             ],
         ),
         page(
+            PageId::Picker,
+            "app-window-picker",
+            ["text.magnifyingglass", "Find", "system-search-symbolic"],
+            vec![
+                section(
+                    "picker-size",
+                    "settings-picker-size",
+                    vec![row(Preference::PickerSize), row(Preference::Density)],
+                ),
+                section(
+                    "row-fields",
+                    "settings-picker-row-fields",
+                    vec![
+                        row(Preference::RowAuthors),
+                        row(Preference::RowYear),
+                        row(Preference::RowVenue),
+                        row(Preference::ShowItemType),
+                        row(Preference::RowCitekey),
+                        row(Preference::RowDoi),
+                        row(Preference::RowTags),
+                    ],
+                ),
+                section(
+                    "behaviour",
+                    "settings-picker-behaviour",
+                    vec![
+                        row(Preference::DoubleClickSends),
+                        row(Preference::CommandsInSearch),
+                        row(Preference::AlwaysAddPage),
+                        row(Preference::ReturnOpensInZotero),
+                        row(Preference::PreviewPanel),
+                    ],
+                ),
+            ],
+        ),
+        page(
             PageId::Citing,
             "settings-citing",
             ["quote.opening", "Comment", "accessories-text-editor-symbolic"],
@@ -881,30 +915,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Some("settings-choose"),
                             Detail::Projects {},
                         ),
-                    ],
-                ),
-                section(
-                    "row-fields",
-                    "settings-picker-row-fields",
-                    vec![
-                        row(Preference::RowAuthors),
-                        row(Preference::RowYear),
-                        row(Preference::RowVenue),
-                        row(Preference::ShowItemType),
-                        row(Preference::RowCitekey),
-                        row(Preference::RowDoi),
-                        row(Preference::RowTags),
-                    ],
-                ),
-                section(
-                    "behaviour",
-                    "settings-picker-behaviour",
-                    vec![
-                        row(Preference::DoubleClickSends),
-                        row(Preference::CommandsInSearch),
-                        row(Preference::AlwaysAddPage),
-                        row(Preference::ReturnOpensInZotero),
-                        row(Preference::PreviewPanel),
                     ],
                 ),
                 more(vec![
@@ -2748,7 +2758,7 @@ mod tests {
             .filter_map(KeyCommand::row)
             .collect::<HashSet<_>>();
         assert_eq!(picker_keys, rebindable, "{platform:?}");
-        assert_eq!(declaration.search("command palette")[0].page, PageId::Citing);
+        assert_eq!(declaration.search("command palette")[0].page, PageId::Picker);
         let welcome = &declaration.onboarding;
         let apps: Vec<_> = welcome
             .places

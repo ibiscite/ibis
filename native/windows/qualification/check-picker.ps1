@@ -443,15 +443,16 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($SettingsPage) {
             $found = $false
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
+                $pageId = $SettingsPage
                 $label = switch ($SettingsPage) {
                     'General' { 'Open Ibis' }
                     'Libraries' { 'Library details' }
+                    'Ibis Picker' { $pageId = 'Picker'; 'Picker size' }
                     'Citing' { 'Paste into the app you came from' }
                     'Shortcuts' { 'Edit Page or Locator' }
-                    'AI Apps' { 'Pause All AI Access' }
+                    'AI Apps' { $pageId = 'Ai'; 'Pause All AI Access' }
                     'About' { 'Copy Version ' + [char]0x00B7 + ' Ibis' }
                 }
-                $pageId = if ($SettingsPage -ceq 'AI Apps') { 'Ai' } else { $SettingsPage }
                 $title = Find-Id 'PageTitle'
                 if ($title -and $title.Current.Name -ceq $SettingsPage) {
                     $controls = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $label)

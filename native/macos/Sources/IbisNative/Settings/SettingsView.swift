@@ -200,6 +200,7 @@ private extension SettingsPane {
     var badgeColor: Color {
         switch self {
         case .general: .gray
+        case .picker: .orange
         case .libraries: .indigo
         case .citing: .ibisInk
         case .editors: .blue
@@ -256,8 +257,22 @@ private struct SettingsBody: View {
     @State private var filter = ""
     @State private var marked: String?
     @State private var confirmingPageReset = false
+    @State private var pinSample = true
 
     var body: some View {
+        VStack(spacing: 0) {
+            if pinSample, let first = screen.body.first?.rows.first, first.parts.first == .native(slot: .sample) {
+                native(.sample, line: first)
+                    .padding(.horizontal, DesignTokens.gapPage)
+                    .padding(.top, DesignTokens.gapGroup)
+            }
+            form
+        }
+        // Keep the sample visible as result details change. Short windows need the full height to scroll.
+        .onGeometryChange(for: Bool.self) { $0.size.height >= MacLayout.sheetSize.height } action: { pinSample = $0 }
+    }
+
+    private var form: some View {
         ScrollViewReader { reader in
             Form {
                 if let notice = model.notice { Text(notice).textSelection(.enabled) }
@@ -267,7 +282,8 @@ private struct SettingsBody: View {
                     } label: { SettingsWarning(message: problem) }
                 }
                 if let prompt = screen.search {
-                    NativeTextField(text: filter, placeholder: prompt, command: moveOrChoose) {
+                    NativeTextField(text: filter, focusOnAttach: true, placeholder: prompt, command: moveOrChoose) {
+                        guard filter != $0 else { return }
                         filter = $0
                         marked = nil
                         model.turn(.filter(query: $0))
@@ -329,16 +345,13 @@ private struct SettingsBody: View {
 
     @ViewBuilder private func section(_ section: SettingsSection, index: Int) -> some View {
         let rows = section.rows.filter { line in
+            if pinSample, index == 0, line.parts.first == .native(slot: .sample) { return false }
             guard let origin = line.origin, let row = SettingsDeclaration.rows[origin] else { return true }
             return model.capabilities.supports(row)
         }
-        let split = section.collapsed ? 0 : rows.firstIndex(where: { $0.isSettingsHeading }) ?? 0
-        if split > 0 {
-            Section {
-                lines(Array(rows[..<split]))
-            } header: {
-                sectionHeader(section, rows: rows)
-            }
+        let heading = section.collapsed ? nil : rows.firstIndex(where: \.isSettingsHeading)
+        if let heading, heading > 0 {
+            Section { lines(Array(rows[..<heading])) } header: { sectionHeader(section, rows: rows) }
         }
         if !rows.isEmpty {
             Section {
@@ -348,9 +361,14 @@ private struct SettingsBody: View {
                     })) { lines(rows) } label: {
                         Text(section.title ?? SettingsDeclaration.text("settings-more")).macTextStyle(.headline)
                     }
-                } else { lines(split == 0 ? rows : Array(rows[split...])) }
+                } else if let heading {
+                    lines(Array(rows.dropFirst(heading + 1)))
+                } else { lines(rows) }
             } header: {
-                if !section.collapsed && split == 0 { sectionHeader(section, rows: rows) }
+                if let heading {
+                    // Keep the engine's row identity so Search can still reveal the group.
+                    lines([rows[heading]])
+                } else if !section.collapsed { sectionHeader(section, rows: rows) }
             } footer: {
                 if let footer = section.footer { Text(footer).macTextStyle(.caption).foregroundStyle(supportingInk) }
             }
@@ -358,11 +376,12 @@ private struct SettingsBody: View {
     }
 
     @ViewBuilder private func sectionHeader(_ section: SettingsSection, rows: [SettingsLine]) -> some View {
-        if let title = section.title, rows.count > 1 || rows.first?.label != title {
-            Text(title)
-                .macTextStyle(.headline)
-                .accessibilityAddTraits(.isHeader)
-            if let caption = section.caption { Text(caption).macTextStyle(.subheadline).foregroundStyle(supportingInk) }
+        if let title = section.title, title != rows.first(where: { !$0.label.isEmpty })?.label || section.caption != nil {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                Text(title).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
+                if let caption = section.caption { Text(caption).macTextStyle(.subheadline).foregroundStyle(supportingInk) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -487,7 +506,7 @@ private struct SettingsControls: View {
                     Spacer()
                     if appStatus || !line.trailing.isEmpty {
                         Text(appStatus ? line.description : line.trailing)
-                            .macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                            .macTextStyle(.callout).foregroundStyle(supportingInk)
                             .multilineTextAlignment(.trailing)
                             .fixedSize(horizontal: false, vertical: true)
                     }

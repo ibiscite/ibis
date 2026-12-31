@@ -1289,7 +1289,8 @@ fn appearance_sample(portable: &Portable) -> Option<ibis_core::contract::picker:
                 "type":"article-journal", "title":"Shorelines in Motion",
                 "author":[{"family":"Okafor"}, {"family":"Lin"}],
                 "issued":{"date-parts":[[2019]]}, "container-title":"Coastal Studies",
-                "DOI":"10.0000/shore", "keyword":"Tides"
+                "DOI":"10.0000/shore", "keyword":"Tides",
+                "abstract":"A year of field notes traces the movement of sand along the coast."
             }
         }))
         .ok()?;
@@ -1941,12 +1942,15 @@ mod tests {
             locale: Some("fr-FR".into()),
         });
 
-        // Every system keeps the picker's rows on Citing, beside the citation language.
         let restored = change(SettingsChangeRequest::ResetPage {
-            page: SettingsPageId::Citing,
+            page: SettingsPageId::Picker,
         });
         assert!(restored.preferences.row_year);
         assert!(!restored.changed_rows.contains(&SettingsRowId::RowYear));
+        assert_eq!(restored.citation_locale.as_deref(), Some("fr-FR"));
+        let restored = change(SettingsChangeRequest::ResetPage {
+            page: SettingsPageId::Citing,
+        });
         assert_eq!(restored.citation_locale.as_deref(), None);
         assert_eq!(get_key(&owner, "pause_ai").unwrap(), serde_json::Value::Bool(false));
     }

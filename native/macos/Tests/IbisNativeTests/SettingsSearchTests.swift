@@ -121,8 +121,17 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.matches.first?.id, .density)
         try await eventually { !model.busy && model.screen != nil }
         XCTAssertEqual(model.pane, model.matches.first?.pane)
+        XCTAssertEqual(model.pane, .picker)
+        XCTAssertEqual(model.screen?.body.first?.rows.first?.parts.first, .native(slot: .sample))
         XCTAssertEqual(model.revealed?.row, .density)
         XCTAssertEqual(model.query, "density")
+
+        let rows = try XCTUnwrap(model.screen?.body.flatMap(\.rows))
+        let key = try XCTUnwrap(rows.first { $0.origin == .rowCitekey })
+        guard case let .switch(_, id, on) = key.parts.first else { return XCTFail("Missing key switch") }
+        model.turn(.set(id: id, on: !on))
+        try await eventually { !model.busy && model.saved?.preferences.rowCitekey == !on }
+        XCTAssertEqual(model.saved?.appearanceSample.fullByline.contains("okafor2019"), !on)
     }
 
     func testTheCopyReceiptReplyControlsCopiedTextAvailability() async throws {
@@ -149,7 +158,7 @@ final class SettingsSearchTests: XCTestCase {
         _ = try await engine.setPreference(.density, .string("small"))
         var changes = 0
         let model = SettingsModel(engine: engine) { _ in changes += 1 }
-        model.choose(.general)
+        model.choose(.picker)
         try await eventually { !model.busy }
         let screen = try XCTUnwrap(model.screen)
         let line = try XCTUnwrap(screen.body.flatMap(\.rows).first { $0.origin == .density })

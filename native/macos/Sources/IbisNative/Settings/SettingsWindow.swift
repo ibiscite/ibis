@@ -257,6 +257,7 @@ final class SettingsModel: ObservableObject {
     @Published var searchFocused = false
     /// The row a search led to: scrolled into view and tinted for a moment.
     @Published var revealed: SettingsReveal?
+    private var detailOrigin: SettingsRowId?
     let engine: EngineClient
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
@@ -386,14 +387,14 @@ final class SettingsModel: ObservableObject {
         // Saving redraws the screen. Only a still-identical detail link may
         // follow that redraw. All other presses keep their original number.
         let navigation: SettingsLine?
-        if case let .press(id, number) = input, let screen, screen.number == number,
-           screen.detail == nil, editing != nil || !sending.isEmpty {
+        if case let .press(id, number) = input, let screen, screen.number == number, screen.detail == nil {
             navigation = screen.body.flatMap(\.rows).first { row in
                 guard row.link, !row.destructive, !row.disabled, row.selected == nil,
                       case let .button(button, _, _) = row.parts.first else { return false }
                 return button == id
             }
         } else { navigation = nil }
+        let followsSave = editing != nil || !sending.isEmpty
         let source = pane
         if let editing {
             if case .show = input { submitDraft(editing) }
@@ -405,7 +406,7 @@ final class SettingsModel: ObservableObject {
             if input != .refresh { problem = nil; notice = nil }
             var reply: SettingsResult
             var action = input
-            if let navigation, case let .press(id, _) = input, let screen,
+            if followsSave, let navigation, case let .press(id, _) = input, let screen,
                screen.open == source, screen.detail == nil, screen.body.flatMap(\.rows).contains(navigation) {
                 action = .press(id: id, screen: screen.number)
             }
@@ -425,11 +426,21 @@ final class SettingsModel: ObservableObject {
                 catch { problem = pickerError(error) }
                 reply = try await ask(.finished(chosen: chosen, screen: pending.number, success: success))
             } else { success = true }
+            // Back and choosing a format both return to the row that opened the detail.
+            if case .show = input {
+                detailOrigin = nil
+                revealed = reveal.map { SettingsReveal(row: $0, fromSearch: true) }
+            } else if let previous = screen, let next = reply.screen, next.open == previous.open {
+                if !previous.back, next.back {
+                    detailOrigin = navigation?.origin
+                    revealed = nil
+                } else if previous.back, !next.back {
+                    revealed = detailOrigin.map { SettingsReveal(row: $0) }
+                    detailOrigin = nil
+                }
+            }
             screen = reply.screen
             useSaved(reply, notifying: false)
-            if case .show = input {
-                revealed = reveal.map { SettingsReveal(row: $0, fromSearch: true) }
-            }
             if case .show = input, pane == .libraries { discoverLibrary() }
         }
     }

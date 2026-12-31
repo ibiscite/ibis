@@ -1,38 +1,45 @@
 import SwiftUI
 
-/// The picker's result and primary action use different colours. Preview both
-/// on the selected background, without making the sample a citable result.
+/// Use the real picker row, including its density and the details chosen in Settings.
+/// The panel tracks the relative window sizes while keeping the text at reading size.
 struct AppearancePreview: View {
     let preferences: SettingsPreferences
     let row: PickerRow
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var systemScheme
 
+    @State private var availableWidth: CGFloat = 0
+
     var body: some View {
         let scale = PickerScale(preferences.textSize)
-        VStack(spacing: scale.spacing) {
-            ResultRow(row: row, highlighted: false, emphasized: false, added: false,
-                      note: nil, size: preferences.density, showItemType: preferences.showItemType)
-                .allowsHitTesting(false)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: row.title))
-                .accessibilityValue(Text(verbatim: row.fullByline))
-            Divider()
+        let ratio = LayoutTokens.pickerFrame(preferences.pickerSize).width / LayoutTokens.pickerFrame(.large).width
+        VStack(spacing: 0) {
             HStack(spacing: scale.spacing) {
                 Text(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.library))
                     .font(scale.font(.callout)).foregroundStyle(supportingInk)
                 Spacer(minLength: 0)
                 SettingsDemoButton()
                     .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(scale.footerControlSize)
+                    .controlSize(scale.cardControlSize)
                     .tint(preferences.accent.pickerColor(contrast) ?? MacLayout.selection(true))
             }
-            .padding(.horizontal, scale.rowPadding)
+            .padding(.horizontal, scale.inset)
+            .padding(.vertical, scale.spacing)
+            Divider().padding(.horizontal, scale.spacing)
+            ResultRow(row: row, highlighted: false, emphasized: false, added: false,
+                      note: nil, size: preferences.density, showItemType: preferences.showItemType)
+                .padding(.horizontal, scale.spacing)
+                .padding(.vertical, scale.tightSpacing)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: row.title))
+                .accessibilityValue(Text(verbatim: row.fullByline))
         }
-        .padding(DesignTokens.gapRelated)
+        .frame(maxWidth: max(MacLayout.homeListMinimum, availableWidth * ratio))
         .background(Color(nsColor: .textBackgroundColor), in: scale.cardShape)
         .overlay { scale.cardShape.strokeBorder(.separator) }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .font(scale.font(.body))
         .environment(\.pickerScale, scale)
         .environment(\.colorScheme, scheme)
@@ -105,6 +112,6 @@ struct AppearanceChoices: View {
         .background(.background, in: .rect(cornerRadius: 5))
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.indigo.gradient)
+        .background(Color.secondary.opacity(MacLayout.tintOpacity).gradient)
     }
 }
