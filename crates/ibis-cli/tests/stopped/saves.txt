@@ -16,7 +16,7 @@ ibis-engine/src/home/share.rs 1 | new: a pack in a folder of its own, before it 
 ibis-engine/src/libreoffice.rs 2 | again: the add-on, and a citation on its way to Writer
 ibis-engine/src/logbook.rs 5 | tests: every_record_prefix, turning_citation_history_off
 ibis-engine/src/logbook/file.rs 1 | tests: a_change_to_a_bib_file, a_merge_into_a_bib_file_and_its_text, a_backup_put_back
-ibis-engine/src/logbook/requests.rs 5 | tests: a_new_reference_in_the_chosen_file, an_undo_of_a_new_reference
+ibis-engine/src/logbook/requests.rs 6 | tests: a_new_reference_in_the_chosen_file, an_undo_of_a_new_reference
 ibis-engine/src/logbook/store.rs 1 | tests: turning_citation_history_off
 ibis-engine/src/logbook/waiting.rs 1 | whole: a request that waits for the person's answer
 ibis-engine/src/obsidian.rs 3 | tests: the_plugin_set_up_in_an_obsidian_vault

@@ -721,6 +721,12 @@ fn an_undo_of_a_new_reference() {
                     ReviewState::Kept
                 }
             );
+            // A stop can leave the words of the reference. The next change takes them away.
+            if kept == BIB {
+                std::fs::write(bib(home), PAIR).unwrap();
+                assert_eq!(run(sort(home, alone(home))), Answer::Saved);
+                assert!(!words_kept(&home.config().join(PICKER_PROFILE), "Invented Beacon"));
+            }
             kept
         },
     }

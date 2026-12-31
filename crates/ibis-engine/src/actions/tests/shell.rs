@@ -59,7 +59,7 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let lines = online["body"].as_array().unwrap().iter();
     let mut lines = lines.flat_map(|section| section["rows"].as_array().unwrap());
     let landing = lines.find(|line| line["origin"] == service["row"]).unwrap();
-    assert_eq!(landing["label"], "Crossref");
+    assert_eq!(landing["label"], "Crossref and DataCite");
     let links = act(json!({"act":"show","page":"about","detail":{"kind":"about-links"}}));
     let sections = links["body"].as_array().unwrap();
     let rows: Vec<_> = sections
