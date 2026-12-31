@@ -14,15 +14,14 @@ impl Picker {
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
         let beside = scene.peek.is_some();
-        let empty = scene.sections.iter().all(|s| s.rows.is_empty()) && scene.empty.is_some();
-        let replacing = panel.is_some() || empty;
-        let bare_draft =
-            !scene.searching && scene.citation.is_some() && scene.sections.iter().all(|s| s.rows.is_empty());
-        self.list.set_visible(!replacing && !bare_draft);
+        let has_rows = scene.sections.iter().any(|s| !s.rows.is_empty());
+        let replacing = panel.is_some() || !has_rows && scene.empty.is_some();
+        let results = !replacing && (has_rows || scene.searching || scene.citation.is_none());
+        self.list.set_visible(results);
         self.panel.set_visible(replacing);
         self.paper.set_visible(beside);
         if let Some(page) = self.list.parent() {
-            page.set_visible(replacing || beside || !bare_draft);
+            page.set_visible(replacing || beside || results);
         }
         let previous = old.and_then(|s| s.panel.as_ref());
         if beside {
@@ -202,12 +201,11 @@ impl Picker {
                     let locator = self.details(&body, item, forms, locators);
                     self.close_button(&body, scene, close, None);
                     self.panel.set_child(Some(&body));
+                    if let Some(viewport) = self.panel.child().and_downcast::<gtk::Viewport>() {
+                        viewport.set_scroll_to_focus(true);
+                    }
                     if !self.composing.get() {
                         locator.grab_focus();
-                        if let Some(viewport) = self.panel.child().and_downcast::<gtk::Viewport>() {
-                            viewport.set_scroll_to_focus(true);
-                            viewport.scroll_to(&locator, None);
-                        }
                     }
                     return;
                 }
@@ -635,9 +633,6 @@ impl Picker {
                     if row.upcast_ref::<gtk::Widget>() == &current {
                         if let Some(target) = next() {
                             target.grab_focus();
-                            if let Some(viewport) = picker.panel.child().and_downcast::<gtk::Viewport>() {
-                                viewport.scroll_to(&target, None);
-                            }
                         } else {
                             picker.search.grab_focus_without_selecting();
                         }
