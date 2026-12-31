@@ -11,11 +11,11 @@ enum LayoutTokens {
     static let pickerInset = 16
     static let pickerSideWidth = 340
     static let pickerFormatPopover = 320
-    static let settingsWidth = 760
-    static let settingsHeight = 540
+    static let settingsWidth = 840
+    static let settingsHeight = 620
     static let settingsMinWidth = 320
     static let settingsMinHeight = 240
-    static let settingsMacSidebar = 240
+    static let settingsMacSidebar = 218
     static let settingsSidebarBreakpoint = 680
     static let welcomeStageWidth = 900
     static let welcomeStageHeight = 620

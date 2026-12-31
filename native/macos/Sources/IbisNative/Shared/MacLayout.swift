@@ -43,7 +43,7 @@ enum MacLayout {
     static func needsBack(_ width: CGFloat, large: Bool) -> Bool {
         width < (homeListMinimum + homeDetailsMinimum) * (large ? 1.25 : 1)
     }
-    static let homeSidebarWidth = CGFloat(196)...CGFloat(LayoutTokens.settingsMacSidebar)
+    static let homeSidebarWidth = CGFloat(196)...CGFloat(240)
 
     static func selection(_ emphasized: Bool) -> Color {
         Color(nsColor: emphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor)

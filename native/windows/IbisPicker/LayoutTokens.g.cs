@@ -12,8 +12,8 @@ internal static class LayoutTokens
     internal const int PickerActionRow = 48;
     internal const int PickerPaletteRow = 38;
     internal const int PickerInset = 16;
-    internal const int SettingsWindowsWidth = 840;
-    internal const int SettingsHeight = 540;
+    internal const int SettingsWidth = 840;
+    internal const int SettingsHeight = 620;
     internal const int SettingsMinWidth = 320;
     internal const int SettingsMinHeight = 240;
     internal const int WelcomeWidth = 760;

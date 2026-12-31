@@ -48,7 +48,7 @@ public sealed partial class SettingsWindow : Window
         this.confirmSaved = confirmSaved;
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
-        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWindowsWidth;
+        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWidth;
         SearchBox.PlaceholderText = Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         additions = new PressCard { Content = Text("reviewAdditions"), Press = reviewAiAdditions, Visibility = Visibility.Collapsed };
@@ -544,7 +544,7 @@ public sealed partial class SettingsWindow : Window
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWidth * scale), work.Width),
             Math.Min((int)Math.Ceiling((LayoutTokens.SettingsHeight + WindowTitleBar.ActualHeight) * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
