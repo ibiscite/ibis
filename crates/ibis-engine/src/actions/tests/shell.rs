@@ -48,7 +48,7 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
         search["hits"][0],
         json!({"page":"libraries","row":"reload-library","title":"Reload Library","detail":null})
     );
-    let search = s.request::<SettingsSearch>(json!({"query":"crossref"})).unwrap();
+    let search = s.run(ShellMethod::SettingsSearch, json!({"query":"crossref"}));
     let service = &search["hits"][0];
     assert_eq!(service["detail"], json!({"kind":"online-services","at":"crossref"}));
     let mut act = |input| {
