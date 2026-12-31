@@ -73,12 +73,8 @@ struct SceneBody: View {
                                 peekView(peek, in: scene).id(peek.item)
                             }
                         }
-                        if let line = scene.citation {
+                        if let line = scene.citation, !scene.showsChosenList {
                             shelf(line, in: scene)
-                                .padding(.horizontal, scale.rowPadding)
-                                .padding(.vertical, scale.tightSpacing)
-                                .background { shelfMaterial }
-                                .anchor(.citation, if: ReviewState.requested != nil)
                         } else { Divider() }
                         let actions = HStack(spacing: DesignTokens.gapTight) {
                             if let id = scene.formatButton {
@@ -293,6 +289,9 @@ struct SceneBody: View {
                         searchMessage(empty.title, detail: empty.detail, actions: empty.buttons, in: scene)
                     }
                     if scene.showsChosenList, let line = scene.citation {
+                        // The preview heads the works it describes. It returns to the
+                        // footer as soon as the list is needed for search results.
+                        shelf(line, in: scene)
                         references(line, in: scene, preview: true)
                             .padding(.horizontal, scale.rowPadding)
                     }
@@ -399,8 +398,8 @@ struct SceneBody: View {
         .anchor(.citationQuote, if: ReviewState.requested != nil)
     }
 
-    @ViewBuilder private func citationText(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
-        if let page = line.addPage {
+    @ViewBuilder private func citationText(_ line: PickerCitationLine, in scene: PickerScene?) -> some View {
+        if let scene, let page = line.addPage {
             HStack(spacing: 0) {
                 Text(CitationText.styled(page.before, scale: scale, style: .title3))
                 button(page.button, in: scene, title: page.label).accessibilityLabel(page.description)
@@ -477,6 +476,10 @@ struct SceneBody: View {
                     .frame(maxHeight: min(130, CGFloat(line.references.count) * scale.bodyPoints * 3))
             }
         }
+        .padding(.horizontal, scale.rowPadding)
+        .padding(.vertical, scale.tightSpacing)
+        .background { shelfMaterial }
+        .anchor(.citation, if: ReviewState.requested != nil)
         .onChange(of: driver.moveToken) {
             guard let id = line.references.last(where: { $0.added })?.id else { return }
             if disclose && !driver.referencesExpanded {
@@ -606,32 +609,28 @@ struct SceneBody: View {
                 .onChange(of: marked) { _, id in if let id { proxy.scrollTo(id) } }
             }
         case let .details(close, examples, forms, locators, reference, order):
-            if let refs = scene.citation?.references, reference < UInt64(refs.count) {
-                let ref = refs[Int(reference)]
-                ScrollView {
-                    VStack(alignment: .leading, spacing: scale.spacing) {
-                        HStack(spacing: scale.iconGap) {
-                            quote
-                            Text(verbatim: ref.label).font(scale.font(.headline))
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        Divider()
-                        DetailFields(driver: driver, scene: scene, ref: ref, index: reference,
-                                     locators: locators, forms: forms, examples: examples, order: order)
-                            .id(ref.id)
-                    }
-                    .padding(scale.rowPadding)
-                    .background { shelfMaterial }
-                }
-                .scrollBounceBehavior(.basedOnSize)
+            if let line = scene.citation, reference < UInt64(line.references.count) {
+                let ref = line.references[Int(reference)]
+                DetailFields(driver: driver, scene: scene, ref: ref, index: reference,
+                             locators: locators, forms: forms, examples: examples, order: order)
+                    .id(ref.id)
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
             }
-            HStack {
-                Spacer()
+            HStack(spacing: scale.iconGap) {
+                if let line = scene.citation, let text = line.text {
+                    quote
+                    citationText(line, in: nil)
+                        .lineLimit(2).truncationMode(.middle).help(text)
+                }
+                Spacer(minLength: 0)
                 if close != "escape" { button("escape", in: scene) }
-                button(close, in: scene).primaryActionStyle()
+                button(close, in: scene).primaryActionStyle().layoutPriority(1)
             }
             .buttonBorderShape(.capsule)
-            .padding(.horizontal, scale.spacing)
+            .padding(scale.rowPadding)
+            .background { shelfMaterial }
         case let .ask(ids, changes, sends, text, title):
             if let changes {
                 AdditionReview(title: title, changes: changes, text: text, sends: sends)
