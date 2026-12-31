@@ -501,13 +501,7 @@ impl Picker {
             return;
         };
         let preset = self.picker_size.get();
-        for (size, class) in icons::PICKER_TYPE_CLASSES {
-            if preset == size {
-                window.add_css_class(class);
-            } else {
-                window.remove_css_class(class);
-            }
-        }
+        icons::apply_picker_type(&window, preset);
         let frame =
             ibis_engine::picker::layout::picker_frame(ibis_engine::settings::declaration::Platform::Linux, preset);
         // The frame already scales with the preset. Grow it only for the

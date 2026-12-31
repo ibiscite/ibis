@@ -1,5 +1,6 @@
 //! The application theme and the artwork exported to the desktop tray.
 use crate::layout_tokens::{self as layout, design};
+use gtk::prelude::{IsA, WidgetExt};
 use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
 use ibis_core::contract::{
     picker::PickerRowKind,
@@ -76,10 +77,20 @@ const SCALED: &[(&str, &str, u32)] = &[
     (".ibis-row-byline", "font-size", design::BYLINE_TEXT as u32),
 ];
 
-pub(crate) const PICKER_TYPE_CLASSES: [(PickerSize, &str); 2] = [
+const PICKER_TYPE_CLASSES: [(PickerSize, &str); 2] = [
     (PickerSize::Compact, "ibis-picker-compact"),
     (PickerSize::Large, "ibis-picker-large"),
 ];
+
+pub(crate) fn apply_picker_type(widget: &impl IsA<gtk::Widget>, preset: PickerSize) {
+    for (size, class) in PICKER_TYPE_CLASSES {
+        if preset == size {
+            widget.add_css_class(class);
+        } else {
+            widget.remove_css_class(class);
+        }
+    }
+}
 
 pub(crate) fn picker_type_scale(size: PickerSize) -> f64 {
     f64::from(picker_frame(Platform::Linux, size).width)

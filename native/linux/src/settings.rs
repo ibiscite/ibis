@@ -18,7 +18,7 @@ use ibis_core::contract::settings::{
     PickerSize, Preference, PreferenceValue, SettingsAct as Act, SettingsChangeRequest as Change,
     SettingsDetailAction as Effect, SettingsDetailTarget, SettingsFileKind, SettingsFilePicker, SettingsFileRequest,
     SettingsLibrarySourceId, SettingsLibrarySources, SettingsLine, SettingsManagerLine, SettingsPart as Part,
-    SettingsReadRequest, SettingsResult, SettingsScreen, SettingsSlot, SettingsTab, SettingsTextKind,
+    SettingsReadRequest, SettingsResult, SettingsScreen, SettingsSlot, SettingsTab, SettingsTextKind, TextSize,
 };
 use ibis_core::contract::system_actions::{
     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
@@ -574,6 +574,12 @@ impl Settings {
         let width = (page_width * frame.width / largest.width) as i32;
         self.sample_frame.set_maximum_size(width);
         self.sample_frame.set_tightening_threshold(width);
+        let sample_size = if state.preferences.text_size == TextSize::Default {
+            state.preferences.picker_size
+        } else {
+            PickerSize::Standard
+        };
+        crate::icons::apply_picker_type(&self.sample, sample_size);
         crate::picker::rows::apply_result_style(
             &self.sample,
             &self.window,
