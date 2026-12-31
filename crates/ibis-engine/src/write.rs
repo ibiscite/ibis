@@ -427,7 +427,12 @@ impl From<WriteProblem> for WriteError {
 impl WriteError {
     /// Zotero on this computer took the request or not, and never said.
     fn silent() -> Self {
+        let error = EngineError {
+            reason: Some(ErrorReason::ZoteroSilent),
+            ..WriteProblem::ZoteroWrite.into()
+        };
         Self {
+            problem: Box::new(error.into()),
             silent: true,
             ..WriteProblem::ZoteroWrite.into()
         }

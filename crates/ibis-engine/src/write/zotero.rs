@@ -2528,7 +2528,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_zotero_that_never_answers_is_not_called_closed() {
-        use ibis_core::contract::ErrorReason;
+        use ibis_core::contract::{EngineError, ErrorReason, Problem};
         let reason = |route, error: &ureq::Error| {
             let client = Client {
                 permit: None,
@@ -2547,6 +2547,13 @@ pub(super) mod tests {
         };
         let late = ureq::Error::Timeout(ureq::Timeout::Global);
         assert_eq!(reason(local(), &late), Some(ErrorReason::ZoteroSilent));
+        // The sentence shown says so too.
+        let shown = "reason-zotero-silent";
+        assert_eq!(Problem::from(WriteError::silent()).info.message.id, shown);
+        assert_eq!(
+            EngineError::from(WriteError::silent()).recovery_info().message.id,
+            shown
+        );
         assert_eq!(
             reason(local(), &ureq::Error::ConnectionFailed),
             Some(ErrorReason::OnlineZotero)
