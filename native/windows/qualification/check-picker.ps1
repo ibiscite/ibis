@@ -55,14 +55,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($found.Count -gt $position) { $found[$position] }
         }
 
-        if ($Action -ceq 'OpenReaderLink') {
-            $link = Find-Id 'PreviewLink'
-            if ($link -and $link.Current.IsEnabled -and -not $link.Current.IsOffscreen) {
-                $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                return @{ ready = $true }
-            }
-            return @{ ready = $false }
-        }
         if ($Action -ceq 'SearchReaderLink') {
             $search = Find-PopupId 'PreviewLinkSearch'
             if ($search -and $search.Current.HasKeyboardFocus) {

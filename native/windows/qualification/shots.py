@@ -228,14 +228,29 @@ def capture(executable, scenario, theme, output, module, driver, document):
                            check=True, capture_output=True, timeout=20,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         if identifier == "preview-link":
-            folder = check.ROOT / "fixtures/native-macos"
-            check.save_fixture(cli, folder / "Tidal Notebook.bib", environment)
-            with check.open_picker(executable, environment, module, driver,
-                                   "--preview", str(folder / "tidal-notebook.pdf")) as (process, automation):
+            # The gallery's usual Tidal Notebook.bib already attaches the PDF.
+            library = Path(profile) / "Unlinked.bib"
+            library.write_text("@book{tidal,title={The Tidal Notebook},author={Lee, Ada},year={2026}}", encoding="utf-8")
+            check.save_fixture(cli, library, environment)
+            pdf = check.ROOT / "fixtures/native-macos/tidal-notebook.pdf"
+            with check.open_picker(executable, environment, module, driver, "--preview", str(pdf)) as (process, automation):
                 read = check.picker_snapshot(process, automation)
-                window = show_window(driver, process, "Preview")
-                wait(process, lambda: read(window, action="OpenReaderLink").get("ready"), "Reader link button")
-                wait(process, lambda: read(window, action="SearchReaderLink").get("ready"), "Tidal Notebook proposal")
+                require, press, act, _ = controls(driver, process, read)
+
+                def ready():
+                    # The caption changes to the document title once the Reader opens.
+                    front = driver.foreground()
+                    if front and driver.owner(front) == process.pid and read(
+                            front, action="HomeReviewControl", reviewQuery={"id": "Viewport", "windowOnly": True}).get("focused"):
+                        return front
+
+                window = wait(process, ready, "the Reader with keyboard focus on the PDF")
+                for button in ("MoreButton", "PreviewLink"):
+                    wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                        "id": button, "focus": True, "windowOnly": button == "MoreButton"}).get("focused"), button)
+                    press(window, check.ENTER)
+                wait(process, lambda: act(window, "SearchReaderLink"), "Tidal Notebook proposal")
+                require(window)
                 capture_window(window, process.pid, output / theme / "preview-link.png")
             return
         if scenario["library"] == "ready":
