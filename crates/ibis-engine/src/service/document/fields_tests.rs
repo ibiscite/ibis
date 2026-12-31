@@ -1941,6 +1941,11 @@ fn a_held_citation_or_bibliography_is_named_and_left() {
         }
         assert!(refreshed.move_fields.iter().all(|id| *id == request.fields[1].id));
     }
+    // The app gives each its reason, so no second sentence counts them again.
+    request.app = FieldsApp::Word;
+    request.fields[1].held = true;
+    let refreshed = answer(&engine, &request);
+    assert_eq!((refreshed.kept.len(), refreshed.warning), (3, None));
 }
 
 #[test]
