@@ -488,6 +488,27 @@ fn a_library_ibis_only_reads_offers_no_new_reference() {
 }
 
 #[test]
+fn year_menu_is_numeric_and_selection_stays_in_scope() {
+    let mut page = Page::named(
+        "library.csljson",
+        r#"[
+        {"id":"early","type":"book","title":"Early","issued":{"date-parts":[[980]]}},
+        {"id":"late","type":"book","title":"Late","issued":{"date-parts":[[2024]]}}
+    ]"#,
+    );
+    let all = page.all();
+    assert_eq!(all.years, ["2024", "980"]);
+    let query = HomeLibraryQuery {
+        year: Some("980".into()),
+        ..Default::default()
+    };
+    let chosen = all.rows.into_iter().map(|row| row.item).collect();
+    let filtered = page.browse(query, false, Some(chosen)).unwrap();
+    assert_eq!(filtered.positions, [0]);
+    assert_eq!(filtered.selected.unwrap().title, "Early");
+}
+
+#[test]
 fn many_works_sort_before_paging() {
     const WORKS: usize = 20_000;
     let text: String = (1..=WORKS)
@@ -505,12 +526,15 @@ fn many_works_sort_before_paging() {
     assert_eq!(view.rows.len(), PAGE_ROWS);
     assert_eq!(view.rows[0].title, "A19001");
     let selected = view.rows[0].item.clone();
+    let revision = view.query.revision;
     let next = page.read(HomeLibraryQuery {
         offset: WORKS - 700,
         selected: Some(selected.clone()),
         ..view.query
     });
     assert_eq!(next.selected.unwrap().item, selected);
+    assert_eq!(next.query.revision, revision);
+    assert_eq!(next.positions, [WORKS - 1000]);
     assert_eq!(next.rows[0].title, "A19301");
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
@@ -2178,8 +2202,14 @@ fn the_list_shows_one_kind_of_reference_alone() {
     // It is a filter like any other: it is not sorted by when it was cited.
     assert_eq!((books.rows.len(), books.sort), (2, HomeLibrarySort::DateAdded));
 
-    // One kind alone filters nothing, so it isn't offered.
-    let plain = Page::new("@book{reeds, title={Invented Reeds}}\n").all();
+    std::fs::write(page.path("library.bib"), "@book{reeds, title={Invented Reeds}}\n").unwrap();
+    page.overview();
+    let refreshed = page.read(books.query);
+    assert_eq!(refreshed.total, 1);
+    assert_eq!(refreshed.rows[0].key, "reeds");
+
+    // One kind alone filters nothing, so it isn't offered after clearing it.
+    let plain = page.all();
     assert!(
         plain
             .lists

@@ -25,9 +25,10 @@ impl List {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct List {
     pub row: HomeLibraryList,
-    pub items: Vec<ItemRef>,
+    pub items: Arc<[ItemRef]>,
     /// What the page says when the list holds nothing.
     pub empty: String,
 }
@@ -45,7 +46,7 @@ pub(super) struct Lists {
 fn once<'a>(items: impl Iterator<Item = &'a ItemRef>, snapshot: &Snapshot) -> Vec<ItemRef> {
     let mut seen = BTreeSet::new();
     items
-        .filter(|item| snapshot.get(item).is_some() && seen.insert(*item))
+        .filter(|item| snapshot.get(item).and_then(|row| row.object.as_record()).is_some() && seen.insert(*item))
         .cloned()
         .collect()
 }
@@ -53,9 +54,17 @@ fn once<'a>(items: impl Iterator<Item = &'a ItemRef>, snapshot: &Snapshot) -> Ve
 /// Bound each group separately. Search finds the rest by `in:` and `#`.
 const MENU_LIMIT: usize = 60;
 
-/// The kinds of reference in the library, where there are several, and its
-/// collections, each named by its place.
-fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
+/// A lone kind is useful only if it was already selected before a refresh.
+pub(super) fn visible<'a>(lists: &'a [List], active: Option<&'a HomeLibraryListId>) -> impl Iterator<Item = &'a List> {
+    let kind = |list: &List| matches!(list.row.id, HomeLibraryListId::Kind { .. });
+    let several = lists.iter().filter(|list| kind(list)).nth(1).is_some();
+    lists
+        .iter()
+        .filter(move |list| several || !kind(list) || active == Some(&list.row.id))
+}
+
+/// Kinds, collections and tags change only when the library is read again.
+pub(super) fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
     let mut kinds: BTreeMap<&str, Vec<ItemRef>> = BTreeMap::new();
     let mut collections = Vec::new();
     let mut tags = BTreeMap::<String, (String, Vec<ItemRef>)>::new();
@@ -93,9 +102,6 @@ fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
         }
     }
     kinds.remove("");
-    if kinds.len() < 2 {
-        kinds.clear();
-    }
     let mut kinds: Vec<_> = kinds
         .into_iter()
         .map(|(kind, items)| (fields::type_label(words, kind), kind, items))
@@ -110,7 +116,7 @@ fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
             app: None,
             count: items.len(),
         },
-        items,
+        items: items.into(),
         empty: words.get("home-local-no-matches"),
     };
     let kinds = kinds.into_iter().map(|(title, kind, items)| {
@@ -132,10 +138,7 @@ fn own(snapshot: &Snapshot, words: Words) -> Vec<List> {
     kinds.chain(collections).chain(tags).collect()
 }
 
-pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lists {
-    let on = crate::settings::load(beside.settings)
-        .cites()
-        .is_ok_and(|saved| saved.portable.recent_citations());
+pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words, on: bool) -> Lists {
     let history = recents::List::beside(beside.settings, on);
     let empty = words.get(if on { "home-no-citations" } else { "home-history-off" });
     let list = |id: HomeLibraryListId, title: String, app: Option<String>, items: Vec<ItemRef>| List {
@@ -145,7 +148,7 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
             app,
             count: items.len(),
         },
-        items,
+        items: items.into(),
         empty: empty.clone(),
     };
     let of = |groups: &[RecentGroup]| once(groups.iter().flat_map(|group| &group.items), snapshot);
@@ -234,7 +237,6 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
         count => words.counted("ai-add-to-confirm", &[("count", count)]),
     };
     all.push(ai);
-    all.extend(own(snapshot, words));
     Lists {
         all,
         to_review,
@@ -273,13 +275,14 @@ mod tests {
             }),
             collection("thesis", "Thesis", None, &["A"]),
             // One reference has left the library, and one is listed twice.
-            collection("reading", "Reading", Some("thesis"), &["A", "gone", "A"]),
+            collection("reading", "Reading", Some("thesis"), &["A", "gone", "A", "tag"]),
             // Two that hold each other end somewhere.
             collection("round", "Round", Some("about"), &[]),
             collection("about", "About", Some("round"), &[]),
         ])
         .unwrap();
-        let lists = own(&snapshot, Words(Language::English));
+        let own = own(&snapshot, Words(Language::English));
+        let lists: Vec<_> = visible(&own, None).collect();
         let named: Vec<_> = lists
             .iter()
             .map(|list| (list.row.title.as_str(), list.row.count))
