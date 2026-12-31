@@ -3,7 +3,7 @@ use super::*;
 
 impl Picker {
     pub(super) fn draw_citation(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
-        if old.is_none() {
+        if old.is_none() || scene.citation.is_none() {
             self.shelf_expanded.set(false);
         }
         let Some(citation) = &scene.citation else {
@@ -51,9 +51,9 @@ impl Picker {
         {
             let preview = card.first_child().and_downcast::<gtk::Box>().unwrap();
             clear(&preview);
-            // A missing preview or a problem temporarily reveals the references.
-            // Keep the user's disclosure setting while the engine reformats them.
-            let expanded = !can_fold(citation) || focused.is_some() || self.shelf_expanded.get();
+            // Counted references stay folded until their disclosure is opened,
+            // even while their citation is being formatted.
+            let expanded = citation.count.is_none() || self.shelf_expanded.get();
             // Keep the live citation beside the editor, without a second list of its parts.
             scroll.set_visible(!editing(scene) && expanded && !citation.references.is_empty());
             draw_preview(self, &preview, scene, citation, &scroll);
@@ -162,7 +162,8 @@ impl Picker {
         }
         // Menu actions carry indices. Once rebuilt, follow the occurrence,
         // even when two occurrences cite the very same paper.
-        if let Some(id) = focused
+        if scroll.is_visible()
+            && let Some(id) = focused
             && let Some(index) = citation.references.iter().position(|r| r.id == *id)
             && focused_index(&refs) != Some(index)
             && let Some(chip) = std::iter::successors(refs.first_child(), gtk::Widget::next_sibling).nth(index)
@@ -307,13 +308,6 @@ fn editing(scene: &PickerScene) -> bool {
     matches!(scene.panel, Some(PickerPanel::Details { .. }))
 }
 
-fn can_fold(line: &PickerCitationLine) -> bool {
-    !line.references.is_empty()
-        && line.count.is_some()
-        && line.text.as_ref().is_some_and(|text| !text.is_empty())
-        && line.references.iter().all(|r| r.problem.is_none())
-}
-
 fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
     fn page(p: &PickerCitationLine) -> impl PartialEq + '_ {
         p.add_page
@@ -406,7 +400,7 @@ fn draw_preview(
         line.append(&gtk::Spinner::builder().spinning(true).build());
     }
     if let Some(count) = &citation.count {
-        if !editing(scene) && can_fold(citation) {
+        if !editing(scene) && !citation.references.is_empty() {
             let content = adw::ButtonContent::builder().label(count).build();
             let toggle = gtk::ToggleButton::builder()
                 .child(&content)
