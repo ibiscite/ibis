@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -82,5 +82,15 @@ test("help is reachable from every page, including without a GitHub account", as
   for (const link of ["mailto:diyanko@ibiscite.org", "/discussions/categories/q-a", "/discussions/categories/ideas",
     "/issues/new?template=bug_report.yml", "/security/advisories/new"]) {
     assert.ok(help.includes(link + '"'), link);
+  }
+});
+
+test("published links to repository files and folders resolve in this checkout", async () => {
+  for (const path of ["index.html", "get/index.html", "features/index.html", "cli/index.html", "404.html"]) {
+    const html = await read(path);
+    assert.doesNotMatch(html, /\{\{[\w-]+\}\}/, path);
+    for (const [, file] of html.matchAll(/href="https:\/\/github\.com\/ibiscite\/ibis\/(?:blob|tree)\/main\/([^"?#]+)/g)) {
+      await access(new URL("../../" + file, import.meta.url));
+    }
   }
 });

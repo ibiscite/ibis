@@ -23,7 +23,7 @@ keep review in Ibis, call out uncertain matches and plan how to undo a batch.
 
 [Where Ibis stands](https://github.com/ibiscite/ibis/issues/3373) lists the open
 work. What is settled is in [decisions](docs/decisions.md), and what cost others an hour in
-[working notes](docs/working-notes.md). Take one issue and follow
+[working notes](docs/working-notes.md). [How Ibis is scored](docs/scoring.md) says what has to be proven before a release. Take one issue and follow
 [one change, from idea to merged](.agents/skills/one-change/SKILL.md). A fault that puts a
 wrong citation in a text, loses work or stops a person goes first. Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
@@ -112,6 +112,12 @@ To ask Zotero something new, add it to the journey in
 `crates/ibis-engine/src/write/zotero/app.rs` and run `scripts/dev.sh check real --record`.
 A whole paper test that passes marks its commit; `python3 scripts/tried.py` lists what
 changed since. Run the ones that are behind before a test build.
+
+Two checks to run after a change to reading or saving, both in under a minute with invented files
+(set `IBIS_PDFIUM`, and install Pandoc for the first):
+`python3 scripts/document_reports.py target/debug/ibis FOLDER` compares the problems Ibis finds in 50
+documents with the right answers, and `python3 scripts/bib_rounds.py target/debug/ibis SEED` fixes,
+edits and undoes random `.bib` files. Take a new seed each time.
 
 For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
 10,000 references on every machine. Try 100,000 too.

@@ -315,6 +315,26 @@ class Selection(unittest.TestCase):
                 verify.main(["far"])
                 run.assert_called()
 
+    def test_pushing_and_quick_checks_do_not_discard_a_full_pass(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+            def git(command, *args):
+                return "base" if command == "merge-base" else str(Path(folder) / args[-1])
+
+            with mock.patch.multiple(verify, git=git, tree=lambda: "same",
+                                     between=lambda start, end: [] if start == end else ["website/site.js"]), \
+                    mock.patch.object(verify, "run", return_value=True) as run:
+                self.assertEqual(verify.main([]), 0)
+                run.assert_called()
+                run.reset_mock()
+                self.assertEqual(verify.main(["--push"]), 0)
+                run.assert_not_called()
+                self.assertEqual(verify.main(["--quick"]), 0)
+                run.reset_mock()
+                self.assertEqual(verify.main([]), 0)
+                run.assert_not_called()
+        self.assertNotIn("docs or text only", said.getvalue())
+        self.assertIn("Already passed", said.getvalue())
+
     def test_a_tree_that_passed_still_says_what_needs_a_device(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
             passes = Path(folder) / "passes"

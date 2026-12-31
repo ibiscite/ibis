@@ -29,7 +29,7 @@ the maintainer chose. In this order:
    [release checklist](https://github.com/ibiscite/ibis/issues/3367). It is tried on
    a real Mac, a real Windows computer and a real Ubuntu computer.
 3. Review the whole of Ibis section by section, the engine and the apps. Every section
-   scores at least 8.5 out of 10; one below that is repaired and scored again.
+   [scores](scoring.md) at least 8.5 out of 10; one below that is repaired and scored again.
 4. The maintainer tries it.
 5. Go over the design of each screen with what they said.
 

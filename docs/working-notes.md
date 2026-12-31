@@ -18,6 +18,13 @@ commands are in the [guide](../GUIDE.md).
 - For plugin tests by hand, set `IBIS_CONFIG_DIR` to the path printed by
   `python3 scripts/native_check.py profile`.
 - `scripts/dev.sh package` needs `IBIS_TEST_PACKAGE=1` for a trial package.
+- Two tests of PDF attachments and, about one time in ten, a Writer test (LibreOffice itself stops) fail on Linux cloud
+  computers for no fault of the code. Run them alone before looking for a cause.
+- After taking tests out, compile for Windows and the Mac too: a helper can be left over on one system only.
+- `writer_live_test.py` runs in two groups, `IBIS_WRITER_TEST_GROUP=1` and `=2`, of two to four minutes each.
+- Hold the engine still with `SIGSTOP` to make a rare order of events happen every time.
+- A package that the Linux app needs goes in three lists: `native/linux/deb/build.sh`, `ci.yml` and `release.yml`.
+- SQLite can report a failed commit after the change is in, when only the folder flush failed.
 
 ## Checking other systems from Linux
 
@@ -39,6 +46,11 @@ commands are in the [guide](../GUIDE.md).
   name stops every citation.
 - macOS blocks other apps from Word's folder, so setting up the pane may need a copy made in
   Finder.
+- Word counts reading a paragraph's `OutlineLevel` as an edit. After an Undo it can leave text selected that the next
+  letter then replaces.
+- Word lists a link as a field of its own, right after the citation it is in. A picture can show as "/" in the text.
+- GitHub's Macs have no Word, so only a real Mac shows whether Word's scripts compile.
+- By hand, the pane's tests need `IBIS_CONFIG_DIR` set to an empty test profile.
 
 ## LibreOffice
 
@@ -48,6 +60,7 @@ commands are in the [guide](../GUIDE.md).
   from the text before it.
 - Measure speed inside Writer. Steered from outside it is several times slower.
 - Writer 24.2 and 26.2 differ. Run `writer_live_test.py` on the version people have.
+- LibreOffice can crash when another process lets go of a field's `Parameters`. Keep them.
 
 ## Zotero
 
@@ -90,6 +103,8 @@ commands are in the [guide](../GUIDE.md).
   the inputs plain objects.
 - Apps rename themselves and move their settings files often. Look at the maker's own
   documentation before changing one.
+- While Ibis is paused every tool stays listed and answers that Ibis is paused. With an empty list the apps said that
+  Ibis was gone and cited from memory.
 
 ## Lookup services
 
@@ -97,6 +112,14 @@ commands are in the [guide](../GUIDE.md).
   copies of famous titles under wrong DOIs, and names retracted works "RETRACTED: ...".
 - OpenAlex without a key allows about 100 searches a day; single works are free.
 - PyPI's full answer for some packages is over the 2 MB Ibis reads. Ask for one version.
+
+## Google Docs
+
+- Cutting and pasting drops named ranges, a copy of the file keeps them, also in footnotes. Text typed at the edge of a
+  range stays outside it.
+- Everyone who can edit a document can change its script. So the sidebar has no search: Cite opens Ibis's own picker, and
+  only the chosen citation goes back.
+- `gdocs.test.mjs` hangs without a built Ibis named in `IBIS`.
 
 ## GitHub
 
@@ -111,3 +134,6 @@ commands are in the [guide](../GUIDE.md).
   the new merge. A change of base alone does not start CI.
 - Never delete the branch `updates`: installed apps look there for new versions.
 - A Nightly is started by hand and replaces the one before it.
+- When main has squashed a branch that yours already holds, `git merge origin/main` shows false conflicts. If main's
+  files equal the merged head, `git merge -s ours origin/main` joins them.
+- `Checks` can be green although "Test Mac core" was only dropped. Look at that job before a risky merge.

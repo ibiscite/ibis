@@ -249,22 +249,29 @@ function agentApps() {
 }
 // Copy a command: the button says Copied for a moment, and screen readers hear it.
 function copyButtons() {
-  if (!navigator.clipboard) { document.querySelectorAll(".copy").forEach(button => { button.hidden = true; }); return; }
+  if (!navigator.clipboard?.writeText) return;
   for (const button of document.querySelectorAll(".copy")) {
-    const label = button.querySelector("span"), idle = label.textContent;
+    const status = button.nextElementSibling;
+    button.hidden = false;
     let request = 0, timer;
     button.addEventListener("click", async () => {
       const current = ++request;
       clearTimeout(timer);
+      delete button.dataset.state;
+      status.textContent = "";
       try {
         await navigator.clipboard.writeText(button.dataset.copy);
         if (current !== request) return;
-        label.textContent = button.dataset.copied; button.dataset.state = "copied"; peck();
+        button.dataset.state = "copied";
+        status.textContent = button.dataset.copied;
+        peck();
       } catch {
         if (current !== request) return;
-        label.textContent = button.dataset.failed; delete button.dataset.state;
+        button.dataset.state = "failed";
+        status.textContent = button.dataset.failed;
+        return;
       }
-      timer = setTimeout(() => { label.textContent = idle; delete button.dataset.state; }, 1500);
+      timer = setTimeout(() => { status.textContent = ""; delete button.dataset.state; }, 1500);
     });
   }
 }

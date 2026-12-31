@@ -416,7 +416,9 @@ def main(argv):
         start = git("merge-base", "--", base, "HEAD").strip()
         before = tree()
         paths = between(start, before)
-        passes = ROOT / git("rev-parse", "--git-path", "ibis-verified").strip()
+        # A quick check must not evict the slow app checks for the same tree.
+        cache = "ibis-verified-quick" if quick else "ibis-verified"
+        passes = ROOT / git("rev-parse", "--git-path", cache).strip()
     except (subprocess.CalledProcessError, OSError) as error:
         detail = os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
         print(f"Cannot detect changes since {base!r}: {detail}", file=sys.stderr)
@@ -467,8 +469,8 @@ def main(argv):
     if not left and not push:
         passes.write_text(json.dumps(dict(tree=checked, **scope)))
     still_needs(devices)
-    if not steps and not fixes:
-        print("No machine check covers these changes (docs or text only).")
+    if not steps and not fixes and not push:
+        print("No automated checks selected for these changes.")
     return 0
 
 
