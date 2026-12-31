@@ -139,6 +139,7 @@ impl Picker {
             scene: RefCell::default(),
             menu_return: RefCell::default(),
             menu_coming: Cell::default(),
+            commands_on_open: Cell::default(),
             held: RefCell::default(),
             numbering: Cell::default(),
             pending_speech: RefCell::default(),

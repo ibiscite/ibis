@@ -148,6 +148,8 @@ struct Picker {
     opening: Cell<Option<u64>>,
     scene: RefCell<Option<Arc<PickerScene>>>,
     menu_return: RefCell<Option<key_presses::MenuReturn>>,
+    /// A Commands shortcut pressed while the last opening is still on screen.
+    commands_on_open: Cell<Option<(gdk::Key, gdk::ModifierType)>>,
     /// The opening and time of a key that opens a menu whose scene is still on its way.
     menu_coming: Cell<Option<(u64, Instant)>>,
     held: RefCell<HashSet<u32>>,
@@ -231,6 +233,7 @@ impl Picker {
 
     fn hide(&self) {
         self.screen_on_open.set(false);
+        self.commands_on_open.take();
         self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();

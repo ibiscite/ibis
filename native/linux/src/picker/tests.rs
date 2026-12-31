@@ -677,6 +677,46 @@ fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
 
 #[gtk::test]
 #[ignore = "requires a disposable GTK display"]
+fn commands_pressed_while_reopening_use_the_new_scene_once() {
+    let (window, picker, mut rx) = recording("ReopenCommands");
+    let commands = |opening, number| {
+        let mut drawn = scene(number, 1);
+        drawn.opening = opening;
+        let mut menu = drawn.buttons[0].clone();
+        menu.id = "cmd-Actions".into();
+        menu.keys = vec![Binding::parse("Control+k").unwrap().chord()];
+        drawn.buttons.push(menu);
+        Arc::new(drawn)
+    };
+    picker.draw(commands(8, 1));
+    window.present();
+    settle();
+    picker.opening.set(None);
+    assert!(picker.key(gdk::Key::k, 45, gdk::ModifierType::CONTROL_MASK).is_stop());
+    picker.opening.set(Some(9));
+    picker.draw(commands(9, 2));
+    picker.draw(commands(9, 3));
+    let buttons = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|message| match message {
+            Message::Press(PickerPress {
+                opening,
+                scene,
+                what: PickerTouch::Button { id, .. },
+                ..
+            }) => Some((opening, scene, id)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(buttons, [(9, 2, "cmd-Actions".to_owned())]);
+    picker.opening.set(Some(10));
+    let _ = picker.key(gdk::Key::Return, 36, gdk::ModifierType::empty());
+    assert!(picker.commands_on_open.get().is_none());
+    assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
 fn return_during_menu_filtering_keeps_the_drawn_command_once() {
     let (window, picker, mut rx) = recording("MenuReturn");
     window.present();
