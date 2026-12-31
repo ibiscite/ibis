@@ -175,7 +175,7 @@ private struct HomeRoot: View {
                     store.setLibraryFilter(\.query, to: query)
                 }
             })
-            .frame(minWidth: 110, idealWidth: 220, maxWidth: 300)
+            .frame(minWidth: 110, idealWidth: 190, maxWidth: 300)
             .disabled(store.section != .library)
             .opacity(document == nil ? 1 : 0)
             .accessibilityHidden(document != nil)
@@ -204,6 +204,7 @@ private struct HomeRoot: View {
                 Label(label, systemImage: filtering ? filter : "arrow.up.doc")
             }
             .help(label)
+            .menuIndicator(.hidden)
             .accessibilityLabel(Text(label))
             .accessibilityValue(Text(filtering ? store.filterValue : ""))
             .disabled(filtering ? store.library == nil : store.busy || tools?.exports.isEmpty != false)
@@ -263,6 +264,7 @@ private struct HomeRoot: View {
             } label: {
                 Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
             }
+            .menuIndicator(.hidden)
             .accessibilityLabel(Text(PickerWords.text(.actionsTitle)))
             .popover(isPresented: $choosingStyle) {
                 if store.model != nil {
