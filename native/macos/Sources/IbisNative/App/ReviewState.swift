@@ -702,10 +702,12 @@ enum ReviewState: String, CaseIterable {
         let capture = captureFrame(of: [panel])
         for (anchor, rect) in store.reviewAnchors {
             switch anchor {
-            case .citationQuote, .symbol:
-                reportContrastRegion("symbol", panel.bodyRegion(rect), in: panel, capture: capture)
+            case .citationQuote:
+                let padding = DesignTokens.gapTight
+                reportContrastRegion("symbol", rect.insetBy(dx: -padding, dy: -padding), in: panel, capture: capture)
+            case .symbol: reportContrastRegion("symbol", rect, in: panel, capture: capture)
             case .delivery:
-                reportContrastRegion("disabled-button", panel.bodyRegion(rect), in: panel, capture: capture)
+                reportContrastRegion("disabled-button", rect, in: panel, capture: capture)
             default: break
             }
         }
@@ -838,7 +840,11 @@ enum ReviewState: String, CaseIterable {
         for (anchor, region) in anchors {
             switch anchor {
             case .systemSelection: reportContrastRegion("sidebar-selection", region, in: window, capture: window.frame)
-            case .sidebarIcon, .symbol: reportContrastRegion("symbol", region, in: window, capture: window.frame)
+            case .sidebarIcon: reportContrastRegion("symbol", region, in: window, capture: window.frame)
+            case .symbol:
+                // The miniature's magnifier is smaller than Vision's smallest letter box.
+                let padding = DesignTokens.gapTight
+                reportContrastRegion("symbol", region.insetBy(dx: -padding, dy: -padding), in: window, capture: window.frame)
             default: break
             }
         }
