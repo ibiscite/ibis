@@ -43,8 +43,14 @@ struct HomeLibraryBrowser: View {
                                 } else { ProgressView() }
                             } else if store.libraryPane == .check {
                                 HomeCheckResults(store: store)
-                            } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
+                            } else if let row = library.selected, row.item == store.librarySelection {
                                 details(row, library).id(row.item)
+                            } else if let problem = store.libraryReadError, !store.libraryLoading {
+                                ContentUnavailableView {
+                                    Label(problem, systemImage: "exclamationmark.triangle")
+                                } actions: {
+                                    Button(SettingsDeclaration.text("home-refresh"), action: store.refresh)
+                                }
                             } else { ProgressView() }
                         }
                         .frame(width: narrow ? nil : min(360, space.size.width - MacLayout.homeListMinimum - 1))
@@ -114,17 +120,22 @@ struct HomeLibraryBrowser: View {
                 Label(list?.title ?? library.matches,
                       systemImage: searching ? "magnifyingglass" : list?.symbol ?? "books.vertical")
             } description: {
-                if list != nil { Text(library.matches) }
+                VStack(spacing: DesignTokens.gapRelated) {
+                    if list != nil { Text(library.matches) }
+                    if searching { Text(library.query.query).lineLimit(3).textSelection(.enabled) }
+                }
+                .foregroundStyle(supportingInk)
             } actions: {
                 if let list, list.count == 0 {
                     Button(SettingsDeclaration.text("home-library"), systemImage: "books.vertical") { store.visitLibrary(nil) }
                 } else if store.libraryFilters != HomeStore.LibraryFilters() {
-                    Button(SettingsDeclaration.text("home-local-clear-filters")) {
+                    Button(SettingsDeclaration.text("home-local-clear-filters"), systemImage: "xmark.circle") {
                         if let list { store.show(list.id) }
                         else { store.clearFilters() }
                     }
                 } else if library.canAdd {
-                    Button(SettingsDeclaration.text("home-add-reference")) { store.openAddReference() }
+                    Button(SettingsDeclaration.text("home-add-reference"), systemImage: "plus") { store.openAddReference() }
+                        .primaryActionStyle()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,25 +164,42 @@ struct HomeLibraryBrowser: View {
                 HStack(spacing: DesignTokens.gapGroup) {
                     Image(systemName: row.hasPdf ? "doc.richtext" : "text.document")
                         .font(.title2)
-                        .foregroundStyle(row.hasPdf ? Color.accentColor : .secondary)
-                        .frame(width: MacLayout.iconWidth)
+                        .foregroundStyle(row.hasPdf ? Color.accentColor : supportingInk)
+                        .frame(width: MacLayout.iconWidth + DesignTokens.gapRelated, height: MacLayout.iconWidth + DesignTokens.gapRelated)
+                        .background((row.hasPdf ? Color.accentColor : Color.primary).opacity(MacLayout.hoverOpacity),
+                                    in: RoundedRectangle(cornerRadius: DesignTokens.gapRelated))
                         .accessibilityHidden(!row.hasPdf)
                         .accessibilityLabel(SettingsDeclaration.text("home-local-pdf"))
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                         Text(row.title).macTextStyle(.headline).lineLimit(size > .large ? 3 : 2)
                             .help(row.title)
                         if !row.metadata.isEmpty {
-                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(.secondary)
+                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(supportingInk)
                                 .lineLimit(row.showKey ? nil : (size > .large ? 2 : 1)).help(row.metadata)
                         }
                         if let review = row.toReview {
-                            Text(review.detail).foregroundStyle(.secondary).lineLimit(1)
+                            Text(review.detail).macTextStyle(.callout).foregroundStyle(supportingInk)
+                                .lineLimit(2).help(review.detail)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     if let review = row.toReview {
                         Button(PickerWords.text(.aiKeep)) { store.aiAdditions?.review(.keep(id: review.id)) }
                         Button(PickerWords.text(.aiRemove), role: .destructive) { removal = row }
+                    } else {
+                        let inspecting = store.libraryPane == .reference && store.librarySelection == row.item
+                        Button(SettingsDeclaration.text("home-local-details"), systemImage: "info.circle") {
+                            if inspecting { store.toggleReferencePane() }
+                            else { store.openReferencePane(row.item) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .symbolVariant(inspecting ? .fill : .none)
+                        .font(.title3)
+                        .foregroundStyle(inspecting ? Color.accentColor : supportingInk)
+                        .help(SettingsDeclaration.text("home-local-details"))
+                        .accessibilityHint(row.title)
+                        .disabled(store.busy)
                     }
                 }
                 .padding(.vertical, DesignTokens.gapRelated)
@@ -221,9 +249,10 @@ struct HomeLibraryBrowser: View {
                     ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
                         if index != 0 || property.label != SettingsDeclaration.text("home-local-title") {
                             if index == 0 || row.details[index - 1].label != property.label {
-                                Text(property.label).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                                Text(property.label).macTextStyle(.subheadline).fontWeight(.semibold)
+                                    .foregroundStyle(supportingInk)
                                     .accessibilityAddTraits(.isHeader)
-                                    .padding(.top, index > 1 ? DesignTokens.gapRelated : 0)
+                                    .padding(.top, index > 1 ? DesignTokens.gapGroup : 0)
                             }
                             if let link = property.link, let url = URL(string: link) {
                                 Link(property.value, destination: url)
@@ -257,7 +286,7 @@ private struct HomeReferenceActions: View {
             let row = inspected ?? (items.count == 1 ? store.libraryRows.first { $0.item == items[0] } : nil)
             if inspected != nil {
                 Button(SettingsDeclaration.text("home-local-cite"), systemImage: "document.on.document") { store.copy(items, app: store.listApp) }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
             } else {
                 Button(SettingsDeclaration.text("home-local-cite")) { store.copy(items, app: store.listApp) }
             }
@@ -347,9 +376,21 @@ private struct HomeCheckResults: View {
         Form {
             if let report = store.reports[.library] {
                 Section {
-                    Text(report.message).textSelection(.enabled)
-                    if let note = report.note { Text(note).foregroundStyle(supportingInk) }
-                    if let review = store.inlineReview() {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                        Text(report.message).macTextStyle(.headline).textSelection(.enabled)
+                        if let note = report.note {
+                            Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, DesignTokens.gapTight)
+                } header: {
+                    Label(SettingsDeclaration.text("home-check-library"), systemImage: "checklist")
+                        .macTextStyle(.title2).fontWeight(.semibold).foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if let review = store.inlineReview() {
+                    Section {
                         ReviewChangesView(store: store, review: review).id(review.id)
                     }
                 }

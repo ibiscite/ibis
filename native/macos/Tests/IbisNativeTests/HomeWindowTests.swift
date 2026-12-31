@@ -237,6 +237,12 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && store.chosen.count == 320 }
         XCTAssertEqual(Set(store.libraryRows.map(\.item)), store.chosen)
 
+        let last = try XCTUnwrap(store.libraryRows.last?.item)
+        store.selectLibraryItems([last])
+        try await eventually { !store.libraryLoading && store.library?.selected?.item == last }
+        XCTAssertEqual(store.libraryRows.count, 320)
+        XCTAssertEqual(store.library?.rows.count, 0)
+
         store.setLibraryFilter(\.query, to: "parcel 319")
         try await eventually { !store.libraryLoading && store.library?.total == 1 }
         store.selectAllLibraryItems()

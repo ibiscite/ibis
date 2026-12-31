@@ -371,26 +371,40 @@ final class HomeStore: ObservableObject {
 
     func setDraft(_ items: [ItemRef]) { draft = items }
 
+    var canShareShown: Bool {
+        guard !busy, !showingSheet else { return false }
+        switch section {
+        case .thisDocument: return reports[.thisDocument]?.tools?.pack != nil
+        case .library: return !libraryRows.isEmpty && !libraryLoading && libraryReadError == nil
+        }
+    }
+
     func shareShown() {
-        guard !busy else { return }
+        guard canShareShown else { return }
         switch section {
         case .thisDocument:
             if let source = reports[.thisDocument]?.tools?.pack { beginShare(source) }
         case .library:
-            guard !libraryLoading, libraryReadError == nil, let library, acceptsList(selectedItems) else { return }
+            let items = selectedItems
+            guard let library, acceptsList(items) else { return }
             // The whole list, with the rows that are not loaded yet.
-            beginShare(chosen.isEmpty ? .shown(query: library.query) : .selection(items: selectedItems))
+            beginShare(items.isEmpty ? .shown(query: library.query) : .selection(items: items))
         }
     }
 
-    private func beginShare(_ source: HomePackSource) {
+    func saveBibliography() {
+        guard section == .thisDocument, canShareShown, let source = reports[.thisDocument]?.tools?.pack else { return }
+        beginShare(source, way: .bibliography)
+    }
+
+    private func beginShare(_ source: HomePackSource, way: HomeShareAs? = nil) {
         guard !showingSheet else { return }
         // The card opens over the Library page, also when it shares the document's references.
         let page: HomeSection = switch source {
         case .checkedDocument, .document: .thisDocument
         case .draft, .selection, .shown: .library
         }
-        run(.shareCard(source: source, style: style?.id, way: nil), in: .library, on: basis(page))
+        run(.shareCard(source: source, style: style?.id, way: way), in: .library, on: basis(page))
     }
 
     func shareDraft() { share(draft, asDraft: true) }
@@ -429,13 +443,19 @@ final class HomeStore: ObservableObject {
         draft = earlier.draft
         styles = earlier.styles
         shortcuts = earlier.shortcuts
+        libraryFilters.sort = earlier.libraryFilters.sort
         if earlier.section == .thisDocument, let document = earlier.document {
             open(URL(fileURLWithPath: document.path))
         } else {
-            libraryFilters.list = earlier.libraryFilters.list
+            switch earlier.libraryFilters.list {
+            case .citedIn, .collection: break
+            default: libraryFilters.list = earlier.libraryFilters.list
+            }
             section = earlier.section
         }
-        if earlier.showingSheet || !earlier.pendingLibraryFiles.isEmpty { Self.sayLibrarySwitched() }
+        if earlier.showingSheet || earlier.pendingShare != nil || !earlier.pendingLibraryFiles.isEmpty {
+            Self.sayLibrarySwitched()
+        }
         earlier.retire()
     }
 
@@ -535,8 +555,7 @@ final class HomeStore: ObservableObject {
         panel.canChooseDirectories = folder
         panel.canChooseFiles = !folder
         if !folder {
-            panel.allowedContentTypes = (model?.libraryImportExtensions ?? [])
-                .compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+            panel.allowedContentTypes = UTType.fileTypes(for: model?.libraryImportExtensions ?? [])
         }
         panel.allowsMultipleSelection = true
         panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
@@ -564,7 +583,7 @@ final class HomeStore: ObservableObject {
     func chooseFile(extensions: [String], picked: @escaping (String) -> Void) {
         guard let window, !busy else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        panel.allowedContentTypes = UTType.fileTypes(for: extensions)
         panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
             if result == .OK, let file = panel.url { picked(file.path) }
         }
@@ -620,8 +639,8 @@ final class HomeStore: ObservableObject {
         var query = ""
         var sort: HomeLibrarySort?
 
-        func request(selected: ItemRef? = nil, offset: UInt64 = 0) -> HomeLibraryQuery {
-            HomeLibraryQuery(list: list, offset: offset, pdf: pdf, query: query, revision: nil, selected: selected, sort: sort,
+        func request(selected: ItemRef? = nil, offset: UInt64 = 0, revision: UInt64? = nil) -> HomeLibraryQuery {
+            HomeLibraryQuery(list: list, offset: offset, pdf: pdf, query: query, revision: revision, selected: selected, sort: sort,
                              source: source, year: year)
         }
     }
@@ -656,7 +675,7 @@ final class HomeStore: ObservableObject {
         guard selection != chosen else { return }
         chosen = selection
         if libraryPane == .check || librarySelection == nil { libraryPane = nil }
-        if librarySelection != nil { readLibrary() }
+        if librarySelection != nil { readLibrary(.details) }
     }
 
     /// The reference's details stand beside the list only while they are wanted.
@@ -702,11 +721,11 @@ final class HomeStore: ObservableObject {
         run(.ability(id: offer.id, items: items), in: .library)
     }
 
-    func selectAllLibraryItems() { readLibrary(all: true) }
+    func selectAllLibraryItems() { readLibrary(.all) }
 
     func moreLibraryItems() {
         guard !libraryLoading, let library, libraryRows.count < library.total else { return }
-        readLibrary(more: true)
+        readLibrary(.more)
     }
 
     /// A reference added meanwhile moves the last row shown onto the next page.
@@ -715,21 +734,48 @@ final class HomeStore: ObservableObject {
         return rows + page.filter { !known.contains($0.item) }
     }
 
-    private func readLibrary(more: Bool = false, all: Bool = false) {
+    private enum LibraryRead { case refresh, more, all, details }
+
+    private func readLibrary(_ read: LibraryRead = .refresh) {
         guard model != nil, !retired else { return }
         libraryTask?.cancel()
         let filters = libraryFilters
         let selected = librarySelection
         let wanted = chosen
-        let query = filters.request(selected: selected, offset: more ? UInt64(libraryRows.count) : 0)
+        let more = read == .more
+        let all = read == .all
+        // Selection details and positions are independent of the requested page.
+        // Ask past the end to avoid fetching rows the list already has.
+        let offset: UInt64 = switch read {
+        case .details: library?.total ?? 0
+        case .more: UInt64(libraryRows.count)
+        default: 0
+        }
+        let query = filters.request(selected: selected, offset: offset)
         libraryLoading = true
         selectingAll = all
         libraryTask = Task { [weak self, engine] in
             do {
                 let result = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: query, selectAll: all, selection: more ? nil : Array(wanted)))
                 try Task.checkCancellation()
-                if more, result.query.revision != self?.library?.query.revision {
+                let current = self?.library
+                if (more || read == .details), result.query.revision != current?.query.revision {
                     self?.readLibrary()
+                    return
+                }
+                if read == .details {
+                    guard let self else { return }
+                    guard let previous = current?.query, let selected, result.selected?.item == selected,
+                          previous == filters.request(selected: previous.selected, offset: previous.offset, revision: previous.revision),
+                          result.total == current?.total,
+                          let at = result.positions.first, at < UInt64(libraryRows.count),
+                          libraryRows[Int(at)].item == selected else {
+                        readLibrary()
+                        return
+                    }
+                    library = result
+                    libraryReadError = nil
+                    libraryLoading = false
                     return
                 }
                 var rows = more ? Self.appending(result.rows, to: self?.libraryRows ?? []) : result.rows
@@ -769,7 +815,7 @@ final class HomeStore: ObservableObject {
         guard let window, let model, !busy else { return }
         let panel = NSOpenPanel()
         panel.prompt = SettingsDeclaration.text("home-choose-document")
-        panel.allowedContentTypes = model.documentExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        panel.allowedContentTypes = UTType.fileTypes(for: model.documentExtensions)
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
             self?.open(url)
@@ -955,7 +1001,7 @@ final class HomeStore: ObservableObject {
             guard let window else { return }
             let panel = NSOpenPanel()
             panel.message = action.help
-            panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+            panel.allowedContentTypes = UTType.fileTypes(for: extensions)
             panel.beginSheetModal(for: window) { [weak self] result in
                 guard let self, result == .OK, let file = panel.url, self.document?.path == path else { return }
                 guard !self.busy else { return }
@@ -1057,19 +1103,6 @@ final class HomeStore: ObservableObject {
     }
 
     func dismissReceipt() { receipt = nil }
-
-    func saveBibliography(rich: Bool) {
-        guard let bibliography, model != nil else { return }
-        let filename = SettingsDeclaration.text("home-references-filename")
-        let content = rich ? bibliography.rtf : bibliography.text
-        guard let content else { return }
-        chooseSaveDestination(name: filename, ext: rich ? "rtf" : "txt") { [weak self] url in
-            do {
-                try Data(content.utf8).write(to: url, options: .atomic)
-                NoticeHUD.shared.show(PickerWords.text(.bibliographySaved))
-            } catch { self?.messages[.thisDocument] = pickerError(error) }
-        }
-    }
 
     func openReference(_ item: ItemRef) { run(.openReference(item: item)) }
 
@@ -1387,18 +1420,19 @@ final class HomeStore: ObservableObject {
 
     private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String, Bool) -> HomeWork) {
         let pressed = basis(section ?? self.section)
-        chooseSaveDestination(name: name, ext: ext) { [weak self] url in
-            // The panel asked before it gave the name of a file that is there.
-            self?.run(work(url.path, FileManager.default.fileExists(atPath: url.path)), in: section, on: pressed)
+        chooseSaveDestination(name: name, ext: ext) { [weak self] url, replace in
+            self?.run(work(url.path, replace), in: section, on: pressed)
         }
     }
 
-    func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {
+    func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL, Bool) -> Void) {
         guard let window, !busy else { return }
         let panel = NSSavePanel()
+        let confirmation = SaveConfirmation()
+        panel.delegate = confirmation
         panel.offer(ext.map { name + "." + $0 } ?? name, ext: ext)
         panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
-            if result == .OK, let url = panel.url { save(url) }
+            if result == .OK, let url = panel.url { save(url, confirmation.confirmed(url)) }
         }
     }
 

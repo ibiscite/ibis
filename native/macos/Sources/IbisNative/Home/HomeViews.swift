@@ -56,10 +56,12 @@ struct HomeSidebar: View {
                             .tag(Item.list(list.id))
                     }
                     if let check = store.overview?.actions.first(where: { $0.isLibraryReport }) {
-                        HomeActionButton(store: store, action: check, symbol: "checklist")
+                        Button(check.label, systemImage: "checklist", action: store.checkLibraryFromPicker)
                             .buttonStyle(.plain)
                             .selectionDisabled()
-                            .disabled(store.section != .library || store.libraryLoading || store.libraryReadError != nil)
+                            .help(check.help)
+                            .accessibilityIdentifier(check.labelId)
+                            .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
                     }
                 }
                 Section {
@@ -228,15 +230,17 @@ private struct HomeDocumentView: View {
             if let next = step?.next {
                 Button(next.label) { store.showEvidence(Int(next.index)) }
             }
-            switch primary.kind {
-            case .reviewNext:
-                Button(primary.label) { store.showEvidence(0) }.buttonStyle(.borderedProminent)
-            case .recheck:
-                Button(primary.label) { store.recheck(tools.path) }.buttonStyle(.borderedProminent)
-            case .bibliography:
-                Button(primary.label, action: store.copyBibliography).buttonStyle(.borderedProminent)
-                    .disabled(store.bibliography == nil)
-            case .finding: EmptyView()
+            if primary.kind != .finding {
+                Button(primary.label) {
+                    switch primary.kind {
+                    case .reviewNext: store.showEvidence(0)
+                    case .recheck: store.recheck(tools.path)
+                    case .bibliography: store.copyBibliography()
+                    case .finding: break
+                    }
+                }
+                .primaryActionStyle()
+                .disabled(primary.kind == .bibliography && store.bibliography == nil)
             }
         }.disabled(store.busy)
     }
@@ -253,11 +257,17 @@ private struct HomeDocumentView: View {
                 HomeStatusRows(store: store)
                 if let report {
                     if let tools = report.tools, report.findings.isEmpty {
-                        reviewControls(tools)
+                        HStack {
+                            Text(report.message).font(.headline).textSelection(.enabled)
+                            Spacer()
+                            reviewControls(tools)
+                        }
                     }
                     if let actions = report.actions, !actions.isEmpty {
                         Section {
-                            Text(report.message).textSelection(.enabled)
+                            if report.tools == nil && report.findings.isEmpty {
+                                Text(report.message).textSelection(.enabled)
+                            }
                             ForEach(actions.indices, id: \.self) { index in
                                 HomeActionButton(store: store, action: actions[index])
                             }
@@ -283,14 +293,22 @@ private struct HomeDocumentView: View {
                             }
                             ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
                                 if store.evidence == nil || store.evidence == index {
+                                    let steps = report.tools?.review.evidence ?? []
                                     HomeFindingRow(store: store, index: index, finding: finding,
-                                                   primary: store.evidence == index && report.tools?.review.evidence[index].primary.kind == .finding)
+                                                   primary: store.evidence == index && steps.indices.contains(index)
+                                                       && steps[index].primary.kind == .finding)
                                 }
                             }
                         } header: {
                             HStack {
-                                // New works are results, not problems.
-                                if report.findings.contains(where: { $0.kind != .newWork }) { Text(SettingsDeclaration.text("home-needs-attention")) }
+                                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                                    if report.findings.contains(where: { $0.kind != .newWork }) {
+                                        Text(SettingsDeclaration.text("home-needs-attention"))
+                                            .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                                    }
+                                    Text(report.message).font(.callout).foregroundStyle(supportingInk)
+                                        .textSelection(.enabled)
+                                }
                                 Spacer()
                                 if let tools = report.tools { reviewControls(tools) }
                             }
@@ -301,14 +319,15 @@ private struct HomeDocumentView: View {
                             ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, citation: citations[$0]) }
                         } header: {
                             Text(SettingsDeclaration.text("home-citations"))
+                                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                         } footer: {
                             if let note = report.note {
-                                Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
+                                Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
                             }
                         }
                     }
                     if report.tools == nil, (report.citations ?? []).isEmpty, let note = report.note {
-                        Section { Text(note).macTextStyle(.caption).foregroundStyle(supportingInk) }
+                        Section { Text(note).macTextStyle(.callout).foregroundStyle(supportingInk) }
                     }
                     HomeBibliographySection(store: store)
                 }
@@ -336,7 +355,7 @@ private struct HomeReportForm: View {
                 if let problem = field.problem { Text(problem).foregroundStyle(.red) }
             }
             Button(form.submit, action: submit)
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .accessibilityIdentifier("home-form-submit")
                 .accessibilityHint(form.help)
                 .help(form.help)
@@ -358,12 +377,27 @@ private struct HomeCitationRow: View {
     let citation: HomeCitation
 
     var body: some View {
-        LabeledContent {
+        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapGroup) {
+            Text(citation.place).font(.callout.monospacedDigit()).foregroundStyle(supportingInk)
+                .frame(minWidth: 48, alignment: .leading)
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                Text(citation.text).fontWeight(.medium).textSelection(.enabled)
+                if let works = citation.works, !works.isEmpty {
+                    Text(works.joined(separator: " · ")).font(.callout).foregroundStyle(supportingInk)
+                }
+                if let revisions = citation.revisions, !revisions.isEmpty {
+                    Text(revisions.joined(separator: "\n")).textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let item = citation.items.first {
+                let open = SettingsDeclaration.text("home-open-reference")
                 if citation.items.count == 1 {
-                    Button(SettingsDeclaration.text("home-open-reference")) { store.openReference(item) }.disabled(store.busy)
+                    Button(open, systemImage: "arrow.up.forward.square") { store.openReference(item) }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(open)
+                        .accessibilityHint(citation.text).disabled(store.busy)
                 } else {
-                    Menu(SettingsDeclaration.text("home-open-reference")) {
+                    Menu(open) {
                         ForEach(citation.items.indices, id: \.self) { index in
                             let item = citation.items[index]
                             let titles = citation.works ?? []
@@ -373,17 +407,8 @@ private struct HomeCitationRow: View {
                     .disabled(store.busy)
                 }
             }
-            Text(citation.place).foregroundStyle(supportingInk).monospacedDigit()
-        } label: {
-            Text(citation.text).lineLimit(nil)
-            if let works = citation.works, !works.isEmpty {
-                Text(works.joined(separator: "; ")).foregroundStyle(supportingInk).lineLimit(nil)
-            }
-            if let revisions = citation.revisions, !revisions.isEmpty {
-                Text(revisions.joined(separator: "\n")).lineLimit(nil).textSelection(.enabled)
-            }
         }
-        .help(citation.text)
+        .padding(.vertical, DesignTokens.gapTight)
     }
 }
 
@@ -393,21 +418,30 @@ private struct HomeBibliographySection: View {
 
     var body: some View {
         if !store.shownItems.isEmpty {
-            Section(SettingsDeclaration.text("settings-project-bibliography")) {
+            Section {
                 if let text = store.bibliography?.text {
                     Text(text)
+                        .font(.system(.body, design: .serif))
+                        .lineSpacing(DesignTokens.gapTight)
+                        .padding(.vertical, DesignTokens.gapRelated)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contextMenu {
                             Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
-                            Menu(SettingsDeclaration.text("home-save-bibliography")) {
-                                Button(SettingsDeclaration.text("home-export-rich-text")) { store.saveBibliography(rich: true) }
-                                    .disabled(store.bibliography?.rtf == nil)
-                                Button(SettingsDeclaration.text("home-export-text")) { store.saveBibliography(rich: false) }
-                            }
+                            Button(SettingsDeclaration.text("home-save-bibliography"), action: store.saveBibliography)
+                                .disabled(!store.canShareShown)
                         }
                 } else if store.busy {
                     ProgressView().controlSize(.small)
+                }
+            } header: {
+                HStack {
+                    Text(SettingsDeclaration.text("settings-project-bibliography"))
+                        .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button(SettingsDeclaration.text("home-save-bibliography"), systemImage: "square.and.arrow.down",
+                           action: store.saveBibliography)
+                        .disabled(!store.canShareShown)
                 }
             }
         }
