@@ -240,8 +240,9 @@ class Desk:
         time.sleep(1)
 
     def scripting(self):
-        """Whether Ibis is still talking to Word: it does so in a process it starts."""
-        return any(pids("osascript", "-x", "-P", str(pid)) for pid in self.programs())
+        """Whether Ibis is still talking to Word: it does so in a process it starts, which thinks between two scripts."""
+        writing = re.escape(str(self.bundle).removeprefix("/private")) + "/Contents/MacOS/ibis (--json )?word "
+        return bool(pids(writing)) or any(pids("osascript", "-x", "-P", str(pid)) for pid in self.programs())
 
     def programs(self):
         """Every process of the Ibis under test, by its path."""
@@ -348,7 +349,7 @@ class App:
 class WordApp(App):
     """Microsoft Word, with the live citations Ibis puts in through Word's own scripting."""
 
-    offer, makes_notes, program, tried = "Insert", True, "Microsoft Word", "word-mac"
+    offer, makes_notes, program, tried = "Paste", True, "Microsoft Word", "word-mac"
     bundle = Path("/Applications/Microsoft Word.app")
     STYLES = {"apa": "apa", "ieee": "ieee", "chicago-notes-bibliography": "chicago notes"}
 
@@ -445,7 +446,17 @@ class WordApp(App):
         return tuple(map(int, answer.split()))
 
     def after(self, words):
-        """Puts the cursor right behind these words, as a click does."""
+        """Puts the cursor right behind these words, as a click does. A place is a number here, and Ibis can still be
+        writing the codes before it, so it is looked up again when it moved."""
+        for left in reversed(range(3)):
+            there = self.behind(words)
+            if there == words:
+                return
+            assert left, f"the cursor is behind {there!r}, not {words!r}"
+            print(f"    the text before {words[-20:]!r} moved", flush=True)
+            self.settled()
+
+    def behind(self, words):
         found = self.ask("set r to text object of active document\n"
                          "set f to find object of selection\n"
                          "select (create range active document start 0 end 0)\n"
@@ -455,9 +466,8 @@ class WordApp(App):
         assert found, f"{words!r} is not there"
         assert sum(words in line for line in self.paragraphs()) == 1, f"{words!r} is there more than once"
         self.go(found)
-        there = self.ask("set p to selection end of selection\n"
-                         "return content of (create range active document start (p - (item 1 of argv)) end p)", len(words))
-        assert there == words, f"the cursor is behind {there!r}, not {words!r}"
+        return self.ask("set p to selection end of selection\n"
+                        "return content of (create range active document start (p - (item 1 of argv)) end p)", len(words))
 
     def new_paragraph(self):
         self.arrives(lambda: self.key("return"), 1)
