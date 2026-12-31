@@ -764,12 +764,14 @@ fn edit(
 #[cfg(any(test, target_os = "macos", windows))]
 fn report(status: Status, copies: Option<WordCopies>) -> ibis_engine::DispatchResult {
     let yes = |done: bool| if done { "yes" } else { "no" };
-    let next = match (status.configured(), status.word) {
-        (true, _) => {
-            "Restart Word if it is open, then click Ibis on the Home tab. If it isn't there, open it once from Add-ins > Developer Add-ins."
-        }
-        (false, false) => "Install Word, open it once, then run ibis word setup.",
-        (false, true) => "Run ibis word setup to finish.",
+    use ibis_engine::WordState::*;
+    let state = status.state();
+    let next = match state {
+        NoWord => "Install Word, open it once, then run ibis word setup.",
+        Needed | Expired | Outdated => "Run ibis word setup to finish.",
+        PortBusy => "Another program is using port 37477. Free the port, then restart Ibis.",
+        Stopped => "Open Ibis or run ibis word serve, then choose Ibis on the Home tab.",
+        Ready => "Choose Ibis on Home in Word. If missing, restart Word and check Add-ins > Developer Add-ins.",
     };
     let text = format!(
         "Word on this computer: {}\nCertificate: {}\nTrusted by this account: {}\nAdd-in in Word: {}\nPane server running: {}\n{next}",
@@ -777,12 +779,12 @@ fn report(status: Status, copies: Option<WordCopies>) -> ibis_engine::DispatchRe
         yes(status.certificate),
         yes(status.trusted),
         yes(status.add_in),
-        yes(status.serving),
+        yes(status.serving && !status.port_busy),
     );
     let data = ibis_engine::WordReport {
         details: status,
-        state: status.state(),
-        ready: status.ready(),
+        state,
+        ready: state == Ready,
         copies,
     };
     crate::success(json!(data), Some(text))

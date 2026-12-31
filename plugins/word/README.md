@@ -110,13 +110,17 @@ fixtures from Word for Mac.
 
 ## The Office add-in
 
-The pane uses WordApi 1.5 on desktop Word for Mac and Windows. In the Ibis
-app, open Settings, then **Editors**, and choose **Set Up Word…**.
+Setup requires desktop Word for Mac or Windows. On Mac, open Word and any
+other Office app where you want the pane once before setup. In Ibis, open
+Settings, then **Editors**, and choose **Set Up Word…**.
 Setup makes a certificate for `localhost` and `127.0.0.1` in the Ibis
 settings folder, has this account trust it (macOS asks for your password or
 Touch ID, Windows shows its own warning), and adds the pane to Word, and to
-PowerPoint and Excel when they are installed. Restart the app and choose Ibis
-on the Home tab. **Remove** undoes all three.
+PowerPoint and Excel when they are installed. Restart the Office app, open a
+file, and choose **Ibis** on **Home**. If the ribbon button is missing, look for
+**Ibis** under **Home › Add-ins**, including **Developer Add-ins** where that
+section is available. Word also has the Ibis button on **References**.
+**Remove** undoes the setup.
 
 The app serves the pane on `127.0.0.1:37477` while it runs. The pane reads
 the libraries chosen in the app, Zotero included, through the same warm
@@ -129,6 +133,9 @@ The same steps without the app: `ibis word setup`, `ibis word status`,
 `ibis word remove`, and `ibis word serve [--file refs.bib]`.
 
 ### Use the pane
+
+Word uses WordApi 1.5 for editable citations. Excel inserts citation text into
+the current cell. PowerPoint inserts citation text on the current slide.
 
 Once Ibis has been opened in a document, Control+Option+Command+I on a Mac
 or Ctrl+Alt+Shift+I on Windows brings it back with the search ready, in
