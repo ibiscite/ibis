@@ -352,12 +352,16 @@ static async Task<PickerLaunch> CheckActivation()
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var received = new List<PickerLaunch?>();
         var listener = PickerLaunch.Listen(pipe, item => { received.Add(item); return accept; }, stop.Token);
-        var replies = await Task.WhenAll(requests.Select(item => Task.Run(() => PickerLaunch.Forward(pipe, item))));
+        // Each real launch blocks its own entry thread. Pooling the callers here can
+        // starve the listener while all workers wait for the same pipe on small runners.
+        var replies = await Task.WhenAll(requests.Select(item => Task.Factory.StartNew(
+            () => PickerLaunch.Forward(pipe, item), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
         stop.Cancel();
         await listener;
         if (replies.Any(reply => reply != accept) || received.Count != requests.Length ||
             requests.Any(request => !received.Contains(request)))
-            throw new Exception("Simultaneous launches must each reach the dispatcher once and report its decision.");
+            throw new Exception("Simultaneous launches must each reach the dispatcher once and report its decision. " +
+                $"Expected {accept}, received {received.Count}/{requests.Length}, mismatched replies {replies.Count(reply => reply != accept)}.");
     }
     return cold;
 }
