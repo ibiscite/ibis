@@ -740,9 +740,10 @@ def capture(binary, scenario, appearance, out):
                                                and node.getState().contains(pyatspi.STATE_SELECTED)
                                                for node in check.walk(frame)), f"no selection for {term}")
                         check.key("shift+Return")
-                        check.wait(lambda: check.query(frame) == "" and sum(
-                            node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON for node in check.walk(frame)) == count,
-                            f"did not add {term} to the citation")
+                        label = check.say("picker-chosen-count", count=count)
+                        shelf = check.wait(lambda: check.query(frame) == "" and check.named(
+                            frame, label, pyatspi.ROLE_TOGGLE_BUTTON), f"did not add {term} to the citation")
+                        assert not shelf.getState().contains(pyatspi.STATE_EXPANDED), "Add opened the citation shelf"
                     for text in scenario.get("queries", [scenario.get("query", "")]):
                         if text:
                             replace_query(text)
