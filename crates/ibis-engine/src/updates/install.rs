@@ -400,19 +400,20 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
         let entry = format!(
             "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\" %u\n{types}\nIcon={path}/ibis.png\nCategories=Office;\n"
         );
-        if desktop.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         if mode == Registration::Check {
-            if !owned || desktop.metadata()?.len() != entry.len() as u64 || fs::read_to_string(&desktop)? != entry {
+            if !owned || !registration_matches(&desktop, &entry) {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             #[cfg(target_os = "linux")]
-            for (relative, _) in search_entries(app) {
-                // Repair creates missing entries and leaves other apps' registrations alone.
-                fs::symlink_metadata(data.join(relative))?;
+            for (relative, contents) in search_entries(app) {
+                if !registration_matches(&data.join(relative), &contents) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
             }
             return Ok(());
+        }
+        if desktop.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
+            return Err(io::ErrorKind::InvalidData.into());
         }
         fs::create_dir_all(&bin)?;
         fs::create_dir_all(desktop.parent().ok_or(io::ErrorKind::NotFound)?)?;
@@ -439,6 +440,13 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
         .arg(data.join("applications"))
         .status();
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn registration_matches(path: &Path, expected: &str) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() == expected.len() as u64)
+        && fs::read_to_string(path).is_ok_and(|text| text == expected)
 }
 
 #[cfg(target_os = "linux")]
@@ -480,7 +488,7 @@ fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
                 Err(error) => return Err(error),
             }
-        } else if fs::read_to_string(&path).is_ok_and(|text| text == contents) {
+        } else if registration_matches(&path, &contents) {
             fs::remove_file(path)?;
         }
     }
