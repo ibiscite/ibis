@@ -16,11 +16,11 @@ public sealed partial class PickerWindow
     private (PickerSize Size, int Width, int Height)? openingSize;
     private RectInt32? openingBounds;
 
-    // Search 18, titles, citation and actions 14, supporting captions 12.
+    // Search 18, citation 16, titles and actions 14, supporting captions 12.
     private double TextFactor => ScaleFor(textSize);
     private double ReadingScale => TextFactor * appearance.TextScaleFactor;
     private const double TextEdge = DesignTokens.GapSection + DesignTokens.GapPage + DesignTokens.GapRelated;
-    private const double BodyLine = 20;
+    private const double CitationTextLine = 22;
 
     internal static double ScaleFor(TextSize size) => size switch
     {
@@ -68,6 +68,8 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
+        // The quote occupies the search mark's gutter. The citation starts at the result titles.
+        CitationLine.Margin = new Thickness(SearchArea.Padding.Left - PreviewStrip.Padding.Left, 0, 0, 0);
         LibraryLine.Margin = FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
         CitationFooter.SizeChanged += (_, args) =>
         {
@@ -107,7 +109,7 @@ public sealed partial class PickerWindow
             return;
         FormatAction.MaxWidth = FormatLabel.MaxWidth = Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
         MainButton.MaxWidth = width;
-        CitationPreviewButton.MinHeight = BodyLine * 2 * ReadingScale + DesignTokens.GapRelated;
+        CitationPreviewButton.MinHeight = CitationTextLine * 2 * ReadingScale + DesignTokens.GapRelated;
         CitationLine.MinHeight = CitationPreviewButton.MinHeight;
     }
 

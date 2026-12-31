@@ -20,7 +20,11 @@ public sealed partial class PickerWindow
     private void ShowCitation(PickerCitationLine? citation)
     {
         var addPage = Named(citation?.AddPage?.Button);
-        Grid.SetColumn(CitationPreviewButton, addPage is null ? 0 : 1);
+        Grid.SetColumn(CitationPreviewButton, addPage is null ? 1 : 2);
+        CitationWriting.IsActive = citation?.Writing is true;
+        CitationWriting.Visibility = Shown(CitationWriting.IsActive);
+        CitationQuote.Visibility = Shown(!CitationWriting.IsActive && !accessibility.HighContrast);
+        ContrastQuote.Visibility = Shown(!CitationWriting.IsActive && accessibility.HighContrast);
         PagePreview.Visibility = Shown(addPage is not null);
         Preview.Visibility = Shown(addPage is null);
         if (addPage is null) pageLink = null;
@@ -60,11 +64,11 @@ public sealed partial class PickerWindow
             ShowDisplay(Preview, display, text, singleLine: true);
         else
             Preview.Text = text;
-        PagePreview.Opacity = Preview.Opacity = citation.Writing && !accessibility.HighContrast ? 0.6 : 1;
-        string[] problems = citation.References.Select(reference => reference.Problem).OfType<string>().ToArray();
+        string[] problems = citation.References.Select(reference => reference.Problem).OfType<string>().Distinct().ToArray();
+        CitationProblems.Text = string.Join("\n", problems);
         AutomationProperties.SetName(CitationPreviewButton, string.Join(", ",
             new[] { citation.Replaces, SettingsDeclaration.Text("token", text), citation.LeftOut, citation.Count }.OfType<string>()));
-        AutomationProperties.SetHelpText(CitationPreviewButton, string.Join("\n", problems));
+        AutomationProperties.SetHelpText(CitationPreviewButton, CitationProblems.Text);
         ToolTipService.SetToolTip(CitationPreviewButton, string.Join("\n", problems.Prepend(text)));
     }
 
@@ -111,15 +115,15 @@ public sealed partial class PickerWindow
 
     private void CitationPreviewClicked(object sender, RoutedEventArgs args) => ToggleReferences();
 
-    private void ToggleReferences()
+    private void ToggleReferences(bool focusFirst = true)
     {
         referencesOpen = !referencesOpen && scene is { Panel: null, Citation.References.Length: > 0 };
         ShowPanel(scene);
         ShowBands();
-        if (referencesOpen)
-            (PanelContent.Children.FirstOrDefault() as Control)?.Focus(FocusState.Programmatic);
-        else
+        if (!referencesOpen)
             Search.Focus(FocusState.Programmatic);
+        else if (focusFirst)
+            (PanelContent.Children.FirstOrDefault() as Control)?.Focus(FocusState.Programmatic);
     }
 
     /// <summary>Left at the start of the search goes to the part added last.</summary>
@@ -128,7 +132,7 @@ public sealed partial class PickerWindow
         if (scene is not { Panel: null, Citation.References: { } references } ||
             Array.FindLastIndex(references, reference => reference.Added) is not (>= 0 and var last))
             return false;
-        if (!referencesOpen) ToggleReferences();
+        if (!referencesOpen) ToggleReferences(focusFirst: false);
         return (PanelContent.Children.ElementAtOrDefault(last) as Control)?.Focus(FocusState.Keyboard) is true;
     }
 
@@ -167,12 +171,20 @@ public sealed partial class PickerWindow
             var line = new Grid { ColumnSpacing = DesignTokens.GapGroup };
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            if (reference.Added)
-                line.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14 });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.Children.Add(new FontIcon { Glyph = reference.Added ? "\uE73E" : "\uE8A5", FontSize = 14 });
+            if (reference.Menu.Any(group => group.Buttons.Length > 0))
+            {
+                var more = new FontIcon { Glyph = "\uE712", FontSize = 16 };
+                Grid.SetColumn(more, 2);
+                line.Children.Add(more);
+            }
             var text = new StackPanel();
             text.Children.Add(PanelText(reference.Label, "BodyStrongTextBlockStyle"));
-            foreach (string more in new[] { reference.Note, reference.Problem }.OfType<string>())
-                text.Children.Add(PanelText(more, "SecondaryCaptionTextBlockStyle"));
+            if (reference.Note is { } note)
+                text.Children.Add(PanelText(note, "SecondaryCaptionTextBlockStyle"));
+            if (reference.Problem is { } problem)
+                text.Children.Add(PanelText(problem, "CitationProblemStyle"));
             Grid.SetColumn(text, 1);
             line.Children.Add(text);
             var row = new Button
@@ -185,6 +197,7 @@ public sealed partial class PickerWindow
             };
             AutomationProperties.SetName(row, string.Join(", ",
                 new[] { reference.Label, reference.Note, reference.Problem }.OfType<string>()));
+            if (reference.Added) AutomationProperties.SetItemStatus(row, SettingsDeclaration.Text("cited"));
             var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
             TrackFlyout(menu);
             void OpenMenu()

@@ -20,6 +20,7 @@ public sealed partial class PickerWindow
         var references = shown?.Citation?.References ?? [];
         referencesOpen &= panel is null && references.Length > 0;
         ShelfChevron.Glyph = referencesOpen ? "\uE70E" : "\uE70D";
+        CitationProblems.Visibility = Shown(!referencesOpen && CitationProblems.Text.Length > 0);
         ShowPaper(shown?.Peek);
         ShowMenu(panel as PickerPanelMenu);
 

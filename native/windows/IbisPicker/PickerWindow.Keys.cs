@@ -58,7 +58,9 @@ public sealed partial class PickerWindow
     private List<ulong> NumberRows()
     {
         List<ulong> rows = [];
-        PickerKeyChord[] keys = scene is { Searching: false, Panel: null } shown && shown.Field.Typed == typed &&
+        // The reference list can cover results without changing the engine's search scene.
+        PickerKeyChord[] keys = Results.Visibility == Visibility.Visible &&
+            scene is { Searching: false, Panel: null } shown && shown.Field.Typed == typed &&
             Search.Text == fieldText && !composing && Named("cite-row") is { Off: null } command ? command.Keys : [];
         foreach (var container in (Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
             .OrderBy(Results.IndexFromContainer))
@@ -165,6 +167,7 @@ public sealed partial class PickerWindow
             }
             if (match.Id == "row-menu")
             {
+                if (Results.Visibility != Visibility.Visible) return false;
                 if (Results.SelectedItem is PickerResult marked) ShowRowMenu(marked);
                 return true;
             }
@@ -205,7 +208,7 @@ public sealed partial class PickerWindow
                 if (!repeat)
                     Press(new PickerTouchBackspace());
                 return true;
-            case "Application":
+            case "Application" when Results.Visibility == Visibility.Visible:
                 if (!repeat && Results.SelectedItem is PickerResult marked)
                     ShowRowMenu(marked);
                 return true;
