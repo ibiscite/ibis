@@ -84,6 +84,7 @@ struct SceneBody: View {
                 }
             } else { ProgressView().controlSize(.small) }
         }
+        .onChange(of: driver.openingGeneration) { showReferences = false }
         .dropDestination(for: String.self) { texts, _ in
             guard let scene = driver.scene, scene.panel == nil, texts.count == 1, let text = texts.first,
                   driver.window?.field.stringValue == "" else { return false }
@@ -368,7 +369,10 @@ struct SceneBody: View {
             showReferences = true
             focusedReference = line.references.last(where: { $0.added })?.id
         }
-        .onChange(of: driver.openingGeneration) { showReferences = false }
+        .onChange(of: focusedReference) { _, id in
+            guard let id, let index = line.references.firstIndex(where: { $0.id == id }) else { return }
+            driver.press(.button(id: "focus-reference", on: .reference(reference: UInt64(index))), on: scene)
+        }
     }
 
     private func referenceList(_ line: PickerCitationLine, in scene: PickerScene, preview: Bool) -> some View {
@@ -408,11 +412,6 @@ struct SceneBody: View {
                         }
                         guard ref.added, direction == .up || direction == .down else { return }
                         driver.press(.reorder(reference: UInt64(index), steps: direction == .up ? -1 : 1), on: scene)
-                    }
-                    .onChange(of: focusedReference) { _, id in
-                        if id == ref.id {
-                            driver.press(.button(id: "focus-reference", on: .reference(reference: UInt64(index))), on: scene)
-                        }
                     }
                     Spacer(minLength: 0)
                     shelfActions(ref, index: index, in: scene)
