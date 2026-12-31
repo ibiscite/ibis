@@ -919,7 +919,7 @@ pub(crate) static STAND_IN: std::sync::atomic::AtomicBool = std::sync::atomic::A
 pub(crate) static TAKES: std::sync::Mutex<Option<fn(&str)>> = std::sync::Mutex::new(None);
 
 /// The claim on this citation, as the add-on's process holds it while it works.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn held(token: &str) -> std::fs::File {
     let handoff = Handoff::new(&requests().unwrap(), token).unwrap();
     assert_eq!(handoff.take(), Taking::Mine);
