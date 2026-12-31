@@ -2804,7 +2804,7 @@ on run argv
                 insert integer is italic item items last left length less level line linefeed list locked main
                 make missing move my name new no non none normal not note number object objects of on only or
                 out outline paragraph paragraphs posix properties property protection punctuation quote range
-                read real reference repeat result return reverse revision revisions seconds selection set shapes
+                read real reference repeat result return reverse revision revisions seconds select selection set shapes
                 show single size small space start starts story strike string style subscript superscript tab
                 tables tell text than then through thru timeout times to track true try type underline utf8 value
                 variable while white window windows with word heading utf";
