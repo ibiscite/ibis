@@ -99,7 +99,7 @@ section { padding-block: var(--website-section-pad); }
 .draft-reserve { visibility: hidden; pointer-events: none; user-select: none; }
 /* A citation is plain text in the sentence. From 30rem it moves to the next line whole; on the
    narrowest phones it breaks only where it could not fit, at a space first. */
-p.draft .key { padding: 0; border: 0; border-radius: 0; background: transparent; white-space: normal; overflow-wrap: anywhere; transition: none; }
+p.draft .key { display: inline-block; max-inline-size: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; white-space: normal; overflow-wrap: anywhere; transition: none; }
 .picker { margin: 0; font: var(--type-body-size)/1.4 var(--font); }
 .picker figcaption { margin-bottom: var(--space-3); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); margin-top: var(--space-8); }
@@ -193,7 +193,7 @@ footer > .text { border-top: var(--border-width) solid var(--separator); padding
 /* Code blocks: the code and its Copy button share one dark block, each in its own column, so text never runs under the button.
    Copy lines up with the first line, or the middle of a one-line block. Terminals are dark in both modes.
    Long lines wrap, at the slashes of an address too, so nothing hides past the edge; Copy takes the command as written. */
-.code { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-3) 0 var(--website-paragraph-gap); padding: var(--space-2); border-radius: var(--r-control); background: light-dark(var(--text), color-mix(in srgb, var(--text) 8%, var(--website-bg))); color: light-dark(var(--website-bg), var(--text)); }
+.code { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); margin: var(--space-3) 0 var(--website-paragraph-gap); padding: var(--space-2); border-radius: var(--r-control); background: light-dark(var(--text), color-mix(in srgb, var(--text) 8%, var(--website-bg))); color: light-dark(var(--website-bg), var(--text)); }
 .code.single { align-items: center; }
 .code pre { flex: 1; min-width: 0; margin: 0; padding: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--website-type-label)/1.6 var(--mono); tab-size: 8; }
 .code code { display: inline; padding: 0; background: none; color: inherit; font: inherit; white-space: inherit; }
@@ -203,7 +203,8 @@ footer > .text { border-top: var(--border-width) solid var(--separator); padding
 .copy { flex: none; position: relative; display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); padding: 0; border: 0; border-radius: var(--r-small); background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; cursor: pointer; opacity: .8; }
 .code:not(.single) .copy { margin-top: calc(var(--space-2) + (1.6 * var(--website-type-label) - var(--control-h)) / 2); }
 .copy:hover, .copy:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 22%, transparent); }
-.copy span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.copy[data-state="failed"] + .copy-status { flex-basis: 100%; padding-inline: var(--space-2); font-size: var(--website-type-label); }
+.copy:not([data-state="failed"]) + .copy-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .copy .icon { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
 .copy .icon-check, .copy[data-state="copied"] .icon-copy { display: none; }
 .copy[data-state="copied"] .icon-check { display: block; }
@@ -231,7 +232,6 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
   :root:not([data-theme="light"]) .logo-light { display: none; }
   :root:not([data-theme="light"]) .logo-dark { display: block; }
 }
-@media (min-width: 30rem) { p.draft .key { white-space: nowrap; } }
 @media (min-width: 40rem) { .gloss { block-size: 4rem; } }
 /* Wide: the sidebar beside the reading column. */
 @media (min-width: 62rem) {

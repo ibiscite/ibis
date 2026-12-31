@@ -346,6 +346,28 @@ the person decides, or to every document when that line can't be read. When a
 newer Ibis wrote a record, this one changes nothing until it is updated.
 What the folder keeps, and for how long, is in [PRIVACY.md](../PRIVACY.md).
 
+### What must hold
+
+A rebuild keeps these. Each one has cost somebody a citation or a file before.
+
+- **One record.** The logbook is the only record of changes. Saving, recovery and Undo read it. Never add a second.
+- **Unknown is an answer.** Equal text alone never proves that Ibis wrote it. What can't be read or resolved counts as
+  "can't tell": it stays where it is and is named. A failed read is never taken for "nobody uses it".
+- **One yes, one change.** A yes covers exactly what was shown, by fingerprint. If anything differs when it comes,
+  nothing is written and Ibis asks again.
+- **Compare just before writing.** Every step is checked before the first one starts, and each again at its own spot.
+  Another program's save that lands in between is kept, never deleted.
+- **Undo, newest first.** It never deletes a PDF or an equal entry that was added later. A refused Undo stays on offer.
+  An addition from an AI app is taken out by its key and exact text.
+- **One place for words.** What a person hears about a change is made from the recorded steps in
+  `catalogue::left`, for the windows, the command line and AI apps alike.
+- **Two works stay two.** One reference only when the whole entry is the same. Two DOIs under one title are two works,
+  and missing details mean "not the same".
+- **Files that wait.** A file that is locked, read only, gone or on a full disk holds up no save elsewhere. A place
+  that later turned into a link gets no write.
+- **Windows never wait.** No screen reads a disk or the network itself, and an answer names the screen it belongs to.
+- **Saving sends nothing.** An online lookup sends only what the person chose.
+
 ## Citations
 
 One `CitationRequest` holds ordered items, fingerprints, locators, prefixes,

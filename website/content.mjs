@@ -22,7 +22,7 @@ export const sections = [
   { label: "Command line", key: "cli", href: "/cli/" },
 ];
 export const notFound = { path: "/404.html", title: "Page not found", description: "This Ibis page could not be found." };
-const copyButton = command => `<button class="copy" type="button" data-copy="${escape(command)}" data-copied="Copied" data-failed="Select to copy" title="Copy"><svg class="icon icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="icon icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Copy</span></button>`;
+const copyButton = command => `<button class="copy" type="button" hidden data-copy="${escape(command)}" data-copied="Copied" data-failed="Couldn’t copy. Select the command and copy it manually." title="Copy" aria-label="Copy"><svg class="icon icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="icon icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button><span class="copy-status" role="status"></span>`;
 // Commands wrap between words, never inside a flag or a quoted value.
 const words = line => line.replace(/("[^"]*"|\S+)/g, "\u0000$1\u0001").split(/\u0000|\u0001/).map((part, i) => i % 2 ? `<span class="word">${escape(part)}</span>` : escape(part)).join("");
 const codeBlock = code => `<div class="code${code.includes("\n") ? "" : " single"}"><pre><code>${code.split("\n").map(words).join("\n")}</code></pre>${copyButton(code)}</div>`;
@@ -50,6 +50,7 @@ export async function content(html, page = pages[0], input = new URL(".", import
     robots: page === notFound ? '<meta name="robots" content="noindex">' : "",
     navigation: sections.map(item => { const href = page.path === "/" && item.href.startsWith("/#") ? item.href.slice(1) : item.href; return `<li${item.group ? ' class="group"' : ""}><a href="${href}"${page.path === item.href ? ' aria-current="page"' : ""}><span class="label">${escape(item.label)}</span> <span class="key">@${item.key}</span></a></li>`; }).join(""),
     page: page.file ?? "missing", terminal: transcripts(await read("content/terminal.txt")), "writing-apps": writing,
+    "brew-command": codeBlock("brew install ibiscite/tap/ibis"),
     "agent-any-prompt": codeBlock("Set up Ibis for me: https://ibiscite.org/setup"),
     "agent-claude-command": codeBlock("claude mcp add --scope user ibis -- ibis mcp --app-libraries --settings-client claude-code"),
     "agent-codex-command": codeBlock("codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex"),
