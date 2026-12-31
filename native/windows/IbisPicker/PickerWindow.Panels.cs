@@ -17,20 +17,42 @@ public sealed partial class PickerWindow
     private void ShowPanel(PickerScene? shown)
     {
         var panel = shown?.Panel;
+        SearchArea.Visibility = Shown(panel is not PickerPanelDetails);
         var references = shown?.Citation?.References ?? [];
-        // Use the vacant results area after Add. A disclosure choice lasts
-        // until the next query, even when the preview finishes rendering.
-        if (panel is not null || references.Length == 0) referenceChoice = null;
-        referencesOpen = panel is null && references.Length > 0 && (referenceChoice ??
-            (shown is { Searching: false, Empty: null, Clue: null, Peek: null } && Search.Text.Length == 0 &&
-             shown.Sections.All(section => section.Rows.Length == 0) && references.All(reference => reference.Added)));
-        ShelfChevron.Glyph = referencesOpen ? "\uE70E" : "\uE70D";
-        UpdateExpandedCitation();
+        // Remember an occurrence, not the work or its position. The same work can be cited twice.
+        string? restore = null;
+        if (panel is PickerPanelDetails opening && opening.Reference < (ulong)references.Length)
+        {
+            var id = references[opening.Reference].Id;
+            if (referencesOpen && ReferenceRows.Any(row =>
+                    row.FocusState != FocusState.Unfocused && row.Tag as string == id))
+                detailsOrigin = id;
+            if (detailsOrigin != id) detailsOrigin = null;
+        }
+        // Closing a flyout redraws the current rows before the engine replies.
+        // Keep the menu's origin through that redraw.
+        else if (editor != null || panel != null || references.Length == 0)
+        {
+            if (editor != null && panel == null && detailsOrigin != null && references.Any(r => r.Id == detailsOrigin))
+            {
+                restore = detailsOrigin;
+            }
+            detailsOrigin = null;
+        }
+        // Adding a paper or refreshing the preview never opens the shelf.
+        if (panel != null || references.Length == 0) referencesOpen = false;
+        else if (restore != null) referencesOpen = true;
+        // The same shelf heads its contents in the slot vacated by search suggestions.
+        bool raised = referencesOpen || panel is PickerPanelDetails;
+        Grid.SetRow(PreviewStrip, raised ? 0 : FooterRow(PickerFooterBand.Citation));
+        ShelfChevron.Glyph = raised ? "\uE70E" : "\uE70D";
+        Preview.MaxLines = referencesOpen ? 0 : 2;
         CitationProblems.Visibility = Shown(!referencesOpen && CitationProblems.Text.Length > 0);
         ShowPaper(shown?.Peek);
         ShowMenu(panel as PickerPanelMenu);
 
         bool wasOpen = PanelArea.Visibility == Visibility.Visible;
+        bool closedDetails = editor != null && panel == null;
         if (panel is not PickerPanelDetails)
             editor = null;
         if (panel is not PickerPanelAsk)
@@ -59,8 +81,17 @@ public sealed partial class PickerWindow
         PanelArea.Visibility = Shown(PanelContent.Children.Count > 0);
         if (!wasOpen && referencesOpen)
             PanelArea.ChangeView(null, 0, null, true);
-        if (wasOpen && PanelArea.Visibility == Visibility.Collapsed && active)
-            FocusPicker();
+        if (active && restore == null && (closedDetails || wasOpen && PanelArea.Visibility == Visibility.Collapsed))
+            dispatcher.TryEnqueue(() =>
+            {
+                if (active && editor == null && !referencesOpen && !menuOpen) FocusPicker();
+            });
+        if (restore != null)
+            dispatcher.TryEnqueue(() =>
+            {
+                if (active && referencesOpen)
+                    ReferenceRows.FirstOrDefault(row => row.Tag as string == restore)?.Focus(FocusState.Keyboard);
+            });
         ApplyFrame();
     }
 
@@ -97,13 +128,13 @@ public sealed partial class PickerWindow
                 opened.Content.Children.Add(done);
             }
             editor = opened;
-            PanelContent.Children.Clear();
-            PanelContent.Children.Add(opened.Content);
-            dispatcher.TryEnqueue(() =>
+            // Wait for WinUI to move focus off the disappearing search/menu first.
+            opened.Content.Loaded += (_, _) =>
             {
                 if (editor == opened && active)
                     opened.FocusLocator();
-            });
+            };
+            ShowReferences(scene!.Citation!.References, opened, panel.Reference);
         }
         var forms = panel.Forms.Join(choices.Forms, form => form, option => option.Form, (_, option) => option);
         editor!.ShowForms(forms.ToArray(), panel.Examples);
@@ -170,7 +201,7 @@ public sealed partial class PickerWindow
     private string filter = "";
     private bool filterWaiting;
     private (string Id, Gesture? At)? menuClick;
-    private string? shownSample;
+    private (string? Label, string? Sample) shownSample;
 
     // Letters typed after the keys for Commands or formats, before the menu is drawn. They belong to it, not to the search.
     private string? heldForMenu;
@@ -353,7 +384,7 @@ public sealed partial class PickerWindow
             {
                 filter = MenuFilter.Text = "";
                 filterWaiting = false;
-                if (active) FocusPicker();
+                if (active && scene?.Panel is not PickerPanelDetails) FocusPicker();
             }
             return;
         }
@@ -463,15 +494,29 @@ public sealed partial class PickerWindow
             Press(hit is { } click ? click.At : Drawn(), new PickerTouchButton(id));
     }
 
+    private void ArrangeSample()
+    {
+        bool show = SampleViewport.Visibility == Visibility.Visible;
+        bool beside = show && MenuArea.ActualWidth >= LayoutTokens.PickerFrame(PickerSize.Compact).Width * ReadingScale;
+        SampleColumn.Width = beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        SampleRow.Height = show && !beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumn(SampleViewport, beside ? 1 : 0);
+        Grid.SetRow(SampleViewport, beside ? 1 : 2);
+    }
+
     private void ShowSample(PickerFormatPreviewResult? preview)
     {
         string? key = preview is null ? null :
             System.Text.Json.JsonSerializer.Serialize(preview, EngineContractJson.Default.PickerFormatPreviewResult);
-        if (shownSample == key) return;
-        shownSample = key;
+        string? label = preview != null && scene?.Panel is PickerPanelMenu menu ? Named(menu.Marked)?.Label : null;
+        if (shownSample == (label, key)) return;
+        shownSample = (label, key);
         SampleViewport.Visibility = Shown(preview is not null);
+        ArrangeSample();
         Sample.Children.Clear();
         if (preview is null) return;
+        if (label != null)
+            Sample.Children.Add(PanelText(label, "BodyStrongTextBlockStyle"));
         var sample = preview.Sample;
         if (preview.Citation is { } citation)
         {

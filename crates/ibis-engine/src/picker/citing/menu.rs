@@ -693,7 +693,7 @@ impl Session {
                     if let Some(q) = self.sample_asked().filter(|_| !self.blocked()) {
                         if !self.known.sampling(&q) && self.known.sample(&q).is_none() {
                             lines.push(say("picker-native-format-preview-unavailable"));
-                        } else {
+                        } else if self.known.sampling(&q) {
                             lines.push(say("picker-native-format-preview"));
                         }
                     }
@@ -727,8 +727,20 @@ impl Session {
         }
         // A menu owns Return. No row or citation behind it can be pressed. The key of the commands closes them again.
         let closes = matches!(menu, Menu::Commands(..)).then(|| command(Actions).button_id());
+        // The visible error can still open its own editor. Never expose other
+        // actions behind the menu, especially delivery or permission prompts.
+        let repair = scene.says.first().and_then(|notice| {
+            notice.buttons.iter().find(|id| {
+                bindings.iter().any(|Binding(key, row, press)| {
+                    key == *id && row.is_none() && matches!(press, Press::OpenDetails(_))
+                })
+            })
+        });
         let visible = |id: &str| {
-            id == "escape" || closes.as_deref() == Some(id) || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
+            id == "escape"
+                || closes.as_deref() == Some(id)
+                || repair.is_some_and(|button| button == id)
+                || groups.iter().any(|g| g.buttons.iter().any(|b| b == id))
         };
         scene.buttons.retain(|button| visible(&button.id));
         bindings.retain(|binding| binding.1.is_none() && visible(&binding.0));

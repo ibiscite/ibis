@@ -58,7 +58,7 @@ function Picker($handle) {
     }
   }
   $button = By 'MainButton' $root; $card = By 'CitationPreviewButton' $root
-  foreach ($id in 'NoticeBar', 'Status', 'ReadsAs', 'EmptyTitle', 'EmptyDetail') {
+  foreach ($id in 'PickerNotice', 'Status', 'ClueTitle', 'ClueDetail', 'EmptyTitle', 'EmptyDetail') {
     $part = By $id $root
     if ($part -and -not $part.Current.IsOffscreen) {
       $said += Plain $part.Current.Name

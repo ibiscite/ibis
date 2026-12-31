@@ -1,9 +1,9 @@
 # Layout
 
-Compare the same completed task on Mac, Windows and GNOME. Preserve the
-order, words, meaning and outcome. Follow the [native control tables](../patterns.md#native-control-tables)
-for each system's controls and [the scale](../patterns.md#the-scale) for its
-sizes. Native controls measure the translated text.
+Compare the same task on Mac, Windows and GNOME. The engine owns available
+actions, their meaning, the user's work and the result. Each app chooses
+[native controls](../patterns.md#native-control-tables), measures translated
+text and manages focus, scrolling and window placement.
 
 ## Collapse order
 
@@ -25,36 +25,24 @@ shrink a surface below its text. Wrap long titles, help, errors and action
 names. Give reading space to the page, choosing space to the list and editing
 space to the field and its error.
 
-## Opening sizes
-
-| Surface | Size |
-| --- | --- |
-| Picker | 640 × 432 on the Mac, 720 × 556 on Windows, 680 × 432 on GNOME |
-| Compact picker | 560 × 432 on the Mac, 640 × 556 on Windows, 600 × 432 on GNOME |
-| Large picker | 760 × 600 |
-| Settings | 840 × 620, minimum 320 × 240; the sidebar folds below 680 |
-| Welcome | 900 × 620 on the Mac and Windows, 760 × 540 on GNOME |
-
 ## Picker
 
-Open over the editor with Search focused, at one size that stays the same while
-the person types: Search at the top, the action row at the bottom, and results
-scrolling between them. Aim for three complete rows when space permits. Row heights are
-minimums. The system restores focus after dismissal. Respect the work area and
+Open over the editor with Search focused. Keep Search in place as the person
+types. Scroll results between Search and the actions. Keep the results viewport
+stable as the match count changes. Let empty states and editors fit their
+content. The system restores focus after dismissal. Respect the work area and
 the editor's display. Never guess which editor is in front or invent a position
 on Wayland.
 
 | Part | Structure on all three | Windows (WinUI 3) | GNOME (GTK 4, libadwaita) |
 |---|---|---|---|
-| Search | Bird, search text, then small tools while empty and Clear while typing | Native TextBox with its focus indicator | Header bar entry, with Close on the side the desktop chose |
+| Search | Focus on open. Clear while typing | TextBox | Header bar entry |
 | Section headings | Only when they tell groups apart; a lone "Best matches" is not shown | Caption, secondary ink | caption-heading, dim |
-| Result rows | Icon, title, then one byline with the match reason. Trailing: Add or Remove, and Peek, on hover or selection | ListView item, selection pill | ListBox row, accent tint |
-| Citation card | Above the action row: the bird's beak or quote mark, the styled citation, a count when several are chosen, a disclosure. No chips | Card with the brand quote | Card with ibis-quote-symbolic |
-| Chosen, nothing typed | Only the card. Opening it shows the chosen references; there is no second list of them | | |
-| Citation details | The card opens in place and rises under Search. Each reference is a row with its editor beneath it. Keep My Order sits in the card's own menu | | |
-| Action row | Format leading. Commands and the main action trailing. One accent button | Buttons, AccentButton | Buttons, suggested-action |
-| No matches, missing library | A card in the results area: symbol, title, one line, then its buttons, main one first | Card | Boxed card |
-| Format chooser | Search becomes the format search (a leading "Aa"), never a second field. A list with headings and a pin, then a live sample beside or below it. Footer: Back to References, Format Options, Remember, Use Once | | |
+| Result rows | Identify the paper and why it matched. Make Add, Remove and Peek reachable by keyboard and pointer. | ListView item, selection pill | ListBox row, accent tint |
+| Citation shelf | Adding keeps Search ready and the citation folded above the actions. Open the shelf to review chosen references. Preview updates preserve that choice. | The same disclosure heads the rows and [editor](inspector-and-reader.md#citation-details) when open | Native disclosure |
+| Action row | Keep the current format and Commands within reach. Emphasize only the action Return performs. | Buttons, AccentButton | Buttons, suggested-action |
+| No matches, missing library | Explain the obstacle once and offer a way forward in the results area. | Card | Boxed card |
+| Format chooser | Show the current format. Reuse the search area to find a format and show a live sample. Return to the same selection. | DropDownButton | |
 | Commands | Rows with symbol, name and trailing keys, under headings by job | | |
 | Peek | Beside the picker on Mac and Windows; inside the frame on GNOME, as Wayland cannot place a second window | Popup | Pane in the results area |
 
@@ -128,8 +116,11 @@ Every system follows [the introduction](choice-screens.md#welcome-window).
 
 ## Device review
 
-Use invented data. Repeat the same search, choose a format, deliver a
-citation, go Back and restore a window on each system.
+Use the [same invented scenarios](../../fixtures/review-scenarios.json) on
+each desktop. Compare [captures](../../scripts/compare-shots.py) by task.
+Check the citation, selection, focus and next action after each step.
+Repeat by keyboard and pointer. For an editor add-in, also check the
+document after insertion, undo and reopen.
 
 - Try a narrow and short work area, a large monitor, long translated labels,
   Arabic, a Japanese input method and 200% text (also 225% on Windows). Check

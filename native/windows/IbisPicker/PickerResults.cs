@@ -174,17 +174,19 @@ public sealed class PickerResultGroup(PickerSection section, IReadOnlyDictionary
     public string? More => section.More;
     public Visibility WordVisibility => Word is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility HintVisibility { get; } = first && section.Word is null ? Visibility.Visible : Visibility.Collapsed;
-    public string SearchHint { get; private set; } = "\u00a0";
+    public string SearchHint { get; private set; } = "";
+    public Visibility CaptionVisibility => Heading || Word != null || SearchHint.Length > 0
+        ? Visibility.Visible : Visibility.Collapsed;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void ShowHint(string? hint)
     {
-        // Even without a heading, the first caption keeps its height as the keys come and go.
-        string text = string.IsNullOrEmpty(hint) ? "\u00a0" : hint;
+        string text = hint ?? "";
         if (SearchHint == text)
             return;
         SearchHint = text;
         PropertyChanged?.Invoke(this, new(nameof(SearchHint)));
+        PropertyChanged?.Invoke(this, new(nameof(CaptionVisibility)));
     }
 
     /// <summary>The engine names a group itself, or its kind does.</summary>
