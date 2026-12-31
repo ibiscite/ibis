@@ -593,28 +593,17 @@ struct SceneBody: View {
                 .onChange(of: marked) { _, id in if let id { proxy.scrollTo(id) } }
             }
             if let preview {
-                let sample = ScrollView {
-                    if let page = preview.sample, let citation = preview.citation {
-                        PickerSamplePage(sample: page, citation: citation, entry: preview.entry)
-                    } else {
-                        if let citation = preview.citation { Text(verbatim: citation.text) }
-                        if let entry = preview.entry { Text(verbatim: entry.text) }
-                    }
-                }
-                GeometryReader { bounds in
-                    // Keep the sample beside the list at all reading sizes in
-                    // the standard window. Stack them only in a compact window.
-                    if bounds.size.width >= CGFloat(LayoutTokens.pickerCompactMacWidth) {
-                        HStack(alignment: .top, spacing: scale.spacing) {
-                            choices.frame(width: bounds.size.width * 0.45)
-                            sample
-                        }
-                    } else {
-                        VStack(spacing: scale.spacing) {
-                            sample.frame(maxHeight: min(MacLayout.samplePageHeight, bounds.size.height * 0.45))
-                            choices
+                HStack(alignment: .top, spacing: scale.spacing) {
+                    choices.frame(maxWidth: .infinity)
+                    ScrollView {
+                        if let page = preview.sample, let citation = preview.citation {
+                            PickerSamplePage(sample: page, citation: citation, entry: preview.entry)
+                        } else {
+                            if let citation = preview.citation { Text(verbatim: citation.text) }
+                            if let entry = preview.entry { Text(verbatim: entry.text) }
                         }
                     }
+                    .frame(maxWidth: .infinity)
                 }
             } else { choices }
         case let .details(close, _, _, _, reference, _):
