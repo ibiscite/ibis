@@ -12,6 +12,14 @@ extension Appearance {
     }
 }
 
+extension UTType {
+    /// Several apps can declare different types for the same extension, notably .bib.
+    /// The open panel needs every matching file type, including dynamic ones.
+    static func fileTypes(for extensions: [String]) -> [UTType] {
+        extensions.flatMap { types(tag: $0, tagClass: .filenameExtension, conformingTo: .data) }
+    }
+}
+
 extension NSSavePanel {
     /// Offers `filename`, which ends in `ext`. A type that no app on this Mac declares is left
     /// out: the panel would add its ending again, as in CITATION.cff.cff.

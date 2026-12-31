@@ -1223,7 +1223,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let windowExtensions = window != nil && window === welcomeWindow?.window
             ? welcomeWindow?.libraryExtensions : settingsWindow?.libraryExtensions
         let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions : windowExtensions) ?? []
-        chooser.allowedContentTypes = supported.compactMap { UTType(filenameExtension: $0) }
+        chooser.allowedContentTypes = UTType.fileTypes(for: supported)
         if window == nil { activateTitledWindow() }
         let fromSettings = window != nil
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in

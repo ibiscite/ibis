@@ -456,7 +456,7 @@ final class SceneDriver: ObservableObject {
         case let .chooseFile(extensions, title):
             let dialog = NSOpenPanel()
             dialog.title = title
-            dialog.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
+            dialog.allowedContentTypes = UTType.fileTypes(for: extensions)
             guard let window, window.isVisible else { outcome = .failed; break }
             let response = await dialog.beginSheetModal(for: window)
             guard news.opening == scene?.opening else { outcome = .failed; break }
@@ -509,7 +509,7 @@ final class SceneDriver: ObservableObject {
             outcome = await WordPane.shared.document(command, change: change, format: format, destination: destination) ? .done : .failed
         case .checkDocument:
             let dialog = NSOpenPanel()
-            dialog.allowedContentTypes = (catalog?.documentExtensions ?? []).compactMap { UTType(filenameExtension: $0) }
+            dialog.allowedContentTypes = UTType.fileTypes(for: catalog?.documentExtensions ?? [])
             guard let window, window.isVisible, let checkDocument,
                   await dialog.beginSheetModal(for: window) == .OK, let path = dialog.url,
                   news.opening == scene?.opening else { outcome = .failed; break }
