@@ -2328,7 +2328,7 @@ pub struct SearchResult {
 impl Declaration {
     /// Rows whose words hold every word of `query`, in any case and without
     /// accents: an exact label first, then a label that starts with the query,
-    /// a label or a switch behind the row holding every word, then the pane, group, help, search and
+    /// an exact choice or a label or switch holding every word, then the pane, group, help, search and
     /// choice words. Picker keys follow every other row, so "copy" finds the
     /// paste setting before the Copy key. Every system ranks the same rows the same way.
     pub fn search(&self, query: &str) -> Vec<Hit> {
@@ -2356,7 +2356,11 @@ impl Declaration {
                         0
                     } else if label.starts_with(&query) {
                         1
-                    } else if detail.is_some() || words.iter().all(|word| label.contains(word)) {
+                    } else if detail.is_some()
+                        || words.iter().all(|word| label.contains(word))
+                        || matches!(&row.control, Control::Choice { options, .. }
+                            if options.iter().any(|option| fold(text(option.label)) == query))
+                    {
                         2
                     } else {
                         let all = rest.iter().fold(label, |all, id| {
@@ -2688,8 +2692,9 @@ mod tests {
     fn search_ranking(platform: Platform, declaration: &Declaration) {
         let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
         assert_eq!(first("Reload Library"), Some(RowId::ReloadLibrary), "{platform:?}");
-        // Words beyond the label count, in any case and without accents.
-        assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
+        // The exact size option wins over the same keyword on the row spacing control.
+        assert_eq!(first("COMPÁCT"), Some(RowId::PickerSize), "{platform:?}");
+        assert_eq!(first("compact rows"), Some(RowId::Density), "{platform:?}");
         assert!(declaration.search("  ").is_empty());
         assert!(declaration.search("zzzz").is_empty());
         // Every service in the list is found by its own name.
