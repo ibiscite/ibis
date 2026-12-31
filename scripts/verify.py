@@ -45,20 +45,23 @@ LISTS = ("(package(=ibis-engine) & test(/^(design_scale|parity|catalogue)::|decl
 
 # Slow tests, and the only places a change can break them. Everything else in a
 # changed crate always runs.
+# Word, Writer and Google Docs all load this client and its two imports.
+WORD_CLIENT = ("plugins/word/client.mjs", "plugins/word/action-errors.generated.mjs", "plugins/word/deadlines.generated.mjs")
+PROFILE = "plugins/test-profile.mjs"
 DOCUMENTS = "crates/ibis-engine/src/service/document/"
 LIBREOFFICE = ("plugins/libreoffice/", "crates/ibis-cli/tests/writer.rs", "crates/ibis-cli/tests/node_tests/", "crates/ibis-cli/src/libreoffice.rs",
                "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)
 DAEMON = ("crates/ibis-link/", "crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
 AREAS = {
-    "plugins::word": ("test(=plugins::word)", (
-        "plugins/word/", "crates/ibis-cli/src/word", DOCUMENTS)),
+    "plugins::word": ("(test(=plugins::word) + test(=plugins::word_revisions))", (
+        PROFILE, "plugins/word/", "crates/ibis-cli/src/word", DOCUMENTS)),
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", LIBREOFFICE),
+    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", (*LIBREOFFICE, *WORD_CLIENT, PROFILE)),
     # Both groups install the add-on and run `libreoffice edit`, which shares Word's document edits.
     "live Writer": ("test(/^plugins::writer_leaves_what_a_person_wrote_alone/)", (
-        *LIBREOFFICE, "crates/ibis-engine/src/test_support.rs",
+        *LIBREOFFICE, PROFILE, "crates/ibis-engine/src/test_support.rs",
         "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
         "crates/ibis-engine/src/word/", "crates/ibis-engine/src/service/document.rs",
         "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",
@@ -69,11 +72,11 @@ AREAS = {
         "crates/ibis-csl/", "crates/ibis-engine/src/format", "crates/ibis-engine/src/service/formatting.rs",
         "crates/ibis-engine/src/outputs.rs", "crates/ibis-engine/src/catalogue.rs", "locales/")),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
-        "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
-        "plugins/word/deadlines.generated.mjs",
+        "plugins/google-docs/", *WORD_CLIENT, "plugins/word/served.mjs", "plugins/word/session.mjs",
+        "plugins/word/scene.mjs", "crates/ibis-cli/src/word/gdocs/",
         "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-engine/src/word/", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
     "plugins::obsidian": ("test(=plugins::obsidian)", (
-        "plugins/obsidian/", "crates/ibis-cli/src/obsidian.rs", "crates/ibis-engine/src/obsidian.rs")),
+        PROFILE, "plugins/obsidian/", "crates/ibis-cli/src/obsidian.rs", "crates/ibis-engine/src/obsidian.rs")),
     "large office files": ("(package(=ibis-sources) & test(/^document::office::/))", (
         "crates/ibis-sources/src/document", "crates/ibis-sources/src/child")),
     "every output": ("test(/^cite_options::per_key/) + test(/^all_styles_match_node/)", (
@@ -146,6 +149,14 @@ def tests(paths, quick):
     chosen += [AREAS[name][0] for name, touched in areas.items() if touched]
     if any(path.startswith(("crates/", "native/", "plugins/", "brand/", "locales/", "docs/cli.md", "fixtures/")) for path in paths):
         chosen.append(LISTS)
+    # The CLI embeds the pane and sidebar. Its tests check the served assets
+    # and catalogue labels that the JavaScript suites cannot check alone.
+    if any(path.startswith("plugins/word/") for path in paths):
+        chosen.append("(package(=ibis) & test(/^word::/))")
+    elif any(path.startswith(("plugins/google-docs/", "crates/ibis-cli/src/word/gdocs/")) for path in paths):
+        chosen.append("(package(=ibis) & test(/^word::gdocs::/))")
+    if any(path.startswith("plugins/pandoc/") for path in paths):
+        chosen.append("test(=fidelity::pandoc_filter_renders_what_the_bib_renders)")
     if any(path.startswith("crates/ibis-engine/src/abilities/") for path in paths):
         chosen.append("test(=proposals::commands::command_record)")
     if everything or any(path.startswith("fixtures/") for path in paths):
