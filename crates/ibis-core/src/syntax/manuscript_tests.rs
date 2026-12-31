@@ -263,6 +263,27 @@ and \\parencite[see][p.~4]{fen2023, okafor2031}, also \\autocites(all)[p.~1]{val
 }
 
 #[test]
+fn latex_reads_natbib_aliases_only_in_active_branches() {
+    let text = r"\defcitealias{tide}{Paper I}
+\iftrue
+\citetalias{tide}
+\iffalse\cite{draft}\else\citepalias{reef}\fi
+\else
+\input{old}\nocite{*}\bibliography{draft}\end{document}
+\fi
+\cite{shore}";
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(3, 1, &["tide"]), (4, 26, &["reef"]), (8, 1, &["shore"])])
+    );
+    assert!(read.citations[0].narrative);
+    assert!(!read.citations[1].narrative);
+    assert!(!read.cites_everything && read.unread_files.is_empty());
+    assert!(latex(text).bibliography.is_empty());
+}
+
+#[test]
 fn latex_stops_at_an_active_end_document() {
     let text = concat!(
         "Before \\cite{vale2024}.\n",
@@ -910,9 +931,24 @@ fn latex_dialect_resources_and_style_use_active_commands_only() {
 }
 
 #[test]
+fn a_comment_can_split_a_latex_key_but_a_rename_must_not_erase_it() {
+    let text = "\\cite{val% manuscript note, not another key\n  e2024,reef}";
+    let read = super::keys(TextKind::Latex, text, &|| false).unwrap();
+    assert_eq!(read.cited.len(), 2);
+    assert_eq!(read.cited[0].value, "vale2024");
+    assert!(read.cited[0].range.is_none());
+    assert_eq!(&text[read.cited[1].range.clone().unwrap()], "reef");
+    let mut work = Work::new(2048, &|| false);
+    let pasted = super::super::read::citation(text, &mut work).unwrap().unwrap();
+    assert_eq!(pasted.keys, ["vale2024", "reef"]);
+}
+
+#[test]
 fn pasted_latex_and_manuscript_keys_agree() {
     for text in [
         r"\citep*[see][p.~3]{one,two}",
+        r"\citetalias{one}",
+        r"\citepalias{two}",
         r"\autocites(pre)(post){a}[p. 3]{b}",
         r"\volcite{3}[4]{c}",
         r"\cite{#1,*}",

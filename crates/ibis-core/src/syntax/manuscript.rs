@@ -1075,6 +1075,7 @@ fn command_name(rest: &str) -> &str {
 impl Tex {
     fn read(text: &str, work: &mut Work<'_>) -> Option<Self> {
         let mut commands = Vec::new();
+        let mut conditions = Vec::new();
         let mut bytes = text.as_bytes().to_vec();
         let mut at = 0;
         while at < text.len() {
@@ -1090,6 +1091,21 @@ impl Tex {
                 continue;
             }
             let rest = &text[i + 1..];
+            let command = command_name(rest);
+            // Only a literal true condition makes its else branch inactive.
+            // Track nested tests without trying to evaluate user macros.
+            let skip = match command {
+                "else" => conditions.last() == Some(&true),
+                "fi" => {
+                    conditions.pop();
+                    false
+                }
+                name if TEX_CONDITIONS.contains(&name) => {
+                    conditions.push(name == "iftrue");
+                    name == "iffalse"
+                }
+                _ => false,
+            };
             if let Some(argument) = rest.strip_prefix("begin")
                 && let Some(after) = skip_comments(argument, work).strip_prefix('{')
                 && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
@@ -1127,10 +1143,8 @@ impl Tex {
                 let len = bytes.len();
                 blank(&mut bytes, i..len);
                 break;
-            } else if command_name(rest) == "iffalse"
-                && let Some(end) = never_true(&rest["iffalse".len()..], work)
-            {
-                let end = i + 1 + "iffalse".len() + end;
+            } else if skip && let Some(end) = inactive_branch(&rest[command.len()..], work) {
+                let end = i + 1 + command.len() + end;
                 blank(&mut bytes, i..end);
                 at = end;
             } else if let Some(end) = tex_address(rest, work) {
@@ -1152,27 +1166,27 @@ impl Tex {
     }
 }
 
-/// Where the text after `\iffalse` that TeX skips ends: its `\else`, or past its `\fi`.
-/// None when a condition this doesn't know leaves that unclear.
-fn never_true(rest: &str, work: &mut Work<'_>) -> Option<usize> {
-    const OPENS: [&str; 16] = [
-        "if",
-        "ifx",
-        "ifnum",
-        "ifdim",
-        "ifodd",
-        "ifcase",
-        "iftrue",
-        "iffalse",
-        "ifcat",
-        "ifmmode",
-        "ifhmode",
-        "ifvmode",
-        "ifdefined",
-        "ifcsname",
-        "ifpdf",
-        "ifdraft",
-    ];
+const TEX_CONDITIONS: [&str; 16] = [
+    "if",
+    "ifx",
+    "ifnum",
+    "ifdim",
+    "ifodd",
+    "ifcase",
+    "iftrue",
+    "iffalse",
+    "ifcat",
+    "ifmmode",
+    "ifhmode",
+    "ifvmode",
+    "ifdefined",
+    "ifcsname",
+    "ifpdf",
+    "ifdraft",
+];
+
+/// Stop before the matching `\else` or `\fi` so the lexer handles the delimiter.
+fn inactive_branch(rest: &str, work: &mut Work<'_>) -> Option<usize> {
     let (mut at, mut depth) = (0, 0);
     loop {
         at += work.find(&rest[at..], |c| c == '%' || c == '\\')?;
@@ -1182,10 +1196,9 @@ fn never_true(rest: &str, work: &mut Work<'_>) -> Option<usize> {
         }
         let name = command_name(&rest[at + 1..]);
         match name {
-            "else" if depth == 0 => return Some(at),
-            "fi" if depth == 0 => return Some(at + 3),
+            "else" | "fi" if depth == 0 => return Some(at),
             "fi" => depth -= 1,
-            _ if OPENS.contains(&name) => depth += 1,
+            _ if TEX_CONDITIONS.contains(&name) => depth += 1,
             _ => {}
         }
         at += 1 + rest[at + 1..].chars().next().map_or(0, char::len_utf8).max(name.len());
@@ -1194,14 +1207,14 @@ fn never_true(rest: &str, work: &mut Work<'_>) -> Option<usize> {
 
 /// Commands that take one `{keys}` argument after up to two `[notes]`.
 const TEX_SINGLE: &str = "cite Cite citep Citep citet Citet citealp Citealp citealt Citealt \
-    citeauthor Citeauthor citeyear citeyearpar citenum parencite Parencite footcite footcitetext \
+    citeauthor Citeauthor citeyear citeyearpar citenum citetalias citepalias parencite Parencite footcite footcitetext \
     textcite Textcite smartcite Smartcite autocite Autocite supercite citetitle Citetitle citedate \
     citeurl fullcite footfullcite nocite notecite Notecite pnotecite Pnotecite fnotecite citeyearnp citelist";
 /// BibLaTeX multicites can take two parenthesised notes before their groups.
 const TEX_MULTI: &str = "cites Cites parencites Parencites footcites footcitetexts smartcites \
     Smartcites textcites Textcites supercites autocites Autocites";
 const TEX_VOLUME: &str = "volcite Volcite pvolcite Pvolcite fvolcite tvolcite avolcite";
-const TEX_NARRATIVE: &str = "citet Citet textcite Textcite textcites Textcites citeauthor";
+const TEX_NARRATIVE: &str = "citet Citet citetalias textcite Textcite textcites Textcites citeauthor Citeauthor";
 /// Commands that pull in another file.
 const TEX_INCLUDE: [&str; 3] = ["input", "include", "subfile"];
 
@@ -1226,6 +1239,17 @@ fn literal_key(key: &str) -> bool {
 struct TexCitation<'a> {
     rest: &'a str,
     keys: Vec<(&'a str, Option<Locator>)>,
+}
+
+/// A comment can split one key across lines. Never replace the intervening prose.
+fn tex_key(raw: &str, masked: &str, key: &str) -> (String, Option<Range<usize>>) {
+    let range = marker::place(masked, key);
+    let original = &raw[range.clone()];
+    if original != key && original.contains('%') && !original.contains(r"\%") {
+        (without_comments(original), None)
+    } else {
+        (key.to_owned(), Some(range))
+    }
 }
 
 fn tex_citation<'a>(text: &'a str, name: &str, work: &mut Work<'_>) -> Result<Option<TexCitation<'a>>, ()> {
@@ -1285,6 +1309,16 @@ pub(super) fn pasted_tex<'a>(text: &'a str, work: &mut Work<'_>) -> Option<super
             ));
         }
     };
+    if read.keys.iter().any(|(key, _)| key.contains('%')) {
+        // Ignore commas and braces inside the comment just as in the manuscript.
+        let masked = Tex::read(text, work)?.text;
+        let read = tex_citation(&masked, name, work).ok()??;
+        let keys = read.keys.into_iter().map(|(key, _)| tex_key(text, &masked, key).0);
+        return Some(super::read::explicit(
+            keys.filter(|key| literal_key(key)).map(Cow::Owned),
+            &text[text.len() - read.rest.len()..],
+        ));
+    }
     Some(super::read::explicit(
         read.keys
             .into_iter()
@@ -1379,22 +1413,20 @@ fn walk_tex(
             });
             return;
         };
-        if keys.iter().any(|(key, _)| *key == "*") {
-            out.cites_everything = true;
-        }
         let cites: Vec<Cite> = keys
             .into_iter()
-            .filter(|(key, _)| literal_key(key))
-            .inspect(|(key, _)| {
-                written.push(Written {
-                    range: Some(marker::place(text, key)),
-                    wiki: false,
+            .filter_map(|(key, locator)| {
+                let (key, range) = tex_key(raw, text, key);
+                out.cites_everything |= key == "*";
+                if !literal_key(&key) {
+                    return None;
+                }
+                written.push(Written { range, wiki: false });
+                Some(Cite {
+                    key,
+                    locator,
+                    ..Cite::default()
                 })
-            })
-            .map(|(key, locator)| Cite {
-                key: key.to_owned(),
-                locator,
-                ..Cite::default()
             })
             .collect();
         if !cites.is_empty() {
