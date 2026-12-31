@@ -638,7 +638,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     func showCitationVerification(_ model: CitationVerification) {
         if !pickerIsOpen { summon() }
         let sheet = NSWindow(contentViewController: NSHostingController(rootView:
-            CitationVerificationView(model: model, maxHeight: 460) { [weak self] in
+            CitationVerificationView(model: model, size: CGSize(width: min(frame.width, 580), height: 460)) { [weak self] in
                 if let self, let sheet = attachedSheet { endSheet(sheet) }
             }))
         beginSheet(sheet)

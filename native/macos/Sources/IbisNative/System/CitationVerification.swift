@@ -66,18 +66,15 @@ final class CitationVerification: ObservableObject {
 
 struct CitationVerificationView: View {
     @ObservedObject var model: CitationVerification
-    let maxHeight: CGFloat
+    let size: CGSize
     let close: () -> Void
     @Environment(\.pickerLayout) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: scale.spacing) {
-            HStack {
-                Text(PickerWords.text(model.localSelection ? .checkCopiedCitation : .verifyCitations))
-                    .macTextStyle(.headline)
-                Spacer()
-                RowButton(symbol: "xmark", label: .dismissSuggestion, perform: close)
-            }
+            Text(PickerWords.text(model.localSelection ? .checkCopiedCitation : .verifyCitations))
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
             if let review = model.review {
                 if !review.rows.isEmpty {
                     ScrollView {
@@ -88,7 +85,8 @@ struct CitationVerificationView: View {
                             }
                         }
                     }
-                    .frame(height: min(CGFloat(review.rows.count) * 59, max(45, maxHeight - 124)))
+                    .frame(height: min(CGFloat(review.rows.count) * (rowHeight + 1), size.height - 124))
+                    .background(.quaternary.opacity(0.45), in: scale.cardShape)
                 }
                 if let message = review.message {
                     Text(message).macTextStyle(.subheadline).foregroundStyle(.secondary)
@@ -96,27 +94,29 @@ struct CitationVerificationView: View {
                 if let problem = model.problem {
                     Text(problem).macTextStyle(.subheadline).foregroundStyle(.secondary)
                 }
-                if !model.localSelection, !review.rows.isEmpty {
-                    HStack {
-                        Spacer()
-                        Button(model.copied ? PickerWords.text(.verifyCopied) : review.copy.label) { model.copy() }
-                            .disabled(model.busy)
-                            .buttonStyle(.borderedProminent)
-                            .keyboardShortcut(.defaultAction)
-                            .anchor(.systemButton, if: ReviewState.requested != nil)
-                    }
-                }
             } else if let problem = model.problem {
                 Text(problem).macTextStyle(.subheadline)
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
+            HStack {
+                Spacer()
+                Button(PickerWords.text(.done), action: close).keyboardShortcut(.cancelAction)
+                if let review = model.review, !model.localSelection, !review.rows.isEmpty {
+                    Button(model.copied ? PickerWords.text(.verifyCopied) : review.copy.label) { model.copy() }
+                        .disabled(model.busy)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .anchor(.systemButton, if: ReviewState.requested != nil)
+                }
+            }
         }
-        .buttonBorderShape(.capsule)
         .padding(scale.inset)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: size.width, alignment: .leading)
         .task { await model.load() }
     }
+
+    private var rowHeight: CGFloat { scale.bodyPoints * 4 + scale.tightSpacing }
 
     private func citation(_ row: CitationReviewRow, index: Int) -> some View {
         let statusSymbol: String = switch row.status {
@@ -127,7 +127,8 @@ struct CitationVerificationView: View {
         }
         return HStack(spacing: scale.spacing) {
             Image(systemName: row.fixed ? "checkmark.circle" : statusSymbol)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(row.fixed || row.status == .inLibrary ? Color.green : Color.secondary)
+                .frame(width: scale.iconWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(row.citation).macTextStyle(.body).lineLimit(2)
@@ -147,8 +148,9 @@ struct CitationVerificationView: View {
                     .anchor(.recoveryAction("\(index)-add"), if: ReviewState.requested != nil)
             }
         }
-        .controlSize(.small)
+        .controlSize(scale.cardControlSize)
+        .padding(.horizontal, scale.iconGap)
         .padding(.vertical, scale.tightSpacing)
-        .frame(minHeight: 58, alignment: .center)
+        .frame(minHeight: rowHeight)
     }
 }
