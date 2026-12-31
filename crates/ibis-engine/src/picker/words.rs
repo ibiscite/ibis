@@ -161,7 +161,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("serviceNeedsDoi", "app-service-needs-doi"),
         ("unsupportedManuscript", "verify-unsupported-file"),
         ("bibliographyCopied", "picker-native-bibliography-copied"),
-        ("bibliographySaved", "picker-native-bibliography-saved"),
     ];
     let with_args = with_args();
     let login_item = [

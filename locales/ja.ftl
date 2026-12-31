@@ -1753,7 +1753,6 @@ picker-native-quit = Ibisを終了
 picker-native-allow-paste = ペーストを許可…
 picker-native-check-document = { $name } を確認…
 picker-native-bibliography-copied = 文献リストをコピーしました。
-picker-native-bibliography-saved = 文献リストを保存しました。
 picker-native-paste-copy-mode = Ibisが引用をコピーします。{ general-paste-key }でペーストしてください。
 picker-native-open-library = ライブラリを開く
 picker-native-shortcut-unavailable = Ibisのショートカットを利用できません。

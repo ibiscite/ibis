@@ -531,7 +531,6 @@ picker-native-reset-position = أعد ضبط موضع المنتقي
 picker-native-allow-paste = اسمح باللصق…
 picker-native-check-document = تحقّق من { $name }…
 picker-native-bibliography-copied = نُسخت قائمة المراجع.
-picker-native-bibliography-saved = حُفظت قائمة المراجع.
 picker-native-paste-copy-mode = ينسخ Ibis الاستشهادات. اضغط { general-paste-key } للصق.
 picker-native-open-library = افتح المكتبة
 picker-native-shortcut-unavailable = اختصار Ibis غير متاح.

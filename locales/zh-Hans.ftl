@@ -494,7 +494,6 @@ picker-native-reset-position = 重置选取器位置
 picker-native-allow-paste = 允许粘贴…
 picker-native-check-document = 检查“{ $name }”…
 picker-native-bibliography-copied = 已拷贝参考文献表。
-picker-native-bibliography-saved = 已保存参考文献表。
 picker-native-paste-copy-mode = Ibis 会拷贝引用。按 { general-paste-key } 粘贴。
 picker-native-open-library = 打开文献库
 picker-native-shortcut-unavailable = Ibis 快捷键不可用。

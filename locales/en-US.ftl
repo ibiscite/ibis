@@ -3306,7 +3306,6 @@ picker-native-quit = Quit Ibis
 picker-native-allow-paste = Allow Paste…
 picker-native-check-document = Check { $name }…
 picker-native-bibliography-copied = Bibliography copied.
-picker-native-bibliography-saved = Bibliography saved.
 picker-native-paste-copy-mode = Ibis copies citations. Press { general-paste-key } to paste.
 picker-native-open-library = Open Library
 picker-native-shortcut-unavailable = The Ibis shortcut is unavailable.
