@@ -48,17 +48,21 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
     for found in named.iter().filter_map(|path| found(&base, path)) {
         *uses.entry(name_key(&found.to_string_lossy())).or_default() += 1;
     }
-    let names = super::saved::names(text);
-    let mut claimed: BTreeSet<String> = BTreeSet::new();
-    let mut changes: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
-    for (key, value) in &values {
-        let Some(record) = records.get(*key) else { continue };
-        for token in file_tokens(value) {
-            let Some(relative) = token.relative else { continue };
+    let names = super::saved::names(text, &named);
+    let mut claimed = BTreeSet::new();
+    let mut changes = BTreeMap::new();
+    let mut renamed = Vec::new();
+    for (key, value) in values {
+        let Some(record) = records.get(key) else { continue };
+        // Edit each original token once. A new name may contain a later file's old name.
+        let mut tokens = file_tokens(value);
+        let before = renamed.len();
+        for token in &mut tokens {
+            let Some(relative) = token.relative.take() else {
+                continue;
+            };
             let Some(from) = inside(&base, &relative) else { continue };
-            if uses.get(&name_key(&from.to_string_lossy())) != Some(&1)
-                || value.matches(token.written.as_str()).count() != 1
-            {
+            if uses.get(&name_key(&from.to_string_lossy())) != Some(&1) {
                 continue;
             }
             let name = crate::service::reference_file_name(record, &from);
@@ -67,50 +71,33 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
             let Some(name) = free_name(directory, folder, Some(current), &names, &name, &mut claimed) else {
                 continue;
             };
-            let Some(written) = relocated(&token.written, &relative, &format!("{folder}{name}")) else {
+            let to = format!("{folder}{name}");
+            let Some(written) = relocated(&token.written, &relative, &to) else {
                 continue;
             };
-            changes.entry(key).or_default().push((token.written, written));
-        }
-    }
-    let after = tools::map_entry_fields(&file, &["file"], |key, _, value| {
-        let mut value = value.to_owned();
-        for (old, new) in changes.get(key)? {
-            value = value.replacen(old.as_str(), new, 1);
-        }
-        Some(value)
-    });
-    let renamed = differences(text, &after);
-    (after, renamed)
-}
-
-/// The renames that take each attached file `before` names to where `after`
-/// names it, for entries both have once with as many attachments.
-fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
-    let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) else {
-        return Vec::new();
-    };
-    let new = once_each(tools::field_values(&new, "file"));
-    let mut renamed = Vec::new();
-    for (key, value) in once_each(tools::field_values(&old, "file")) {
-        let Some(changed) = new.get(key) else { continue };
-        let (old, new) = (file_tokens(value), file_tokens(changed));
-        if old.len() != new.len() {
-            continue;
-        }
-        for (old, new) in old.into_iter().zip(new) {
-            if let (Some(from), Some(to)) = (old.relative, new.relative)
-                && from != to
-            {
-                renamed.push(RenamedFile {
-                    key: key.to_owned(),
-                    from,
-                    to,
-                });
+            if !matches!(file_tokens(&written).as_slice(), [new] if new.relative.as_ref() == Some(&to)) {
+                continue;
             }
+            token.written = written;
+            renamed.push(RenamedFile {
+                key: key.to_owned(),
+                from: relative,
+                to,
+            });
+        }
+        if renamed.len() != before {
+            changes.insert(
+                key,
+                tokens
+                    .into_iter()
+                    .map(|token| token.written)
+                    .collect::<Vec<_>>()
+                    .join(";"),
+            );
         }
     }
-    renamed
+    let after = tools::map_entry_fields(&file, &["file"], |key, _, _| changes.remove(key));
+    (after, renamed)
 }
 
 /// What a rename leaves as it is, to know a file by.
@@ -447,7 +434,7 @@ pub(super) fn folder(bib: &Path) -> Option<PathBuf> {
 }
 
 /// Each key's value, for keys one entry has.
-pub(super) fn once_each<'f>(values: Vec<(&'f str, &'f str)>) -> BTreeMap<&'f str, &'f str> {
+fn once_each<'f>(values: Vec<(&'f str, &'f str)>) -> BTreeMap<&'f str, &'f str> {
     let mut seen: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for (key, value) in values {
         seen.entry(key).and_modify(|each| *each = None).or_insert(Some(value));
@@ -601,6 +588,24 @@ mod tests {
     }
 
     const LEE: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {scan.pdf},\n}\n";
+
+    #[test]
+    fn renaming_one_attachment_never_rewrites_another_files_new_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["scan.pdf", "Atlas.pdf"] {
+            std::fs::write(dir.path().join(name), name).unwrap();
+        }
+        let text = LEE.replace("scan.pdf", "scan.pdf;Atlas.pdf");
+        let (after, files) = plan(&dir.path().join("refs.bib"), &text);
+        let first = "Lee 2026 - An Invented Atlas.pdf";
+        let second = "Lee 2026 - An Invented Atlas 2.pdf";
+        assert_eq!(after, LEE.replace("scan.pdf", &format!("{first};{second}")));
+        let moves: Vec<_> = files
+            .iter()
+            .map(|file| (file.from.as_str(), file.to.as_str()))
+            .collect();
+        assert_eq!(moves, [("scan.pdf", first), ("Atlas.pdf", second)]);
+    }
 
     #[test]
     fn a_name_the_library_gives_a_missing_file_is_taken() {
