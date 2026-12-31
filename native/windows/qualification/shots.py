@@ -244,7 +244,8 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     return read(handle, action="HomeReviewControl", reviewQuery={"id": "Viewport", "windowOnly": True})
 
                 window = show_window(driver, process, "Preview", matches=lambda handle: "focused" in viewport(handle))
-                wait(process, lambda: viewport(window).get("focused"), "keyboard focus on the PDF")
+                wait(process, lambda: driver.foreground() == window and viewport(window).get("focused"),
+                     "keyboard focus on the PDF in the foreground Reader")
                 for button in ("MoreButton", "PreviewLink"):
                     wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
                         "id": button, "focus": True, "windowOnly": button == "MoreButton"}).get("focused"), button)

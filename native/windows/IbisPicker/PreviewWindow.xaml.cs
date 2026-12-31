@@ -49,6 +49,7 @@ public sealed partial class PreviewWindow : Window
     private bool opening;
     private bool navigating;
     private bool sidebarFolded;
+    private bool active, focusOpeningPage;
 
     internal PreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null, string? libraryFile = null,
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
@@ -150,7 +151,10 @@ public sealed partial class PreviewWindow : Window
             () => accessibility.HighContrastChanged -= ContrastChanged);
         Activated += (_, args) =>
         {
-            if (args.WindowActivationState != WindowActivationState.Deactivated) RefreshCitation(keepingText: true);
+            active = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (!active) return;
+            FocusOpeningPage();
+            RefreshCitation(keepingText: true);
         };
         Closed += (_, _) => CloseDocument();
         UpdateActions();
@@ -158,6 +162,18 @@ public sealed partial class PreviewWindow : Window
     }
 
     private static string Word(string id) => SettingsDeclaration.Text(id);
+
+    private void FocusOpeningPage()
+    {
+        if (!active || !focusOpeningPage) return;
+        // Wait for WinUI to finish activating the window before directing keyboard focus.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!active || !focusOpeningPage || lifetime.IsCancellationRequested) return;
+            if (FindBar.Visibility == Visibility.Visible || Viewport.Focus(FocusState.Programmatic))
+                focusOpeningPage = false;
+        });
+    }
 
     private void ArrangeFindStatus()
     {
@@ -185,6 +201,7 @@ public sealed partial class PreviewWindow : Window
         if (opening || lifetime.IsCancellationRequested)
             return;
         opening = true;
+        focusOpeningPage = false;
         StopReading();
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         loadOperation = operation;
@@ -235,8 +252,6 @@ public sealed partial class PreviewWindow : Window
             UpdateSidebar();
             await Navigate(opened.OpenAt, jump: false);
             if (token.IsCancellationRequested || !opened.SameHandle(document)) return;
-            // Enter cites while the page has the keyboard, so the page starts with it.
-            Viewport.Focus(FocusState.Programmatic);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
             if (opened.Passage is { } message)
@@ -248,6 +263,9 @@ public sealed partial class PreviewWindow : Window
             _ = LoadOutline(opened);
             _ = ShowHighlights(opened);
             ApplyFind(initialFind, handoff);
+            // Enter cites while the page has the keyboard, so the page starts with it.
+            focusOpeningPage = FindBar.Visibility != Visibility.Visible;
+            FocusOpeningPage();
         }
         catch (OperationCanceledException)
         {
