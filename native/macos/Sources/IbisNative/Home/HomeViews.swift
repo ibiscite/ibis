@@ -246,28 +246,30 @@ private struct HomeDocumentView: View {
     }
 
     var body: some View {
-        if let report, report.tools == nil, (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
+        if let report, report.tools == nil, report.form == nil, report.card == nil,
+           (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty,
+           !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(SettingsDeclaration.text("home-document-no-citations"), systemImage: "text.quote")
             } description: {
-                if let note = report.note { Text(note) }
+                Text(report.message)
+                if let note = report.note, note != report.message { Text(note) }
             }
         } else {
             Form {
                 HomeStatusRows(store: store)
                 if let report {
-                    if let tools = report.tools, report.findings.isEmpty {
+                    if report.findings.isEmpty {
                         HStack {
                             Text(report.message).font(.headline).textSelection(.enabled)
-                            Spacer()
-                            reviewControls(tools)
+                            if let tools = report.tools {
+                                Spacer()
+                                reviewControls(tools)
+                            }
                         }
                     }
                     if let actions = report.actions, !actions.isEmpty {
                         Section {
-                            if report.tools == nil && report.findings.isEmpty {
-                                Text(report.message).textSelection(.enabled)
-                            }
                             ForEach(actions.indices, id: \.self) { index in
                                 HomeActionButton(store: store, action: actions[index])
                             }
