@@ -274,10 +274,27 @@ pub(super) fn sentence(program: &str, words: &[String], error: &clap::Error) -> 
         ErrorKind::UnknownArgument => {
             let word = texts(error, ContextKind::InvalidArg).pop()?;
             let lines = vec![cli("cli-usage-unknown-option", &[("command", typed), ("word", &word)])];
-            if let Some(near) = texts(error, ContextKind::SuggestedArg).pop() {
+            // A page is one kind of place, and Ibis has one option for all of them.
+            let page = matches!(word.as_str(), "--page" | "--pages")
+                && meant
+                    .command
+                    .get_arguments()
+                    .any(|arg| arg.get_long() == Some("locator"));
+            let near = page.then(|| "--locator".to_owned());
+            if let Some(near) = near.or_else(|| texts(error, ContextKind::SuggestedArg).pop()) {
                 more.push(tail("cli-usage-near", &near));
             }
             lines
+        }
+        ErrorKind::InvalidValue => {
+            let word = texts(error, ContextKind::InvalidValue).pop()?;
+            let format = texts(error, ContextKind::InvalidArg)
+                .iter()
+                .any(|arg| arg.starts_with("--format"));
+            if !format || !matches!(word.to_lowercase().as_str(), "latex" | "tex" | "biblatex") {
+                return None;
+            }
+            vec![cli("cli-output-latex", &[("output", &word)])]
         }
         _ => return None,
     };

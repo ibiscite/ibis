@@ -115,6 +115,9 @@ fn undo_alone_shows_the_last_change_and_asks() {
         let screen = String::from_utf8_lossy(&screen);
         assert!(status.unwrap().success(), "{screen}");
         assert!(screen.contains("Brass Atlas"), "{screen}");
-        assert_eq!(std::fs::read_to_string(&bib).unwrap().contains("Brass Atlas"), there);
+        assert_eq!(
+            std::fs::read_to_string(&bib).is_ok_and(|text| text.contains("Brass Atlas")),
+            there
+        );
     }
 }

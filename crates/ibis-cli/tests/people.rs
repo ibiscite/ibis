@@ -312,7 +312,7 @@ fn add_starts_a_library_that_is_not_there_yet() {
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("Ibis will create"), "{stdout}");
     assert!(!path.exists(), "a preview writes nothing");
-    let (code, _, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
     #[cfg(unix)]
@@ -324,6 +324,12 @@ fn add_starts_a_library_that_is_not_there_yet() {
         std::fs::write(&plain, "").unwrap();
         assert_eq!(mode(&path), mode(&plain));
     }
+    let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1;
+    let (code, _, stderr) = lab.run(&["undo", addition, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!path.exists(), "the file was made for this reference alone");
+    let (code, _, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
     let kites = "@book{x, title={Paper Kites}, author={Vale, Mira}, year={2021}}";
     let (code, stdout, stderr) = lab.run(&["add", kites, "--bib", bib]);
     assert_eq!(code, 0, "{stderr}");
@@ -508,4 +514,26 @@ fn adding_from_several_terminals_at_once_loses_none() {
     for number in 0..6 {
         assert!(now.contains(&format!("Lantern {number}")), "{now}");
     }
+}
+
+#[test]
+fn a_message_names_what_works() {
+    let lab = Lab::new();
+    let file = lab.file("refs.bib", BIB);
+    let (_, _, stderr) = lab.run(&["cite", "vale2024lanterns", "--page", "12", "--file", &file]);
+    assert!(stderr.contains("--locator"), "{stderr}");
+    let (_, _, stderr) = lab.run(&["cite", "vale2024lanterns", "--format", "latex", "--file", &file]);
+    assert!(stderr.contains("natbib") && !stderr.contains("nature"), "{stderr}");
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("thesis.bib"), BIB).unwrap();
+    let output = lab
+        .0
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .arg("doctor")
+        .current_dir(folder.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (_, stdout, stderr) = crate::decode(output);
+    assert!(stdout.contains("ibis doctor --file thesis.bib"), "{stdout}{stderr}");
 }

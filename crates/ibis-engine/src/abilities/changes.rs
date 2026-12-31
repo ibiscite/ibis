@@ -66,7 +66,7 @@ fn documents(steps: &[Step]) -> Vec<ShownDocument> {
     };
     let shown = |step: &Step| {
         let edits = step.edits.iter().map(|edit| ShownEdit {
-            spot: edit.spot.clone(),
+            spot: crate::logbook::text::spot_name(&step.document, &edit.spot).to_owned(),
             before: side(&edit.before),
             after: side(&edit.after),
         });
@@ -423,5 +423,19 @@ pub(crate) fn undo(
         let id = serde_json::from_value(id.into()).ok()?;
         crate::write::undo::offer(&Proposals::beside(settings), &id)
     });
-    engine.undo_change(settings, &offer.ok_or(WriteProblem::NothingToUndo)?, cancel)
+    let offer = offer.ok_or(WriteProblem::NothingToUndo)?;
+    let undone = engine.undo_change(settings, &offer, cancel)?;
+    // A file made for this one addition goes with it, once nothing is left in it.
+    if std::fs::metadata(&offer.file).is_ok_and(|file| file.is_file() && file.len() == 0) {
+        let made = crate::write::undo::offers(&Proposals::beside(settings));
+        let made = made.into_iter().find(|made| {
+            made.file == offer.file
+                && matches!(&made.step, crate::write::undo::Step::Named { action, .. } if action == crate::write::add::MADE_FOR)
+        });
+        if let Some(made) = made {
+            // Left behind, it is only an empty file.
+            let _ = engine.undo_change(settings, &made, cancel);
+        }
+    }
+    Ok(undone)
 }

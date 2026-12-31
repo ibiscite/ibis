@@ -446,7 +446,7 @@ pub(super) fn one_way(
 
 fn refused(error: crate::write::WriteError) -> Problem {
     match error.kind() {
-        crate::write::WriteProblem::NotSaved => Problem::Engine,
+        crate::write::WriteProblem::NotSaved | crate::write::WriteProblem::Busy => Problem::Engine,
         crate::write::WriteProblem::NothingToUndo => Problem::Refused("nothing-to-undo".into()),
         _ => Problem::Changed,
     }

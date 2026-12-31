@@ -568,7 +568,7 @@ probe!(two_processes, p, {
     let busy = p.attempt(&["cedar"], || true).err().map(|e| e.kind());
     drop(writer.stdin.take());
     assert_eq!(writer.wait().unwrap().code(), Some(23));
-    assert_eq!(busy, Some(WriteProblem::NotSaved));
+    assert_eq!(busy, Some(WriteProblem::Busy));
     assert!(p.read().is_empty());
     let id = p.add(&["cedar"]);
     assert_eq!(p.read().matches("@book{cedar,").count(), 1);

@@ -1,6 +1,6 @@
 //! AI clients may queue additions and individual edits. Only a local review
 //! decision can commit either. Edits never get an addition's removal receipt.
-mod add;
+pub(crate) mod add;
 mod ai;
 pub(crate) mod bib;
 pub mod bibtools;

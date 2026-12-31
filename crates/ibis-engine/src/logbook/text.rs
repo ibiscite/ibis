@@ -17,6 +17,18 @@ pub(crate) enum Change<'a> {
     Mark(Range<usize>, &'a [String]),
 }
 
+/// How a spot is told from an earlier one with its name: a mark only Ibis reads.
+const MARK: usize = 6;
+
+/// A spot as a person reads it, without that mark.
+pub(crate) fn spot_name<'a>(document: &Document, spot: &'a str) -> &'a str {
+    let marked = |rest: &&str| rest.len() == MARK && rest.bytes().all(|byte| byte.is_ascii_hexdigit());
+    match (document, spot.rsplit_once(" (")) {
+        (Document::Text { .. }, Some((name, rest))) if rest.strip_suffix(')').is_some_and(|rest| marked(&rest)) => name,
+        _ => spot,
+    }
+}
+
 fn print(text: &str) -> Fingerprint {
     Fingerprint::of_bytes(text.as_bytes())
 }
@@ -460,7 +472,7 @@ pub(crate) fn following(
         };
         let mut spot = piece.name.clone();
         while !names.insert(spot.clone()) {
-            spot = format!("{} ({})", piece.name, &write::Proposals::new_id()[..6]);
+            spot = format!("{} ({})", piece.name, &write::Proposals::new_id()[..MARK]);
         }
         let mut needs = Vec::new();
         if let Some(list) = list {

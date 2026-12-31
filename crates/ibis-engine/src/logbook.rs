@@ -521,7 +521,7 @@ impl State {
             spot: if matches!(document, Document::App { .. }) {
                 crate::word::spot_name(edit)
             } else {
-                edit.spot.clone()
+                text::spot_name(document, &edit.spot).to_owned()
             },
             is,
             by,

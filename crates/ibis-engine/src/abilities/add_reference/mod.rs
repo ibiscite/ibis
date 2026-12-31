@@ -58,7 +58,7 @@ impl Work {
     fn save_new(&self, draft: RecordDraft, library: Option<LibraryId>) -> Result<HomeResult, String> {
         let mut form = fields::form(self.words, Some(draft));
         if library.is_none() || library != self.engine.add_library() {
-            form.problem = Some(self.words.get("intake-changed"));
+            form.problem = Some(self.words.get("record-other-library"));
             return Ok(HomeResult::RecordProblems { form: Box::new(form) });
         }
         let Some((csl, key)) = fields::checked(&mut form, self.words) else {

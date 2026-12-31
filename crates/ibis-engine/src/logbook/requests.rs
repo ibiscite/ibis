@@ -299,13 +299,7 @@ impl Proposals {
     /// change before it lets go, so one still open here was cut short: it is put
     /// right first, and nobody works on top of half a change.
     pub(crate) fn lock(&self) -> Result<Locked, WriteError> {
-        self.try_lock().map_err(|e| {
-            if e.kind() == WriteProblem::Busy {
-                WriteProblem::NotSaved.into()
-            } else {
-                e
-            }
-        })
+        self.settled(None)
     }
 
     /// The lock for a change of `target`. One in Zotero first waits for its turn there.
@@ -317,12 +311,8 @@ impl Proposals {
     }
 
     pub(crate) fn lock_zotero(&self) -> Result<Locked, WriteError> {
-        let turn = self.zotero(WAIT).map_err(|_| WriteProblem::NotSaved)?;
-        self.settled(Some(turn)).map_err(|_| WriteProblem::NotSaved.into())
-    }
-
-    pub(super) fn try_lock(&self) -> Result<Locked, WriteError> {
-        self.settled(None)
+        let turn = self.zotero(WAIT)?;
+        self.settled(Some(turn))
     }
 
     fn settled(&self, zotero: Option<FileLock>) -> Result<Locked, WriteError> {

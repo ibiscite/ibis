@@ -9,6 +9,9 @@ use std::sync::Arc;
 /// the last 200. Zotero's own import is made for whole libraries.
 pub(crate) const MAX_ZOTERO: usize = 100;
 
+/// The change that made a library file only so that a reference could go into it.
+pub(crate) const MADE_FOR: &str = "create-library-to-add";
+
 /// One new reference as it will be written.
 pub(crate) struct NewWork {
     pub fields: Map<String, Value>,
@@ -164,13 +167,9 @@ impl Engine {
             && let Destination::Bibtex { file, .. } = &proposal.target
             && !there(&file.resolved)
         {
-            bib::create(
-                &store,
-                &file.resolved,
-                "",
-                ("create-library", "home-local-save"),
-                || Ok(cancelled(cancel)?),
-            )?;
+            bib::create(&store, &file.resolved, "", (MADE_FOR, "home-local-save"), || {
+                Ok(cancelled(cancel)?)
+            })?;
         }
         let mut proposal = proposal;
         if proposal.source.is_some() {

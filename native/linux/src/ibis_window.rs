@@ -994,8 +994,8 @@ impl Home {
         let home = self.clone();
         let destination = self.section.get();
         move |result| {
-            if result.is_err() {
-                home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-request-failed"));
+            if result.is_err_and(|problem| !crate::dismissed(&problem)) {
+                home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-not-opened"));
                 home.render();
             }
         }

@@ -2941,7 +2941,7 @@ impl Reader {
             if result.is_err_and(|problem| !crate::dismissed(&problem))
                 && let Some(reader) = weak.upgrade().filter(|r| r.current(turn))
             {
-                reader.say(&word("picker-native-request-failed"));
+                reader.say(&word("picker-native-not-opened"));
             }
         });
     }

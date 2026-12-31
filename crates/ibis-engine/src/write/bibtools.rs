@@ -335,6 +335,19 @@ pub(crate) fn change_set(
         let stayed = in_order(&matched.iter().flatten().copied().collect::<Vec<_>>());
         for (entry, found) in new.entries().iter().zip(&matched) {
             let Some(at) = *found else {
+                // One that only got its key was in the file before, unread.
+                let keyless = entry.rekeyed(entry.text(), "");
+                let was = [&keyless, &keyless.replacen("{,", "{", 1)];
+                if was.into_iter().any(|text| before.contains(text.as_str())) {
+                    entries.push(EntryChange::new(
+                        EntryChangeKind::Changed,
+                        entry.key.clone(),
+                        None,
+                        title(entry),
+                        Vec::new(),
+                    ));
+                    continue;
+                }
                 entries.push(EntryChange::new(
                     EntryChangeKind::Added,
                     entry.key.clone(),
@@ -2028,6 +2041,12 @@ mod tests {
             "{}",
             shown.changes.diff
         );
+        let added = shown
+            .changes
+            .entries
+            .iter()
+            .filter(|entry| entry.change == EntryChangeKind::Added);
+        assert_eq!(added.count(), 0, "{}", shown.changes.summary);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         let BibResult::Applied(done) = fix(Some(shown.changes.confirm)) else {
             panic!()

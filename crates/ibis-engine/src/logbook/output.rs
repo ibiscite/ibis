@@ -151,7 +151,7 @@ pub(crate) fn export(
     if let Some(path) = settings {
         let store = Proposals::beside(path);
         store.logbook().scan()?.check(std::slice::from_ref(&step))?;
-        match store.try_lock() {
+        match store.lock() {
             Ok(files) if files.logbook().turn().is_ok() => return save(&files, action, vec![step], &[], check),
             Err(error) if error.kind() == WriteProblem::Busy => return Err(error),
             _ => {}
